@@ -301,6 +301,7 @@ function restoreForeignInlineBackdrop(state, root) {
 
 function applyForeignBackdropOverride(state, root, surface) {
     if (!root?.style) return;
+    if (Array.isArray(surface?.sampledShellPaint)) state.sampledHostShellPaint = surface.sampledShellPaint;
     const shellBackdrop = String(surface?.shellBackdrop || root.style.getPropertyValue('--wbo-dropdown-shell-backdrop') || '').trim();
     if (!shellBackdrop || shellBackdrop === 'none') {
         restoreForeignInlineBackdrop(state, root);
@@ -331,9 +332,10 @@ function applyForeignBackdropOverride(state, root, surface) {
     }
     if (root.hasAttribute?.('data-wbo-foreign-opaque-fallback')) {
         root.removeAttribute?.('data-wbo-foreign-opaque-fallback');
-        if (Array.isArray(surface?.shellPaint)) {
-            root.style.setProperty('--wbo-dropdown-shell-base', foreignPaintCss(surface.shellPaint));
-        }
+    }
+    const sampledShellPaint = state.sampledHostShellPaint || surface?.shellPaint;
+    if (Array.isArray(sampledShellPaint)) {
+        root.style.setProperty('--wbo-dropdown-shell-base', foreignPaintCss(sampledShellPaint));
     }
 }
 

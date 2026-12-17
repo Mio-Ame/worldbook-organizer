@@ -49,10 +49,12 @@ function createEl(tagName, { className = '', style = {} } = {}) {
     };
 }
 
-function sampleEditorMaterial({ rootStyle, listStyle }) {
+function sampleEditorMaterial({ rootStyle, listStyle, noBlur = false }) {
     const prevDoc = globalThis.document;
     const prevGcs = globalThis.getComputedStyle;
-    globalThis.document = { documentElement: createEl('HTML'), body: createEl('BODY'), styleSheets: [], getElementById: () => null };
+    const body = createEl('BODY');
+    body.classList = { contains: (name) => noBlur && name === 'no-blur' };
+    globalThis.document = { documentElement: createEl('HTML'), body, styleSheets: [], getElementById: () => null };
     globalThis.getComputedStyle = (el) => el?.style || createStyle();
     try {
         const root = createEl('DIV', { className: 'select2-dropdown', style: rootStyle });
@@ -67,6 +69,7 @@ function sampleEditorMaterial({ rootStyle, listStyle }) {
             cover: root.style.getPropertyValue('--wbo-shared-head-cover'),
             listBackground: list.style.getPropertyValue('background-color'),
             shellBackdrop: root.style.getPropertyValue('--wbo-dropdown-shell-backdrop'),
+            shellBase: root.style.getPropertyValue('--wbo-dropdown-shell-base'),
         };
         dispose();
         return result;
@@ -135,6 +138,23 @@ test('light frosted editor keeps a transparent list instead of forcing an opaque
     assert.equal(lightGlass.base, 'rgba(246, 249, 252, 0.380)');
     assert.match(lightGlass.shellBackdrop, /blur\(18px\)/);
     assert.equal(lightGlass.cover, '', 'glass list keeps the shell material instead of an opaque cover');
+});
+
+test('no-blur mode composites low-alpha shell and list surfaces unless real blur is effective', () => {
+    const noBlur = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgba(18, 18, 23, 0.18)', color: 'rgb(240, 245, 250)' },
+        listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(240, 245, 250)' },
+        noBlur: true,
+    });
+    assert.match(noBlur.shellBase, /^rgb\(/);
+    assert.doesNotMatch(noBlur.shellBase, /rgba\(/);
+    assert.match(noBlur.base, /^rgb\(/);
+    const normalGlass = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgba(18, 18, 23, 0.18)', backdropFilter: 'blur(26px)', color: 'rgb(240, 245, 250)' },
+        listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(240, 245, 250)' },
+    });
+    assert.match(normalGlass.shellBase, /^rgba\(18, 18, 23, 0\.180\)$/);
+    assert.match(normalGlass.shellBackdrop, /blur\(26px\)/);
 });
 
 test('foreign global dropdown follows host material and shares scroll occlusion wiring', () => {

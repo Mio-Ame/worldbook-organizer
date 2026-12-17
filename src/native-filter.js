@@ -614,6 +614,43 @@ function currentChatCharName() {
     return String(current?.name || ctx?.name2 || '').trim();
 }
 
+function parseEnhancedColor(value) {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+    const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hex) {
+        const digits = hex[1].length <= 4 ? [...hex[1]].map((char) => char + char) : hex[1].match(/../g);
+        return [parseInt(digits[0], 16), parseInt(digits[1], 16), parseInt(digits[2], 16),
+            digits[3] ? parseInt(digits[3], 16) / 255 : 1];
+    }
+    const srgb = raw.match(/^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/);
+    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255,
+        srgb[4] === undefined ? 1 : Number(srgb[4])];
+    if (!/^rgba?\(/.test(raw)) return null;
+    const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
+    if (parts.length < 3) return null;
+    return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
+}
+
+function enhancedColorLuminance(color) {
+    return color.slice(0, 3).map((value) => {
+        const channel = Math.max(0, Math.min(255, value)) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+}
+
+function enhancedContrastRatio(first, second) {
+    const a = enhancedColorLuminance(first);
+    const b = enhancedColorLuminance(second);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function enhancedColorCss(color) {
+    const alpha = Math.max(0, Math.min(1, Number.isFinite(color[3]) ? color[3] : 1));
+    const channels = color.slice(0, 3).map((value) => Math.round(value)).join(', ');
+    return alpha < 0.999 ? `rgba(${channels}, ${Number(alpha.toFixed(3))})` : `rgb(${channels})`;
+}
+
 function syncEnhancedHostTheme(element, eligible = true) {
     if (!element) return;
     const enabled = eligible && _latestSettings?.overrideEnhancedDropdownStyle === true;
@@ -621,11 +658,26 @@ function syncEnhancedHostTheme(element, eligible = true) {
         if (!element.hasAttribute('data-wbo-enhanced-host-theme')) element.setAttribute('data-wbo-enhanced-host-theme', '');
     } else element.removeAttribute('data-wbo-enhanced-host-theme');
     if (enabled) {
-        const foreground = getComputedStyle(document.getElementById('WorldInfo') || document.body).color.match(/[\d.]+/g)?.map(Number);
+        const foreground = parseEnhancedColor(getComputedStyle(document.getElementById('WorldInfo') || document.body).color);
         const light = foreground && 0.299 * foreground[0] + 0.587 * foreground[1] + 0.114 * foreground[2] < 140;
         const tone = light ? 'light' : 'dark';
         if (element.dataset.wboEnhancedHostTone !== tone) element.dataset.wboEnhancedHostTone = tone;
-    } else element.removeAttribute('data-wbo-enhanced-host-tone');
+        const base = tone === 'light' ? [250, 250, 250, 1] : [32, 35, 40, 1];
+        const safeFallback = tone === 'light' ? '#1f2329' : '#e2e8f0';
+        let chosen = safeFallback;
+        if (foreground) {
+            const effective = foreground[3] < 1
+                ? foreground.slice(0, 3).map((value, index) => value * foreground[3] + base[index] * (1 - foreground[3])).concat(1)
+                : foreground;
+            if (enhancedContrastRatio(effective, base) >= 4.5) chosen = enhancedColorCss(effective);
+        }
+        if (element.style.getPropertyValue('--wbo-enhanced-fg') !== chosen) {
+            element.style.setProperty('--wbo-enhanced-fg', chosen);
+        }
+    } else {
+        element.removeAttribute('data-wbo-enhanced-host-tone');
+        if (element.style.getPropertyValue('--wbo-enhanced-fg')) element.style.removeProperty('--wbo-enhanced-fg');
+    }
     if (eligible && !enabled) syncEnhancedScriptTheme(element);
 }
 

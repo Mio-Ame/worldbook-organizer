@@ -765,11 +765,10 @@
 
 /* Optional host colors apply only to identified worldbook selectors. */
 :is(#gr-global-dropdown-container, .gr-container-enhanced, .gr-select2-display)[data-wbo-enhanced-host-theme] {
-    --wbo-enhanced-fg: var(--SmartThemeBodyColor, #dddddd);
     --wbo-enhanced-bg: var(--SmartThemeBlurTintColor, #202328);
     --wbo-enhanced-border: var(--SmartThemeBorderColor, #60656e);
     --wbo-enhanced-base: #202328;
-    color: var(--wbo-enhanced-fg) !important;
+    color: var(--wbo-enhanced-fg, currentColor) !important;
     background-color: var(--wbo-enhanced-base) !important;
     background-image: linear-gradient(var(--wbo-enhanced-bg), var(--wbo-enhanced-bg)) !important;
     border-color: var(--wbo-enhanced-border) !important;
@@ -782,7 +781,7 @@
 
 :is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-host-theme]
     :is(.gr-options, .gr-options-container, .gr-search-box, .wbo-enhanced-sticky, .wbo-pop-filter-bar, .gr-group-label.wbo-dd-group-head) {
-    color: var(--wbo-enhanced-fg) !important;
+    color: var(--wbo-enhanced-fg, currentColor) !important;
     background-color: var(--wbo-enhanced-base) !important;
     background-image: linear-gradient(var(--wbo-enhanced-bg), var(--wbo-enhanced-bg)) !important;
     border-color: var(--wbo-enhanced-border) !important;
@@ -790,14 +789,14 @@
 
 :is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-host-theme]
     :is(.gr-option, input, .wbo-dd-pill, .gr-option-pin, .wbo-gr-pin-btn) {
-    color: var(--wbo-enhanced-fg) !important;
+    color: var(--wbo-enhanced-fg, currentColor) !important;
     border-color: var(--wbo-enhanced-border) !important;
     background: transparent !important;
 }
 
 :is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-host-theme]
     :is(.gr-option:hover, .gr-option.selected, .wbo-dd-pill.is-active) {
-    color: var(--wbo-enhanced-fg) !important;
+    color: var(--wbo-enhanced-fg, currentColor) !important;
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 18%, transparent) !important;
 }
 
@@ -938,4 +937,11 @@
     .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal > .wbo-modal-body {
         padding: 12px 14px;
     }
-}
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .wbo-s2-pin-btn {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}

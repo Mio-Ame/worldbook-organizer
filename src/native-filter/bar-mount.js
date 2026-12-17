@@ -985,6 +985,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 && shellForeground[3] > 0 ? cssInkColor(shellForeground)
                 : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
+            const sampledShellPaintForCallback = shellPaint;
             // WHY: borrowed theme probes provide paint, but the live dropdown owns the actual controls.
             const uncheckedMaterial = uncheckedControlMaterial(list, sampleList === list ? probe : visiblePaintProbe(list), surface);
             lastUncheckedSurface = Array.isArray(surface) ? [...surface] : lastUncheckedSurface;
@@ -999,6 +1000,15 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 root._wboUncheckedDetected = true;
             } else if (!root._wboUncheckedDetected) {
                 root._wboUncheckedDetected = false;
+            }
+            const bodyNoBlur = Boolean(globalThis.document?.body?.classList?.contains('no-blur'));
+            const targetHasMeasuredBlur = [root, probe, list]
+                .some((node) => node && /blur\(/.test(backdropFilterOf(node)));
+            const hasEffectiveGlassBlur = glass && (!bodyNoBlur || targetHasMeasuredBlur);
+            const hasOpaqueShellImage = Boolean(shellImage?.image && shellImage.image !== 'none');
+            if (!hasEffectiveGlassBlur && shellPaint[3] < 0.55 && !hasOpaqueShellImage) {
+                shellPaint = opaqueShellPaint(shellPaint, shellStyle);
+                if (surface[3] < 0.55) surface = opaqueShellPaint(surface, getComputedStyle(probe));
             }
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
@@ -1182,7 +1192,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 }
                 cacheDropdownMaterial(referenceSurface.cacheKey, snapshot);
             }
-            onChange?.({ root, list, probe, surface, image, shellPaint, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
+            onChange?.({ root, list, probe, surface, image, shellPaint, sampledShellPaint: sampledShellPaintForCallback, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
                 hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
             root._wboRefreshToolbarSurface?.();

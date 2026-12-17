@@ -681,6 +681,110 @@ function getEntryGroupsTheme(settings) {
     };
 }
 
+function parseWegColor(value) {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+    const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+    if (hex) {
+        const digits = hex[1].length <= 4 ? [...hex[1]].map((char) => char + char) : hex[1].match(/../g);
+        return [parseInt(digits[0], 16), parseInt(digits[1], 16), parseInt(digits[2], 16),
+            digits[3] ? parseInt(digits[3], 16) / 255 : 1];
+    }
+    const srgb = raw.match(/^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/);
+    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255,
+        srgb[4] === undefined ? 1 : Number(srgb[4])];
+    if (!/^rgba?\(/.test(raw)) return null;
+    const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
+    if (parts.length < 3) return null;
+    return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
+}
+
+function wegCompositeColor(front, back) {
+    const alpha = front[3] + back[3] * (1 - front[3]);
+    if (!alpha) return [0, 0, 0, 0];
+    return [...front.slice(0, 3).map((value, index) =>
+        (value * front[3] + back[index] * back[3] * (1 - front[3])) / alpha), alpha];
+}
+
+function wegColorLuminance(color) {
+    return color.slice(0, 3).map((value) => {
+        const channel = Math.max(0, Math.min(255, value)) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+}
+
+function wegContrastRatio(first, second) {
+    const a = wegColorLuminance(first);
+    const b = wegColorLuminance(second);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function wegColorCss(color) {
+    const alpha = Math.max(0, Math.min(1, Number.isFinite(color[3]) ? color[3] : 1));
+    const channels = color.slice(0, 3).map((value) => Math.round(value)).join(', ');
+    return alpha < 0.999 ? `rgba(${channels}, ${Number(alpha.toFixed(3))})` : `rgb(${channels})`;
+}
+
+function sampleHostEntryGroupsPalette(mode) {
+    const candidates = [document.getElementById('WorldInfo'), document.querySelector('.drawer-content')].filter(Boolean);
+    let foreground = null;
+    let background = null;
+    let quote = null;
+    for (const candidate of candidates) {
+        const style = getComputedStyle(candidate);
+        if (!foreground) {
+            const color = parseWegColor(style.color);
+            if (color && color[3] > 0.05) foreground = color;
+        }
+        if (!background) {
+            const color = parseWegColor(style.backgroundColor);
+            if (color && color[3] > 0.05) background = color;
+        }
+        if (!quote) {
+            const color = parseWegColor(style.getPropertyValue('--SmartThemeQuoteColor'));
+            if (color && color[3] > 0.05) quote = color;
+        }
+    }
+    const fallbackBase = mode === 'dark' ? [31, 34, 41, 1] : [245, 245, 245, 1];
+    if (!background) background = fallbackBase;
+    else if (background[3] < 1) background = wegCompositeColor(background, fallbackBase);
+    if (!foreground) foreground = parseWegColor(mode === 'dark' ? '#e2e8f0' : '#1f2329');
+    else if (foreground[3] < 1) foreground = wegCompositeColor(foreground, background);
+    const safeForeground = wegColorLuminance(background) < 0.5 ? '#e2e8f0' : '#1f2329';
+    const chosenForeground = wegContrastRatio(foreground, background) >= 4.5 ? wegColorCss(foreground) : safeForeground;
+    const safeAccent = wegColorLuminance(background) < 0.5 ? '#6ab0a6' : '#2f5e58';
+    const chosenAccent = quote && quote[3] >= 1 && wegContrastRatio(quote, background) >= 3
+        ? wegColorCss(quote) : safeAccent;
+    return { foreground: chosenForeground, accent: chosenAccent, background: wegColorCss(background) };
+}
+
+function syncHostModalPaletteSample(modalEl, palette, mode) {
+    const properties = ['--weg-fg', '--weg-accent', '--weg-bg-elevated-base'];
+    if (!modalEl._wegHostSampleSaved) modalEl._wegHostSampleSaved = {};
+    if (palette === 'host') {
+        for (const property of properties) {
+            if (!(property in modalEl._wegHostSampleSaved)) {
+                modalEl._wegHostSampleSaved[property] = {
+                    value: modalEl.style.getPropertyValue(property),
+                    priority: modalEl.style.getPropertyPriority(property),
+                };
+            }
+        }
+        const sample = sampleHostEntryGroupsPalette(mode);
+        modalEl.style.setProperty('--weg-fg', sample.foreground);
+        modalEl.style.setProperty('--weg-accent', sample.accent);
+        modalEl.style.setProperty('--weg-bg-elevated-base', sample.background);
+        return;
+    }
+    for (const property of properties) {
+        const saved = modalEl._wegHostSampleSaved[property];
+        if (!saved) continue;
+        if (saved.value) modalEl.style.setProperty(property, saved.value, saved.priority || '');
+        else modalEl.style.removeProperty(property);
+    }
+    delete modalEl._wegHostSampleSaved;
+}
+
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
     const settings = getSettings();
@@ -688,6 +792,7 @@ function applyModalThemeAttributes(modalEl) {
     modalEl.setAttribute('data-weg-palette', palette);
     modalEl.classList.toggle('weg-theme-light', mode === 'light');
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
+    syncHostModalPaletteSample(modalEl, palette, mode);
     applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
 }
 

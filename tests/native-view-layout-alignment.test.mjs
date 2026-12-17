@@ -128,7 +128,7 @@ test('native header stays transparent and group bars use currentColor surfaces w
     assert.match(css, /\.weg-native-list-sticky \{\s*inset-block-start:\s*0;/);
     const stickyRule = css.match(/\.weg-native-sticky-group \{([\s\S]*?)\n\}/);
     assert.ok(stickyRule);
-    assert.match(stickyRule[1], /var\(--weg-bg-elevated-base, var\(--weg-bg-base, #1f222a\)\)/);
+    assert.match(stickyRule[1], /var\(--weg-native-sticky-bg, var\(--weg-bg-elevated-base, var\(--weg-bg-elevated, #1f222a\)\)\)/);
     assert.doesNotMatch(css, /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
     assert.match(css, /backdrop-filter:\s*none !important;/);
 });

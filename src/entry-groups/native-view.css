@@ -140,15 +140,32 @@
     opacity: 1;
 }
 
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag),
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > button.weg-native-group-disclosure {
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag, button.weg-native-group-undo),
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > :is(button.weg-native-group-disclosure, button.weg-native-group-undo) {
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
     background-image: none !important;
     box-shadow: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+}
+
+#weg-native-entry-controls > :is(#weg-native-group-manager, #weg-native-group-enabled) {
+    box-shadow: none !important;
+}
+
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) button.weg-native-group-switch {
+    border-color: color-mix(in srgb, currentColor 24%, transparent) !important;
+    box-shadow: none !important;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag, button.weg-native-group-undo),
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > :is(button.weg-native-group-disclosure, button.weg-native-group-undo),
+    #weg-native-entry-controls > :is(#weg-native-group-manager, #weg-native-group-enabled),
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) button.weg-native-group-switch {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
 }
 
 #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading:hover {
@@ -241,6 +258,25 @@
     font-weight: 500;
 }
 
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group)[data-weg-group-state="on"] .weg-native-group-disclosure > span {
+    color: inherit !important;
+}
+
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group)[data-weg-group-state="off"] .weg-native-group-disclosure > span {
+    color: color-mix(in srgb, currentColor 70%, transparent) !important;
+}
+
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-count,
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-chevron {
+    color: color-mix(in srgb, currentColor 70%, transparent) !important;
+}
+
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-disclosure:not(:disabled):hover,
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-switch:not(:disabled):hover,
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-undo:not(:disabled):hover {
+    background: color-mix(in srgb, currentColor 11%, transparent) !important;
+}
+
 #world_popup_entries_list.weg-native-sorted-groups > .world_entry.weg-native-group-member {
     /* WHY: This is a column flex container; a percentage flex-basis resolves as row height, not width. */
     flex: 0 0 auto;
@@ -282,7 +318,7 @@
     border-inline-start-width: 3px;
     border-color: color-mix(in srgb, currentColor 14%, transparent);
     border-inline-start-color: color-mix(in srgb, currentColor 46%, transparent);
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-base, #1f222a)) !important;
+    background-color: var(--weg-native-sticky-bg, var(--weg-bg-elevated-base, var(--weg-bg-elevated, #1f222a))) !important;
     background-image: none !important;
     color: inherit;
 }
@@ -294,7 +330,7 @@
 
 .weg-native-sticky-group[data-weg-group-state="off"] {
     border-inline-start-color: color-mix(in srgb, currentColor 24%, transparent);
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-base, #1f222a)) !important;
+    background-color: var(--weg-native-sticky-bg, var(--weg-bg-elevated-base, var(--weg-bg-elevated, #1f222a))) !important;
     background-image: none !important;
     color: color-mix(in srgb, currentColor 70%, transparent);
 }

@@ -116,8 +116,8 @@ test('narrow-screen and iOS backdrop CSS compatibility patches are scoped correc
     assert.doesNotMatch(baseWindow, /@supports \(backdrop-filter: blur\(1px\)\)\s*\{/);
     assert.doesNotMatch(select2, /@supports \(backdrop-filter: blur\(1px\)\)\s*\{/);
     assert.match(baseWindow, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{/);
-    assert.equal((select2.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{/g) || []).length, 3,
-        'group-head material, dropdown shell glass and third-party host surface use the combined supports guard');
+    assert.equal((select2.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{/g) || []).length, 4,
+        'group-head material, dropdown shell glass, third-party host surface and lightweight control resets use the combined supports guard');
     assert.match(barMount, /style\.webkitBackdropFilter/);
     assert.match(grouped, /style\.webkitBackdropFilter/);
 

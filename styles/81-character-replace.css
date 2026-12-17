@@ -19,10 +19,10 @@
     align-items: center;
     justify-content: center;
     white-space: nowrap;
-    border: 1px solid var(--wbo-border-strong, var(--SmartThemeBorderColor, #888));
+    border: 1px solid var(--wbo-border-strong, color-mix(in srgb, currentColor 24%, transparent));
     border-radius: 8px;
-    background: var(--wbo-surface, var(--SmartThemeBlurTintColor, #fcfcfb));
-    color: var(--wbo-fg, var(--SmartThemeBodyColor, #242424));
+    background: var(--wbo-surface, color-mix(in srgb, currentColor 8%, transparent));
+    color: var(--wbo-fg, inherit);
     -webkit-text-fill-color: currentColor;
     font: inherit;
     font-weight: 600;
@@ -90,16 +90,16 @@
     border-color: var(--wbo-accent, var(--wbo-border-strong, #78869a));
     border-radius: var(--wbo-replace-primary-radius, var(--wbo-replace-secondary-radius, 7px));
     background: var(--wbo-accent-soft, color-mix(in srgb, var(--wbo-accent, #54799b) 15%, var(--wbo-surface, #fcfcfb)));
-    color: var(--wbo-fg, var(--SmartThemeBodyColor, #242424));
+    color: var(--wbo-fg, inherit);
     -webkit-text-fill-color: currentColor;
     font: var(--wbo-replace-primary-font, var(--wbo-replace-secondary-font, inherit));
     font-weight: 600;
 }
 
 .wbo-replace-native-secondary {
-    background: var(--wbo-surface, var(--SmartThemeBlurTintColor, #fcfcfb)) !important;
-    border-color: var(--wbo-border-strong, var(--SmartThemeBorderColor, #888)) !important;
-    color: var(--wbo-fg, var(--SmartThemeBodyColor, #242424)) !important;
+    background: var(--wbo-surface, color-mix(in srgb, currentColor 8%, transparent)) !important;
+    border-color: var(--wbo-border-strong, color-mix(in srgb, currentColor 24%, transparent)) !important;
+    color: var(--wbo-fg, inherit) !important;
     -webkit-text-fill-color: currentColor !important;
     height: var(--wbo-replace-secondary-height, auto) !important;
     min-height: var(--wbo-replace-secondary-height, 36px) !important;
@@ -111,9 +111,9 @@
 }
 
 .wbo-replace-native-picker .wbo-replace-file-face {
-    background: var(--wbo-surface, var(--SmartThemeBlurTintColor, #fcfcfb));
-    border-color: var(--wbo-border-strong, var(--SmartThemeBorderColor, #888));
-    color: var(--wbo-fg, var(--SmartThemeBodyColor, #242424));
+    background: var(--wbo-surface, color-mix(in srgb, currentColor 8%, transparent));
+    border-color: var(--wbo-border-strong, color-mix(in srgb, currentColor 24%, transparent));
+    color: var(--wbo-fg, inherit);
     height: var(--wbo-replace-secondary-height, 36px);
     min-height: var(--wbo-replace-secondary-height, 36px);
     border-radius: var(--wbo-replace-secondary-radius, 7px);
@@ -178,7 +178,7 @@
     border: 1px solid var(--wbo-border, #d5d9df);
     border-radius: 6px;
     background: color-mix(in srgb, var(--wbo-fg, currentColor) 4%, transparent);
-    color: var(--wbo-fg-muted, var(--SmartThemeBodyColor, inherit));
+    color: var(--wbo-fg-muted, currentColor);
     font-size: 12px;
     line-height: 1.45;
     text-align: left;
