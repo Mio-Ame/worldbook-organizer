@@ -305,3 +305,12 @@ test('exclusion editor shares host glass material, keeps opaque device guards an
         assert.match(guard, /--wbo-dropdown-shell-opaque-base/);
     }
 });
+
+test('Select2 group containers and nested option lists cannot inherit a host highlight background', () => {
+    const css = read('styles/30-dropdown-select2.css');
+    const block = css.match(/\.select2-dropdown\[data-wbo-instance-role\] li\.select2-results__option--group,\s*\.select2-dropdown\[data-wbo-instance-role\] li\.select2-results__option--group:hover,\s*\.select2-dropdown\[data-wbo-instance-role\] ul\.select2-results__options--nested \{([\s\S]*?)\n\}/);
+    assert.ok(block);
+    assert.match(block[1], /background:\s*transparent !important;/);
+    assert.match(block[1], /background-image:\s*none !important;/);
+    assert.match(css, /\.wbo-dd-group-head/);
+});

@@ -10,6 +10,7 @@ import {
     filterDedicatedDatabaseCandidates,
     openDatabaseGroupingModal,
     openDatabaseMemoryCreatedDialog,
+    openDatabaseMemoryDuplicateDialog,
     scanDedicatedDatabaseWorldbooks,
 } from '../src/panel-db-cleanup.js';
 
@@ -511,6 +512,150 @@ test('settings create-memory button disables immediately, shows loading copy and
         globalThis.SillyTavern = prevST;
         if (prevFetch === undefined) delete globalThis.fetch;
         else globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+function memoryCreationFixture({ extraBooks = [], settings = { groups: [], assignments: {}, charBookOverrides: {} }, confirmDuplicate } = {}) {
+    const calls = { latest: 0, saves: [], binds: [], settingsSaves: 0, dialog: '', confirms: [] };
+    const names = [];
+    const toasts = [];
+    const deps = {
+        avatar: 'hero.png',
+        characters: [{ avatar: 'hero.png', name: '勇者', data: { extensions: { world: '旧主世界' } } }],
+        getCharExtraBooks: async () => [...extraBooks],
+        getLatestNames: async () => { calls.latest += 1; return [...names]; },
+        getKnownNames: () => [...names],
+        saveBook: async (name, payload) => { calls.saves.push({ name, payload }); names.push(name); },
+        bindExtra: async (avatar, name, options) => { calls.binds.push({ avatar, name, options }); return { ok: true }; },
+        getAppSettings: () => settings,
+        saveAppSettings: async () => { calls.settingsSaves += 1; },
+        toast: (...args) => toasts.push(args),
+        openCreatedDialog: (name) => { calls.dialog = name; return { modal: { name } }; },
+        confirmDuplicate: async (books, context) => {
+            calls.confirms.push({ books, context });
+            return typeof confirmDuplicate === 'function' ? confirmDuplicate(books, context) : false;
+        },
+    };
+    return { deps, calls, toasts, names, settings };
+}
+
+test('memory duplicate guard cancels without writes when the same named memory book is already bound', async () => {
+    const existing = '勇者-数据库记忆';
+    const fixture = memoryCreationFixture({ extraBooks: [existing], confirmDuplicate: async () => false });
+    const result = await createDatabaseMemoryWorldbookForCurrentCharacter(fixture.deps);
+    assert.deepEqual(result, { ok: false, reason: 'existing-cancelled', existingBooks: [existing] });
+    assert.equal(fixture.calls.confirms.length, 1);
+    assert.deepEqual(fixture.calls.confirms[0].books, [existing]);
+    assert.equal(fixture.calls.latest, 0, 'cancelled creation does not read the worldbook name list');
+    assert.equal(fixture.calls.saves.length, 0);
+    assert.equal(fixture.calls.binds.length, 0);
+    assert.equal(fixture.calls.settingsSaves, 0);
+    assert.equal(fixture.calls.dialog, '');
+    assert.deepEqual(fixture.toasts, [], 'cancel is the safe path and does not show an error toast');
+
+    fixture.deps.getCharExtraBooks = async () => [];
+    const released = await createDatabaseMemoryWorldbookForCurrentCharacter(fixture.deps);
+    assert.equal(released.ok, true, 'the reentry lock is released after cancellation');
+    assert.equal(released.worldName, existing);
+});
+
+test('memory duplicate guard also detects an unrelated-named extra book assigned to the database group', async () => {
+    const assigned = '谢赢的旧资料';
+    const suffix = '勇者-数据库记忆（1）';
+    const settings = {
+        groups: [{ id: 'manual-group', name: '手工分组' }, { id: 'db-group', name: '数据库' }],
+        assignments: { [assigned]: 'db-group', [suffix]: undefined, Keep: 'manual-group' },
+        charBookOverrides: {},
+    };
+    const fixture = memoryCreationFixture({ extraBooks: [assigned, suffix, 'Keep'], settings, confirmDuplicate: async () => false });
+    const result = await createDatabaseMemoryWorldbookForCurrentCharacter(fixture.deps);
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'existing-cancelled');
+    assert.deepEqual(result.existingBooks, [assigned, suffix], 'database assignment and memory-name suffix both trigger the guard');
+    assert.equal(fixture.calls.saves.length, 0);
+    assert.equal(fixture.calls.binds.length, 0);
+    assert.equal(fixture.calls.settingsSaves, 0);
+    assert.equal(settings.assignments[assigned], 'db-group', 'existing assignments are untouched');
+    assert.equal(settings.assignments.Keep, 'manual-group');
+    assert.deepEqual(fixture.toasts, []);
+});
+
+test('memory duplicate guard continues to create a unique book and mount it when confirmed', async () => {
+    const existing = '勇者-数据库记忆';
+    const settings = { groups: [], assignments: { [existing]: 'old-group' }, charBookOverrides: {} };
+    const fixture = memoryCreationFixture({ extraBooks: [existing], settings, confirmDuplicate: async () => true });
+    fixture.names.push(existing);
+    const result = await createDatabaseMemoryWorldbookForCurrentCharacter(fixture.deps);
+    assert.equal(result.ok, true);
+    assert.equal(fixture.calls.confirms.length, 1);
+    assert.deepEqual(fixture.calls.confirms[0].books, [existing]);
+    assert.notEqual(result.worldName, existing);
+    assert.match(result.worldName, /^勇者-数据库记忆 \(\d+\)$/);
+    assert.deepEqual(fixture.calls.saves.map((item) => item.name), [result.worldName]);
+    assert.deepEqual(fixture.calls.binds, [{ avatar: 'hero.png', name: result.worldName, options: { kind: 'extra' } }]);
+    assert.equal(fixture.calls.settingsSaves, 1);
+    assert.equal(fixture.calls.dialog, result.worldName);
+    const dbGroup = settings.groups.find((group) => group.name === '数据库');
+    assert.ok(dbGroup);
+    assert.equal(settings.assignments[result.worldName], dbGroup.id);
+    assert.equal(settings.assignments[existing], 'old-group', 'the pre-existing binding/assignment stays intact');
+    assert.equal(fixture.toasts.length, 0);
+});
+
+test('memory creation proceeds directly without confirmation when no database memory book is bound', async () => {
+    const settings = {
+        groups: [{ id: 'manual-group', name: '手工分组' }],
+        assignments: { '普通附加书': 'manual-group' },
+        charBookOverrides: {},
+    };
+    const fixture = memoryCreationFixture({ extraBooks: ['普通附加书'], settings, confirmDuplicate: () => { throw new Error('must not ask'); } });
+    const result = await createDatabaseMemoryWorldbookForCurrentCharacter(fixture.deps);
+    assert.equal(result.ok, true);
+    assert.equal(result.worldName, '勇者-数据库记忆');
+    assert.equal(fixture.calls.confirms.length, 0);
+    assert.equal(fixture.calls.saves.length, 1);
+    assert.equal(fixture.calls.binds.length, 1);
+    assert.equal(fixture.calls.settingsSaves, 1);
+    assert.deepEqual(fixture.toasts, []);
+});
+
+test('duplicate memory dialog shows existing names and returns safe copy/cancel/continue decisions', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevNavigator = globalThis.navigator;
+    try {
+        let copied = '';
+        Object.defineProperty(globalThis, 'navigator', {
+            value: { clipboard: { writeText: async (text) => { copied = text; } } },
+            configurable: true,
+        });
+        const toasts = [];
+        const first = openDatabaseMemoryDuplicateDialog(['勇者-数据库记忆', '备用记忆'], { toast: (...args) => toasts.push(args) });
+        const modal = dom.doc.querySelector('.wbo-db-memory-duplicate-modal');
+        assert.ok(modal);
+        assert.match(modal.textContent, /当前角色已绑定数据库记忆书/);
+        assert.match(modal.textContent, /当前角色已绑定以下数据库记忆书：/);
+        assert.match(modal.textContent, /勇者-数据库记忆/);
+        assert.match(modal.textContent, /备用记忆/);
+        assert.match(modal.textContent, /同一角色通常只需绑定 1 本记忆书，切换对话时数据库会自动更新内容；同时绑定多本可能造成串记忆。/);
+        const buttons = [...modal.querySelectorAll('.wbo-db-memory-footer > .wbo-btn')].map((button) => button.textContent.trim());
+        assert.deepEqual(buttons, ['复制已有书名', '取消', '仍要新建']);
+        const copyBtn = modal.querySelector('[data-db-memory-duplicate-copy]');
+        copyBtn.click();
+        for (let i = 0; i < 20 && copyBtn.textContent.trim() !== '已复制'; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.equal(copied, '勇者-数据库记忆');
+        assert.equal(copyBtn.textContent.trim(), '已复制');
+        assert.deepEqual(toasts, [['success', '已复制']]);
+        modal.querySelector('[data-db-memory-duplicate-cancel]')?.click();
+        assert.equal(await first, false);
+        assert.equal(dom.doc.querySelector('.wbo-db-memory-duplicate-modal'), null);
+
+        const second = openDatabaseMemoryDuplicateDialog(['勇者-数据库记忆'], { toast: () => {} });
+        dom.doc.querySelector('.wbo-db-memory-duplicate-modal [data-db-memory-duplicate-continue]')?.click();
+        assert.equal(await second, true);
+        assert.equal(dom.doc.querySelector('.wbo-db-memory-duplicate-modal'), null);
+    } finally {
+        Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
         dom.restore();
     }
 });

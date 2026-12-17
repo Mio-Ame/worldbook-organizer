@@ -3368,8 +3368,25 @@
     min-width: 76px !important;
 }
 
+.wbo-modal.wbo-db-memory-duplicate-modal .wbo-modal-footer.wbo-db-memory-footer > .wbo-btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 76px !important;
+}
+
 .wbo-db-memory-footer > .wbo-db-memory-undo {
     margin-inline-end: auto;
+}
+
+.wbo-db-memory-footer > .wbo-db-memory-duplicate-copy {
+    margin-inline-end: auto;
+}
+
+.wbo-db-memory-existing-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
 }
 
 @media (max-width: 680px) {

@@ -1035,6 +1035,125 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
     return { overlay, modal };
 }
 
+function getCharacterBoundExtraBooks(avatar, charLore = getCharLoreEntries()) {
+    const cleanAvatar = String(avatar ?? '').trim();
+    if (!cleanAvatar) return [];
+    const stem = cleanAvatar.replace(/\.[^/.]+$/, '');
+    const wanted = new Set([cleanAvatar.toLowerCase(), stem.toLowerCase()]);
+    const books = [];
+    const seen = new Set();
+    for (const entry of Array.isArray(charLore) ? charLore : []) {
+        if (!entry || typeof entry !== 'object') continue;
+        const names = [entry.name, entry.avatar]
+            .filter((value) => typeof value === 'string' && value.trim())
+            .map((value) => value.trim());
+        const matchesCharacter = names.some((name) => {
+            const candidateStem = name.replace(/\.[^/.]+$/, '');
+            return wanted.has(name.toLowerCase()) || wanted.has(candidateStem.toLowerCase());
+        });
+        if (!matchesCharacter) continue;
+        for (const value of Array.isArray(entry.extraBooks) ? entry.extraBooks : []) {
+            const book = String(value ?? '').trim();
+            if (!book || seen.has(book)) continue;
+            seen.add(book);
+            books.push(book);
+        }
+    }
+    return books;
+}
+
+function findExistingDatabaseMemoryBooks({ baseName, settings, extraBooks }) {
+    const books = Array.isArray(extraBooks) ? extraBooks : [];
+    if (books.length === 0) return [];
+    const groups = Array.isArray(settings?.groups) ? settings.groups : [];
+    const databaseGroupIds = new Set(groups
+        .filter((group) => String(group?.name ?? '').trim() === DATABASE_GROUP_NAME)
+        .map((group) => String(group?.id ?? '').trim())
+        .filter(Boolean));
+    const assignments = settings?.assignments && typeof settings.assignments === 'object' ? settings.assignments : {};
+    const existing = [];
+    const seen = new Set();
+    for (const value of books) {
+        const book = String(value ?? '').trim();
+        if (!book || seen.has(book)) continue;
+        const assignedGroup = String(assignments[book] ?? '').trim();
+        const memoryName = book === baseName || book.startsWith(baseName) || book.includes('数据库记忆');
+        const inDatabaseGroup = Boolean(assignedGroup && (databaseGroupIds.has(assignedGroup) || assignedGroup === DATABASE_GROUP_NAME));
+        if (!memoryName && !inDatabaseGroup) continue;
+        seen.add(book);
+        existing.push(book);
+    }
+    return existing;
+}
+
+/** Confirm whether to create another memory book when this character already has one bound. */
+export function openDatabaseMemoryDuplicateDialog(existingBooks, { toast = showToast } = {}) {
+    const books = (Array.isArray(existingBooks) ? existingBooks : [])
+        .map((name) => String(name ?? '').trim())
+        .filter(Boolean);
+    return new Promise((resolve) => {
+        let settled = false;
+        let copyFeedbackTimer = null;
+        let overlay = null;
+        const modalRef = createSubModal('当前角色已绑定数据库记忆书', `
+            <div class="wbo-step-scroll wbo-db-memory-created wbo-db-memory-duplicate">
+                <p class="wbo-db-subtitle">当前角色已绑定以下数据库记忆书：</p>
+                <div class="wbo-db-memory-existing-list">
+                    ${books.map((book) => `<div class="wbo-db-memory-book-name" data-db-memory-existing-book>${esc(book)}</div>`).join('')}
+                </div>
+                <p class="wbo-db-note">同一角色通常只需绑定 1 本记忆书，切换对话时数据库会自动更新内容；同时绑定多本可能造成串记忆。</p>
+            </div>
+            <div class="wbo-modal-footer wbo-db-memory-footer">
+                <button type="button" class="wbo-btn wbo-db-memory-duplicate-copy" data-db-memory-duplicate-copy>复制已有书名</button>
+                <button type="button" class="wbo-btn" data-db-memory-duplicate-cancel>取消</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-db-memory-duplicate-continue>仍要新建</button>
+            </div>
+        `, {
+            stack: true, autoHeight: true, windowClass: 'wbo-db-memory-duplicate-modal',
+            onCleanup: () => {
+                if (copyFeedbackTimer) {
+                    clearTimeout(copyFeedbackTimer);
+                    copyFeedbackTimer = null;
+                }
+                if (!settled) {
+                    settled = true;
+                    resolve(false);
+                }
+            },
+        });
+        overlay = modalRef.overlay;
+        const modal = modalRef.modal;
+        const finish = (proceed) => {
+            if (settled) return;
+            settled = true;
+            resolve(Boolean(proceed));
+            closeSubModal({ overlay });
+        };
+        const copyBtn = modal.querySelector('[data-db-memory-duplicate-copy]');
+        const copyLabel = copyBtn?.textContent?.trim() || '复制已有书名';
+        copyBtn?.addEventListener('click', async () => {
+            if (settled || copyBtn.disabled || books.length === 0) return;
+            copyBtn.disabled = true;
+            let copied = false;
+            try { copied = await copyDatabaseBookName(books[0]); } finally { if (copyBtn.isConnected) copyBtn.disabled = false; }
+            if (settled) return;
+            if (!copied) {
+                toast('warning', '复制失败，请手动复制书名');
+                return;
+            }
+            copyBtn.textContent = '已复制';
+            toast('success', '已复制');
+            if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+            copyFeedbackTimer = setTimeout(() => {
+                copyFeedbackTimer = null;
+                if (copyBtn.isConnected) copyBtn.textContent = copyLabel;
+            }, 1400);
+        });
+        modal.querySelector('[data-db-memory-duplicate-cancel]')?.addEventListener('click', () => finish(false));
+        modal.querySelector('[data-db-memory-duplicate-continue]')?.addEventListener('click', () => finish(true));
+    });
+}
+
 /**
  * One-click creation of a role's dedicated database memory worldbook:
  * create a unique empty book under write lock, attach as EXTRA (never primary), then assign to WBO 「数据库」.
@@ -1061,6 +1180,8 @@ async function createDatabaseMemoryWorldbookUnlocked({
         if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
         else saveSettings();
     },
+    getCharExtraBooks = (characterAvatar) => getCharacterBoundExtraBooks(characterAvatar, getCharLoreEntries()),
+    confirmDuplicate = openDatabaseMemoryDuplicateDialog,
     toast = showToast,
     openCreatedDialog = openDatabaseMemoryCreatedDialog,
 } = {}) {
@@ -1073,6 +1194,24 @@ async function createDatabaseMemoryWorldbookUnlocked({
     const displayName = String(card.name || card.data?.name || cleanAvatar.replace(/\.[^.]+$/, '')).trim();
     const safeName = displayName.replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim() || '角色';
     const baseName = `${safeName}-数据库记忆`;
+    let existingBooks = [];
+    try {
+        const currentSettings = getAppSettings();
+        const boundExtraBooks = await getCharExtraBooks(cleanAvatar, currentSettings);
+        existingBooks = findExistingDatabaseMemoryBooks({
+            baseName,
+            settings: currentSettings,
+            extraBooks: boundExtraBooks,
+        });
+    } catch { existingBooks = []; }
+    if (existingBooks.length > 0) {
+        let proceed = false;
+        try {
+            const decision = await confirmDuplicate(existingBooks, { safeName, baseName, charName: displayName });
+            proceed = decision === true || decision?.proceed === true || decision?.confirmed === true || decision?.ok === true;
+        } catch { proceed = false; }
+        if (!proceed) return { ok: false, reason: 'existing-cancelled', existingBooks };
+    }
     let targetName = '';
     let created = false;
     for (let attempt = 0; attempt < 8; attempt += 1) {
