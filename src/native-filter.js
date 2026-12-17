@@ -2069,18 +2069,17 @@ function syncSplitGlobalSearch(select = getPrimaryGlobalSelectEl()) {
     const field = select.parentElement?.querySelector('.select2-selection .select2-search__field');
     // 手机上不论哪种模式都要屏蔽原生内联搜索：它会自动抢焦点、弹软键盘，
     // 用户还会以为在原生板块里搜索（真机 2026-11-30：merged 模式下这段没跑，所以一直弹）。
-    const phoneLike = isPhoneLike();
-    const split = _latestSettings?.nativeQuickActionsMode === 'split' || phoneLike;
     const previous = _splitGlobalSearchStates.get(select);
-    if (split && field && previous?.field === field) return;
+    if (field && previous?.field === field) return;
     previous?.cleanup?.();
     _splitGlobalSearchStates.delete(select);
-    if (!split) return;
     if (!(field instanceof HTMLElement)) return;
     const selectionHost = select.parentElement;
-    const before = { readOnly: field.readOnly, inputMode: field.getAttribute('inputmode') };
+    const before = { readOnly: field.readOnly, inputMode: field.getAttribute('inputmode'), tabIndex: field.getAttribute('tabindex') };
     field.readOnly = true;
     field.setAttribute('inputmode', 'none');
+    field.setAttribute('tabindex', '-1');
+    field.setAttribute('data-wbo-inline-search-isolated', '1');
     const onFocus = () => {
         field.blur();
         pushDiagTrace('global-search:inline-focus-blocked=1');
@@ -2100,6 +2099,9 @@ function syncSplitGlobalSearch(select = getPrimaryGlobalSelectEl()) {
             field.readOnly = before.readOnly;
             if (before.inputMode === null) field.removeAttribute('inputmode');
             else field.setAttribute('inputmode', before.inputMode);
+            if (before.tabIndex === null) field.removeAttribute('tabindex');
+            else field.setAttribute('tabindex', before.tabIndex);
+            field.removeAttribute('data-wbo-inline-search-isolated');
         },
     });
 }

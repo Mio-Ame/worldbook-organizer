@@ -175,6 +175,31 @@ test('light SmartTheme tint with dark glass Select2 yields light dropdown ink an
     }
 });
 
+test('translucent host foreground keeps its alpha in dropdown ink and shell ink', () => {
+    const prevDoc = globalThis.document;
+    const prevGcs = globalThis.getComputedStyle;
+    const docEl = createEl('HTML');
+    const body = createEl('BODY');
+    globalThis.document = { documentElement: docEl, body, styleSheets: [] };
+    globalThis.getComputedStyle = (el) => el?.style || createStyle();
+    try {
+        const root = createEl('DIV', { className: 'select2-dropdown wbo-theme-light' });
+        const list = createEl('UL', { className: 'select2-results__options' });
+        list.parentElement = root;
+        root.style.backgroundColor = 'rgb(250, 250, 250)';
+        root.style.color = 'rgba(34, 34, 34, 0.55)';
+        list.style.backgroundColor = 'rgb(250, 250, 250)';
+        list.style.color = 'rgba(34, 34, 34, 0.55)';
+        const dispose = ensureDropdownSurface(root, list, null, { observe: false });
+        assert.equal(root.style.getPropertyValue('--wbo-dropdown-ink'), 'rgba(34, 34, 34, 0.550)');
+        assert.equal(root.style.getPropertyValue('--wbo-dropdown-shell-ink'), 'rgba(34, 34, 34, 0.550)');
+        dispose();
+    } finally {
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevGcs;
+    }
+});
+
 test('sampled dark mobile host overrides local tokens and search/pill text, icon and selected colors', () => {
     const css = read('styles/10-base-window.css');
     const tokenRule = css.match(/\.wbo-mp-popover\[data-wbo-palette="host"\]\[data-wbo-sampled-tone="dark"\] \{([\s\S]*?)\n\}/);

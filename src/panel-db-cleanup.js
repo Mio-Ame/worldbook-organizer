@@ -751,7 +751,7 @@ export async function openDatabaseGroupingModal() {
                     <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}" checked>
                     <strong>${esc(candidate.name)}</strong>
                 </label>
-                ${candidate.isCharBound ? '<div class="wbo-hint">角色附加世界书：归入后将同步设置 charBookOverrides，保持在「数据库」分组。</div>' : ''}
+                ${candidate.isCharBound ? '<div class="wbo-hint">角色附加世界书：归入后将保持在「数据库」分组，不会被自动移回角色分组。</div>' : ''}
             </section>`).join('')
             : '<p class="wbo-hint" data-db-group-empty>未发现可归类的数据库专用世界书。</p>';
     };

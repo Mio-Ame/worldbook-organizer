@@ -168,6 +168,12 @@ function cssRgba(channels) {
     return `rgba(${channels.slice(0, 3).map(Math.round).join(', ')}, ${Number(channels[3] ?? 1).toFixed(3)})`;
 }
 
+/** Preserve the host's soft translucent foreground alpha instead of forcing it to opaque black/white. */
+function cssInkColor(channels) {
+    const alpha = Number(channels[3] ?? 1);
+    return Number.isFinite(alpha) && alpha > 0 && alpha < 0.999 ? cssRgba(channels) : cssRgb(channels);
+}
+
 /** G1: a material with a real blur (5px+) keeps its translucency; solid compositing would kill it. */
 function backdropFilterOf(el) {
     const style = getComputedStyle(el);
@@ -960,7 +966,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.dataset.wboSampledTone = luminance(shellEffectivePaint) < 0.179 ? 'dark' : 'light';
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
-            const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
+            const shellInk = shellContrast >= 3 && shellForeground[3] > 0 ? cssInkColor(shellForeground)
                 : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             // WHY: borrowed theme probes provide paint, but the live dropdown owns the actual controls.
             const uncheckedMaterial = uncheckedControlMaterial(list, sampleList === list ? probe : visiblePaintProbe(list), surface);
@@ -1090,7 +1096,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             }
             const backingContrast = backingPlan?.minimumContrast ?? contrast;
             const ink = canApplyGlassBacking || (backingPlan && backingPlan.minimumContrast >= inkContrastFloor)
-                || contrast >= inkContrastFloor ? cssRgb(foreground)
+                || contrast >= inkContrastFloor ? cssInkColor(foreground)
                 : luminance(readableSurface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             root.style.setProperty('--wbo-dropdown-ink', ink);
             const comparisonBaseEstimated = surface[3] < 1 || Boolean(backdrop) || image?.image !== 'none';

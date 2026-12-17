@@ -516,7 +516,12 @@
     overflow-y: hidden;
     /* WHY: A scrolling rail must not widen an auto-sized popup and push its star buttons offscreen. */
     contain: inline-size paint;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+}
+
+.wbo-dd-pill-scroll::-webkit-scrollbar {
+    display: none;
+    height: 0;
 }
 
 .wbo-dd-filter-bar.is-expanded .wbo-dd-pill-scroll {
@@ -656,6 +661,7 @@
     gap: 6px;
     cursor: pointer !important;
     user-select: none;
+    font-weight: 500 !important;
     border-radius: 0;
     color: var(--wbo-dropdown-ink, currentColor) !important;
     -webkit-text-fill-color: var(--wbo-dropdown-ink, currentColor) !important;

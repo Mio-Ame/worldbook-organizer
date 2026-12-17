@@ -17,7 +17,6 @@ import {
     getCurrentCharacterAvatar,
     getPowerUserSettings,
 } from '../host.js';
-import { isPhoneLike } from '../core/env.js';
 import { pushCrumb } from '../core/crumbs.js';
 import { enforceSelect2GroupOrder } from './dropdown-order.js';
 import { pushDiagTrace, recordStickyProbe } from './diagnostics.js';
@@ -338,10 +337,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     let onSeparateCompositionEnd = null;
     let nativeSearchBox = null;
     let nativeSearchWasHidden = false;
-    // 手机上必须用「我们自己的」搜索框：原生 select2 的搜索会把软键盘顶起来，
-    // 而且用户会以为在原生板块里搜索（用户 2026-11-30 反馈）。所以手机一律走这条分支。
-    const phoneLikeSearch = isPhoneLike();
-    if (_latestSettings?.nativeQuickActionsMode === 'split' || phoneLikeSearch) {
+    // 电脑端与手机端统一使用下拉内独立搜索框，顶部内联输入由下方逻辑隔离。
+    {
         syncSplitGlobalSearch(globalSel);
         separateSearch = document.createElement('input');
         separateSearch.type = 'search';

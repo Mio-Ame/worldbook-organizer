@@ -1,12 +1,18 @@
 import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED } from './core.js';
-import { detectHostColorScheme, getCurrentEditorWorldName, getNativeGroupingState, locateEntryInNativeEditor, showToast } from './host.js';
+import {
+    detectHostColorScheme, getCachedWorldInfoEntrySummaries, getCurrentEditorWorldName, getNativeGroupingState, getSettings,
+    locateEntryInNativeEditor, showToast,
+} from './host.js';
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
 import { computeNativeMixLayout } from './entry-reorder.js';
 import { clearNativeLayout, ensureNativeTitleHeader, restoreNativeTitleHeader, syncNativeLayout, updateNativeLayout } from './native-view-layout.js';
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
+import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 
 const BUTTON_ID = 'weg-native-group-manager';
 const HEADING_CLASS = 'weg-native-group-heading';
 const COLLAPSED_CLASS = 'weg-native-group-collapsed';
+const DERIVED_DB_GROUP_PREFIX = 'weg-db-derived:';
 const NATIVE_UNDO_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 14-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg>';
 let visibleBook = null;
 let decoratedList = null;
@@ -23,6 +29,47 @@ let rowGroupIds = new WeakMap();
 let rowReadOnly = new WeakSet();
 let nativeUndoState = null;
 let nativeSession = 0;
+
+function collectNativeDatabaseSummaries(worldName, rows = []) {
+    const cached = getCachedWorldInfoEntrySummaries(worldName);
+    if (Array.isArray(cached) && cached.length > 0) return cached;
+    return (Array.isArray(rows) ? rows : []).map((row) => {
+        const uid = String(row.getAttribute?.('uid') ?? '').trim();
+        if (!uid) return null;
+        const commentEl = row.querySelector?.('textarea[name="comment"], .we-title');
+        const rawComment = String(commentEl?.value ?? commentEl?.textContent ?? '');
+        const keyEl = row.querySelector?.('textarea[name="key"], input[name="key"]');
+        const rawKeys = String(keyEl?.value ?? keyEl?.textContent ?? '');
+        return {
+            uid,
+            title: rawComment.trim() || `条目 #${uid}`,
+            rawComment,
+            keys: rawKeys.split(',').map((key) => key.trim()).filter(Boolean),
+            disabled: row.classList?.contains('disabledWIEntry') || false,
+        };
+    }).filter(Boolean);
+}
+
+/** Lazily derive database sections for the native drawer; no module load when the feature is off. */
+function getNativeDatabaseView(worldName, rows = []) {
+    const empty = { sections: [], readOnlyUids: new Set(), classifiedCount: 0, controlCount: 0 };
+    if (!worldName) return empty;
+    const settings = getSettings();
+    const config = getNativeGroupingState(worldName).config;
+    if (!isDatabaseAutoGroupingEnabled(settings, worldName, config)) return empty;
+    const module = peekDatabaseAutoGroupModule();
+    if (!module) {
+        void loadDatabaseAutoGroupModule(() => isDatabaseAutoGroupingEnabled(
+            getSettings(), worldName, getNativeGroupingState(worldName).config,
+        )).then((loaded) => {
+            if (!loaded || visibleBook !== worldName) return;
+            if (decoratedList?.isConnected) refreshNativeRows();
+            else if (typeof document !== 'undefined') syncNativeEntryGroups(nativeActions);
+        }).catch(() => { /* classifier unavailable: keep native custom-group rendering */ });
+        return empty;
+    }
+    return module.deriveDatabaseSections(collectNativeDatabaseSummaries(worldName, rows), config?.assignments || {});
+}
 
 function syncNativePinnedEntries(list, worldName, config) {
     let panel = document.getElementById('weg-native-pinned-entries');
@@ -138,6 +185,65 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
     // right edge only ever ends with the group switch and every row lines up.
     if (withUndo) parent.append(makeNativeUndoButton(resolveGroup));
     parent.append(count, toggle);
+}
+
+function appendDisclosureButton(parent, resolveGroup) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'weg-native-group-disclosure';
+    const icon = document.createElement('i');
+    icon.className = 'weg-native-group-chevron';
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon, document.createElement('span'));
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const groupId = resolveGroup();
+        const heading = groupHeadings.get(groupId);
+        if (!heading || !visibleBook) return;
+        const disclosure = heading.querySelector('.weg-native-group-disclosure');
+        if (disclosure.disabled) return;
+        const scroller = findScrollableContent(heading, document.getElementById('WorldInfo')?.parentElement);
+        const top = scroller?.getBoundingClientRect().top || 0;
+        const offset = Math.max(0, heading.getBoundingClientRect().top - top);
+        const collapsed = !collapsedGroups.delete(groupId);
+        if (collapsed) collapsedGroups.add(groupId);
+        refreshNativeRows();
+        restoreContentAnchor(scroller, heading, offset);
+        scheduleStickyUpdate();
+    });
+    parent.append(button);
+    return button;
+}
+
+function makeDerivedGroupControls(parent, resolveGroup) {
+    appendDisclosureButton(parent, resolveGroup);
+    const badge = document.createElement('span');
+    badge.className = 'weg-native-db-readonly-badge';
+    badge.textContent = '只读';
+    badge.title = '数据库自动分组（只读）';
+    badge.setAttribute('aria-label', '只读数据库分组');
+    const count = document.createElement('span');
+    count.className = 'weg-native-group-count';
+    parent.append(badge, count);
+}
+
+function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
+    parent.dataset.wegDerivedDb = '1';
+    parent.dataset.wegDbSection = sectionId || '';
+    parent.dataset.wegReadonly = 'true';
+    parent.classList.add('is-readonly');
+    parent.setAttribute('aria-readonly', 'true');
+    parent.dataset.wegGroupState = 'on';
+    const disclosure = parent.querySelector('.weg-native-group-disclosure');
+    if (disclosure) {
+        if (disclosure.lastElementChild.textContent !== name) disclosure.lastElementChild.textContent = name;
+        disclosure.disabled = false;
+        setAttributeIfChanged(disclosure, 'aria-expanded', String(!collapsed));
+        setAttributeIfChanged(disclosure, 'title', `折叠/展开只读数据库分组「${name}」`);
+    }
+    const count = parent.querySelector('.weg-native-group-count');
+    const label = `${total} 条`;
+    if (count && count.textContent !== label) count.textContent = label;
 }
 
 async function toggleNativeGroup(groupId) {
@@ -271,8 +377,10 @@ function buildDragGeometry() {
         const rect = element.getBoundingClientRect();
         if (rect.height <= 0) continue;
         if (element.classList.contains(HEADING_CLASS)) {
+            if (element.dataset.wegDerivedDb === '1') continue;
             blocks.push({ type: 'group', groupId: element.dataset.groupId, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
         } else if (element.classList.contains('world_entry') && element.hasAttribute('uid')) {
+            if (element.dataset.wegNativeDerivedMember === '1') continue;
             const groupId = rowGroupIds.get(element) || SPECIAL_GROUP_UNGROUPED;
             blocks.push({
                 type: groupId === SPECIAL_GROUP_UNGROUPED ? 'top' : 'member',
@@ -446,6 +554,12 @@ function updateStickyGroup() {
     const id = groupMarkers[low - 1]?.dataset.groupId;
     const heading = groupHeadings.get(id);
     const show = Boolean(heading && !collapsedGroups.has(id));
+    const derived = heading?.dataset?.wegDerivedDb === '1';
+    if (stickyBar) stickyBar.hidden = Boolean(show && derived);
+    if (derived) {
+        controls.hidden = true;
+        return;
+    }
     controls.hidden = !show;
     if (!show) return;
     if (controls.dataset.groupId !== id) controls.dataset.groupId = id;
@@ -480,6 +594,7 @@ function syncStickyBar(list) {
         stickyBar?.remove();
         stickyBar = document.createElement('div');
         stickyBar.className = 'weg-native-list-sticky';
+        stickyBar.hidden = false;
         const bar = document.createElement('div');
         const controls = document.createElement('div');
         controls.className = 'weg-native-sticky-group';
@@ -518,12 +633,13 @@ export function syncNativeEntryGroupsTheme(settings = null) {
 }
 
 function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) {
-    if (!config?.groups?.length) {
+    const rows = [...(list?.querySelectorAll('.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)') || [])];
+    if (!visibleBook || !rows?.length) {
         clearNativeGroupRows();
         return;
     }
-    const rows = [...(list?.querySelectorAll('.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)') || [])];
-    if (!visibleBook || !rows?.length) {
+    const databaseView = getNativeDatabaseView(visibleBook, rows);
+    if (!config?.groups?.length && !databaseView.sections.length) {
         clearNativeGroupRows();
         return;
     }
@@ -543,12 +659,35 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     }
     syncNativeEntryGroupsTheme(themeSettings || {});
     const groups = new Map((config?.groups || []).map((group) => [group.id, group]));
+    const rowsByUid = new Map(rows.map((row) => [String(row.getAttribute('uid')), row]));
+    const derivedGroups = new Map();
+    const derivedByUid = new Map();
+    for (const section of databaseView.sections || []) {
+        const groupId = `${DERIVED_DB_GROUP_PREFIX}${section.id}`;
+        const members = (section.entries || []).map((entry) => String(entry?.uid ?? ''))
+            .filter((uid) => uid && rowsByUid.has(uid) && !config?.assignments?.[uid]);
+        if (members.length === 0) continue;
+        derivedGroups.set(groupId, { section, groupId, name: section.name || section.id, members });
+        for (const uid of members) if (!derivedByUid.has(uid)) derivedByUid.set(uid, groupId);
+    }
     const getGroupId = (uid) => {
+        const derived = derivedByUid.get(String(uid));
+        if (derived) return derived;
         const assigned = config?.assignments?.[uid];
         return groups.has(assigned) ? assigned : SPECIAL_GROUP_UNGROUPED;
     };
-    const layout = computeNativeMixLayout(config, rows.map((row) => row.getAttribute('uid')));
-    const readOnlyUids = nativeActions?.getReadOnlyUids?.(visibleBook, rows) || new Set();
+    const layout = computeNativeMixLayout(config, rows.map((row) => row.getAttribute('uid')).filter((uid) => !derivedByUid.has(String(uid))));
+    let derivedOrder = 0;
+    for (const value of layout.groupOrder.values()) derivedOrder = Math.max(derivedOrder, value + 1);
+    for (const value of layout.rowOrder.values()) derivedOrder = Math.max(derivedOrder, value + 1);
+    // WHY: database-derived folders always sit below custom groups and ordinary top-level entries.
+    for (const [groupId, derived] of derivedGroups) {
+        layout.groupOrder.set(groupId, derivedOrder++);
+        layout.groupMembers.set(groupId, derived.members);
+        for (const uid of derived.members) layout.rowOrder.set(uid, derivedOrder++);
+    }
+    const readOnlyUids = new Set(nativeActions?.getReadOnlyUids?.(visibleBook, rows) || []);
+    for (const uid of databaseView.readOnlyUids || []) readOnlyUids.add(String(uid));
     rowGroupIds = new WeakMap();
     rowReadOnly = new WeakSet();
     list.classList.toggle('weg-native-sorted-groups', true);
@@ -556,11 +695,15 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         const uid = row.getAttribute('uid');
         const groupId = getGroupId(uid);
         rowGroupIds.set(row, groupId);
+        const isDerivedMember = derivedByUid.has(String(uid));
         const isReadOnly = readOnlyUids.has(String(uid ?? ''));
         if (isReadOnly) rowReadOnly.add(row);
         row.classList.toggle('weg-native-db-readonly', isReadOnly);
         if (isReadOnly) row.setAttribute('data-weg-db-readonly', '1');
         else row.removeAttribute('data-weg-db-readonly');
+        row.classList.toggle('weg-native-db-derived-member', isDerivedMember);
+        if (isDerivedMember) row.setAttribute('data-weg-native-derived-member', '1');
+        else row.removeAttribute('data-weg-native-derived-member');
         const handle = row.querySelector?.('.drag-handle');
         if (handle) {
             if (isReadOnly) {
@@ -599,7 +742,6 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     groupMarkers = [];
     groupHeadings.clear();
     ensureNativeTitleHeader(list);
-    const rowsByUid = new Map(rows.map((row) => [row.getAttribute('uid'), row]));
     const firstVisibleByGroup = new Map();
     for (const [groupId, members] of layout.groupMembers) {
         const first = members.find((uid) => rowsByUid.has(uid));
@@ -620,16 +762,32 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
 
         let heading = existingHeadings.get(groupId);
         const group = groups.get(groupId);
-        const name = group?.name || '未分组';
+        const derived = derivedGroups.get(groupId);
+        const name = group?.name || derived?.name || '未分组';
         if (!heading) {
             heading = document.createElement('div');
             heading.className = HEADING_CLASS;
         }
         if (heading.dataset.groupId !== groupId) heading.dataset.groupId = groupId;
-        if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
+        if (derived) {
+            heading.classList.add('weg-native-db-derived');
+            if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
+                || !heading.querySelector(':scope > .weg-native-db-readonly-badge')
+                || !heading.querySelector(':scope > .weg-native-group-count')
+                || heading.querySelector(':scope > .weg-native-group-switch')) {
+                heading.replaceChildren();
+                makeDerivedGroupControls(heading, () => heading.dataset.groupId);
+            }
+        } else if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
             || !heading.querySelector(':scope > [data-weg-native-group-toggle]')
             || !heading.querySelector(':scope > .weg-native-group-count')
             || !heading.querySelector(':scope > .weg-native-group-undo > svg')) {
+            heading.classList.remove('weg-native-db-derived');
+            heading.classList.remove('is-readonly');
+            delete heading.dataset.wegDerivedDb;
+            delete heading.dataset.wegDbSection;
+            delete heading.dataset.wegReadonly;
+            heading.removeAttribute('aria-readonly');
             heading.replaceChildren();
             makeGroupControls(heading, () => heading.dataset.groupId);
         }
@@ -637,7 +795,8 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (row.previousElementSibling !== heading) row.before(heading);
         usedHeadings.add(heading);
         const { total, enabled } = groupCounts.get(groupId) || { total: 0, enabled: 0 };
-        updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, partial,
+        if (derived) updateDerivedGroupControls(heading, name, collapsed, total, derived.section.id);
+        else updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, partial,
             Boolean(config?.pausedGroupStates?.[groupId]));
         groupHeadings.set(groupId, heading);
     }
@@ -671,7 +830,17 @@ export function syncNativeEntryGroups(actions) {
 export function revealNativeEntryGroup(worldName, uid) {
     if (visibleBook !== worldName) return;
     const { config } = getNativeGroupingState(worldName);
-    const groupId = config?.assignments?.[uid] || SPECIAL_GROUP_UNGROUPED;
+    let groupId = config?.assignments?.[uid] || SPECIAL_GROUP_UNGROUPED;
+    if (groupId === SPECIAL_GROUP_UNGROUPED && decoratedList) {
+        const rows = [...decoratedList.querySelectorAll('.world_entry[uid]')];
+        const databaseView = getNativeDatabaseView(worldName, rows);
+        for (const section of databaseView.sections || []) {
+            if ((section.entries || []).some((entry) => String(entry?.uid ?? '') === String(uid))) {
+                groupId = `${DERIVED_DB_GROUP_PREFIX}${section.id}`;
+                break;
+            }
+        }
+    }
     if (collapsedGroups.delete(groupId)) refreshNativeRows();
 }
 
@@ -703,9 +872,10 @@ function clearNativeGroupRows() {
     rowGroupIds = new WeakMap();
     rowReadOnly = new WeakSet();
     decoratedList.querySelectorAll(`.${HEADING_CLASS}`).forEach((heading) => heading.remove());
-    decoratedList.querySelectorAll(`.${COLLAPSED_CLASS}, .weg-native-group-start, .weg-native-group-member, .weg-native-db-readonly`).forEach((row) => {
-        row.classList.remove(COLLAPSED_CLASS, 'weg-native-group-start', 'weg-native-group-member', 'weg-native-db-readonly');
+    decoratedList.querySelectorAll(`.${COLLAPSED_CLASS}, .weg-native-group-start, .weg-native-group-member, .weg-native-db-readonly, .weg-native-db-derived-member`).forEach((row) => {
+        row.classList.remove(COLLAPSED_CLASS, 'weg-native-group-start', 'weg-native-group-member', 'weg-native-db-readonly', 'weg-native-db-derived-member');
         row.removeAttribute('data-weg-db-readonly');
+        row.removeAttribute('data-weg-native-derived-member');
         const handle = row.querySelector?.('.drag-handle');
         if (handle) {
             handle.removeAttribute('aria-disabled');

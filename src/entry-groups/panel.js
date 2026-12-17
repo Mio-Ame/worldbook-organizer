@@ -342,6 +342,7 @@ function scheduleDatabaseTableRefresh(bookName) {
             || !isDatabaseAutoGroupingEnabled(getSettings(), bookName)) return;
         _databaseRefreshState = outcome.status === 'ready' ? 'ready' : outcome.status === 'error' ? 'error' : _databaseRefreshState;
         renderBodyAndFooterOnly();
+        syncAllNativeEntryPoints();
     }, 180);
 }
 
@@ -378,6 +379,7 @@ async function refreshDatabaseAutoGroupingForPreference(bookName) {
             return;
         }
         await loadBookIntoModal(bookName, { silent: true, preserveSelection: true });
+        syncAllNativeEntryPoints();
     } catch {
         if (_isOpen && _currentBook === bookName && _chatGeneration === chatGeneration
             && _databaseRefreshGeneration === refreshGeneration) {

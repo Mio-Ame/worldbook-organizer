@@ -152,6 +152,28 @@
     color: var(--weg-fg-muted, #8b8b8b);
 }
 
+#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading.weg-native-db-derived {
+    border-inline-start-color: color-mix(in srgb, var(--weg-accent, #548e82) 48%, var(--weg-border, #888));
+    background-color: color-mix(in srgb, var(--weg-bg-elevated, #ededeb) 88%, var(--weg-accent-soft, var(--weg-bg, #f5f5f3)));
+    color: var(--weg-fg, currentColor);
+}
+
+.weg-native-db-readonly-badge {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, var(--weg-accent, #548e82) 36%, var(--weg-border, #888));
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--weg-accent, #548e82) 10%, transparent);
+    color: var(--weg-fg-muted, var(--weg-fg, currentColor));
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.weg-native-group-heading.weg-native-db-derived > .weg-native-group-count {
+    color: var(--weg-fg-muted, currentColor);
+}
+
 .weg-native-group-heading[data-weg-group-state="on"] > .weg-native-group-disclosure {
     color: var(--weg-fg, currentColor);
     font-weight: 600;
