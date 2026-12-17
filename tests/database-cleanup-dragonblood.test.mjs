@@ -13,6 +13,8 @@ import {
     cleanDatabaseWorldbook,
     cleanDatabaseWorldbooks,
     openDatabaseCleanupModal,
+    saveDatabasePureCopies,
+    saveDatabasePureCopy,
     scanDatabaseCleanupEntries,
     scanDatabaseCleanupWorldbooks,
 } from '../src/panel-db-cleanup.js';
@@ -193,6 +195,117 @@ test('cleanup writes through the per-book lock, refreshes the list and reports s
     }
 });
 
+test('pure copy saves a filtered new worldbook without modifying the source and appends sequence on collision', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    try {
+        const books = new Map([
+            ['Book', {
+                entries: {
+                    0: entry(0, '普通手写条目'),
+                    1: entry(1, 'TavernDB-ACU-AgentWorldbookConfig: enabled'),
+                    2: entry(2, 'ACU-[scope]-总结条目1'),
+                    3: entry(3, '外部导入-用户资料'),
+                    4: entry(4, `角色原文 ${skillBlock}`),
+                },
+            }],
+        ]);
+        const originalBefore = clone(books.get('Book'));
+        let listRefreshes = 0;
+        const ctx = {
+            getWorldInfoNames: () => [...books.keys()],
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            extensionSettings: { worldbook_organizer: {} },
+            saveWorldInfo: async (name, payload) => { books.set(name, clone(payload)); },
+            updateWorldInfoList: async () => { listRefreshes += 1; },
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+            if (String(url).includes('/api/worldinfo/get')) {
+                return { ok: true, status: 200, json: async () => clone(books.get(body.name) || { entries: {} }) };
+            }
+            if (String(url).includes('/api/worldinfo/list')) {
+                return { ok: true, status: 200, json: async () => [...books.keys()].map((file_id) => ({ file_id })) };
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        };
+        const first = await saveDatabasePureCopy('Book', { cleanupDefault: true, cleanupImported: false, stripAgentMeta: false });
+        assert.equal(first.ok, true);
+        assert.equal(first.name, 'Book（纯净设定）');
+        assert.equal(first.removedCount, 2);
+        assert.equal(first.strippedCount, 0);
+        assert.deepEqual(books.get('Book'), originalBefore, 'source worldbook must stay untouched');
+        const copiedEntries = Object.values(books.get(first.name).entries);
+        assert.deepEqual(copiedEntries.map((item) => item.uid), [0, 3, 4]);
+        assert.equal(copiedEntries.find((item) => item.uid === 0).comment, '普通手写条目');
+        assert.equal(copiedEntries.find((item) => item.uid === 3).comment, '外部导入-用户资料');
+        assert.match(copiedEntries.find((item) => item.uid === 4).comment, /ACU_SKILL_META_START/);
+        assert.equal(listRefreshes, 1);
+
+        const second = await saveDatabasePureCopy('Book', { cleanupDefault: true, cleanupImported: true, stripAgentMeta: true });
+        assert.equal(second.ok, true);
+        assert.equal(second.name, 'Book（纯净设定） (1)');
+        assert.equal(second.removedCount, 3);
+        assert.equal(second.strippedCount, 1);
+        assert.deepEqual(books.get('Book'), originalBefore, 'source stays untouched after repeated copies');
+        assert.deepEqual(Object.values(books.get(second.name).entries).map((item) => item.uid), [0, 4]);
+        assert.equal(books.get(second.name).entries[4].content, 'body-4');
+        assert.equal(books.get(second.name).entries[4].comment, '角色原文');
+        assert.equal(listRefreshes, 2);
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('pure copy batch creates one filtered copy per selected source and reports saved totals', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    try {
+        const books = new Map([
+            ['Alpha', { entries: { 0: entry(0, 'Alpha 手写'), 1: entry(1, 'TavernDB-ACU-OutlineTable: x') } }],
+            ['Beta', { entries: { 0: entry(0, 'Beta 手写'), 1: entry(1, 'ACU-[scope]-重要人物条目1'), 2: entry(2, '外部导入-Beta') } }],
+        ]);
+        const before = new Map([...books].map(([name, book]) => [name, clone(book)]));
+        const ctx = {
+            getWorldInfoNames: () => [...books.keys()],
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            extensionSettings: { worldbook_organizer: {} },
+            saveWorldInfo: async (name, payload) => { books.set(name, clone(payload)); },
+            updateWorldInfoList: async () => {},
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+            if (String(url).includes('/api/worldinfo/get')) return { ok: true, status: 200, json: async () => clone(books.get(body.name) || { entries: {} }) };
+            if (String(url).includes('/api/worldinfo/list')) return { ok: true, status: 200, json: async () => [...books.keys()].map((file_id) => ({ file_id })) };
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        };
+        const outcome = await saveDatabasePureCopies([
+            { name: 'Alpha', cleanupDefault: true, cleanupImported: false, stripAgentMeta: false },
+            { name: 'Beta', cleanupDefault: true, cleanupImported: false, stripAgentMeta: false },
+        ]);
+        assert.equal(outcome.savedBooks, 2);
+        assert.deepEqual(outcome.savedNames, ['Alpha（纯净设定）', 'Beta（纯净设定）']);
+        assert.equal(outcome.failedBooks.length, 0);
+        assert.equal(books.get('Alpha').entries[0].comment, 'Alpha 手写');
+        assert.equal(books.get('Alpha').entries[1].comment, 'TavernDB-ACU-OutlineTable: x');
+        assert.deepEqual(Object.values(books.get('Alpha（纯净设定）').entries).map((item) => item.uid), [0]);
+        assert.deepEqual(Object.values(books.get('Beta（纯净设定）').entries).map((item) => item.uid), [0, 2]);
+        assert.equal(books.get('Beta').entries[1].comment, 'ACU-[scope]-重要人物条目1');
+        assert.deepEqual(books.get('Alpha'), before.get('Alpha'));
+        assert.deepEqual(books.get('Beta'), before.get('Beta'));
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('cleanup entry point stays lazy and the settings button is confined to the advanced pane', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const settings = read('src/panel-settings.js');
@@ -258,6 +371,8 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.equal(modal.querySelector('[data-db-cleanup-strip-meta]')?.checked, false);
         assert.match(modal.querySelector('[data-db-cleanup-strip-meta]')?.closest('label')?.textContent || '', /只清理注释块，绝不删除角色条目本身/);
         assert.equal(modal.querySelector('[data-db-cleanup-apply]')?.disabled, false);
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.textContent.trim(), '另存为纯净副本（不含数据库条目）');
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.disabled, false);
         modal.querySelector('.wbo-modal-close')?.click();
     } finally {
         globalThis.SillyTavern = prevST;

@@ -6,9 +6,9 @@
 
 import { createSubModal, esc } from './panel-window.js';
 import {
-    ensureWorldInfoModule, fetchWorldInfoUncached, getHostContext, getWorldNames, showToast, withWorldbookWriteLock,
+    ensureWorldInfoModule, fetchLatestWorldbookNamesForConflict, fetchWorldInfoUncached, getHostContext, getWorldNames, showToast, withWorldbookWriteLock,
 } from './host.js';
-import { deepClone } from './core.js';
+import { deepClone, resolveUniqueWorldbookName } from './core.js';
 import { isLowMemMobile } from './core/env.js';
 import {
     classifyDatabaseCleanupEntry, classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta,
@@ -175,7 +175,7 @@ export function cleanDatabaseCleanupPayload(payload, {
     };
 }
 
-async function saveCleanedWorldbook(bookName, payload) {
+async function saveWorldbookPayload(bookName, payload) {
     const ctx = getHostContext();
     let world = null;
     if (typeof ctx?.saveWorldInfo !== 'function' || typeof ctx?.updateWorldInfoList !== 'function') {
@@ -215,7 +215,7 @@ export async function cleanDatabaseWorldbook(bookName, {
             return { ok: true, deletedCount: 0, strippedCount: 0, changedCount: 0 };
         }
         try {
-            await saveCleanedWorldbook(clean, result.payload);
+            await saveWorldbookPayload(clean, result.payload);
         } catch (err) {
             return {
                 ok: false, deletedCount: 0, strippedCount: 0, changedCount: 0,
@@ -254,6 +254,80 @@ export async function cleanDatabaseWorldbooks(bookSelections, { signal, onProgre
         results, cleanedBooks, cleanedEntries, failedBooks,
         cancelled: Boolean(signal?.aborted),
     };
+}
+
+const sameWorldbookName = (left, right) => String(left ?? '').trim().toLowerCase() === String(right ?? '').trim().toLowerCase();
+
+/**
+ * Save a cleaned copy of one worldbook under a fresh name. The source book is read but
+ * never written; collision checks are repeated inside the target name's write lock.
+ */
+export async function saveDatabasePureCopy(bookName, {
+    cleanupDefault = true, cleanupImported = false, stripAgentMeta = false, extraReservedNames = [],
+} = {}) {
+    const sourceName = String(bookName ?? '').trim();
+    if (!sourceName) return { ok: false, error: '世界书名为空。' };
+    const payload = await fetchWorldInfoUncached(sourceName, { bypassInFlight: true });
+    if (!payload || typeof payload !== 'object' || !payload.entries) {
+        return { ok: false, error: `无法读取世界书「${sourceName}」。` };
+    }
+    const cleaned = cleanDatabaseCleanupPayload(payload, { cleanupDefault, cleanupImported, stripAgentMeta });
+    if (!cleaned.ok) return { ok: false, error: cleaned.error || '世界书数据无效，未另存副本。' };
+    const baseName = `${sourceName}（纯净设定）`;
+    const reserved = Array.isArray(extraReservedNames) ? extraReservedNames : [];
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+        const latest = await fetchLatestWorldbookNamesForConflict();
+        const knownNames = [...(Array.isArray(latest) ? latest : getWorldNames()), ...reserved];
+        const targetName = resolveUniqueWorldbookName(baseName, knownNames);
+        if (!targetName) return { ok: false, error: '无法生成纯净副本名称。' };
+        const outcome = await withWorldbookWriteLock(targetName, async () => {
+            const insideNames = await fetchLatestWorldbookNamesForConflict();
+            if (Array.isArray(insideNames) && insideNames.some((name) => sameWorldbookName(name, targetName))) {
+                return { collision: true };
+            }
+            try {
+                await saveWorldbookPayload(targetName, cleaned.payload);
+            } catch (err) {
+                return { ok: false, error: `另存纯净副本「${targetName}」失败：${err?.message || err}` };
+            }
+            const entries = cleaned.payload.entries;
+            const entryCount = Array.isArray(entries) ? entries.length : Object.keys(entries).length;
+            return {
+                ok: true, name: targetName, entryCount,
+                removedCount: cleaned.deletedCount, strippedCount: cleaned.strippedCount,
+            };
+        });
+        if (outcome.collision) continue;
+        return outcome;
+    }
+    return { ok: false, error: `无法为「${sourceName}」生成不重名的纯净副本名称。` };
+}
+
+/** Save pure copies sequentially for selected books; never modifies the original books. */
+export async function saveDatabasePureCopies(bookSelections, { signal, onProgress } = {}) {
+    const selections = (Array.isArray(bookSelections) ? bookSelections : [])
+        .filter((item) => item && item.selected !== false && String(item.name ?? '').trim());
+    const results = [];
+    const failedBooks = [];
+    const savedNames = [];
+    let savedBooks = 0;
+    let savedEntries = 0;
+    for (const selection of selections) {
+        if (signal?.aborted) break;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ name: selection.name, savedBooks, savedEntries }); } catch { /* ignore */ }
+        }
+        const result = await saveDatabasePureCopy(selection.name, { ...selection, extraReservedNames: savedNames });
+        results.push({ name: selection.name, ...result });
+        if (result.ok) {
+            savedBooks += 1;
+            savedEntries += Number(result.entryCount) || 0;
+            savedNames.push(result.name);
+        } else {
+            failedBooks.push({ name: selection.name, error: result.error });
+        }
+    }
+    return { results, savedBooks, savedEntries, savedNames, failedBooks, cancelled: Boolean(signal?.aborted) };
 }
 
 function renderCleanupBookHtml(book) {
@@ -306,6 +380,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         </div>
         <div class="wbo-modal-footer wbo-footer-pair">
             <button type="button" class="wbo-btn" data-db-cleanup-rescan>重新扫描</button>
+            <button type="button" class="wbo-btn" data-db-cleanup-save-copy disabled>另存为纯净副本（不含数据库条目）</button>
             <button type="button" class="wbo-btn wbo-btn-primary" data-db-cleanup-apply disabled>清理所选条目</button>
         </div>
     `, {
@@ -322,6 +397,7 @@ export async function openDatabaseCleanupModal(options = {}) {
     const resultEl = modal.querySelector('[data-db-cleanup-result]');
     const stripMetaInput = modal.querySelector('[data-db-cleanup-strip-meta]');
     const rescanBtn = modal.querySelector('[data-db-cleanup-rescan]');
+    const saveCopyBtn = modal.querySelector('[data-db-cleanup-save-copy]');
     const applyBtn = modal.querySelector('[data-db-cleanup-apply]');
 
     const collectSelections = () => results.map((book) => {
@@ -331,14 +407,17 @@ export async function openDatabaseCleanupModal(options = {}) {
         const importedChecked = Boolean(card?.querySelector('[data-db-cleanup-imported-check]')?.checked);
         return {
             name: book.name,
+            selected: bookChecked,
             cleanupDefault: bookChecked && book.defaultEntries.length > 0,
             cleanupImported: bookChecked && importedChecked && book.importedEntries.length > 0,
             stripAgentMeta: bookChecked && Boolean(stripMetaInput?.checked) && book.metaEntries.length > 0,
         };
     });
     const hasEffectiveSelection = () => collectSelections().some((item) => item.cleanupDefault || item.cleanupImported || item.stripAgentMeta);
+    const hasCheckedBook = () => collectSelections().some((item) => item.selected);
     const syncActionState = () => {
         if (applyBtn) applyBtn.disabled = closed || busy || !hasEffectiveSelection();
+        if (saveCopyBtn) saveCopyBtn.disabled = closed || busy || !hasCheckedBook();
         if (rescanBtn) rescanBtn.disabled = closed || busy;
     };
 
@@ -406,8 +485,36 @@ export async function openDatabaseCleanupModal(options = {}) {
         }
     };
 
+    const runSaveCopies = async () => {
+        if (closed || busy) return;
+        const selections = collectSelections().filter((item) => item.selected);
+        if (selections.length === 0) return;
+        busy = true;
+        applyController?.abort();
+        applyController = new AbortController();
+        if (resultEl) resultEl.textContent = '正在逐本另存纯净副本（原世界书不会改动）…';
+        syncActionState();
+        try {
+            const outcome = await saveDatabasePureCopies(selections, { signal: applyController.signal });
+            if (closed) return;
+            const stats = `已另存 ${outcome.savedBooks} 本纯净副本，共 ${outcome.savedEntries} 条（原世界书未改动）`;
+            if (resultEl) {
+                resultEl.textContent = outcome.failedBooks.length
+                    ? `${stats}；${outcome.failedBooks.length} 本失败：${outcome.failedBooks[0].error}`
+                    : `${stats}。`;
+            }
+            showToast(outcome.failedBooks.length ? 'warning' : 'success', outcome.failedBooks.length ? resultEl.textContent : stats);
+        } catch (err) {
+            if (!closed && resultEl) resultEl.textContent = `另存纯净副本失败：${err?.message || '写入新世界书出错'}`;
+        } finally {
+            busy = false;
+            if (!closed) syncActionState();
+        }
+    };
+
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
     rescanBtn?.addEventListener('click', () => { void runScan(); });
+    saveCopyBtn?.addEventListener('click', () => { void runSaveCopies(); });
     applyBtn?.addEventListener('click', () => { void runApply(); });
     await runScan();
 }
