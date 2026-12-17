@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
     classifyDatabaseEntry,
     deriveDatabaseSections,
@@ -117,6 +118,8 @@ test('summary section shows active mixed-light count only when both blue and gre
     // ACU switches only the recalled summary rows to constant/blue; unselected rows stay green.
     assert.match(mixedHtml, /本轮激活 1\/3/);
     assert.match(mixedHtml, /weg-db-derived-count">3<\/span>/);
+    assert.match(mixedHtml, /<span class="weg-db-derived-meta">\s*<span class="weg-db-derived-active">本轮激活 1\/3<\/span>\s*<span class="weg-db-derived-lock">只读视图<\/span>\s*<\/span>/);
+    assert.doesNotMatch(mixedHtml, /weg-db-derived-readonly/, 'derived rows do not repeat the header readonly badge');
 
     const allBlue = renderDatabaseSectionHtml({ id: 'db-summary', name: '数据库 · 纪要与总结', category: 'summary', entries: [mixed[0]] });
     assert.doesNotMatch(allBlue, /本轮激活/);
@@ -124,6 +127,27 @@ test('summary section shows active mixed-light count only when both blue and gre
     assert.doesNotMatch(allGreen, /本轮激活/);
     const custom = renderDatabaseSectionHtml({ id: 'db-custom', name: '数据库 · 自定义表格', category: 'custom', entries: mixed });
     assert.doesNotMatch(custom, /本轮激活/);
+});
+
+test('derived database headers keep the count after the name and align active/lock badges in a right-side group', () => {
+    const css = readFileSync(new URL('../src/entry-groups/style.css', import.meta.url), 'utf8');
+    const nameRule = css.match(/\.weg-db-derived-name \{([\s\S]*?)\n\}/);
+    assert.ok(nameRule);
+    assert.match(nameRule[1], /flex:\s*0 1 auto;/);
+    assert.match(nameRule[1], /overflow:\s*hidden;/);
+    assert.match(nameRule[1], /text-overflow:\s*ellipsis;/);
+    assert.match(nameRule[1], /white-space:\s*nowrap;/);
+    assert.doesNotMatch(nameRule[1], /flex:\s*1\s*;/);
+    const metaRule = css.match(/\.weg-db-derived-meta \{([\s\S]*?)\n\}/);
+    assert.ok(metaRule);
+    assert.match(metaRule[1], /display:\s*flex;/);
+    assert.match(metaRule[1], /margin-inline-start:\s*auto;/);
+    assert.match(metaRule[1], /flex:\s*0 0 auto;/);
+    const activeRule = css.match(/\.weg-db-derived-active \{([\s\S]*?)\n\}/);
+    assert.ok(activeRule);
+    assert.match(activeRule[1], /border-radius:\s*999px;/);
+    assert.match(activeRule[1], /background:\s*color-mix\(in srgb,\s*var\(--weg-accent/);
+    assert.doesNotMatch(css, /\.weg-db-derived-readonly\b/);
 });
 
 test('dedup scan and exact-delete verification ignore database projections and control entries', async () => {

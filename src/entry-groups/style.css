@@ -1924,6 +1924,7 @@
     isolation: isolate;
     opacity: 1;
     width: 100%;
+    box-sizing: border-box;
     min-height: 40px;
     padding: 0 12px;
     border: 0;
@@ -1950,22 +1951,61 @@
 
 .weg-db-derived-name {
     min-width: 0;
-    flex: 1;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 13px;
     font-weight: 600;
 }
 
-.weg-db-derived-count,
-.weg-db-derived-lock {
+.weg-db-derived-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: 0 0 auto;
+    min-width: 18px;
+    padding: 1px 5px;
+    border: 1px solid color-mix(in srgb, var(--weg-border) 85%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--weg-fg) 5%, transparent);
     color: var(--weg-fg-muted);
     font-size: 11px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+}
+
+.weg-db-derived-lock {
+    flex: 0 0 auto;
+    padding: 2px 6px;
+    border: 1px solid var(--weg-border);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--weg-fg) 4%, transparent);
+    color: var(--weg-fg-muted);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: nowrap;
+}
+
+.weg-db-derived-meta {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-inline-start: auto;
 }
 
 .weg-db-derived-active {
     flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border: 1px solid color-mix(in srgb, var(--weg-accent, #548e82) 34%, var(--weg-border, #888));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--weg-accent, #548e82) 9%, transparent);
     color: var(--weg-fg-muted);
     font-size: 11px;
+    line-height: 1.45;
     white-space: nowrap;
 }
 
@@ -1992,6 +2032,8 @@
 }
 
 .weg-db-derived-title {
+    grid-column: 1;
+    grid-row: 1;
     min-width: 0;
     overflow-wrap: anywhere;
     color: var(--weg-fg);
@@ -1999,21 +2041,19 @@
 }
 
 .weg-db-derived-keys {
+    grid-column: 1;
+    grid-row: 2;
     min-width: 0;
     color: var(--weg-fg-muted);
     font-size: 11px;
     overflow-wrap: anywhere;
 }
 
-.weg-db-derived-readonly {
+.weg-db-derived-row > .weg-agent-takeover-badge {
     grid-column: 2;
-    grid-row: 1 / span 2;
-    padding: 2px 5px;
-    border: 1px solid var(--weg-border);
-    border-radius: 4px;
-    color: var(--weg-fg-muted);
-    font-size: 10px;
-    white-space: nowrap;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
 }
 
 .weg-group-card.is-active-if {

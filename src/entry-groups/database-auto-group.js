@@ -120,7 +120,6 @@ export function renderDatabaseSectionHtml(section, { collapsed = false, entries 
             <span class="weg-db-derived-title">${escapeHtml(title)}</span>
             ${keys ? `<span class="weg-db-derived-keys">${escapeHtml(keys)}</span>` : ''}
             ${agentMetaHtml}
-            <span class="weg-db-derived-readonly">只读</span>
         </article>`;
     }).join('');
     return `<section class="weg-db-derived-card" data-weg-db-group="${escapeHtml(section.id)}">
@@ -128,8 +127,10 @@ export function renderDatabaseSectionHtml(section, { collapsed = false, entries 
             <i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron" aria-hidden="true"></i>
             <span class="weg-db-derived-name">${escapeHtml(section.name)}</span>
             <span class="weg-db-derived-count">${entries.length}</span>
-            ${summaryActivationHtml}
-            <span class="weg-db-derived-lock">只读视图</span>
+            <span class="weg-db-derived-meta">
+                ${summaryActivationHtml}
+                <span class="weg-db-derived-lock">只读视图</span>
+            </span>
         </button>
         ${collapsed ? '' : `<div class="weg-db-derived-list">${rowsHtml}</div>`}
     </section>`;

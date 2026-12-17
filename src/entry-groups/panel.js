@@ -85,7 +85,7 @@ import {
 } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
-import { hasAgentWorldbookMeta } from '../database-entry-detect.js';
+import { hasAgentWorldbookMeta, stripAgentWorldbookMeta } from '../database-entry-detect.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 const FLOATING_MENU_ID = 'weg-floating-menu';
@@ -3000,11 +3000,17 @@ function renderBodyAndFooterOnly() {
     });
     const databaseStatusLabel = {
         off: '已关闭',
-        ready: databaseRefreshMode === 'callback' ? '表格更新回调已连接' : '可手动刷新',
-        manual: '当前版本可手动刷新',
+        ready: '可手动刷新',
+        manual: '可手动刷新',
         refreshing: '正在刷新',
         error: '刷新失败，请手动重试',
     }[_databaseRefreshState] || '可手动刷新';
+    const databaseRecognizedCount = databaseView.classifiedCount;
+    const databaseStatusText = databaseRefreshMode === 'callback' && _databaseRefreshState === 'ready'
+        ? `已识别 ${databaseRecognizedCount} 条 · 自动同步中`
+        : ['refreshing', 'error'].includes(_databaseRefreshState)
+            ? `已识别 ${databaseRecognizedCount} 条 · ${databaseStatusLabel}`
+            : `已识别 ${databaseRecognizedCount} 条数据库条目`;
     if (databaseAutoToggle instanceof HTMLInputElement) {
         databaseAutoToggle.checked = isDatabaseAutoGroupingBookPreferenceEnabled(bookCfg);
         databaseAutoToggle.disabled = !_currentBook || _loadingBook || !settings.databaseAutoGroupingEnabled;
@@ -3014,7 +3020,7 @@ function renderBodyAndFooterOnly() {
         databaseAutoStatus.textContent = !_currentBook
             ? '选择世界书后继承默认设置'
             : databaseEnabled
-                ? `识别 ${databaseView.classifiedCount} 项 · ${databaseStatusLabel}`
+                ? databaseStatusText
                 : settings.databaseAutoGroupingEnabled === false ? '总开关已关闭；本书设置会保留' : '本书已关闭';
         const control = backdrop.querySelector('#weg-database-auto-control');
         if (control instanceof HTMLElement) {
@@ -3391,7 +3397,11 @@ function renderBodyAndFooterOnly() {
 function buildEntryRowInnerHtml(entry, isPinned = false) {
     const isEnabled = !entry.disabled;
     const isSelected = _selectedUids.has(entry.uid);
-    const agentTakeoverBadgeHtml = hasAgentWorldbookMeta(entry)
+    const hasAgentMeta = hasAgentWorldbookMeta(entry);
+    const displayTitle = hasAgentMeta
+        ? (stripAgentWorldbookMeta(entry.title) || entry.title)
+        : entry.title;
+    const agentTakeoverBadgeHtml = hasAgentMeta
         ? '<span class="weg-agent-takeover-badge" title="Agent 接管条目（只读）：保留原分组与原始标题" aria-label="Agent 接管（只读）">Agent 接管</span>'
         : '';
 
@@ -3424,7 +3434,7 @@ function buildEntryRowInnerHtml(entry, isPinned = false) {
     }
 
     const keysPreview = entry.keys.length > 0 ? `触发词：${entry.keys.join('、')}` : '无触发词';
-    const rowTooltip = `[#${entry.uid}] ${entry.title}\n${keysPreview}`;
+    const rowTooltip = `[#${entry.uid}] ${displayTitle}\n${keysPreview}`;
 
     const batchCheckboxHtml = _batchMode
         ? `<span class="weg-checkbox${isSelected ? ' is-checked' : ''}" aria-hidden="true">${isSelected ? '✓' : ''}</span>`
@@ -3437,7 +3447,7 @@ function buildEntryRowInnerHtml(entry, isPinned = false) {
                 ? '<span class="weg-entry-drag" data-weg-entry-drag title="拖动调整组内顺序"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>' : ''}
             <span class="weg-strategy-dot ${dotClass}" title="${esc(dotTitle)}"></span>
             <span class="weg-entry-uid" title="#${esc(entry.uid)}" hidden aria-hidden="true">#${esc(entry.uid)}</span>
-            <span class="weg-entry-title">${esc(entry.title)}</span>
+            <span class="weg-entry-title">${esc(displayTitle)}</span>
             ${agentTakeoverBadgeHtml}
             ${greetingBadgeHtml}
         </div>
@@ -3447,7 +3457,7 @@ function buildEntryRowInnerHtml(entry, isPinned = false) {
                 class="weg-switch weg-switch-sm${isEnabled ? ' is-on' : ''}"
                 role="switch"
                 aria-checked="${isEnabled ? 'true' : 'false'}"
-                aria-label="切换条目 ${esc(entry.title)}"
+                aria-label="切换条目 ${esc(displayTitle)}"
                 data-weg-entry-toggle="${esc(entry.uid)}"
                 data-weg-next-enabled="${isEnabled ? '0' : '1'}"
                 ${_writingToggle ? 'disabled' : ''}

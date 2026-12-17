@@ -207,8 +207,8 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                                 });
                             if (!row) return null;
                             const rowTitle = row.querySelector('.weg-entry-title, .weg-db-derived-title');
-                            const toggle = row.querySelector('[data-weg-entry-toggle], .weg-db-derived-readonly');
-                            return { title: rect(rowTitle), control: rect(toggle), visible: true };
+                            const toggle = row.querySelector('[data-weg-entry-toggle]');
+                            return { title: rect(rowTitle), control: toggle ? rect(toggle) : null, visible: true };
                         })(),
                     });
                 }
@@ -251,8 +251,10 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                 if (report.row?.visible) {
                     assert.ok(report.row.title.top >= report.bodyTop - 1 && report.row.title.bottom <= report.bodyBottom + 1,
                         `${viewport.name}: ${report.label} row title clips at viewport edge: ${JSON.stringify(report)}`);
-                    assert.ok(report.row.control.top >= report.bodyTop - 1 && report.row.control.bottom <= report.bodyBottom + 1,
-                        `${viewport.name}: ${report.label} row action clips at viewport edge: ${JSON.stringify(report)}`);
+                    if (report.row.control) {
+                        assert.ok(report.row.control.top >= report.bodyTop - 1 && report.row.control.bottom <= report.bodyBottom + 1,
+                            `${viewport.name}: ${report.label} row action clips at viewport edge: ${JSON.stringify(report)}`);
+                    }
                 }
             }
 

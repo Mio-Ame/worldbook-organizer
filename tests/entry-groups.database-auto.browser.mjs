@@ -399,6 +399,8 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             && firstView.summaryHead.width > 0 && firstView.bodyRect.width <= firstView.viewport.width + 1,
         'mobile section heading stays inside the viewport width');
         assert.doesNotMatch(firstView.status, /fixture|table|scope/i, 'status text must not reveal marker identifiers');
+        assert.match(firstView.status, /已识别 \d+ 条/);
+        assert.doesNotMatch(firstView.status, /表格更新回调已连接/, 'status uses normal-user sync wording');
         const databaseDiagnostic = await cdp.evalFn(async () => {
             const { buildDiagnosticReport } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/diag-report.js');
             const report = JSON.parse(buildDiagnosticReport('dev'));
