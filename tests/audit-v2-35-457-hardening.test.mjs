@@ -39,6 +39,7 @@ test('audit hardening guardrails: data-safety, memory, search and drag-race fixe
     const accordion = read('src/entry-accordion.js');
     const reorder = read('src/entry-groups/entry-reorder.js');
     const globalDd = read('src/native-filter/global-dropdown.js');
+    const scrollOcclusion = read('src/native-filter/scroll-occlusion.js');
     const projects = read('src/stitch-projects.js');
     const replaceHost = read('src/character-replace-host.js');
     const replacePanel = read('src/panel-character-replace.js');
@@ -66,7 +67,8 @@ test('audit hardening guardrails: data-safety, memory, search and drag-race fixe
     assert.match(accordion, /captureDropGeometry/);
     assert.match(reorder, /applyMove/);
     assert.match(stitch, /pendingMove = \{ x: moveEv\.clientX, y: moveEv\.clientY \}/);
-    assert.match(globalDd, /scheduleScrollSync/);
+    assert.match(scrollOcclusion, /scheduleScrollSync/);
+    assert.match(globalDd, /installGlobalScrollOcclusion/);
     // P1-2 / P1-3 / P1-4 / P1-5.
     assert.match(replaceHost, /wrapped\.wroteBook = wroteBook/);
     assert.match(replacePanel, /err\?\.wroteBook \|\| err\?\.importAttempted/);

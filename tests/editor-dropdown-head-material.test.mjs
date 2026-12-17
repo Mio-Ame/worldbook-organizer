@@ -116,3 +116,34 @@ test('transparent frosted editor material never receives an opaque warm shared-h
     });
     assert.equal(solid.cover, 'rgb(242, 242, 239)', 'ordinary opaque hosts keep their sampled opaque sticky cover');
 });
+
+test('foreign global dropdown follows host material and shares scroll occlusion wiring', () => {
+    const css = readFileSync(new URL('../styles/30-dropdown-select2.css', import.meta.url), 'utf8');
+    const foreignSource = readFileSync(new URL('../src/native-filter/foreign-grouper.js', import.meta.url), 'utf8');
+    const editorSource = readFileSync(new URL('../src/native-filter/editor-dropdown.js', import.meta.url), 'utf8');
+    const extrasSource = readFileSync(new URL('../src/native-filter/desktop-extras.js', import.meta.url), 'utf8');
+    const globalSource = readFileSync(new URL('../src/native-filter/global-dropdown.js', import.meta.url), 'utf8');
+
+    assert.match(foreignSource, /createHostWorldbookSurfaceReference\(surfaceContext, \{ excludeRoot: root, targetKind: 'select2' \}\)/);
+    assert.match(foreignSource, /getOutsideDropdownPalette\(\) === 'host'/);
+    assert.match(foreignSource, /data-wbo-foreign-surface/);
+    assert.match(foreignSource, /installGlobalScrollOcclusion\(list,/);
+    assert.match(editorSource, /installGlobalScrollOcclusion\(resultsList,/);
+    assert.match(extrasSource, /installGlobalScrollOcclusion\(resultsList,/);
+    assert.match(globalSource, /from '\.\/scroll-occlusion\.js'/);
+    assert.doesNotMatch(globalSource, /function installGlobalScrollOcclusion\(/);
+
+    const hostSurface = css.match(/\[data-wbo-foreign-surface="host"\] \{([\s\S]*?)\n\}/);
+    assert.ok(hostSurface);
+    assert.match(hostSurface[1], /background-color:\s*var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, transparent\)\) !important;/);
+    const hostGlass = css.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{\s*\[data-wbo-foreign-surface="host"\] \{([\s\S]*?)\n    \}/);
+    assert.ok(hostGlass);
+    assert.match(hostGlass[1], /backdrop-filter:\s*var\(--wbo-dropdown-shell-backdrop, none\) !important;/);
+    const glassSlot = css.match(/\[data-wbo-foreign-surface="host"\] \.wbo-foreign-bar-slot \{([\s\S]*?)\n\}/);
+    assert.ok(glassSlot);
+    assert.match(glassSlot[1], /background:\s*transparent !important;/);
+    assert.match(glassSlot[1], /box-shadow:\s*none !important;/);
+    const clipRule = css.match(/:is\(\.select2-results__option, \.wbo-foreign-option\)\[style\*="--wbo-global-book-clip"\] \{([\s\S]*?)\n\}/);
+    assert.ok(clipRule);
+    assert.match(clipRule[1], /clip-path:\s*inset\(var\(--wbo-global-book-clip\) 0 0\);/);
+});

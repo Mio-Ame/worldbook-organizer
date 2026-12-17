@@ -13,7 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, createHostWorldbookSurfaceReference, getOutsideDropdownPalette, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
 import { isBookVisibleInSelector } from '../core/classify.js';
@@ -21,6 +21,7 @@ import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, moun
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
 import { createForeignReopenGuard } from './foreign-reopen-guard.js';
+import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 import {
     ALL_PILL,
     GLOBALS_BLOCK,
@@ -250,7 +251,10 @@ function disposeForeignState(state) {
     state.search?.removeEventListener('input', state.onSearch);
     state.disposeBar?.();
     state.bar?.remove();
+    state.scrollOcclusion?.dispose();
+    state.scrollOcclusion = null;
     state.releaseSurface?.();
+    state.root?.removeAttribute?.('data-wbo-foreign-surface');
     state.list.style.removeProperty('--wbo-dropdown-book-size');
     if (state.list) clearForeignArtifacts(state.list);
 }
@@ -559,6 +563,7 @@ function applyForeignVisibility(state, action, foldedGid = '') {
     }
     state.observer.takeRecords();
     fitForeignList(state, action);
+    state.scrollOcclusion?.refresh();
     const sampled = [...heads].filter(([gid]) => gid === foldedGid);
     for (const entry of heads) if (entry[0] !== foldedGid && sampled.length < 3) sampled.push(entry);
     _foreignGroupingStats.headIcon = sampled.map(([gid, head]) => ({ gid, ...sampleFoldIcon(head) }));
@@ -655,10 +660,25 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             foldAll: { ..._latestSettings.dropdownCollapsed }, foldSingle: { ..._latestSettings.dropdownCollapsedSingle },
         };
         _foreignStates.set(list, state);
+        const surfaceContext = root.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
+            || document.getElementById('WorldInfo');
+        state.scrollOcclusion = installGlobalScrollOcclusion(list, {
+            titleSelector: '.wbo-foreign-group-head',
+            rowSelector: '.wbo-foreign-option',
+            topBandSelector: '.wbo-foreign-bar-slot, .wbo-foreign-dd-bar',
+            onUpdate: (titleOcclusion) => updateDropdownInstance('foreignGlobal', { titleOcclusion }),
+        });
         state.releaseSurface = ensureDropdownSurface(root, list, () => {
             syncPickerFontFollow(root);
             state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
             if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
+            if (getOutsideDropdownPalette() === 'host') {
+                if (root.getAttribute?.('data-wbo-foreign-surface') !== 'host') root.setAttribute?.('data-wbo-foreign-surface', 'host');
+            } else if (root.hasAttribute?.('data-wbo-foreign-surface')) root.removeAttribute?.('data-wbo-foreign-surface');
+        }, {
+            reference: () => getOutsideDropdownPalette() === 'host'
+                ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: root, targetKind: 'select2' })
+                : null,
         });
         root._wboRefreshSurface = state.releaseSurface.refresh;
         state.observer = new MutationObserver((records) => {
@@ -697,6 +717,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.mountAttempted = false;
         state.px = 0;
         state.observer.takeRecords();
+        state.scrollOcclusion?.refresh();
         return { matched: 0, heads: 0, bars: 0, pills: 0 };
     }
 
@@ -816,6 +837,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
+    state.scrollOcclusion?.refresh();
     state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every
     // grouping/fold pass so the export still has geometry even after teardown.

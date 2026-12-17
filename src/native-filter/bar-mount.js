@@ -917,8 +917,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 shellImageFromContext = true;
             }
             if (shellImageFromContext && referenceContextPaint[3] > 0) shellPaint = referenceContextPaint;
-            const shellBackdrop = (nativeEditorShell ? nativeEditorShell.backdrop : backdropFilterOf(sampleRoot)) || referenceContextBackdrop;
-            const listBackdrop = backdropFilterOf(sampleList);
+            let shellBackdrop = (nativeEditorShell ? nativeEditorShell.backdrop : backdropFilterOf(sampleRoot)) || referenceContextBackdrop;
+            let listBackdrop = backdropFilterOf(sampleList);
+            // A host reference without blur must not erase the target dropdown's own sampled glass.
+            const targetRootBackdrop = backdropFilterOf(root);
+            const targetListBackdrop = backdropFilterOf(list);
+            if (!shellBackdrop && targetRootBackdrop) shellBackdrop = targetRootBackdrop;
+            if (!listBackdrop && targetListBackdrop) listBackdrop = targetListBackdrop;
+            if (!backdrop && (targetRootBackdrop || targetListBackdrop)) backdrop = targetRootBackdrop || targetListBackdrop;
             const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
             const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage
                 : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };

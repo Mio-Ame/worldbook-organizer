@@ -7,6 +7,7 @@
  */
 
 import { SPECIAL_GROUPS, _latestClassification, _latestSettings, _observersActive, attachGroupedSelectControl, bindDrawerSafeBubbleGuard, bindSelect2PinHandlers, buildPopupGroupedSections, createDropdownFilterBar, customSelect2Matcher, ensureSelect2RowsHavePinBtn, escHtml, getCurrentCharacterAvatar, isNativeMobileSelectMode, mountDesktopBindingTheme, patchExistingSelect2InPlace, renderSelect2OptionResult, restoreSelect2Options, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 
 export const _extrasCleanups = new Map();
 
@@ -296,8 +297,15 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                     pillSections.push({ id: gid, label: lbl.replace(/\s*\((\d+)\)$/, '').trim() || lbl });
                 }
             });
-            if (pillSections.length < 2) return;
-
+            const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
+                titleSelector: '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading',
+                rowSelector: 'li.select2-results__option:not(.select2-results__option--group, .select2-results__message)',
+            });
+            cleanups.push(() => scrollOcclusion.dispose());
+            if (pillSections.length < 2) {
+                scrollOcclusion.refresh();
+                return;
+            }
             dropdownEl.querySelector('.wbo-dd-filter-bar')?.remove();
             const built = createDropdownFilterBar(pillSections, activePillId, '', { namesOnly: true });
             const barEl = built.barEl;
@@ -319,6 +327,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                     li.classList.toggle('wbo-dd-group-hidden', isIsolated && gid !== activePillId);
                     li.classList.toggle('wbo-dd-collapsed', !searching && !isIsolated && Boolean(localCollapsed[gid]));
                 });
+                scrollOcclusion.refresh();
             };
 
             barEl.addEventListener('mousedown', (ev) => ev.stopPropagation());
@@ -334,6 +343,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                 });
                 syncGroups();
                 resultsList.scrollTop = 0;
+                scrollOcclusion.refresh();
             });
 
             resultsList._wboExtrasState = {

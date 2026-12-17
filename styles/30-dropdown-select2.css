@@ -962,12 +962,12 @@ li.wbo-global-heading-slot > .wbo-global-group-heading {
     transform: rotate(-45deg);
 }
 
-:is(.wbo-global-group-head, .wbo-global-group-heading)[style*="--wbo-global-title-clip"] {
+:is(.wbo-global-group-head, .wbo-global-group-heading, .wbo-dd-group-head, .wbo-foreign-group-head)[style*="--wbo-global-title-clip"] {
     -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
     clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
 }
 
-.select2-results__option[style*="--wbo-global-book-clip"] {
+:is(.select2-results__option, .wbo-foreign-option)[style*="--wbo-global-book-clip"] {
     -webkit-clip-path: inset(var(--wbo-global-book-clip) 0 0);
     clip-path: inset(var(--wbo-global-book-clip) 0 0);
 }
@@ -1597,6 +1597,39 @@ li.wbo-dd-dupe-hidden {
     order: var(--wbo-foreign-order, 0);
 }
 
+.wbo-foreign-group-head[style*="--wbo-global-title-clip"] {
+    -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+    clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+}
+
+.wbo-foreign-option[style*="--wbo-global-book-clip"] {
+    -webkit-clip-path: inset(var(--wbo-global-book-clip) 0 0);
+    clip-path: inset(var(--wbo-global-book-clip) 0 0);
+}
+
+[data-wbo-foreign-surface="host"] {
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, transparent)) !important;
+    background-image: var(--wbo-dropdown-shell-image, none) !important;
+    background-size: var(--wbo-dropdown-shell-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    [data-wbo-foreign-surface="host"] {
+        -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+        backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
+    }
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-options,
+[data-wbo-foreign-surface="host"].wbo-foreign-options {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
 .wbo-foreign-bar-slot {
     position: sticky;
     top: 0;
@@ -1606,6 +1639,15 @@ li.wbo-dd-dupe-hidden {
     /* S1: cover the vendor search→bar gap and the bar's bottom edge so scrolling book
        text cannot show through either seam (both were 4px / rgba(0,0,0,0) before). */
     box-shadow: 0 -6px 0 var(--wbo-dropdown-base, Canvas), 0 6px 0 var(--wbo-dropdown-base, Canvas);
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-bar-slot {
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-dd-bar {
+    background: transparent !important;
 }
 
 /* H1: the sticky group head must sit below the sticky toolbar, not under it. */

@@ -24,6 +24,7 @@ import {
 } from './bar-mount.js';
 import { captureSelect2Fold } from './fold-control.js';
 import { decorateEditorGroupHeads, syncDesktopEditorSectionDividers } from './editor-group-heads.js';
+import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
     SEARCH_MATCHES_GROUP_ID,
@@ -109,6 +110,11 @@ export function enhanceOpenEditorDropdown() {
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, { fontSource: selectEl });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
+    const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
+        titleSelector: '.select2-results__group.wbo-dd-group-head, .wbo-global-group-heading',
+        rowSelector: 'li.select2-results__option:not(.select2-results__option--group, .select2-results__message)',
+        onUpdate: (titleOcclusion) => updateDropdownInstance('editor', { titleOcclusion }),
+    });
     resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
@@ -739,6 +745,7 @@ export function enhanceOpenEditorDropdown() {
         }
         _openDropdownResultsObserver?.takeRecords();
         applyDesktopResultsFit(resultsList);
+        scrollOcclusion.refresh();
     };;
     // Keep folding in the current group filter and leave search results visible.
     const unbindEditorFold = captureSelect2Fold(resultsList, () => [
@@ -1116,6 +1123,7 @@ export function enhanceOpenEditorDropdown() {
 
     const cleanup = () => {
         delete dropdownEl._wboRefreshSurface;
+        scrollOcclusion.dispose();
         releaseSurface();
         try { _releaseNativeSearchLock?.(); } catch { /* ignore */ }
         setReleaseNativeSearchLock(null);

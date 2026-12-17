@@ -6969,3 +6969,138 @@ test('273 settings: dropdown behavior, scoped exclusions, recognition, and compa
         });
     }
 });
+
+test('glass editor dropdown clips scrolled rows behind the sticky group heading', async (t) => {
+    await withHost(VIEWPORTS.desktop, ordinaryToolbarSeed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-glass-editor-occlusion-fixture';
+            style.textContent = '.select2-dropdown[data-wbo-instance-role="editor"]{'
+                + 'background-color:rgba(24,34,48,.38)!important;backdrop-filter:blur(12px)!important;'
+                + '-webkit-backdrop-filter:blur(12px)!important;color:rgb(240,245,250)!important}'
+                + '.select2-dropdown[data-wbo-instance-role="editor"] .select2-results__options,'
+                + '.select2-dropdown[data-wbo-instance-role="editor"] .select2-results__option{background-color:transparent!important}';
+            document.head.append(style);
+            jQuery('#world_editor_select').select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
+            const list = root?.querySelector('.select2-results__options');
+            return Boolean(list && list.querySelector('.wbo-dd-group-head')
+                && list.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').length >= 2);
+        });
+        const geometry = await cdp.evalFn(async () => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
+            const list = root.querySelector('.select2-results__options');
+            list.style.setProperty('height', '140px', 'important');
+            list.style.setProperty('max-height', '140px', 'important');
+            list.style.setProperty('overflow-y', 'auto', 'important');
+            const heads = [...list.querySelectorAll('.select2-results__group.wbo-dd-group-head')]
+                .filter((head) => head.getClientRects().length && head.getBoundingClientRect().height > 0);
+            const target = heads.find((head) => head.getBoundingClientRect().top > list.getBoundingClientRect().top + 20) || heads[1] || heads[0];
+            const listTop = list.getBoundingClientRect().top;
+            list.scrollTop += Math.max(28, target.getBoundingClientRect().top - listTop + 26);
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const rows = [...list.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)')]
+                .filter((row) => row.getClientRects().length && row.getBoundingClientRect().height > 0);
+            const clipped = rows.filter((row) => row.style.getPropertyValue('--wbo-global-book-clip'));
+            window.__wboGlassEditorClipRow = clipped[0] || null;
+            return {
+                scrollTop: list.scrollTop,
+                clippedCount: clipped.length,
+                clipValues: clipped.map((row) => getComputedStyle(row).clipPath),
+                diagnostics: list._wboGlobalTitleOcclusion || null,
+                rootBackdrop: getComputedStyle(root).backdropFilter,
+                headingBackdrop: getComputedStyle(heads[0]).backdropFilter,
+            };
+        });
+        t.diagnostic(JSON.stringify(geometry));
+        assert.ok(geometry.scrollTop > 0, 'editor results actually scrolled');
+        assert.ok(geometry.clippedCount >= 1, 'at least one row behind the sticky heading is visibly clipped');
+        assert.ok(geometry.clipValues.some((value) => /inset\(/.test(value)),
+            'clip-path consumes the shared book clip variable');
+        assert.ok(geometry.diagnostics?.clippedRows >= 1, 'occlusion diagnostics report clipped rows');
+        assert.match(geometry.rootBackdrop, /blur\(12px\)/);
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]'));
+        await pause(80);
+        const cleared = await cdp.evalFn(() => window.__wboGlassEditorClipRow?.style.getPropertyValue('--wbo-global-book-clip') ?? 'missing');
+        assert.equal(cleared, '', 'closing the editor clears every row clip property');
+    });
+});
+
+test('glass host material is inherited by the third-party global dropdown including its bar slot', async (t) => {
+    const books = ['Glass host book A', 'Glass host book B', 'Glass host book C'];
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true, themeMode: 'dark', themePalette: 'host',
+            outsideDropdownFollowHostTheme: true, groups: [{ id: 'glass-host-group', name: 'Glass host group' }],
+            assignments: Object.fromEntries(books.map((name) => [name, 'glass-host-group'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const style = document.createElement('style');
+            style.id = 'wbo-glass-foreign-host-fixture';
+            style.textContent = ':root{--SmartThemeBodyColor:rgb(240,245,250);--SmartThemeBlurTintColor:rgba(24,34,48,.55)}'
+                + 'body{background:rgb(14,24,38)!important}'
+                + '#WorldInfo,.drawer-content{background:rgba(14,24,38,.58)!important;backdrop-filter:blur(20px)!important;'
+                + '-webkit-backdrop-filter:blur(20px)!important;color:rgb(240,245,250)!important}'
+                + '.select2-dropdown{background-color:rgba(24,34,48,.42)!important;backdrop-filter:blur(20px)!important;'
+                + '-webkit-backdrop-filter:blur(20px)!important;color:rgb(240,245,250)!important}'
+                + '.select2-results__options{background-color:transparent!important;backdrop-filter:blur(20px)!important;'
+                + '-webkit-backdrop-filter:blur(20px)!important}'
+                + '.select2-results__option:not(.select2-results__option--group){background-color:rgba(255,255,255,.04)!important;color:rgb(240,245,250)!important}';
+            document.head.append(style);
+            const root = document.createElement('div');
+            root.id = 'wbo-glass-foreign';
+            root.className = 'glass-host-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:150px;width:400px;max-height:420px;z-index:30000;display:flex;flex-direction:column;background:transparent';
+            root.innerHTML = '<div><input class="glass-host-wi-global-selector-search" type="search" placeholder="search"></div>'
+                + '<div class="glass-host-wi-global-selector-options" style="overflow:auto;flex:1 1 auto"></div>';
+            names.forEach((name, index) => {
+                const row = document.createElement('div');
+                row.className = 'glass-host-wi-global-selector-option';
+                row.dataset.value = String(index);
+                row.textContent = name;
+                root.lastElementChild.append(row);
+            });
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, books);
+        await waitForCondition(cdp, () => document.querySelector('#wbo-glass-foreign')?.getAttribute('data-wbo-foreign-surface') === 'host'
+            && Boolean(document.querySelector('#wbo-glass-foreign .wbo-foreign-option')));
+        await cdp.evalFn(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const material = await cdp.evalFn(() => {
+            const root = document.getElementById('wbo-glass-foreign');
+            const slot = root.querySelector('.wbo-foreign-bar-slot');
+            const head = root.querySelector('.wbo-foreign-group-head');
+            const style = getComputedStyle(root);
+            return {
+                rootBackground: style.backgroundColor,
+                rootBackdrop: style.backdropFilter,
+                shellBaseVariable: style.getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                shellBackdropVariable: style.getPropertyValue('--wbo-dropdown-shell-backdrop').trim(),
+                slotBackground: slot ? getComputedStyle(slot).backgroundColor : null,
+                slotShadow: slot ? getComputedStyle(slot).boxShadow : null,
+                headBackground: head ? getComputedStyle(head).backgroundColor : null,
+                listBackground: getComputedStyle(root.querySelector('.wbo-foreign-options')).backgroundColor,
+                materialKind: root._wboDropdownMaterialReference?.kind || null,
+            };
+        });
+        t.diagnostic(JSON.stringify(material));
+        const rootChannels = (material.rootBackground.match(/[\d.]+/g) || []).map(Number);
+        const alpha = rootChannels.length >= 4 ? rootChannels[3] : 1;
+        assert.ok(material.rootBackground !== 'rgb(255, 255, 255)' && alpha > 0.1 && alpha < 0.95,
+            'third-party root keeps translucent host glass instead of falling back to solid white: ' + JSON.stringify(material));
+        assert.match(material.rootBackdrop, /blur\(20px\)/);
+        assert.match(material.shellBackdropVariable, /blur\(20px\)/);
+        assert.equal(material.slotBackground, 'rgba(0, 0, 0, 0)', 'glass host removes the opaque bar-slot fill');
+        assert.equal(material.slotShadow, 'none', 'glass host removes the solid bar-slot box-shadow');
+        assert.equal(material.listBackground, 'rgba(0, 0, 0, 0)');
+        assert.notEqual(material.headBackground, 'rgb(255, 255, 255)');
+    });
+});
