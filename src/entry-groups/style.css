@@ -82,6 +82,10 @@
     padding-inline: 6px;
 }
 
+#weg-native-group-enabled {
+    color: inherit;
+}
+
 .weg-native-entry-switch[aria-checked="true"] > .weg-native-visibility-label {
     color: inherit;
 }

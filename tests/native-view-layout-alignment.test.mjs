@@ -99,28 +99,36 @@ test('entries whose derived groups are all collapsed do not align before any vis
     }
 });
 
-test('native header and group bars use translucent host-tinted surfaces without backdrop-filter', () => {
+test('native header stays transparent and group bars use currentColor surfaces without backdrop-filter', () => {
     const css = readFileSync(new URL('../src/entry-groups/native-view.css', import.meta.url), 'utf8');
     const headerRule = css.match(/#world_popup_entries_list\.weg-native-sorted-groups > #WIEntryHeaderTitlesPC \{([\s\S]*?)\n\}/);
     assert.ok(headerRule);
-    assert.match(headerRule[1], /background:\s*color-mix\(in srgb,\s*var\(--SmartThemeBlurTintColor, var\(--weg-bg-elevated, transparent\)\) 38%, transparent\) !important;/);
+    assert.match(headerRule[1], /position:\s*static !important;/);
+    assert.match(headerRule[1], /inset-block-start:\s*auto !important;/);
+    assert.match(headerRule[1], /background:\s*transparent !important;/);
     assert.match(headerRule[1], /background-image:\s*none !important;/);
-    assert.match(headerRule[1], /border-bottom:\s*1px solid color-mix\(in srgb,\s*var\(--weg-fg, currentColor\) 14%, transparent\);/);
-    assert.match(headerRule[1], /color:\s*var\(--weg-fg, currentColor\);/);
+    assert.match(headerRule[1], /border-bottom:\s*none !important;/);
+    assert.match(headerRule[1], /color:\s*inherit;/);
 
     const headingRule = css.match(/#world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading \{([\s\S]*?)\n\}/);
     assert.ok(headingRule);
-    assert.match(headingRule[1], /border:\s*1px solid color-mix\(in srgb,\s*var\(--weg-fg, currentColor\) 14%, transparent\);/);
-    assert.match(headingRule[1], /border-inline-start:\s*3px solid color-mix\(in srgb,\s*var\(--weg-fg-muted, #8b8b8b\) 38%, transparent\);/);
-    assert.match(headingRule[1], /background-color:\s*color-mix\(in srgb,\s*var\(--SmartThemeBlurTintColor, var\(--weg-bg-elevated, #ededeb\)\) 34%, transparent\) !important;/);
+    assert.match(headingRule[1], /border:\s*1px solid color-mix\(in srgb, currentColor 14%, transparent\);/);
+    assert.match(headingRule[1], /border-inline-start:\s*3px solid color-mix\(in srgb, currentColor 30%, transparent\);/);
+    assert.match(headingRule[1], /background-color:\s*color-mix\(in srgb, currentColor 7%, transparent\) !important;/);
     assert.match(headingRule[1], /background-image:\s*none !important;/);
     const hoverRule = css.match(/#world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading:hover \{([\s\S]*?)\n\}/);
     assert.ok(hoverRule);
-    assert.match(hoverRule[1], /46%, transparent\) !important;/);
+    assert.match(hoverRule[1], /background-color:\s*color-mix\(in srgb, currentColor 11%, transparent\) !important;/);
     const derivedRule = css.match(/#world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading\.weg-native-db-derived \{([\s\S]*?)\n\}/);
     assert.ok(derivedRule);
-    assert.match(derivedRule[1], /var\(--weg-accent, #548e82\)/);
-    assert.match(derivedRule[1], /38%, transparent\) !important;/);
+    assert.match(derivedRule[1], /var\(--weg-accent, currentColor\)/);
+    assert.match(derivedRule[1], /currentColor 7%, transparent/);
+    assert.match(derivedRule[1], /8%/);
     assert.match(derivedRule[1], /background-image:\s*none !important;/);
+    assert.match(css, /\.weg-native-list-sticky \{\s*inset-block-start:\s*0;/);
+    const stickyRule = css.match(/\.weg-native-sticky-group \{([\s\S]*?)\n\}/);
+    assert.ok(stickyRule);
+    assert.match(stickyRule[1], /var\(--weg-bg-elevated-base, var\(--weg-bg-base, #1f222a\)\)/);
+    assert.doesNotMatch(css, /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
     assert.doesNotMatch(css, /backdrop-filter/);
 });

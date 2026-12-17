@@ -285,8 +285,8 @@ test('native group title remains opaque and hierarchical when a host entry is di
             return readings;
         });
         assert.equal(themeReadings.length, 10);
-        assert.equal(new Set(themeReadings.map(({ activeColor }) => activeColor)).size >= 5, true,
-            `all five palettes contribute their active state color in light/dark modes: ${JSON.stringify(themeReadings)}`);
+        assert.equal(new Set(themeReadings.map(({ activeColor }) => activeColor)).size, 1,
+            `active stripe follows currentColor consistently instead of a stale theme token: ${JSON.stringify(themeReadings)}`);
         for (const reading of themeReadings) {
             assert.equal(reading.opacity, '1', JSON.stringify(reading));
             assert.notEqual(reading.background, 'rgba(0, 0, 0, 0)', JSON.stringify(reading));
