@@ -1,8 +1,8 @@
-import { hasAgentWorldbookMeta as detectAgentWorldbookMeta } from './agent-worldbook-meta.js';
+import {
+    classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta,
+} from '../database-entry-detect.js';
 
-export function hasAgentWorldbookMeta(entry) {
-    return detectAgentWorldbookMeta(entry);
-}
+export { classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta };
 
 const DATABASE_GROUPS = Object.freeze([
     { id: 'db-summary', name: '纪要与总结', category: 'summary' },
@@ -12,99 +12,6 @@ const DATABASE_GROUPS = Object.freeze([
     { id: 'db-imported', name: '外部导入', category: 'imported' },
     { id: 'db-control', name: '数据库控制项（只读）', category: 'control' },
 ]);
-
-const STRUCTURED_EXPORT_ROLES = new Set(['main', 'row', 'header', 'wrapper_before', 'wrapper_after', 'index']);
-const STRUCTURED_EXPORT_MEMORY_ROLES = new Map([
-    ['main', 'custom'], ['row', 'custom'], ['header', 'custom'], ['index', 'index'],
-]);
-
-const CONTROL_PREFIXES = Object.freeze([
-    'TavernDB-ACU-WrapperStart',
-    'TavernDB-ACU-WrapperEnd',
-    'TavernDB-ACU-MemoryStart',
-    'TavernDB-ACU-MemoryEnd',
-    'TavernDB-ACU-PersonsHeader',
-    'TavernDB-ACU-AgentWorldbookConfig',
-    'TavernDB-ACU-AgentWorldbookSnapshot',
-    'TavernDB-ACU-AgentFinalGenerationGreenlights',
-]);
-
-const MEMORY_PREFIXES = Object.freeze([
-    ['TavernDB-ACU-ReadableDataTable', 'custom'],
-    ['TavernDB-ACU-OutlineTable', 'index'],
-    ['TavernDB-ACU-ImportantPersonsIndex', 'people'],
-    ['TavernDB-ACU-CustomExport', 'custom'],
-]);
-
-const SUMMARY_CUSTOM_EXPORT_PREFIX = 'TavernDB-ACU-CustomExport-纪要';
-const IMPORTED_PREFIXES = Object.freeze([
-    '外部导入-',
-    'TavernDB-ACU-ImportedTxt-',
-]);
-
-const ISOLATION_PREFIX = /^ACU-\[[^\]\r\n]{1,96}\]-\s*/u;
-const EXPORT_MARKER = /<!--\s*ACU_CUSTOM_TABLE_EXPORT_V1\s+([\s\S]*?)\s*-->/u;
-
-function startsKnownFamily(text, prefix) {
-    if (!text.startsWith(prefix)) return false;
-    const next = text[prefix.length];
-    return next === undefined || /[\s:#_-]/u.test(next);
-}
-
-function startsNumberedFamily(text, prefix) {
-    if (!text.startsWith(prefix)) return false;
-    // WHY: Database-generated Chinese entry families append a numeric slot directly to the marker.
-    return /^\d+(?=$|[\s:#_-])/u.test(text.slice(prefix.length));
-}
-
-function classifyExportMarker(comment) {
-    const match = EXPORT_MARKER.exec(comment);
-    if (!match) return null;
-    let parsed;
-    try {
-        parsed = JSON.parse(match[1]);
-    } catch {
-        return null;
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-        || parsed.version !== 1 || parsed.kind !== 'custom_table_export'
-        || !STRUCTURED_EXPORT_ROLES.has(parsed.role)
-        || !['sheetKey', 'tableName', 'entryName'].every((key) => typeof parsed[key] === 'string' && parsed[key].trim())) {
-        return null;
-    }
-    const roleCategory = STRUCTURED_EXPORT_MEMORY_ROLES.get(parsed.role);
-    if (roleCategory && parsed.tableName.trim() === '纪要') return 'summary';
-    return roleCategory || 'control';
-}
-
-/** Classify only explicit saved-entry markers; never inspect body text, keys, or generated prompt data. */
-export function classifyDatabaseEntry(entry) {
-    // Agent-takeover metadata is an original card entry; never move it into a database-only group.
-    if (hasAgentWorldbookMeta(entry)) return null;
-    let comment = String(entry?.rawComment ?? entry?.comment ?? '').trim();
-    if (!comment) return null;
-
-    const isolation = ISOLATION_PREFIX.exec(comment);
-    if (isolation) comment = comment.slice(isolation[0].length).trimStart();
-
-    const markedCategory = classifyExportMarker(comment);
-    if (markedCategory) return markedCategory;
-
-    if (CONTROL_PREFIXES.some((prefix) => startsKnownFamily(comment, prefix))) return 'control';
-    if (IMPORTED_PREFIXES.some((prefix) => comment.startsWith(prefix))) return 'imported';
-    if (startsKnownFamily(comment, SUMMARY_CUSTOM_EXPORT_PREFIX) || startsNumberedFamily(comment, SUMMARY_CUSTOM_EXPORT_PREFIX)) {
-        return 'summary';
-    }
-    for (const [prefix, category] of MEMORY_PREFIXES) {
-        if (startsKnownFamily(comment, prefix)) return category;
-    }
-
-    // WHY: database users who keep data isolation disabled still expose these default Chinese families.
-    if (startsKnownFamily(comment, '重要人物条目') || startsNumberedFamily(comment, '重要人物条目')) return 'people';
-    if (startsKnownFamily(comment, '总结条目') || startsNumberedFamily(comment, '总结条目')
-        || startsKnownFamily(comment, '小总结条目') || startsNumberedFamily(comment, '小总结条目')) return 'summary';
-    return null;
-}
 
 /** Build view-only groups. Stable IDs are display keys and are never persisted. */
 export function deriveDatabaseSections(entries, assignments = {}) {

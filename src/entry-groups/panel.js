@@ -85,7 +85,7 @@ import {
 } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
-import { hasAgentWorldbookMeta } from './agent-worldbook-meta.js';
+import { hasAgentWorldbookMeta } from '../database-entry-detect.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 const FLOATING_MENU_ID = 'weg-floating-menu';

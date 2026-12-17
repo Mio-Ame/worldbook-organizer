@@ -2848,7 +2848,7 @@ export async function scanWorldbookFingerprintsStream({
     const { buildWorldbookFingerprint } = await import('./core/stitch-dedup.js');
     let skipDatabaseEntry;
     try {
-        const { classifyDatabaseEntry } = await import('./entry-groups/database-auto-group.js');
+        const { classifyDatabaseEntry } = await import('./database-entry-detect.js');
         skipDatabaseEntry = (entry) => Boolean(classifyDatabaseEntry(entry));
     } catch { /* Dedup still works when the database classifier is unavailable. */ }
     const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];

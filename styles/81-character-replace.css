@@ -171,6 +171,23 @@
     text-align: left;
 }
 
+.wbo-replace-db-skip-note {
+    flex: 0 0 auto;
+    margin: 2px 12px 0;
+    padding: 5px 9px;
+    border: 1px solid var(--wbo-border, #d5d9df);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--wbo-fg, currentColor) 4%, transparent);
+    color: var(--wbo-fg-muted, var(--SmartThemeBodyColor, inherit));
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+}
+
+.wbo-replace-db-skip-note[hidden] {
+    display: none !important;
+}
+
 .wbo-replace-status:empty {
     position: absolute;
     margin: 0;

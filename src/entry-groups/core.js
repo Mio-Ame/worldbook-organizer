@@ -8,7 +8,7 @@
 
 import { normalizeTogglePresets } from './toggle-presets.js';
 import { DATABASE_AUTO_GROUPING_DEFAULT_ENABLED } from './database-auto-group-settings.js';
-import { hasAgentWorldbookMeta } from './agent-worldbook-meta.js';
+import { hasAgentWorldbookMeta } from '../database-entry-detect.js';
 
 export const MODULE_NAME = 'worldbook_entry_groups';
 

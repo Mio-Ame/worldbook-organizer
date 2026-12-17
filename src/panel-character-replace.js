@@ -38,6 +38,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let closed = false;
     const lifecycle = new AbortController();
     const { overlay, modal } = createSubModal('新旧世界书缝合', `
+        <p class="wbo-replace-db-skip-note" data-wbo-replace-db-skip hidden></p>
         <p class="wbo-replace-status" data-wbo-replace-status role="status"></p>
         <div class="wbo-stitch-root wbo-replace-overview" data-wbo-replace-overview></div>
         <div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>
@@ -57,6 +58,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const reselectControl = modal.querySelector('[data-wbo-replace-choose]');
     const input = modal.querySelector('[data-wbo-replace-file]');
     const status = modal.querySelector('[data-wbo-replace-status]');
+    const dbSkipNote = modal.querySelector('[data-wbo-replace-db-skip]');
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
     const replace = modal.querySelector('[data-wbo-replace-confirm]');
@@ -245,6 +247,13 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         right = nextRight;
         migrations = createReplacementMigrationManager();
         mountEntryCompareDiffView = mountDiff;
+        const skippedDatabaseCount = Number(bookSource.skippedDatabaseCount) || 0;
+        if (dbSkipNote) {
+            dbSkipNote.hidden = skippedDatabaseCount < 1;
+            dbSkipNote.textContent = skippedDatabaseCount >= 1
+                ? `已自动跳过 ${skippedDatabaseCount} 条数据库动态条目（随聊天存档自动同步，无需手动迁移）`
+                : '';
+        }
         saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
         showOverview({ resetFilter: true });
         status.textContent = '';

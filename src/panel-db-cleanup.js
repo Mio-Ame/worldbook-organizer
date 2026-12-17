@@ -1,0 +1,413 @@
+/**
+ * Lazily loaded maintenance dialog for database residue cleanup.
+ * This module is imported only after the user clicks the maintenance button in
+ * Settings → 兼容与脚本. Keep all scanning sequential and release raw payloads immediately.
+ */
+
+import { createSubModal, esc } from './panel-window.js';
+import {
+    ensureWorldInfoModule, fetchWorldInfoUncached, getHostContext, getWorldNames, showToast, withWorldbookWriteLock,
+} from './host.js';
+import { deepClone } from './core.js';
+import { isLowMemMobile } from './core/env.js';
+import {
+    classifyDatabaseCleanupEntry, classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta,
+} from './database-entry-detect.js';
+
+const RUNTIME_HINT = '检测到数据库插件当前仍处于启用状态，当前对话绑定的世界书在下次同步时可能会重新生成条目';
+
+function cleanupEntryTitle(entry) {
+    return String(entry?.rawComment ?? entry?.comment ?? entry?.title ?? '').trim() || '未命名条目';
+}
+
+function entryValues(entries) {
+    if (Array.isArray(entries)) return entries.map((entry, index) => [String(index), entry]);
+    if (!entries || typeof entries !== 'object') return [];
+    return Object.entries(entries);
+}
+
+/** Build a compact, content-free preview of one worldbook's cleanup candidates. */
+export function scanDatabaseCleanupEntries(entries) {
+    const defaultEntries = [];
+    const importedEntries = [];
+    const metaEntries = [];
+    for (const [key, entry] of entryValues(entries)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const uid = String(entry.uid ?? key);
+        const title = cleanupEntryTitle(entry);
+        if (hasAgentWorldbookMeta(entry)) metaEntries.push({ uid, title });
+        const cleanupKind = classifyDatabaseCleanupEntry(entry);
+        if (cleanupKind === 'default') {
+            defaultEntries.push({ uid, title, category: classifyDatabaseEntry(entry) || 'database' });
+        } else if (cleanupKind === 'imported') {
+            importedEntries.push({ uid, title, category: 'imported' });
+        }
+    }
+    return {
+        defaultEntries, importedEntries, metaEntries,
+        total: defaultEntries.length + importedEntries.length,
+    };
+}
+
+export function scanDatabaseCleanupPayload(payload) {
+    return scanDatabaseCleanupEntries(payload?.entries);
+}
+
+/**
+ * Scan every worldbook sequentially, retaining only hit metadata (never raw content).
+ * Each raw payload is dropped before moving to the next book; aborting stops immediately.
+ */
+export async function scanDatabaseCleanupWorldbooks({
+    worldNames = getWorldNames(),
+    readBook = (name, options) => fetchWorldInfoUncached(name, { ...options, bypassInFlight: true }),
+    signal,
+    onProgress,
+    yieldMs = isLowMemMobile() ? 12 : 0,
+} = {}) {
+    const names = Array.isArray(worldNames) ? [...new Set(worldNames.map((name) => String(name ?? '').trim()).filter(Boolean))] : [];
+    const results = [];
+    const failed = [];
+    let done = 0;
+    for (const name of names) {
+        if (signal?.aborted) break;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ done, total: names.length, currentName: name }); } catch { /* UI progress must not stop cleanup. */ }
+        }
+        let payload = null;
+        try {
+            payload = await readBook(name, { signal });
+            if (signal?.aborted) break;
+            if (payload && typeof payload === 'object') {
+                const hit = scanDatabaseCleanupPayload(payload);
+                if (hit.total > 0) results.push({ name, ...hit });
+            }
+        } catch (err) {
+            if (!signal?.aborted) failed.push({ name, error: String(err?.message || err) });
+        } finally {
+            payload = null;
+        }
+        done += 1;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ done, total: names.length, currentName: name }); } catch { /* ignore */ }
+        }
+        if (!signal?.aborted && yieldMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, yieldMs));
+        }
+    }
+    return { results, failed, done, total: names.length, cancelled: Boolean(signal?.aborted) };
+}
+
+function removeUidFromEntries(entries, removedUids) {
+    if (Array.isArray(entries)) {
+        return entries.filter((entry, index) => !entry || typeof entry !== 'object' || !removedUids.has(String(entry.uid ?? index)));
+    }
+    for (const [key, entry] of Object.entries(entries)) {
+        if (!entry || typeof entry !== 'object') continue;
+        if (removedUids.has(String(entry.uid ?? key))) delete entries[key];
+    }
+    return entries;
+}
+
+function stripMetaFromEntries(entries) {
+    for (const [, entry] of entryValues(entries)) {
+        if (!entry || typeof entry !== 'object' || typeof entry.comment !== 'string') continue;
+        const stripped = stripAgentWorldbookMeta(entry.comment);
+        if (stripped !== entry.comment) entry.comment = stripped;
+    }
+}
+
+/**
+ * Apply selected cleanup operations to a cloned worldbook payload. Original objects stay untouched.
+ * Imported entries are only removed when cleanupImported is explicitly true; Agent metadata
+ * entries are never deleted. Metadata stripping only edits comment text of remaining entries.
+ */
+export function cleanDatabaseCleanupPayload(payload, {
+    cleanupDefault = true, cleanupImported = false, stripAgentMeta = false,
+} = {}) {
+    if (!payload || typeof payload !== 'object' || !payload.entries || typeof payload.entries !== 'object') {
+        return { ok: false, error: '世界书数据无效，未执行清理。', deletedCount: 0, strippedCount: 0, changedCount: 0, payload: null };
+    }
+    const next = deepClone(payload);
+    const removedUids = new Set();
+    let deletedCount = 0;
+    let strippedCount = 0;
+    if (Array.isArray(next.entries)) {
+        next.entries = next.entries.filter((entry, index) => {
+            if (!entry || typeof entry !== 'object') return true;
+            const kind = classifyDatabaseCleanupEntry(entry);
+            if ((kind === 'default' && cleanupDefault) || (kind === 'imported' && cleanupImported)) {
+                removedUids.add(String(entry.uid ?? index));
+                deletedCount += 1;
+                return false;
+            }
+            return true;
+        });
+    } else {
+        for (const [key, entry] of Object.entries(next.entries)) {
+            if (!entry || typeof entry !== 'object') continue;
+            const kind = classifyDatabaseCleanupEntry(entry);
+            if ((kind === 'default' && cleanupDefault) || (kind === 'imported' && cleanupImported)) {
+                removedUids.add(String(entry.uid ?? key));
+                delete next.entries[key];
+                deletedCount += 1;
+            }
+        }
+    }
+    if (stripAgentMeta && next.entries) {
+        for (const [, entry] of entryValues(next.entries)) {
+            if (!entry || typeof entry !== 'object' || typeof entry.comment !== 'string') continue;
+            const stripped = stripAgentWorldbookMeta(entry.comment);
+            if (stripped !== entry.comment) {
+                entry.comment = stripped;
+                strippedCount += 1;
+            }
+        }
+    }
+    const originalEntries = next.originalData?.entries;
+    if (originalEntries && typeof originalEntries === 'object') {
+        next.originalData.entries = removeUidFromEntries(originalEntries, removedUids);
+        if (stripAgentMeta) stripMetaFromEntries(next.originalData.entries);
+    }
+    return {
+        ok: true, payload: next, deletedCount, strippedCount,
+        changedCount: deletedCount + strippedCount,
+        removedUids: [...removedUids],
+    };
+}
+
+async function saveCleanedWorldbook(bookName, payload) {
+    const ctx = getHostContext();
+    let world = null;
+    if (typeof ctx?.saveWorldInfo !== 'function' || typeof ctx?.updateWorldInfoList !== 'function') {
+        try { world = await ensureWorldInfoModule(); } catch { /* fall back to /api/worldinfo/edit below */ }
+    }
+    const saveFn = ctx?.saveWorldInfo || world?.saveWorldInfo;
+    if (typeof saveFn === 'function') {
+        await saveFn(bookName, deepClone(payload), true);
+    } else {
+        const headers = ctx?.getRequestHeaders?.() || { 'Content-Type': 'application/json' };
+        const res = await fetch('/api/worldinfo/edit', {
+            method: 'POST', headers, body: JSON.stringify({ name: bookName, data: payload }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    }
+    const updateListFn = ctx?.updateWorldInfoList || world?.updateWorldInfoList;
+    if (typeof updateListFn === 'function') await updateListFn();
+}
+
+/**
+ * Safely clean one book: re-read under the shared per-book lock, apply only selected
+ * operations, write back, then refresh the worldbook list.
+ */
+export async function cleanDatabaseWorldbook(bookName, {
+    cleanupDefault = true, cleanupImported = false, stripAgentMeta = false,
+} = {}) {
+    const clean = String(bookName ?? '').trim();
+    if (!clean) return { ok: false, deletedCount: 0, strippedCount: 0, changedCount: 0, error: '世界书名为空。' };
+    return withWorldbookWriteLock(clean, async () => {
+        const payload = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+        if (!payload || typeof payload !== 'object' || !payload.entries) {
+            return { ok: false, deletedCount: 0, strippedCount: 0, changedCount: 0, error: `无法读取世界书「${clean}」。` };
+        }
+        const result = cleanDatabaseCleanupPayload(payload, { cleanupDefault, cleanupImported, stripAgentMeta });
+        if (!result.ok) return { ...result, payload: null };
+        if (result.changedCount === 0) {
+            return { ok: true, deletedCount: 0, strippedCount: 0, changedCount: 0 };
+        }
+        try {
+            await saveCleanedWorldbook(clean, result.payload);
+        } catch (err) {
+            return {
+                ok: false, deletedCount: 0, strippedCount: 0, changedCount: 0,
+                error: `保存世界书「${clean}」失败：${err?.message || err}`,
+            };
+        }
+        return {
+            ok: true, deletedCount: result.deletedCount, strippedCount: result.strippedCount,
+            changedCount: result.changedCount,
+        };
+    });
+}
+
+/** Run a batch of per-book cleanup jobs; each book uses its own shared write lock. */
+export async function cleanDatabaseWorldbooks(bookSelections, { signal, onProgress } = {}) {
+    const selections = Array.isArray(bookSelections) ? bookSelections.filter((item) => item && String(item.name ?? '').trim()) : [];
+    const results = [];
+    const failedBooks = [];
+    let cleanedBooks = 0;
+    let cleanedEntries = 0;
+    for (const selection of selections) {
+        if (signal?.aborted) break;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ name: selection.name, cleanedBooks, cleanedEntries }); } catch { /* ignore */ }
+        }
+        const result = await cleanDatabaseWorldbook(selection.name, selection);
+        results.push({ name: selection.name, ...result });
+        if (result.ok && result.changedCount > 0) {
+            cleanedBooks += 1;
+            cleanedEntries += result.changedCount;
+        } else if (!result.ok) {
+            failedBooks.push({ name: selection.name, error: result.error });
+        }
+    }
+    return {
+        results, cleanedBooks, cleanedEntries, failedBooks,
+        cancelled: Boolean(signal?.aborted),
+    };
+}
+
+function renderCleanupBookHtml(book) {
+    const def = Array.isArray(book.defaultEntries) ? book.defaultEntries : [];
+    const imported = Array.isArray(book.importedEntries) ? book.importedEntries : [];
+    const meta = Array.isArray(book.metaEntries) ? book.metaEntries : [];
+    const preview = (entries) => `<ul class="wbo-db-cleanup-preview">${entries.slice(0, 30).map((entry) =>
+        `<li><span>${esc(entry.title)}</span><small>${esc(entry.category || '')}</small></li>`).join('')}</ul>`;
+    return `<section class="wbo-card wbo-db-cleanup-book" data-db-cleanup-book="${esc(book.name)}">
+        <label class="wbo-check-line">
+            <input type="checkbox" data-db-cleanup-book-check="${esc(book.name)}" checked>
+            <strong>${esc(book.name)}</strong>
+        </label>
+        ${def.length ? `<div class="wbo-hint" data-db-cleanup-default-count="${def.length}">数据库动态投影 / 控制项 / 默认纪要条目 ${def.length} 条（默认勾选）</div>
+            <details><summary>预览待清理条目（${def.length}）</summary>${preview(def)}</details>` : ''}
+        ${imported.length ? `<label class="wbo-check-line">
+                <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}">
+                <span>同时清理外部导入资料 ${imported.length} 条（默认保留）</span>
+            </label>
+            <details><summary>预览外部导入条目（${imported.length}）</summary>${preview(imported)}</details>` : ''}
+        ${meta.length ? `<div class="wbo-hint" data-db-cleanup-meta-count="${meta.length}">含 Agent / Skill 元数据注释的条目 ${meta.length} 条；仅清理注释块，条目不删除。</div>` : ''}
+    </section>`;
+}
+
+/** Open the maintenance dialog. Called only through the settings button's dynamic import. */
+export async function openDatabaseCleanupModal(options = {}) {
+    let closed = false;
+    let busy = false;
+    let scanController = null;
+    let applyController = null;
+    let results = [];
+    const runtimeApiPresent = Boolean(globalThis.AutoCardUpdaterAPI || globalThis.window?.AutoCardUpdaterAPI);
+    const runtimeHintHtml = runtimeApiPresent
+        ? `<p class="wbo-hint wbo-db-cleanup-runtime-hint" data-db-cleanup-runtime-hint>${esc(RUNTIME_HINT)}</p>`
+        : '';
+    const { modal } = createSubModal('清理数据库残留条目', `
+        ${runtimeHintHtml}
+        <div class="wbo-step-scroll wbo-db-cleanup-body">
+            <p class="wbo-hint" data-db-cleanup-intro>仅扫描数据库动态投影、控制项与默认纪要等残留；外部导入资料默认保留，所有删除项可在写入前取消勾选。</p>
+            <p class="wbo-hint" data-db-cleanup-progress role="status">准备扫描全部世界书…</p>
+            <div data-db-cleanup-results></div>
+            <div class="wbo-card" data-db-cleanup-meta-card>
+                <label class="wbo-check-line">
+                    <input type="checkbox" data-db-cleanup-strip-meta>
+                    <span>同时清除角色条目注释中的 Agent/Skill 元数据块（只清理注释块，绝不删除角色条目本身）</span>
+                </label>
+                <div class="wbo-hint">只清理注释块，绝不删除角色条目本身；默认不勾选。</div>
+            </div>
+            <p class="wbo-hint" data-db-cleanup-result role="status"></p>
+        </div>
+        <div class="wbo-modal-footer wbo-footer-pair">
+            <button type="button" class="wbo-btn" data-db-cleanup-rescan>重新扫描</button>
+            <button type="button" class="wbo-btn wbo-btn-primary" data-db-cleanup-apply disabled>清理所选条目</button>
+        </div>
+    `, {
+        stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-cleanup-modal',
+        onCleanup: () => {
+            closed = true;
+            scanController?.abort();
+            applyController?.abort();
+            results = [];
+        },
+    });
+    const progressEl = modal.querySelector('[data-db-cleanup-progress]');
+    const resultsEl = modal.querySelector('[data-db-cleanup-results]');
+    const resultEl = modal.querySelector('[data-db-cleanup-result]');
+    const stripMetaInput = modal.querySelector('[data-db-cleanup-strip-meta]');
+    const rescanBtn = modal.querySelector('[data-db-cleanup-rescan]');
+    const applyBtn = modal.querySelector('[data-db-cleanup-apply]');
+
+    const collectSelections = () => results.map((book) => {
+        const card = [...(resultsEl?.querySelectorAll('[data-db-cleanup-book]') || [])]
+            .find((node) => node.getAttribute('data-db-cleanup-book') === book.name);
+        const bookChecked = Boolean(card?.querySelector('[data-db-cleanup-book-check]')?.checked);
+        const importedChecked = Boolean(card?.querySelector('[data-db-cleanup-imported-check]')?.checked);
+        return {
+            name: book.name,
+            cleanupDefault: bookChecked && book.defaultEntries.length > 0,
+            cleanupImported: bookChecked && importedChecked && book.importedEntries.length > 0,
+            stripAgentMeta: bookChecked && Boolean(stripMetaInput?.checked) && book.metaEntries.length > 0,
+        };
+    });
+    const hasEffectiveSelection = () => collectSelections().some((item) => item.cleanupDefault || item.cleanupImported || item.stripAgentMeta);
+    const syncActionState = () => {
+        if (applyBtn) applyBtn.disabled = closed || busy || !hasEffectiveSelection();
+        if (rescanBtn) rescanBtn.disabled = closed || busy;
+    };
+
+    const runScan = async () => {
+        if (closed || busy) return;
+        busy = true;
+        results = [];
+        scanController?.abort();
+        scanController = new AbortController();
+        if (resultsEl) resultsEl.innerHTML = '';
+        if (resultEl) resultEl.textContent = '';
+        if (progressEl) progressEl.textContent = '正在扫描全部世界书…';
+        syncActionState();
+        try {
+            const scan = await scanDatabaseCleanupWorldbooks({
+                worldNames: getWorldNames(),
+                signal: scanController.signal,
+                onProgress: ({ done, total, currentName }) => {
+                    if (closed || !progressEl) return;
+                    progressEl.textContent = `正在扫描 ${done}/${total}：${currentName}`;
+                },
+            });
+            if (closed) return;
+            results = scan.results;
+            if (resultsEl) resultsEl.innerHTML = scan.results.length > 0
+                ? results.map(renderCleanupBookHtml).join('')
+                : '<p class="wbo-hint" data-db-cleanup-empty>未发现数据库残留条目。</p>';
+            if (progressEl) {
+                progressEl.textContent = scan.cancelled
+                    ? '扫描已中止。'
+                    : `扫描完成：找到 ${scan.results.length} 本含数据库残留条目的世界书${scan.failed.length ? `，${scan.failed.length} 本读取失败` : ''}。`;
+            }
+        } catch (err) {
+            if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
+        } finally {
+            busy = false;
+            if (!closed) syncActionState();
+        }
+    };
+
+    const runApply = async () => {
+        if (closed || busy) return;
+        const selections = collectSelections().filter((item) => item.cleanupDefault || item.cleanupImported || item.stripAgentMeta);
+        if (selections.length === 0) return;
+        busy = true;
+        applyController?.abort();
+        applyController = new AbortController();
+        if (resultEl) resultEl.textContent = '正在逐本清理并写回…';
+        syncActionState();
+        try {
+            const outcome = await cleanDatabaseWorldbooks(selections, { signal: applyController.signal });
+            if (closed) return;
+            const stats = `清理了 ${outcome.cleanedBooks} 本世界书、共 ${outcome.cleanedEntries} 条`;
+            if (resultEl) {
+                resultEl.textContent = outcome.failedBooks.length
+                    ? `${stats}；${outcome.failedBooks.length} 本失败：${outcome.failedBooks[0].error}`
+                    : `${stats}。`;
+            }
+            showToast(outcome.failedBooks.length ? 'warning' : 'success', outcome.failedBooks.length ? resultEl.textContent : stats);
+        } catch (err) {
+            if (!closed && resultEl) resultEl.textContent = `清理失败：${err?.message || '写入世界书出错'}`;
+        } finally {
+            busy = false;
+            if (!closed) syncActionState();
+        }
+    };
+
+    modal.addEventListener('change', () => { if (!closed) syncActionState(); });
+    rescanBtn?.addEventListener('click', () => { void runScan(); });
+    applyBtn?.addEventListener('click', () => { void runApply(); });
+    await runScan();
+}

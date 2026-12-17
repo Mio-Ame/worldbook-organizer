@@ -58,7 +58,7 @@ let dedupDatabaseSkipEntryPromise = null;
 
 function getDedupDatabaseSkipEntry() {
     if (!dedupDatabaseSkipEntryPromise) {
-        dedupDatabaseSkipEntryPromise = import('./entry-groups/database-auto-group.js')
+        dedupDatabaseSkipEntryPromise = import('./database-entry-detect.js')
             .then(({ classifyDatabaseEntry }) => (entry) => Boolean(classifyDatabaseEntry(entry)))
             .catch(() => () => false);
     }

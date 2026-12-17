@@ -4,6 +4,7 @@ import {
 } from './host.js';
 import { deepClone } from './core.js';
 import { prepareReplacementFile } from './character-replace-card.js';
+import { isReplacementDatabaseProjection } from './database-entry-detect.js';
 
 function contextCard(ctx) {
     const card = ctx?.characters?.[ctx.characterId ?? ctx.this_chid];
@@ -78,6 +79,66 @@ async function readOldReplacementCard(avatar) {
     return card;
 }
 
+function splitReplacementOldBook(oldBook) {
+    const entries = oldBook?.entries;
+    if (!entries || typeof entries !== 'object') {
+        return { compareBook: oldBook, skippedEntries: [], skippedDatabaseCount: 0 };
+    }
+    const skippedEntries = [];
+    const isSkipped = (entry) => Boolean(entry) && typeof entry === 'object' && isReplacementDatabaseProjection(entry);
+    if (Array.isArray(entries)) {
+        const keptEntries = entries.filter((entry, index) => {
+            if (!isSkipped(entry)) return true;
+            skippedEntries.push({ key: String(entry.uid ?? index), entry: deepClone(entry) });
+            return false;
+        });
+        return {
+            compareBook: { ...oldBook, entries: keptEntries },
+            skippedEntries,
+            skippedDatabaseCount: skippedEntries.length,
+        };
+    }
+    const keptEntries = {};
+    for (const [key, entry] of Object.entries(entries)) {
+        if (isSkipped(entry)) {
+            skippedEntries.push({ key, entry: deepClone(entry) });
+            continue;
+        }
+        keptEntries[key] = entry;
+    }
+    return {
+        compareBook: { ...oldBook, entries: keptEntries },
+        skippedEntries,
+        skippedDatabaseCount: skippedEntries.length,
+    };
+}
+
+function preserveSkippedReplacementEntries(oldDraft, skippedEntries) {
+    if (!Array.isArray(skippedEntries) || skippedEntries.length === 0) return oldDraft;
+    const draft = deepClone(oldDraft && typeof oldDraft === 'object' ? oldDraft : { entries: {} });
+    const entries = draft.entries && typeof draft.entries === 'object' ? draft.entries : {};
+    const existingUids = new Set(Object.entries(entries).map(([key, entry]) => String(entry?.uid ?? key)));
+    if (Array.isArray(entries)) {
+        for (const { key, entry } of skippedEntries) {
+            const uid = String(entry?.uid ?? key);
+            if (existingUids.has(uid)) continue;
+            entries.push(deepClone(entry));
+            existingUids.add(uid);
+        }
+    } else {
+        for (const { key, entry } of skippedEntries) {
+            const uid = String(entry?.uid ?? key);
+            if (existingUids.has(uid)) continue;
+            let targetKey = key;
+            while (Object.hasOwn(entries, targetKey)) targetKey = `__preserved_${uid}`;
+            entries[targetKey] = deepClone(entry);
+            existingUids.add(uid);
+        }
+    }
+    draft.entries = entries;
+    return draft;
+}
+
 async function replacementBookConverter() {
     const ctx = getHostContext();
     const world = await ensureWorldInfoModule();
@@ -93,7 +154,12 @@ export async function readReplacementWorldbook(avatar, incoming) {
     if (!newEmbedded) throw new Error('新角色卡没有内嵌世界书。');
     const newBook = convert(deepClone(newEmbedded));
     if (!newBook?.entries || typeof newBook.entries !== 'object') throw new Error('无法读取新卡内嵌世界书。');
-    return { avatar, ...old, newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书' };
+    const split = splitReplacementOldBook(old.oldBook);
+    return {
+        avatar, ...old, oldBook: split.compareBook, rawOldBook: old.oldBook,
+        skippedDatabaseEntries: split.skippedEntries, skippedDatabaseCount: split.skippedDatabaseCount,
+        newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书',
+    };
 }
 
 async function verifyOldReplacementSource(source) {
@@ -101,7 +167,8 @@ async function verifyOldReplacementSource(source) {
     const card = await readOldReplacementCard(source.avatar);
     if (worldNameOf(card) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
     const current = await readOldReplacementBook(card, await replacementBookConverter());
-    if (current.oldBookFromBinding !== source.oldBookFromBinding || JSON.stringify(current.oldBook) !== JSON.stringify(source.oldBook)) {
+    const expectedOldBook = source.rawOldBook ?? source.oldBook;
+    if (current.oldBookFromBinding !== source.oldBookFromBinding || JSON.stringify(current.oldBook) !== JSON.stringify(expectedOldBook)) {
         throw new Error('旧书已变化，请重新对比。');
     }
     return card;
@@ -130,6 +197,7 @@ async function writeBook(name, payload) {
 }
 
 export async function commitReplacementOldBook(source, oldDraft) {
+    const draftToWrite = preserveSkippedReplacementEntries(oldDraft, source.skippedDatabaseEntries);
     if (!source.oldBookFromBinding) {
         const card = await readOldReplacementCard(source.avatar);
         const base = (card.data?.name || card.name || '旧卡') + '世界书';
@@ -139,7 +207,7 @@ export async function commitReplacementOldBook(source, oldDraft) {
             const name = reserveReplacementBookName(base, latestNames);
             await ensureNewReplacementBook(name);
             await verifyOldReplacementSource(source);
-            await writeBook(name, oldDraft);
+            await writeBook(name, draftToWrite);
             const ctx = getHostContext();
             const world = await ensureWorldInfoModule();
             await (ctx?.updateWorldInfoList || world?.updateWorldInfoList)?.();
@@ -152,7 +220,7 @@ export async function commitReplacementOldBook(source, oldDraft) {
     }
     return withWorldbookWriteLock(source.boundName, async () => {
         await verifyOldReplacementSource(source);
-        await writeBook(source.boundName, oldDraft);
+        await writeBook(source.boundName, draftToWrite);
         return { name: source.boundName };
     });
 }

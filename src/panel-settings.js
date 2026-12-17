@@ -687,6 +687,15 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-hint" data-enhanced-script-hint></div>
                 </div>
+
+                <div class="wbo-card" data-settings-section="database-cleanup">
+                    <div class="wbo-ai-section-head"><span>数据库维护</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>清理数据库残留条目</span>
+                        <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
+                    </div>
+                    <div class="wbo-hint wbo-mt-2">仅按需扫描并清理数据库动态投影与控制项；外部导入资料默认保留，不依赖条目分组开关。</div>
+                </div>
             </div>
             </div>
 
@@ -1350,6 +1359,14 @@ function openSettingsModal() {
         }
     });
     modal.querySelector('[data-open-import-rules]')?.addEventListener('click', () => openImportRulesModal({ stack: true }));
+    modal.querySelector('[data-open-db-cleanup]')?.addEventListener('click', async () => {
+        try {
+            const { openDatabaseCleanupModal } = await import('./panel-db-cleanup.js');
+            await openDatabaseCleanupModal({ stack: true });
+        } catch (err) {
+            showToast('error', err?.message || '无法打开数据库清理工具');
+        }
+    });
 
     /**
      * 没有装那个下拉美化脚本时，这张卡片**一个节点都不建**（用户 2026-11-30 明确要求）。
