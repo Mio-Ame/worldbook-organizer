@@ -212,3 +212,38 @@ test('global dropdown group heads pin -webkit-text-fill-color to the sampled ink
     assert.match(globalRule[1], /color:\s*var\(--wbo-dropdown-ink, inherit\) !important;/);
     assert.match(globalRule[1], /-webkit-text-fill-color:\s*var\(--wbo-dropdown-ink, inherit\) !important;/);
 });
+
+test('mobile host picker keeps a single outer shell blur and transparent results backing', () => {
+    const css = read('styles/10-base-window.css');
+    const supportsBlock = css.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{([\s\S]*?)\n\}/)?.[1] || '';
+    assert.ok(supportsBlock);
+    assert.match(supportsBlock, /\.wbo-mp-popover\[data-wbo-palette="host"\] \{\s*-webkit-backdrop-filter:\s*var\(--wbo-dropdown-shell-backdrop, var\(--wbo-dropdown-backdrop, none\)\) !important;\s*backdrop-filter:\s*var\(--wbo-dropdown-shell-backdrop, var\(--wbo-dropdown-backdrop, none\)\) !important;/);
+    assert.doesNotMatch(supportsBlock, /#wbo-mp-list,|#wbo-pop-list,/,
+        'the results lists must not be nested backdrop layers inside the blurred shell');
+    assert.doesNotMatch(supportsBlock, /#wbo-mp-list[^{]*\{[^}]*backdrop-filter:\s*var\(--wbo-dropdown-list-backdrop/);
+    const listRule = css.match(/\.wbo-mp-popover\[data-wbo-palette="host"\] #wbo-mp-list,\s*\.wbo-mp-popover\[data-wbo-palette="host"\] #wbo-pop-list \{([\s\S]*?)\n\}/);
+    assert.ok(listRule);
+    assert.match(listRule[1], /background-color:\s*transparent !important;/);
+});
+
+test('fixed-texture active pills use only their border without an inset double outline', () => {
+    const css = read('styles/10-base-window.css');
+    const active = css.match(/\.wbo-mp-popover\[data-wbo-fixed-host-texture\] #wbo-mp-pills > \.wbo-pill\.is-active \{([\s\S]*?)\}/);
+    assert.ok(active);
+    assert.doesNotMatch(active[1], /inset 0 0 0 1px/);
+    const firstActive = css.match(/\.wbo-mp-popover\[data-wbo-fixed-host-texture\] #wbo-mp-pills > \.wbo-pill:first-of-type\.is-active \{([\s\S]*?)\}/);
+    assert.ok(firstActive);
+    assert.doesNotMatch(firstActive[1], /inset 0 0 0 1px/);
+    assert.match(firstActive[1], /box-shadow:\s*8px 0 8px -8px rgba\(0, 0, 0, \.10\) !important;/);
+    const expandedActive = css.match(/\.wbo-mp-popover\[data-wbo-fixed-host-texture\] #wbo-mp-pills\.is-expanded > \.wbo-pill:first-of-type\.is-active \{([\s\S]*?)\}/);
+    assert.ok(expandedActive);
+    assert.doesNotMatch(expandedActive[1], /inset 0 0 0 1px/);
+    assert.match(expandedActive[1], /box-shadow:\s*none !important;/);
+});
+
+test('sampled dark host pill first-of-type and active first-of-type use shared surface tokens', () => {
+    const css = read('styles/10-base-window.css');
+    const scope = '\\.wbo-mp-popover\\[data-wbo-palette="host"\\]\\[data-wbo-sampled-tone="dark"\\]';
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill:first-of-type \\{[^}]*background-color:\\s*var\\(--wbo-surface\\) !important;[^}]*background-image:\\s*none !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill:first-of-type\\.is-active \\{[^}]*background-color:\\s*var\\(--wbo-surface-hover\\) !important;[^}]*background-image:\\s*none !important;`));
+});
