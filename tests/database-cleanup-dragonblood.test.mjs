@@ -370,7 +370,7 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.equal(runtimeHint?.parentElement, body, 'runtime hint sits inside the scroll body');
         assert.equal(body?.children?.[0], runtimeHint, 'runtime hint is the first element in the scroll body');
         assert.equal(runtimeHint?.textContent.trim(), '数据库插件当前处于启用状态，清理后下次同步可能会重新生成当前对话的条目。');
-        assert.match(modal.querySelector('[data-db-cleanup-intro]')?.textContent || '', /默认仅清理数据库动态条目，外部导入资料与角色原条目默认保留。/);
+        assert.match(modal.querySelector('[data-db-cleanup-intro]')?.textContent || '', /默认仅清理数据库条目，外部导入资料与角色原条目默认保留。/);
         assert.equal(modal.querySelector('[data-db-cleanup-progress]')?.tagName, 'DIV');
         const bookCard = modal.querySelector('[data-db-cleanup-book]');
         assert.match(bookCard?.querySelector('[data-db-cleanup-default-count]')?.textContent || '', /^待清理 1$/);
@@ -496,4 +496,40 @@ test('database maintenance dialog styles are shared, theme-variable based and mo
     assert.match(block, /@media \(max-width: 680px\)/);
     assert.doesNotMatch(block, /backdrop-filter/);
     assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b/i, 'maintenance styles keep theme variables instead of hard-coded colours');
+});
+
+test('cleanup preview arrows point down when open and external-import toggle keeps breathing room', () => {
+    const css = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+    const closedArrow = css.match(/\.wbo-db-preview > summary::before \{([\s\S]*?)\n\}/);
+    assert.ok(closedArrow);
+    assert.match(closedArrow[1], /transform:\s*rotate\(-45deg\);/);
+    const openArrow = css.match(/\.wbo-db-preview\[open\] > summary::before \{([\s\S]*?)\n\}/);
+    assert.ok(openArrow);
+    assert.match(openArrow[1], /transform:\s*rotate\(45deg\);/);
+    const subcheck = css.match(/\.wbo-db-subcheck \{([\s\S]*?)\n\}/);
+    assert.ok(subcheck);
+    assert.match(subcheck[1], /margin-top:\s*4px !important;/);
+});
+
+test('database maintenance settings use player copy and advanced cards follow the authorized order', () => {
+    const settings = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
+    const start = settings.indexOf('data-settings-pane="advanced"');
+    const end = settings.indexOf('<div class="wbo-modal-footer wbo-pinned-footer">', start);
+    assert.ok(start > 0 && end > start);
+    const pane = settings.slice(start, end);
+    const heads = [...pane.matchAll(/<div class="wbo-ai-section-head"><span>([^<]+)<\/span><\/div>/g)].map((match) => match[1]);
+    assert.deepEqual(heads.slice(0, 3), ['宿主选书弹窗适配', '数据库维护', '美化框下拉脚本适配']);
+    assert.ok(heads.includes('下拉框美化酒馆脚本适配'), 'conditional enhanced-script card remains available when detected');
+    assert.doesNotMatch(pane, /第三方世界书工作台|第三方 DOM|第三方自建全局下拉/);
+    assert.match(pane, /面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。/);
+    assert.doesNotMatch(pane, /仅按需扫描并清理数据库动态投影与控制项/);
+    for (const hook of [
+        'data-setting="showForeignComboShortcut"', 'data-setting="foreignDropdownBar"',
+        'data-dropdown-script-settings', 'data-setting-select="enhancedScriptMode"',
+        'data-open-db-cleanup', 'data-open-db-grouping', 'data-create-db-memory',
+    ]) assert.ok(pane.includes(hook), `preserves ${hook}`);
+
+    const cleanup = readFileSync(new URL('../src/panel-db-cleanup.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(cleanup, /动态投影|托管标记|数据库动态条目/);
+    assert.match(cleanup, /仅列出整本都由数据库条目组成的世界书/);
 });

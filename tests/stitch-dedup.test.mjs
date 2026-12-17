@@ -2192,7 +2192,8 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
     assert.match(stitchCss, /\.wbo-stitch-portal-popover \.wbo-stitch-checkbox:not\(\[hidden\]\):not\(:checked\)\s*\{[^}]*border:\s*1\.5px solid/);
 
     // Centered rounded SVG mask checkmarks + transparent/filter-none unchecked boxes
-    assert.equal(/rotate\(4[25]deg\)/.test(baseCss), false, 'base checkbox rotated border tick removed');
+    const baseWithoutDbPreviewArrow = baseCss.replace(/\.wbo-db-preview\[open\] > summary::before \{[^}]*\}/g, '');
+    assert.equal(/rotate\(4[25]deg\)/.test(baseWithoutDbPreviewArrow), false, 'base checkbox rotated border tick removed');
     assert.equal(/rotate\(4[25]deg\)/.test(stitchCss), false, 'stitch checkbox rotated border tick removed');
     assert.match(baseCss, /\.wbo-modal input\[type="checkbox"\][^{]*\{[^}]*background:\s*transparent\s*!important;[^}]*filter:\s*none\s*!important;/);
     assert.match(baseCss, /stroke-linecap='round' stroke-linejoin='round'/);

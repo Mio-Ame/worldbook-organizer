@@ -626,19 +626,6 @@ function openSettingsModal() {
                     <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
                 </label>
 
-                <div class="wbo-card" data-settings-section="third-party-compatibility">
-                    <div class="wbo-ai-section-head"><span>第三方世界书工作台</span></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="showForeignComboShortcut">
-                        <span>在「原生面板」旁显示「组合」快捷按钮</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="foreignDropdownBar">
-                        <span>第三方自建全局下拉：同款分组（关闭 = 原生）</span>
-                    </label>
-                        <div class="wbo-hint wbo-mt-2">开启后与主全局框同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时完全不碰第三方 DOM。</div>
-                </div>
-
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>宿主选书弹窗适配</span></div>
                     <label class="wbo-check-line">
@@ -661,6 +648,36 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="adaptMoveEntryPopup">
                         <span>移动/复制条目目标世界书弹窗</span>
                     </label>
+                </div>
+
+                <div class="wbo-card" data-settings-section="database-cleanup">
+                    <div class="wbo-ai-section-head"><span>数据库维护</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>清理数据库残留条目</span>
+                        <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>归类数据库专用世界书</span>
+                        <button type="button" class="wbo-btn" data-open-db-grouping>扫描并归类数据库专用世界书</button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>数据库记忆世界书</span>
+                        <button type="button" class="wbo-btn" data-create-db-memory>为当前角色新建数据库记忆书</button>
+                    </div>
+                    <div class="wbo-hint wbo-mt-2">面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。</div>
+                </div>
+
+                <div class="wbo-card" data-settings-section="third-party-compatibility">
+                    <div class="wbo-ai-section-head"><span>美化框下拉脚本适配</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="showForeignComboShortcut">
+                        <span>在「原生面板」旁显示「组合」快捷按钮</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="foreignDropdownBar">
+                        <span>美化框下拉脚本的自建全局下拉：同款分组（关闭 = 原生）</span>
+                    </label>
+                    <div class="wbo-hint wbo-mt-2">开启后与主全局框使用同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时不会改动美化框下拉脚本的界面。</div>
                 </div>
 
                 <div class="wbo-card" data-dropdown-script-settings data-settings-section="third-party-compatibility">
@@ -686,23 +703,6 @@ function openSettingsModal() {
                         <span>覆盖脚本配色，跟随酒馆主题</span>
                     </label>
                     <div class="wbo-hint" data-enhanced-script-hint></div>
-                </div>
-
-                <div class="wbo-card" data-settings-section="database-cleanup">
-                    <div class="wbo-ai-section-head"><span>数据库维护</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>清理数据库残留条目</span>
-                        <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span>归类数据库专用世界书</span>
-                        <button type="button" class="wbo-btn" data-open-db-grouping>扫描并归类数据库专用世界书</button>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span>数据库记忆世界书</span>
-                        <button type="button" class="wbo-btn" data-create-db-memory>为当前角色新建数据库记忆书</button>
-                    </div>
-                    <div class="wbo-hint wbo-mt-2">仅按需扫描并清理数据库动态投影与控制项；外部导入资料默认保留，不依赖条目分组开关。</div>
                 </div>
             </div>
             </div>

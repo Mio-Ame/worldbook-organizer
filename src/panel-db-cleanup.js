@@ -564,7 +564,7 @@ export async function openDatabaseCleanupModal(options = {}) {
     const { modal } = createSubModal('清理数据库残留条目', `
         <div class="wbo-step-scroll wbo-db-cleanup-body">
             ${runtimeHintHtml}
-            <p class="wbo-db-subtitle" data-db-cleanup-intro>默认仅清理数据库动态条目，外部导入资料与角色原条目默认保留。</p>
+            <p class="wbo-db-subtitle" data-db-cleanup-intro>默认仅清理数据库条目，外部导入资料与角色原条目默认保留。</p>
             <div class="wbo-db-status" data-db-cleanup-progress role="status">准备扫描全部世界书…</div>
             <div class="wbo-db-list" data-db-cleanup-results></div>
             <div class="wbo-card wbo-db-option-card" data-db-cleanup-meta-card>
@@ -730,7 +730,7 @@ export async function openDatabaseGroupingModal() {
     const initialClassification = snapshot.classification || null;
     const { modal } = createSubModal('归类数据库专用世界书', `
         <div class="wbo-step-scroll wbo-db-grouping-body">
-            <p class="wbo-db-subtitle">仅列出全部有效条目均为数据库托管标记的世界书；普通条目、Agent 接管条目、已有手动分组或角色主世界书会自动跳过。</p>
+            <p class="wbo-db-subtitle">仅列出整本都由数据库条目组成的世界书；普通设定、Agent 接管条目、已有手动分组或角色主世界书会自动跳过。</p>
             <div class="wbo-db-status" data-db-group-progress role="status">准备扫描全部世界书…</div>
             <div class="wbo-db-list" data-db-group-results></div>
             <div class="wbo-db-status wbo-db-skipped" data-db-group-skipped></div>

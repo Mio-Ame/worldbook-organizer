@@ -3158,7 +3158,8 @@
 }
 
 .wbo-db-subcheck {
-    margin: 2px 0 0 !important;
+    margin: 0 !important;
+    margin-top: 4px !important;
     padding-block-start: 7px;
     border-top: 1px dashed color-mix(in srgb, var(--wbo-border) 88%, transparent);
     align-items: flex-start !important;
@@ -3228,7 +3229,7 @@
 }
 
 .wbo-db-preview[open] > summary::before {
-    transform: rotate(135deg);
+    transform: rotate(45deg);
 }
 
 .wbo-db-preview > summary:hover {
