@@ -2846,6 +2846,11 @@ export async function scanWorldbookFingerprintsStream({
     onProgress,
 } = {}) {
     const { buildWorldbookFingerprint } = await import('./core/stitch-dedup.js');
+    let skipDatabaseEntry;
+    try {
+        const { classifyDatabaseEntry } = await import('./entry-groups/database-auto-group.js');
+        skipDatabaseEntry = (entry) => Boolean(classifyDatabaseEntry(entry));
+    } catch { /* Dedup still works when the database classifier is unavailable. */ }
     const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];
     const total = list.length;
     const fingerprints = [];
@@ -2866,7 +2871,7 @@ export async function scanWorldbookFingerprintsStream({
                 return;
             }
             if (payload && typeof payload === 'object') {
-                fingerprints.push(buildWorldbookFingerprint(worldName, payload));
+                fingerprints.push(buildWorldbookFingerprint(worldName, payload, { skipEntry: skipDatabaseEntry }));
             }
             payload = null;
             done += 1;

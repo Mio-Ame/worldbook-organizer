@@ -26,7 +26,8 @@ const marker = (role, patch = {}) => `<!-- ACU_CUSTOM_TABLE_EXPORT_V1 ${JSON.str
 test('classifies only complete database markers and validates the structured export marker', () => {
     assert.equal(classifyDatabaseEntry(entry('1', 'TavernDB-ACU-OutlineTable: lore')), 'index');
     assert.equal(classifyDatabaseEntry(entry('2', 'ACU-[scope]-总结条目: saved')), 'summary');
-    assert.equal(classifyDatabaseEntry(entry('3', '总结条目: ordinary user lore')), null);
+    // 2026-12-18: unscoped default summary families now match by their strict Chinese boundary.
+    assert.equal(classifyDatabaseEntry(entry('3', '总结条目: unscoped saved summary')), 'summary');
     assert.equal(classifyDatabaseEntry({ ...entry('body-only', '普通书名'), content: 'TavernDB-ACU-OutlineTable: not a saved marker' }), null);
     assert.equal(classifyDatabaseEntry(entry('4', 'TavernDB-ACU-OutlineTableFake: unrelated')), null);
     assert.equal(classifyDatabaseEntry(entry('5', marker('main'))), 'custom');
@@ -55,7 +56,8 @@ test('keeps known memory families distinct from control metadata', () => {
     assert.equal(classifyDatabaseEntry(entry('numbered-summary-suffix', 'ACU-[scope]-总结条目12-周记')), 'summary');
     assert.equal(classifyDatabaseEntry(entry('numbered-small-summary', 'ACU-[scope]-小总结条目2')), 'summary');
     assert.equal(classifyDatabaseEntry(entry('numbered-people', 'ACU-[scope]-重要人物条目1')), 'people');
-    assert.equal(classifyDatabaseEntry(entry('unscoped-numbered-summary', '总结条目1')), null);
+    // 2026-12-18: users without data-isolation prefixes keep their numbered summary family.
+    assert.equal(classifyDatabaseEntry(entry('unscoped-numbered-summary', '总结条目1')), 'summary');
 });
 
 test('derives stable readonly sections without overriding manual assignments or duplicating rebuilt UIDs', () => {
@@ -65,7 +67,7 @@ test('derives stable readonly sections without overriding manual assignments or 
         entry('people', 'ACU-[scope]-重要人物条目: only scoped'),
         entry('index', 'TavernDB-ACU-OutlineTable: outline'),
         entry('control', 'TavernDB-ACU-WrapperStart'),
-        entry('ordinary', '总结条目: same name only'),
+        entry('ordinary', '普通用户笔记: same name only'),
     ];
     const assignments = { manual: 'existing-human-group' };
     const first = deriveDatabaseSections(rows, assignments);

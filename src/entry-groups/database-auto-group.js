@@ -1,8 +1,15 @@
+import { hasAgentWorldbookMeta as detectAgentWorldbookMeta } from './agent-worldbook-meta.js';
+
+export function hasAgentWorldbookMeta(entry) {
+    return detectAgentWorldbookMeta(entry);
+}
+
 const DATABASE_GROUPS = Object.freeze([
     { id: 'db-summary', name: '纪要与总结', category: 'summary' },
     { id: 'db-people', name: '人物', category: 'people' },
     { id: 'db-index', name: '索引', category: 'index' },
     { id: 'db-custom', name: '自定义表格', category: 'custom' },
+    { id: 'db-imported', name: '外部导入', category: 'imported' },
     { id: 'db-control', name: '数据库控制项（只读）', category: 'control' },
 ]);
 
@@ -27,6 +34,12 @@ const MEMORY_PREFIXES = Object.freeze([
     ['TavernDB-ACU-OutlineTable', 'index'],
     ['TavernDB-ACU-ImportantPersonsIndex', 'people'],
     ['TavernDB-ACU-CustomExport', 'custom'],
+]);
+
+const SUMMARY_CUSTOM_EXPORT_PREFIX = 'TavernDB-ACU-CustomExport-纪要';
+const IMPORTED_PREFIXES = Object.freeze([
+    '外部导入-',
+    'TavernDB-ACU-ImportedTxt-',
 ]);
 
 const ISOLATION_PREFIX = /^ACU-\[[^\]\r\n]{1,96}\]-\s*/u;
@@ -59,11 +72,15 @@ function classifyExportMarker(comment) {
         || !['sheetKey', 'tableName', 'entryName'].every((key) => typeof parsed[key] === 'string' && parsed[key].trim())) {
         return null;
     }
-    return STRUCTURED_EXPORT_MEMORY_ROLES.get(parsed.role) || 'control';
+    const roleCategory = STRUCTURED_EXPORT_MEMORY_ROLES.get(parsed.role);
+    if (roleCategory && parsed.tableName.trim() === '纪要') return 'summary';
+    return roleCategory || 'control';
 }
 
 /** Classify only explicit saved-entry markers; never inspect body text, keys, or generated prompt data. */
 export function classifyDatabaseEntry(entry) {
+    // Agent-takeover metadata is an original card entry; never move it into a database-only group.
+    if (hasAgentWorldbookMeta(entry)) return null;
     let comment = String(entry?.rawComment ?? entry?.comment ?? '').trim();
     if (!comment) return null;
 
@@ -74,15 +91,18 @@ export function classifyDatabaseEntry(entry) {
     if (markedCategory) return markedCategory;
 
     if (CONTROL_PREFIXES.some((prefix) => startsKnownFamily(comment, prefix))) return 'control';
+    if (IMPORTED_PREFIXES.some((prefix) => comment.startsWith(prefix))) return 'imported';
+    if (startsKnownFamily(comment, SUMMARY_CUSTOM_EXPORT_PREFIX) || startsNumberedFamily(comment, SUMMARY_CUSTOM_EXPORT_PREFIX)) {
+        return 'summary';
+    }
     for (const [prefix, category] of MEMORY_PREFIXES) {
         if (startsKnownFamily(comment, prefix)) return category;
     }
 
-    if (isolation) {
-        if (startsKnownFamily(comment, '重要人物条目') || startsNumberedFamily(comment, '重要人物条目')) return 'people';
-        if (startsKnownFamily(comment, '总结条目') || startsNumberedFamily(comment, '总结条目')
-            || startsKnownFamily(comment, '小总结条目') || startsNumberedFamily(comment, '小总结条目')) return 'summary';
-    }
+    // WHY: database users who keep data isolation disabled still expose these default Chinese families.
+    if (startsKnownFamily(comment, '重要人物条目') || startsNumberedFamily(comment, '重要人物条目')) return 'people';
+    if (startsKnownFamily(comment, '总结条目') || startsNumberedFamily(comment, '总结条目')
+        || startsKnownFamily(comment, '小总结条目') || startsNumberedFamily(comment, '小总结条目')) return 'summary';
     return null;
 }
 
@@ -143,6 +163,8 @@ export function filterDatabaseGroupProposals(proposals, summaries, assignments =
         .map((entry) => [String(entry?.uid ?? '').trim(), entry]));
     return proposals.map((proposal) => {
         let uids = filterDatabaseMovableUids(proposal?.uids, summaries, assignments, { enabled });
+        // WHY: Agent takeover metadata must stay in its original group; bulk regrouping proposals skip it.
+        uids = uids.filter((uid) => !hasAgentWorldbookMeta(entryByUid.get(uid)));
         if (enabled) {
             // WHY: A hand-assigned database memory row belongs to its saved group even when a stale preview can still name it.
             uids = uids.filter((uid) => !assignments?.[uid] || !classifyDatabaseEntry(entryByUid.get(uid)));
@@ -174,12 +196,23 @@ function escapeHtml(value) {
 export function renderDatabaseSectionHtml(section, { collapsed = false, entries = section?.entries || [], limit = 60 } = {}) {
     if (!section || !Array.isArray(entries) || entries.length === 0) return '';
     const visible = entries.slice(0, Math.max(0, limit));
+    const isDisabled = (entry) => entry?.disabled === undefined ? Boolean(entry?.disable) : Boolean(entry.disabled);
+    const activeConstantCount = entries.filter((entry) => entry?.constant === true && !isDisabled(entry)).length;
+    const hasConstantLight = activeConstantCount > 0;
+    const hasGreenLight = entries.some((entry) => entry?.constant === false);
+    const summaryActivationHtml = section.category === 'summary' && hasConstantLight && hasGreenLight
+        ? `<span class="weg-db-derived-active">本轮激活 ${activeConstantCount}/${entries.length}</span>`
+        : '';
     const rowsHtml = visible.map((entry) => {
         const title = String(entry?.title ?? entry?.rawComment ?? '').trim() || '未命名条目';
         const keys = Array.isArray(entry?.keys) ? entry.keys.filter(Boolean).join(' · ') : '';
+        const agentMetaHtml = hasAgentWorldbookMeta(entry)
+            ? '<span class="weg-agent-takeover-badge">Agent 接管</span>'
+            : '';
         return `<article class="weg-db-derived-row" aria-readonly="true">
             <span class="weg-db-derived-title">${escapeHtml(title)}</span>
             ${keys ? `<span class="weg-db-derived-keys">${escapeHtml(keys)}</span>` : ''}
+            ${agentMetaHtml}
             <span class="weg-db-derived-readonly">只读</span>
         </article>`;
     }).join('');
@@ -188,6 +221,7 @@ export function renderDatabaseSectionHtml(section, { collapsed = false, entries 
             <i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron" aria-hidden="true"></i>
             <span class="weg-db-derived-name">${escapeHtml(section.name)}</span>
             <span class="weg-db-derived-count">${entries.length}</span>
+            ${summaryActivationHtml}
             <span class="weg-db-derived-lock">只读视图</span>
         </button>
         ${collapsed ? '' : `<div class="weg-db-derived-list">${rowsHtml}</div>`}

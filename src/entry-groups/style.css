@@ -1962,6 +1962,13 @@
     font-size: 11px;
 }
 
+.weg-db-derived-active {
+    flex: 0 0 auto;
+    color: var(--weg-fg-muted);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
 .weg-db-derived-list {
     border-top: 1px solid var(--weg-border);
     display: flex;
@@ -2295,6 +2302,18 @@
 .weg-greet-tag.is-exclude {
     color: var(--weg-danger);
     background: var(--weg-danger-soft);
+}
+
+.weg-agent-takeover-badge {
+    font-size: 10px;
+    line-height: 1.5;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px dashed var(--weg-border);
+    background: color-mix(in srgb, var(--weg-fg) 5%, transparent);
+    color: var(--weg-fg-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 /* Right-side compact control pair: 1 toggle switch + 1 `···` button */

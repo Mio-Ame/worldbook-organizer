@@ -54,6 +54,16 @@ import { wboIcon } from './icons.js';
 await loadWorkbenchStyles();
 
 const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
+let dedupDatabaseSkipEntryPromise = null;
+
+function getDedupDatabaseSkipEntry() {
+    if (!dedupDatabaseSkipEntryPromise) {
+        dedupDatabaseSkipEntryPromise = import('./entry-groups/database-auto-group.js')
+            .then(({ classifyDatabaseEntry }) => (entry) => Boolean(classifyDatabaseEntry(entry)))
+            .catch(() => () => false);
+    }
+    return dedupDatabaseSkipEntryPromise;
+}
 
 function formatCharBindingSourceLabel(source) {
     if (source === 'primary') return '主绑定';
@@ -277,7 +287,9 @@ export function openWorldbookDedupModal({
                     const raw = await fetchWorldInfoUncached(name);
                     if (!modal.isConnected || !state.fingerprints || state.signal) return;
                     if (!raw || typeof raw !== 'object') continue;
-                    const fp = buildWorldbookFingerprint(name, raw);
+                    const skipEntry = await getDedupDatabaseSkipEntry();
+                    if (!modal.isConnected || !state.fingerprints || state.signal) return;
+                    const fp = buildWorldbookFingerprint(name, raw, { skipEntry });
                     const idx = state.fingerprints.findIndex((item) => item.worldName === name);
                     if (idx >= 0) {
                         state.fingerprints[idx] = fp;
@@ -313,7 +325,12 @@ export function openWorldbookDedupModal({
                 showToast('error', resA.error || resB.error || '读取对比条目失败');
                 return;
             }
-            const aligned = alignWorldbookEntriesForStitch(resA.entries, resB.entries);
+            const skipEntry = await getDedupDatabaseSkipEntry();
+            if (read.signal.aborted || !modal.isConnected) return;
+            const aligned = alignWorldbookEntriesForStitch(
+                resA.entries.filter((entry) => !skipEntry(entry)),
+                resB.entries.filter((entry) => !skipEntry(entry)),
+            );
             const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
             const matchedRight = new Set();
             pairs = [];
@@ -1062,9 +1079,11 @@ export function openWorldbookDedupModal({
                         if (!modal.isConnected) throw new Error('去重窗口已关闭');
                         if (targetSet.has(suggestion.keep)) throw new Error('推荐保留的世界书也在待删除列表中');
                         state.deleteRecheck = read;
+                        const skipEntry = await getDedupDatabaseSkipEntry();
                         await verifySuggestedDuplicateDelete(name, suggestion, {
                             load: fetchWorldInfoUncached,
                             signal: read.signal,
+                            skipEntry,
                             isProtected: () => {
                                 const meta = buildBookSafetyMetaMap([name]).get(name);
                                 return meta.isGlobal || meta.boundCount > 0;

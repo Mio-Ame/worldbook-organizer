@@ -8,6 +8,7 @@
 
 import { normalizeTogglePresets } from './toggle-presets.js';
 import { DATABASE_AUTO_GROUPING_DEFAULT_ENABLED } from './database-auto-group-settings.js';
+import { hasAgentWorldbookMeta } from './agent-worldbook-meta.js';
 
 export const MODULE_NAME = 'worldbook_entry_groups';
 
@@ -1710,12 +1711,14 @@ export function applyEntryEditPatchToRawEntry(rawEntry, editPatch = {}) {
     const base = rawEntry && typeof rawEntry === 'object' ? rawEntry : {};
     const patch = editPatch && typeof editPatch === 'object' ? editPatch : {};
     const updatedEntry = { ...base };
+    const agentWorldbookMeta = hasAgentWorldbookMeta(base);
 
     const prevDisabled = 'disable' in base
         ? Boolean(base.disable)
         : ('enabled' in base ? !base.enabled : false);
 
-    if ('comment' in patch) {
+    // WHY: Agent takeover validates the original comment hash when restoring the card worldbook.
+    if ('comment' in patch && !agentWorldbookMeta) {
         updatedEntry.comment = String(patch.comment ?? '');
     }
 
@@ -1828,6 +1831,7 @@ export function applyEntryEditToPayload(payload, uid, editPatch = {}) {
         return { ok: false, error: `未找到条目 #${String(uid ?? '').trim()}` };
     }
 
+    const agentWorldbookMeta = hasAgentWorldbookMeta(found.entry);
     const res = applyEntryEditPatchToRawEntry(found.entry, editPatch);
     payload.entries[found.keyOrIndex] = res.updatedEntry;
 
@@ -1835,7 +1839,7 @@ export function applyEntryEditToPayload(payload, uid, editPatch = {}) {
         const targetUid = String(uid ?? '').trim();
         const orig = payload.originalData.entries.find((item) => item && String(item.uid ?? item.id ?? '').trim() === targetUid);
         if (orig && typeof orig === 'object') {
-            if ('comment' in editPatch) orig.comment = res.updatedEntry.comment;
+            if ('comment' in editPatch && !agentWorldbookMeta) orig.comment = res.updatedEntry.comment;
             if ('enabled' in editPatch || 'disable' in editPatch) orig.enabled = !res.nextDisabled;
             if ('mode' in editPatch) {
                 orig.constant = Boolean(res.updatedEntry.constant);

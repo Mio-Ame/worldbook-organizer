@@ -46,21 +46,53 @@ function canonicalWorldbook(payload) {
     }
 }
 
-export async function verifySuggestedDuplicateDelete(name, suggestion, { load, isProtected, signal }) {
+function filterFingerprintEntries(entries, skipEntry) {
+    if (!entries || typeof entries !== 'object') return { entries, changed: false };
+    if (Array.isArray(entries)) {
+        const filtered = entries.filter((entry) => !entry || typeof entry !== 'object' || !skipEntry(entry));
+        return { entries: filtered.length === entries.length ? entries : filtered, changed: filtered.length !== entries.length };
+    }
+    const filtered = {};
+    let changed = false;
+    for (const [key, entry] of Object.entries(entries)) {
+        if (entry && typeof entry === 'object' && skipEntry(entry)) {
+            changed = true;
+            continue;
+        }
+        filtered[key] = entry;
+    }
+    return { entries: changed ? filtered : entries, changed };
+}
+
+function filterFingerprintPayload(payload, skipEntry) {
+    if (typeof skipEntry !== 'function' || !payload || typeof payload !== 'object') return payload;
+    let next = payload;
+    const top = filterFingerprintEntries(payload.entries, skipEntry);
+    if (top.changed) next = { ...next, entries: top.entries };
+    const original = payload.originalData;
+    if (original && typeof original === 'object') {
+        const nested = filterFingerprintEntries(original.entries, skipEntry);
+        if (nested.changed) next = { ...next, originalData: { ...original, entries: nested.entries } };
+    }
+    return next;
+}
+
+export async function verifySuggestedDuplicateDelete(name, suggestion, { load, isProtected, signal, skipEntry } = {}) {
     // WHY: digest matches are discovery hints. A live, lossless comparison must pass before
     // deleting a suggestion, even if a stale result or a digest collision put it in the group.
-    const kept = canonicalWorldbook(await load(suggestion.keep, { signal }));
-    if (signal.aborted || kept === null || hashText64(kept) !== suggestion.bookHash) {
+    const kept = canonicalWorldbook(filterFingerprintPayload(await load(suggestion.keep, { signal }), skipEntry));
+    if (signal?.aborted || kept === null || hashText64(kept) !== suggestion.bookHash) {
         throw new Error('推荐保留的世界书已更改或无法读取');
     }
-    const candidate = canonicalWorldbook(await load(name, { signal }));
-    if (signal.aborted || candidate !== kept) throw new Error('建议删除的世界书已更改或无法读取');
+    const candidate = canonicalWorldbook(filterFingerprintPayload(await load(name, { signal }), skipEntry));
+    if (signal?.aborted || candidate !== kept) throw new Error('建议删除的世界书已更改或无法读取');
     if (isProtected(name)) throw new Error('建议删除的世界书已启用全局或新建绑定');
 }
 
 /** Retain only scalar metadata and compact hashes after each book's raw JSON is read. */
-export function buildWorldbookFingerprint(worldName, payload) {
-    const entriesObj = payload?.entries && typeof payload.entries === 'object' ? payload.entries : {};
+export function buildWorldbookFingerprint(worldName, payload, options = {}) {
+    const effectivePayload = filterFingerprintPayload(payload, options?.skipEntry);
+    const entriesObj = effectivePayload?.entries && typeof effectivePayload.entries === 'object' ? effectivePayload.entries : {};
     const rawList = Object.values(entriesObj).filter((entry) => entry && typeof entry === 'object');
     const entryHashes = new Set();
     const entryHashCounts = new Map();
@@ -82,7 +114,7 @@ export function buildWorldbookFingerprint(worldName, payload) {
         entryHashCounts.set(contentHash, previousCount + 1);
     }
 
-    const canonical = nonEmptyCount > 0 ? canonicalWorldbook(payload) : null;
+    const canonical = nonEmptyCount > 0 ? canonicalWorldbook(effectivePayload) : null;
     return {
         worldName: String(worldName ?? ''),
         normalizedName: normalizeBookNameBase(worldName),

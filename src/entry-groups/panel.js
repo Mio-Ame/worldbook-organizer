@@ -85,6 +85,7 @@ import {
 } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupBeforeFreshRead } from './database-auto-group-fresh-read.js';
+import { hasAgentWorldbookMeta } from './agent-worldbook-meta.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 const FLOATING_MENU_ID = 'weg-floating-menu';
@@ -3388,6 +3389,9 @@ function renderBodyAndFooterOnly() {
 function buildEntryRowInnerHtml(entry, isPinned = false) {
     const isEnabled = !entry.disabled;
     const isSelected = _selectedUids.has(entry.uid);
+    const agentTakeoverBadgeHtml = hasAgentWorldbookMeta(entry)
+        ? '<span class="weg-agent-takeover-badge" title="Agent 接管条目（只读）：保留原分组与原始标题" aria-label="Agent 接管（只读）">Agent 接管</span>'
+        : '';
 
     let dotClass = 'is-normal';
     let dotTitle = '关键词触发条目';
@@ -3432,6 +3436,7 @@ function buildEntryRowInnerHtml(entry, isPinned = false) {
             <span class="weg-strategy-dot ${dotClass}" title="${esc(dotTitle)}"></span>
             <span class="weg-entry-uid" title="#${esc(entry.uid)}" hidden aria-hidden="true">#${esc(entry.uid)}</span>
             <span class="weg-entry-title">${esc(entry.title)}</span>
+            ${agentTakeoverBadgeHtml}
             ${greetingBadgeHtml}
         </div>
         <div class="weg-row-controls">
@@ -4641,14 +4646,18 @@ function openSettingsSubmodal() {
 function refreshAutoGroupPreview(state) {
     const settings = getSettings();
     const rules = getAutoGroupRules(settings, state.strategy);
-    const proposals = detectAutoGroups(getDatabaseActionableSummaries(_loadedSummaries,
-        normalizeBookConfig(settings.books?.[_currentBook])), {
+    const actionable = getDatabaseActionableSummaries(_loadedSummaries,
+        normalizeBookConfig(settings.books?.[_currentBook]));
+    const agentMetaUids = new Set(actionable.filter((entry) => hasAgentWorldbookMeta(entry))
+        .map((entry) => String(entry?.uid ?? '')));
+    const proposals = detectAutoGroups(actionable, {
         strategy: state.strategy,
         onlyUngrouped: state.onlyUngrouped,
         existingAssignments: settings.books[_currentBook]?.assignments,
         greetingIndex: _greetingIndex,
         customRules: rules,
-    });
+    }).map((item) => ({ ...item, uids: item.uids.filter((uid) => !agentMetaUids.has(String(uid))) }))
+        .filter((item) => item.uids.length > 0);
     state.proposals = proposals.map((item) => ({ ...item, checked: true, mode: item.suggestedMode }));
 }
 

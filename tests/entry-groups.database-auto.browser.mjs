@@ -182,7 +182,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         makeEntry(3, { comment: 'TavernDB-ACU-OutlineTable: 索引', key: ['目录'], content: 'index body' }),
         makeEntry(4, { comment: exportMarker('main', '自定义数据'), key: ['自定义'], content: 'table body' }),
         makeEntry(5, { comment: 'TavernDB-ACU-WrapperStart', key: [], content: 'control body' }),
-        makeEntry(6, { comment: '总结条目: 同名普通条目', key: ['散条'], content: 'ordinary same-name' }),
+            makeEntry(6, { comment: '普通用户条目: 同名普通条目', key: ['散条'], content: 'ordinary same-name' }),
         makeEntry(7, { comment: 'ACU-[fixture]-总结条目: 手工归组', key: ['手工'], content: 'manual database row' }),
     ];
     const seed = createDefaultSeed({
@@ -443,7 +443,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         assert.deepEqual(appliedPreview.safeUids, ['0'], 'apply-time fresh classification removes a row that became readonly after preview');
         assert.equal(appliedPreview.assigned6, null, 'apply-time validation does not persist the changed database row');
         const restoredPreviewBook = structuredClone(previewMutation);
-        Object.values(restoredPreviewBook.entries).find((row) => String(row.uid) === '6').comment = '总结条目: 同名普通条目';
+        Object.values(restoredPreviewBook.entries).find((row) => String(row.uid) === '6').comment = '普通用户条目: 同名普通条目';
         await fetch(`${baseUrl}/__test/mutate`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ addWorldbook: { name: target, data: restoredPreviewBook } }),
@@ -595,7 +595,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         assert.equal(afterPartialUndo.manualAssignment7, 'manual-db-group', 'undo preserves the preexisting manual database group');
         assert.equal(afterPartialUndo.groupNames.includes('A自动分组'), false);
         const targetRestoreAfterBulk = structuredClone(targetWithNewDatabaseMarker);
-        Object.values(targetRestoreAfterBulk.entries).find((row) => String(row.uid) === '6').comment = '总结条目: 同名普通条目';
+        Object.values(targetRestoreAfterBulk.entries).find((row) => String(row.uid) === '6').comment = '普通用户条目: 同名普通条目';
         await fetch(`${baseUrl}/__test/mutate`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ addWorldbook: { name: target, data: targetRestoreAfterBulk } }),
