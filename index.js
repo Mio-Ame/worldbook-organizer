@@ -643,7 +643,9 @@ function applyCharToggleFastPath({ save = true } = {}) {
     }
 
     applyAllNativeWorldFilters(_classification, settings, { deferGlobal: true });
-    renderEmbeddedPanel();
+    if (document.getElementById('wbo-manager-overlay') || document.getElementById('wbo-gm-floating-overlay')) {
+        renderEmbeddedPanel();
+    }
 
     if (save) {
         clearTimeout(_deferredSaveTimer);

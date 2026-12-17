@@ -51,7 +51,7 @@ import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowAction
 import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, disposeGestureTailRecorders, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
 import { refreshForeignGroupingIfNeeded, sampleDropdownBarControls, sampleDropdownControls, scheduleForeignGrouping, syncForeignPrimaryParity, teardownForeignGrouping, watchForeignDropdownOpen } from './native-filter/foreign-grouper.js';
 import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
-import { BAR_HOST_SELECTOR, disposeAllDropdownSurfaces, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, paintDropdownToolbarSurface, readDropdownBackground, readDropdownToolbar, resolveDropdownNode, syncDropdownTypography } from './native-filter/bar-mount.js';
+import { BAR_HOST_SELECTOR, clearDropdownMaterialCache, disposeAllDropdownSurfaces, dropdownGeometryAnchors, dropdownMaterialCacheKey, ensureDropdownSurface, getCachedDropdownMaterial, mountBarIntoDropdown, paintDropdownToolbarSurface, readDropdownBackground, readDropdownToolbar, resolveDropdownNode, syncDropdownTypography } from './native-filter/bar-mount.js';
 import { captureSelect2Fold, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './native-filter/fold-control.js';
 import { groupCountsByName, groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
 import { pushCrumb } from './core/crumbs.js';
@@ -3823,7 +3823,7 @@ export function mountDesktopBindingTheme(root, list, selectEl, role) {
         updateDropdownInstance(role, { background: readDropdownBackground(root, list, getPowerUserSettings()?.theme) });
     }, {
         reference: () => getOutsideDropdownPalette() === 'host'
-            ? createHostWorldbookSurfaceReference(context, { excludeRoot: root }) : null,
+            ? createHostWorldbookSurfaceReference(context, { excludeRoot: root, targetKind: 'binding' }) : null,
         fontSource: selectEl,
         inkContrastFloor: 4.5,
     });
@@ -4228,7 +4228,7 @@ function detectMobilePickerThemeClass() {
 }
 
 /** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
-function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot = null } = {}) {
+function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot = null, forceRefresh = false, targetKind = '' } = {}) {
     const requestedContext = contextRoot?.isConnected ? contextRoot : null;
     const hostPanel = document.getElementById('WorldInfo');
     const contextSurface = (requestedContext
@@ -4239,6 +4239,16 @@ function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot =
     const identifyContext = (node) => node instanceof HTMLDialogElement
         ? 'dialog#' + (node.id || '(anonymous)')
         : node?.id ? '#' + node.id : node?.tagName?.toLowerCase() || null;
+    const context = requestedContext ? identifyContext(requestedContext)
+        : hostPanel?.isConnected ? '#WorldInfo' : 'body';
+    const cacheKey = dropdownMaterialCacheKey(themeIdentity(getPowerUserSettings()?.theme || null),
+        `${context}|${targetKind}`);
+    if (!forceRefresh) {
+        const cachedSnapshot = getCachedDropdownMaterial(cacheKey);
+        if (cachedSnapshot) {
+            return { cachedSnapshot, cacheKey, kind: 'host-material-cache', context, contextSurface, dispose() {} };
+        }
+    }
     const selectors = [
         '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
         '.select2-dropdown[data-wbo-instance-role="editor"]',
@@ -4252,7 +4262,7 @@ function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot =
         const list = root?.querySelector('.select2-results__options');
         if (root && list) return { root, list, kind: 'connected-worldbook-dropdown',
             context: identifyContext(requestedContext || root.closest?.('#WorldInfo, dialog, .drawer, [role="dialog"]') || hostPanel),
-            contextSurface };
+            contextSurface, cacheKey };
     }
 
     // The mobile picker replaces the native editor select, so there may be no live Select2
@@ -4272,10 +4282,8 @@ function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot =
     row.style.cssText = 'display:block!important;width:280px!important;min-height:28px!important;';
     const mount = contextSurface || requestedContext || (hostPanel?.isConnected ? hostPanel : document.body);
     mount.append(shell);
-    const context = requestedContext ? identifyContext(requestedContext)
-        : hostPanel?.isConnected ? '#WorldInfo' : 'body';
     return { root, list, kind: requestedContext ? 'entry-context-theme-probe' : hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
-        context, contextSurface, dispose: () => shell.remove() };
+        context, contextSurface, cacheKey, dispose: () => shell.remove() };
 }
 
 /**
@@ -4398,6 +4406,24 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         repairNativeRowActionAttrs();
         refreshForeignGroupingIfNeeded();
     }
+}
+
+/** Merge a pending deferred global option pass into the synchronous global-dropdown open. */
+function flushDeferredGlobalFilter() {
+    if (_deferredGlobalTimer === null || _isApplying) return false;
+    clearTimeout(_deferredGlobalTimer);
+    _deferredGlobalTimer = null;
+    if (!_latestClassification || !_latestSettings) return false;
+    _isApplying = true;
+    try {
+        applyGlobalWorldSelectFilter(_latestClassification, _latestSettings);
+    } finally {
+        _globalSelectObserver?.takeRecords();
+        _isApplying = false;
+    }
+    repairNativeRowActionAttrs();
+    refreshForeignGroupingIfNeeded();
+    return true;
 }
 
 /** Re-sort only `#world_editor_select` (e.g. after a global toggle) without touching `#world_info`. */
@@ -6699,6 +6725,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();
             } else if (isGlobalSelectElement(ev?.target)) {
+                flushDeferredGlobalFilter();
                 closeAllOpenWorldDropdowns({ except: 'global' });
             }
         };
@@ -7189,6 +7216,7 @@ export function teardownNativeFilters() {
     stopNativeObservers();
     teardownForeignGrouping();
     disposeAllDropdownSurfaces();
+    clearDropdownMaterialCache();
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
         detachGroupedSelectControl(select);

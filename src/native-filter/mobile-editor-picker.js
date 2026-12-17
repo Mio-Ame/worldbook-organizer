@@ -291,13 +291,14 @@ export function openMobileEditorPickerSheet() {
         const capH = vw <= 680 && layoutVhPx > vw
             ? Math.min(640, Math.round(layoutVhPx * 0.62))
             : 420;
+        let maxH = 420;
         if (openAbove) {
             const desiredEdgeFromTop = Math.max(
                 effectiveTop + minClampH,
                 Math.min(rect.top - 4, effectiveBottom - 6),
             );
             const availAbove = Math.max(120, Math.floor(desiredEdgeFromTop - effectiveTop));
-            const maxH = Math.max(120, Math.min(capH, availAbove));
+            maxH = Math.max(120, Math.min(capH, availAbove));
             popover.style.top = 'auto';
             popover.style.bottom = `${Math.round(layoutVh - desiredEdgeFromTop)}px`;
             popover.style.maxHeight = `${maxH}px`;
@@ -305,11 +306,12 @@ export function openMobileEditorPickerSheet() {
             const maxTopAllowed = Math.max(effectiveTop, effectiveBottom - minClampH - 6);
             const topPx = Math.max(effectiveTop, Math.min(rect.bottom + 4, maxTopAllowed));
             const availBelow = Math.max(120, Math.floor(effectiveBottom - topPx - 6));
-            const maxH = Math.max(120, Math.min(capH, availBelow));
+            maxH = Math.max(120, Math.min(capH, availBelow));
             popover.style.bottom = 'auto';
             popover.style.top = `${Math.round(topPx)}px`;
             popover.style.maxHeight = `${maxH}px`;
         }
+        popover.style.setProperty('--wbo-dropdown-bg-lock-h', `${maxH}px`);
     };
     positionPopover();
     panelGeometryLocked = true;
@@ -411,6 +413,10 @@ export function openMobileEditorPickerSheet() {
         // 胶囊行的 MO/RO 也要跟着选择器一起回收（AGENTS §21）。
         try { disposePillsExpand?.dispose?.(); } catch { /* ignore */ }
         disposePillsExpand = null;
+        if (paintAllFrame !== null && typeof globalThis.cancelAnimationFrame === 'function') {
+            globalThis.cancelAnimationFrame(paintAllFrame);
+        }
+        paintAllFrame = null;
         popover._wboRefreshSurface = null;
         releasePopoverSurface();
     };
@@ -463,13 +469,20 @@ export function openMobileEditorPickerSheet() {
     const pillsEl = popover.querySelector('#wbo-mp-pills');
     const expandBtn = popover.querySelector('#wbo-mp-expand');
     const syncExpand = bindDropdownPillsExpansion(pillsEl, expandBtn, { sticky: true });
+    let paintAllFrame = null;
     const paintPinnedAll = () => {
-        const all = pillsEl?.querySelector('[data-mp-pill="__all__"]');
-        if (!all || getComputedStyle(all).position !== 'sticky' || pillsEl.scrollWidth <= pillsEl.clientWidth) return;
-        // A translucent sticky pill lets the scrolling sibling text paint through it.
-        // Composite only this pill against the current visible surface; keep theme images.
-        all.style.opacity = '1';
-        paintDropdownToolbarSurface(popover, all);
+        if (typeof globalThis.requestAnimationFrame !== 'function' || paintAllFrame !== null) return;
+        // Defer toolbar measurement until after the refresh's style writes have been committed.
+        paintAllFrame = globalThis.requestAnimationFrame(() => {
+            paintAllFrame = null;
+            if (pickerClosed || !popover.isConnected) return;
+            const all = pillsEl?.querySelector('[data-mp-pill="__all__"]');
+            if (!all || getComputedStyle(all).position !== 'sticky' || pillsEl.scrollWidth <= pillsEl.clientWidth) return;
+            // A translucent sticky pill lets the scrolling sibling text paint through it.
+            // Composite only this pill against the current visible surface; keep theme images.
+            all.style.opacity = '1';
+            paintDropdownToolbarSurface(popover, all);
+        });
     };
     popover._wboRefreshToolbarSurface = paintPinnedAll;
     disposePillsExpand = syncExpand;
@@ -490,7 +503,7 @@ export function openMobileEditorPickerSheet() {
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
     }, { inkContrastFloor: 4.5, fontSource: selectEl, deferInitialRefresh: true,
-        reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference() : null });
+        reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(null, { targetKind: 'mobile-popover' }) : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
     const initialFont = syncWorldbookPickerFont(popover, selectEl);
     if (initialFont && triggerEl.style.fontFamily !== initialFont) triggerEl.style.fontFamily = initialFont;

@@ -1223,7 +1223,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         try {
             const qhubBodyEl = pop.querySelector('.wbo-qhub-body') || pop;
             const disposeQuickHubSurface = ensureDropdownSurface(pop, qhubBodyEl, null, {
-                reference: () => createHostWorldbookSurfaceReference(anchorEl),
+                reference: () => createHostWorldbookSurfaceReference(anchorEl, { targetKind: 'qhub' }),
                 opaqueShellBase: true,
                 observe: false,
             });

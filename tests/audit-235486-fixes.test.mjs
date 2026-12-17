@@ -8,7 +8,7 @@ test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owne
     const bar = read('src/native-filter/bar-mount.js');
     assert.doesNotMatch(bar, /suppressBackdrop|isLowMemMobile/);
     assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
-    assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
+    assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
     assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(bar, /if \(observe\) activeDropdownSurfaces\.add\(dispose\);/);
 

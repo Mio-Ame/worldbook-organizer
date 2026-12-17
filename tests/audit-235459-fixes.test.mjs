@@ -8,7 +8,7 @@ test('audit P0-1: dropdown surfaces keep host backdrop variables, inline materia
     const source = read('src/native-filter/bar-mount.js');
     assert.doesNotMatch(source, /isLowMemMobile\(\)|suppressBackdrop/);
     assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
-    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
+    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
     assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(source, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
     assert.match(source, /removeProperty\('-webkit-backdrop-filter'\)/);

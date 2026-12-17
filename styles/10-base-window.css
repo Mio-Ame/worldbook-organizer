@@ -370,6 +370,27 @@
     background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
     color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--wbo-fg))) !important;
 }
+.wbo-mp-popover[data-wbo-palette="host"]:not([data-wbo-fixed-host-texture]) {
+    background-image: none !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"]:not([data-wbo-fixed-host-texture])::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--wbo-dropdown-bg-lock-h, 100%);
+    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none));
+    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto));
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat));
+    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0));
+    pointer-events: none;
+    z-index: 0;
+}
+.wbo-mp-popover[data-wbo-palette="host"]:not([data-wbo-fixed-host-texture]) :is(.wbo-mp-top, .wbo-mp-pills-row, #wbo-mp-list) {
+    position: relative !important;
+    z-index: 1;
+}
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-top,
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-pills-row {
     background-color: transparent !important;
@@ -379,11 +400,11 @@
 .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
 .wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list {
     background-color: transparent !important;
-    background-image: var(--wbo-dropdown-list-image, var(--wbo-dropdown-image, none)) !important;
-    background-size: var(--wbo-dropdown-list-image-size, var(--wbo-dropdown-image-size, auto)) !important;
-    background-repeat: var(--wbo-dropdown-list-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
-    background-position: var(--wbo-dropdown-list-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
-    background-attachment: var(--wbo-dropdown-list-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
+    background-image: var(--wbo-dropdown-list-image, none) !important;
+    background-size: var(--wbo-dropdown-list-image-size, auto) !important;
+    background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;
+    background-position: var(--wbo-dropdown-list-image-position, 0 0) !important;
+    background-attachment: var(--wbo-dropdown-list-image-attachment, scroll) !important;
     color: var(--wbo-dropdown-ink, var(--wbo-fg)) !important;
 }
 /* One or two enabled books render as a bare top block rather than the 3+ global section.
@@ -968,6 +989,7 @@
 
 .wbo-mp-popover {
     position: fixed !important;
+    contain: layout style;
     width: 300px;
     min-width: 0 !important;
     max-width: calc(100vw - 20px) !important;

@@ -749,6 +749,7 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
 }
 
 .select2-dropdown[data-wbo-instance-role] {
+    contain: layout style;
     color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) !important;
     background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, transparent)) !important;
     background-image: var(--wbo-dropdown-shell-image, none) !important;
@@ -756,6 +757,28 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat) !important;
     background-position: var(--wbo-dropdown-shell-image-position, 0 0) !important;
     background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
+}
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) {
+    background-image: none !important;
+}
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture])::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--wbo-dropdown-bg-lock-h, 100%);
+    background-image: var(--wbo-dropdown-shell-image, none);
+    background-size: var(--wbo-dropdown-shell-image-size, auto);
+    background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
+    background-position: var(--wbo-dropdown-shell-image-position, 0 0);
+    pointer-events: none;
+    z-index: 0;
+}
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) :is(.select2-results, .select2-search--dropdown, .select2-results__options),
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) > .wbo-dd-filter-bar {
+    position: relative !important;
+    z-index: 1;
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {

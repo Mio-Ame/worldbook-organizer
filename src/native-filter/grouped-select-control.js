@@ -389,13 +389,14 @@ export function attachGroupedSelectControl(
 
             const availTotal = Math.max(1, Math.floor(effectiveBottom - effectiveTop));
             const minClampH = Math.min(120, availTotal);
+            let maxH = 390;
             if (openAbove) {
                 const desiredEdgeFromTop = Math.max(
                     effectiveTop + minClampH,
                     Math.min(rect.top - 4, effectiveBottom - 6),
                 );
                 const availAbove = Math.max(1, Math.floor(desiredEdgeFromTop - effectiveTop));
-                const maxH = Math.min(390, availAbove);
+                maxH = Math.min(390, availAbove);
                 popover.style.top = 'auto';
                 popover.style.bottom = String(Math.round(fixedBox.bottom - desiredEdgeFromTop)) + 'px';
                 popover.style.maxHeight = String(maxH) + 'px';
@@ -403,11 +404,12 @@ export function attachGroupedSelectControl(
                 const maxTopAllowed = Math.max(effectiveTop, effectiveBottom - minClampH - 6);
                 const topPx = Math.max(effectiveTop, Math.min(rect.bottom + 4, maxTopAllowed));
                 const availBelow = Math.max(1, Math.floor(effectiveBottom - topPx - 6));
-                const maxH = Math.min(390, availBelow);
+                maxH = Math.min(390, availBelow);
                 popover.style.bottom = 'auto';
                 popover.style.top = String(Math.round(topPx - fixedBox.top)) + 'px';
                 popover.style.maxHeight = String(maxH) + 'px';
             }
+            popover.style.setProperty('--wbo-dropdown-bg-lock-h', `${maxH}px`);
             clampPopoverIntoViewport();
         };
         positionPopover();
@@ -510,7 +512,7 @@ export function attachGroupedSelectControl(
         }, {
             inkContrastFloor: 4.5,
             fontSource: selectEl,
-            reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot) : null,
+            reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot, { targetKind: 'mobile-popover' }) : null,
         });
         popover._wboRefreshSurface = disposePopoverSurface.refresh;
         const initialFont = syncWorldbookPickerFont(popover, selectEl);

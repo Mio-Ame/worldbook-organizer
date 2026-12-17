@@ -106,7 +106,7 @@ test('bar-mount keeps full host backdrop material and only makes the shared head
     const barMount = read('src/native-filter/bar-mount.js');
     assert.doesNotMatch(barMount, /suppressBackdrop|isLowMemMobile/);
     assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
     assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(barMount, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
     assert.match(barMount, /const hasHostGlass = Boolean\(shellBackdrop \|\| listBackdrop \|\| backdrop\);/);

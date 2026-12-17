@@ -254,7 +254,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         syncWorldbookPickerFont(dropdownEl, globalSel);
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, { fontSource: globalSel, reference: () => getOutsideDropdownPalette() === 'host'
-        ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl })
+        ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
         : null });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     resultsList._wboHostSeq = nextDropdownHostSeq();
