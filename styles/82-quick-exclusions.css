@@ -77,15 +77,6 @@
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
     }
-    html body .wbo-mp-popover[data-wbo-palette="host"],
-    html body .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
-    html body .wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list,
-    html body .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head,
-    html body .select2-dropdown[data-wbo-instance-role],
-    html body .select2-dropdown[data-wbo-instance-role] .select2-results,
-    html body .select2-dropdown[data-wbo-instance-role] .wbo-dd-group-head {
-        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
-    }
     html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
         background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
     }
@@ -122,15 +113,6 @@
         html body .wbo-dd-group-head {
             -webkit-backdrop-filter: none !important;
             backdrop-filter: none !important;
-        }
-        html body .wbo-mp-popover[data-wbo-palette="host"],
-        html body .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list,
-        html body .wbo-mp-popover[data-wbo-palette="host"] #wbo-pop-list,
-        html body .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head,
-        html body .select2-dropdown[data-wbo-instance-role],
-        html body .select2-dropdown[data-wbo-instance-role] .select2-results,
-        html body .select2-dropdown[data-wbo-instance-role] .wbo-dd-group-head {
-            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
         }
         html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
             background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
