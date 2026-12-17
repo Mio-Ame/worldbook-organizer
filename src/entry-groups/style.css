@@ -54,8 +54,8 @@
 }
 
 #weg-native-group-manager {
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 24%, transparent);
-    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 8%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
     flex: 0 0 auto !important;
     width: auto;
     inline-size: auto;
@@ -64,11 +64,11 @@
 }
 
 #weg-native-group-manager:hover {
-    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 16%, transparent);
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 #weg-native-group-manager:focus-visible {
-    outline: 2px solid var(--SmartThemeQuoteColor, currentColor);
+    outline: 2px solid color-mix(in srgb, currentColor 70%, transparent);
     outline-offset: 2px;
 }
 
@@ -83,11 +83,11 @@
 }
 
 .weg-native-entry-switch[aria-checked="true"] > .weg-native-visibility-label {
-    color: var(--SmartThemeQuoteColor, currentColor);
+    color: inherit;
 }
 
 #weg-native-entry-controls > .menu_button:focus-visible {
-    outline: 2px solid var(--SmartThemeQuoteColor, currentColor);
+    outline: 2px solid color-mix(in srgb, currentColor 70%, transparent);
     outline-offset: 2px;
 }
 
@@ -100,8 +100,8 @@
     padding: 2px;
     box-sizing: border-box;
     border-radius: 999px;
-    background-color: color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 22%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--SmartThemeBodyColor, currentColor) 16%, transparent);
+    background-color: color-mix(in srgb, currentColor 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 42%, transparent);
     transition: background-color 0.14s ease;
 }
 
@@ -111,17 +111,19 @@
     inline-size: 10px;
     block-size: 10px;
     border-radius: 50%;
-    background: var(--SmartThemeBodyColor, #fff);
-    box-shadow: 0 1px 2px color-mix(in srgb, #000 35%, transparent);
+    background: color-mix(in srgb, currentColor 82%, transparent);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     transform: translateX(0);
     transition: transform 0.14s ease;
 }
 
 .weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track {
-    background-color: var(--SmartThemeQuoteColor, currentColor);
+    background-color: #2f857a;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 18%, transparent);
 }
 
 .weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track > span {
+    background: #ffffff;
     transform: translateX(11px);
 }
 

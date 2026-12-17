@@ -148,7 +148,7 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(state.disabled, !state.prefs.enabled);
             assert.equal(state.track, true, 'the switch needs a visible track');
             assert.equal(state.knob, true, 'the switch needs a visible movable knob');
-            assert.equal(state.knobColor, 'rgb(255, 255, 255)', 'the switch knob stays pure white on every theme');
+            assert.notEqual(state.knobColor, 'rgba(0, 0, 0, 0)', 'the off-state knob uses the current theme ink instead of a fixed palette variable');
             assert.equal(state.prefs.enabled, true, 'the stored permission remains enabled');
             assert.notEqual(state.managerBorder, 'none', 'manager opens from its own outlined button');
             await cdp.clickSelector('#weg-native-group-enabled');
