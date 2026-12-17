@@ -221,6 +221,26 @@ function panelColor(style) {
     return panelColorReference(style).color;
 }
 
+/**
+ * Composite a translucent sampled shell color onto a backing chosen from its own tone.
+ * Low-alpha host surfaces can disagree with the global blur-tint token (for example a dark
+ * rgba(18, 18, 23, .18) drawer under a light --SmartThemeBlurTintColor); deriving the
+ * backing from the sample keeps the opaque fallback charcoal-dark / warm-light instead
+ * of turning it grey-white.
+ */
+export function opaqueShellPaint(paint, style) {
+    const color = Array.isArray(paint) && paint.length >= 3 ? paint : [0, 0, 0, 0];
+    const alpha = Number.isFinite(color[3]) ? color[3] : 1;
+    if (alpha >= 1) return [color[0], color[1], color[2], 1];
+    const panel = panelColor(style);
+    if (alpha <= 0) return panel;
+    const sampledDark = luminance(color) < 0.179;
+    const panelDark = luminance(panel) < 0.179;
+    if (sampledDark === panelDark) return composite(color, panel);
+    const base = sampledDark ? [28, 31, 38, 1] : [250, 248, 244, 1];
+    return composite(color, base);
+}
+
 function contrastRatioFor(foreground, background) {
     const paintedForeground = composite(foreground, background);
     const levels = [luminance(paintedForeground), luminance(background)];
@@ -747,7 +767,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             // underlying host toolbar. Use the existing results color behind that bare shell.
             if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (saved || headLayer[3] > 0)
                 && !shellBackdrop && !glass && shellImage.image === 'none' && surface[3] === 1) shellPaint = surface;
-            const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
+            const shellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
+            root.dataset.wboSampledTone = luminance(shellEffectivePaint) < 0.179 ? 'dark' : 'light';
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
@@ -796,7 +817,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 || Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
             root.style.setProperty('--wbo-dropdown-head-backdrop', suppressBackdrop ? 'none' : (listBackdrop || rowBackdrop || 'none'));
             root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
-            root.style.setProperty('--wbo-dropdown-shell-backdrop', suppressBackdrop ? 'none' : (shellBackdrop || 'none'));
+            root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
             root.style.setProperty('--wbo-dropdown-list-backdrop', suppressBackdrop ? 'none' : (listBackdrop || 'none'));
             const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
             if (backdrop && !suppressBackdrop) {
@@ -1048,6 +1069,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownMaterialReference;
         delete root._wboDropdownSurfaceImage;
         delete root._wboDropdownShellImage;
+        delete root.dataset.wboSampledTone;
     };
     dispose.refresh = refresh;
     // WHY: observe:false surfaces (quick hub, host-backed modals) have no observer/timer to

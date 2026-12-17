@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { opaqueShellPaint } from '../src/native-filter/bar-mount.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const styleWithTint = (tint) => ({
+    getPropertyValue(property) {
+        if (property === '--SmartThemeBlurTintColor') return tint;
+        return '';
+    },
+    color: 'rgb(240, 240, 240)',
+});
 
 test('mobile All-pill keeps its own opaque fill and subtle side shadow without solid mask boxes', () => {
     const css = read('styles/10-base-window.css');
@@ -22,7 +30,7 @@ test('mobile All-pill keeps its own opaque fill and subtle side shadow without s
     assert.doesNotMatch(activeFallback[1], /#252831/);
 });
 
-test('iOS/coarse no-blur guards keep GPU protections without forcing host dropdown opaque backgrounds', () => {
+test('iOS/coarse no-blur guards allow only the host picker outer shell to keep its own backdrop variable', () => {
     const css = read('styles/82-quick-exclusions.css');
     assert.doesNotMatch(css, /var\(--wbo-dropdown-shell-opaque-base, var\(--wbo-dropdown-shell-base, var\(--wbo-bg\)\)\)/,
         'the unconditional host-dropdown opaque override from 0cb3125 must stay removed');
@@ -31,10 +39,18 @@ test('iOS/coarse no-blur guards keep GPU protections without forcing host dropdo
         css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n    \}/)?.[1] || '',
     ]) {
         assert.ok(block);
-        assert.match(block, /backdrop-filter:\s*none !important;/);
+        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\[data-wbo-palette="host"\]\),/);
         assert.match(block, /html body \.wbo-modal \*/);
+        assert.match(block, /html body \.wbo-mp-popover\[data-wbo-palette\] \*,/);
         assert.match(block, /#wbo-mp-list/);
+        assert.match(block, /#wbo-pop-list/);
         assert.match(block, /\.wbo-mp-sec-head/);
+        assert.match(block, /\.wbo-dd-group-head/);
+        assert.doesNotMatch(block, /^[ \t]*html body \.wbo-mp-popover\[data-wbo-palette\],[ \t]*$/m,
+            'the outer mobile picker shell must not be blanket no-blurred');
+        assert.doesNotMatch(block, /^[ \t]*html body \.select2-dropdown\[data-wbo-instance-role\],[ \t]*$/m,
+            'the outer Select2 dropdown shell must not be blanket no-blurred');
+        assert.match(block, /backdrop-filter:\s*none !important;/);
         assert.match(block, /\.wbo-qhub-popover/);
     }
 });
@@ -45,9 +61,34 @@ test('host popover font token beats the generic modal font rule', () => {
     assert.match(css, /\.wbo-modal,[\s\S]{0,180}font-family:\s*var\(--wbo-panel-font, inherit\) !important;/);
 });
 
-test('bar-mount only exports the opaque shell base in opaqueShellBase mode', () => {
+test('bar-mount keeps outer shell backdrop, opaque-base opt-in and sampled-tone dataset lifecycle', () => {
     const barMount = read('src/native-filter/bar-mount.js');
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', suppressBackdrop \? 'none'/);
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', suppressBackdrop \? 'none'/);
+    assert.match(barMount, /if \(backdrop && !suppressBackdrop\)/);
     assert.match(barMount, /if \(opaqueShellBase\) root\.style\.setProperty\('--wbo-dropdown-shell-opaque-base', cssRgb\(shellEffectivePaint\)\);\s*else root\.style\.removeProperty\('--wbo-dropdown-shell-opaque-base'\);/);
-    assert.match(barMount, /const shellEffectivePaint = shellPaint\[3\] < 1 \? composite\(shellPaint, panelColor\(shellStyle\)\) : shellPaint;/);
-    assert.doesNotMatch(barMount, /export function opaqueShellPaint/);
+    assert.match(barMount, /export function opaqueShellPaint/);
+    assert.match(barMount, /const shellEffectivePaint = opaqueShellPaint\(shellPaint, shellStyle\);/);
+    assert.match(barMount, /root\.dataset\.wboSampledTone = luminance\(shellEffectivePaint\) < 0\.179 \? 'dark' : 'light';/);
+    assert.match(barMount, /delete root\.dataset\.wboSampledTone;/);
+});
+
+test('opaqueShellPaint composites low-alpha host surfaces against tone-matched solid bases', () => {
+    const darkOnLightTint = opaqueShellPaint([18, 18, 23, 0.18], styleWithTint('rgba(250, 248, 244, 1)'));
+    assert.equal(darkOnLightTint[3], 1);
+    assert.ok(darkOnLightTint[0] < 60 && darkOnLightTint[1] < 60 && darkOnLightTint[2] < 70,
+        `dark translucent host should stay charcoal, got ${darkOnLightTint}`);
+
+    const lightOnDarkTint = opaqueShellPaint([250, 248, 244, 0.25], styleWithTint('rgba(18, 18, 23, 1)'));
+    assert.equal(lightOnDarkTint[3], 1);
+    assert.ok(lightOnDarkTint[0] > 220 && lightOnDarkTint[1] > 220 && lightOnDarkTint[2] > 220,
+        `light translucent host should stay warm light, got ${lightOnDarkTint}`);
+
+    assert.deepEqual(opaqueShellPaint([20, 24, 30, 1], styleWithTint('rgba(250, 248, 244, 1)')), [20, 24, 30, 1]);
+});
+
+test('mobile picker callback synchronizes theme classes from sampled tone when following host palette', () => {
+    const src = read('src/native-filter/mobile-editor-picker.js');
+    assert.match(src, /if \(getOutsideDropdownPalette\(\) === 'host' && popover\.dataset\.wboSampledTone\) \{\s*const isDark = popover\.dataset\.wboSampledTone === 'dark';\s*popover\.classList\.toggle\('wbo-theme-dark', isDark\);\s*popover\.classList\.toggle\('wbo-theme-light', !isDark\);\s*\}/);
 });

@@ -10,7 +10,7 @@ test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owne
     const headBackdropAt = bar.indexOf("root.style.setProperty('--wbo-dropdown-head-backdrop'");
     assert.ok(suppressAt > 0 && headBackdropAt > suppressAt, 'suppressBackdrop is computed before any backdrop CSS variable write');
     assert.match(bar, /suppressBackdrop \? 'none' : \(listBackdrop \|\| rowBackdrop \|\| 'none'\)/);
-    assert.match(bar, /suppressBackdrop \? 'none' : \(shellBackdrop \|\| 'none'\)/);
+    assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
     assert.match(bar, /suppressBackdrop \? 'none' : \(listBackdrop \|\| 'none'\)/);
     assert.match(bar, /if \(observe\) activeDropdownSurfaces\.add\(dispose\);/);
 

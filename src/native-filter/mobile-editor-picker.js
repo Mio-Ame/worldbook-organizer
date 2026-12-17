@@ -481,6 +481,11 @@ export function openMobileEditorPickerSheet() {
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
         const font = syncWorldbookPickerFont(popover, selectEl);
         if (font && triggerEl.style.fontFamily !== font) triggerEl.style.fontFamily = font;
+        if (getOutsideDropdownPalette() === 'host' && popover.dataset.wboSampledTone) {
+            const isDark = popover.dataset.wboSampledTone === 'dark';
+            popover.classList.toggle('wbo-theme-dark', isDark);
+            popover.classList.toggle('wbo-theme-light', !isDark);
+        }
         popover._wboRefreshToolbarSurface?.();
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
