@@ -1637,6 +1637,31 @@ li.wbo-dd-dupe-hidden {
     background-image: none !important;
 }
 
+[data-wbo-foreign-surface="host"] .wbo-foreign-option,
+[data-wbo-foreign-surface="host"] .wbo-foreign-option > [data-wbo-foreign-title] {
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+    -webkit-text-fill-color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-option:hover {
+    background-color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, currentColor) 10%, transparent) !important;
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-actions > [data-wbo-badge-label] {
+    color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) 78%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) 24%, transparent) !important;
+}
+
+[data-wbo-foreign-surface="host"] .wbo-foreign-actions > .wbo-s2-pin-btn:not(.is-pinned) {
+    color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) 65%, transparent) !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+
+[data-wbo-foreign-surface="host"] [class*="-wi-global-selector-search-box"] :is(button, [class*="clear"]) {
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+    -webkit-text-fill-color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+}
+
 [data-wbo-foreign-surface="host"] .wbo-foreign-options,
 [data-wbo-foreign-surface="host"].wbo-foreign-options {
     background-color: transparent !important;

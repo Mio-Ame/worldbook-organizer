@@ -103,7 +103,7 @@ test('native header stays transparent and group bars use currentColor surfaces w
     const css = readFileSync(new URL('../src/entry-groups/native-view.css', import.meta.url), 'utf8');
     const headerRule = css.match(/#world_popup_entries_list\.weg-native-sorted-groups > #WIEntryHeaderTitlesPC \{([\s\S]*?)\n\}/);
     assert.ok(headerRule);
-    assert.match(headerRule[1], /position:\s*static !important;/);
+    assert.match(headerRule[1], /position:\s*relative !important;/);
     assert.match(headerRule[1], /inset-block-start:\s*auto !important;/);
     assert.match(headerRule[1], /background:\s*transparent !important;/);
     assert.match(headerRule[1], /background-image:\s*none !important;/);
@@ -130,5 +130,5 @@ test('native header stays transparent and group bars use currentColor surfaces w
     assert.ok(stickyRule);
     assert.match(stickyRule[1], /var\(--weg-bg-elevated-base, var\(--weg-bg-base, #1f222a\)\)/);
     assert.doesNotMatch(css, /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
-    assert.doesNotMatch(css, /backdrop-filter/);
+    assert.match(css, /backdrop-filter:\s*none !important;/);
 });

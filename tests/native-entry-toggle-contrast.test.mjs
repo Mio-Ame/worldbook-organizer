@@ -47,7 +47,7 @@ test('native-view toolbar mirror rules use currentColor and avoid host palette v
 
 test('native-view header stays transparent and group headings follow currentColor instead of blur tint', () => {
     const header = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > #WIEntryHeaderTitlesPC');
-    assert.match(header, /position:\s*static(?:\s*!important)?;/);
+    assert.match(header, /position:\s*relative(?:\s*!important)?;/);
     assert.match(header, /inset-block-start:\s*auto(?:\s*!important)?;/);
     assert.match(header, /background:\s*transparent !important;/);
     assert.match(header, /background-image:\s*none !important;/);
@@ -72,6 +72,15 @@ test('native-view header stays transparent and group headings follow currentColo
     const stickyOffHeading = ruleIn(nativeViewCss, '.weg-native-sticky-group[data-weg-group-state="off"]');
     assert.match(stickyHeading, /background-color:\s*var\(--weg-bg-elevated-base, var\(--weg-bg-base, #1f222a\)\) !important;/);
     assert.match(stickyOffHeading, /background-color:\s*var\(--weg-bg-elevated-base, var\(--weg-bg-base, #1f222a\)\) !important;/);
+    const buttonReset = nativeViewCss.match(/#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading > :is\(button\.weg-native-group-disclosure, button\.weg-native-group-drag\),\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups \.weg-native-sticky-group > button\.weg-native-group-disclosure \{([\s\S]*?)\n\}/);
+    assert.ok(buttonReset);
+    assert.match(buttonReset[1], /border:\s*0 !important;/);
+    assert.match(buttonReset[1], /border-radius:\s*0 !important;/);
+    assert.match(buttonReset[1], /background:\s*transparent !important;/);
+    assert.match(buttonReset[1], /background-image:\s*none !important;/);
+    assert.match(buttonReset[1], /box-shadow:\s*none !important;/);
+    assert.match(buttonReset[1], /backdrop-filter:\s*none !important;/);
+    assert.match(buttonReset[1], /-webkit-backdrop-filter:\s*none !important;/);
 });
 
 test('native grouping switch keeps readable closed and open states without theme palette variables', () => {
