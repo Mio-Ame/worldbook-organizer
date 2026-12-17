@@ -776,7 +776,10 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     pointer-events: none;
     z-index: 0;
 }
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) > *,
 .select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) :is(.select2-results, .select2-search--dropdown, .select2-results__options),
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) .wbo-global-search,
+.select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) .wbo-search-wrap,
 .select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) > .wbo-dd-filter-bar {
     position: relative !important;
     z-index: 1;

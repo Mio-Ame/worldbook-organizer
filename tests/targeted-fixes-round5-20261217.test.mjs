@@ -108,7 +108,12 @@ test('non-fixed host background moves to locked shell pseudo layers while conten
     }
     assert.match(select2, /\.select2-dropdown\[data-wbo-instance-role\]:not\(\[data-wbo-fixed-host-texture\]\) \{\s*background-image: none !important;\s*overflow: hidden !important;\s*\}/);
     assert.match(base, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.wbo-mp-top, \.wbo-mp-pills-row, #wbo-mp-list\) \{\s*position: relative !important;\s*z-index: 1;/);
-    assert.match(select2, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.select2-results, \.select2-search--dropdown, \.select2-results__options\),[\s\S]{0,180}position: relative !important;\s*z-index: 1;/);
+    const select2LayerRule = select2.match(/\.select2-dropdown\[data-wbo-instance-role\]:not\(\[data-wbo-fixed-host-texture\]\)[^{]*\{([\s\S]*?)\n\}/g)?.find((rule) => rule.includes('z-index: 1;'));
+    assert.ok(select2LayerRule);
+    assert.match(select2LayerRule, /:not\(\[data-wbo-fixed-host-texture\]\) > \*,/);
+    assert.match(select2LayerRule, /\.wbo-global-search,/);
+    assert.match(select2LayerRule, /\.wbo-search-wrap,/);
+    assert.match(select2LayerRule, /position: relative !important;\s*z-index: 1;/);
 });
 
 test('capDropdownBackdrop caps only oversized blur on iOS/coarse pointer and keeps other filters', () => {
