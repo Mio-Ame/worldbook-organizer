@@ -135,3 +135,16 @@ test('narrow-screen and iOS backdrop CSS compatibility patches are scoped correc
     assert.match(entryGroupsMobile[1], /font-size:\s*13px !important;/);
     assert.match(entryGroupsBrowser, /assert\.deepEqual\(size, \[36, '13px'\]\)/);
 });
+
+test('dropdown empty hints share the aligned subtle empty-state styling', () => {
+    const select2 = read('styles/30-dropdown-select2.css');
+    const block = select2.match(/\[data-wbo-mirror-sig\] \.wbo-dd-empty,\s*\.select2-dropdown \.wbo-dd-empty,\s*\[data-wbo-editor-pin-empty\] \{\s*([\s\S]*?)\n\}/);
+    assert.ok(block, 'empty hint selector must cover mirror, global/editor Select2 and editor pin-empty states');
+    const body = block[1];
+    assert.match(body, /padding:\s*8px 12px 8px 24px;/);
+    assert.match(body, /font-size:\s*0\.9em;/);
+    assert.match(body, /line-height:\s*1\.4;/);
+    assert.match(body, /list-style:\s*none;/);
+    assert.match(body, /opacity:\s*0\.62;/);
+    assert.match(body, /pointer-events:\s*none;/);
+});

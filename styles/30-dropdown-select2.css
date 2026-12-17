@@ -262,10 +262,14 @@
 }
 
 [data-wbo-mirror-sig] .wbo-dd-empty,
+.select2-dropdown .wbo-dd-empty,
 [data-wbo-editor-pin-empty] {
-    padding: 6px 8px;
+    padding: 8px 12px 8px 24px;
+    font-size: 0.9em;
+    line-height: 1.4;
     list-style: none;
-    opacity: .7;
+    opacity: 0.62;
+    pointer-events: none;
 }
 
 .wbo-dd-filter-bar .wbo-pill-expand-btn {
