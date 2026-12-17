@@ -231,7 +231,7 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                 assert.ok(report.marker && report.marker.overlap >= 1 && report.marker.color === 'rgb(255, 0, 255)',
                     `${viewport.name}: ${report.label} high-contrast row must actually pass behind the sticky head: ${JSON.stringify(report)}`);
                 assert.notEqual(report.backgroundColor, 'rgba(0, 0, 0, 0)', `${viewport.name}: ${report.label} background color is transparent`);
-                assert.notEqual(report.backgroundImage, 'none', `${viewport.name}: ${report.label} lost its opaque paint layer`);
+                assert.equal(report.backgroundImage, 'none', `${viewport.name}: ${report.label} uses a flat translucent tint instead of an opaque gradient`);
                 const hoverPoint = await cdp.evalFn(async (selector) => {
                     const body = document.querySelector('#weg-body');
                     const heading = document.querySelector(selector);
@@ -247,7 +247,7 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                     return { active: heading.matches(':hover'), image: style.backgroundImage, color: style.backgroundColor };
                 }, report.selector);
                 assert.equal(hover.active, true, `${viewport.name}: ${report.label} hover did not reach its own heading`);
-                assert.notEqual(hover.image, 'none', `${viewport.name}: ${report.label} hover removed the base background layer`);
+                assert.equal(hover.image, 'none', `${viewport.name}: ${report.label} hover keeps the translucent tint without an opaque gradient`);
                 if (report.row?.visible) {
                     assert.ok(report.row.title.top >= report.bodyTop - 1 && report.row.title.bottom <= report.bodyBottom + 1,
                         `${viewport.name}: ${report.label} row title clips at viewport edge: ${JSON.stringify(report)}`);

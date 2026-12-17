@@ -48,6 +48,25 @@ function findVisibleMeasureRow(list) {
         }) || null;
 }
 
+function clearNativeColumnAlignment(heading) {
+    if (!heading) return;
+    heading.classList.remove('weg-native-aligned-columns');
+    for (const label of [...(heading.children || [])]) {
+        label.removeAttribute?.('data-weg-column-hidden');
+        label.style?.removeProperty?.('--weg-native-column-center');
+        label.style?.removeProperty?.('--weg-native-column-width');
+    }
+}
+
+function hasMeasuredNativeColumns(heading) {
+    if (!heading) return false;
+    return [...(heading.children || [])].some((label) => {
+        const center = label.style?.getPropertyValue?.('--weg-native-column-center') || '';
+        const width = label.style?.getPropertyValue?.('--weg-native-column-width') || '';
+        return Boolean(center && width && parseFloat(width) > 0);
+    });
+}
+
 export function syncNativeLayout(list, pagination, button) {
     const heading = ensureNativeTitleHeader(list);
     const row = findVisibleMeasureRow(list);
@@ -101,7 +120,13 @@ export function syncNativeLayout(list, pagination, button) {
             current.row = sample;
             observeSample(sample);
         }
-        // A fully folded list has no measurable entry controls. Keep the last real column geometry instead of hiding labels for the empty sample.
+        const hasEntries = Boolean(list?.querySelector('.world_entry[uid]'));
+        if (heading && !hasEntries) {
+            // An empty book must fall back to the native header layout instead of applying stale measured columns.
+            clearNativeColumnAlignment(heading);
+        }
+        // A fully folded list has no measurable entry controls. Keep only real, previously measured column geometry.
+        let measuredColumn = false;
         if (heading && current.row && findVisibleMeasureRow(list)) {
             const headerLeft = heading.getBoundingClientRect().left;
             const scale = heading.getBoundingClientRect().width / heading.offsetWidth || 1;
@@ -114,14 +139,20 @@ export function syncNativeLayout(list, pagination, button) {
                 return [label, visible?.getBoundingClientRect()];
             });
             for (const [label, rect] of geometry) {
-                label.toggleAttribute('data-weg-column-hidden', !rect?.width);
+                if (rect?.width) label.removeAttribute('data-weg-column-hidden');
+                else label.setAttribute('data-weg-column-hidden', '');
                 if (!rect?.width) continue;
+                measuredColumn = true;
                 const { left, width } = rect;
                 setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - heading.clientLeft}px`);
                 setVar(label, '--weg-native-column-width', `${width / scale}px`);
             }
         }
-        heading?.classList.add('weg-native-aligned-columns');
+        if (heading && (measuredColumn || (hasEntries && hasMeasuredNativeColumns(heading)))) {
+            heading.classList.add('weg-native-aligned-columns');
+        } else {
+            heading?.classList.remove('weg-native-aligned-columns');
+        }
         if (heading?.offsetHeight) setVar(list, '--weg-native-title-height', `${heading.getBoundingClientRect().height}px`);
         if (button && sizeControl?.offsetHeight) {
             setVar(button, '--weg-native-page-height', `${sizeControl.getBoundingClientRect().height}px`);
