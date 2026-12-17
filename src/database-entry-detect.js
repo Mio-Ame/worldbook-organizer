@@ -141,3 +141,20 @@ export function isReplacementDatabaseProjection(entry) {
     const category = classifyDatabaseEntry(entry);
     return Boolean(category) && category !== 'imported';
 }
+
+/**
+ * True only for a worldbook whose valid entries are all database-managed markers:
+ * at least one valid entry, no ordinary lore, and no Agent/Skill takeover entry.
+ */
+export function isDedicatedDatabaseWorldbookPayload(payload) {
+    const entries = payload?.entries;
+    if (!entries || typeof entries !== 'object') return false;
+    const list = Array.isArray(entries) ? entries : Object.values(entries);
+    let validCount = 0;
+    for (const entry of list) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || Object.keys(entry).length === 0) continue;
+        validCount += 1;
+        if (hasAgentWorldbookMeta(entry) || !classifyDatabaseEntry(entry)) return false;
+    }
+    return validCount > 0;
+}

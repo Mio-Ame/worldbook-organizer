@@ -4,14 +4,17 @@
  * Settings → 兼容与脚本. Keep all scanning sequential and release raw payloads immediately.
  */
 
-import { createSubModal, esc } from './panel-window.js';
+import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import {
-    ensureWorldInfoModule, fetchLatestWorldbookNamesForConflict, fetchWorldInfoUncached, getHostContext, getWorldNames, showToast, withWorldbookWriteLock,
+    bindWorldbookToCharacter, ensureWorldInfoModule, fetchLatestWorldbookNamesForConflict, fetchWorldInfoUncached,
+    getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext, getWorldNames, saveSettings,
+    showToast, withWorldbookWriteLock,
 } from './host.js';
-import { deepClone, resolveUniqueWorldbookName } from './core.js';
+import { addCustomGroup, deepClone, resolveUniqueWorldbookName } from './core.js';
 import { isLowMemMobile } from './core/env.js';
 import {
-    classifyDatabaseCleanupEntry, classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta,
+    classifyDatabaseCleanupEntry, classifyDatabaseEntry, hasAgentWorldbookMeta, isDedicatedDatabaseWorldbookPayload,
+    stripAgentWorldbookMeta,
 } from './database-entry-detect.js';
 
 const RUNTIME_HINT = '检测到数据库插件当前仍处于启用状态，当前对话绑定的世界书在下次同步时可能会重新生成条目';
@@ -338,6 +341,179 @@ export async function saveDatabasePureCopies(bookSelections, { signal, onProgres
     return { results, savedBooks, savedEntries, savedNames, failedBooks, cancelled: Boolean(signal?.aborted) };
 }
 
+const DATABASE_GROUP_NAME = '数据库';
+
+/** Find the custom 「数据库」 group or create it through the normal WBO group structure. */
+export function ensureDatabaseGroup(settings) {
+    if (!settings || typeof settings !== 'object') return null;
+    if (!Array.isArray(settings.groups)) settings.groups = [];
+    const existing = settings.groups.find((group) => group && String(group.name ?? '').trim() === DATABASE_GROUP_NAME);
+    if (existing) return { group: existing, created: false };
+    const group = addCustomGroup(settings, { name: DATABASE_GROUP_NAME });
+    return group ? { group, created: true } : null;
+}
+
+/** Assign one book to the WBO 「数据库」 group, mirroring assignBookToGroup's custom-target override rule. */
+export function assignBookToDatabaseGroup(settings, bookName, { isCharBound = false, overwrite = false } = {}) {
+    const name = String(bookName ?? '').trim();
+    if (!settings || typeof settings !== 'object' || !name) return { ok: false, error: '世界书名无效。' };
+    settings.assignments ||= {};
+    if (!overwrite && settings.assignments[name]) {
+        return { ok: false, skipped: true, reason: 'assigned', name };
+    }
+    const ensured = ensureDatabaseGroup(settings);
+    if (!ensured?.group) return { ok: false, error: '无法创建数据库分组。' };
+    settings.charBookOverrides ||= {};
+    settings.assignments[name] = ensured.group.id;
+    if (isCharBound) {
+        settings.charBookOverrides[name] = 'exclude_from_char';
+    } else if (settings.charBookOverrides[name] === 'include_in_char') {
+        delete settings.charBookOverrides[name];
+    }
+    return { ok: true, name, group: ensured.group, created: ensured.created };
+}
+
+/** Collect primary and character-bound worldbook names from classification and live host bindings. */
+export function getCharacterBookBindingSets({
+    classification = null, settings = null, characters = getCharactersInMemory(), charLore = getCharLoreEntries(),
+} = {}) {
+    const primary = new Set();
+    const bound = new Set();
+    const add = (set, value) => {
+        const clean = String(value ?? '').trim().toLowerCase();
+        if (clean) set.add(clean);
+        return clean;
+    };
+    const byName = classification?.byName;
+    if (byName) {
+        const metas = typeof byName.values === 'function' ? [...byName.values()] : Object.values(byName);
+        for (const meta of metas) {
+            const name = String(meta?.realName ?? '').trim();
+            if (!name) continue;
+            const owners = Array.isArray(meta.charOwners) ? meta.charOwners.filter((owner) => owner && !owner.orphan) : [];
+            if (meta.isCharBound || owners.length > 0) add(bound, name);
+            if (owners.some((owner) => owner.source === 'primary')) add(primary, name);
+        }
+    }
+    for (const card of Array.isArray(characters) ? characters : []) {
+        const avatar = String(card?.avatar ?? '').trim();
+        const cached = settings?.cachedCharBindings?.[avatar];
+        const primaryName = card?.shallow
+            ? cached?.primary
+            : (card?.data?.extensions?.world || cached?.primary);
+        if (primaryName) {
+            add(primary, primaryName);
+            add(bound, primaryName);
+        }
+        const embedded = card?.shallow
+            ? cached?.embedded
+            : (card?.data?.character_book?.name || cached?.embedded);
+        if (embedded) add(bound, embedded);
+    }
+    for (const entry of Array.isArray(charLore) ? charLore : []) {
+        for (const book of Array.isArray(entry?.extraBooks) ? entry.extraBooks : []) add(bound, book);
+    }
+    return { primary, bound };
+}
+
+/** Filter dedicated database books by manual-assignment and primary-worldbook protection. */
+export function filterDedicatedDatabaseCandidates(dedicatedNames, {
+    settings = {}, classification = null, characters, charLore,
+} = {}) {
+    const { primary, bound } = getCharacterBookBindingSets({ classification, settings, characters, charLore });
+    const candidates = [];
+    const skippedPrimary = [];
+    const skippedAssigned = [];
+    const seen = new Set();
+    for (const rawName of Array.isArray(dedicatedNames) ? dedicatedNames : []) {
+        const name = String(rawName ?? '').trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        if (settings?.assignments?.[name]) {
+            skippedAssigned.push(name);
+        } else if (primary.has(name.toLowerCase())) {
+            skippedPrimary.push(name);
+        } else {
+            candidates.push({ name, isCharBound: bound.has(name.toLowerCase()) });
+        }
+    }
+    return { candidates, skippedPrimary, skippedAssigned };
+}
+
+/** Sequentially scan for dedicated database worldbooks, releasing each raw payload before the next read. */
+export async function scanDedicatedDatabaseWorldbooks({
+    worldNames = getWorldNames(),
+    readBook = (name, options) => fetchWorldInfoUncached(name, { ...options, bypassInFlight: true }),
+    signal,
+    onProgress,
+    settings = {},
+    classification = null,
+    characters,
+    charLore,
+    yieldMs = isLowMemMobile() ? 12 : 0,
+} = {}) {
+    const names = Array.isArray(worldNames) ? [...new Set(worldNames.map((name) => String(name ?? '').trim()).filter(Boolean))] : [];
+    const dedicatedNames = [];
+    const failed = [];
+    let done = 0;
+    for (const name of names) {
+        if (signal?.aborted) break;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ done, total: names.length, currentName: name }); } catch { /* ignore */ }
+        }
+        let payload = null;
+        try {
+            payload = await readBook(name, { signal });
+            if (signal?.aborted) break;
+            if (isDedicatedDatabaseWorldbookPayload(payload)) dedicatedNames.push(name);
+        } catch (err) {
+            if (!signal?.aborted) failed.push({ name, error: String(err?.message || err) });
+        } finally {
+            payload = null;
+        }
+        done += 1;
+        if (typeof onProgress === 'function') {
+            try { onProgress({ done, total: names.length, currentName: name }); } catch { /* ignore */ }
+        }
+        if (!signal?.aborted && yieldMs > 0) await new Promise((resolve) => setTimeout(resolve, yieldMs));
+    }
+    const filtered = filterDedicatedDatabaseCandidates(dedicatedNames, { settings, classification, characters, charLore });
+    return { ...filtered, dedicatedNames, failed, done, total: names.length, cancelled: Boolean(signal?.aborted) };
+}
+
+/** Assign selected unassigned dedicated books to the WBO 「数据库」 group, never overwriting manual groups. */
+export function assignDatabaseBooksToGroup(settings, bookNames, {
+    classification = null, characters, charLore,
+} = {}) {
+    if (!settings || typeof settings !== 'object') return { ok: false, error: '设置不可用。', assigned: [], skipped: [] };
+    const { primary, bound } = getCharacterBookBindingSets({ classification, settings, characters, charLore });
+    const names = [...new Set((Array.isArray(bookNames) ? bookNames : [])
+        .map((name) => String(name ?? '').trim()).filter(Boolean))];
+    const assigned = [];
+    const skipped = [];
+    let group = null;
+    let created = false;
+    for (const name of names) {
+        if (settings.assignments?.[name]) {
+            skipped.push({ name, reason: 'assigned' });
+            continue;
+        }
+        if (primary.has(name.toLowerCase())) {
+            skipped.push({ name, reason: 'primary' });
+            continue;
+        }
+        const result = assignBookToDatabaseGroup(settings, name, { isCharBound: bound.has(name.toLowerCase()) });
+        if (result.ok) {
+            assigned.push(name);
+            if (!group) group = result.group;
+            if (result.created) created = true;
+        } else {
+            skipped.push({ name, reason: result.reason || 'error' });
+        }
+    }
+    return { ok: true, group, created, assigned, skipped };
+}
+
 function renderCleanupBookHtml(book) {
     const def = Array.isArray(book.defaultEntries) ? book.defaultEntries : [];
     const imported = Array.isArray(book.importedEntries) ? book.importedEntries : [];
@@ -525,4 +701,297 @@ export async function openDatabaseCleanupModal(options = {}) {
     saveCopyBtn?.addEventListener('click', () => { void runSaveCopies(); });
     applyBtn?.addEventListener('click', () => { void runApply(); });
     await runScan();
+}
+
+/** Open the dedicated-database worldbook grouping dialog. Only reachable via a lazy settings import. */
+export async function openDatabaseGroupingModal() {
+    let closed = false;
+    let busy = false;
+    let scanController = null;
+    let results = [];
+    let skippedPrimary = [];
+    let skippedAssigned = [];
+    const snapshot = _callbacks?.getState?.() || {};
+    const initialSettings = snapshot.settings || {};
+    const initialClassification = snapshot.classification || null;
+    const { modal } = createSubModal('归类数据库专用世界书', `
+        <div class="wbo-step-scroll wbo-db-grouping-body">
+            <p class="wbo-hint">仅列出全部有效条目均属于数据库托管标记的世界书；普通条目、Agent 接管条目、已有手动分组或角色主世界书不会被移入。</p>
+            <p class="wbo-hint" data-db-group-progress role="status">准备扫描全部世界书…</p>
+            <div data-db-group-results></div>
+            <p class="wbo-hint" data-db-group-skipped></p>
+            <p class="wbo-hint" data-db-group-result role="status"></p>
+        </div>
+        <div class="wbo-modal-footer wbo-footer-pair">
+            <button type="button" class="wbo-btn" data-db-group-rescan>重新扫描</button>
+            <button type="button" class="wbo-btn wbo-btn-primary" data-db-group-apply disabled>归入『数据库』分组</button>
+        </div>
+    `, {
+        stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-grouping-modal',
+        onCleanup: () => {
+            closed = true;
+            scanController?.abort();
+            results = [];
+            skippedPrimary = [];
+            skippedAssigned = [];
+        },
+    });
+    const progressEl = modal.querySelector('[data-db-group-progress]');
+    const resultsEl = modal.querySelector('[data-db-group-results]');
+    const skippedEl = modal.querySelector('[data-db-group-skipped]');
+    const resultEl = modal.querySelector('[data-db-group-result]');
+    const rescanBtn = modal.querySelector('[data-db-group-rescan]');
+    const applyBtn = modal.querySelector('[data-db-group-apply]');
+
+    const renderCandidates = () => {
+        if (!resultsEl) return;
+        resultsEl.innerHTML = results.length > 0
+            ? results.map((candidate) => `<section class="wbo-card wbo-db-grouping-book" data-db-group-book="${esc(candidate.name)}">
+                <label class="wbo-check-line">
+                    <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}" checked>
+                    <strong>${esc(candidate.name)}</strong>
+                </label>
+                ${candidate.isCharBound ? '<div class="wbo-hint">角色附加世界书：归入后将同步设置 charBookOverrides，保持在「数据库」分组。</div>' : ''}
+            </section>`).join('')
+            : '<p class="wbo-hint" data-db-group-empty>未发现可归类的数据库专用世界书。</p>';
+    };
+    const syncActionState = () => {
+        const selected = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])].some((box) => box.checked);
+        if (applyBtn) applyBtn.disabled = closed || busy || !selected;
+        if (rescanBtn) rescanBtn.disabled = closed || busy;
+    };
+    const runScan = async () => {
+        if (closed || busy) return;
+        busy = true;
+        results = [];
+        skippedPrimary = [];
+        skippedAssigned = [];
+        scanController?.abort();
+        scanController = new AbortController();
+        if (resultsEl) resultsEl.innerHTML = '';
+        if (skippedEl) skippedEl.textContent = '';
+        if (resultEl) resultEl.textContent = '';
+        if (progressEl) progressEl.textContent = '正在顺序扫描世界书…';
+        syncActionState();
+        try {
+            const liveState = _callbacks?.getState?.() || {};
+            const scan = await scanDedicatedDatabaseWorldbooks({
+                worldNames: getWorldNames(),
+                signal: scanController.signal,
+                settings: liveState.settings || initialSettings,
+                classification: liveState.classification || initialClassification,
+                onProgress: ({ done, total, currentName }) => {
+                    if (!closed && progressEl) progressEl.textContent = `正在扫描 ${done}/${total}：${currentName}`;
+                },
+            });
+            if (closed) return;
+            results = scan.candidates;
+            skippedPrimary = scan.skippedPrimary;
+            skippedAssigned = scan.skippedAssigned;
+            renderCandidates();
+            if (progressEl) {
+                progressEl.textContent = scan.cancelled
+                    ? '扫描已中止。'
+                    : `扫描完成：找到 ${results.length} 本可归类的数据库专用世界书${scan.failed.length ? `，${scan.failed.length} 本读取失败` : ''}。`;
+            }
+            if (skippedEl) {
+                const skippedNotes = [];
+                if (skippedPrimary.length) skippedNotes.push(`已跳过角色主世界书 ${skippedPrimary.length} 本：${skippedPrimary.join('、')}`);
+                if (skippedAssigned.length) skippedNotes.push(`已跳过已有手动分组 ${skippedAssigned.length} 本：${skippedAssigned.join('、')}`);
+                skippedEl.textContent = skippedNotes.join('；');
+            }
+        } catch (err) {
+            if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
+        } finally {
+            busy = false;
+            if (!closed) syncActionState();
+        }
+    };
+    const runApply = async () => {
+        if (closed || busy) return;
+        const selectedNames = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])]
+            .filter((box) => box.checked).map((box) => box.getAttribute('data-db-group-book-check')).filter(Boolean);
+        if (selectedNames.length === 0) {
+            showToast('warning', '请先勾选要归类的世界书');
+            return;
+        }
+        const liveState = _callbacks?.getState?.() || {};
+        const settings = liveState.settings || initialSettings;
+        if (!settings || typeof settings !== 'object') {
+            showToast('error', '当前插件设置不可用，无法归类。');
+            return;
+        }
+        const assignment = assignDatabaseBooksToGroup(settings, selectedNames, {
+            classification: liveState.classification || initialClassification,
+        });
+        if (assignment.assigned.length === 0) {
+            showToast('warning', '没有可归类的世界书（可能已有手动分组或为角色主世界书）');
+            return;
+        }
+        busy = true;
+        syncActionState();
+        try {
+            if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
+            else saveSettings();
+            if (closed) return;
+            results = results.filter((candidate) => !assignment.assigned.includes(candidate.name));
+            renderCandidates();
+            if (resultEl) resultEl.textContent = `已将 ${assignment.assigned.length} 本世界书归入「数据库」分组：${assignment.assigned.join('、')}`;
+            showToast('success', `已将 ${assignment.assigned.length} 本世界书归入「数据库」分组`);
+        } catch (err) {
+            if (!closed) showToast('error', `保存分组设置失败：${err?.message || err}`);
+        } finally {
+            busy = false;
+            if (!closed) syncActionState();
+        }
+    };
+
+    modal.addEventListener('change', () => { if (!closed) syncActionState(); });
+    rescanBtn?.addEventListener('click', () => { void runScan(); });
+    applyBtn?.addEventListener('click', () => { void runApply(); });
+    await runScan();
+}
+
+async function copyDatabaseBookName(bookName) {
+    const text = String(bookName ?? '');
+    if (!text) return false;
+    try {
+        if (globalThis.navigator?.clipboard?.writeText) {
+            await globalThis.navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch { /* fall through to legacy copy */ }
+    try {
+        if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false;
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.append(area);
+        area.select();
+        const ok = document.execCommand('copy');
+        area.remove();
+        return Boolean(ok);
+    } catch {
+        return false;
+    }
+}
+
+/** Compact success dialog for the one-click database memory worldbook flow. */
+export function openDatabaseMemoryCreatedDialog(bookName, { toast = showToast } = {}) {
+    const name = String(bookName ?? '').trim();
+    const { overlay, modal } = createSubModal('数据库记忆世界书已创建', `
+        <div class="wbo-step-scroll wbo-db-memory-created">
+            <p class="wbo-hint">已创建并作为当前角色的附加世界书挂载：</p>
+            <p class="wbo-db-memory-book-name" data-db-memory-book-name>${esc(name)}</p>
+            <p class="wbo-hint wbo-db-memory-guidance">前往数据库插件，将『写入目标世界书』选为此书即可</p>
+        </div>
+        <div class="wbo-modal-footer wbo-footer-pair">
+            <button type="button" class="wbo-btn wbo-btn-primary" data-db-memory-copy-name>复制书名</button>
+        </div>
+    `, { stack: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal' });
+    modal.querySelector('[data-db-memory-copy-name]')?.addEventListener('click', async () => {
+        const copied = await copyDatabaseBookName(name);
+        toast(copied ? 'success' : 'warning', copied ? '已复制书名' : '复制失败，请手动复制书名');
+    });
+    return { overlay, modal };
+}
+
+/**
+ * One-click creation of a role's dedicated database memory worldbook:
+ * create a unique empty book under write lock, attach as EXTRA (never primary), then assign to WBO 「数据库」.
+ */
+export async function createDatabaseMemoryWorldbookForCurrentCharacter({
+    avatar = getCurrentCharacterAvatar(),
+    characters = getCharactersInMemory(),
+    getLatestNames = fetchLatestWorldbookNamesForConflict,
+    getKnownNames = getWorldNames,
+    saveBook = saveWorldbookPayload,
+    bindExtra = bindWorldbookToCharacter,
+    getAppSettings = () => _callbacks?.getState?.()?.settings || null,
+    saveAppSettings = async () => {
+        if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
+        else saveSettings();
+    },
+    toast = showToast,
+    openCreatedDialog = openDatabaseMemoryCreatedDialog,
+} = {}) {
+    const cleanAvatar = String(avatar ?? '').trim();
+    const card = (Array.isArray(characters) ? characters : []).find((item) => String(item?.avatar ?? '').trim() === cleanAvatar) || null;
+    if (!cleanAvatar || !card) {
+        toast('warning', '请先进入一个角色对话后再创建');
+        return { ok: false, reason: 'no-character' };
+    }
+    const displayName = String(card.name || card.data?.name || cleanAvatar.replace(/\.[^.]+$/, '')).trim();
+    const safeName = displayName.replace(/[\\/:*?"<>|\r\n\t]+/g, '_').trim() || '角色';
+    const baseName = `${safeName}-数据库记忆`;
+    let targetName = '';
+    let created = false;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+        const latest = await getLatestNames();
+        const known = Array.isArray(latest) ? latest : (getKnownNames() || []);
+        targetName = resolveUniqueWorldbookName(baseName, known);
+        if (!targetName) {
+            toast('error', '无法生成数据库记忆世界书名称。');
+            return { ok: false, reason: 'name' };
+        }
+        const locked = await withWorldbookWriteLock(targetName, async () => {
+            const inside = await getLatestNames();
+            if (Array.isArray(inside) && inside.some((name) => sameWorldbookName(name, targetName))) return { collision: true };
+            try {
+                await saveBook(targetName, { entries: {} });
+            } catch (err) {
+                return { ok: false, error: `新建世界书「${targetName}」失败：${err?.message || err}` };
+            }
+            return { ok: true, worldName: targetName };
+        });
+        if (locked.collision) continue;
+        if (!locked.ok) {
+            toast('error', locked.error);
+            return { ok: false, reason: 'create', error: locked.error };
+        }
+        targetName = locked.worldName || targetName;
+        created = true;
+        break;
+    }
+    if (!created) {
+        toast('error', '无法生成不重名的数据库记忆世界书名称。');
+        return { ok: false, reason: 'name' };
+    }
+
+    let bindResult;
+    try {
+        bindResult = await bindExtra(cleanAvatar, targetName, { kind: 'extra' });
+    } catch (err) {
+        bindResult = { ok: false, error: err?.message || String(err) };
+    }
+    if (!bindResult?.ok) {
+        const error = bindResult?.error || '挂载附加世界书失败';
+        toast('error', `已创建「${targetName}」，但挂载失败：${error}`);
+        return { ok: false, reason: 'bind', worldName: targetName, error };
+    }
+
+    const settings = getAppSettings();
+    if (!settings || typeof settings !== 'object') {
+        toast('error', `已创建并挂载「${targetName}」，但无法读取插件设置，未归入「数据库」分组。`);
+        return { ok: false, reason: 'settings', worldName: targetName };
+    }
+    const assignment = assignBookToDatabaseGroup(settings, targetName, { isCharBound: true });
+    if (!assignment.ok) {
+        toast('error', `已创建并挂载「${targetName}」，但归入「数据库」分组失败：${assignment.error || '设置不可用'}`);
+        return { ok: false, reason: 'assign', worldName: targetName };
+    }
+    try {
+        await saveAppSettings();
+    } catch (err) {
+        toast('error', `已创建并挂载「${targetName}」，但保存分组设置失败：${err?.message || err}`);
+        return { ok: false, reason: 'save', worldName: targetName };
+    }
+    let dialog = null;
+    try { dialog = await openCreatedDialog(targetName); } catch { /* Creation succeeded; dialog is supplementary. */ }
+    return {
+        ok: true, worldName: targetName, avatar: cleanAvatar, charName: displayName,
+        group: assignment.group, createdGroup: Boolean(assignment.created), dialog,
+    };
 }

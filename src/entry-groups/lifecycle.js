@@ -65,6 +65,15 @@ let _onWboDeleted = null;
 let _onWboEntriesUpdated = null;
 let _onWegOpenPanel = null;
 
+function setEntryGroupsActive(active) {
+    const value = Boolean(active);
+    globalThis.__WBO_ENTRY_GROUPS_ACTIVE__ = value;
+    if (typeof document !== 'undefined' && document.documentElement) {
+        if (value) document.documentElement.setAttribute('data-wbo-entry-groups', 'active');
+        else document.documentElement.removeAttribute('data-wbo-entry-groups');
+    }
+}
+
 export function isEntryGroupingAvailable() {
     return isEntryGroupingEnabled(getHostContext()?.extensionSettings?.worldbook_organizer)
         && (_initialized || isLegacyGroupingMounted());
@@ -232,9 +241,15 @@ function registerSlashCommand(ctx) {
 
 export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } = {}) {
     const ctx = getHostContext();
-    if (!isEntryGroupingEnabled(ctx?.extensionSettings?.worldbook_organizer)) return;
+    if (!isEntryGroupingEnabled(ctx?.extensionSettings?.worldbook_organizer)) {
+        setEntryGroupsActive(false);
+        return;
+    }
     if (_initialized) return;
-    if (!ctx || typeof document === 'undefined') return;
+    if (!ctx || typeof document === 'undefined') {
+        setEntryGroupsActive(false);
+        return;
+    }
     const epoch = ++_lifecycleEpoch;
     if (await hasEnabledLegacyGrouping(ctx) || epoch !== _lifecycleEpoch
         || !isEntryGroupingEnabled(getHostContext()?.extensionSettings?.worldbook_organizer)) return;
@@ -243,6 +258,7 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
         || !isEntryGroupingEnabled(getHostContext()?.extensionSettings?.worldbook_organizer)
         || isLegacyGroupingMounted(ctx)) return;
     _initialized = true;
+    setEntryGroupsActive(true);
     getSettings();
 
     if (document.head) {
@@ -441,8 +457,10 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
 
 export function stopEntryGrouping() {
     _lifecycleEpoch += 1;
-    if (!_initialized) return;
+    const wasInitialized = _initialized;
     _initialized = false;
+    setEntryGroupsActive(false);
+    if (!wasInitialized) return;
     _editorChangeCleanup?.();
     _editorChangeCleanup = null;
     _mountJob?.();

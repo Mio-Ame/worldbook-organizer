@@ -694,6 +694,14 @@ function openSettingsModal() {
                         <span>清理数据库残留条目</span>
                         <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
                     </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>归类数据库专用世界书</span>
+                        <button type="button" class="wbo-btn" data-open-db-grouping>扫描并归类数据库专用世界书</button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>数据库记忆世界书</span>
+                        <button type="button" class="wbo-btn" data-create-db-memory>为当前角色新建数据库记忆书</button>
+                    </div>
                     <div class="wbo-hint wbo-mt-2">仅按需扫描并清理数据库动态投影与控制项；外部导入资料默认保留，不依赖条目分组开关。</div>
                 </div>
             </div>
@@ -1365,6 +1373,22 @@ function openSettingsModal() {
             await openDatabaseCleanupModal({ stack: true });
         } catch (err) {
             showToast('error', err?.message || '无法打开数据库清理工具');
+        }
+    });
+    modal.querySelector('[data-open-db-grouping]')?.addEventListener('click', async () => {
+        try {
+            const { openDatabaseGroupingModal } = await import('./panel-db-cleanup.js');
+            await openDatabaseGroupingModal();
+        } catch (err) {
+            showToast('error', err?.message || '无法打开数据库归类工具');
+        }
+    });
+    modal.querySelector('[data-create-db-memory]')?.addEventListener('click', async () => {
+        try {
+            const { createDatabaseMemoryWorldbookForCurrentCharacter } = await import('./panel-db-cleanup.js');
+            await createDatabaseMemoryWorldbookForCurrentCharacter();
+        } catch (err) {
+            showToast('error', err?.message || '无法创建数据库记忆世界书');
         }
     });
 
