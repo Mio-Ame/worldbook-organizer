@@ -1,6 +1,6 @@
 .select2-dropdown[data-wbo-instance-role="editor"] .select2-results__group.wbo-dd-group-head {
     /* WHY: Keep sticky headings opaque and clickable above the host theme's book rows. */
-    background-color: var(--wbo-shared-head-cover, var(--wbo-bg-elevated, #faf8f4)) !important;
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-dropdown-base, transparent))) !important;
     background-image: var(--wbo-dropdown-head-image, none) !important;
     transition-property: box-shadow;
     pointer-events: auto !important;

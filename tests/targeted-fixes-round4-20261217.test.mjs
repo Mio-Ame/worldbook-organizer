@@ -110,7 +110,8 @@ test('bar-mount keeps full host backdrop material and only makes the shared head
     assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(barMount, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
     assert.match(barMount, /const hasHostGlass = Boolean\(shellBackdrop \|\| listBackdrop \|\| backdrop\);/);
-    assert.match(barMount, /if \(!hasHostGlass && \(list\.id === 'wbo-pop-list'/);
+    assert.match(barMount, /const blocksOpaqueHeadCover = hasHostGlass \|\| translucentSharedHeadHost;/);
+    assert.match(barMount, /if \(!blocksOpaqueHeadCover && \(list\.id === 'wbo-pop-list'/);
     assert.match(barMount, /if \(opaqueShellBase\) root\.style\.setProperty\('--wbo-dropdown-shell-opaque-base', cssRgb\(shellEffectivePaint\)\);\s*else root\.style\.removeProperty\('--wbo-dropdown-shell-opaque-base'\);/);
     assert.match(barMount, /export function opaqueShellPaint/);
     assert.match(barMount, /const shellEffectivePaint = opaqueShellPaint\(shellPaint, shellStyle\);/);

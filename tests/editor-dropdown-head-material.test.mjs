@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { ensureDropdownSurface } from '../src/native-filter/bar-mount.js';
+
+function createStyle(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+        backgroundColor: initial.backgroundColor || 'rgba(0, 0, 0, 0)',
+        backgroundImage: initial.backgroundImage || 'none',
+        backgroundSize: initial.backgroundSize || 'auto',
+        backgroundRepeat: initial.backgroundRepeat || 'repeat',
+        backgroundPosition: initial.backgroundPosition || '0% 0%',
+        backgroundAttachment: initial.backgroundAttachment || 'scroll',
+        backgroundClip: initial.backgroundClip || 'border-box',
+        color: initial.color || 'rgb(34, 34, 34)',
+        opacity: initial.opacity || '1',
+        backdropFilter: initial.backdropFilter || 'none',
+        webkitBackdropFilter: initial.webkitBackdropFilter || 'none',
+        filter: initial.filter || 'none',
+        getPropertyValue(property) { return map.get(property) ?? ''; },
+        getPropertyPriority() { return ''; },
+        setProperty(property, value) { map.set(property, String(value)); },
+        removeProperty(property) { map.delete(property); },
+    };
+}
+
+function createEl(tagName, { className = '', style = {} } = {}) {
+    const attrs = new Map();
+    return {
+        tagName,
+        className,
+        isConnected: true,
+        dataset: {},
+        style: createStyle(style),
+        children: [],
+        parentElement: null,
+        getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+        setAttribute(name, value) { attrs.set(name, String(value)); },
+        removeAttribute(name) { attrs.delete(name); },
+        hasAttribute(name) { return attrs.has(name); },
+        getAttributeNames() { return [...attrs.keys()]; },
+        getClientRects() { return []; },
+        getBoundingClientRect() { return { width: 0, height: 0 }; },
+        matches() { return false; },
+        closest() { return null; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+    };
+}
+
+function sampleEditorMaterial({ rootStyle, listStyle }) {
+    const prevDoc = globalThis.document;
+    const prevGcs = globalThis.getComputedStyle;
+    globalThis.document = { documentElement: createEl('HTML'), body: createEl('BODY'), styleSheets: [], getElementById: () => null };
+    globalThis.getComputedStyle = (el) => el?.style || createStyle();
+    try {
+        const root = createEl('DIV', { className: 'select2-dropdown', style: rootStyle });
+        root.dataset.wboInstanceRole = 'editor';
+        const list = createEl('UL', { className: 'select2-results__options', style: listStyle });
+        list.parentElement = root;
+        for (const node of [root, list]) node.style.setProperty('--SmartThemeBlurTintColor', 'rgba(250, 248, 244, 1)');
+        const dispose = ensureDropdownSurface(root, list, null, { observe: false });
+        const result = {
+            base: root.style.getPropertyValue('--wbo-dropdown-base'),
+            head: root.style.getPropertyValue('--wbo-dropdown-head-base'),
+            cover: root.style.getPropertyValue('--wbo-shared-head-cover'),
+        };
+        dispose();
+        return result;
+    } finally {
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevGcs;
+    }
+}
+
+test('editor and extra dropdown group heads follow sampled material instead of hard-coded beige', () => {
+    const editorCss = readFileSync(new URL('../styles/31-editor-dropdown.css', import.meta.url), 'utf8');
+    const extraCss = readFileSync(new URL('../styles/30-dropdown-select2.css', import.meta.url), 'utf8');
+    const fallback = 'var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-dropdown-base, transparent))) !important';
+    assert.ok(editorCss.includes(`background-color: ${fallback};`));
+    assert.ok(extraCss.includes(`background-color: ${fallback};`));
+    assert.doesNotMatch(editorCss, /background-color:[^;]*#faf8f4/);
+    const extraHeadRule = extraCss.match(/\.select2-dropdown\[data-wbo-instance-role="character-extra-desktop"\] \.wbo-dd-group-head \{([\s\S]*?)\n\}/);
+    assert.ok(extraHeadRule);
+    assert.doesNotMatch(extraHeadRule[1], /var\(--wbo-bg-elevated|#faf8f4/);
+});
+
+test('transparent frosted editor material never receives an opaque warm shared-head cover or head base', () => {
+    const glass = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgba(255, 255, 255, 0.4)', backdropFilter: 'blur(10px)' },
+        listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)' },
+    });
+    assert.equal(glass.base, 'rgba(255, 255, 255, 0.400)');
+    assert.equal(glass.head, 'rgba(0, 0, 0, 0.000)');
+    assert.equal(glass.cover, '', 'host glass keeps transparent material and never forces the warm opaque cover');
+
+    const warmGlass = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgba(255, 255, 255, 0.4)', backdropFilter: 'blur(10px)' },
+        listStyle: { backgroundColor: 'rgba(242, 242, 239, 0.98)' },
+    });
+    assert.equal(warmGlass.cover, '');
+    assert.equal(warmGlass.head, 'rgba(0, 0, 0, 0.000)',
+        'a near-opaque warm row layer must not become the editor heading base under a glass shell');
+
+    const transparent = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgba(0, 0, 0, 0)' },
+        listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)' },
+    });
+    assert.equal(transparent.cover, '', 'an all-transparent editor host must not synthesize an opaque warm cover');
+    assert.equal(transparent.head, 'rgba(0, 0, 0, 0.000)');
+
+    const solid = sampleEditorMaterial({
+        rootStyle: { backgroundColor: 'rgb(242, 242, 239)' },
+        listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)' },
+    });
+    assert.equal(solid.cover, 'rgb(242, 242, 239)', 'ordinary opaque hosts keep their sampled opaque sticky cover');
+});

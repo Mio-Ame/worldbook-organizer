@@ -960,8 +960,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             }
             // A desktop editor theme can paint only the results, leaving its controls over the
             // underlying host toolbar. Use the existing results color behind that bare shell.
+            const sampledHostShellPaint = shellPaint;
             if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (saved || headLayer[3] > 0)
                 && !shellBackdrop && !glass && shellImage.image === 'none' && surface[3] === 1) shellPaint = surface;
+            const translucentSharedHeadHost = ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole)
+                && (glass || Boolean(shellBackdrop || listBackdrop || backdrop)
+                    || (sampledHostShellPaint[3] < 1 && listLayer[3] < 1 && rowLayer[3] < 1));
             const shellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
             root.dataset.wboSampledTone = luminance(shellEffectivePaint) < 0.179 ? 'dark' : 'light';
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
@@ -1001,10 +1005,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-row-image-repeat', rowImage.repeat);
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
             root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
-            root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
+            const headBaseLayer = translucentSharedHeadHost
+                ? (listLayer[3] > 0 && listLayer[3] < 0.9 ? listLayer : [0, 0, 0, 0])
+                : headLayer;
+            root.style.setProperty('--wbo-dropdown-head-base', headBaseLayer[3] < 1 ? cssRgba(headBaseLayer) : cssRgb(headBaseLayer));
             const hasHostGlass = Boolean(shellBackdrop || listBackdrop || backdrop);
-            const sharedHeadCover = cssRgb(composite(headLayer, shellEffectivePaint));
-            if (!hasHostGlass && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
+            const blocksOpaqueHeadCover = hasHostGlass || translucentSharedHeadHost;
+            const sharedHeadCover = blocksOpaqueHeadCover ? null : cssRgb(composite(headLayer, shellEffectivePaint));
+            if (!blocksOpaqueHeadCover && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
                 // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
                 // opaque cover so scrolling row titles never bleed through behind the group title bar.
                 root.style.setProperty('--wbo-shared-head-cover', sharedHeadCover);
@@ -1135,7 +1143,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 lastMaterialExtra = {
                     opaqueBase: cssRgb(shellEffectivePaint),
                     sharedHeadCover,
-                    hasHostGlass,
+                    hasHostGlass: blocksOpaqueHeadCover,
                     uncheckedSurface: lastUncheckedSurface,
                     listBackground: saved ? {
                         value: list.style.getPropertyValue('background-color'),
