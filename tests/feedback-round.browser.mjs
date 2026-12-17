@@ -5728,7 +5728,7 @@ test('desktop exclusion chips retain keyboard focus and accept repeated toggles'
     });
 });
 
-test('exclusion surface: five host palettes stay opaque across light and dark variants', async (t) => {
+test('exclusion surface: opaque and paper host palettes stay opaque across light and dark variants', async (t) => {
     const palettes = [
         { name: 'classic', light: ['rgb(246,246,246)', 'rgb(35,39,44)'], dark: ['rgb(31,34,41)', 'rgb(238,238,238)'] },
         { name: 'paper', light: ['rgb(239,225,198)', 'rgb(62,49,31)', paperThemeImage], dark: ['rgb(53,45,36)', 'rgb(237,224,202)'] },
@@ -5762,8 +5762,6 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
                 document.documentElement.style.setProperty('--wbo-exclusion-host-ink', theme.ink);
                 document.documentElement.style.setProperty('--wbo-exclusion-host-image', theme.image);
             }, themeCss, fixtures[0]);
-            await cdp.clickSelector('#wbo-wi-merged-btn');
-            await cdp.clickSelector('[data-qhub-tab="exclude"]');
             for (const theme of fixtures) {
                 await cdp.evalFn((value) => {
                     document.documentElement.dataset.wboExclusionTheme = value.id;
@@ -5771,7 +5769,14 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
                     document.documentElement.style.setProperty('--wbo-exclusion-host-ink', value.ink);
                     document.documentElement.style.setProperty('--wbo-exclusion-host-image', value.image);
                 }, theme);
-                await pause(260);
+                await cdp.clickSelector('#wbo-wi-merged-btn');
+                await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover')));
+                await cdp.evalFn(() => {
+                    const pop = document.querySelector('.wbo-qhub-popover');
+                    if (pop && !pop.classList.contains('is-exclusion-view')) pop.querySelector('[data-qhub-tab="exclude"]')?.click();
+                });
+                await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover.is-exclusion-view .wbo-qe-editor')));
+                await pause(160);
                 const surface = await cdp.evalFn(() => {
                     const pop = document.querySelector('.wbo-qhub-popover.is-exclusion-view');
                     const style = getComputedStyle(pop);
@@ -5781,6 +5786,7 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
                     return {
                         shell,
                         shellBase: style.getPropertyValue('--wbo-dropdown-shell-opaque-base').trim(),
+                        sampledBase: style.getPropertyValue('--wbo-dropdown-shell-base').trim(),
                         image: style.backgroundImage,
                         alpha,
                         hostPanel: getComputedStyle(document.getElementById('WorldInfo')).backgroundColor,
@@ -5791,8 +5797,11 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
                 assert.equal(surface.image, 'none', theme.id + ': host texture must not show through exclusion controls ' + JSON.stringify(surface));
                 assert.ok(sameRgb(surface.shell, theme.panel), theme.id + ': shell did not use sampled host surface ' + JSON.stringify(surface));
                 assert.ok(sameRgb(surface.shellBase, theme.panel), theme.id + ': opaque sample is stale ' + JSON.stringify(surface));
+                assert.ok(sameRgb(surface.sampledBase, theme.panel), theme.id + ': sampled host base is stale ' + JSON.stringify(surface));
                 assert.ok(sameRgb(surface.hostPanel, theme.panel), theme.id + ': theme fixture did not reach the host panel ' + JSON.stringify(surface));
                 t.diagnostic(JSON.stringify({ viewport: viewport.name, theme: theme.id, surface }));
+                await cdp.clickSelector('.wbo-qe-close');
+                await waitForCondition(cdp, () => !document.querySelector('.wbo-qhub-popover'));
             }
             const paper = fixtures.find((theme) => theme.id === 'paper-light');
             await cdp.evalFn((value) => {
@@ -5801,8 +5810,17 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
                 document.documentElement.style.setProperty('--wbo-exclusion-host-ink', value.ink);
                 document.documentElement.style.setProperty('--wbo-exclusion-host-image', value.image);
             }, paper);
-            await pause(260);
-            await cdp.clickSelector('[data-qhub-tab="presets"]');
+            await cdp.clickSelector('#wbo-wi-merged-btn');
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover')));
+            await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                if (pop?.classList.contains('is-exclusion-view')) pop.querySelector('[data-qhub-tab="presets"]')?.click();
+            });
+            await waitForCondition(cdp, () => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                return Boolean(pop && !pop.classList.contains('is-exclusion-view'));
+            });
+            await pause(160);
             const comboSurface = await cdp.evalFn(() => {
                 const pop = document.querySelector('.wbo-qhub-popover');
                 const style = getComputedStyle(pop);
@@ -5813,6 +5831,110 @@ test('exclusion surface: five host palettes stay opaque across light and dark va
             assert.match(comboSurface.image, /data:image\/svg\+xml/i, 'Quick Hub combination page retains the host paper texture');
             await cdp.clickSelector('.wbo-qe-close');
         }, viewport.mobile ? 'mobile=1' : '');
+    }
+});
+
+test('glass exclusion surface matches the combination page material and keeps action links transparent', async (t) => {
+    const glassFixtures = [
+        { id: 'glass-dark', panel: 'rgba(24,34,48,0.42)', ink: 'rgb(240,245,250)', backdrop: 'blur(20px)', alpha: 0.42 },
+        { id: 'glass-light', panel: 'rgba(255,255,255,0.36)', ink: 'rgb(30,40,50)', backdrop: 'blur(18px)', alpha: 0.36 },
+    ];
+    const glassCss = ':root { --wbo-exclusion-host-panel:rgba(24,34,48,0.42); --wbo-exclusion-host-ink:rgb(240,245,250); --wbo-exclusion-host-backdrop:blur(20px); }'
+        + 'body { color:var(--wbo-exclusion-host-ink)!important; background:rgb(12,20,32)!important; }'
+        + '#WorldInfo { color:var(--wbo-exclusion-host-ink)!important; background-color:var(--wbo-exclusion-host-panel)!important; '
+        + 'backdrop-filter:var(--wbo-exclusion-host-backdrop)!important; -webkit-backdrop-filter:var(--wbo-exclusion-host-backdrop)!important; }'
+        + 'body .select2-dropdown, body .select2-container--open .select2-dropdown { color:var(--wbo-exclusion-host-ink)!important; '
+        + 'background-color:var(--wbo-exclusion-host-panel)!important; background-image:none!important; '
+        + 'backdrop-filter:var(--wbo-exclusion-host-backdrop)!important; -webkit-backdrop-filter:var(--wbo-exclusion-host-backdrop)!important; }'
+        + 'body .select2-results__options, body .select2-results__option:not(.select2-results__option--group) { '
+        + 'color:var(--wbo-exclusion-host-ink)!important; background-color:transparent!important; }';
+    const alphaOf = (value) => {
+        const raw = String(value || '');
+        const srgb = raw.match(/color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+\s*\/\s*([\d.]+)\)/i);
+        if (srgb) return Number(srgb[1]);
+        const channels = raw.match(/[\d.]+/g)?.map(Number) || [];
+        return channels.length >= 4 ? channels[3] : channels.length >= 3 ? 1 : 0;
+    };
+    for (const theme of glassFixtures) {
+        await withHost(VIEWPORTS.desktop, excludeSeed, async (cdp) => {
+            await cdp.evalFn((css, value) => {
+                const style = document.createElement('style');
+                style.id = 'wbo-exclusion-glass-matrix';
+                style.textContent = css;
+                document.head.append(style);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-panel', value.panel);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-ink', value.ink);
+                document.documentElement.style.setProperty('--wbo-exclusion-host-backdrop', value.backdrop);
+            }, glassCss, theme);
+            await cdp.clickSelector('#wbo-wi-merged-btn');
+            await cdp.clickSelector('[data-qhub-tab="exclude"]');
+            await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-qhub-popover.is-exclusion-view .wbo-qe-editor')));
+            await pause(160);
+            const readSurface = () => cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                const style = getComputedStyle(pop);
+                const links = [...pop.querySelectorAll('.wbo-qe-actions .wbo-link-btn')].map((button) => {
+                    const buttonStyle = getComputedStyle(button);
+                    return { background: buttonStyle.backgroundColor, shadow: buttonStyle.boxShadow };
+                });
+                return {
+                    exclusion: pop.classList.contains('is-exclusion-view'),
+                    background: style.backgroundColor,
+                    backdrop: style.backdropFilter,
+                    image: style.backgroundImage,
+                    radius: style.borderRadius,
+                    shadow: style.boxShadow,
+                    sampledBase: style.getPropertyValue('--wbo-dropdown-shell-base').trim(),
+                    opaqueBase: style.getPropertyValue('--wbo-dropdown-shell-opaque-base').trim(),
+                    wboBg: style.getPropertyValue('--wbo-bg').trim(),
+                    links,
+                };
+            });
+            const exclusion = await readSurface();
+            assert.equal(exclusion.exclusion, true);
+            assert.ok(Math.abs(alphaOf(exclusion.background) - theme.alpha) <= 0.03,
+                theme.id + ': desktop exclusion must keep the sampled frosted alpha ' + JSON.stringify(exclusion));
+            assert.ok(alphaOf(exclusion.background) < 0.95, theme.id + ': exclusion must not be flattened to an opaque shell ' + JSON.stringify(exclusion));
+            assert.match(exclusion.backdrop, /blur\((20|18)px\)/);
+            assert.equal(exclusion.image, 'none', 'glass exclusion keeps the host texture suppressed for readable controls');
+            assert.equal(exclusion.wboBg, exclusion.sampledBase, 'exclusion background token follows the sampled glass base');
+            assert.ok(exclusion.links.length >= 1);
+            for (const link of exclusion.links) {
+                assert.equal(alphaOf(link.background), 0, 'action link has no persistent gray fill: ' + JSON.stringify(link));
+                assert.equal(link.shadow, 'none', 'action link has no persistent gray shadow: ' + JSON.stringify(link));
+            }
+            const linkPoint = await cdp.evalFn(() => {
+                const rect = document.querySelector('.wbo-qe-actions .wbo-link-btn').getBoundingClientRect();
+                return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            });
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkPoint.x, y: linkPoint.y });
+            await pause(120);
+            const hovered = await cdp.evalFn(() => {
+                const button = document.querySelector('.wbo-qe-actions .wbo-link-btn');
+                return { active: button.matches(':hover'), background: getComputedStyle(button).backgroundColor };
+            });
+            assert.equal(hovered.active, true, 'action link hover is reachable');
+            assert.ok(alphaOf(hovered.background) > 0, 'hover reveals a light link background');
+            await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+            await pause(60);
+            await cdp.evalFn(() => document.querySelector('[data-qhub-tab="presets"]').click());
+            await waitForCondition(cdp, () => {
+                const pop = document.querySelector('.wbo-qhub-popover');
+                return pop && !pop.classList.contains('is-exclusion-view');
+            });
+            await pause(120);
+            const combination = await readSurface();
+            assert.equal(combination.exclusion, false);
+            assert.ok(Math.abs(alphaOf(combination.background) - alphaOf(exclusion.background)) <= 0.03,
+                'combination and exclusion pages share the same frosted host material: ' + JSON.stringify({ exclusion, combination }));
+            assert.equal(combination.backdrop, exclusion.backdrop);
+            assert.equal(combination.background, exclusion.background);
+            assert.equal(combination.radius, exclusion.radius, 'tab switch no longer jumps in corner radius');
+            assert.equal(combination.shadow, exclusion.shadow, 'tab switch no longer jumps in shadow');
+            assert.equal(combination.sampledBase, exclusion.sampledBase);
+            t.diagnostic(JSON.stringify({ theme: theme.id, exclusion, combination, hovered }));
+            await cdp.clickSelector('.wbo-qe-close');
+        });
     }
 });
 

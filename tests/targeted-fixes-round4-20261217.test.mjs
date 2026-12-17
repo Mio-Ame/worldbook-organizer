@@ -273,3 +273,35 @@ test('sampled dark host pill first-of-type and active first-of-type use shared s
     assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill:first-of-type \\{[^}]*background-color:\\s*var\\(--wbo-surface\\) !important;[^}]*background-image:\\s*none !important;`));
     assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill:first-of-type\\.is-active \\{[^}]*background-color:\\s*var\\(--wbo-surface-hover\\) !important;[^}]*background-image:\\s*none !important;`));
 });
+
+test('exclusion editor shares host glass material, keeps opaque device guards and clears action link fills', () => {
+    const css = read('styles/82-quick-exclusions.css');
+    const panelQuick = read('src/panel-quick.js');
+    assert.doesNotMatch(css, /\.wbo-qhub-popover\.is-exclusion-view\s*\{[^}]*border-radius:\s*14px/s,
+        'exclusion view no longer overrides quick-hub radius/shadow');
+    const hostRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]\s*\{([\s\S]*?)\n\}/);
+    assert.ok(hostRule);
+    assert.match(hostRule[1], /background-color:\s*var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\) !important;/);
+    assert.match(hostRule[1], /--wbo-bg:\s*var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\);/);
+    assert.doesNotMatch(hostRule[1], /--wbo-dropdown-shell-opaque-base/);
+    const fallback = css.match(/\.wbo-qhub-popover\[data-wbo-palette="host"\]\[data-wbo-qhub-opaque-fallback="1"\]\s*\{([\s\S]*?)\n\}/);
+    assert.ok(fallback);
+    assert.match(fallback[1], /--wbo-dropdown-shell-opaque-base/);
+    assert.match(panelQuick, /syncOpaqueFallback/);
+    assert.match(panelQuick, /data-wbo-qhub-opaque-fallback/);
+    const linkRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-actions \.wbo-link-btn\s*\{([\s\S]*?)\n\}/);
+    assert.ok(linkRule);
+    assert.match(linkRule[1], /background:\s*transparent !important;/);
+    assert.match(linkRule[1], /box-shadow:\s*none !important;/);
+    const hoverRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-actions \.wbo-link-btn:hover\s*\{([\s\S]*?)\n\}/);
+    assert.ok(hoverRule);
+    assert.match(hoverRule[1], /background:\s*var\(--wbo-surface\) !important;/);
+    for (const guard of [
+        css.match(/@supports \(-webkit-touch-callout: none\) \{([\s\S]*?)\n\}/)?.[1] || '',
+        css.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{\s*@media \(pointer: coarse\) \{([\s\S]*?)\n    \}\s*\n\}/)?.[1] || '',
+    ]) {
+        assert.ok(guard, 'iOS/coarse guard block exists');
+        assert.match(guard, /\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]/);
+        assert.match(guard, /--wbo-dropdown-shell-opaque-base/);
+    }
+});

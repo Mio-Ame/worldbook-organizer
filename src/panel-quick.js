@@ -1222,13 +1222,29 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     if (settings.outsideDropdownFollowHostTheme !== false) {
         try {
             const qhubBodyEl = pop.querySelector('.wbo-qhub-body') || pop;
-            const disposeQuickHubSurface = ensureDropdownSurface(pop, qhubBodyEl, null, {
+            const syncOpaqueFallback = (surface) => {
+                const paint = Array.isArray(surface?.shellPaint) ? surface.shellPaint : null;
+                const alpha = paint ? Number(paint[3]) : 1;
+                const backdrop = String(surface?.shellBackdrop || surface?.backdrop || '').trim();
+                const needsOpaque = Boolean(paint) && alpha < 0.999 && (!backdrop || backdrop === 'none');
+                if (needsOpaque) {
+                    if (pop.getAttribute('data-wbo-qhub-opaque-fallback') !== '1') {
+                        pop.setAttribute('data-wbo-qhub-opaque-fallback', '1');
+                    }
+                } else if (pop.hasAttribute('data-wbo-qhub-opaque-fallback')) {
+                    pop.removeAttribute('data-wbo-qhub-opaque-fallback');
+                }
+            };
+            const disposeQuickHubSurface = ensureDropdownSurface(pop, qhubBodyEl, syncOpaqueFallback, {
                 reference: () => createHostWorldbookSurfaceReference(anchorEl, { targetKind: 'qhub' }),
                 opaqueShellBase: true,
                 observe: false,
             });
             if (typeof disposeQuickHubSurface === 'function') {
-                _modalWindowCleanupMap.set(pop, disposeQuickHubSurface);
+                _modalWindowCleanupMap.set(pop, () => {
+                    pop.removeAttribute('data-wbo-qhub-opaque-fallback');
+                    disposeQuickHubSurface();
+                });
             }
         } catch { /* fallback to opaque CSS surface */ }
     }

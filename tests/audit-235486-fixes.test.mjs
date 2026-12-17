@@ -13,8 +13,9 @@ test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owne
     assert.match(bar, /if \(observe\) activeDropdownSurfaces\.add\(dispose\);/);
 
     const quick = read('src/panel-quick.js');
-    assert.match(quick, /const disposeQuickHubSurface = ensureDropdownSurface\(pop, qhubBodyEl, null,/);
-    assert.match(quick, /_modalWindowCleanupMap\.set\(pop, disposeQuickHubSurface\)/);
+    assert.match(quick, /const disposeQuickHubSurface = ensureDropdownSurface\(pop, qhubBodyEl, syncOpaqueFallback,/);
+    assert.match(quick, /reference: \(\) => createHostWorldbookSurfaceReference\(anchorEl, \{ targetKind: 'qhub' \}\),\s*opaqueShellBase: true,\s*observe: false,/);
+    assert.match(quick, /_modalWindowCleanupMap\.set\(pop, \(\) => \{\s*pop\.removeAttribute\('data-wbo-qhub-opaque-fallback'\);\s*disposeQuickHubSurface\(\);\s*\}\);/);
     assert.match(quick, /if \(prevAnchorId === nextAnchorId\) \{\s*closeGroupVisibilityPopover\(\);\s*return;\s*\}/);
 
     const windowSource = read('src/panel-window.js');
