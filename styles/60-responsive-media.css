@@ -714,6 +714,23 @@
     outline: none;
 }
 
+.select2-dropdown[data-wbo-instance-role] .wbo-global-search {
+    background-color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 5%, transparent) !important;
+    background-image: none !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 20%, transparent) !important;
+    box-shadow: none !important;
+    color: var(--wbo-dropdown-ink, inherit) !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] .wbo-global-search:focus {
+    border-color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 45%, transparent) !important;
+    box-shadow: none !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] .wbo-global-search::placeholder {
+    color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 55%, transparent) !important;
+}
+
 :is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-style]:not([data-wbo-enhanced-host-theme])
     .wbo-dd-pill.is-active {
     color: var(--wbo-script-active-fg) !important;

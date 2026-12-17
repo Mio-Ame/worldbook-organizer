@@ -163,3 +163,21 @@ test('mobile trigger CSS keeps compact gap and stripped placeholder copy', () =>
     assert.match(source, /const rawPlaceholder = selectEl\.querySelector\('option\[value=""\]'\)\?\.textContent\?\.trim\(\)/);
     assert.match(source, /<span class="wbo-mobile-trigger-text">选择以编辑<\/span>/);
 });
+
+test('Select2 global search uses translucent neutral styling and host-ink placeholder', () => {
+    const css = read('styles/60-responsive-media.css');
+    const base = css.match(/\.select2-dropdown\[data-wbo-instance-role\] \.wbo-global-search \{([\s\S]*?)\n\}/);
+    assert.ok(base);
+    assert.match(base[1], /background-color:\s*color-mix\(in srgb, var\(--wbo-dropdown-ink, currentColor\) 5%, transparent\) !important;/);
+    assert.match(base[1], /background-image:\s*none !important;/);
+    assert.match(base[1], /border:\s*1px solid color-mix\(in srgb, var\(--wbo-dropdown-ink, currentColor\) 20%, transparent\) !important;/);
+    assert.match(base[1], /box-shadow:\s*none !important;/);
+    assert.match(base[1], /color:\s*var\(--wbo-dropdown-ink, inherit\) !important;/);
+    const focus = css.match(/\.select2-dropdown\[data-wbo-instance-role\] \.wbo-global-search:focus \{([\s\S]*?)\n\}/);
+    assert.ok(focus);
+    assert.match(focus[1], /border-color:\s*color-mix\(in srgb, var\(--wbo-dropdown-ink, currentColor\) 45%, transparent\) !important;/);
+    assert.match(focus[1], /box-shadow:\s*none !important;/);
+    const placeholder = css.match(/\.select2-dropdown\[data-wbo-instance-role\] \.wbo-global-search::placeholder \{([\s\S]*?)\n\}/);
+    assert.ok(placeholder);
+    assert.match(placeholder[1], /color:\s*color-mix\(in srgb, var\(--wbo-dropdown-ink, currentColor\) 55%, transparent\) !important;/);
+});
