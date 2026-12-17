@@ -859,11 +859,12 @@ const bindHandlers = () => {
                     const data = !lowMem && _previewCache.has(worldName)
                         ? _previewCache.get(worldName)
                         : await fetchWorldbookPreviewEntries(worldName);
+                    if (cancelSignal.cancelled || !modal.isConnected || !drawer.isConnected) return;
                     if (!lowMem) {
                         setPreviewCache(worldName, data);
                         scanPreviewKeys.add(worldName);
                     }
-                    if (!drawer.isConnected || drawer.getAttribute('data-drawer-key') !== key) return;
+                    if (drawer.getAttribute('data-drawer-key') !== key) return;
                     const shown = (data?.entries || []).slice(0, 20);
                     const itemsHtml = shown.length > 0
                         ? shown.map((e) => `
@@ -890,6 +891,8 @@ const bindHandlers = () => {
                         drawer.removeAttribute('data-drawer-key');
                     });
                 } catch (err) {
+                    if (cancelSignal.cancelled || !modal.isConnected || !drawer.isConnected) return;
+                    if (drawer.getAttribute('data-drawer-key') !== key) return;
                     drawer.innerHTML = `<div class="wbo-preview-loading">读取失败：${esc(err?.message || err)}</div>`;
                 }
             });
@@ -1374,7 +1377,9 @@ const bindHandlers = () => {
                 setStatus('正在刷新角色绑定与附加世界书...');
             }
 
+            if (cancelSignal.cancelled || !modal.isConnected) return;
             await _callbacks.onRescan();
+            if (cancelSignal.cancelled || !modal.isConnected) return;
 const body = modal.querySelector('.wbo-modal-body');
 if (body && !cancelSignal.cancelled) {
     const savedScanScroll = captureScanScrollForRerender();

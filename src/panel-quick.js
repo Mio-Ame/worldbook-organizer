@@ -1605,6 +1605,8 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
         if (target && (pop.contains(target) || anchorBtn.contains(target))) return;
         closeGroupVisibilityPopover();
     };
+    const removeOutsidePress = () => document.removeEventListener('pointerdown', onOutsidePress, true);
+    backdrop.addEventListener('wbo:popover-close', removeOutsidePress, { once: true });
     document.addEventListener('pointerdown', onOutsidePress, true);
 
     const rect = anchorBtn.getBoundingClientRect();

@@ -468,8 +468,14 @@ export function mountEntryCompareDiffView(root, {
 
     function syncSaveButtonState() {
         // WHY: The focused mobile editor replaces the desktop toolbar's save button with its own control.
+        const dirty = isDirty();
+        const undoable = hasUndoSnapshot();
         root.querySelectorAll('[data-diff-save], [data-diff-mobile-save]').forEach((saveBtn) => {
-            saveBtn.disabled = !isDirty() || state.saving;
+            saveBtn.disabled = !dirty || state.saving;
+        });
+        root.querySelectorAll('[data-diff-undo]').forEach((undoBtn) => {
+            undoBtn.disabled = !undoable || state.saving;
+            undoBtn.classList.toggle('is-accent', undoable);
         });
     }
 

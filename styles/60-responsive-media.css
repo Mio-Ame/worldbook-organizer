@@ -408,6 +408,7 @@
     }
     .wbo-prompt-modal {
         width: min(360px, calc(100vw - 24px)) !important;
+        min-width: 0 !important;
         height: auto !important;
         min-height: 0 !important;
         max-height: calc(100dvh - 24px) !important;
@@ -904,6 +905,7 @@
     .wbo-modal.is-auto-height:not(.wbo-es-window) {
         width: calc(100vw - 24px) !important;
         max-width: calc(100vw - 24px) !important;
+        min-width: 0 !important;
         height: auto !important;
         max-height: 70dvh !important;
     }

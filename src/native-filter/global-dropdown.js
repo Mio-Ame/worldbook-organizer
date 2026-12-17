@@ -563,7 +563,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
     };
     const layoutGlobalGroupRows = (rows) => {
-        resultsList.querySelectorAll('li.wbo-global-group-head').forEach((head) => head.remove());
+        resultsList.querySelectorAll('li.wbo-global-group-head, li[data-wbo-empty="1"]').forEach((node) => node.remove());
         for (const row of rows) {
             row.classList.remove('wbo-global-group-collapsed', 'wbo-dd-forced-hidden');
             delete row.dataset.wboFoldRowGroup;

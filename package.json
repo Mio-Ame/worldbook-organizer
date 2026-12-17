@@ -2,6 +2,9 @@
   "name": "worldbook-organizer-dev",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --max-old-space-size=2048 --test --test-concurrency=1 \"tests/*.test.mjs\""
+  },
   "engines": {
     "node": ">=22.12"
   }

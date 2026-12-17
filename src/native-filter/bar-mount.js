@@ -171,7 +171,10 @@ function cssRgba(channels) {
 
 /** G1: a material with a real blur (5px+) keeps its translucency; solid compositing would kill it. */
 function backdropFilterOf(el) {
-    const value = getComputedStyle(el).backdropFilter;
+    const style = getComputedStyle(el);
+    const value = style.backdropFilter && style.backdropFilter !== 'none'
+        ? style.backdropFilter
+        : (style.webkitBackdropFilter && style.webkitBackdropFilter !== 'none' ? style.webkitBackdropFilter : '');
     return value && value !== 'none' ? value : '';
 }
 

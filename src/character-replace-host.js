@@ -1,7 +1,8 @@
 import {
     bindWorldbookToCharacter, ensureWorldInfoModule, fetchFullCharacterOnDemand, getHostContext, getSettings,
-    getWorldNames, openCharacterChatFile, withWorldbookWriteLock,
+    fetchLatestWorldbookNamesForConflict, getWorldNames, openCharacterChatFile, withWorldbookWriteLock,
 } from './host.js';
+import { deepClone } from './core.js';
 import { prepareReplacementFile } from './character-replace-card.js';
 
 function contextCard(ctx) {
@@ -15,6 +16,12 @@ export function currentReplacementAvatar() {
 
 function worldNameOf(card) {
     return String(card?.data?.extensions?.world || '').trim();
+}
+
+function hasUsableEmbeddedEntries(book) {
+    const entries = book?.entries;
+    return Array.isArray(entries)
+        || Boolean(entries && typeof entries === 'object' && Object.keys(entries).length > 0);
 }
 
 async function requestReplacementJson(path, body = {}) {
@@ -52,12 +59,12 @@ async function readOldReplacementBook(card, convert) {
         if (result.state === 'loaded') {
             return { boundName, oldBook: result.payload, oldBookName: boundName, oldBookOrigin: '已绑定', oldBookFromBinding: true };
         }
-        if (result.state !== 'missing' || !Array.isArray(embedded?.entries)) {
+        if (result.state !== 'missing' || !hasUsableEmbeddedEntries(embedded)) {
             const reason = result.state === 'missing' ? ' 找不到该绑定，旧卡也没有可用的内嵌备份。' : '';
             throw new Error(`无法读取旧卡绑定的世界书「${boundName}」。${reason}`);
         }
     }
-    const oldBook = embedded ? convert(structuredClone(embedded)) : { entries: {} };
+    const oldBook = embedded ? convert(deepClone(embedded)) : { entries: {} };
     if (!oldBook?.entries || typeof oldBook.entries !== 'object') throw new Error('无法读取旧卡内嵌世界书。');
     return {
         boundName, oldBook, oldBookFromBinding: false, oldBookName: embedded?.name || '',
@@ -84,7 +91,7 @@ export async function readReplacementWorldbook(avatar, incoming) {
     const old = await readOldReplacementBook(await readOldReplacementCard(avatar), convert);
     const newEmbedded = incoming.card.data?.character_book;
     if (!newEmbedded) throw new Error('新角色卡没有内嵌世界书。');
-    const newBook = convert(structuredClone(newEmbedded));
+    const newBook = convert(deepClone(newEmbedded));
     if (!newBook?.entries || typeof newBook.entries !== 'object') throw new Error('无法读取新卡内嵌世界书。');
     return { avatar, ...old, newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书' };
 }
@@ -118,15 +125,18 @@ async function writeBook(name, payload) {
     const world = await ensureWorldInfoModule();
     const save = ctx?.saveWorldInfo || world?.saveWorldInfo;
     if (typeof save !== 'function') throw new Error('当前酒馆缺少世界书保存能力。');
-    await save(name, structuredClone(payload), true);
+    await save(name, deepClone(payload), true);
     if ((await readReplacementBook(name)).state !== 'loaded') throw new Error('无法确认世界书是否保存，请检查书库。');
 }
 
 export async function commitReplacementOldBook(source, oldDraft) {
     if (!source.oldBookFromBinding) {
         const card = await readOldReplacementCard(source.avatar);
-        const name = reserveReplacementBookName((card.data?.name || card.name || '旧卡') + '世界书');
-        return withWorldbookWriteLock(name, async () => {
+        const base = (card.data?.name || card.name || '旧卡') + '世界书';
+        const lockName = reserveReplacementBookName(base);
+        return withWorldbookWriteLock(lockName, async () => {
+            const latestNames = await fetchLatestWorldbookNamesForConflict();
+            const name = reserveReplacementBookName(base, latestNames);
             await ensureNewReplacementBook(name);
             await verifyOldReplacementSource(source);
             await writeBook(name, oldDraft);
@@ -147,9 +157,10 @@ export async function commitReplacementOldBook(source, oldDraft) {
     });
 }
 
-function reserveReplacementBookName(base) {
+function reserveReplacementBookName(base, names = getWorldNames()) {
     const root = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || '角色世界书';
-    const usedLower = new Set(getWorldNames().map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
+    const knownNames = Array.isArray(names) ? names : getWorldNames();
+    const usedLower = new Set(knownNames.map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
     let name = root + ' · 替换合并';
     for (let index = 2; usedLower.has(name.toLowerCase()); index++) name = root + ' · 替换合并 (' + index + ')';
     return name;
@@ -177,8 +188,15 @@ async function importReplacementFile(ctx, avatar, file, format) {
     const headers = new Headers(ctx.getRequestHeaders({ omitContentType: true }));
     headers.delete('Content-Type');
     const response = await fetch('/api/characters/import', { method: 'POST', headers, body: form, cache: 'no-cache' });
-    const result = await response.json();
-    if (!response.ok || result.error || typeof result.file_name !== 'string'
+    const rawText = await response.text();
+    let result;
+    try {
+        result = JSON.parse(rawText);
+    } catch {
+        const snippet = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        throw new Error(`酒馆没有确认替换到原角色（HTTP ${response.status}）。` + (snippet ? `响应片段：${snippet}` : ''));
+    }
+    if (!response.ok || result?.error || typeof result?.file_name !== 'string'
         || result.file_name.replace(/\.png$/i, '') !== avatar.replace(/\.png$/i, '')) {
         throw new Error('酒馆没有确认替换到原角色。');
     }

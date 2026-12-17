@@ -5,6 +5,7 @@ import { compareEntryDrafts, createDraftFromEntry, sortReplacementPairs } from '
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+const MAX_REPLACEMENT_CARD_BYTES = 32 * 1024 * 1024;
 
 function parseCard(json) {
     const card = JSON.parse(json);
@@ -35,13 +36,21 @@ function readPngChunks(bytes) {
 
 function decodeCardChunk(chunk) {
     const base64 = decoder.decode(chunk.data.subarray(chunk.separator + 1));
-    return parseCard(decoder.decode(Uint8Array.from(atob(base64), char => char.charCodeAt(0))));
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return parseCard(decoder.decode(bytes));
 }
 
 export async function readReplacementCard(file) {
     const format = file.name.split('.').at(-1)?.toLowerCase();
-    if (format === 'json') return { file, format, card: parseCard(await file.text()) };
-    if (format !== 'png' && file.type !== 'image/png') throw new Error('请选择本地 PNG 或 JSON 角色卡。');
+    const isJson = format === 'json';
+    if (!isJson && format !== 'png' && file.type !== 'image/png') throw new Error('请选择本地 PNG 或 JSON 角色卡。');
+    const bytes = Number(file?.size ?? 0);
+    if (Number.isFinite(bytes) && bytes > MAX_REPLACEMENT_CARD_BYTES) {
+        throw new Error(`角色卡文件过大（${(bytes / 1024 / 1024).toFixed(1)} MB），单个文件上限 ${MAX_REPLACEMENT_CARD_BYTES / (1024 * 1024)} MB。`);
+    }
+    if (isJson) return { file, format, card: parseCard(await file.text()) };
     return readReplacementImage(file);
 }
 

@@ -461,7 +461,7 @@
     background-attachment: scroll, var(--wbo-dropdown-head-image-attachment, var(--wbo-dropdown-list-image-attachment, var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)))) !important;
 }
 
-@supports (backdrop-filter: blur(1px)) {
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .wbo-mp-popover[data-wbo-palette="host"] {
         -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
         backdrop-filter: var(--wbo-dropdown-shell-backdrop, var(--wbo-dropdown-backdrop, none)) !important;

@@ -64,10 +64,24 @@
     html body .wbo-stitch-portal-popover *,
     html body .wbo-acc-fav-popover,
     html body .wbo-acc-fav-popover *,
+    html body .wbo-qhub-popover,
+    html body .wbo-qhub-popover *,
+    html body .wbo-vis-popover,
+    html body .wbo-vis-popover *,
+    html body .wbo-book-more-popover,
+    html body .wbo-book-more-popover *,
+    html body .wbo-search-opts-popover,
+    html body .wbo-search-opts-popover *,
     html body .select2-dropdown[data-wbo-instance-role],
     html body .wbo-dd-group-head {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
+    }
+    html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
+    }
+    html body .wbo-theme-dark:is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #1c1f26))) !important;
     }
 }
 
@@ -87,10 +101,24 @@
         html body .wbo-stitch-portal-popover *,
         html body .wbo-acc-fav-popover,
         html body .wbo-acc-fav-popover *,
+        html body .wbo-qhub-popover,
+        html body .wbo-qhub-popover *,
+        html body .wbo-vis-popover,
+        html body .wbo-vis-popover *,
+        html body .wbo-book-more-popover,
+        html body .wbo-book-more-popover *,
+        html body .wbo-search-opts-popover,
+        html body .wbo-search-opts-popover *,
         html body .select2-dropdown[data-wbo-instance-role],
         html body .wbo-dd-group-head {
             -webkit-backdrop-filter: none !important;
             backdrop-filter: none !important;
+        }
+        html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
+            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
+        }
+        html body .wbo-theme-dark:is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
+            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #1c1f26))) !important;
         }
     }
 }

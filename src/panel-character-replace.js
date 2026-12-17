@@ -1,4 +1,5 @@
 import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.js';
+import { deepClone } from './core.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 import { isPhoneLike } from './core/env.js';
 import { createReplacementDraft, pairReplacementEntries, readReplacementCard } from './character-replace-card.js';
@@ -305,7 +306,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                         ...source,
                         boundName: savedName,
                         oldBookFromBinding: true,
-                        oldBook: structuredClone(left.draft),
+                        oldBook: deepClone(left.draft),
                     };
                 }
                 left = createReplacementDraft(source.oldBook);

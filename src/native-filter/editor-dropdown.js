@@ -776,6 +776,7 @@ export function enhanceOpenEditorDropdown() {
     // Optional compact 1-line group filter bar inside the dropdown when 2+ groups exist
     let filterBar = null;
     let pillScrollEl = null;
+    let disposeFilterBar = null;
     const syncPillButtons = () => {
         if (!filterBar) return;
         filterBar.querySelectorAll('.wbo-dd-pill').forEach((btn) => {
@@ -929,6 +930,7 @@ export function enhanceOpenEditorDropdown() {
         );
         filterBar = built.barEl;
         pillScrollEl = built.scrollEl;
+        disposeFilterBar = built.dispose;
         // Keep the horizontal pill position as the user scrolls (not only on close): the pill row is
         // rebuilt on some syncs, and a missing save reset it to the far left on reopen.
         pillScrollEl?.addEventListener('scroll', () => {
@@ -1069,8 +1071,9 @@ export function enhanceOpenEditorDropdown() {
             if (_observersActive && _openDropdownCleanup === cleanup) decorateGroupItems();
         });
     };
+    const onSearchDiag = () => pushDiagAction('search-editor');
     if (searchInput instanceof HTMLInputElement) {
-        searchInput.addEventListener('input', () => pushDiagAction('search-editor'));
+        searchInput.addEventListener('input', onSearchDiag);
         searchInput.addEventListener('input', onSearchInput);
     }
 
@@ -1139,8 +1142,11 @@ export function enhanceOpenEditorDropdown() {
         unbindEditorFold();
         unbindPinHandlers();
         if (searchInput instanceof HTMLInputElement) {
+            searchInput.removeEventListener('input', onSearchDiag);
             searchInput.removeEventListener('input', onSearchInput);
         }
+        try { disposeFilterBar?.(); } catch { /* ignore */ }
+        disposeFilterBar = null;
         filterBar?.remove();
     };
     setOpenDropdownCleanup(cleanup);

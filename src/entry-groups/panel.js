@@ -1418,6 +1418,7 @@ function wireShellEvents(modal) {
         const applySearchInput = () => {
             if (_searchQuery !== searchInput.value) _filteredCollapsed.clear();
             _searchQuery = searchInput.value;
+            pruneSelectedUidsToVisible();
             _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
             if (searchClearBtn instanceof HTMLElement) {
                 searchClearBtn.hidden = !_searchQuery;
@@ -1460,6 +1461,7 @@ function wireShellEvents(modal) {
             if (isDesktopAutoFocusAllowed()) searchInput.focus({ preventScroll: true });
         }
         _searchQuery = '';
+        pruneSelectedUidsToVisible();
         _filteredCollapsed.clear();
         _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
         if (searchClearBtn instanceof HTMLElement) searchClearBtn.hidden = true;
@@ -1474,6 +1476,7 @@ function wireShellEvents(modal) {
         if (!['all', 'pinned', 'enabled', 'disabled'].includes(nextFilter)) return;
         if (nextFilter !== _statusFilter) _filteredCollapsed.clear();
         _statusFilter = /** @type {any} */ (nextFilter);
+        pruneSelectedUidsToVisible();
         _visibleRenderLimit = INCREMENTAL_RENDER_STEP;
         _freezePinnedOrder = false;
         renderBodyAndFooterOnly();
@@ -1645,7 +1648,8 @@ function wireShellEvents(modal) {
             ev.stopPropagation();
             const groupId = batchCheck.dataset.wegGroupBatch;
             const bookCfg = getBookConfigMutable(getSettings(), _currentBook);
-            toggleSelectedEntries(getGroupEntryUids(bookCfg, groupId));
+            const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
+            toggleSelectedEntries(getGroupEntryUids(bookCfg, groupId).filter((uid) => visibleUidSet.has(uid)));
             return;
         }
 
@@ -2328,16 +2332,35 @@ function adoptGroupToggleSummaries(worldName, summaries) {
 function toggleSelectAllVisibleEntries() {
     const settings = getSettings();
     const bookCfg = _currentBook ? getBookConfigMutable(settings, _currentBook) : normalizeBookConfig(null);
-    const actionable = getDatabaseActionableSummaries(_loadedSummaries, bookCfg);
-    const matchedSet = matchEntries(actionable, _searchQuery, {
+    toggleSelectedEntries([...getFilteredVisibleEntryUidSet(bookCfg)]);
+}
+
+function getFilteredVisibleEntryUidSet(bookCfg) {
+    const settings = getSettings();
+    const config = bookCfg || normalizeBookConfig(null);
+    const actionable = getDatabaseActionableSummaries(_loadedSummaries, config);
+    return matchEntries(actionable, _searchQuery, {
         multiTerm: Boolean(settings.searchMultiTerm),
         statusFilter: _statusFilter,
         greetingByUid: _greetingIndex?.byUid || null,
-        pinnedEntrySet: new Set(bookCfg.pinnedEntryUids),
-        pinnedGroupSet: new Set(bookCfg.pinnedGroupIds),
-        assignments: bookCfg.assignments,
+        pinnedEntrySet: new Set(config.pinnedEntryUids || []),
+        pinnedGroupSet: new Set(config.pinnedGroupIds || []),
+        assignments: config.assignments || {},
     });
-    toggleSelectedEntries([...matchedSet]);
+}
+
+function pruneSelectedUidsToVisible() {
+    if (!_batchMode || _selectedUids.size === 0 || !_currentBook) return 0;
+    const bookCfg = getBookConfigMutable(getSettings(), _currentBook);
+    const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
+    let removed = 0;
+    for (const uid of [..._selectedUids]) {
+        if (!visibleUidSet.has(uid)) {
+            _selectedUids.delete(uid);
+            removed += 1;
+        }
+    }
+    return removed;
 }
 
 function getGroupEntryUids(bookCfg, groupId) {
@@ -2349,6 +2372,10 @@ function getGroupEntryUids(bookCfg, groupId) {
 function syncBatchSelectionUiInPlace(backdrop, uids = []) {
     if (!backdrop) return;
     const changed = new Set(uids.map(String));
+    const settings = getSettings();
+    const bookCfg = _currentBook ? getBookConfigMutable(settings, _currentBook) : normalizeBookConfig(null);
+    const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
+    const isFiltering = Boolean(_searchQuery.trim()) || _statusFilter !== 'all';
     backdrop.querySelectorAll('.weg-entry-row[data-weg-entry-row]').forEach((row) => {
         if (!(row instanceof HTMLElement)) return;
         const uid = row.getAttribute('data-weg-entry-row') || '';
@@ -2364,8 +2391,7 @@ function syncBatchSelectionUiInPlace(backdrop, uids = []) {
     backdrop.querySelectorAll('.weg-group-card[data-weg-group-card]').forEach((card) => {
         if (!(card instanceof HTMLElement)) return;
         const gid = card.getAttribute('data-weg-group-card') || '';
-        const uidsInGroup = [...card.querySelectorAll('.weg-entry-row[data-weg-entry-row]')]
-            .map((row) => String(row.getAttribute('data-weg-entry-row') || ''));
+        const uidsInGroup = getGroupEntryUids(bookCfg, gid).filter((uid) => visibleUidSet.has(uid));
         const selectedCount = uidsInGroup.filter((uid) => _selectedUids.has(uid)).length;
         const allSelected = selectedCount > 0 && selectedCount === uidsInGroup.length;
         const mixed = selectedCount > 0 && selectedCount < uidsInGroup.length;
@@ -2375,7 +2401,7 @@ function syncBatchSelectionUiInPlace(backdrop, uids = []) {
             batchCheck.indeterminate = mixed;
             if (mixed) batchCheck.setAttribute('data-weg-group-mixed', '');
             else batchCheck.removeAttribute('data-weg-group-mixed');
-            batchCheck.setAttribute('aria-label', `${allSelected ? '取消全选' : '全选'} ${card.querySelector('.weg-group-name')?.textContent || ''}的全部条目`);
+            batchCheck.setAttribute('aria-label', `${allSelected ? '取消全选' : '全选'} ${card.querySelector('.weg-group-name')?.textContent || ''}的${isFiltering ? '可见' : '全部'}条目`);
         }
     });
     const footerEl = backdrop.querySelector('.weg-modal-footer');
@@ -2501,9 +2527,11 @@ function openGroupActionsMenu(anchorEl, groupId) {
     if (!_currentBook) return;
     const settings = getSettings();
     const bookCfg = getBookConfigMutable(settings, _currentBook);
+    const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
 
     if (groupId === SPECIAL_GROUP_UNGROUPED) {
         const ungroupedUids = getGroupEntryUids(bookCfg, groupId);
+        const selectableUngroupedUids = ungroupedUids.filter((uid) => visibleUidSet.has(uid));
         const pinned = bookCfg.pinnedGroupIds.includes(groupId);
 
         openFloatingMenu(anchorEl, [
@@ -2519,10 +2547,10 @@ function openGroupActionsMenu(anchorEl, groupId) {
                 onClick: () => togglePinGroup(groupId),
             },
             {
-                label: ungroupedUids.length && ungroupedUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选未分组条目' : '全选未分组条目',
+                label: selectableUngroupedUids.length && selectableUngroupedUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选未分组条目' : '全选未分组条目',
                 icon: 'fa-check-double',
-                disabled: ungroupedUids.length === 0,
-                onClick: () => toggleSelectedEntries(ungroupedUids),
+                disabled: selectableUngroupedUids.length === 0,
+                onClick: () => toggleSelectedEntries(selectableUngroupedUids),
             },
             {
                 label: '给未分组条目自动分组',
@@ -2540,9 +2568,8 @@ function openGroupActionsMenu(anchorEl, groupId) {
     const grp = idx >= 0 ? bookCfg.groups[idx] : null;
     if (!grp) return;
 
-    const groupUids = _loadedSummaries
-        .filter((e) => bookCfg.assignments[e.uid] === groupId)
-        .map((e) => e.uid);
+    const groupUids = getGroupEntryUids(bookCfg, groupId);
+    const selectableGroupUids = groupUids.filter((uid) => visibleUidSet.has(uid));
 
     const isGroupPinned = Array.isArray(bookCfg.pinnedGroupIds) && bookCfg.pinnedGroupIds.includes(groupId);
     const { saveCtx } = getActiveChatBoundProfile(_currentBook);
@@ -2598,10 +2625,10 @@ function openGroupActionsMenu(anchorEl, groupId) {
             },
         },
         {
-            label: groupUids.length && groupUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选本组条目' : '全选本组条目',
+            label: selectableGroupUids.length && selectableGroupUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选本组条目' : '全选本组条目',
             icon: 'fa-check-double',
-            disabled: groupUids.length === 0,
-            onClick: () => toggleSelectedEntries(groupUids),
+            disabled: selectableGroupUids.length === 0,
+            onClick: () => toggleSelectedEntries(selectableGroupUids),
         },
         {
             label: '复制开场白条目标记',
@@ -3188,11 +3215,13 @@ function renderBodyAndFooterOnly() {
                         title="${sec.pinned ? '取消置顶分组' : '置顶分组'}"
                     ><i class="fa-${sec.pinned ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>`;
 
-                const selectedCount = _batchMode ? sec.entries.filter((entry) => _selectedUids.has(entry.uid)).length : 0;
-                const allSelected = selectedCount > 0 && selectedCount === sec.totalCount;
+                const batchScopeEntries = isFiltering ? sec.visibleEntries : sec.entries;
+                const batchScopeCount = batchScopeEntries.length;
+                const selectedCount = _batchMode ? batchScopeEntries.filter((entry) => _selectedUids.has(entry.uid)).length : 0;
+                const allSelected = selectedCount > 0 && selectedCount === batchScopeCount;
                 const batchCheckHtml = _batchMode ? `<input type="checkbox" class="weg-group-batch-check"
-                    data-weg-group-batch="${esc(sec.id)}" aria-label="${allSelected ? '取消全选' : '全选'} ${esc(sec.name)}的全部条目"
-                    ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${sec.totalCount === 0 ? 'disabled' : ''}>` : '';
+                    data-weg-group-batch="${esc(sec.id)}" aria-label="${allSelected ? '取消全选' : '全选'} ${esc(sec.name)}的${isFiltering ? '可见' : '全部'}条目"
+                    ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${batchScopeCount === 0 ? 'disabled' : ''}>` : '';
                 sectionsHtml.push(`
                     <section class="weg-group-card${sec.mode === GROUP_MODES.IF_LINE && sec.enabledCount > 0 ? ' is-active-if' : ''}${sec.pinned ? ' is-pinned' : ''}" data-weg-group-card="${esc(sec.id)}">
                         <div class="weg-group-header"${sec.canCollapse ? ` data-weg-group-header="${esc(sec.id)}"` : ''}>

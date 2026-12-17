@@ -440,6 +440,7 @@ export function openWorldbookDedupModal({
     }
 
     async function scoreScan({ preserveScroll = false, previousSimCount = null } = {}) {
+        if (!state.fingerprints) return;
         // WHY: a threshold change or close must invalidate in-flight scoring before it can
         // replace the current threshold's result. The host reads are shared across thresholds.
         state.scoreAbort?.abort();
@@ -934,6 +935,9 @@ export function openWorldbookDedupModal({
                     return;
                 } else {
                     state.thresholdDirty = true;
+                    paintActiveThreshold();
+                    void scoreScan({ preserveScroll: true, previousSimCount: prevSimCnt });
+                    return;
                 }
                 render({ preserveScroll: true });
             });
@@ -944,6 +948,14 @@ export function openWorldbookDedupModal({
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
         const syncDedupDeleteSelectionUi = () => {
+            const autoSelectBtn = root.querySelector('[data-dedup-auto-select]');
+            if (autoSelectBtn) {
+                const suggested = getSuggestedSafeDeletes();
+                const allSelected = suggested.size > 0 && [...suggested.keys()].every((n) => state.selectedDelete.has(n));
+                autoSelectBtn.classList.toggle('is-active', allSelected);
+                autoSelectBtn.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
+                autoSelectBtn.textContent = allSelected ? '取消全选' : '勾选建议删除项';
+            }
             root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
                 cb.checked = state.selectedDelete.has(cb.value);
             });

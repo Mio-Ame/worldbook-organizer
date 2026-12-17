@@ -609,7 +609,7 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
             return controls.map((control) => [control.getBoundingClientRect().height, getComputedStyle(control).fontSize]);
         });
         assert.ok(uniform.length > 0);
-        for (const size of uniform) assert.deepEqual(size, [36, '16px']);
+        for (const size of uniform) assert.deepEqual(size, [36, '13px']);
         await cdp.clickSelector('[data-weg-move-target="to"]');
         assert.equal(await undoCount(), moves);
         assert.equal(await count(), '2');

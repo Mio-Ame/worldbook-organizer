@@ -3682,8 +3682,9 @@
     transform: scaleX(-1);
 }
 
-@media (max-width: 680px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) {
     .weg-modal .weg-input,
+    .weg-modal select,
     .weg-modal textarea {
         font-size: 13px !important;
     }

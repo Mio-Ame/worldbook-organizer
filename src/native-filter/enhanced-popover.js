@@ -52,8 +52,10 @@ import {
     _latestClassification,
     _latestSettings,
     _observersActive,
+    _activeGlobalSyncDisposers,
     bareTopTier,
     bindDrawerSafeBubbleGuard,
+    cancelPendingSurfaceRefresh,
     clearEnhancedPresetGroups,
     closeAllOpenWorldDropdowns,
     createDropdownFilterBar,
@@ -99,6 +101,12 @@ export function enhanceCustomDropdownPopover(containerEl) {
     if (detectedRole) document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
     if (!detectedRole) {
+        try { containerEl._wboDisposeGlobalSync?.(); } catch { /* ignore */ }
+        try { containerEl._wboFilterBarDispose?.(); } catch { /* ignore */ }
+        delete containerEl._wboFilterBarDispose;
+        try { containerEl._wboRemoveSearchPanel?.(); } catch { /* ignore */ }
+        delete containerEl._wboRemoveSearchPanel;
+        cancelPendingSurfaceRefresh();
         containerEl._wboReleaseResultsSurface?.();
         delete containerEl._wboReleaseResultsSurface;
         if (containerEl.dataset.wboSourceRole === 'preset' && _latestSettings?.adaptEnhancedPresetGroups === true
@@ -340,6 +348,12 @@ export function enhanceCustomDropdownPopover(containerEl) {
     if (isGlobalOpening) containerEl.dataset.wboGlobalOpen = '1';
     containerEl.dataset.wboEditingWorld = activeEditName;
     containerEl.dataset.wboChatAvatar = currentChatAvatar || '';
+    // Only release previous helpers once this pass is committed to rebuilding the popover.
+    try { containerEl._wboRemoveSearchPanel?.(); } catch { /* ignore */ }
+    delete containerEl._wboRemoveSearchPanel;
+    try { containerEl._wboFilterBarDispose?.(); } catch { /* ignore */ }
+    delete containerEl._wboFilterBarDispose;
+    cancelPendingSurfaceRefresh();
     containerEl.querySelectorAll('.wbo-pop-filter-bar').forEach((el) => el.remove());
     containerEl.querySelector('.wbo-enhanced-picker-clear')?.remove();
     containerEl.querySelectorAll('[data-wbo-editing-badge]').forEach((el) => el.remove());
@@ -595,17 +609,32 @@ export function enhanceCustomDropdownPopover(containerEl) {
         + `,sections=${orderedSections.length},pinned=${initialPopPinned}`);
     // Live sync: toggling a character book (the little person button) changes the global list while
     // this popover is open; without a re-render its 角色书 group stayed stale until reopen.
+    if (isGlobalPopover) {
+        for (const dispose of [..._activeGlobalSyncDisposers]) {
+            if (dispose?._wboContainer === containerEl) {
+                try { dispose(); } catch { /* ignore */ }
+            }
+        }
+        try { containerEl._wboDisposeGlobalSync?.(); } catch { /* ignore */ }
+        if (containerEl._wboGlobalSyncBound && !containerEl._wboDisposeGlobalSync) {
+            delete containerEl._wboGlobalSyncBound;
+            delete containerEl._wboGlobalSyncObserver;
+        }
+    }
     if (isGlobalPopover && !containerEl._wboGlobalSyncBound) {
         containerEl._wboGlobalSyncBound = true;
         const globalSelects = getGlobalSelectEls();
         let observer = null;
         const disposeGlobalSync = () => {
-            for (const globalSelect of globalSelects) globalSelect.removeEventListener('change', resync);
-            try { observer?.disconnect(); } catch { /* ignore */ }
-            observer = null;
-            delete containerEl._wboGlobalSyncBound;
-            delete containerEl._wboGlobalSyncObserver;
-            delete containerEl._wboDisposeGlobalSync;
+            if (containerEl._wboDisposeGlobalSync === disposeGlobalSync) {
+                for (const globalSelect of globalSelects) globalSelect.removeEventListener('change', resync);
+                try { observer?.disconnect(); } catch { /* ignore */ }
+                observer = null;
+                delete containerEl._wboGlobalSyncBound;
+                delete containerEl._wboGlobalSyncObserver;
+                delete containerEl._wboDisposeGlobalSync;
+            }
+            _activeGlobalSyncDisposers.delete(disposeGlobalSync);
         };
         const resync = () => {
             // WHY: Third-party scripts may replace the popover container; self-dispose on detach
@@ -625,6 +654,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
             }
             containerEl._wboGlobalSyncObserver = observer;
         }
+        disposeGlobalSync._wboContainer = containerEl;
+        _activeGlobalSyncDisposers.add(disposeGlobalSync);
         containerEl._wboDisposeGlobalSync = disposeGlobalSync;
     }
     let isRestoringScroll = true;
@@ -1219,9 +1250,11 @@ export function enhanceCustomDropdownPopover(containerEl) {
         containerEl._wboSearchPanelWatcher?.disconnect?.();
         containerEl._wboSearchPanelWatcher = null;
         for (const entry of searchPanelListeners.splice(0)) {
-            entry.target.removeEventListener(entry.event, entry.handler, entry.options);
+            try { entry.target?.removeEventListener?.(entry.event, entry.handler, entry.options); } catch { /* ignore */ }
         }
+        if (containerEl._wboRemoveSearchPanel === removeEnhancedSearchPanel) delete containerEl._wboRemoveSearchPanel;
     };
+    containerEl._wboRemoveSearchPanel = removeEnhancedSearchPanel;
     const positionEnhancedSearchPanel = () => {
         const panel = getSearchPanel();
         if (!panel) return;
@@ -1328,7 +1361,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const existing = getSearchPanel();
         if (existing) return existing;
         const panel = document.createElement('div');
-        panel.className = 'wbo-enhanced-search-panel is-in-flow';
+        panel.className = 'wbo-enhanced-search-panel';
         panel.setAttribute('data-wbo-ui', '1');
         panel.setAttribute('data-wbo-panel-owner', String(containerEl.dataset.wboSourceRole || 'editor'));
         // Put the panel INSIDE the popover's own scroll area and hide the host list: no fixed
@@ -1336,11 +1369,13 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const listHost = containerEl.querySelector('.gr-options-container') || optionsHost;
         const listParent = listHost?.parentElement || null;
         if (listParent) {
+            panel.classList.add('is-in-flow');
             listParent.insertBefore(panel, listHost);
             listHost.style.display = 'none';
             containerEl._wboSearchPanelListHost = listHost;
             pushDiagTrace('enh-panel:mount=in-flow');
         } else {
+            panel.classList.remove('is-in-flow');
             const mount = containerEl.closest('#WorldInfo, dialog, .drawer, [role="dialog"]') || document.body;
             mount.appendChild(panel);
             pushDiagTrace('enh-panel:mount=' + (mount.id || mount.tagName.toLowerCase()));
@@ -1374,10 +1409,11 @@ export function enhanceCustomDropdownPopover(containerEl) {
         listenPanel(panel, 'pointerup', handlePick, true);
         listenPanel(panel, 'click', handlePick, true);
         listenPanel(globalThis, 'resize', positionEnhancedSearchPanel);
-        globalThis.visualViewport?.addEventListener?.('resize', positionEnhancedSearchPanel);
-        globalThis.visualViewport?.addEventListener?.('scroll', positionEnhancedSearchPanel);
-        searchPanelListeners.push({ target: globalThis.visualViewport, event: 'resize', handler: positionEnhancedSearchPanel });
-        searchPanelListeners.push({ target: globalThis.visualViewport, event: 'scroll', handler: positionEnhancedSearchPanel });
+        const viewport = globalThis.visualViewport;
+        if (viewport?.addEventListener) {
+            listenPanel(viewport, 'resize', positionEnhancedSearchPanel);
+            listenPanel(viewport, 'scroll', positionEnhancedSearchPanel);
+        }
         listenPanel(getScrollHost(), 'scroll', positionEnhancedSearchPanel, { passive: true });
         return panel;
     };
@@ -1624,6 +1660,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         );
         filterBar = built.barEl;
         pillScrollEl = built.scrollEl;
+        containerEl._wboFilterBarDispose = built.dispose;
 
         for (const evtName of ['mousedown', 'touchstart']) {
             filterBar.addEventListener(evtName, (ev) => {

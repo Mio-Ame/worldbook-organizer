@@ -53,6 +53,8 @@ import {
     importEmbeddedWorldbookForCharacter,
     realRenameWorldbook,
     showToast,
+    unbindExtraWorldbookFromChar,
+    unbindPrimaryWorldbookFromChar,
 } from './host.js';
 import {
     disconnectNativeCharBtnWidthObserver,
@@ -1142,6 +1144,26 @@ function getRenderedGroupBookNames(groupEl) {
     const gid = groupEl?.getAttribute?.('data-group-id');
     if (!gid) return [];
     return _renderedGroupBooksMap.get(gid) || [];
+}
+
+function pruneBatchSelectionToVisible() {
+    const visible = new Set();
+    for (const names of _renderedGroupBooksMap.values()) {
+        for (const name of names || []) visible.add(name);
+    }
+    let removed = 0;
+    for (const name of [..._batchSelected]) {
+        if (!visible.has(name)) {
+            _batchSelected.delete(name);
+            removed += 1;
+        }
+    }
+    return removed;
+}
+
+function getVisibleBatchSelectedNames() {
+    if (pruneBatchSelectionToVisible() > 0) syncBatchBarUi();
+    return [..._batchSelected];
 }
 
 /**
@@ -2837,7 +2859,7 @@ function openManagerModal() {
                 break;
             }
             case 'batch-stitch-pair': {
-                const books = [..._batchSelected];
+                const books = getVisibleBatchSelectedNames();
                 if (books.length !== 2) break;
                 openWorldbookStitchModal({
                     leftKind: 'worldbook',
@@ -2849,7 +2871,7 @@ function openManagerModal() {
                 break;
             }
             case 'batch-compare-pair': {
-                const books = [..._batchSelected];
+                const books = getVisibleBatchSelectedNames();
                 if (books.length !== 2) break;
                 openWorldbookStitchModal({
                     leftKind: 'worldbook',
@@ -2862,15 +2884,15 @@ function openManagerModal() {
                 break;
             }
             case 'batch-move': {
-                if (_batchSelected.size > 0) {
-                    openBatchMoveModal([..._batchSelected]);
-                }
+                const books = getVisibleBatchSelectedNames();
+                if (books.length > 0) openBatchMoveModal(books);
                 break;
             }
             case 'batch-ungroup': {
-                if (_batchSelected.size === 0) break;
+                const selectedBooks = getVisibleBatchSelectedNames();
+                if (selectedBooks.length === 0) { syncBatchBarUi(); break; }
                 let ungroupedCount = 0;
-                for (const name of [..._batchSelected]) {
+                for (const name of selectedBooks) {
                     let changedThis = false;
                     if (settings.assignments && name in settings.assignments) {
                         delete settings.assignments[name];
@@ -2904,9 +2926,8 @@ function openManagerModal() {
                 break;
             }
             case 'batch-delete': {
-                if (_batchSelected.size > 0) {
-                    await confirmAndDeleteWorldbooks([..._batchSelected]);
-                }
+                const books = getVisibleBatchSelectedNames();
+                if (books.length > 0) await confirmAndDeleteWorldbooks(books);
                 break;
             }
             case 'delete-single-book': {
@@ -3577,6 +3598,8 @@ function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
             deferRows,
         });
     });
+    // Drop batch selections that fell outside the active search/filter before counts or actions use them.
+    pruneBatchSelectionToVisible();
 
     if (q && !settings.mgrSearchInEntries) {
         sections.push(`
@@ -4339,6 +4362,124 @@ function openSplitEmbeddedCharacterPicker(bookMeta, owners) {
     });
 }
 
+function getUnbindableCharacterOwners(bookMeta) {
+    const byAvatar = new Map();
+    for (const owner of Array.isArray(bookMeta?.charOwners) ? bookMeta.charOwners : []) {
+        if (!owner || owner.orphan) continue;
+        if (owner.source !== 'primary' && owner.source !== 'extra') continue;
+        const avatar = String(owner.avatar || '').trim();
+        if (!avatar) continue;
+        const existing = byAvatar.get(avatar);
+        if (existing) {
+            if (existing.source !== 'primary' && owner.source === 'primary') existing.source = 'primary';
+            continue;
+        }
+        byAvatar.set(avatar, {
+            avatar,
+            charName: String(owner.charName || charaFileName(avatar) || avatar).trim(),
+            source: owner.source,
+        });
+    }
+    return [...byAvatar.values()].sort((a, b) => a.charName.localeCompare(b.charName) || a.avatar.localeCompare(b.avatar));
+}
+
+function pickCharactersToUnbind(bookName, owners) {
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            resolve(value);
+        };
+        const { modal, overlay } = createSubModal(
+            '选择要解除绑定的角色',
+            `
+                <p class="wbo-subtle-tip">「${esc(bookName)}」绑定了 ${owners.length} 个角色，请勾选要解除绑定的角色（仅解除绑定，世界书文件不会被删除）：</p>
+                <div class="wbo-ai-book-list">
+                    ${owners.map((owner) => `
+                        <label class="wbo-ai-pick-row">
+                            <input type="checkbox" class="wbo-group-pick-check" data-unbind-avatar="${esc(owner.avatar)}" value="${esc(owner.avatar)}">
+                            <span class="wbo-ai-pick-name">${esc(owner.charName)}<small>${owner.source === 'primary' ? '主世界书' : '附加世界书'}</small></span>
+                        </label>
+                    `).join('')}
+                </div>
+                <div class="wbo-modal-footer wbo-footer-pair">
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-unbind-picker-confirm disabled>解除所选绑定</button>
+                    <button type="button" class="wbo-btn" data-unbind-picker-cancel>取消</button>
+                </div>
+            `,
+            { small: true, autoHeight: true, stack: true, onCleanup: () => finish(null) },
+        );
+        const confirmBtn = modal.querySelector('[data-unbind-picker-confirm]');
+        const syncPicker = () => {
+            const checked = [...modal.querySelectorAll('input[data-unbind-avatar]:checked')];
+            if (confirmBtn instanceof HTMLButtonElement) {
+                confirmBtn.disabled = checked.length === 0;
+                confirmBtn.textContent = checked.length > 0 ? `解除所选绑定 (${checked.length})` : '解除所选绑定';
+            }
+        };
+        modal.addEventListener('change', syncPicker);
+        modal.querySelector('[data-unbind-picker-cancel]')?.addEventListener('click', () => {
+            finish(null);
+            closeSubModal({ overlay });
+        });
+        confirmBtn?.addEventListener('click', () => {
+            const pickedAvatars = new Set([...modal.querySelectorAll('input[data-unbind-avatar]:checked')]
+                .map((cb) => cb.value));
+            const picked = owners.filter((owner) => pickedAvatars.has(owner.avatar));
+            if (picked.length === 0) return;
+            finish(picked);
+            closeSubModal({ overlay });
+        });
+    });
+}
+
+async function unbindBookFromCharacters(bookMeta) {
+    if (!_callbacks) return;
+    const state = _callbacks.getState();
+    const freshMeta = state.classification?.byName?.get(bookMeta.realName) || bookMeta;
+    const owners = getUnbindableCharacterOwners(freshMeta);
+    if (owners.length === 0) {
+        showToast('info', '这本书当前没有可解除的角色绑定');
+        return;
+    }
+    let picked = owners;
+    if (owners.length > 1) {
+        picked = await pickCharactersToUnbind(bookMeta.realName, owners);
+        if (!Array.isArray(picked) || picked.length === 0) return;
+    }
+    const single = picked.length === 1 ? picked[0] : null;
+    const sourceLabel = (owner) => (owner.source === 'primary' ? '主世界书' : '附加世界书');
+    const confirmed = await openConfirmDialog(single ? {
+        title: '解除角色绑定',
+        message: `确认解除角色「${single.charName}」对世界书「${bookMeta.realName}」的${sourceLabel(single)}绑定？\n（仅解除绑定，世界书文件不会被删除）`,
+        confirmText: '解除绑定',
+        danger: true,
+    } : {
+        title: '解除角色绑定',
+        message: `确认解除以下 ${picked.length} 个角色对世界书「${bookMeta.realName}」的绑定？\n${picked.map((owner) => `· ${owner.charName}（${sourceLabel(owner)}）`).join('\n')}\n（仅解除绑定，世界书文件不会被删除）`,
+        confirmText: '解除绑定',
+        danger: true,
+    });
+    if (!confirmed) return;
+    const settings = _callbacks.getState().settings;
+    let unbound = 0;
+    const failures = [];
+    for (const owner of picked) {
+        const res = owner.source === 'primary'
+            ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings)
+            : await unbindExtraWorldbookFromChar(owner.avatar, bookMeta.realName);
+        if (res?.ok) unbound += 1;
+        else failures.push(`${owner.charName}：${res?.error || '未知错误'}`);
+    }
+    if (unbound > 0) await _callbacks.onMutation({ save: true });
+    if (failures.length > 0) {
+        showToast(unbound > 0 ? 'warning' : 'error', `已解除 ${unbound} 个角色绑定，${failures.length} 个失败：${failures[0]}`);
+    } else if (unbound > 0) {
+        showToast('success', `已解除 ${unbound} 个角色对「${bookMeta.realName}」的世界书绑定`);
+    }
+}
+
 async function runBookMoreAction(action, book) {
     switch (action) {
         case 'edit-book':
@@ -4354,6 +4495,7 @@ async function runBookMoreAction(action, book) {
         case 'rename-alias': openAliasNoteModal(book); break;
         case 'move-group': openMoveGroupModal(book); break;
         case 'bind-book-to-character': openCharacterBindingModal(book.realName); break;
+        case 'unbind-book-from-character': await unbindBookFromCharacters(book); break;
         case 'split-embedded-book': {
             const owners = getSplitEmbeddedOwners(book);
             if (owners.length === 1) await saveEmbeddedAsNewForOwner(owners[0]);
@@ -4409,6 +4551,10 @@ function openBookMorePopover(anchorBtn, bookMeta) {
         <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
             <i class="fa-solid fa-user-tag" aria-hidden="true"></i><span>绑定到角色</span>
         </button>
+        ${getUnbindableCharacterOwners(bookMeta).length > 0 ? `
+        <button type="button" class="wbo-book-more-item" data-more-act="unbind-book-from-character">
+            <i class="fa-solid fa-user-slash" aria-hidden="true"></i><span>解除角色绑定</span>
+        </button>` : ''}
         ${splitEmbeddedOwners.length > 0 ? `
         <button type="button" class="wbo-book-more-item" data-more-act="split-embedded-book">
             <i class="fa-solid fa-copy" aria-hidden="true"></i><span>另存为新世界书并绑定此卡</span>

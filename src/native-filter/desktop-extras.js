@@ -546,6 +546,10 @@ function attachBindWorldGroupPills(selectEl) {
         detachCurrent = () => {
             observer.disconnect();
             disposeTheme();
+            results.querySelectorAll(':scope > li').forEach((li) => {
+                if (li instanceof HTMLElement) li.style.display = '';
+            });
+            try { built.dispose?.(); } catch { /* ignore */ }
             barEl.remove();
             detachCurrent = null;
         };

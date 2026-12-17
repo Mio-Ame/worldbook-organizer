@@ -1,3 +1,5 @@
+import { deepClone } from './core.js';
+
 const otherSide = side => side === 'left' ? 'right' : 'left';
 const sourceKey = (side, uid) => `${side}:${String(uid)}`;
 
@@ -17,7 +19,7 @@ export function createReplacementMigrationManager() {
         if (!target) return { ok: false, error: '找不到已迁入的新条目。' };
         const record = {
             sourceSide, sourceUid: String(sourceUid), targetSide, targetUid: String(targetUid),
-            snapshot: structuredClone(target),
+            snapshot: deepClone(target),
         };
         records.set(key, record);
         return { ok: true, targetUid: record.targetUid };

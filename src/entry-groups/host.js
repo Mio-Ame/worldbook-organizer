@@ -12,6 +12,7 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
+import { deepClone } from '../core.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { prepareDatabaseAutoGroupWriteGuard } from './database-auto-group-write-guard.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
@@ -586,7 +587,7 @@ function patchCachedWorldObjSingleEntry(cachedObj, targetUid, updatedEntry) {
 
     cachedObj.entries[found.keyOrIndex] = {
         ...found.entry,
-        ...structuredClone(updatedEntry),
+        ...deepClone(updatedEntry),
     };
 
     if (Array.isArray(cachedObj.originalData?.entries)) {

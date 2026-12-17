@@ -1,0 +1,633 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { installMockNativeFilterDom } from './core-prelude.mjs';
+
+const clone = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
+const flush = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(getValue, { timeout = 2500, interval = 5 } = {}) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        const value = getValue();
+        if (value) return value;
+        await flush(interval);
+    }
+    assert.fail('Timed out waiting for fixture state');
+}
+
+const jsonResponse = (payload, { ok = true, status = 200 } = {}) => ({
+    ok,
+    status,
+    json: async () => payload,
+});
+
+test('sticky head occlusion exposes a synchronous sync hook and clears it on disconnect', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const prevCancelRaf = globalThis.cancelAnimationFrame;
+    globalThis.cancelAnimationFrame = () => {};
+    try {
+        const { installListScrollAffordance } = await import('../src/native-filter.js');
+        const popover = dom.doc.createElement('div');
+        popover.className = 'wbo-mp-popover';
+        popover.dataset.wboPalette = 'host';
+        popover.style.setProperty('--wbo-shared-head-cover', '2px');
+        const list = dom.doc.createElement('ul');
+        list.id = 'wbo-mp-list';
+        popover.appendChild(list);
+        dom.doc.body.appendChild(popover);
+
+        const handle = installListScrollAffordance(list);
+        assert.equal(typeof list._wboSyncStickyHeadOcclusionNow, 'function');
+        assert.equal(list._wboStickyHeadOcclusion?.scrollTop, 0);
+
+        list.scrollTop = 137;
+        list._wboSyncStickyHeadOcclusionNow();
+        assert.equal(list._wboStickyHeadOcclusion?.strategy, 'solid-heading');
+        assert.equal(list._wboStickyHeadOcclusion?.scrollTop, 137);
+
+        handle.disconnect();
+        assert.equal(list._wboSyncStickyHeadOcclusionNow, null);
+        assert.equal(list._wboStickyHeadOcclusion, null);
+        assert.equal(list.dataset.wboScrollHint, undefined);
+    } finally {
+        if (prevCancelRaf === undefined) delete globalThis.cancelAnimationFrame;
+        else globalThis.cancelAnimationFrame = prevCancelRaf;
+        dom.restore();
+    }
+});
+
+test('mobile picker synchronizes sticky occlusion immediately after both scroll restores', () => {
+    const src = readFileSync(new URL('../src/native-filter/mobile-editor-picker.js', import.meta.url), 'utf8');
+    assert.match(src, /listEl\.scrollTop = applied;\s*listEl\._wboSyncStickyHeadOcclusionNow\?\.\(\);/);
+    assert.match(src, /listEl\.scrollTop = prevTop;\s*listEl\._wboSyncStickyHeadOcclusionNow\?\.\(\);/);
+});
+
+test('diff view undo button follows inline edits without waiting for a re-render', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const host = dom.doc.createElement('div');
+    dom.doc.body.appendChild(host);
+    let view;
+    try {
+        const { mountEntryCompareDiffView } = await import('../src/panel-stitch-diff.js');
+        view = mountEntryCompareDiffView(host, {
+            pairs: [{
+                left: { uid: 'l', title: 'T', content: 'old', depth: 4, order: 100 },
+                right: { uid: 'r', title: 'T', content: 'new', depth: 4, order: 100 },
+            }],
+        });
+        const undoButton = () => host.querySelector('[data-diff-undo]');
+        assert.ok(undoButton());
+        assert.equal(undoButton().disabled, true);
+        assert.equal(undoButton().classList.contains('is-accent'), false);
+
+        const textarea = host.querySelector('[data-diff-field="left:content"]');
+        assert.ok(textarea);
+        textarea.value = 'old edited';
+        textarea.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        assert.equal(undoButton().disabled, false);
+        assert.equal(undoButton().classList.contains('is-accent'), true);
+
+        undoButton().click();
+        assert.equal(undoButton().disabled, true);
+        assert.equal(undoButton().classList.contains('is-accent'), false);
+    } finally {
+        view?.destroy();
+        dom.restore();
+    }
+});
+
+function sampleDedupBook() {
+    return {
+        entries: {
+            0: { uid: 0, comment: 'Rule', content: 'Same body', key: ['fire'], disable: false, depth: 4, order: 10 },
+        },
+    };
+}
+
+async function openDedupFixture(dom, books, settings = {}) {
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => [...books.keys()],
+            extensionSettings: { worldbook_organizer: {} },
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        const { name } = init.body ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: books.has(name), status: books.has(name) ? 200 : 404, json: async () => clone(books.get(name) || { entries: {} }) };
+        }
+        return jsonResponse({ ok: true });
+    };
+    const { normalizeSettings } = await import('./core-prelude.mjs');
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const prevCallbacks = bindPanelCallbacks._callbacks;
+    bindPanelCallbacks({
+        getState: () => ({ settings: normalizeSettings(settings), worldNames: [...books.keys()] }),
+        onMutation: () => {},
+        onRescan: async () => {},
+    });
+    const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
+    const handle = openWorldbookDedupModal({ stack: true });
+    return {
+        handle,
+        close() {
+            handle.close();
+            bindPanelCallbacks(prevCallbacks);
+            globalThis.SillyTavern = prevST;
+            globalThis.fetch = prevFetch;
+        },
+    };
+}
+
+test('dedup auto-select button text and aria-pressed stay in sync after each toggle', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
+    const fixture = await openDedupFixture(dom, books);
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        const auto = await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        assert.equal(auto.getAttribute('aria-pressed'), 'false');
+        assert.equal(auto.textContent.trim(), '勾选建议删除项');
+
+        auto.click();
+        assert.equal(auto.getAttribute('aria-pressed'), 'true');
+        assert.equal(auto.textContent.trim(), '取消全选');
+        assert.equal(auto.classList.contains('is-active'), true);
+        const duplicateCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+            .find((cb) => cb.value === 'Original (1)');
+        assert.equal(duplicateCheck.checked, true);
+
+        auto.click();
+        assert.equal(auto.getAttribute('aria-pressed'), 'false');
+        assert.equal(auto.textContent.trim(), '勾选建议删除项');
+        assert.equal(auto.classList.contains('is-active'), false);
+        assert.equal(duplicateCheck.checked, false);
+    } finally {
+        fixture.close();
+        dom.restore();
+    }
+});
+
+test('dedup threshold click before scanning never enters scoreScan', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevTauri = globalThis.__TAURITAVERN__;
+    const rejections = [];
+    const onRejection = (error) => { rejections.push(error); };
+    const fixture = await openDedupFixture(dom, new Map([['A', sampleDedupBook()], ['B', sampleDedupBook()]]));
+    globalThis.__TAURITAVERN__ = true;
+    process.on('unhandledRejection', onRejection);
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-threshold-val="0.75"]').click();
+        assert.equal(fixture.handle.modal.querySelector('[data-dedup-progress-text]'), null);
+        await flush(40);
+        assert.equal(fixture.handle.modal.querySelector('[data-dedup-progress-text]'), null);
+        assert.equal(rejections.length, 0);
+    } finally {
+        process.off('unhandledRejection', onRejection);
+        if (prevTauri === undefined) delete globalThis.__TAURITAVERN__;
+        else globalThis.__TAURITAVERN__ = prevTauri;
+        fixture.close();
+        dom.restore();
+    }
+});
+
+test('dedup desktop threshold cache miss recomputes instead of leaving stale results', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevTauri = globalThis.__TAURITAVERN__;
+    const bookA = { entries: {
+        0: { uid: 0, comment: 'A0', content: 'common A', key: ['a'], disable: false, depth: 4, order: 1 },
+        1: { uid: 1, comment: 'A1', content: 'common B', key: ['b'], disable: false, depth: 4, order: 2 },
+        2: { uid: 2, comment: 'A2', content: 'only A', key: ['c'], disable: false, depth: 4, order: 3 },
+    } };
+    const bookB = { entries: {
+        0: { uid: 0, comment: 'B0', content: 'common A', key: ['a'], disable: false, depth: 4, order: 1 },
+        1: { uid: 1, comment: 'B1', content: 'common B', key: ['b'], disable: false, depth: 4, order: 2 },
+        2: { uid: 2, comment: 'B2', content: 'only B', key: ['c'], disable: false, depth: 4, order: 3 },
+    } };
+    const fixture = await openDedupFixture(dom, new Map([['A', bookA], ['B', bookB]]));
+    globalThis.__TAURITAVERN__ = true;
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-cat="similar"]')?.textContent.includes('(0)')
+            && !fixture.handle.modal.querySelector('[data-dedup-progress-text]'));
+
+        delete globalThis.__TAURITAVERN__;
+        fixture.handle.modal.querySelector('[data-dedup-threshold-val="0.5"]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-cat="similar"]')?.textContent.includes('(1)'));
+        assert.equal(fixture.handle.modal.querySelector('[data-dedup-threshold-val="0.5"]').getAttribute('aria-pressed'), 'true');
+    } finally {
+        if (prevTauri === undefined) delete globalThis.__TAURITAVERN__;
+        else globalThis.__TAURITAVERN__ = prevTauri;
+        fixture.close();
+        dom.restore();
+    }
+});
+
+test('replacement host reads object-map embedded backups and survives missing structuredClone', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const prevStructuredClone = globalThis.structuredClone;
+    const avatar = 'old.png';
+    const oldCard = {
+        avatar,
+        name: 'Hero',
+        data: {
+            name: 'Hero',
+            extensions: { world: 'MissingBook' },
+            character_book: { name: 'Old Backup', entries: { 0: { uid: 0, comment: 'old', content: 'Old body' } } },
+        },
+    };
+    const ctx = {
+        characterId: 0,
+        characters: [oldCard],
+        extensionSettings: { worldbook_organizer: {} },
+        getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+        convertCharacterBook: (book) => book,
+    };
+    globalThis.SillyTavern = { getContext: () => ctx };
+    globalThis.fetch = async (url, init = {}) => {
+        const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+        if (String(url).includes('/api/characters/get')) return jsonResponse(clone(oldCard));
+        if (String(url).includes('/api/worldinfo/list')) return jsonResponse([]);
+        if (String(url).includes('/api/worldinfo/get')) return jsonResponse(null, { ok: false, status: 404 });
+        return jsonResponse({});
+    };
+    globalThis.structuredClone = undefined;
+    try {
+        const { readReplacementWorldbook } = await import('../src/character-replace-host.js');
+        const incoming = {
+            card: {
+                data: {
+                    name: 'Hero',
+                    character_book: { name: 'Incoming', entries: [{ uid: 0, comment: 'new', content: 'New body' }] },
+                },
+            },
+        };
+        const result = await readReplacementWorldbook(avatar, incoming);
+        assert.equal(result.oldBookFromBinding, false);
+        assert.equal(result.oldBook.entries[0].content, 'Old body');
+        assert.equal(result.newBook.entries[0].content, 'New body');
+    } finally {
+        globalThis.structuredClone = prevStructuredClone;
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('commitReplacementOldBook refreshes names inside the write lock and avoids a disk-only conflict', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const prevStructuredClone = globalThis.structuredClone;
+    const avatar = 'hero.png';
+    const existingName = 'Hero世界书 · 替换合并';
+    const diskBooks = new Map([[existingName, { entries: { 0: { uid: 0, comment: 'existing', content: 'keep me' } } }]]);
+    const memoryNames = [];
+    const card = { avatar, name: 'Hero', data: { name: 'Hero', extensions: { world: '' } } };
+    const ctx = {
+        characterId: 0,
+        characters: [card],
+        extensionSettings: { worldbook_organizer: {} },
+        getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+        getWorldInfoNames: () => [...memoryNames],
+        convertCharacterBook: (book) => book,
+        saveWorldInfo: async (name, payload) => {
+            ctx.saved.push({ name, payload });
+            diskBooks.set(name, payload);
+            if (!memoryNames.includes(name)) memoryNames.push(name);
+        },
+        updateWorldInfoList: async () => {},
+        saved: [],
+    };
+    const calls = [];
+    globalThis.SillyTavern = { getContext: () => ctx };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+        calls.push([u, body.name || body.avatar_url || '']);
+        if (u.includes('/api/characters/get')) return jsonResponse(clone(card));
+        if (u.includes('/api/worldinfo/list')) return jsonResponse([...diskBooks.keys()].map((file_id) => ({ file_id })));
+        if (u.includes('/api/worldinfo/get')) {
+            return diskBooks.has(body.name)
+                ? jsonResponse(clone(diskBooks.get(body.name)))
+                : jsonResponse(null, { ok: false, status: 404 });
+        }
+        if (u.includes('/api/characters/merge-attributes')) return jsonResponse({ ok: true });
+        return jsonResponse({ ok: true });
+    };
+    globalThis.structuredClone = undefined;
+    try {
+        const { commitReplacementOldBook } = await import('../src/character-replace-host.js');
+        const draft = { entries: { 0: { uid: 0, comment: 'draft', content: 'new merged body' } } };
+        const result = await commitReplacementOldBook({
+            avatar,
+            boundName: '',
+            oldBookFromBinding: false,
+            oldBook: { entries: {} },
+            oldBookOrigin: '旧卡没有世界书',
+        }, draft);
+        assert.equal(result.name, 'Hero世界书 · 替换合并 (2)');
+        assert.equal(ctx.saved.length, 1);
+        assert.equal(ctx.saved[0].name, result.name);
+        assert.notEqual(ctx.saved[0].payload, draft);
+        assert.equal(diskBooks.get(existingName).entries[0].content, 'keep me');
+        const listIndex = calls.findIndex(([url]) => url.includes('/api/worldinfo/list'));
+        const finalGetIndex = calls.findIndex(([url, name]) => url.includes('/api/worldinfo/get') && name === result.name);
+        assert.ok(listIndex >= 0 && finalGetIndex > listIndex, 'fresh disk names are fetched before validating the reserved name inside the lock');
+    } finally {
+        globalThis.structuredClone = prevStructuredClone;
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('replacement import reports upstream HTML failures with status and a text snippet', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const prevStructuredClone = globalThis.structuredClone;
+    const avatar = 'hero.png';
+    const diskBooks = new Map();
+    const memoryNames = [];
+    const card = { avatar, name: 'Hero', data: { name: 'Hero', extensions: { world: '' } } };
+    const ctx = {
+        characterId: 0,
+        characters: [card],
+        extensionSettings: { worldbook_organizer: {} },
+        getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+        getWorldInfoNames: () => [...memoryNames],
+        getCharacters: async () => [card],
+        convertCharacterBook: (book) => book,
+        saveWorldInfo: async (name, payload) => {
+            diskBooks.set(name, payload);
+            if (!memoryNames.includes(name)) memoryNames.push(name);
+        },
+        updateWorldInfoList: async () => {},
+    };
+    globalThis.SillyTavern = { getContext: () => ctx };
+    globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+        if (u.includes('/api/characters/get')) return jsonResponse(clone(card));
+        if (u.includes('/api/worldinfo/list')) return jsonResponse([...diskBooks.keys()].map((file_id) => ({ file_id })));
+        if (u.includes('/api/worldinfo/get')) {
+            return diskBooks.has(body.name)
+                ? jsonResponse(clone(diskBooks.get(body.name)))
+                : jsonResponse(null, { ok: false, status: 404 });
+        }
+        if (u.includes('/api/characters/import')) {
+            return {
+                ok: false,
+                status: 502,
+                text: async () => '<html><body><h1>502 Bad Gateway</h1></body></html>',
+                json: async () => { throw new SyntaxError("Unexpected token '<'"); },
+            };
+        }
+        return jsonResponse({ ok: true });
+    };
+    globalThis.structuredClone = undefined;
+    try {
+        const { commitReplacementCard } = await import('../src/character-replace-host.js');
+        const incoming = {
+            format: 'json',
+            file: new File(['{}'], 'incoming.json', { type: 'application/json' }),
+            card: {
+                spec: 'chara_card_v2',
+                data: { name: 'Hero', extensions: {}, character_book: { entries: [] } },
+            },
+        };
+        await assert.rejects(
+            commitReplacementCard({
+                avatar,
+                boundName: '',
+                oldBookFromBinding: false,
+                oldBook: { entries: {} },
+                oldBookOrigin: '旧卡没有世界书',
+                bookName: 'Hero世界书',
+            }, incoming, { entries: { 0: { uid: 0, comment: 'new', content: 'body' } } }),
+            (error) => /HTTP 502/.test(error.message)
+                && /502 Bad Gateway/.test(error.message)
+                && !/Unexpected token/.test(error.message),
+        );
+    } finally {
+        globalThis.structuredClone = prevStructuredClone;
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('replacement migrations and entry-group cache sync work without structuredClone', async () => {
+    const prevStructuredClone = globalThis.structuredClone;
+    globalThis.structuredClone = undefined;
+    try {
+        const { createReplacementMigrationManager } = await import('../src/character-replace-migrations.js');
+        const makeDraft = (initial) => {
+            const entries = clone(initial);
+            return {
+                entries,
+                raw(uid) { return entries[uid] || null; },
+                add(_patch, template) {
+                    const uid = String(Math.max(-1, ...Object.keys(entries).map(Number)) + 1);
+                    entries[uid] = { ...clone(template), uid };
+                    return { ok: true, uid };
+                },
+                remove(uid) { delete entries[uid]; },
+            };
+        };
+        const drafts = {
+            left: makeDraft({ 0: { uid: 0, content: 'left body' } }),
+            right: makeDraft({}),
+        };
+        const manager = createReplacementMigrationManager();
+        const migrated = manager.migrate('left', '0', drafts);
+        assert.equal(migrated.ok, true);
+        assert.equal(drafts.right.entries[migrated.targetUid].content, 'left body');
+        assert.equal(manager.undo('left', '0', drafts).ok, true);
+        assert.deepEqual(drafts.right.entries, {});
+
+        const { syncWorldInfoCacheEntry } = await import('../src/entry-groups/host.js');
+        const cached = { entries: { 0: { uid: 0, comment: 'old', content: 'old', disable: false } } };
+        const cache = new Map([['Book', cached]]);
+        const updated = { uid: 0, comment: 'new', content: 'new', disable: false, key: ['alpha'] };
+        assert.equal(syncWorldInfoCacheEntry(cache, 'Book', '0', updated), true);
+        assert.equal(cached.entries[0].content, 'new');
+        assert.deepEqual(cached.entries[0].key, ['alpha']);
+        assert.notEqual(cached.entries[0].key, updated.key);
+    } finally {
+        globalThis.structuredClone = prevStructuredClone;
+    }
+});
+
+test('replacement card reading rejects oversized files before reading and still decodes large PNG cards', async () => {
+    const { readReplacementCard, prepareReplacementFile } = await import('../src/character-replace-card.js');
+    let readAttempted = false;
+    const huge = {
+        name: 'huge.png',
+        type: 'image/png',
+        size: 64 * 1024 * 1024,
+        text: async () => { readAttempted = true; return '{}'; },
+        arrayBuffer: async () => { readAttempted = true; return new ArrayBuffer(0); },
+    };
+    await assert.rejects(readReplacementCard(huge), /过大|上限|MB/);
+    assert.equal(readAttempted, false);
+    const hugeJson = {
+        name: 'huge.json',
+        type: 'application/json',
+        size: 64 * 1024 * 1024,
+        text: async () => { readAttempted = true; return '{}'; },
+    };
+    await assert.rejects(readReplacementCard(hugeJson), /过大|上限|MB/);
+    assert.equal(readAttempted, false);
+
+    const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const makeChunk = (type, data) => {
+        const blob = new Uint8Array(12 + data.length);
+        new DataView(blob.buffer).setUint32(0, data.length);
+        blob.set(Buffer.from(type), 4);
+        blob.set(data, 8);
+        return blob;
+    };
+    const card = { spec: 'chara_card_v2', data: { name: 'Hero', description: '段落 '.repeat(200000) } };
+    const data = Buffer.from('chara\0' + Buffer.from(JSON.stringify(card)).toString('base64'));
+    const file = new File([signature, makeChunk('tEXt', data), makeChunk('IEND', Buffer.alloc(0))], 'large.png', { type: 'image/png' });
+    const preview = await readReplacementCard(file);
+    assert.equal(preview.card.data.name, 'Hero');
+    assert.equal(preview.card.data.description.length, card.data.description.length);
+    const roundTrip = await readReplacementCard(prepareReplacementFile(preview, 'Merged'));
+    assert.equal(roundTrip.card.data.extensions.world, 'Merged');
+
+    const source = readFileSync(new URL('../src/character-replace-card.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /Uint8Array\.from\(atob\(/);
+    assert.match(source, /new Uint8Array\([^)]*\.length\)/);
+    assert.match(source, /for \(let i = 0; i < [^;]+; i\+\+\)/);
+});
+
+test('bare structuredClone calls were replaced by the shared deepClone helper in the targeted files', () => {
+    const files = [
+        'src/entry-groups/host.js',
+        'src/character-replace-host.js',
+        'src/character-replace-migrations.js',
+        'src/panel-character-replace.js',
+    ];
+    for (const file of files) {
+        const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        assert.doesNotMatch(source, /\bstructuredClone\s*\(/, `${file} must not call structuredClone directly`);
+        assert.match(source, /import\s*\{[^}]*\bdeepClone\b[^}]*\}\s*from\s*['"]\.\.?\/core(?:\.js)?['"]/, `${file} imports deepClone`);
+    }
+    const panel = readFileSync(new URL('../src/panel-character-replace.js', import.meta.url), 'utf8');
+    assert.match(panel, /oldBook:\s*deepClone\(left\.draft\)/);
+});
+
+test('global dropdown keeps exactly one empty favorites hint after repeated layouts and pill switches', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevJQ = globalThis.jQuery;
+    const nativeMod = await import('../src/native-filter.js');
+    const { enhanceOpenGlobalDropdown } = await import('../src/native-filter/global-dropdown.js');
+    const { normalizeSettings, classifyWorldbooks, SPECIAL_GROUPS } = await import('./core-prelude.mjs');
+    try {
+        const drawer = dom.doc.createElement('div');
+        drawer.id = 'WorldInfo';
+        const multi = dom.doc.createElement('div');
+        multi.id = 'WIMultiSelector';
+        const globalSel = dom.doc.createElement('select');
+        globalSel.id = 'world_info';
+        globalSel.multiple = true;
+        for (const name of ['BookA', 'BookB']) {
+            const opt = dom.doc.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            opt.selected = true;
+            globalSel.appendChild(opt);
+        }
+        multi.appendChild(globalSel);
+        drawer.appendChild(multi);
+        dom.doc.body.appendChild(drawer);
+
+        const dropdownEl = dom.doc.createElement('div');
+        dropdownEl.className = 'select2-dropdown';
+        const resultsWrap = dom.doc.createElement('span');
+        resultsWrap.className = 'select2-results';
+        const resultsList = dom.doc.createElement('div');
+        resultsList.className = 'select2-results__options';
+        for (const name of ['BookA', 'BookB']) {
+            const li = dom.doc.createElement('li');
+            li.className = 'select2-results__option select2-results__option--selectable';
+            li.innerHTML = `<span class="wbo-s2-item" data-wbo-world="${name}">${name}</span>`;
+            resultsList.appendChild(li);
+        }
+        resultsWrap.appendChild(resultsList);
+        dropdownEl.appendChild(resultsWrap);
+        dom.doc.body.appendChild(dropdownEl);
+
+        const settings = normalizeSettings({
+            pinnedBooks: ['BookA', 'BookB'],
+            groups: [],
+            dropdownCollapsed: { [SPECIAL_GROUPS.PINNED]: false },
+            outsideDropdownFollowHostTheme: false,
+        });
+        const cls = classifyWorldbooks({
+            worldNames: ['BookA', 'BookB'],
+            bindingMap: new Map(),
+            settings,
+        });
+        delete globalThis.jQuery;
+        nativeMod.applyAllNativeWorldFilters(cls, settings, { force: true });
+        nativeMod.setActiveGlobalPillId(SPECIAL_GROUPS.ALL);
+        nativeMod.setSessionGlobalPillId(SPECIAL_GROUPS.ALL);
+        const select2Instance = { $dropdown: [dropdownEl], trigger: () => {} };
+        globalThis.jQuery = (target) => ({
+            data: (key) => (key === 'select2' && target === globalSel ? select2Instance : null),
+            hasClass: () => false,
+            trigger: () => {},
+            on: () => {},
+            off: () => {},
+            val: () => undefined,
+        });
+        enhanceOpenGlobalDropdown(globalSel);
+
+        const emptyHints = () => [...resultsList.children]
+            .filter((node) => node.textContent.trim() === '暂无其他收藏世界书');
+        const layoutObserver = () => dom.observerInstances.find((observer) => observer.target === resultsList
+            && observer.options?.childList && observer.options?.subtree !== true);
+        assert.ok(layoutObserver(), 'global list observer registered');
+        assert.match(resultsList.textContent, /已收藏 \(0\)/);
+        assert.equal(emptyHints().length, 1);
+
+        layoutObserver().cb();
+        layoutObserver().cb();
+        assert.equal(emptyHints().length, 1, 'repeated layouts must not stack stale empty hints');
+        const head = [...resultsList.querySelectorAll('li.wbo-global-group-head')]
+            .find((node) => node.textContent.includes('已收藏 (0)'));
+        assert.ok(head);
+        assert.equal(head.nextElementSibling?.textContent.trim(), '暂无其他收藏世界书');
+
+        const bar = dropdownEl.querySelector('.wbo-global-dd-bar') || dom.doc.querySelector('.wbo-global-dd-bar');
+        assert.ok(bar, 'global pill bar is mounted');
+        const pillButton = (id) => [...bar.querySelectorAll('[data-wbo-pill]')]
+            .find((button) => button.getAttribute('data-wbo-pill') === id);
+        assert.ok(pillButton(SPECIAL_GROUPS.PINNED));
+        assert.ok(pillButton(SPECIAL_GROUPS.ALL));
+        pillButton(SPECIAL_GROUPS.PINNED).click();
+        assert.equal(emptyHints().length, 1);
+        pillButton(SPECIAL_GROUPS.ALL).click();
+        layoutObserver().cb();
+        const finalHints = emptyHints();
+        assert.equal(finalHints.length, 1, 'returning from the favorites pill keeps one empty hint');
+        const finalHead = [...resultsList.querySelectorAll('li.wbo-global-group-head')]
+            .find((node) => node.textContent.includes('已收藏 (0)'));
+        assert.ok(finalHead);
+        assert.equal(finalHead.nextElementSibling, finalHints[0], 'the empty hint sits below the favorites heading');
+    } finally {
+        nativeMod.teardownNativeFilters();
+        if (prevJQ === undefined) delete globalThis.jQuery;
+        else globalThis.jQuery = prevJQ;
+        dom.restore();
+    }
+});

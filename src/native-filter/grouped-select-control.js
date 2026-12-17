@@ -312,7 +312,9 @@ export function attachGroupedSelectControl(
                 const style = getComputedStyle(node);
                 const willChange = String(style.willChange || 'auto').split(',').map(value => value.trim());
                 const containsFixed = Boolean(style.transform && style.transform !== 'none') || Boolean(style.perspective && style.perspective !== 'none')
-                    || Boolean(style.filter && style.filter !== 'none') || Boolean(style.backdropFilter && style.backdropFilter !== 'none')
+                    || Boolean(style.filter && style.filter !== 'none')
+                    || Boolean((style.backdropFilter && style.backdropFilter !== 'none')
+                        || (style.webkitBackdropFilter && style.webkitBackdropFilter !== 'none'))
                     || /(?:paint|strict|content)/.test(style.contain || '')
                     || willChange.some(value => ['transform', 'perspective', 'filter'].includes(value));
                 if (containsFixed) {

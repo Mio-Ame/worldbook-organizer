@@ -365,6 +365,7 @@ export function openMobileEditorPickerSheet() {
             const max = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
             const applied = Math.max(0, Math.min(saved, max));
             listEl.scrollTop = applied;
+            listEl._wboSyncStickyHeadOcclusionNow?.();
             _diag.scrollMemory = { key, saved, applied, clamped: saved > max };
         });
     }
@@ -1036,6 +1037,7 @@ export function openMobileEditorPickerSheet() {
                 restorePillBarNextFrame();
                 renderList();
                 listEl.scrollTop = prevTop;
+                listEl._wboSyncStickyHeadOcclusionNow?.();
             }
             return;
         }

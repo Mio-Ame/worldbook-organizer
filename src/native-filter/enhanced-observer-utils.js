@@ -5,7 +5,7 @@
  * borrowed DOM and listeners are restored here when the enhancement closes or stops.
  */
 
-import { SCRIPT_THEME_PROPERTIES, _observersActive, captureOpenVisualSnapshot, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { SCRIPT_THEME_PROPERTIES, _observersActive, cancelPendingSurfaceRefresh, captureOpenVisualSnapshot, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
 
 export const _containerObserverMap = new WeakMap();
 /** @type {WeakMap<HTMLElement, MutationObserver>} */
@@ -59,6 +59,7 @@ export function rememberBorrowedLayout(host) {
 
 
 export function restoreBorrowedPopover(container) {
+    if (!container) return;
     // R11: capture while the enhanced dropdown is still laid out.
     try {
         const bar = container.querySelector('.wbo-pop-filter-bar');
@@ -67,14 +68,41 @@ export function restoreBorrowedPopover(container) {
             : container.dataset.wboPopoverRole === 'global' ? 'enhancedGlobal' : null;
         if (role && bar && list) captureOpenVisualSnapshot(role, { root: container, bar, list, entry: 'enhanced-dropdown' });
     } catch { /* diagnostics must not block close */ }
+    try { container._wboRemoveSearchPanel?.(); } catch { /* ignore */ }
+    delete container._wboRemoveSearchPanel;
+    try { container._wboSearchPanelWatcher?.disconnect?.(); } catch { /* ignore */ }
+    container._wboSearchPanelWatcher = null;
+    const searchPanel = container._wboSearchPanel;
+    if (searchPanel instanceof HTMLElement) {
+        try { unbindDrawerSafeBubbleGuard(searchPanel); } catch { /* ignore */ }
+        searchPanel.remove();
+    }
+    const searchPanelHost = container._wboSearchPanelListHost;
+    if (searchPanelHost instanceof HTMLElement) searchPanelHost.style.removeProperty('display');
+    container._wboSearchPanelListHost = null;
+    container._wboSearchPanel = null;
+    container._wboSearchPanelMount = null;
+    container.classList.remove('wbo-enhanced-searching');
     container._wboReleaseResultsSurface?.();
     delete container._wboReleaseResultsSurface;
     delete container._wboRefreshSurface;
     delete container._wboSurfaceHost;
+    try { container._wboFilterBarDispose?.(); } catch { /* ignore */ }
+    delete container._wboFilterBarDispose;
+    try { container._wboPresetFilterBarDispose?.(); } catch { /* ignore */ }
+    delete container._wboPresetFilterBarDispose;
+    try { container._wboDisposeGlobalSync?.(); } catch { /* ignore */ }
+    delete container._wboDisposeGlobalSync;
+    delete container._wboGlobalSyncBound;
+    delete container._wboGlobalSyncObserver;
+    cancelPendingSurfaceRefresh();
     container._wboPopState?.cancelRestore?.();
     for (const host of container.querySelectorAll('[data-wbo-borrowed-layout]')) restoreBorrowedLayout(host);
     if (container.hasAttribute('data-wbo-borrowed-layout')) restoreBorrowedLayout(container);
-    container.querySelectorAll('.wbo-pop-filter-bar, .wbo-preset-filter-bar, .wbo-pop-search, .wbo-enhanced-picker-clear, .wbo-s2-right, [data-wbo-editing-badge]').forEach((node) => node.remove());
+    container.querySelectorAll('.wbo-pop-filter-bar, .wbo-preset-filter-bar, .wbo-pop-search, .wbo-enhanced-search-panel, .wbo-enhanced-picker-clear, .wbo-s2-right, [data-wbo-editing-badge]').forEach((node) => {
+        try { unbindDrawerSafeBubbleGuard(node); } catch { /* ignore */ }
+        node.remove();
+    });
     container.querySelectorAll('.wbo-enhanced-sticky').forEach((node) => node.replaceWith(...node.children));
     for (const row of getEnhancedOptionNodes(container)) {
         // WHY: Restore borrowed text before the host's controls, preserving node identity and order on disable.

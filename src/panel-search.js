@@ -575,6 +575,17 @@ function openEntrySearchModal(initialQuery = '') {
     const validScopeSet = new Set(scopeOptions.map((o) => o.value));
     const effectiveScope = validScopeSet.has(settings.entrySearchScope) ? settings.entrySearchScope : '__nonchar__';
     const effectiveQuery = initialQuery !== '' ? initialQuery : _lastEntrySearchQuery;
+    /** @type {{ cancelled: boolean } | null} */
+    let activeSignal = null;
+    let activeSearchTokens = [];
+    let lazyContentSignal = createCancelableSearchSignal();
+    const cleanupEntrySearch = () => {
+        if (activeSignal) {
+            activeSignal.cancelled = true;
+            activeSignal = null;
+        }
+        lazyContentSignal.cancelled = true;
+    };
 
     const { overlay, modal } = createSubModal(
         '搜索世界书条目',
@@ -631,7 +642,7 @@ function openEntrySearchModal(initialQuery = '') {
                 <div class="wbo-empty-hint">输入关键词开始搜索</div>
             </div>
         `,
-        { wide: true, pinnedLayout: true },
+        { wide: true, pinnedLayout: true, onCleanup: cleanupEntrySearch },
     );
 
     overlay.classList.add('wbo-es-overlay');
@@ -794,21 +805,6 @@ function openEntrySearchModal(initialQuery = '') {
             void runSearch();
         }
     });
-
-    /** @type {{ cancelled: boolean } | null} */
-    let activeSignal = null;
-    let activeSearchTokens = [];
-    let lazyContentSignal = createCancelableSearchSignal();
-
-    // Cancel any running stream immediately when sub-modal closes!
-    const cleanupObs = new MutationObserver(() => {
-        if (!overlay.isConnected) {
-            if (activeSignal) activeSignal.cancelled = true;
-            lazyContentSignal.cancelled = true;
-            cleanupObs.disconnect();
-        }
-    });
-    cleanupObs.observe(document.body, { childList: true });
 
     const resolveTargetBooks = () => {
         const val = scopeSelect instanceof HTMLSelectElement ? scopeSelect.value : '__nonchar__';

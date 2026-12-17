@@ -635,7 +635,7 @@
     color: var(--wbo-dropdown-ink, currentColor);
 }
 
-@supports (backdrop-filter: blur(1px)) {
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     :where(.wbo-dd-group-head) {
         -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none);
         backdrop-filter: var(--wbo-dropdown-backdrop, none);
@@ -752,7 +752,7 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
     background-attachment: var(--wbo-dropdown-shell-image-attachment, scroll) !important;
 }
 
-@supports (backdrop-filter: blur(1px)) {
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .select2-dropdown[data-wbo-instance-role] {
         -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
         backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
