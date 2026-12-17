@@ -110,7 +110,7 @@ let _databaseRefreshGeneration = 0;
 let _databasePendingRefresh = null;
 let _databaseRefreshState = 'off';
 let _databaseRefreshMode = 'off';
-const _databaseCollapsedSections = new Set();
+const _databaseExpandedSections = new Set();
 /** @type {Array<any>} */
 let _loadedSummaries = [];
 let _greetingCharName = '';
@@ -795,7 +795,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
         const presetInput = document.getElementById('weg-preset-name');
         if (presetInput) presetInput.value = '';
         _filteredCollapsed.clear();
-        _databaseCollapsedSections.clear();
+        _databaseExpandedSections.clear();
         _navigationGroupId = '';
     }
     _loadError = '';
@@ -1572,8 +1572,8 @@ function wireShellEvents(modal) {
         if (databaseCollapse instanceof HTMLButtonElement) {
             ev.stopPropagation();
             const groupId = databaseCollapse.dataset.wegDbCollapse || '';
-            if (!_databaseCollapsedSections.has(groupId)) _databaseCollapsedSections.add(groupId);
-            else _databaseCollapsedSections.delete(groupId);
+            if (_databaseExpandedSections.has(groupId)) _databaseExpandedSections.delete(groupId);
+            else _databaseExpandedSections.add(groupId);
             renderBodyAndFooterOnly();
             return;
         }
@@ -1853,7 +1853,7 @@ function closeEntryGroupsModal() {
     _databaseRefreshState = 'off';
     _databaseRefreshMode = 'off';
     setDatabaseAutoGroupingDiagnostic({ enabled: false, recognizedCount: 0, refreshState: 'off' });
-    _databaseCollapsedSections.clear();
+    _databaseExpandedSections.clear();
     _submodal?.bulk?.controller.abort();
     _submodal = null;
     _isOpen = false;
@@ -3271,7 +3271,7 @@ function renderBodyAndFooterOnly() {
             let databaseShownCount = 0;
             const databaseTotalCount = databaseSections.reduce((count, section) => count + section.entries.length, 0);
             for (const section of databaseSections) {
-                const collapsed = _databaseCollapsedSections.has(section.id);
+                const collapsed = !_databaseExpandedSections.has(section.id);
                 databaseShownCount += Math.min(section.entries.length, _visibleRenderLimit);
                 sectionsHtml.push(peekDatabaseAutoGroupModule()?.renderDatabaseSectionHtml(section, {
                     collapsed,

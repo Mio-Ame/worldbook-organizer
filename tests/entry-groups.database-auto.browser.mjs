@@ -344,6 +344,24 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
         await waitForCondition(cdp, () => !document.querySelector('#weg-submodal-host [role="dialog"][aria-label="条目分组设置"]'));
         await cdp.clickSelector('#weg-footer [data-weg-footer-action="exit-batch"]');
 
+        const collapsedDefaults = await cdp.evalFn(() => [...document.querySelectorAll('#weg-body [data-weg-db-group]')].map((section) => ({
+            id: section.dataset.wegDbGroup,
+            expanded: section.querySelector('[data-weg-db-collapse]')?.getAttribute('aria-expanded'),
+            rows: section.querySelectorAll('.weg-db-derived-row').length,
+            list: Boolean(section.querySelector('.weg-db-derived-list')),
+        })));
+        assert.deepEqual(collapsedDefaults.map((item) => item.id), ['db-summary', 'db-people', 'db-index', 'db-custom', 'db-control']);
+        for (const item of collapsedDefaults) {
+            assert.equal(item.expanded, 'false', `${item.id} should default collapsed`);
+            assert.equal(item.rows, 0, `${item.id} derived rows stay hidden until expanded`);
+            assert.equal(item.list, false, `${item.id} starts without a rendered list`);
+        }
+        for (const item of collapsedDefaults) {
+            await cdp.clickSelector(`[data-weg-db-collapse="${item.id}"]`);
+        }
+        await waitForCondition(cdp, () => [...document.querySelectorAll('#weg-body [data-weg-db-group]')]
+            .every((section) => section.querySelector('[data-weg-db-collapse]')?.getAttribute('aria-expanded') === 'true'));
+
         const firstView = await cdp.evalFn(() => {
             const body = document.querySelector('#weg-body');
             const sections = [...body.querySelectorAll('[data-weg-db-group]')];

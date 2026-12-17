@@ -64,7 +64,7 @@ test('classifies external imports and hides the imported section when empty', ()
 
     const rows = [entry('i1', '外部导入-角色A'), entry('s1', '总结条目: 周记')];
     const derived = deriveDatabaseSections(rows);
-    assert.deepEqual(derived.sections.map(({ id, name }) => [id, name]), [['db-summary', '纪要与总结'], ['db-imported', '外部导入']]);
+    assert.deepEqual(derived.sections.map(({ id, name }) => [id, name]), [['db-summary', '数据库 · 纪要与总结'], ['db-imported', '数据库 · 外部导入']]);
     assert.ok(derived.readOnlyUids.has('i1'));
     assert.equal(derived.classifiedCount, 2);
     assert.equal(deriveDatabaseSections([entry('s1', '总结条目: 周记')]).sections.some((s) => s.id === 'db-imported'), false);
@@ -113,16 +113,16 @@ test('summary section shows active mixed-light count only when both blue and gre
         entry('g1', '总结条目: 本轮命中', { constant: false, disabled: false }),
         entry('g2', '总结条目: 未命中', { constant: false, disabled: true }),
     ];
-    const mixedHtml = renderDatabaseSectionHtml({ id: 'db-summary', name: '纪要与总结', category: 'summary', entries: mixed });
+    const mixedHtml = renderDatabaseSectionHtml({ id: 'db-summary', name: '数据库 · 纪要与总结', category: 'summary', entries: mixed });
     // ACU switches only the recalled summary rows to constant/blue; unselected rows stay green.
     assert.match(mixedHtml, /本轮激活 1\/3/);
     assert.match(mixedHtml, /weg-db-derived-count">3<\/span>/);
 
-    const allBlue = renderDatabaseSectionHtml({ id: 'db-summary', name: '纪要与总结', category: 'summary', entries: [mixed[0]] });
+    const allBlue = renderDatabaseSectionHtml({ id: 'db-summary', name: '数据库 · 纪要与总结', category: 'summary', entries: [mixed[0]] });
     assert.doesNotMatch(allBlue, /本轮激活/);
-    const allGreen = renderDatabaseSectionHtml({ id: 'db-summary', name: '纪要与总结', category: 'summary', entries: mixed.slice(1) });
+    const allGreen = renderDatabaseSectionHtml({ id: 'db-summary', name: '数据库 · 纪要与总结', category: 'summary', entries: mixed.slice(1) });
     assert.doesNotMatch(allGreen, /本轮激活/);
-    const custom = renderDatabaseSectionHtml({ id: 'db-custom', name: '自定义表格', category: 'custom', entries: mixed });
+    const custom = renderDatabaseSectionHtml({ id: 'db-custom', name: '数据库 · 自定义表格', category: 'custom', entries: mixed });
     assert.doesNotMatch(custom, /本轮激活/);
 });
 

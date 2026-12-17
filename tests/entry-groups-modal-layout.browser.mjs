@@ -143,6 +143,8 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
             ]), ['true', true, false]);
 
             await waitForCondition(cdp, () => Boolean(document.querySelector('#weg-body [data-weg-db-group="db-summary"]')));
+            await cdp.clickSelector('[data-weg-db-collapse="db-summary"]');
+            await waitForCondition(cdp, () => document.querySelector('[data-weg-db-collapse="db-summary"]')?.getAttribute('aria-expanded') === 'true');
 
             const scrolled = await cdp.evalFn(async () => {
                 const body = document.querySelector('#weg-body');

@@ -142,7 +142,7 @@ test('keeps readonly database entries in their original slots when a normal row 
 });
 
 test('renders derived rows without writable group/entry controls and persists only the per-book preference', () => {
-    const html = renderDatabaseSectionHtml({ id: 'db-summary', name: '纪要与总结', entries: [
+    const html = renderDatabaseSectionHtml({ id: 'db-summary', name: '数据库 · 纪要与总结', entries: [
         entry('sensitive uid', '<summary & note>'),
     ] });
     assert.match(html, /data-weg-db-collapse="db-summary"/);

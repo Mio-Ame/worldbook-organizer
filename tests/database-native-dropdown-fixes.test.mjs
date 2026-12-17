@@ -114,6 +114,14 @@ test('native drawer renders database readonly groups even with zero custom group
         assert.equal(derivedHeadings.every((head) => head.getAttribute('aria-readonly') === 'true'), true);
         assert.equal(derivedHeadings.every((head) => head.querySelector('.weg-native-db-readonly-badge')?.textContent === '只读'), true);
         assert.equal(derivedHeadings.every((head) => !head.querySelector('.weg-native-group-switch') && !head.querySelector('.weg-native-group-undo')), true);
+        assert.equal(derivedHeadings.every((head) => head.querySelector('.weg-native-group-disclosure')?.getAttribute('aria-expanded') === 'false'), true,
+            'derived database groups start collapsed');
+        for (const head of derivedHeadings) {
+            const disclosure = head.querySelector('.weg-native-group-disclosure');
+            assert.equal(disclosure?.querySelector('.weg-native-group-count')?.textContent, '(1)');
+            assert.equal(head.children[head.children.length - 1]?.className, 'weg-native-db-readonly-badge',
+                'the rightmost heading child is the readonly badge');
+        }
 
         const row0 = listEl.querySelector('.world_entry[uid="0"]');
         const row7 = listEl.querySelector('.world_entry[uid="7"]');
@@ -123,6 +131,8 @@ test('native drawer renders database readonly groups even with zero custom group
         assert.equal(row8.getAttribute('data-weg-native-derived-member'), '1');
         assert.equal(row7.getAttribute('data-weg-db-readonly'), '1');
         assert.equal(row8.getAttribute('data-weg-db-readonly'), '1');
+        assert.equal(row7.classList.contains('weg-native-group-collapsed'), true);
+        assert.equal(row8.classList.contains('weg-native-group-collapsed'), true);
         assert.equal(row9.getAttribute('data-weg-native-derived-member'), null, 'Agent takeover entry stays outside database groups');
         assert.equal(row9.getAttribute('data-weg-db-readonly'), null);
         assert.equal(row0.getAttribute('data-weg-native-derived-member'), null);
@@ -132,12 +142,16 @@ test('native drawer renders database readonly groups even with zero custom group
 
         const summaryHeading = derivedHeadings.find((head) => head.getAttribute('data-weg-db-section') === 'db-summary');
         const disclosure = summaryHeading.querySelector('.weg-native-group-disclosure');
-        assert.equal(disclosure.getAttribute('aria-expanded'), 'true');
+        assert.equal(disclosure.getAttribute('aria-expanded'), 'false');
         disclosure.click();
+        assert.equal(row7.classList.contains('weg-native-group-collapsed'), false);
+        assert.equal(summaryHeading.querySelector('.weg-native-group-disclosure').getAttribute('aria-expanded'), 'true');
+        await egPanel.syncAllNativeEntryPoints();
+        assert.equal(row7.classList.contains('weg-native-group-collapsed'), false, 'manual expansion survives native drawer refresh');
+        assert.equal(summaryHeading.querySelector('.weg-native-group-disclosure').getAttribute('aria-expanded'), 'true');
+        summaryHeading.querySelector('.weg-native-group-disclosure').click();
         assert.equal(row7.classList.contains('weg-native-group-collapsed'), true);
         assert.equal(summaryHeading.querySelector('.weg-native-group-disclosure').getAttribute('aria-expanded'), 'false');
-        summaryHeading.querySelector('.weg-native-group-disclosure').click();
-        assert.equal(row7.classList.contains('weg-native-group-collapsed'), false);
 
         extensionSettings.worldbook_entry_groups.books.DatabaseBook.databaseAutoGrouping = false;
         await egPanel.syncAllNativeEntryPoints();

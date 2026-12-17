@@ -156,10 +156,49 @@
     border-inline-start-color: color-mix(in srgb, var(--weg-accent, #548e82) 48%, var(--weg-border, #888));
     background-color: color-mix(in srgb, var(--weg-bg-elevated, #ededeb) 88%, var(--weg-accent-soft, var(--weg-bg, #f5f5f3)));
     color: var(--weg-fg, currentColor);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+    padding-inline-end: 8px;
+    overflow: hidden;
+}
+
+.weg-native-group-heading.weg-native-db-derived > .weg-native-group-disclosure {
+    flex: 1 1 auto;
+    gap: 6px;
+    min-inline-size: 0;
+}
+
+.weg-native-group-heading.weg-native-db-derived > .weg-native-group-disclosure > span:not(.weg-native-group-count) {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.weg-native-group-heading.weg-native-db-derived > .weg-native-group-disclosure > .weg-native-group-count {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 1px 6px;
+    border: 1px solid color-mix(in srgb, var(--weg-border, #888) 88%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--weg-fg, currentColor) 5%, transparent);
+    color: var(--weg-fg-muted, currentColor) !important;
+    font-size: 11px;
+    font-weight: 500 !important;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    font-variant-numeric: tabular-nums;
 }
 
 .weg-native-db-readonly-badge {
     flex: 0 0 auto;
+    margin-inline-start: 0;
+    margin-inline-end: 2px;
     padding: 1px 6px;
     border: 1px solid color-mix(in srgb, var(--weg-accent, #548e82) 36%, var(--weg-border, #888));
     border-radius: 4px;
@@ -168,10 +207,6 @@
     font-size: 11px;
     line-height: 1.5;
     white-space: nowrap;
-}
-
-.weg-native-group-heading.weg-native-db-derived > .weg-native-group-count {
-    color: var(--weg-fg-muted, currentColor);
 }
 
 .weg-native-group-heading[data-weg-group-state="on"] > .weg-native-group-disclosure {

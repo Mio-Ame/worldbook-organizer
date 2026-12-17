@@ -5,12 +5,12 @@ import {
 export { classifyDatabaseEntry, hasAgentWorldbookMeta, stripAgentWorldbookMeta };
 
 const DATABASE_GROUPS = Object.freeze([
-    { id: 'db-summary', name: '纪要与总结', category: 'summary' },
-    { id: 'db-people', name: '人物', category: 'people' },
-    { id: 'db-index', name: '索引', category: 'index' },
-    { id: 'db-custom', name: '自定义表格', category: 'custom' },
-    { id: 'db-imported', name: '外部导入', category: 'imported' },
-    { id: 'db-control', name: '数据库控制项（只读）', category: 'control' },
+    { id: 'db-summary', name: '数据库 · 纪要与总结', category: 'summary' },
+    { id: 'db-people', name: '数据库 · 人物', category: 'people' },
+    { id: 'db-index', name: '数据库 · 索引', category: 'index' },
+    { id: 'db-custom', name: '数据库 · 自定义表格', category: 'custom' },
+    { id: 'db-imported', name: '数据库 · 外部导入', category: 'imported' },
+    { id: 'db-control', name: '数据库 · 控制项', category: 'control' },
 ]);
 
 /** Build view-only groups. Stable IDs are display keys and are never persisted. */

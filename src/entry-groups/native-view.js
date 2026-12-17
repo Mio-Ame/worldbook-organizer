@@ -23,6 +23,8 @@ let nativeThemeObserver = null;
 let groupMarkers = [];
 const groupHeadings = new Map();
 const collapsedGroups = new Set();
+/** Explicit user choices for derived database folders; absent means default collapsed. */
+const derivedCollapsedGroups = new Map();
 let groupDrag = null;
 let dropIndicator = null;
 let rowGroupIds = new WeakMap();
@@ -133,6 +135,16 @@ function hasGroupUndo(groupId) {
     return Boolean(label && undoToken && nativeUndoState?.groupId === groupId && nativeUndoState.undoToken === undoToken);
 }
 
+function toggleDisclosureCollapse(groupId) {
+    if (groupId.startsWith(DERIVED_DB_GROUP_PREFIX)) {
+        const nextCollapsed = !(derivedCollapsedGroups.get(groupId) ?? true);
+        derivedCollapsedGroups.set(groupId, nextCollapsed);
+        return;
+    }
+    const collapsed = !collapsedGroups.delete(groupId);
+    if (collapsed) collapsedGroups.add(groupId);
+}
+
 function updateNativeUndoButton(button, groupId) {
     if (!button) return '';
     const label = nativeActions?.undoLabel?.(visibleBook) || '';
@@ -162,8 +174,7 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
         const scroller = findScrollableContent(heading, document.getElementById('WorldInfo')?.parentElement);
         const top = scroller?.getBoundingClientRect().top || 0;
         const offset = Math.max(0, heading.getBoundingClientRect().top - top);
-        const collapsed = !collapsedGroups.delete(groupId);
-        if (collapsed) collapsedGroups.add(groupId);
+        toggleDisclosureCollapse(groupId);
         refreshNativeRows();
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
@@ -205,8 +216,7 @@ function appendDisclosureButton(parent, resolveGroup) {
         const scroller = findScrollableContent(heading, document.getElementById('WorldInfo')?.parentElement);
         const top = scroller?.getBoundingClientRect().top || 0;
         const offset = Math.max(0, heading.getBoundingClientRect().top - top);
-        const collapsed = !collapsedGroups.delete(groupId);
-        if (collapsed) collapsedGroups.add(groupId);
+        toggleDisclosureCollapse(groupId);
         refreshNativeRows();
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
@@ -216,15 +226,16 @@ function appendDisclosureButton(parent, resolveGroup) {
 }
 
 function makeDerivedGroupControls(parent, resolveGroup) {
-    appendDisclosureButton(parent, resolveGroup);
+    const disclosure = appendDisclosureButton(parent, resolveGroup);
+    const count = document.createElement('span');
+    count.className = 'weg-native-group-count';
+    disclosure.append(count);
     const badge = document.createElement('span');
     badge.className = 'weg-native-db-readonly-badge';
     badge.textContent = '只读';
     badge.title = '数据库自动分组（只读）';
     badge.setAttribute('aria-label', '只读数据库分组');
-    const count = document.createElement('span');
-    count.className = 'weg-native-group-count';
-    parent.append(badge, count);
+    parent.append(badge);
 }
 
 function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
@@ -236,13 +247,14 @@ function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
     parent.dataset.wegGroupState = 'on';
     const disclosure = parent.querySelector('.weg-native-group-disclosure');
     if (disclosure) {
-        if (disclosure.lastElementChild.textContent !== name) disclosure.lastElementChild.textContent = name;
+        const title = disclosure.querySelector(':scope > span:not(.weg-native-group-count)');
+        if (title && title.textContent !== name) title.textContent = name;
         disclosure.disabled = false;
         setAttributeIfChanged(disclosure, 'aria-expanded', String(!collapsed));
         setAttributeIfChanged(disclosure, 'title', `折叠/展开只读数据库分组「${name}」`);
     }
-    const count = parent.querySelector('.weg-native-group-count');
-    const label = `${total} 条`;
+    const count = parent.querySelector('.weg-native-group-disclosure > .weg-native-group-count');
+    const label = `(${total})`;
     if (count && count.textContent !== label) count.textContent = label;
 }
 
@@ -754,7 +766,9 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         const uid = row.getAttribute('uid');
         const groupId = getGroupId(uid);
         const isMember = groupId !== SPECIAL_GROUP_UNGROUPED;
-        const collapsed = isMember && collapsedGroups.has(groupId);
+        const collapsed = isMember && (groupId.startsWith(DERIVED_DB_GROUP_PREFIX)
+            ? (derivedCollapsedGroups.get(groupId) ?? true)
+            : collapsedGroups.has(groupId));
         const firstRun = isMember && firstVisibleByGroup.get(groupId) === uid;
         row.classList.toggle('weg-native-group-start', firstRun);
         row.classList.toggle(COLLAPSED_CLASS, collapsed);
@@ -773,7 +787,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
             heading.classList.add('weg-native-db-derived');
             if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
                 || !heading.querySelector(':scope > .weg-native-db-readonly-badge')
-                || !heading.querySelector(':scope > .weg-native-group-count')
+                || !heading.querySelector('.weg-native-group-disclosure > .weg-native-group-count')
                 || heading.querySelector(':scope > .weg-native-group-switch')) {
                 heading.replaceChildren();
                 makeDerivedGroupControls(heading, () => heading.dataset.groupId);
@@ -819,6 +833,7 @@ export function syncNativeEntryGroups(actions) {
         clearNativeGroupRows();
         visibleBook = worldName;
         collapsedGroups.clear();
+        derivedCollapsedGroups.clear();
     }
 
     const button = document.getElementById(BUTTON_ID);
@@ -841,7 +856,14 @@ export function revealNativeEntryGroup(worldName, uid) {
             }
         }
     }
-    if (collapsedGroups.delete(groupId)) refreshNativeRows();
+    if (groupId.startsWith(DERIVED_DB_GROUP_PREFIX)) {
+        if (derivedCollapsedGroups.get(groupId) !== false) {
+            derivedCollapsedGroups.set(groupId, false);
+            refreshNativeRows();
+        }
+    } else if (collapsedGroups.delete(groupId)) {
+        refreshNativeRows();
+    }
 }
 
 function clearNativeGroupRows() {
@@ -896,4 +918,5 @@ export function removeNativeEntryGroups() {
     nativeActions = null;
     nativeUndoState = null;
     collapsedGroups.clear();
+    derivedCollapsedGroups.clear();
 }
