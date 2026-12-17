@@ -487,6 +487,8 @@ export function openMobileEditorPickerSheet() {
     }, { inkContrastFloor: 4.5, fontSource: selectEl, deferInitialRefresh: true,
         reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference() : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
+    const initialFont = syncWorldbookPickerFont(popover, selectEl);
+    if (initialFont && triggerEl.style.fontFamily !== initialFont) triggerEl.style.fontFamily = initialFont;
 
     // 胶囊行横向位置（v2.35.229）：滚动 150ms 去抖后写入 _dropdownMemory.pillBarScrollLeft；
     // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。

@@ -513,6 +513,8 @@ export function attachGroupedSelectControl(
             reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot) : null,
         });
         popover._wboRefreshSurface = disposePopoverSurface.refresh;
+        const initialFont = syncWorldbookPickerFont(popover, selectEl);
+        if (initialFont && trigger.style.fontFamily !== initialFont) trigger.style.fontFamily = initialFont;
 
         // 全局 pop 的胶囊横向记忆与编辑器各用一份（v2.35.229）：滚动 150ms 去抖落盘，
         // 打开时在 rAF 里按当前宽度夹取恢复；关闭前 flush 未到点的滚动。

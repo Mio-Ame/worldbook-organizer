@@ -148,3 +148,33 @@ test('dropdown empty hints share the aligned subtle empty-state styling', () => 
     assert.match(body, /opacity:\s*0\.62;/);
     assert.match(body, /pointer-events:\s*none;/);
 });
+
+test('low-contrast checkbox outlines apply identically to checked and unchecked boxes', () => {
+    const select2 = read('styles/30-dropdown-select2.css');
+    const block = select2.match(/\/\* Boost detected low-contrast[\s\S]*?\/\* 267:/);
+    assert.ok(block, 'unchecked outline block must exist');
+    const css = block[0];
+    assert.match(css, /checked and unchecked boxes alike/i);
+    assert.match(css, /\[data-wbo-unchecked-before\][^\n]*::before/);
+    assert.match(css, /\[data-wbo-unchecked-after\][^\n]*::after/);
+    assert.match(css, /\[data-wbo-unchecked-control\][^\n]*input\[type="checkbox"\]/);
+    assert.match(css, /\[data-wbo-unchecked-control\][^\n]*\[role="checkbox"\]/);
+    assert.doesNotMatch(css, /:not\(\[aria-selected="true"\]\)/);
+    assert.doesNotMatch(css, /:not\(:checked\)/);
+    assert.doesNotMatch(css, /aria-checked="false"/);
+});
+
+test('mobile and grouped pickers apply the host font synchronously before heavy refresh', () => {
+    const mobilePicker = read('src/native-filter/mobile-editor-picker.js');
+    const grouped = read('src/native-filter/grouped-select-control.js');
+    assert.match(mobilePicker, /popover\._wboRefreshSurface = releasePopoverSurface\.refresh;\s*const initialFont = syncWorldbookPickerFont\(popover, selectEl\);\s*if \(initialFont && triggerEl\.style\.fontFamily !== initialFont\) triggerEl\.style\.fontFamily = initialFont;/);
+    assert.match(mobilePicker, /deferInitialRefresh: true/);
+    assert.match(grouped, /popover\._wboRefreshSurface = disposePopoverSurface\.refresh;\s*const initialFont = syncWorldbookPickerFont\(popover, selectEl\);\s*if \(initialFont && trigger\.style\.fontFamily !== initialFont\) trigger\.style\.fontFamily = initialFont;/);
+    const openBody = grouped.match(/const openPopover = \(\) => \{([\s\S]*?)\n    trigger\.addEventListener\('click'/);
+    assert.ok(openBody, 'openPopover body found');
+    const fontIndex = openBody[1].indexOf('const initialFont = syncWorldbookPickerFont(popover, selectEl);');
+    const renderPillsIndex = openBody[1].lastIndexOf('renderPills();');
+    const renderListIndex = openBody[1].indexOf('renderList();', renderPillsIndex);
+    assert.ok(fontIndex >= 0 && renderPillsIndex > fontIndex && renderListIndex > fontIndex,
+        'font sync runs before the picker renders/shows its list');
+});
