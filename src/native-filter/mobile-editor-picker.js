@@ -1052,6 +1052,28 @@ export function openMobileEditorPickerSheet() {
                         if (b.realName === pinWorld) b.isPinned = nextPinned;
                     }
                 }
+                const favoritesHead = listEl.querySelector(`[data-mp-toggle="${SPECIAL_GROUPS.PINNED}"]`);
+                const favoritesSec = favoritesHead?.closest('.wbo-mp-sec');
+                const favoritesExpanded = Boolean(favoritesSec && !favoritesSec.classList.contains('is-collapsed')
+                    && favoritesHead.getAttribute('aria-expanded') !== 'false');
+                if (activePillId !== SPECIAL_GROUPS.PINNED && !favoritesExpanded) {
+                    for (const btn of listEl.querySelectorAll('[data-mp-pin]')) {
+                        if (btn.getAttribute('data-mp-pin') !== pinWorld) continue;
+                        btn.classList.toggle('is-pinned', nextPinned);
+                        btn.title = nextPinned ? '\u53d6\u6d88\u6536\u85cf' : '\u6536\u85cf\u4e16\u754c\u4e66';
+                        btn.setAttribute('aria-pressed', String(nextPinned));
+                        btn.querySelector('svg')?.setAttribute('fill', nextPinned ? 'currentColor' : 'none');
+                    }
+                    if (favoritesHead) {
+                        const mobileGlobalNames = new Set(getMobileGlobalBooks().map((b) => b.realName));
+                        const pinnedCount = getPinnedBooks().filter((b) => !mobileGlobalNames.has(b.realName)).length;
+                        const countEl = favoritesHead.querySelector('.wbo-group-count');
+                        if (countEl) countEl.textContent = String(pinnedCount);
+                    }
+                    renderPills({ refreshSurface: false });
+                    restorePillBarNextFrame();
+                    return;
+                }
                 const prevTop = listEl.scrollTop;
                 renderPills();
                 restorePillBarNextFrame();

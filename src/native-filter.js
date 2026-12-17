@@ -5209,14 +5209,14 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
     const measureOverflow = () => {
         const sig = `${pills.children.length}|${pills.clientWidth}|${expandedEl.clientWidth}`;
         if (sig === lastMeasureSig) return lastMeasuredOverflow;
+        // An expanded rail already proves it needed expansion; never force a single-row
+        // re-layout just to re-check overflow while the user is looking at the expanded state.
+        if (expandedEl.classList.contains('is-expanded')) return true;
         const all = expandedEl.matches('.wbo-dd-filter-bar') && expandedEl.querySelector('.is-pinned-all');
         if (all) expandedEl.style.setProperty('--wbo-all-pill-reserve', `${all.offsetWidth + 12}px`);
-        const wasExpanded = expandedEl.classList.contains('is-expanded');
-        if (wasExpanded) expandedEl.classList.remove('is-expanded');
         button.style.position = 'absolute';
         const overflows = pills.scrollWidth > pills.clientWidth;
         button.style.removeProperty('position');
-        if (wasExpanded) expandedEl.classList.add('is-expanded');
         lastMeasureSig = sig;
         lastMeasuredOverflow = overflows;
         return overflows;
@@ -5293,6 +5293,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
             pillsState.schedule(sync);
         });
         const sizeObserver = new globalThis.ResizeObserver(() => {
+            if (pillsState.guardUntil() > Date.now()) return;
             if (pills.isConnected) pillsState.schedule(sync);
             else {
                 sizeObserver.disconnect();

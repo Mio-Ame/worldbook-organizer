@@ -855,6 +855,33 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         { id: SPECIAL_GROUPS.PINNED, label: '已收藏' },
         ...groupSections.map((section) => ({ id: section.id, label: section.name })),
     ];
+    let ownFoldMutationDepth = 0;
+    let foldDiagnosticFrame = null;
+    const scheduleFoldDiagnostics = ({ gid, fold, collapsedNow, refreshFit = false }) => {
+        const run = () => {
+            foldDiagnosticFrame = null;
+            if (!dropdownEl.isConnected) return;
+            if (refreshFit) applyDesktopResultsFit(resultsList, scrollOcclusion.refresh);
+            const newHead = dropdownEl.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`);
+            const diagRows = [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)];
+            const { rowsFullyVisible, ...visibility } = measureFoldRows(resultsList, diagRows);
+            const foldResult = { gid, ...visibility };
+            const cap = resultsList._wboDesktopFit;
+            updateDropdownInstance(instance, {
+                fold: { ...fold, hits: fold.hits + 1 },
+                foldResult,
+                foldStates: trackFoldState(_diag.dropdownInstances?.[instance]?.foldStates, _activeGlobalPillId, gid, collapsedNow,
+                    { ...foldResult, rowsFullyVisible, px: cap?.px, pxEffective: cap?.pxEffective }),
+                headIcon: newHead ? sampleFoldIcon(newHead) : null,
+            });
+        };
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            if (foldDiagnosticFrame !== null) globalThis.cancelAnimationFrame(foldDiagnosticFrame);
+            foldDiagnosticFrame = globalThis.requestAnimationFrame(run);
+        } else {
+            foldDiagnosticFrame = setTimeout(run, 0);
+        }
+    };
     const unbindFold = captureSelect2Fold(dropdownEl, foldGroups, ({ head, gid, level }) => {
         const fold = { hits: 0, misses: 0, ..._diag.dropdownInstances?.[instance]?.fold, lastLevel: level, lastGid: gid };
         if (!gid) {
@@ -864,21 +891,52 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (level === 3 && !head.matches('.wbo-dd-group-head')) head.classList.add('wbo-fold-shadowed');
         const isolatedFold = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
         const collapsedNow = setDropdownGroupCollapsed(gid, !foldStateFor(gid), { isolated: isolatedFold, user: true });
+        const canFastPath = _activeGlobalPillId === SPECIAL_GROUPS.ALL && !isGlobalSearching();
+        const targetHead = canFastPath
+            ? (head.classList.contains('wbo-dd-group-head') && head.isConnected && resultsList.contains(head)
+                ? head
+                : resultsList.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`))
+            : null;
+        const groupRows = canFastPath && targetHead
+            ? [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)]
+            : [];
+        const emptyRow = targetHead?.nextElementSibling?.matches?.('li[data-wbo-empty="1"]')
+            ? targetHead.nextElementSibling : null;
+        const fastPath = Boolean(canFastPath && targetHead
+            && (groupRows.length > 0 || gid === SPECIAL_GROUPS.PINNED));
+        if (fastPath) {
+            ownFoldMutationDepth += 1;
+            try {
+                resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
+                syncFoldControl(targetHead, collapsedNow);
+                for (const row of groupRows) {
+                    row.classList.toggle('wbo-global-group-collapsed', collapsedNow);
+                    row.classList.toggle('wbo-dd-forced-hidden', collapsedNow);
+                }
+                if (collapsedNow) {
+                    emptyRow?.remove();
+                } else if (!groupRows.length && gid === SPECIAL_GROUPS.PINNED && !emptyRow) {
+                    const empty = document.createElement('li');
+                    empty.className = 'wbo-dd-empty';
+                    empty.setAttribute('role', 'presentation');
+                    empty.setAttribute('data-wbo-empty', '1');
+                    empty.textContent = '\u6682\u65e0\u5176\u4ed6\u6536\u85cf\u4e16\u754c\u4e66';
+                    targetHead.insertAdjacentElement('afterend', empty);
+                }
+                delete resultsList.dataset.wboHeightAction;
+                observer.takeRecords();
+            } finally {
+                ownFoldMutationDepth -= 1;
+            }
+            if (!collapsedNow) dropdownEl._wboRecheckUncheckedControls?.();
+            scheduleFoldDiagnostics({ gid, fold, collapsedNow, refreshFit: true });
+            return;
+        }
         resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
         syncResults();
         delete resultsList.dataset.wboHeightAction;
-        const newHead = dropdownEl.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`);
-        const rows = [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)];
-        const { rowsFullyVisible, ...visibility } = measureFoldRows(resultsList, rows);
-        const foldResult = { gid, ...visibility };
-        const cap = resultsList._wboDesktopFit;
-        updateDropdownInstance(instance, {
-            fold: { ...fold, hits: fold.hits + 1 },
-            foldResult,
-            foldStates: trackFoldState(_diag.dropdownInstances?.[instance]?.foldStates, _activeGlobalPillId, gid, collapsedNow,
-                { ...foldResult, rowsFullyVisible, px: cap?.px, pxEffective: cap?.pxEffective }),
-            headIcon: newHead ? sampleFoldIcon(newHead) : null,
-        });
+        if (!collapsedNow) dropdownEl._wboRecheckUncheckedControls?.();
+        scheduleFoldDiagnostics({ gid, fold, collapsedNow });
     }, isGlobalSearching);
 
     const refreshResults = () => {
@@ -989,7 +1047,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         else setTimeout(restoreBarScroll, 0);
     };
 
-    const observer = new MutationObserver(syncResults);
+    const observer = new MutationObserver(() => {
+        if (ownFoldMutationDepth > 0) {
+            observer.takeRecords();
+            return;
+        }
+        syncResults();
+    });
     observer.observe(resultsList, { childList: true });
     // Mounting/unmounting a book while the dropdown is open must re-bucket right away; otherwise
     // the freshly mounted books keep sitting under 已收藏 / their old group until a reopen.
@@ -1106,6 +1170,11 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         for (const timer of drawerRestoreTimers.splice(0)) clearTimeout(timer);
         document.removeEventListener('pointerdown', onDocPointerForDrawer, true);
         observer.disconnect();
+        if (foldDiagnosticFrame !== null) {
+            if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(foldDiagnosticFrame);
+            else clearTimeout(foldDiagnosticFrame);
+            foldDiagnosticFrame = null;
+        }
         structureObserver.disconnect();
         unbindPin();
         if (mountSyncFrame !== null) cancelAnimationFrame(mountSyncFrame);
