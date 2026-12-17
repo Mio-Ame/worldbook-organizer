@@ -4,11 +4,13 @@ import test from 'node:test';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
-test('audit P0-1: mobile/coarse dropdown surface skips inline backdrop-filter and removes old inline overrides', () => {
+test('audit P0-1: dropdown surfaces keep host backdrop variables, inline material and cleanup', () => {
     const source = read('src/native-filter/bar-mount.js');
-    assert.match(source, /isLowMemMobile\(\)/);
-    assert.match(source, /CSS\?\.supports\?\.\('-webkit-touch-callout', 'none'\)/);
-    assert.match(source, /suppressBackdrop/);
+    assert.doesNotMatch(source, /isLowMemMobile\(\)|suppressBackdrop/);
+    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
+    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
+    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
+    assert.match(source, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
     assert.match(source, /removeProperty\('-webkit-backdrop-filter'\)/);
     assert.match(source, /removeProperty\('backdrop-filter'\)/);
 });

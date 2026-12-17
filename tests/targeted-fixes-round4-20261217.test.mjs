@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { opaqueShellPaint } from '../src/native-filter/bar-mount.js';
+import { ensureDropdownSurface, opaqueShellPaint } from '../src/native-filter/bar-mount.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const styleWithTint = (tint) => ({
@@ -11,6 +11,52 @@ const styleWithTint = (tint) => ({
     },
     color: 'rgb(240, 240, 240)',
 });
+
+function createStyle(initial = {}) {
+    const map = new Map(Object.entries(initial));
+    return {
+        backgroundColor: initial.backgroundColor || 'rgba(0, 0, 0, 0)',
+        backgroundImage: initial.backgroundImage || 'none',
+        backgroundSize: initial.backgroundSize || 'auto',
+        backgroundRepeat: initial.backgroundRepeat || 'repeat',
+        backgroundPosition: initial.backgroundPosition || '0% 0%',
+        backgroundAttachment: initial.backgroundAttachment || 'scroll',
+        backgroundClip: initial.backgroundClip || 'border-box',
+        color: initial.color || 'rgb(34, 34, 34)',
+        opacity: initial.opacity || '1',
+        backdropFilter: initial.backdropFilter || 'none',
+        webkitBackdropFilter: initial.webkitBackdropFilter || 'none',
+        filter: initial.filter || 'none',
+        getPropertyValue(property) { return map.get(property) ?? ''; },
+        getPropertyPriority() { return ''; },
+        setProperty(property, value) { map.set(property, String(value)); },
+        removeProperty(property) { map.delete(property); },
+    };
+}
+
+function createEl(tagName, { className = '', style = {} } = {}) {
+    const attrs = new Map();
+    return {
+        tagName,
+        className,
+        isConnected: true,
+        dataset: {},
+        style: createStyle(style),
+        children: [],
+        parentElement: null,
+        getAttribute(name) { return attrs.has(name) ? attrs.get(name) : null; },
+        setAttribute(name, value) { attrs.set(name, String(value)); },
+        removeAttribute(name) { attrs.delete(name); },
+        hasAttribute(name) { return attrs.has(name); },
+        getAttributeNames() { return [...attrs.keys()]; },
+        getClientRects() { return []; },
+        getBoundingClientRect() { return { width: 0, height: 0 }; },
+        matches() { return false; },
+        closest() { return null; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+    };
+}
 
 test('mobile All-pill keeps its own opaque fill and subtle side shadow without solid mask boxes', () => {
     const css = read('styles/10-base-window.css');
@@ -30,7 +76,7 @@ test('mobile All-pill keeps its own opaque fill and subtle side shadow without s
     assert.doesNotMatch(activeFallback[1], /#252831/);
 });
 
-test('iOS/coarse no-blur guards allow only the host picker outer shell to keep its own backdrop variable', () => {
+test('iOS/coarse GPU guard protects heavy modals only and leaves dropdown surfaces fully host-glazed', () => {
     const css = read('styles/82-quick-exclusions.css');
     assert.doesNotMatch(css, /var\(--wbo-dropdown-shell-opaque-base, var\(--wbo-dropdown-shell-base, var\(--wbo-bg\)\)\)/,
         'the unconditional host-dropdown opaque override from 0cb3125 must stay removed');
@@ -39,19 +85,14 @@ test('iOS/coarse no-blur guards allow only the host picker outer shell to keep i
         css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n    \}/)?.[1] || '',
     ]) {
         assert.ok(block);
-        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\[data-wbo-palette="host"\]\),/);
-        assert.match(block, /html body \.wbo-modal \*/);
-        assert.match(block, /html body \.wbo-mp-popover\[data-wbo-palette\] \*,/);
-        assert.match(block, /#wbo-mp-list/);
-        assert.match(block, /#wbo-pop-list/);
-        assert.match(block, /\.wbo-mp-sec-head/);
-        assert.match(block, /\.wbo-dd-group-head/);
-        assert.doesNotMatch(block, /^[ \t]*html body \.wbo-mp-popover\[data-wbo-palette\],[ \t]*$/m,
-            'the outer mobile picker shell must not be blanket no-blurred');
-        assert.doesNotMatch(block, /^[ \t]*html body \.select2-dropdown\[data-wbo-instance-role\],[ \t]*$/m,
-            'the outer Select2 dropdown shell must not be blanket no-blurred');
+        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\),/);
+        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\) \*,/);
+        assert.match(block, /html body \.wbo-stitch-portal-popover,/);
+        assert.match(block, /html body \.wbo-acc-fav-popover,/);
         assert.match(block, /backdrop-filter:\s*none !important;/);
         assert.match(block, /\.wbo-qhub-popover/);
+        assert.doesNotMatch(block, /\.wbo-mp-popover\[|#wbo-mp-list|#wbo-pop-list|\.wbo-mp-sec-head|\.select2-dropdown|\.wbo-dd-group-head/,
+            'dropdown shells, lists and group heads must not be blanket no-blurred');
     }
 });
 
@@ -61,17 +102,28 @@ test('host popover font token beats the generic modal font rule', () => {
     assert.match(css, /\.wbo-modal,[\s\S]{0,180}font-family:\s*var\(--wbo-panel-font, inherit\) !important;/);
 });
 
-test('bar-mount keeps outer shell backdrop, opaque-base opt-in and sampled-tone dataset lifecycle', () => {
+test('bar-mount keeps full host backdrop material and only makes the shared head cover opaque without host glass', () => {
     const barMount = read('src/native-filter/bar-mount.js');
+    assert.doesNotMatch(barMount, /suppressBackdrop|isLowMemMobile/);
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
     assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', suppressBackdrop \? 'none'/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', suppressBackdrop \? 'none'/);
-    assert.match(barMount, /if \(backdrop && !suppressBackdrop\)/);
+    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
+    assert.match(barMount, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
+    assert.match(barMount, /const hasHostGlass = Boolean\(shellBackdrop \|\| listBackdrop \|\| backdrop\);/);
+    assert.match(barMount, /if \(!hasHostGlass && \(list\.id === 'wbo-pop-list'/);
     assert.match(barMount, /if \(opaqueShellBase\) root\.style\.setProperty\('--wbo-dropdown-shell-opaque-base', cssRgb\(shellEffectivePaint\)\);\s*else root\.style\.removeProperty\('--wbo-dropdown-shell-opaque-base'\);/);
     assert.match(barMount, /export function opaqueShellPaint/);
     assert.match(barMount, /const shellEffectivePaint = opaqueShellPaint\(shellPaint, shellStyle\);/);
     assert.match(barMount, /root\.dataset\.wboSampledTone = luminance\(shellEffectivePaint\) < 0\.179 \? 'dark' : 'light';/);
     assert.match(barMount, /delete root\.dataset\.wboSampledTone;/);
+});
+
+test('bar-mount derives readable surface and dropdown ink from tone-aware opaqueShellPaint', () => {
+    const barMount = read('src/native-filter/bar-mount.js');
+    assert.match(barMount, /readableSurface = opaqueShellPaint\(surface, getComputedStyle\(probe\)\)/);
+    assert.match(barMount, /surface = opaqueShellPaint\(paint, getComputedStyle\(probe\)\)/);
+    assert.doesNotMatch(barMount, /composite\(surface, panelColor\(getComputedStyle\(probe\)\)\)/);
+    assert.doesNotMatch(barMount, /composite\(paint, panelColor\(getComputedStyle\(probe\)\)\)/);
 });
 
 test('opaqueShellPaint composites low-alpha host surfaces against tone-matched solid bases', () => {
@@ -88,7 +140,75 @@ test('opaqueShellPaint composites low-alpha host surfaces against tone-matched s
     assert.deepEqual(opaqueShellPaint([20, 24, 30, 1], styleWithTint('rgba(250, 248, 244, 1)')), [20, 24, 30, 1]);
 });
 
+test('light SmartTheme tint with dark glass Select2 yields light dropdown ink and sampled dark tone', () => {
+    const prevDoc = globalThis.document;
+    const prevGcs = globalThis.getComputedStyle;
+    const docEl = createEl('HTML');
+    const body = createEl('BODY');
+    globalThis.document = { documentElement: docEl, body, styleSheets: [] };
+    globalThis.getComputedStyle = (el) => el?.style || createStyle();
+    try {
+        const root = createEl('DIV', { className: 'select2-dropdown wbo-theme-light' });
+        const list = createEl('UL', { className: 'select2-results__options' });
+        list.parentElement = root;
+        root.style.backgroundColor = 'rgba(18, 18, 23, 0.18)';
+        root.style.color = 'rgb(34, 34, 34)';
+        root.style.backdropFilter = 'blur(18px)';
+        root.style.webkitBackdropFilter = 'blur(18px)';
+        root.style.setProperty('--SmartThemeBlurTintColor', 'rgba(250, 248, 244, 1)');
+        list.style.backgroundColor = 'rgba(18, 18, 23, 0.18)';
+        list.style.color = 'rgb(34, 34, 34)';
+        list.style.setProperty('--SmartThemeBlurTintColor', 'rgba(250, 248, 244, 1)');
+
+        const dispose = ensureDropdownSurface(root, list, null, { observe: false });
+        assert.equal(root.dataset.wboSampledTone, 'dark');
+        const ink = root.style.getPropertyValue('--wbo-dropdown-ink');
+        const channels = (ink.match(/[\d.]+/g) || []).map(Number);
+        assert.equal(channels.length, 3, `ink should be an rgb color, got ${ink}`);
+        assert.ok(channels[0] > 180 && channels[1] > 180 && channels[2] > 180,
+            `dropdown ink should be light against dark glass, got ${ink}`);
+        dispose();
+        assert.equal(root.dataset.wboSampledTone, undefined);
+    } finally {
+        globalThis.document = prevDoc;
+        globalThis.getComputedStyle = prevGcs;
+    }
+});
+
+test('sampled dark mobile host overrides local tokens and search/pill text, icon and selected colors', () => {
+    const css = read('styles/10-base-window.css');
+    const tokenRule = css.match(/\.wbo-mp-popover\[data-wbo-palette="host"\]\[data-wbo-sampled-tone="dark"\] \{([\s\S]*?)\n\}/);
+    assert.ok(tokenRule);
+    const tokens = tokenRule[1];
+    assert.match(tokens, /--wbo-fg:\s*var\(--wbo-dropdown-shell-ink, #f5f5f7\);/);
+    assert.match(tokens, /--wbo-fg-muted:\s*color-mix\(in srgb, var\(--wbo-fg\) 68%, transparent\);/);
+    assert.match(tokens, /--wbo-bg:\s*var\(--wbo-dropdown-shell-base, rgba\(20, 22, 28, 0\.72\)\);/);
+    assert.match(tokens, /--wbo-bg-elevated:\s*color-mix\(in srgb, var\(--wbo-fg\) 8%, var\(--wbo-bg\)\);/);
+    assert.match(tokens, /--wbo-surface:\s*color-mix\(in srgb, var\(--wbo-fg\) 10%, rgba\(20, 22, 28, 0\.45\)\);/);
+    assert.match(tokens, /--wbo-surface-hover:\s*color-mix\(in srgb, var\(--wbo-fg\) 16%, rgba\(20, 22, 28, 0\.58\)\);/);
+    assert.match(tokens, /--wbo-border:\s*color-mix\(in srgb, var\(--wbo-fg\) 22%, transparent\);/);
+    assert.match(tokens, /--wbo-border-strong:\s*color-mix\(in srgb, var\(--wbo-fg\) 38%, transparent\);/);
+    const scope = '\\.wbo-mp-popover\\[data-wbo-palette="host"\\]\\[data-wbo-sampled-tone="dark"\\]';
+    assert.match(css, new RegExp(`${scope} #wbo-mp-search \\{[^}]*color:\\s*var\\(--wbo-fg\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-search::placeholder \\{[^}]*color:\\s*var\\(--wbo-fg-muted\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg-muted\\) !important;`));
+    assert.match(css, new RegExp(`${scope} \\.wbo-mp-top \\.wbo-picker-search > i \\{[^}]*color:\\s*var\\(--wbo-fg-muted\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill \\{[^}]*background-color:\\s*var\\(--wbo-surface\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill\\.is-active \\{[^}]*background-color:\\s*var\\(--wbo-surface-hover\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
+});
+
 test('mobile picker callback synchronizes theme classes from sampled tone when following host palette', () => {
     const src = read('src/native-filter/mobile-editor-picker.js');
     assert.match(src, /if \(getOutsideDropdownPalette\(\) === 'host' && popover\.dataset\.wboSampledTone\) \{\s*const isDark = popover\.dataset\.wboSampledTone === 'dark';\s*popover\.classList\.toggle\('wbo-theme-dark', isDark\);\s*popover\.classList\.toggle\('wbo-theme-light', !isDark\);\s*\}/);
+});
+
+test('global dropdown group heads pin -webkit-text-fill-color to the sampled ink', () => {
+    const css = read('styles/30-dropdown-select2.css');
+    const rule = css.match(/\.select2-results__group\.wbo-dd-group-head,\s*\.gr-group-label\.wbo-dd-group-head \{([\s\S]*?)\n\}/);
+    assert.ok(rule);
+    assert.match(rule[1], /color:\s*var\(--wbo-dropdown-ink, currentColor\) !important;/);
+    assert.match(rule[1], /-webkit-text-fill-color:\s*var\(--wbo-dropdown-ink, currentColor\) !important;/);
+    const globalRule = css.match(/\.select2-results__group\.wbo-dd-group-head:is\(\.wbo-global-group-head, \.wbo-global-group-heading\),\s*\.wbo-foreign-group-head \{([\s\S]*?)\n\}/);
+    assert.ok(globalRule);
+    assert.match(globalRule[1], /color:\s*var\(--wbo-dropdown-ink, inherit\) !important;/);
+    assert.match(globalRule[1], /-webkit-text-fill-color:\s*var\(--wbo-dropdown-ink, inherit\) !important;/);
 });

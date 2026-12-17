@@ -1002,6 +1002,54 @@
     font-family: var(--wbo-picker-font, inherit) !important;
 }
 
+/* Sampled dark host glass: keep controls readable even when SmartTheme JSON variables are light. */
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] {
+    --wbo-fg: var(--wbo-dropdown-shell-ink, #f5f5f7);
+    --wbo-fg-muted: color-mix(in srgb, var(--wbo-fg) 68%, transparent);
+    --wbo-bg: var(--wbo-dropdown-shell-base, rgba(20, 22, 28, 0.72));
+    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 8%, var(--wbo-bg));
+    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 10%, rgba(20, 22, 28, 0.45));
+    --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 16%, rgba(20, 22, 28, 0.58));
+    --wbo-border: color-mix(in srgb, var(--wbo-fg) 22%, transparent);
+    --wbo-border-strong: color-mix(in srgb, var(--wbo-fg) 38%, transparent);
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] .wbo-mp-top .wbo-picker-search {
+    background-color: var(--wbo-surface) !important;
+    border-color: var(--wbo-border) !important;
+    color: var(--wbo-fg) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] #wbo-mp-search {
+    color: var(--wbo-fg) !important;
+    -webkit-text-fill-color: var(--wbo-fg) !important;
+    caret-color: var(--wbo-fg) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] #wbo-mp-search::placeholder {
+    color: var(--wbo-fg-muted) !important;
+    -webkit-text-fill-color: var(--wbo-fg-muted) !important;
+    opacity: 1 !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] .wbo-mp-top .wbo-picker-search > i {
+    color: var(--wbo-fg-muted) !important;
+    -webkit-text-fill-color: var(--wbo-fg-muted) !important;
+    opacity: 0.9 !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] .wbo-mp-top .wbo-mp-search-clear {
+    color: var(--wbo-fg) !important;
+    background-color: var(--wbo-surface-hover) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] #wbo-mp-pills > .wbo-pill {
+    background-color: var(--wbo-surface) !important;
+    background-image: none !important;
+    color: var(--wbo-fg) !important;
+    border-color: var(--wbo-border) !important;
+}
+.wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] #wbo-mp-pills > .wbo-pill.is-active {
+    background-color: var(--wbo-surface-hover) !important;
+    background-image: none !important;
+    color: var(--wbo-fg) !important;
+    border-color: var(--wbo-border-strong) !important;
+}
+
 .wbo-mp-popover[data-wbo-palette="host"] :where(button, input, .wbo-mp-row-title, .wbo-mp-row-sub, .wbo-group-name) {
     font-family: inherit !important;
 }

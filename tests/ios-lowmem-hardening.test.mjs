@@ -135,6 +135,15 @@ test('iOS/mobile hardening guardrails stay wired in runtime sources and CSS', ()
     assert.match(stitchCss, /min-height:\s*180px;[\s\S]{0,120}max-height:\s*300px;/);
     assert.match(stitchCss, /\.wbo-dedup-book-badges > span\.wbo-stitch-badge,[\s\S]{0,200}height:\s*20px;/);
     assert.match(stitchCss, /\.wbo-stitch-badge\[aria-expanded="true"\] \.wbo-dedup-badge-chev[\s\S]{0,80}rotate\(90deg\)/);
-    assert.match(baseCss, /@supports \(-webkit-touch-callout: none\)[\s\S]{0,2000}-webkit-backdrop-filter:\s*none !important;/);
-    assert.match(baseCss, /@media \(pointer: coarse\)[\s\S]{0,2000}backdrop-filter:\s*none !important;/);
+    const iosGuard = baseCss.match(/@supports \(-webkit-touch-callout: none\) \{([\s\S]*?)\n\}/)?.[1] || '';
+    const coarseGuard = baseCss.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n    \}/)?.[1] || '';
+    for (const guard of [iosGuard, coarseGuard]) {
+        assert.ok(guard, 'iOS/coarse GPU guard block must exist');
+        assert.match(guard, /html body \.wbo-modal:not\(\.wbo-mp-popover\),/);
+        assert.match(guard, /html body \.wbo-modal:not\(\.wbo-mp-popover\) \*,/);
+        assert.match(guard, /-webkit-backdrop-filter:\s*none !important;/);
+        assert.match(guard, /backdrop-filter:\s*none !important;/);
+        assert.doesNotMatch(guard, /\.wbo-mp-popover\[|#wbo-mp-list|#wbo-pop-list|\.wbo-mp-sec-head|\.select2-dropdown|\.wbo-dd-group-head/,
+            'dropdown shells/lists/group heads stay outside the no-blur guard');
+    }
 });

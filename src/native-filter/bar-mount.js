@@ -2,7 +2,6 @@
  * 243-nodedrop: the host may put the real dropdown inside `.select2-container` and expose the
  * container as `select2.$dropdown[0]`. Always resolve to the element that owns `.select2-results`.
  */
-import { isLowMemMobile } from '../core/env.js';
 
 export function resolveDropdownNode(el) {
     if (!el) return null;
@@ -742,7 +741,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                     // unrelated default .select2-dropdown color underneath the image.
                     surface = shellPaint;
                     readableSurface = shellPaint;
-                } else if (surface[3] < 1) readableSurface = composite(surface, panelColor(getComputedStyle(probe)));
+                } else if (surface[3] < 1) readableSurface = opaqueShellPaint(surface, getComputedStyle(probe));
             } else if (paint[3] < 1 && glass) {
                 // G1: preserve the theme's translucent blurred material. Only compensate when
                 // the resulting foreground is unreadable against that same layer.
@@ -750,14 +749,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 const levels = [luminance(paint), luminance(fg)];
                 const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
                 if (contrast < 4.5) {
-                    surface = composite(paint, panelColor(getComputedStyle(probe)));
+                    surface = opaqueShellPaint(paint, getComputedStyle(probe));
                     readableSurface = surface;
                     const applied = cssRgb(surface);
                     saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
                     list.style.setProperty('background-color', applied, 'important');
                 }
             } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
-                surface = composite(paint, panelColor(getComputedStyle(probe)));
+                surface = opaqueShellPaint(paint, getComputedStyle(probe));
                 readableSurface = surface;
                 const applied = cssRgb(surface);
                 saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
@@ -801,7 +800,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
             root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
             root.style.setProperty('--wbo-dropdown-head-base', headLayer[3] < 1 ? cssRgba(headLayer) : cssRgb(headLayer));
-            if (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole)) {
+            const hasHostGlass = Boolean(shellBackdrop || listBackdrop || backdrop);
+            if (!hasHostGlass && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
                 // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
                 // opaque cover so scrolling row titles never bleed through behind the group title bar.
                 root.style.setProperty('--wbo-shared-head-cover', cssRgb(composite(headLayer, shellEffectivePaint)));
@@ -812,15 +812,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');
             root.style.setProperty('--wbo-dropdown-head-image-attachment', headImage?.attachment || 'scroll');
             const rowBackdrop = probe !== sampleList ? backdropFilterOf(probe) : '';
-            const suppressBackdrop = isLowMemMobile()
-                || Boolean(globalThis.CSS?.supports?.('-webkit-touch-callout', 'none'))
-                || Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
-            root.style.setProperty('--wbo-dropdown-head-backdrop', suppressBackdrop ? 'none' : (listBackdrop || rowBackdrop || 'none'));
+            root.style.setProperty('--wbo-dropdown-head-backdrop', listBackdrop || rowBackdrop || 'none');
             root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
             root.style.setProperty('--wbo-dropdown-shell-backdrop', shellBackdrop || 'none');
-            root.style.setProperty('--wbo-dropdown-list-backdrop', suppressBackdrop ? 'none' : (listBackdrop || 'none'));
+            root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
             const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
-            if (backdrop && !suppressBackdrop) {
+            if (backdrop) {
                 root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
                 // G2: search and pill bar need the same material as the list, not a flat alpha layer.
                 backdropEls.forEach((el) => {

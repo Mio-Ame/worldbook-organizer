@@ -4,14 +4,12 @@ import test from 'node:test';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
-test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owned and backdrop suppression is decided before writes', () => {
+test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owned and keep host backdrop material', () => {
     const bar = read('src/native-filter/bar-mount.js');
-    const suppressAt = bar.indexOf('const suppressBackdrop = isLowMemMobile()');
-    const headBackdropAt = bar.indexOf("root.style.setProperty('--wbo-dropdown-head-backdrop'");
-    assert.ok(suppressAt > 0 && headBackdropAt > suppressAt, 'suppressBackdrop is computed before any backdrop CSS variable write');
-    assert.match(bar, /suppressBackdrop \? 'none' : \(listBackdrop \|\| rowBackdrop \|\| 'none'\)/);
+    assert.doesNotMatch(bar, /suppressBackdrop|isLowMemMobile/);
+    assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
     assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', shellBackdrop \|\| 'none'\);/);
-    assert.match(bar, /suppressBackdrop \? 'none' : \(listBackdrop \|\| 'none'\)/);
+    assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(bar, /if \(observe\) activeDropdownSurfaces\.add\(dispose\);/);
 
     const quick = read('src/panel-quick.js');
