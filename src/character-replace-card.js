@@ -54,6 +54,19 @@ export async function readReplacementCard(file) {
     return readReplacementImage(file);
 }
 
+/** Read a gallery-selected original PNG character card (never JSON or another image format). */
+export async function readReplacementCardFile(file) {
+    const format = String(file?.name || '').split('.').at(-1)?.toLowerCase();
+    if (format !== 'png' && file?.type !== 'image/png') {
+        throw new Error('请选择保留角色卡数据的原始 PNG 角色卡文件。');
+    }
+    const preview = await readReplacementCard(file);
+    if (preview?.format !== 'png' || !preview.card) {
+        throw new Error('请选择保留角色卡数据的原始 PNG 角色卡文件。');
+    }
+    return preview;
+}
+
 async function readReplacementImage(file) {
     const format = 'png';
     const chunks = readPngChunks(new Uint8Array(await file.arrayBuffer()));

@@ -2,8 +2,8 @@ import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.j
 import { deepClone } from './core.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 import { isPhoneLike } from './core/env.js';
-import { createReplacementDraft, pairReplacementEntries, readReplacementCard } from './character-replace-card.js';
-import { commitReplacementCard, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
+import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementCardFile } from './character-replace-card.js';
+import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 import { createReplacementMigrationManager } from './character-replace-migrations.js';
 
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
@@ -378,15 +378,16 @@ export function installReplaceCharacterComparison(signal) {
             imageInputInControls.value = '';
             if (!file || imageInputInControls.disabled) return;
             setPickerBusy(true);
-            status.textContent = '正在读取相册角色卡…';
+            status.textContent = '正在用相册角色卡替换…';
             try {
-                const preview = await preparePreview(avatar, file);
-                if (!dialogSignal.aborted && dialog.open) {
-                    status.textContent = '';
-                    openReplacementComparison(dialog, avatar, dialogSignal, preview);
-                }
+                const incoming = await readReplacementCardFile(file);
+                if (dialogSignal.aborted || !dialog.open) return;
+                await commitReplacementImage(avatar, incoming);
+                status.textContent = '';
+                if (dialog.open) dialog.close();
+                showToast('success', '已用相册角色卡替换原角色。');
             } catch (err) {
-                status.textContent = err?.message || '无法读取相册角色卡。请选择保留角色卡数据的原始 PNG。';
+                status.textContent = err?.message || '无法用相册角色卡替换。请选择保留角色卡数据的原始 PNG。';
             } finally {
                 setPickerBusy(false);
             }
