@@ -7151,6 +7151,83 @@ test('glass editor dropdown clips scrolled rows behind the sticky group heading'
     });
 });
 
+test('iOS light frosted host keeps editor search, pills and list in one translucent glass material', async (t) => {
+    const alphaOf = (value) => {
+        const raw = String(value || '');
+        const srgb = raw.match(/color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+\s*\/\s*([\d.]+)\)/i);
+        if (srgb) return Number(srgb[1]);
+        const parts = raw.match(/^rgba?\((.*)\)$/i)?.[1] || '';
+        const channels = parts.split(/[\s,/]+/).map(Number).filter((number) => Number.isFinite(number));
+        return channels.length >= 4 ? channels[3] : channels.length >= 3 ? 1 : 0;
+    };
+    await withHost(VIEWPORTS.desktop, ordinaryToolbarSeed, async (cdp) => {
+        await cdp.evalFn(() => {
+            const style = document.createElement('style');
+            style.id = 'wbo-ios-light-editor-glass-fixture';
+            style.textContent = ':root{--SmartThemeBodyColor:rgb(32,42,54);--SmartThemeBlurTintColor:rgba(246,249,252,.38)}'
+                + 'body{background:rgb(120,150,170)!important;color:rgb(32,42,54)!important}'
+                + '#WorldInfo,.drawer-content{background:rgba(246,249,252,.38)!important;'
+                + 'backdrop-filter:blur(18px)!important;-webkit-backdrop-filter:blur(18px)!important;color:rgb(32,42,54)!important}'
+                + '.select2-dropdown{background-color:rgba(0,0,0,0)!important;background-image:none!important;'
+                + 'backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:rgb(32,42,54)!important}'
+                + '.select2-results__options{background-color:rgba(0,0,0,0)!important;background-image:none!important;color:rgb(32,42,54)!important}'
+                + '.select2-results__option:not(.select2-results__option--group){background-color:transparent!important;color:rgb(32,42,54)!important}';
+            document.head.append(style);
+            jQuery('#world_editor_select').select2('open');
+        });
+        await waitForCondition(cdp, () => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
+            const list = root?.querySelector('.select2-results__options');
+            return Boolean(list && list.querySelector('.wbo-dd-group-head')
+                && root.querySelector('.select2-search__field')
+                && root.querySelector('.wbo-dd-filter-bar'));
+        });
+        await pause(140);
+        const material = await cdp.evalFn(() => {
+            const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
+            const list = root.querySelector('.select2-results__options');
+            const read = (el) => {
+                if (!el) return null;
+                const style = getComputedStyle(el);
+                return { background: style.backgroundColor, image: style.backgroundImage, backdrop: style.backdropFilter };
+            };
+            return {
+                root: {
+                    ...read(root),
+                    inlineBackground: root.style.getPropertyValue('background-color'),
+                    shellBase: root.style.getPropertyValue('--wbo-dropdown-shell-base'),
+                },
+                list: { ...read(list), inlineBackground: list.style.getPropertyValue('background-color') },
+                searchWrap: read(root.querySelector('.select2-search--dropdown')),
+                searchField: read(root.querySelector('.select2-search__field')),
+                bar: read(root.querySelector('.wbo-dd-filter-bar')),
+                head: read(root.querySelector('.select2-results__group.wbo-dd-group-head')),
+                listBackground: getComputedStyle(list).backgroundColor,
+                referenceKind: root._wboDropdownMaterialReference?.kind || null,
+            };
+        });
+        t.diagnostic(JSON.stringify(material));
+        assert.match(material.root.backdrop, /blur\(18px\)/);
+        assert.ok(alphaOf(material.root.background) > 0.1 && alphaOf(material.root.background) < 0.95,
+            'light glass shell keeps its sampled translucent alpha: ' + JSON.stringify(material.root));
+        assert.equal(material.list.inlineBackground, '', 'list must not receive an inline opaque background-color');
+        assert.ok(alphaOf(material.list.background) <= 0.05,
+            'transparent list stays transparent so the root glass shows through: ' + JSON.stringify(material.list));
+        assert.equal(material.list.image, 'none');
+        for (const [name, part] of Object.entries({ searchWrap: material.searchWrap, bar: material.bar })) {
+            if (!part) continue;
+            assert.notEqual(part.background, 'rgb(255, 255, 255)', name + ' must not be flattened white');
+            assert.ok(alphaOf(part.background) < 0.95, name + ' stays part of the glass surface: ' + JSON.stringify(part));
+        }
+        assert.notEqual(material.searchField?.background, 'rgb(255, 255, 255)',
+            'the search field control must not be flattened white either');
+        assert.notEqual(material.head?.background, 'rgb(255, 255, 255)');
+        assert.ok(!material.head || alphaOf(material.head.background) < 0.95, 'group head stays translucent under the glass shell');
+        await cdp.evalFn(() => jQuery('#world_editor_select').select2('close'));
+        await waitForCondition(cdp, () => !document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]'));
+    });
+});
+
 test('glass host material is inherited by the third-party global dropdown including its bar slot', async (t) => {
     const books = ['Glass host book A', 'Glass host book B', 'Glass host book C'];
     const seed = {

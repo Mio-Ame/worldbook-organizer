@@ -65,6 +65,8 @@ function sampleEditorMaterial({ rootStyle, listStyle }) {
             base: root.style.getPropertyValue('--wbo-dropdown-base'),
             head: root.style.getPropertyValue('--wbo-dropdown-head-base'),
             cover: root.style.getPropertyValue('--wbo-shared-head-cover'),
+            listBackground: list.style.getPropertyValue('background-color'),
+            shellBackdrop: root.style.getPropertyValue('--wbo-dropdown-shell-backdrop'),
         };
         dispose();
         return result;
@@ -117,18 +119,40 @@ test('transparent frosted editor material never receives an opaque warm shared-h
     assert.equal(solid.cover, 'rgb(242, 242, 239)', 'ordinary opaque hosts keep their sampled opaque sticky cover');
 });
 
+test('light frosted editor keeps a transparent list instead of forcing an opaque white background', () => {
+    const lightGlass = sampleEditorMaterial({
+        rootStyle: {
+            backgroundColor: 'rgba(246, 249, 252, 0.38)',
+            backdropFilter: 'blur(18px)',
+            color: 'rgb(32, 42, 54)',
+        },
+        listStyle: {
+            backgroundColor: 'rgba(0, 0, 0, 0)',
+            color: 'rgb(32, 42, 54)',
+        },
+    });
+    assert.equal(lightGlass.listBackground, '', 'readable dark text on a light glass backing must not rewrite list background inline');
+    assert.equal(lightGlass.base, 'rgba(246, 249, 252, 0.380)');
+    assert.match(lightGlass.shellBackdrop, /blur\(18px\)/);
+    assert.equal(lightGlass.cover, '', 'glass list keeps the shell material instead of an opaque cover');
+});
+
 test('foreign global dropdown follows host material and shares scroll occlusion wiring', () => {
     const css = readFileSync(new URL('../styles/30-dropdown-select2.css', import.meta.url), 'utf8');
     const foreignSource = readFileSync(new URL('../src/native-filter/foreign-grouper.js', import.meta.url), 'utf8');
     const editorSource = readFileSync(new URL('../src/native-filter/editor-dropdown.js', import.meta.url), 'utf8');
     const extrasSource = readFileSync(new URL('../src/native-filter/desktop-extras.js', import.meta.url), 'utf8');
     const globalSource = readFileSync(new URL('../src/native-filter/global-dropdown.js', import.meta.url), 'utf8');
+    const barMountSource = readFileSync(new URL('../src/native-filter/bar-mount.js', import.meta.url), 'utf8');
 
     assert.match(foreignSource, /createHostWorldbookSurfaceReference\(surfaceContext, \{ excludeRoot: root, targetKind: 'select2' \}\)/);
     assert.match(foreignSource, /getOutsideDropdownPalette\(\) === 'host'/);
     assert.match(foreignSource, /data-wbo-foreign-surface/);
     assert.match(foreignSource, /installGlobalScrollOcclusion\(list,/);
     assert.match(editorSource, /installGlobalScrollOcclusion\(resultsList,/);
+    assert.match(editorSource, /getOutsideDropdownPalette\(\) === 'host'/);
+    assert.match(editorSource, /hasHostGlassBackdrop\(surfaceContext\)/);
+    assert.match(editorSource, /createHostWorldbookSurfaceReference\(surfaceContext, \{ excludeRoot: dropdownEl, targetKind: 'select2' \}\)/);
     assert.match(extrasSource, /installGlobalScrollOcclusion\(resultsList,/);
     assert.match(globalSource, /from '\.\/scroll-occlusion\.js'/);
     assert.doesNotMatch(globalSource, /function installGlobalScrollOcclusion\(/);
@@ -146,4 +170,6 @@ test('foreign global dropdown follows host material and shares scroll occlusion 
     const clipRule = css.match(/:is\(\.select2-results__option, \.wbo-foreign-option\)\[style\*="--wbo-global-book-clip"\] \{([\s\S]*?)\n\}/);
     assert.ok(clipRule);
     assert.match(clipRule[1], /clip-path:\s*inset\(var\(--wbo-global-book-clip\) 0 0\);/);
+    assert.match(barMountSource, /paint\[3\] > 0 \? composite\(paint, opaqueShellPaint\(shellPaint, shellStyle\)\) : opaqueShellPaint\(shellPaint, shellStyle\)/);
+    assert.doesNotMatch(barMountSource, /const levels = \[luminance\(paint\), luminance\(fg\)\];/);
 });

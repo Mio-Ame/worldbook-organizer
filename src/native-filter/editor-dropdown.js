@@ -42,12 +42,14 @@ import {
     cleanupStaleEnhancedArtifacts,
     collectRowGeometry,
     createDropdownFilterBar,
+    createHostWorldbookSurfaceReference,
     desktopGeometrySafe,
     ensureDropdownBar,
     ensureDropdownInstanceId,
     ensureSelect2RowsHavePinBtn,
     findMetaByAnyName,
     findScrollableListEl,
+    getOutsideDropdownPalette,
     hashDiagLabel,
     isDropdownGroupCollapsed,
     manualFoldSet,
@@ -86,6 +88,45 @@ export function cleanupOpenEditorDropdown() {
  *    so users can switch or isolate groups right inside the dropdown without
  *    ever leaving it!
  */
+function parseCssColorAlpha(value) {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (!raw || raw === 'transparent') return 0;
+    const srgb = raw.match(/^color\(\s*srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+(?:\s*\/\s*([\d.]+))?\s*\)$/);
+    if (srgb) return srgb[1] === undefined ? 1 : Number(srgb[1]);
+    if (/^rgba?\(/.test(raw)) {
+        const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
+        return parts.length >= 4 ? parts[3] : parts.length >= 3 ? 1 : 0;
+    }
+    return 1;
+}
+
+function readEditorNativeShellMaterial(dropdownEl) {
+    const previousRole = dropdownEl.getAttribute('data-wbo-instance-role');
+    dropdownEl.removeAttribute('data-wbo-instance-role');
+    try {
+        const style = getComputedStyle(dropdownEl);
+        const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
+        const image = String(style.backgroundImage || 'none').trim();
+        return {
+            hasBackdrop: Boolean(backdrop && backdrop !== 'none'),
+            hasImage: Boolean(image && image !== 'none'),
+            opaque: parseCssColorAlpha(style.backgroundColor) >= 0.999,
+        };
+    } finally {
+        if (previousRole !== null) dropdownEl.setAttribute('data-wbo-instance-role', previousRole);
+    }
+}
+
+function hasHostGlassBackdrop(startEl) {
+    let node = startEl;
+    for (let depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
+        const style = getComputedStyle(node);
+        const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
+        if (backdrop && backdrop !== 'none') return true;
+    }
+    return false;
+}
+
 export function enhanceOpenEditorDropdown() {
     pushDiagAction('open-editor-dropdown');
     _diag.lastRenderPath = 'select2-editor';
@@ -105,10 +146,21 @@ export function enhanceOpenEditorDropdown() {
 
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     if (!(resultsList instanceof HTMLElement)) return;
+    const surfaceContext = selectEl.closest?.('.drawer-content')
+        || selectEl.closest?.('#WorldInfo, .drawer, dialog, [role="dialog"]')
+        || document.getElementById('WorldInfo');
+    const ownEditorShell = readEditorNativeShellMaterial(dropdownEl);
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         syncWorldbookPickerFont(dropdownEl, selectEl);
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
-    }, { fontSource: selectEl });
+    }, {
+        fontSource: selectEl,
+        reference: () => getOutsideDropdownPalette() === 'host'
+            && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage && !ownEditorShell.opaque
+            && hasHostGlassBackdrop(surfaceContext)
+            ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
+            : null,
+    });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
         titleSelector: '.select2-results__group.wbo-dd-group-head, .wbo-global-group-heading',

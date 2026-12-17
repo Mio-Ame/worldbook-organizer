@@ -948,7 +948,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 // G1: preserve the theme's translucent blurred material. Only compensate when
                 // the resulting foreground is unreadable against that same layer.
                 const fg = colorChannels(getComputedStyle(probe).color);
-                const levels = [luminance(paint), luminance(fg)];
+                // Transparent list paint is not black: place it over the same opaque host shell
+                // backing used for readability compensation before measuring contrast.
+                const effectivePaint = opaqueShellPaint(
+                    paint[3] > 0 ? composite(paint, opaqueShellPaint(shellPaint, shellStyle)) : opaqueShellPaint(shellPaint, shellStyle),
+                    getComputedStyle(probe),
+                );
+                const effectiveForeground = composite(fg, effectivePaint);
+                const levels = [luminance(effectivePaint), luminance(effectiveForeground)];
                 const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
                 if (contrast < 4.5) {
                     surface = opaqueShellPaint(paint, getComputedStyle(probe));
