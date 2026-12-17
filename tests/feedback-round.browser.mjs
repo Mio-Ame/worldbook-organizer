@@ -7303,3 +7303,210 @@ test('glass host material is inherited by the third-party global dropdown includ
         assert.notEqual(material.headBackground, 'rgb(255, 255, 255)');
     });
 });
+
+test('third-party global dropdown keeps host blur under body.no-blur and themes its search box', async (t) => {
+    const books = ['Medusa host book A', 'Medusa host book B', 'Medusa host book C'];
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true, themeMode: 'dark', themePalette: 'host',
+            outsideDropdownFollowHostTheme: true, groups: [{ id: 'medusa-host-group', name: 'Medusa host group' }],
+            assignments: Object.fromEntries(books.map((name) => [name, 'medusa-host-group'])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+        },
+    };
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await cdp.evalFn((names) => {
+            const style = document.createElement('style');
+            style.id = 'wbo-medusa-foreign-host-fixture';
+            style.textContent = ':root{--SmartThemeBodyColor:rgb(240,245,250);--SmartThemeBlurTintColor:rgba(18,18,23,.18)}'
+                + 'body{background:rgb(10,10,16)!important;color:rgb(240,245,250)!important}'
+                + 'body.no-blur *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'
+                + '#WorldInfo,.drawer-content{background:rgba(18,18,23,.18)!important;color:rgb(240,245,250)!important}'
+                + '.select2-dropdown{background-color:rgba(18,18,23,.18)!important;color:rgb(240,245,250)!important}'
+                + 'body.no-blur .select2-dropdown{backdrop-filter:blur(26px)!important;-webkit-backdrop-filter:blur(26px)!important}'
+                + '.select2-results__options{background-color:transparent!important}';
+            document.head.append(style);
+            document.body.classList.add('no-blur');
+            const root = document.createElement('div');
+            root.id = 'wbo-medusa-foreign';
+            root.className = 'medusa-host-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:150px;width:400px;max-height:420px;z-index:30000;display:flex;flex-direction:column;background:transparent';
+            root.innerHTML = '<div class="-wi-global-selector-search-box"><input class="medusa-wi-global-selector-search" type="search" placeholder="search"></div>'
+                + '<div class="medusa-wi-global-selector-options" style="overflow:auto;flex:1 1 auto"></div>';
+            names.forEach((name, index) => {
+                const row = document.createElement('div');
+                row.className = 'medusa-wi-global-selector-option';
+                row.dataset.value = String(index);
+                row.textContent = name;
+                root.lastElementChild.append(row);
+            });
+            document.body.append(root);
+            window.__wboMedusaForeignRoot = root;
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, books);
+        await waitForCondition(cdp, () => document.querySelector('#wbo-medusa-foreign')?.getAttribute('data-wbo-foreign-surface') === 'host'
+            && Boolean(document.querySelector('#wbo-medusa-foreign .wbo-foreign-option')));
+        await cdp.evalFn(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const material = await cdp.evalFn(() => {
+            const root = document.getElementById('wbo-medusa-foreign');
+            const input = root.querySelector('input');
+            const rootStyle = getComputedStyle(root);
+            const inputStyle = getComputedStyle(input);
+            return {
+                rootBackground: rootStyle.backgroundColor,
+                rootBackdrop: rootStyle.backdropFilter,
+                inlineBackdrop: root.style.getPropertyValue('backdrop-filter'),
+                inlineBackdropPriority: root.style.getPropertyPriority('backdrop-filter'),
+                inlineWebkitBackdrop: root.style.getPropertyValue('-webkit-backdrop-filter'),
+                inlineBackdropMarker: root.getAttribute('data-wbo-foreign-backdrop'),
+                opaqueFallbackMarker: root.getAttribute('data-wbo-foreign-opaque-fallback'),
+                searchColor: inputStyle.color,
+                searchBackground: inputStyle.backgroundColor,
+            };
+        });
+        t.diagnostic(JSON.stringify(material));
+        assert.match(material.rootBackdrop, /blur\(26px\)/);
+        assert.match(material.inlineBackdrop, /blur\(26px\)/);
+        assert.equal(material.inlineBackdropPriority, 'important');
+        assert.equal(material.inlineBackdropMarker, '1');
+        assert.equal(material.opaqueFallbackMarker, null);
+        assert.match(material.rootBackground, /rgba\(18, 18, 23, 0\.18\)/);
+        assert.match(material.searchColor, /rgb\(240, 245, 250\)/);
+        const srgbSearch = material.searchBackground.match(/^color\(srgb\s+[\d.]+\s+[\d.]+\s+[\d.]+\s*\/\s*([\d.]+)\)$/i);
+        const searchBg = material.searchBackground.match(/^rgba?\(([^)]+)\)$/i);
+        const searchChannels = searchBg ? searchBg[1].split(/[\s,/]+/).map(Number).filter(Number.isFinite) : [];
+        assert.ok(srgbSearch || searchChannels.length >= 3, 'search box exposes a parsed color: ' + material.searchBackground);
+        const searchAlpha = srgbSearch ? Number(srgbSearch[1]) : searchChannels.length >= 4 ? searchChannels[3] : 1;
+        assert.ok(searchAlpha > 0.02 && searchAlpha < 0.15,
+            'search box uses the 8% adaptive shell-ink tint, not an opaque bright bar: ' + material.searchBackground);
+        await cdp.evalFn(() => document.getElementById('wbo-medusa-foreign').remove());
+        await pause(140);
+        const cleaned = await cdp.evalFn(() => {
+            const root = window.__wboMedusaForeignRoot;
+            return {
+                backdrop: root.style.getPropertyValue('backdrop-filter'),
+                webkit: root.style.getPropertyValue('-webkit-backdrop-filter'),
+                surface: root.getAttribute('data-wbo-foreign-surface'),
+                marker: root.getAttribute('data-wbo-foreign-backdrop'),
+            };
+        });
+        assert.equal(cleaned.backdrop, '');
+        assert.equal(cleaned.webkit, '');
+        assert.equal(cleaned.surface, null);
+        assert.equal(cleaned.marker, null);
+    });
+});
+
+test('foreign occlusion keeps flex-ordered headings and folded-group rows visible', async (t) => {
+    const groups = Array.from({ length: 5 }, (_, index) => ({ id: `fo-g${index + 1}`, name: `Foreign group ${index + 1}` }));
+    const booksByGroup = groups.map((group, groupIndex) => Array.from({ length: 6 }, (_, index) => `Foreign g${groupIndex + 1} book ${index + 1}`));
+    const books = booksByGroup.flat();
+    const seed = {
+        characters: [], selected_world_info: [],
+        worldbooks: Object.fromEntries(books.map((name) => [name, { entries: {} }])),
+        pluginSettings: {
+            autoScanNewCharacters: false, showNativeOptgroups: true, themeMode: 'light', themePalette: 'host',
+            outsideDropdownFollowHostTheme: true, groups,
+            assignments: Object.fromEntries(books.map((name, index) => [name, groups[Math.floor(index / 6)].id])),
+            pinnedBooks: [], globalHiddenGroupIds: [], editorHiddenGroupIds: [],
+            dropdownCollapsed: { 'fo-g2': true, 'fo-g3': true, 'fo-g4': true },
+        },
+    };
+    await withHost(VIEWPORTS.desktop, seed, async (cdp) => {
+        await cdp.evalFn((groupNames) => {
+            const style = document.createElement('style');
+            style.id = 'wbo-foreign-occlusion-fixture';
+            style.textContent = '#WorldInfo,.drawer-content{background:rgba(245,243,239,.94)!important;color:rgb(32,38,48)!important}'
+                + '.occ-host-wi-global-selector-dropdown{color:rgb(32,38,48)!important}';
+            document.head.append(style);
+            const root = document.createElement('div');
+            root.id = 'wbo-foreign-occlusion';
+            root.className = 'occ-host-wi-global-selector-dropdown';
+            root.style.cssText = 'position:fixed;left:40px;top:120px;width:420px;max-height:520px;z-index:30000;display:flex;flex-direction:column;background:transparent';
+            root.innerHTML = '<div class="-wi-global-selector-search-box"><input class="occ-wi-global-selector-search" type="search"></div>'
+                + '<div class="occ-wi-global-selector-options" style="overflow:auto;flex:1 1 auto"></div>';
+            // Vendor DOM order is reverse of the model / flex visual order.
+            for (let groupIndex = groupNames.length - 1; groupIndex >= 0; groupIndex -= 1) {
+                for (const name of groupNames[groupIndex].slice().reverse()) {
+                    const row = document.createElement('div');
+                    row.className = 'occ-wi-global-selector-option';
+                    row.dataset.value = name;
+                    row.textContent = name;
+                    root.lastElementChild.append(row);
+                }
+            }
+            document.body.append(root);
+            document.getElementById('WIMultiSelector').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        }, booksByGroup);
+        await waitForCondition(cdp, () => {
+            const root = document.querySelector('#wbo-foreign-occlusion');
+            return root?.getAttribute('data-wbo-foreign-surface') === 'host'
+                && root.querySelectorAll('.wbo-foreign-group-head').length >= 5
+                && root.querySelectorAll('.wbo-foreign-option').length >= 18;
+        });
+        await cdp.evalFn(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const geometry = await cdp.evalFn(async () => {
+            const root = document.getElementById('wbo-foreign-occlusion');
+            const list = root.querySelector('.wbo-foreign-options');
+            list.style.setProperty('height', '280px', 'important');
+            list.style.setProperty('max-height', '280px', 'important');
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            list.scrollTop = Math.min(140, Math.max(0, list.scrollHeight - list.clientHeight));
+            list.dispatchEvent(new Event('scroll'));
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const listRect = list.getBoundingClientRect();
+            const barSlot = root.querySelector('.wbo-foreign-bar-slot');
+            const heads = [...list.querySelectorAll('.wbo-foreign-group-head')];
+            const rows = [...list.querySelectorAll('.wbo-foreign-option')];
+            const visible = [...heads, ...rows].filter((node) => {
+                const rect = node.getBoundingClientRect();
+                return rect.height > 0 && rect.bottom > listRect.top && rect.top < listRect.bottom;
+            });
+            const fullyClipped = visible.filter((node) => {
+                const rect = node.getBoundingClientRect();
+                if (node.matches('.wbo-foreign-group-head')) {
+                    const top = Number.parseFloat(node.style.getPropertyValue('--wbo-global-title-top-clip')) || 0;
+                    const bottom = Number.parseFloat(node.style.getPropertyValue('--wbo-global-title-clip')) || 0;
+                    return top + bottom >= rect.height - 0.5;
+                }
+                const clip = Number.parseFloat(node.style.getPropertyValue('--wbo-global-book-clip')) || 0;
+                return clip >= rect.height - 0.5;
+            });
+            const stickyTop = barSlot ? barSlot.getBoundingClientRect().bottom : listRect.top;
+            const bandBottom = heads.reduce((bottom, head) => {
+                const rect = head.getBoundingClientRect();
+                return rect.height > 0 && rect.top <= stickyTop + 1 && rect.bottom > stickyTop
+                    ? Math.max(bottom, rect.bottom) : bottom;
+            }, stickyTop);
+            const unexpectedFullyClipped = fullyClipped.filter((node) => node.matches('.wbo-foreign-group-head')
+                || node.getBoundingClientRect().bottom > bandBottom + 1);
+            return {
+                scrollTop: list.scrollTop,
+                scrollHeight: list.scrollHeight,
+                clientHeight: list.clientHeight,
+                headCount: heads.length,
+                rowCount: rows.length,
+                visibleCount: visible.length,
+                fullyClipped: fullyClipped.map((node) => ({ cls: node.className, text: node.textContent.slice(0, 30),
+                    rect: node.getBoundingClientRect(), style: node.getAttribute('style') })),
+                unexpectedFullyClipped: unexpectedFullyClipped.map((node) => ({ cls: node.className, text: node.textContent.slice(0, 30),
+                    style: node.getAttribute('style') })),
+                barZIndex: barSlot ? getComputedStyle(barSlot).zIndex : null,
+                barHeight: barSlot ? Math.ceil(barSlot.getBoundingClientRect().height) : 0,
+                headTopVariable: list.style.getPropertyValue('--wbo-foreign-head-top'),
+                diagnostics: list._wboGlobalTitleOcclusion || null,
+            };
+        });
+        t.diagnostic(JSON.stringify({ ...geometry, fullyClipped: geometry.fullyClipped.length }));
+        assert.ok(geometry.scrollTop > 0, 'foreign list scrolled');
+        assert.equal(geometry.headCount, 5);
+        assert.ok(geometry.visibleCount >= 5);
+        assert.deepEqual(geometry.unexpectedFullyClipped, [],
+            'flex order and folded headings never clip headings or rows below the sticky band out of existence');
+        assert.equal(geometry.barZIndex, '3');
+        assert.ok(geometry.barHeight > 0);
+        assert.equal(geometry.headTopVariable, `${geometry.barHeight}px`);
+    });
+});

@@ -969,9 +969,9 @@ li.wbo-global-heading-slot > .wbo-global-group-heading {
     transform: rotate(-45deg);
 }
 
-:is(.wbo-global-group-head, .wbo-global-group-heading, .wbo-dd-group-head, .wbo-foreign-group-head)[style*="--wbo-global-title-clip"] {
-    -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
-    clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+:is(.wbo-global-group-head, .wbo-global-group-heading, .wbo-dd-group-head, .wbo-foreign-group-head):is([style*="--wbo-global-title-clip"], [style*="--wbo-global-title-top-clip"]) {
+    -webkit-clip-path: inset(var(--wbo-global-title-top-clip, 0px) 0 var(--wbo-global-title-clip, 0px) 0);
+    clip-path: inset(var(--wbo-global-title-top-clip, 0px) 0 var(--wbo-global-title-clip, 0px) 0);
 }
 
 :is(.select2-results__option, .wbo-foreign-option)[style*="--wbo-global-book-clip"] {
@@ -1604,9 +1604,9 @@ li.wbo-dd-dupe-hidden {
     order: var(--wbo-foreign-order, 0);
 }
 
-.wbo-foreign-group-head[style*="--wbo-global-title-clip"] {
-    -webkit-clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
-    clip-path: inset(0 0 var(--wbo-global-title-clip) 0);
+.wbo-foreign-group-head:is([style*="--wbo-global-title-clip"], [style*="--wbo-global-title-top-clip"]) {
+    -webkit-clip-path: inset(var(--wbo-global-title-top-clip, 0px) 0 var(--wbo-global-title-clip, 0px) 0);
+    clip-path: inset(var(--wbo-global-title-top-clip, 0px) 0 var(--wbo-global-title-clip, 0px) 0);
 }
 
 .wbo-foreign-option[style*="--wbo-global-book-clip"] {
@@ -1625,10 +1625,16 @@ li.wbo-dd-dupe-hidden {
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    [data-wbo-foreign-surface="host"] {
+    html body [data-wbo-foreign-surface="host"] {
         -webkit-backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
         backdrop-filter: var(--wbo-dropdown-shell-backdrop, none) !important;
     }
+}
+
+[data-wbo-foreign-surface="host"] :is(input[class*="-wi-global-selector-search"], [class*="-wi-global-selector-search-box"] input) {
+    color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
+    background-color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, currentColor) 8%, transparent) !important;
+    background-image: none !important;
 }
 
 [data-wbo-foreign-surface="host"] .wbo-foreign-options,
@@ -1640,7 +1646,7 @@ li.wbo-dd-dupe-hidden {
 .wbo-foreign-bar-slot {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 3;
     min-width: 0;
     background: var(--wbo-dropdown-base, Canvas);
     /* S1: cover the vendor search→bar gap and the bar's bottom edge so scrolling book

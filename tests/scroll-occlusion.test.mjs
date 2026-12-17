@@ -78,3 +78,123 @@ test('foreign top band joins the sticky heading band so rows under the pill slot
         dom.restore();
     }
 });
+
+test('foreign occlusion orders headings by computed flex order instead of DOM order', () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevGcs = globalThis.getComputedStyle;
+    try {
+        globalThis.getComputedStyle = (el) => ({ order: String(el?._order ?? 0) });
+        const list = makeList(dom, { top: 100, height: 260 });
+        list.scrollTop = 40;
+        const bar = dom.doc.createElement('div');
+        bar.className = 'wbo-foreign-bar-slot';
+        bar._rect = rect(100, 32);
+        const headingA = dom.doc.createElement('div');
+        headingA.className = 'wbo-foreign-group-head';
+        headingA._order = 1;
+        headingA._rect = rect(132, 28);
+        const headingB = dom.doc.createElement('div');
+        headingB.className = 'wbo-foreign-group-head';
+        headingB._order = 2;
+        headingB._rect = rect(160, 28);
+        const headingC = dom.doc.createElement('div');
+        headingC.className = 'wbo-foreign-group-head';
+        headingC._order = 3;
+        headingC._rect = rect(188, 28);
+        const row = dom.doc.createElement('div');
+        row.className = 'wbo-foreign-option';
+        row._rect = rect(216, 28);
+        // DOM order is intentionally reversed versus visual flex order.
+        list.append(bar, headingC, headingA, headingB, row);
+        const occlusion = installGlobalScrollOcclusion(list, {
+            titleSelector: '.wbo-foreign-group-head',
+            rowSelector: '.wbo-foreign-option',
+            topBandSelector: '.wbo-foreign-bar-slot',
+        });
+        occlusion.refresh();
+        for (const heading of [headingA, headingB, headingC]) {
+            assert.equal(heading.style.getPropertyValue('--wbo-global-title-clip'), '',
+                'normal flow headings stay unclipped regardless of DOM order');
+            assert.equal(heading.style.getPropertyValue('--wbo-global-title-top-clip'), '');
+        }
+        assert.equal(row.style.getPropertyValue('--wbo-global-book-clip'), '', 'visible row below the sticky band stays unclipped');
+        assert.equal(headingA.getBoundingClientRect().height, 28);
+        assert.equal(headingC.getBoundingClientRect().height, 28);
+        occlusion.dispose();
+    } finally {
+        globalThis.getComputedStyle = prevGcs;
+        dom.restore();
+    }
+});
+
+test('folded flow headings do not expand the sticky occlusion band over later rows', () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevGcs = globalThis.getComputedStyle;
+    try {
+        globalThis.getComputedStyle = (el) => ({ order: String(el?._order ?? 0) });
+        const list = makeList(dom, { top: 100, height: 260 });
+        list.scrollTop = 40;
+        const bar = dom.doc.createElement('div');
+        bar.className = 'wbo-foreign-bar-slot';
+        bar._rect = rect(100, 32);
+        const headings = [];
+        for (let index = 0; index < 4; index += 1) {
+            const heading = dom.doc.createElement('div');
+            heading.className = 'wbo-foreign-group-head';
+            heading._order = index + 1;
+            heading._rect = rect(132 + index * 28, 28);
+            headings.push(heading);
+        }
+        const row = dom.doc.createElement('div');
+        row.className = 'wbo-foreign-option';
+        row._rect = rect(200, 40);
+        list.append(bar, ...headings, row);
+        const occlusion = installGlobalScrollOcclusion(list, {
+            titleSelector: '.wbo-foreign-group-head',
+            rowSelector: '.wbo-foreign-option',
+            topBandSelector: '.wbo-foreign-bar-slot',
+        });
+        occlusion.refresh();
+        for (const heading of headings) {
+            assert.equal(heading.style.getPropertyValue('--wbo-global-title-clip'), '');
+            assert.equal(heading.style.getPropertyValue('--wbo-global-title-top-clip'), '');
+        }
+        assert.equal(row.style.getPropertyValue('--wbo-global-book-clip'), '',
+            'only the stuck heading at the top belongs to the occlusion band');
+        occlusion.dispose();
+    } finally {
+        globalThis.getComputedStyle = prevGcs;
+        dom.restore();
+    }
+});
+
+test('heading entering the foreign top band is clipped from above and rows only cover the sticky band', () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    try {
+        const list = makeList(dom, { top: 100, height: 240 });
+        list.scrollTop = 40;
+        const bar = dom.doc.createElement('div');
+        bar.className = 'wbo-foreign-bar-slot';
+        bar._rect = rect(100, 32);
+        const heading = dom.doc.createElement('div');
+        heading.className = 'wbo-foreign-group-head';
+        heading._rect = rect(120, 28);
+        const row = dom.doc.createElement('div');
+        row.className = 'wbo-foreign-option';
+        row._rect = rect(140, 40);
+        list.append(bar, heading, row);
+        const occlusion = installGlobalScrollOcclusion(list, {
+            titleSelector: '.wbo-foreign-group-head',
+            rowSelector: '.wbo-foreign-option',
+            topBandSelector: '.wbo-foreign-bar-slot',
+        });
+        occlusion.refresh();
+        assert.equal(heading.style.getPropertyValue('--wbo-global-title-top-clip'), '12px');
+        assert.equal(row.style.getPropertyValue('--wbo-global-book-clip'), '8px');
+        occlusion.dispose();
+        assert.equal(heading.style.getPropertyValue('--wbo-global-title-top-clip'), '');
+        assert.equal(row.style.getPropertyValue('--wbo-global-book-clip'), '');
+    } finally {
+        dom.restore();
+    }
+});

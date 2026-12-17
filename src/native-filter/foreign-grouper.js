@@ -17,7 +17,7 @@ import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapsho
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
 import { isBookVisibleInSelector } from '../core/classify.js';
-import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
+import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, opaqueShellPaint, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
 import { createForeignReopenGuard } from './foreign-reopen-guard.js';
@@ -254,9 +254,87 @@ function disposeForeignState(state) {
     state.scrollOcclusion?.dispose();
     state.scrollOcclusion = null;
     state.releaseSurface?.();
+    restoreForeignInlineBackdrop(state, state.root);
     state.root?.removeAttribute?.('data-wbo-foreign-surface');
     state.list.style.removeProperty('--wbo-dropdown-book-size');
     if (state.list) clearForeignArtifacts(state.list);
+}
+
+function foreignPaintChannels(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+    if (!/^rgba?\(/i.test(raw)) return null;
+    const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
+    if (parts.length < 3) return null;
+    return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
+}
+
+function foreignPaintCss(paint) {
+    const alpha = Number.isFinite(paint?.[3]) ? Math.max(0, Math.min(1, paint[3])) : 1;
+    const r = Math.round(paint?.[0] ?? 0);
+    const g = Math.round(paint?.[1] ?? 0);
+    const b = Math.round(paint?.[2] ?? 0);
+    return alpha < 0.999 ? `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(3))})` : `rgb(${r}, ${g}, ${b})`;
+}
+
+function saveForeignInlineBackdrop(state, root) {
+    if (state.inlineBackdropSaved || !root?.style) return;
+    state.inlineBackdropSaved = {
+        filter: root.style.getPropertyValue('backdrop-filter'),
+        filterPriority: root.style.getPropertyPriority('backdrop-filter'),
+        webkit: root.style.getPropertyValue('-webkit-backdrop-filter'),
+        webkitPriority: root.style.getPropertyPriority('-webkit-backdrop-filter'),
+    };
+}
+
+function restoreForeignInlineBackdrop(state, root) {
+    const saved = state?.inlineBackdropSaved;
+    if (!saved || !root?.style) return;
+    if (saved.filter) root.style.setProperty('backdrop-filter', saved.filter, saved.filterPriority || '');
+    else root.style.removeProperty('backdrop-filter');
+    if (saved.webkit) root.style.setProperty('-webkit-backdrop-filter', saved.webkit, saved.webkitPriority || '');
+    else root.style.removeProperty('-webkit-backdrop-filter');
+    state.inlineBackdropSaved = null;
+    root.removeAttribute?.('data-wbo-foreign-backdrop');
+    root.removeAttribute?.('data-wbo-foreign-opaque-fallback');
+}
+
+function applyForeignBackdropOverride(state, root, surface) {
+    if (!root?.style) return;
+    const shellBackdrop = String(surface?.shellBackdrop || root.style.getPropertyValue('--wbo-dropdown-shell-backdrop') || '').trim();
+    if (!shellBackdrop || shellBackdrop === 'none') {
+        restoreForeignInlineBackdrop(state, root);
+        return;
+    }
+    saveForeignInlineBackdrop(state, root);
+    root.style.setProperty('-webkit-backdrop-filter', shellBackdrop, 'important');
+    root.style.setProperty('backdrop-filter', shellBackdrop, 'important');
+    root.setAttribute?.('data-wbo-foreign-backdrop', '1');
+    let computedBackdrop = '';
+    try {
+        const style = getComputedStyle(root);
+        computedBackdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
+    } catch { computedBackdrop = 'none'; }
+    if (!computedBackdrop || computedBackdrop === 'none') {
+        const shellPaint = Array.isArray(surface?.shellPaint)
+            ? surface.shellPaint
+            : foreignPaintChannels(root.style.getPropertyValue('--wbo-dropdown-shell-base'));
+        const alpha = Number.isFinite(shellPaint?.[3]) ? shellPaint[3] : 1;
+        if (shellPaint && alpha < 0.55) {
+            let opaque = null;
+            try { opaque = opaqueShellPaint(shellPaint, getComputedStyle(root)); } catch { opaque = null; }
+            if (!opaque) opaque = [shellPaint[0], shellPaint[1], shellPaint[2], 0.55];
+            root.style.setProperty('--wbo-dropdown-shell-base', foreignPaintCss(opaque), 'important');
+            root.setAttribute?.('data-wbo-foreign-opaque-fallback', '1');
+        }
+        return;
+    }
+    if (root.hasAttribute?.('data-wbo-foreign-opaque-fallback')) {
+        root.removeAttribute?.('data-wbo-foreign-opaque-fallback');
+        if (Array.isArray(surface?.shellPaint)) {
+            root.style.setProperty('--wbo-dropdown-shell-base', foreignPaintCss(surface.shellPaint));
+        }
+    }
 }
 
 /** AC2：第三方行补上与主框同款的星标按钮（同一个类名/行为）。 */
@@ -461,6 +539,14 @@ function writeForeignFold(state, gid, collapsed) {
     setDropdownGroupCollapsed(key, collapsed, { isolated, user: true });
 }
 
+function syncForeignHeadTop(state) {
+    const list = state?.list;
+    if (!list?.style) return;
+    const bar = state.bar || list.querySelector?.('.wbo-foreign-bar-slot .wbo-foreign-dd-bar, .wbo-foreign-dd-bar');
+    const height = Math.ceil(bar?.getBoundingClientRect?.().height || 0);
+    if (height > 0) list.style.setProperty('--wbo-foreign-head-top', `${height}px`);
+}
+
 function fitForeignList(state, action) {
     const { list, root, bar, units } = state;
     const visible = units.filter(isVisible);
@@ -500,7 +586,7 @@ function fitForeignList(state, action) {
     // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
     // H2: only the full "all" view must show N rows; short groups/search fit their content.
     if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
-    if (bar) list.style.setProperty('--wbo-foreign-head-top', `${stickyH}px`);
+    if (bar) syncForeignHeadTop(state);
     const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
     if (preserveCeiling && state.px) target = Math.min(state.px, target);
     const before = state.px;
@@ -668,13 +754,17 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             topBandSelector: '.wbo-foreign-bar-slot, .wbo-foreign-dd-bar',
             onUpdate: (titleOcclusion) => updateDropdownInstance('foreignGlobal', { titleOcclusion }),
         });
-        state.releaseSurface = ensureDropdownSurface(root, list, () => {
+        state.releaseSurface = ensureDropdownSurface(root, list, (surface) => {
             syncPickerFontFollow(root);
             state.background = readDropdownBackground(root, list, getPowerUserSettings()?.theme);
             if (state.model) updateDropdownInstance('foreignGlobal', { background: state.background });
             if (getOutsideDropdownPalette() === 'host') {
                 if (root.getAttribute?.('data-wbo-foreign-surface') !== 'host') root.setAttribute?.('data-wbo-foreign-surface', 'host');
-            } else if (root.hasAttribute?.('data-wbo-foreign-surface')) root.removeAttribute?.('data-wbo-foreign-surface');
+                applyForeignBackdropOverride(state, root, surface);
+            } else {
+                if (root.hasAttribute?.('data-wbo-foreign-surface')) root.removeAttribute?.('data-wbo-foreign-surface');
+                restoreForeignInlineBackdrop(state, root);
+            }
         }, {
             reference: () => getOutsideDropdownPalette() === 'host'
                 ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: root, targetKind: 'select2' })
@@ -838,6 +928,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
     state.scrollOcclusion?.refresh();
+    syncForeignHeadTop(state);
     state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every
     // grouping/fold pass so the export still has geometry even after teardown.
