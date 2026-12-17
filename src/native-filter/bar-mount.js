@@ -221,6 +221,26 @@ function panelColor(style) {
     return panelColorReference(style).color;
 }
 
+/**
+ * Composite a translucent sampled shell color onto a backing chosen from its own tone.
+ * Low-alpha host surfaces can disagree with the global blur-tint token (for example a dark
+ * rgba(18, 18, 23, .18) drawer under a light --SmartThemeBlurTintColor); deriving the
+ * backing from the sample keeps the opaque fallback charcoal-dark / warm-light instead
+ * of turning it grey-white.
+ */
+export function opaqueShellPaint(paint, style) {
+    const color = Array.isArray(paint) && paint.length >= 3 ? paint : [0, 0, 0, 0];
+    const alpha = Number.isFinite(color[3]) ? color[3] : 1;
+    if (alpha >= 1) return [color[0], color[1], color[2], 1];
+    const panel = panelColor(style);
+    if (alpha <= 0) return panel;
+    const sampledDark = luminance(color) < 0.179;
+    const panelDark = luminance(panel) < 0.179;
+    if (sampledDark === panelDark) return composite(color, panel);
+    const base = sampledDark ? [28, 31, 38, 1] : [250, 248, 244, 1];
+    return composite(color, base);
+}
+
 function contrastRatioFor(foreground, background) {
     const paintedForeground = composite(foreground, background);
     const levels = [luminance(paintedForeground), luminance(background)];
@@ -747,7 +767,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             // underlying host toolbar. Use the existing results color behind that bare shell.
             if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (saved || headLayer[3] > 0)
                 && !shellBackdrop && !glass && shellImage.image === 'none' && surface[3] === 1) shellPaint = surface;
-            const shellEffectivePaint = shellPaint[3] < 1 ? composite(shellPaint, panelColor(shellStyle)) : shellPaint;
+            const shellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
             const shellInk = shellContrast >= 3 ? cssRgb(shellForeground)
@@ -763,10 +783,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             else root.style.removeProperty('--wbo-dropdown-control-outline');
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
-            // Exclusion editors can request the sampled shell composited to an opaque RGB paint.
-            // The original sampled texture and alpha variables remain untouched for other popover modes.
-            if (opaqueShellBase) root.style.setProperty('--wbo-dropdown-shell-opaque-base', cssRgb(shellEffectivePaint));
-            else root.style.removeProperty('--wbo-dropdown-shell-opaque-base');
+            // Always expose the opaque sampled shell so iOS/no-blur guards can swap translucent
+            // dropdown backgrounds to a solid paint. The original sampled texture and alpha
+            // variables remain untouched for normal blurred surfaces.
+            root.style.setProperty('--wbo-dropdown-shell-opaque-base', cssRgb(shellEffectivePaint));
             root.style.setProperty('--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
             root.style.setProperty('--wbo-dropdown-list-image', listImage.image);
             root.style.setProperty('--wbo-dropdown-list-image-size', listImage.size);

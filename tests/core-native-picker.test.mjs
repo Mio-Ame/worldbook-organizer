@@ -848,8 +848,8 @@ test('mobile editor picker centers full width in portrait, keeps landscape ancho
     const stickyAll = baseCss.match(/#wbo-mp-pills > \.wbo-pill:first-of-type\s*\{([\s\S]*?)\n\}/);
     assert.ok(stickyAll, 'sticky All pill rule must exist');
     assert.match(stickyAll[1], /background-color:\s*var\(--wbo-dropdown-shell-opaque-base,\s*var\(--wbo-surface\)\)\s*!important;/);
-    assert.match(stickyAll[1], /-10px 0 0 4px var\(--wbo-mp-all-mask-bg\)/);
-    assert.match(stickyAll[1], /rgba\(0, 0, 0, \.10\)/);
+    assert.doesNotMatch(stickyAll[1], /-10px 0 0 4px|--wbo-mp-all-mask-bg/);
+    assert.match(stickyAll[1], /box-shadow:\s*8px 0 8px -8px rgba\(0, 0, 0, \.10\)\s*!important;/);
     assert.doesNotMatch(baseCss, /#wbo-mp-pills[\s\S]{0,600}rgba\(0, 0, 0, \.25\)/);
     assert.match(baseCss, /#wbo-mp-pills\.is-expanded > \.wbo-pill:first-of-type\s*\{[\s\S]*?position:\s*static;/);
 
