@@ -106,6 +106,7 @@ test('non-fixed host background moves to locked shell pseudo layers while conten
         assert.match(css, /contain: layout style;/);
         assert.doesNotMatch(css, /contain: layout style paint/);
     }
+    assert.match(select2, /\.select2-dropdown\[data-wbo-instance-role\]:not\(\[data-wbo-fixed-host-texture\]\) \{\s*background-image: none !important;\s*overflow: hidden !important;\s*\}/);
     assert.match(base, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.wbo-mp-top, \.wbo-mp-pills-row, #wbo-mp-list\) \{\s*position: relative !important;\s*z-index: 1;/);
     assert.match(select2, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.select2-results, \.select2-search--dropdown, \.select2-results__options\),[\s\S]{0,180}position: relative !important;\s*z-index: 1;/);
 });

@@ -760,6 +760,7 @@ li.wbo-dd-collapsed > ul.select2-results__options--nested,
 }
 .select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture]) {
     background-image: none !important;
+    overflow: hidden !important;
 }
 .select2-dropdown[data-wbo-instance-role]:not([data-wbo-fixed-host-texture])::before {
     content: '';
