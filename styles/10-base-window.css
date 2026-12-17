@@ -3353,6 +3353,24 @@
     color: var(--wbo-fg-muted);
 }
 
+.wbo-modal-footer.wbo-db-memory-footer {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center;
+    justify-content: flex-end !important;
+    gap: 8px !important;
+}
+
+.wbo-modal.wbo-db-memory-created-modal .wbo-modal-footer.wbo-db-memory-footer > .wbo-btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 76px !important;
+}
+
+.wbo-db-memory-footer > .wbo-db-memory-undo {
+    margin-inline-end: auto;
+}
+
 @media (max-width: 680px) {
     .wbo-db-cleanup-body,
     .wbo-db-grouping-body,

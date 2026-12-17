@@ -7,8 +7,8 @@
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import {
     bindWorldbookToCharacter, ensureWorldInfoModule, fetchLatestWorldbookNamesForConflict, fetchWorldInfoUncached,
-    getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext, getWorldNames, saveSettings,
-    showToast, withWorldbookWriteLock,
+    deleteWorldbooksFromHost, getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext,
+    getWorldNames, saveSettings, showToast, unbindExtraWorldbookFromChar, withWorldbookWriteLock,
 } from './host.js';
 import { addCustomGroup, deepClone, resolveUniqueWorldbookName } from './core.js';
 import { isLowMemMobile } from './core/env.js';
@@ -18,6 +18,7 @@ import {
 } from './database-entry-detect.js';
 
 const RUNTIME_HINT = '数据库插件当前处于启用状态，清理后下次同步可能会重新生成当前对话的条目。';
+let databaseMemoryCreationInFlight = false;
 
 function cleanupEntryTitle(entry) {
     return String(entry?.rawComment ?? entry?.comment ?? entry?.title ?? '').trim() || '未命名条目';
@@ -894,22 +895,142 @@ async function copyDatabaseBookName(bookName) {
     }
 }
 
+/** Remove only this book's WBO assignment records; optionally drop the freshly created empty database group. */
+function cleanupDatabaseMemoryBookGroupRecord(settings, bookName, { groupId = '', removeEmptyGroup = false } = {}) {
+    if (!settings || typeof settings !== 'object') return false;
+    let changed = false;
+    const assignedGroupId = String(settings.assignments?.[bookName] || groupId || '').trim();
+    if (settings.assignments && typeof settings.assignments === 'object' && Object.hasOwn(settings.assignments, bookName)) {
+        delete settings.assignments[bookName];
+        changed = true;
+    }
+    if (settings.charBookOverrides && typeof settings.charBookOverrides === 'object' && Object.hasOwn(settings.charBookOverrides, bookName)) {
+        delete settings.charBookOverrides[bookName];
+        changed = true;
+    }
+    if (removeEmptyGroup && assignedGroupId && Array.isArray(settings.groups)) {
+        const index = settings.groups.findIndex((group) => String(group?.id ?? '') === assignedGroupId && String(group?.name ?? '') === DATABASE_GROUP_NAME);
+        const stillAssigned = Object.values(settings.assignments || {}).some((value) => String(value ?? '').trim() === assignedGroupId);
+        if (index >= 0 && !stillAssigned) {
+            settings.groups.splice(index, 1);
+            changed = true;
+            if (settings.pausedGroupStates && typeof settings.pausedGroupStates === 'object') delete settings.pausedGroupStates[assignedGroupId];
+            if (Array.isArray(settings.pinnedGroupIds)) settings.pinnedGroupIds = settings.pinnedGroupIds.filter((id) => id !== assignedGroupId);
+            if (Array.isArray(settings.nativeGroupOrder)) settings.nativeGroupOrder = settings.nativeGroupOrder.filter((id) => id !== assignedGroupId);
+            if (Array.isArray(settings.nativeMixOrder)) settings.nativeMixOrder = settings.nativeMixOrder.filter((token) => token !== `g:${assignedGroupId}`);
+        }
+    }
+    return changed;
+}
+
 /** Compact success dialog for the one-click database memory worldbook flow. */
-export function openDatabaseMemoryCreatedDialog(bookName, { toast = showToast } = {}) {
+export function openDatabaseMemoryCreatedDialog(bookName, {
+    toast = showToast,
+    avatar = getCurrentCharacterAvatar(),
+    createdGroup = false,
+    groupId = '',
+    unbindExtra = unbindExtraWorldbookFromChar,
+    deleteBook = deleteWorldbooksFromHost,
+    getAppSettings = () => _callbacks?.getState?.()?.settings || null,
+    saveAppSettings = async () => {
+        if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
+        else saveSettings();
+    },
+} = {}) {
     const name = String(bookName ?? '').trim();
+    let copyFeedbackTimer = null;
+    let actionInFlight = false;
     const { overlay, modal } = createSubModal('数据库记忆世界书已创建', `
         <div class="wbo-step-scroll wbo-db-memory-created">
             <p class="wbo-db-subtitle">已创建并作为当前角色的附加世界书挂载：</p>
             <div class="wbo-db-memory-book-name" data-db-memory-book-name>${esc(name)}</div>
             <p class="wbo-db-note wbo-db-memory-guidance">前往数据库插件，将『写入目标世界书』选为此书即可</p>
         </div>
-        <div class="wbo-modal-footer wbo-footer-pair">
-            <button type="button" class="wbo-btn wbo-btn-primary" data-db-memory-copy-name>复制书名</button>
+        <div class="wbo-modal-footer wbo-db-memory-footer">
+            <button type="button" class="wbo-btn wbo-btn-danger-ghost wbo-db-memory-undo" data-db-memory-undo>撤销创建</button>
+            <button type="button" class="wbo-btn wbo-db-memory-copy" data-db-memory-copy-name>复制书名</button>
+            <button type="button" class="wbo-btn wbo-btn-primary wbo-db-memory-done" data-db-memory-done>完成</button>
         </div>
-    `, { stack: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal' });
-    modal.querySelector('[data-db-memory-copy-name]')?.addEventListener('click', async () => {
-        const copied = await copyDatabaseBookName(name);
+    `, {
+        stack: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal',
+        onCleanup: () => {
+            if (copyFeedbackTimer) {
+                clearTimeout(copyFeedbackTimer);
+                copyFeedbackTimer = null;
+            }
+        },
+    });
+    const undoBtn = modal.querySelector('[data-db-memory-undo]');
+    const copyBtn = modal.querySelector('[data-db-memory-copy-name]');
+    const doneBtn = modal.querySelector('[data-db-memory-done]');
+    const copyLabel = copyBtn?.textContent?.trim() || '复制书名';
+    copyBtn?.addEventListener('click', async () => {
+        if (actionInFlight || copyBtn.disabled) return;
+        copyBtn.disabled = true;
+        let copied = false;
+        try { copied = await copyDatabaseBookName(name); } finally { copyBtn.disabled = false; }
         toast(copied ? 'success' : 'warning', copied ? '已复制书名' : '复制失败，请手动复制书名');
+        if (!copied) return;
+        copyBtn.textContent = '已复制';
+        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+        copyFeedbackTimer = setTimeout(() => {
+            copyFeedbackTimer = null;
+            if (copyBtn.isConnected) copyBtn.textContent = copyLabel;
+        }, 1400);
+    });
+    doneBtn?.addEventListener('click', () => {
+        if (actionInFlight) return;
+        closeSubModal({ overlay });
+    });
+    undoBtn?.addEventListener('click', async () => {
+        if (actionInFlight) return;
+        const cleanAvatar = String(avatar ?? '').trim();
+        if (!cleanAvatar) {
+            toast('warning', '找不到当前角色，暂时无法撤销创建');
+            return;
+        }
+        actionInFlight = true;
+        const undoLabel = undoBtn.textContent;
+        undoBtn.disabled = true;
+        undoBtn.textContent = '正在撤销…';
+        if (copyBtn) copyBtn.disabled = true;
+        if (doneBtn) doneBtn.disabled = true;
+        try {
+            const unbindResult = await unbindExtra(cleanAvatar, name);
+            if (!unbindResult?.ok) {
+                toast('error', `撤销失败：${unbindResult?.error || '解除附加世界书挂载失败'}`);
+                return;
+            }
+            const deleteResult = await deleteBook([name]);
+            const deleted = Array.isArray(deleteResult?.deleted)
+                ? deleteResult.deleted.some((item) => sameWorldbookName(item, name))
+                : Boolean(deleteResult?.ok ?? deleteResult === true);
+            if (!deleted) {
+                const detail = deleteResult?.failed?.[0]?.error || deleteResult?.error || '删除新建世界书失败';
+                toast('error', `撤销失败：${detail}`);
+                return;
+            }
+            const settings = getAppSettings();
+            if (settings && typeof settings === 'object') {
+                cleanupDatabaseMemoryBookGroupRecord(settings, name, {
+                    groupId,
+                    removeEmptyGroup: Boolean(createdGroup),
+                });
+            }
+            await saveAppSettings();
+            toast('success', '已撤销创建并解除挂载');
+            closeSubModal({ overlay });
+        } catch (err) {
+            toast('error', `撤销失败：${err?.message || err}`);
+        } finally {
+            actionInFlight = false;
+            if (undoBtn.isConnected) {
+                undoBtn.disabled = false;
+                undoBtn.textContent = undoLabel;
+            }
+            if (copyBtn?.isConnected) copyBtn.disabled = false;
+            if (doneBtn?.isConnected) doneBtn.disabled = false;
+        }
     });
     return { overlay, modal };
 }
@@ -918,7 +1039,17 @@ export function openDatabaseMemoryCreatedDialog(bookName, { toast = showToast } 
  * One-click creation of a role's dedicated database memory worldbook:
  * create a unique empty book under write lock, attach as EXTRA (never primary), then assign to WBO 「数据库」.
  */
-export async function createDatabaseMemoryWorldbookForCurrentCharacter({
+export async function createDatabaseMemoryWorldbookForCurrentCharacter(options = {}) {
+    if (databaseMemoryCreationInFlight) return { ok: false, reason: 'busy' };
+    databaseMemoryCreationInFlight = true;
+    try {
+        return await createDatabaseMemoryWorldbookUnlocked(options);
+    } finally {
+        databaseMemoryCreationInFlight = false;
+    }
+}
+
+async function createDatabaseMemoryWorldbookUnlocked({
     avatar = getCurrentCharacterAvatar(),
     characters = getCharactersInMemory(),
     getLatestNames = fetchLatestWorldbookNamesForConflict,
@@ -946,6 +1077,7 @@ export async function createDatabaseMemoryWorldbookForCurrentCharacter({
     let created = false;
     for (let attempt = 0; attempt < 8; attempt += 1) {
         const latest = await getLatestNames();
+        const latestNames = Array.isArray(latest) ? [...latest] : null;
         const known = Array.isArray(latest) ? latest : (getKnownNames() || []);
         targetName = resolveUniqueWorldbookName(baseName, known);
         if (!targetName) {
@@ -953,7 +1085,13 @@ export async function createDatabaseMemoryWorldbookForCurrentCharacter({
             return { ok: false, reason: 'name' };
         }
         const locked = await withWorldbookWriteLock(targetName, async () => {
-            const inside = await getLatestNames();
+            let inside = latestNames;
+            if (Array.isArray(inside)) {
+                const memoryNames = getKnownNames();
+                if (Array.isArray(memoryNames)) inside = [...new Set([...inside, ...memoryNames])];
+            } else {
+                inside = await getLatestNames();
+            }
             if (Array.isArray(inside) && inside.some((name) => sameWorldbookName(name, targetName))) return { collision: true };
             try {
                 await saveBook(targetName, { entries: {} });
@@ -1005,7 +1143,13 @@ export async function createDatabaseMemoryWorldbookForCurrentCharacter({
         return { ok: false, reason: 'save', worldName: targetName };
     }
     let dialog = null;
-    try { dialog = await openCreatedDialog(targetName); } catch { /* Creation succeeded; dialog is supplementary. */ }
+    try {
+        dialog = await openCreatedDialog(targetName, {
+            avatar: cleanAvatar,
+            createdGroup: Boolean(assignment.created),
+            groupId: assignment.group?.id || '',
+        });
+    } catch { /* Creation succeeded; dialog is supplementary. */ }
     return {
         ok: true, worldName: targetName, avatar: cleanAvatar, charName: displayName,
         group: assignment.group, createdGroup: Boolean(assignment.created), dialog,

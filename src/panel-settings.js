@@ -1383,12 +1383,21 @@ function openSettingsModal() {
             showToast('error', err?.message || '无法打开数据库归类工具');
         }
     });
-    modal.querySelector('[data-create-db-memory]')?.addEventListener('click', async () => {
+    modal.querySelector('[data-create-db-memory]')?.addEventListener('click', async (event) => {
+        const trigger = event.currentTarget;
+        if (!trigger || trigger.disabled) return;
+        const originalDisabled = trigger.disabled;
+        const originalText = trigger.textContent;
+        trigger.disabled = true;
+        trigger.textContent = '正在创建…';
         try {
             const { createDatabaseMemoryWorldbookForCurrentCharacter } = await import('./panel-db-cleanup.js');
             await createDatabaseMemoryWorldbookForCurrentCharacter();
         } catch (err) {
             showToast('error', err?.message || '无法创建数据库记忆世界书');
+        } finally {
+            trigger.disabled = originalDisabled;
+            trigger.textContent = originalText;
         }
     });
 

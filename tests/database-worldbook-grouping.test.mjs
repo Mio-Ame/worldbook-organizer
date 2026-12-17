@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { installMockNativeFilterDom } from './core-prelude.mjs';
+import { installMockNativeFilterDom, normalizeSettings } from './core-prelude.mjs';
 import { isDedicatedDatabaseWorldbookPayload } from '../src/database-entry-detect.js';
 import {
     assignBookToDatabaseGroup,
@@ -232,11 +232,19 @@ test('created-book dialog shows the book name, copy button and database guidance
         assert.match(modal.querySelector('.wbo-db-memory-guidance')?.textContent || '', /前往数据库插件，将『写入目标世界书』选为此书即可/);
         const copyBtn = modal.querySelector('[data-db-memory-copy-name]');
         assert.equal(copyBtn?.textContent.trim(), '复制书名');
+        const footerButtons = [...modal.querySelectorAll('.wbo-db-memory-footer > .wbo-btn')];
+        assert.deepEqual(footerButtons.map((button) => button.textContent.trim()), ['撤销创建', '复制书名', '完成']);
+        assert.equal(footerButtons[0].classList.contains('wbo-btn-danger-ghost'), true);
+        assert.equal(footerButtons[1].classList.contains('wbo-btn-primary'), false);
+        assert.equal(footerButtons[2].classList.contains('wbo-btn-primary'), true);
+        assert.equal(modal.querySelector('.wbo-db-memory-footer')?.classList.contains('wbo-footer-pair'), false);
         copyBtn.click();
         for (let i = 0; i < 20 && toasts.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        for (let i = 0; i < 20 && copyBtn.textContent.trim() !== '已复制'; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
         assert.equal(copied, '勇者-数据库记忆');
+        assert.equal(copyBtn.textContent.trim(), '已复制');
         assert.deepEqual(toasts, [['success', '已复制书名']]);
-        modal.querySelector('.wbo-modal-close')?.click();
+        modal.querySelector('[data-db-memory-done]')?.click();
         assert.equal(document.querySelector('.wbo-db-memory-created-modal'), null);
     } finally {
         Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true });
@@ -357,4 +365,152 @@ test('new database maintenance entry points remain lazy and confined to settings
     assert.match(lifecycle, /__WBO_ENTRY_GROUPS_ACTIVE__ = value/);
     assert.match(lifecycle, /data-wbo-entry-groups', 'active'/);
     assert.match(lifecycle, /document\.documentElement\.removeAttribute\('data-wbo-entry-groups'\)/);
+});
+
+test('memory book creation silently rejects concurrent reentry, releases the lock and avoids a second full name refresh', async () => {
+    let releaseNames;
+    const namesGate = new Promise((resolve) => { releaseNames = resolve; });
+    const names = [];
+    const toasts = [];
+    let latestCalls = 0;
+    let saveCalls = 0;
+    let bindCalls = 0;
+    const baseDeps = {
+        avatar: 'hero.png',
+        characters: [{ avatar: 'hero.png', name: '勇者' }],
+        getLatestNames: async () => {
+            latestCalls += 1;
+            if (latestCalls === 1) await namesGate;
+            return [...names];
+        },
+        getKnownNames: () => [...names],
+        saveBook: async (name) => { saveCalls += 1; names.push(name); },
+        bindExtra: async () => { bindCalls += 1; return { ok: true }; },
+        getAppSettings: () => ({ groups: [], assignments: {}, charBookOverrides: {} }),
+        saveAppSettings: async () => {},
+        toast: (...args) => toasts.push(args),
+        openCreatedDialog: () => ({}),
+    };
+    const first = createDatabaseMemoryWorldbookForCurrentCharacter({ ...baseDeps });
+    const second = await createDatabaseMemoryWorldbookForCurrentCharacter({
+        ...baseDeps,
+        getLatestNames: async () => { throw new Error('busy reentry must not refresh or create'); },
+        saveBook: async () => { throw new Error('busy reentry must not save'); },
+    });
+    assert.deepEqual(second, { ok: false, reason: 'busy' });
+    assert.equal(latestCalls, 1, 'the busy call returns before any network wait');
+    assert.deepEqual(toasts, [], 'busy reentry is silent');
+    releaseNames();
+    const firstResult = await first;
+    assert.equal(firstResult.ok, true);
+    assert.equal(firstResult.worldName, '勇者-数据库记忆');
+    assert.equal(latestCalls, 1, 'a confirmed-free name is not fully refreshed a second time inside the lock');
+    assert.equal(saveCalls, 1);
+    assert.equal(bindCalls, 1);
+    assert.deepEqual(toasts, []);
+
+    const afterRelease = await createDatabaseMemoryWorldbookForCurrentCharacter({
+        ...baseDeps,
+        getLatestNames: async () => [...names],
+        saveBook: async (name) => { saveCalls += 1; names.push(name); },
+        bindExtra: async () => ({ ok: true }),
+    });
+    assert.equal(afterRelease.ok, true, 'the module lock is released after completion');
+    assert.notEqual(afterRelease.worldName, firstResult.worldName);
+    assert.equal(saveCalls, 2);
+});
+
+test('created-book dialog undo unbinds the character, deletes the new book, cleans WBO records and closes', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const bookName = '勇者-数据库记忆';
+    const settings = {
+        groups: [
+            { id: 'db-new', name: '数据库', mode: 'normal' },
+            { id: 'manual', name: '手工分组', mode: 'normal' },
+        ],
+        assignments: { [bookName]: 'db-new', Keep: 'manual' },
+        charBookOverrides: { [bookName]: 'exclude_from_char', Keep: 'exclude_from_char' },
+        pausedGroupStates: { 'db-new': { paused: true }, manual: { paused: false } },
+        pinnedGroupIds: ['db-new', 'manual'],
+        nativeGroupOrder: ['db-new', 'manual'],
+        nativeMixOrder: ['g:db-new', 'g:manual'],
+    };
+    const calls = [];
+    const toasts = [];
+    try {
+        const { modal } = openDatabaseMemoryCreatedDialog(bookName, {
+            toast: (...args) => toasts.push(args),
+            avatar: 'hero.png',
+            createdGroup: true,
+            groupId: 'db-new',
+            unbindExtra: async (avatar, name) => { calls.push(['unbind', avatar, name]); return { ok: true }; },
+            deleteBook: async (names) => { calls.push(['delete', ...names]); return { deleted: [...names], failed: [] }; },
+            getAppSettings: () => settings,
+            saveAppSettings: async () => { calls.push(['save']); },
+        });
+        const undoBtn = modal.querySelector('[data-db-memory-undo]');
+        assert.ok(undoBtn);
+        undoBtn.click();
+        assert.equal(undoBtn.disabled, true);
+        assert.equal(undoBtn.textContent, '正在撤销…');
+        for (let i = 0; i < 50 && toasts.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.deepEqual(calls, [['unbind', 'hero.png', bookName], ['delete', bookName], ['save']]);
+        assert.deepEqual(toasts, [['success', '已撤销创建并解除挂载']]);
+        assert.equal(document.querySelector('.wbo-db-memory-created-modal'), null, 'undo closes the completion dialog');
+        assert.equal(Object.hasOwn(settings.assignments, bookName), false);
+        assert.equal(Object.hasOwn(settings.charBookOverrides, bookName), false);
+        assert.equal(settings.assignments.Keep, 'manual');
+        assert.equal(settings.charBookOverrides.Keep, 'exclude_from_char');
+        assert.equal(settings.groups.some((group) => group.id === 'db-new'), false, 'freshly created empty database group is removed');
+        assert.equal(settings.groups.some((group) => group.id === 'manual'), true);
+        assert.equal(Object.hasOwn(settings.pausedGroupStates, 'db-new'), false);
+        assert.deepEqual(settings.pinnedGroupIds, ['manual']);
+        assert.deepEqual(settings.nativeGroupOrder, ['manual']);
+        assert.deepEqual(settings.nativeMixOrder, ['g:manual']);
+    } finally {
+        dom.restore();
+    }
+});
+
+test('settings create-memory button disables immediately, shows loading copy and restores original state', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const panelWindow = await import('../src/panel-window.js');
+    const { openSettingsModal } = await import('../src/panel-settings.js');
+    const prevCallbacks = panelWindow._callbacks;
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const settings = normalizeSettings({});
+    try {
+        panelWindow.bindPanelCallbacks({ getState: () => ({ settings, classification: null }), onMutation: async () => {} });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                characters: [],
+                extensionSettings: { worldbook_organizer: settings, worldbook_entry_groups: {} },
+                getWorldInfoNames: () => [],
+                getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+                saveSettingsDebounced: () => {},
+            }),
+        };
+        globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+        openSettingsModal();
+        const trigger = dom.doc.querySelector('[data-create-db-memory]');
+        assert.ok(trigger);
+        const originalText = trigger.textContent;
+        assert.equal(trigger.disabled, false);
+        trigger.click();
+        assert.equal(trigger.disabled, true, 'button disables synchronously on click');
+        assert.equal(trigger.textContent, '正在创建…');
+        trigger.click();
+        assert.equal(trigger.textContent, '正在创建…', 'disabled button ignores further clicks during creation');
+        for (let i = 0; i < 100 && trigger.disabled; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.equal(trigger.disabled, false);
+        assert.equal(trigger.textContent, originalText);
+    } finally {
+        panelWindow.bindPanelCallbacks(prevCallbacks);
+        panelWindow.closeSubModal({ all: true, force: true });
+        globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch;
+        else globalThis.fetch = prevFetch;
+        dom.restore();
+    }
 });
