@@ -158,7 +158,7 @@ test('mobile trigger CSS keeps compact gap and stripped placeholder copy', () =>
     const triggerRule = css.match(/\.wbo-mobile-editor-trigger \{([\s\S]*?)\n\}/);
     assert.ok(triggerRule);
     assert.match(triggerRule[1], /gap:\s*4px !important;/);
-    const source = read('src/native-filter.js');
+    const source = read('src/native-filter.js') + read('src/native-filter/runtime-state.js');
     assert.match(source, /const placeholderText = rawPlaceholder\.replace\([\s\S]*?\)\.trim\(\) \|\| rawPlaceholder;/);
     assert.match(source, /const rawPlaceholder = selectEl\.querySelector\('option\[value=""\]'\)\?\.textContent\?\.trim\(\)/);
     assert.match(source, /<span class="wbo-mobile-trigger-text">选择以编辑<\/span>/);

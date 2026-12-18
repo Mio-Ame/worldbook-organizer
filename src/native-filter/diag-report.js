@@ -1,3 +1,5 @@
+import { measureRowGeometry, collectRowGeometry, desktopGeometrySafe } from './dropdown-bar.js';
+export { measureRowGeometry, collectRowGeometry, desktopGeometrySafe };
 /**
  * Read-only diagnostic report builder & row-geometry sampler
  * (env / short / dev / full snapshots without mutating live DOM).
@@ -18,118 +20,16 @@ import {
     ACTIVE_GLOBAL_SECTION_ID,
     _diag,
     _dropdownOpenLog,
-    _foldUserKeys,
     _latestClassification,
     _latestSettings,
     detectEnhancedScriptSignals,
-    ensureDropdownInstanceId,
     isEnhancedScriptActive,
     readEditorEntrypoints,
-    recordDesktopDropdownDiagnostics,
-    themeIdentity,
-    themeLabel,
     updateDropdownInstance,
-} from '../native-filter.js';
-
-export function measureRowGeometry(root, row, label = '') {
-    if (!(root instanceof HTMLElement) || !(row instanceof HTMLElement) || !row.getClientRects().length) return null;
-    const rr = row.getBoundingClientRect();
-    const isHead = row.matches?.('li.select2-results__group, .wbo-dd-group-head, .wbo-mp-sec-head');
-    const title = row.querySelector('.wbo-mp-row-title, .wbo-s2-title, .wbo-group-name');
-    const text = row.querySelector('.wbo-mp-row-text, .wbo-s2-main');
-    const main = row.querySelector('.wbo-mp-row-main, .wbo-s2-item');
-    const star = row.querySelector('.wbo-mp-pin-btn, .wbo-s2-pin-btn');
-    const actions = row.querySelector('.wbo-mp-row-actions, .wbo-s2-right');
-    const tr = title?.getBoundingClientRect?.();
-    const rowPadLeft = Math.round(parseFloat(getComputedStyle(row).paddingLeft) || 0);
-    const textLeft = (() => {
-        // 分组标题不是行：统一按 padding 量（chevron 图标不算缩进），保证 R4 的 1px 判据。
-        if (isHead) return rowPadLeft;
-        if (tr) return Math.round(tr.left - rr.left);
-        try {
-            const firstText = [...row.querySelectorAll('*')].find((el) => el instanceof HTMLElement && (el.textContent || '').trim());
-            if (firstText) return Math.round(firstText.getBoundingClientRect().left - rr.left);
-            const range = document.createRange();
-            range.selectNodeContents(row);
-            return Math.round(range.getBoundingClientRect().left - rr.left);
-        } catch { return rowPadLeft; }
-    })();
-    return {
-        label,
-        // 标题节点缺失时用文本 Range 兜底：诊断里不允许出现 null / 0 的"量到外层"值。
-        titleLeft: textLeft,
-        measuredAs: title ? 'book-title' : isHead ? 'group-heading' : 'text-range',
-        titleViewportLeft: tr?.left ?? null,
-        titleListLeft: tr ? tr.left - root.getBoundingClientRect().left : null,
-        rowPadLeft,
-        textPadLeft: text ? Math.round(parseFloat(getComputedStyle(text).paddingLeft) || 0) : 0,
-        iconSlotWidth: main ? Math.round(parseFloat(getComputedStyle(main, '::before').width) || 0) : 0,
-        actions: star ? (() => {
-            const scroller = row.closest('#wbo-mp-list, .select2-results__options, .select2-results, .wbo-foreign-options');
-            const scrollbarWidth = scroller ? Math.max(0, Math.round(scroller.offsetWidth - scroller.clientWidth)) : 0;
-            const listVisibleRight = scroller ? Math.round(scroller.getBoundingClientRect().right - scrollbarWidth) : Math.round(rr.right);
-            const starRect = star.getBoundingClientRect();
-            return {
-                listVisibleRight,
-                rowRight: Math.round(rr.right),
-                starRight: Math.round(starRect.right),
-                gap: Math.round(listVisibleRight - starRect.right),
-                actionsWidth: actions ? Math.round(actions.getBoundingClientRect().width) : 0,
-                scrollbarWidth,
-            };
-        })() : null,
-    };
-}
-
-export function collectRowGeometry(results = null) {
-    const out = { picker: {}, desktop: {} };
-    try {
-        const picker = document.getElementById('wbo-mp-list');
-        if (picker) {
-            // W3：折叠态的块没有行 → 退到该块的标题按钮量一次，别把外层容器当行（titleLeft=0）。
-            const anchorOf = (section) => {
-                if (!section) return null;
-                return section.querySelector('.wbo-mp-row')
-                    || section.querySelector(':scope > .wbo-mp-sec-head')
-                    || section.querySelector('.wbo-mp-sec-head');
-            };
-            const globalsSec = picker.querySelector('[data-mp-globals-sec]')
-                || picker.querySelector('[data-mp-toggle="__globals__"]')?.closest('.wbo-mp-sec');
-            const favSec = picker.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
-            const normalSec = picker.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec)');
-            const globalsRow = anchorOf(globalsSec);
-            const favoritesRow = anchorOf(favSec);
-            const normalRow = anchorOf(normalSec);
-            const fallback = picker.querySelector('.wbo-mp-row') || picker.querySelector('.wbo-mp-sec-head');
-            for (const [key, row] of [['globals', globalsRow || fallback], ['favorites', favoritesRow || fallback], ['normal', normalRow || fallback]]) {
-                const geometry = measureRowGeometry(picker, row, key);
-                if (geometry) out.picker[key] = geometry;
-            }
-        }
-        const dropdown = results || document.querySelector('.select2-dropdown .select2-results__options');
-        if (dropdown) {
-            const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
-                .filter((row) => row.getClientRects().length);
-            // W3：块折叠时没有行 → 直接量该块标题（li 本身），别再回落到外层行。
-    const headOf = (gid) => {
-        const escapedGid = CSS.escape(String(gid));
-        return dropdown.querySelector(`li[data-wbo-dd-group="${escapedGid}"], .wbo-dd-group-head[data-wbo-dd-group="${escapedGid}"]`);
-    };
-            const globalsRow = rows.find((row) => row.dataset.wboFoldRowGroup === ACTIVE_GLOBAL_SECTION_ID
-                || row.closest('li[data-wbo-dd-group="__globals__"]') || row.querySelector('.wbo-s2-badge.is-global'))
-                || headOf(ACTIVE_GLOBAL_SECTION_ID) || rows[0];
-            const favoritesRow = rows.find((row) => row !== globalsRow && row.querySelector('.wbo-s2-pin-btn.is-pinned')
-                && row.dataset.wboFoldRowGroup !== ACTIVE_GLOBAL_SECTION_ID)
-                || headOf(SPECIAL_GROUPS.PINNED) || rows[1] || rows[0];
-            const normalRow = rows.find((row) => !row.querySelector('.wbo-s2-badge.is-global')) || rows[0];
-            for (const [key, row] of [['globals', globalsRow], ['favorites', favoritesRow], ['normal', normalRow]]) {
-                const geometry = measureRowGeometry(dropdown, row, key);
-                if (geometry) out.desktop[key] = geometry;
-            }
-        }
-    } catch { /* ignore */ }
-    return out;
-}
+} from './runtime-state.js';
+import { _foldUserKeys } from './fold-state.js';
+import { ensureDropdownInstanceId, themeIdentity, themeLabel } from './dropdown-bar.js';
+import { recordDesktopDropdownDiagnostics } from './picker-height.js';
 
 /** 只保留"用户真的操作过"的折叠键（V2/W5 判据）。 */
 export function pickSavedFoldKeys(map, userKeys = null) {
@@ -141,15 +41,6 @@ export function pickSavedFoldKeys(map, userKeys = null) {
         out[key] = value;
     }
     return out;
-}
-
-export function desktopGeometrySafe(geometry) {
-    const g = geometry || {};
-    return {
-        globals: g.globals || { reason: 'absent', absentBecause: 'no-globals-block' },
-        favorites: g.favorites || { reason: 'absent', absentBecause: 'no-favorites-block' },
-        normal: g.normal || { reason: 'absent', absentBecause: 'no-normal-group' },
-    };
 }
 
 export function diagDomSnapshot() {

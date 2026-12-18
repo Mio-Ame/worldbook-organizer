@@ -6,7 +6,26 @@
  * only. The hub re-imports whatever it still calls, so import sites outside did not change.
  */
 
-import { NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, PLUGIN_VERSION, _diag, _editorDetachedMap, _globalDetachedMap, _latestClassification, _latestSettings, describeDiagTarget, diagNow, elChainText, elTagClass, getDetachedWorldNames, getHostContext, getLiveWorldIndexMap, getPowerUserSettings, hasCompatibleDropdownScript, hashDiagLabel, isTauriTavern } from '../native-filter.js';
+import {
+    NATIVE_ACTION_HINT,
+    NATIVE_ACTION_TEXT,
+    NATIVE_WB_AREA_SELECTOR,
+    PLUGIN_VERSION,
+    _diag,
+    _editorDetachedMap,
+    _globalDetachedMap,
+    _latestClassification,
+    _latestSettings,
+    describeDiagTarget,
+    diagNow,
+    elChainText,
+    elTagClass,
+    getDetachedWorldNames,
+    getLiveWorldIndexMap,
+    hasCompatibleDropdownScript,
+    hashDiagLabel,
+} from './runtime-state.js';
+import { getHostContext, getPowerUserSettings, isTauriTavern } from '../host.js';
 import { _foreignGroupingStats } from './foreign-grouper.js';
 import { readCrumbs } from '../core/crumbs.js';
 import { getEffectiveHiddenGroupIds } from '../core.js';

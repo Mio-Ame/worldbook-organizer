@@ -1,5 +1,13 @@
-import { openGlobalCombosModal, paintCharacterBookToggle, toggleCharacterBooks } from '../panel-quick.js';
-import { _latestSettings, closeAllOpenWorldDropdowns } from '../native-filter.js';
+import { _latestSettings, closeAllOpenWorldDropdowns } from './runtime-state.js';
+
+// The quick panel owns the commands. Keep the dropdown observer independent of panel imports.
+let openGlobalCombosModal;
+let paintCharacterBookToggle;
+let toggleCharacterBooks;
+
+export function bindForeignComboActions(actions) {
+    ({ openGlobalCombosModal, paintCharacterBookToggle, toggleCharacterBooks } = actions);
+}
 
 export function createForeignComboShortcut(dock) {
     const button = document.createElement('button');

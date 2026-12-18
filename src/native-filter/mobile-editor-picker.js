@@ -28,69 +28,70 @@ import {
 } from './bar-mount.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
+    _dropdownMemory,
+    bareTopTier,
+    isDropdownGroupCollapsed,
+    manualFoldSet,
+    readDropdownGroupFold,
+    setDropdownGroupCollapsed,
+    mobileGlobalsFoldKey,
+} from './fold-state.js';
+import {
     MOBILE_PICKER_OVERLAY_ID,
     MOBILE_TRIGGER_ID,
     _closeMobileEditorPicker,
     _currentlyEditingWorld,
     _diag,
-    _dropdownMemory,
     _editorDetachedMap,
     _editorSelectObserver,
     _isApplying,
     _latestClassification,
     _latestSettings,
     _openCustomPickerClosers,
-    applyPickerListCap,
-    bareTopTier,
     bindDrawerSafeBubbleGuard,
-    bindDropdownPillsExpansion,
-    captureMobilePickerSnapshot,
     clearPendingSearchTimers,
-    createHostWorldbookSurfaceReference,
-    detectMobilePickerThemeClass,
     editingWorldForRender,
     ensureEditorOptionAttached,
     escHtml,
     flushPinDirtyOnClose,
     getLiveWorldIndexMap,
-    getOutsideDropdownPalette,
-    installListScrollAffordance,
-    isDropdownGroupCollapsed,
     isNativeMobileSelectMode,
     isPointInsideElementRect,
     isTabletViewport,
-    keepLeadingBareSectionVisible,
-    manualFoldSet,
     markPickerDismissTap,
     mountedGlobalsForRender,
-    noteDropdownLimitStats,
     notePickerOpenFocus,
-    readDropdownGroupFold,
     releaseGlobalSearchFocusOnce,
     releaseSearchFocusOnOpen,
-    rememberEditorListAnchor,
-    restoreEditorListPosition,
     setCloseMobileEditorPicker,
     setCurrentlyEditingWorld,
-    setDropdownGroupCollapsed,
     setIsApplying,
     setPendingClearedEditingWorld,
     syncEditorBeforeOpen,
-    syncMobileEditorCharacterRows,
     syncMobileEditorTriggerLabel,
     syncSelectOptionsWithLiveWorldNames,
-    syncWorldbookPickerFont,
     toggleWorldPinFromNative,
     updateDropdownInstance,
-} from '../native-filter.js';
-
-function mobileGlobalsFoldKey(activePillId) {
-    return activePillId
-        && activePillId !== SPECIAL_GROUPS.ALL
-        && activePillId !== EDITOR_GLOBALS_GROUP_ID
-        ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
-        : EDITOR_GLOBALS_GROUP_ID;
-}
+} from './runtime-state.js';
+import {
+    applyPickerListCap,
+    installListScrollAffordance,
+    keepLeadingBareSectionVisible,
+    noteDropdownLimitStats,
+} from './picker-height.js';
+import {
+    bindDropdownPillsExpansion,
+    captureMobilePickerSnapshot,
+    rememberEditorListAnchor,
+    restoreEditorListPosition,
+    syncMobileEditorCharacterRows,
+} from './dropdown-bar.js';
+import {
+    createHostWorldbookSurfaceReference,
+    detectMobilePickerThemeClass,
+    getOutsideDropdownPalette,
+    syncWorldbookPickerFont,
+} from './enhanced-theme.js';
 
 export function openMobileEditorPickerSheet() {
     _diag.lastRenderPath = 'mobile-picker';
@@ -641,7 +642,6 @@ export function openMobileEditorPickerSheet() {
             </div>
         `;
     };
-
 
     // The chat character's own books stay pinned above every pill, like the desktop picker.
     const getMobileCurrentCharBooks = () => {

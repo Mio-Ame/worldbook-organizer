@@ -255,7 +255,8 @@ test('R6.2 .gr-container-enhanced & #world_popup .gr-select2-display isolation +
 
 test('R6.3 & Challenger R2 static CSS/JS guardrails (.wbo-vis-popover min-width, compact 13px mobile search, no resize closePicker)', () => {
     const cssSrc = readStyleSource();
-    const nativeSrc = readFileSync(new URL('../src/native-filter.js', import.meta.url), 'utf8');
+    const nativeSrc = ['native-filter.js', 'native-filter/runtime-state.js', 'native-filter/mobile-editor-picker.js']
+        .map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')).join('\n');
 
     const visBlock = cssSrc.match(/\.wbo-vis-popover\s*\{[\s\S]*?\}/);
     assert.ok(visBlock, '.wbo-vis-popover block must exist in style.css');

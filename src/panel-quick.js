@@ -48,6 +48,7 @@ import {
     getActiveGlobalWorldSet,
     showToast,
 } from './host.js';
+import { bindForeignComboActions } from './native-filter/foreign-combo-shortcut.js';
 import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
 
 /** @type {{ prevBooks: string[], label: string } | null} */
@@ -1678,6 +1679,8 @@ function disconnectNativeCharBtnWidthObserver() {
     _charBtnWidthObserver?.disconnect();
     _charBtnWidthObserver = null;
 }
+
+bindForeignComboActions({ openGlobalCombosModal, paintCharacterBookToggle, toggleCharacterBooks });
 
 export {
     disconnectNativeCharBtnWidthObserver,

@@ -27,46 +27,52 @@ import { decorateEditorGroupHeads, syncDesktopEditorSectionDividers } from './ed
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
+    _dropdownMemory,
+    isDropdownGroupCollapsed,
+    manualFoldSet,
+    setDropdownGroupCollapsed,
+    toggleDropdownGroupCollapsed,
+} from './fold-state.js';
+import {
     SEARCH_MATCHES_GROUP_ID,
     _diag,
-    _dropdownMemory,
     _latestClassification,
     _latestSettings,
     _observersActive,
     _openDropdownCleanup,
     _openDropdownResultsObserver,
     _releaseNativeSearchLock,
-    applyDesktopResultsFit,
     bindDrawerSafeBubbleGuard,
     bindSelect2PinHandlers,
     cleanupStaleEnhancedArtifacts,
-    collectRowGeometry,
-    createDropdownFilterBar,
-    createHostWorldbookSurfaceReference,
-    desktopGeometrySafe,
-    ensureDropdownBar,
-    ensureDropdownInstanceId,
     ensureSelect2RowsHavePinBtn,
     findMetaByAnyName,
-    findScrollableListEl,
-    getOutsideDropdownPalette,
     hashDiagLabel,
-    isDropdownGroupCollapsed,
-    manualFoldSet,
     matchKnownWorldName,
     nextDropdownHostSeq,
-    rememberEditorListAnchor,
-    restoreEditorListPosition,
-    scheduleOpenSnapshot,
-    setDropdownGroupCollapsed,
     setOpenDropdownCleanup,
     setOpenDropdownResultsObserver,
     setReleaseNativeSearchLock,
-    storeDropdownBarCheck,
-    syncWorldbookPickerFont,
-    toggleDropdownGroupCollapsed,
     updateDropdownInstance,
-} from '../native-filter.js';
+} from './runtime-state.js';
+import { applyDesktopResultsFit } from './picker-height.js';
+import {
+    collectRowGeometry,
+    createDropdownFilterBar,
+    desktopGeometrySafe,
+    ensureDropdownBar,
+    ensureDropdownInstanceId,
+    findScrollableListEl,
+    rememberEditorListAnchor,
+    restoreEditorListPosition,
+    scheduleOpenSnapshot,
+    storeDropdownBarCheck,
+} from './dropdown-bar.js';
+import {
+    createHostWorldbookSurfaceReference,
+    getOutsideDropdownPalette,
+    syncWorldbookPickerFont,
+} from './enhanced-theme.js';
 
 export function cleanupOpenEditorDropdown() {
     if (_openDropdownResultsObserver) {

@@ -78,7 +78,7 @@ test('character replace native buttons no longer bind SmartTheme palette fallbac
 });
 
 test('enhanced dropdown samples #WorldInfo foreground and validates it against the tone base', () => {
-    const source = read('src/native-filter.js');
+    const source = read('src/native-filter/enhanced-theme.js');
     const responsive = read('styles/60-responsive-media.css');
     assert.match(source, /parseEnhancedColor\(getComputedStyle\(document\.getElementById\('WorldInfo'\) \|\| document\.body\)\.color\)/);
     assert.match(source, /enhancedContrastRatio\(effective, base\) >= 4\.5/);

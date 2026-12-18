@@ -6,7 +6,27 @@
  * only. The hub re-imports whatever it still calls, so import sites outside did not change.
  */
 
-import { SPECIAL_GROUPS, _latestClassification, _latestSettings, _observersActive, attachGroupedSelectControl, bindDrawerSafeBubbleGuard, bindSelect2PinHandlers, buildPopupGroupedSections, createDropdownFilterBar, customSelect2Matcher, ensureSelect2RowsHavePinBtn, escHtml, getCurrentCharacterAvatar, isNativeMobileSelectMode, mountDesktopBindingTheme, patchExistingSelect2InPlace, renderSelect2OptionResult, restoreSelect2Options, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { SPECIAL_GROUPS } from '../core.js';
+import {
+    _latestClassification,
+    _latestSettings,
+    _observersActive,
+    bindDrawerSafeBubbleGuard,
+    bindSelect2PinHandlers,
+    buildPopupGroupedSections,
+    customSelect2Matcher,
+    ensureSelect2RowsHavePinBtn,
+    escHtml,
+    isNativeMobileSelectMode,
+    patchExistingSelect2InPlace,
+    renderSelect2OptionResult,
+    restoreSelect2Options,
+    unbindDrawerSafeBubbleGuard,
+} from './runtime-state.js';
+import { attachGroupedSelectControl } from './grouped-select-control.js';
+import { createDropdownFilterBar } from './dropdown-bar.js';
+import { getCurrentCharacterAvatar } from '../host.js';
+import { mountDesktopBindingTheme } from './enhanced-theme.js';
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 
 export const _extrasCleanups = new Map();

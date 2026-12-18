@@ -1,3 +1,6 @@
+import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
+import { _containerObserverMap, _activeEnhancedObservers } from './runtime-state.js';
+export { _containerObserverMap, _activeEnhancedObservers };
 /**
  * observer utility helpers for the enhanced popovers.
  *
@@ -5,11 +8,18 @@
  * borrowed DOM and listeners are restored here when the enhancement closes or stops.
  */
 
-import { SCRIPT_THEME_PROPERTIES, _observersActive, cancelPendingSurfaceRefresh, captureOpenVisualSnapshot, detectEnhancedPopoverRole, enhanceCustomDropdownPopover, getEnhancedOptionNodes, getEnhancedPopoverOptionText, unbindDrawerSafeBubbleGuard } from '../native-filter.js';
+import { SCRIPT_THEME_PROPERTIES } from './enhanced-theme.js';
+import {
+    _observersActive,
+    detectEnhancedPopoverRole,
+    enhanceCustomDropdownPopover,
+    getEnhancedOptionNodes,
+    getEnhancedPopoverOptionText,
+    unbindDrawerSafeBubbleGuard,
+} from './runtime-state.js';
+import { captureOpenVisualSnapshot } from './dropdown-bar.js';
 
-export const _containerObserverMap = new WeakMap();
 /** @type {WeakMap<HTMLElement, MutationObserver>} */
-
 export const _hostObserverMap = new WeakMap();
 /** @type {Set<HTMLElement>} */
 
@@ -17,9 +27,6 @@ export const _observedContainers = new Set();
 /** @type {Set<HTMLElement>} */
 
 export const _observedHosts = new Set();
-/** @type {Set<MutationObserver>} */
-
-export const _activeEnhancedObservers = new Set();
 /** @type {Set<any>} */
 
 export const _activePopoverRestoreTimers = new Set();
@@ -42,7 +49,6 @@ export function listenOnBorrowed(target, type, listener, options) {
     target.dataset.wboBorrowedListeners = '1';
 }
 
-
 export function rememberBorrowedLayout(host) {
     const rows = new Set(getEnhancedOptionNodes(host));
     const previous = _borrowedLayouts.get(host);
@@ -56,7 +62,6 @@ export function rememberBorrowedLayout(host) {
     _borrowedLayouts.set(host, { rows, children });
     host.dataset.wboBorrowedLayout = '1';
 }
-
 
 export function restoreBorrowedPopover(container) {
     if (!container) return;
@@ -128,7 +133,6 @@ export function restoreBorrowedPopover(container) {
     delete container._wboOnPinChanged;
 }
 
-
 function restoreBorrowedLayout(host) {
     const layout = _borrowedLayouts.get(host);
     if (!layout) return;
@@ -143,7 +147,6 @@ function restoreBorrowedLayout(host) {
     });
     _borrowedLayouts.delete(host);
 }
-
 
 export function scheduleEnhancedRaf(cb) {
     if (!_observersActive || typeof requestAnimationFrame !== 'function') return null;
@@ -161,7 +164,6 @@ export function scheduleEnhancedRaf(cb) {
     return id;
 }
 
-
 function isWboInjectedMutationNode(node) {
     if (!(node instanceof Element)) return false;
     return Boolean(
@@ -174,7 +176,6 @@ function isWboInjectedMutationNode(node) {
     );
 }
 
-
 export function markIfPersistentPopover(el) {
     // WHY: Our detached search panel hides a direct-row list, not the host popup's open lifecycle (R3/R13).
     if (el?._wboSearchPanelListHost === el && el._wboSearchPanel?.isConnected && !el.hidden) return;
@@ -183,7 +184,6 @@ export function markIfPersistentPopover(el) {
         delete el.dataset.wboGlobalOpen;
     }
 }
-
 
 function hasNonWboMutation(mutations) {
     if (!Array.isArray(mutations) || mutations.length === 0) return true;
@@ -198,7 +198,6 @@ function hasNonWboMutation(mutations) {
     }
     return false;
 }
-
 
 export function scheduleContainerReEnhance(containerEl) {
     if (!_observersActive || !(containerEl instanceof HTMLElement) || _pendingContainerEnhance.has(containerEl)) return;
@@ -222,7 +221,6 @@ export function scheduleContainerReEnhance(containerEl) {
         _pendingContainerEnhance.delete(containerEl);
     }
 }
-
 
 /**
  * 从 mutation 记录里挑出"可能是选项行"的新增节点（AGENTS §25 / 卡顿 M5）。
@@ -290,7 +288,6 @@ export function handleEnhancedContainerMutations(containerEl, mutations) {
     });
     if (missing) scheduleContainerReEnhance(containerEl);
 }
-
 
 export function ensureEnhancedContainerObserver(containerEl) {
     if (!_observersActive || !(containerEl instanceof HTMLElement) || _containerObserverMap.has(containerEl)) return;

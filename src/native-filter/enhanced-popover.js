@@ -1,3 +1,4 @@
+import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 /**
  * Third-party enhanced dropdown popover adapter (borrowed container grouping,
  * search preservation, synthetic global/favorites blocks, pin delegation, and theme sync).
@@ -43,46 +44,48 @@ import {
 } from './enhanced-observer-utils.js';
 import {
     EDITOR_GLOBALS_GROUP_ID,
+    _dropdownMemory,
+    bareTopTier,
+    isDropdownGroupCollapsed,
+    setDropdownGroupCollapsed,
+} from './fold-state.js';
+import {
     ENHANCED_POPOVER_SELECTORS,
     ENHANCED_STYLE_SELECTOR,
     _currentlyEditingWorld,
     _diag,
-    _dropdownMemory,
     _enhancedSearchKeyboardIntent,
     _latestClassification,
     _latestSettings,
     _observersActive,
     _activeGlobalSyncDisposers,
-    bareTopTier,
     bindDrawerSafeBubbleGuard,
-    cancelPendingSurfaceRefresh,
-    clearEnhancedPresetGroups,
     closeAllOpenWorldDropdowns,
-    createDropdownFilterBar,
     currentChatCharName,
     detectEnhancedPopoverRole,
-    enhancePresetDropdownGroups,
     escHtml,
     findMetaByAnyName,
-    findScrollableListEl,
     getEnhancedOptionNodes,
     getEnhancedPopoverOptionText,
     getGlobalSelectEls,
-    isDropdownGroupCollapsed,
     matchKnownWorldName,
-    mountEnhancedDropdownBar,
     rememberDropdownPill,
-    rememberEditorListAnchor,
     resolveEnhancedRowMeta,
-    restoreEditorListPosition,
-    setDropdownGroupCollapsed,
-    syncEnhancedHostTheme,
     syncEnhancedPinButton,
     syncEnhancedWorldOptionTitle,
-    syncPickerFontFollow,
     toggleWorldPinFromNative,
     unbindDrawerSafeBubbleGuard,
-} from '../native-filter.js';
+} from './runtime-state.js';
+import {
+    clearEnhancedPresetGroups,
+    createDropdownFilterBar,
+    enhancePresetDropdownGroups,
+    findScrollableListEl,
+    mountEnhancedDropdownBar,
+    rememberEditorListAnchor,
+    restoreEditorListPosition,
+} from './dropdown-bar.js';
+import { syncEnhancedHostTheme, syncPickerFontFollow } from './enhanced-theme.js';
 
 export function enhanceCustomDropdownPopover(containerEl) {
     _diag.lastRenderPath = 'enhanced-script';

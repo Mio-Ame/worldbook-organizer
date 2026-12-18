@@ -6,7 +6,7 @@ import { installMockNativeFilterDom } from './core-prelude.mjs';
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('filter bar disposers and lifecycle cleanup hooks are wired across dropdown surfaces', () => {
-    const nativeFilter = read('src/native-filter.js');
+    const nativeFilter = read('src/native-filter.js') + read('src/native-filter/dropdown-bar.js') + read('src/native-filter/runtime-state.js') + read('src/native-filter/enhanced-theme.js');
     const editorDropdown = read('src/native-filter/editor-dropdown.js');
     const desktopExtras = read('src/native-filter/desktop-extras.js');
     const enhancedPopover = read('src/native-filter/enhanced-popover.js');

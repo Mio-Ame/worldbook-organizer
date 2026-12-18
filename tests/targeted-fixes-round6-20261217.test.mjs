@@ -146,7 +146,7 @@ test('global dropdown fold uses in-place DOM fast path and defers diagnostic mea
 });
 
 test('pill expansion does not remeasure expanded rail or rerun resize work during its guard', () => {
-    const native = read('src/native-filter.js');
+    const native = read('src/native-filter/dropdown-bar.js');
     const start = native.indexOf('function bindDropdownPillsExpansion(');
     const end = native.indexOf('function bindDropdownPillsExpansion(', start + 10);
     const fn = native.slice(start, end > start ? end : start + 9000);

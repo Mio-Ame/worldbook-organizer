@@ -18,37 +18,36 @@ import { liveDialogSelectFor } from './diagnostics.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
-    _dropdownMemory,
     _latestClassification,
     _latestSettings,
     _openCustomPickerClosers,
     _pendingSearchTimers,
-    applyPickerListCap,
     bindDrawerSafeBubbleGuard,
-    bindDropdownPillsExpansion,
     buildPopupGroupedSections,
     clearPendingSearchTimers,
     closeAllOpenWorldDropdowns,
     consumeRecentDismissedTap,
-    createHostWorldbookSurfaceReference,
-    detectMobilePickerThemeClass,
     diagNow,
     elTagClass,
     escHtml,
-    fitBookLabels,
     flushPinDirtyOnClose,
-    getOutsideDropdownPalette,
     getPrimaryGlobalSelectEl,
-    installListScrollAffordance,
     isNativeMobileSelectMode,
     isPointInsideElementRect,
     isTabletViewport,
-    mirrorNativeSelectAppearance,
-    noteDropdownLimitStats,
-    syncWorldbookPickerFont,
     toggleWorldPinFromNative,
     updateDropdownInstance,
-} from '../native-filter.js';
+} from './runtime-state.js';
+import { _dropdownMemory } from './fold-state.js';
+import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
+import { bindDropdownPillsExpansion, fitBookLabels } from './dropdown-bar.js';
+import {
+    createHostWorldbookSurfaceReference,
+    detectMobilePickerThemeClass,
+    getOutsideDropdownPalette,
+    mirrorNativeSelectAppearance,
+    syncWorldbookPickerFont,
+} from './enhanced-theme.js';
 
 /**
  * Attach a clean, in-place anchored grouped+searchable dropdown trigger to ANY native `<select>`

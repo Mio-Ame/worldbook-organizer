@@ -188,7 +188,7 @@ test('dropdown material cache hits apply snapshots without reference sampling an
 });
 
 test('host reference cache lookup happens before probe creation and perf fast paths are guarded', () => {
-    const native = read('src/native-filter.js');
+    const native = read('src/native-filter.js') + read('src/native-filter/enhanced-theme.js');
     const cacheLookup = native.indexOf('getCachedDropdownMaterial(cacheKey)');
     const selectors = native.indexOf('const selectors = [', native.indexOf('function createHostWorldbookSurfaceReference'));
     assert.ok(cacheLookup > 0 && selectors > cacheLookup, 'cache hit must return before connected/probe surface lookup');

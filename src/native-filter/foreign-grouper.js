@@ -13,7 +13,22 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
-import { _latestClassification, _latestSettings, _diag, captureOpenVisualSnapshot, createDropdownFilterBar, createHostWorldbookSurfaceReference, getOutsideDropdownPalette, isNativeMobileSelectMode, isTabletViewport, measureRowGeometry, setDropdownGroupCollapsed, syncPickerFontFollow, toggleWorldPinFromNative, updateDropdownInstance } from '../native-filter.js';
+import {
+    _latestClassification,
+    _latestSettings,
+    _diag,
+    isNativeMobileSelectMode,
+    isTabletViewport,
+    toggleWorldPinFromNative,
+    updateDropdownInstance,
+} from './runtime-state.js';
+import { captureOpenVisualSnapshot, createDropdownFilterBar, measureRowGeometry } from './dropdown-bar.js';
+import {
+    createHostWorldbookSurfaceReference,
+    getOutsideDropdownPalette,
+    syncPickerFontFollow,
+} from './enhanced-theme.js';
+import { setDropdownGroupCollapsed } from './fold-state.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
 import { isBookVisibleInSelector } from '../core/classify.js';

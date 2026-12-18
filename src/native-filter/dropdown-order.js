@@ -7,7 +7,10 @@
  */
 
 import { pushDiagTrace } from './diagnostics.js';
-import { ACTIVE_GLOBAL_SECTION_ID, EDITOR_GLOBALS_GROUP_ID, SPECIAL_GROUPS, _currentlyEditingWorld, _latestClassification, getCurrentEditorWorldName, orderSectionsForExternalDropdown } from '../native-filter.js';
+import { ACTIVE_GLOBAL_SECTION_ID, _currentlyEditingWorld, _latestClassification } from './runtime-state.js';
+import { EDITOR_GLOBALS_GROUP_ID } from './fold-state.js';
+import { SPECIAL_GROUPS, orderSectionsForExternalDropdown } from '../core.js';
+import { getCurrentEditorWorldName } from '../host.js';
 
 export function repairNativeRowActionAttrs(scope = null) {
     try {

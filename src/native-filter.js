@@ -1,6 +1,3 @@
-import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
-import { installReplaceCharacterComparison } from './panel-character-replace.js';
-import { syncIconClass } from './group-chevron-icon.js';
 /**
  * Worldbook Organizer — Native SillyTavern / TauriTavern selector filter & display layer.
  *
@@ -26,90 +23,266 @@ import { syncIconClass } from './group-chevron-icon.js';
  *    - Lightweight MutationObserver injects a filter bar that hides OTHER characters'
  *      worldbooks by default while preserving the current character's own books.
  */
-
 import {
-    SPECIAL_GROUPS,
-    allGroupsExpandLimit,
+    _latestSettings,
+    _latestClassification,
+    detectEnhancedScriptSignals,
+    ENHANCED_POPOVER_SELECTORS,
+    detectEnhancedPopoverRole,
+    getGlobalSelectEls,
+    MOBILE_TRIGGER_ID,
+    _duplicateGlobalDetached,
+    getPrimaryGlobalSelectEl,
+    _globalDetachedMap,
+    isGlobalSelectElement,
+    _editorDetachedMap,
+    _diag,
+    _currentlyEditingWorld,
+    MOBILE_PICKER_OVERLAY_ID,
+    customSelect2Matcher,
+    matchesGlobalDropdownGroup,
+    _activeGlobalPillId,
+    getLiveWorldIndexMap,
+    isSelectElement,
+    isNativeMobileSelectMode,
+    syncSelectOptionsWithLiveWorldNames,
+    patchExistingSelect2InPlace,
+    renderSelect2OptionResult,
+    closeAllOpenWorldDropdowns,
+    _pendingClearedEditingWorld,
+    syncMobileEditorTriggerLabel,
+    _closeMobileEditorPicker,
+    consumeRecentDismissedTap,
+    getBoundEditorDisplay,
+    getEditorSelect2Copies,
+    _isApplying,
+    _editorSelectObserver,
+    _openDropdownResultsObserver,
+    _openGlobalDropdownCleanups,
+    _activeEnhancedObservers,
+    _observersActive,
+    cleanupStaleEnhancedArtifacts,
+    invalidateScriptTreesCache,
+    NATIVE_WB_AREA_SELECTOR,
+    getDetachedWorldNames,
+    ENHANCED_STYLE_SELECTOR,
+    cleanupOpenGlobalDropdown,
+    consumePickerDismissClick,
+    bindDrawerSafeBubbleGuard,
+    _activeGlobalSyncDisposers,
+    _openCustomPickerClosers,
+    _containerObserverMap,
+    restoreSelect2Options,
+    unbindDrawerSafeBubbleGuard,
+    hasCompatibleDropdownScript,
+    isTabletViewport,
+    updateDropdownInstance,
+    ACTIVE_GLOBAL_SECTION_ID,
+    NATIVE_ACTION_HINT,
+    NATIVE_ACTION_TEXT,
+    SEARCH_MATCHES_GROUP_ID,
+    _dropdownOpenLog,
+    _enhancedSearchKeyboardIntent,
+    _openDropdownCleanup,
+    _pendingSearchTimers,
+    _releaseNativeSearchLock,
+    _sessionGlobalPillId,
+    buildPopupGroupedSections,
+    clearPendingSearchTimers,
+    currentChatCharName,
+    describeDiagTarget,
+    diagNow,
+    editingWorldForRender,
+    elChainText,
+    elTagClass,
+    ensureSelect2RowsHavePinBtn,
+    escHtml,
+    findMetaByAnyName,
+    getEnhancedOptionNodes,
+    getEnhancedPopoverOptionText,
+    hashDiagLabel,
+    isPointInsideElementRect,
+    markPickerDismissTap,
+    matchKnownWorldName,
+    mountedGlobalsForRender,
+    nextDropdownHostSeq,
+    nextGlobalSelectInstanceId,
+    readEditorEntrypoints,
+    resolveEnhancedRowMeta,
+    setActiveGlobalPillId,
+    setCloseMobileEditorPicker,
+    setIsApplying,
+    setOpenDropdownCleanup,
+    setOpenDropdownResultsObserver,
+    setPendingClearedEditingWorld,
+    setReleaseNativeSearchLock,
+    setSessionGlobalPillId,
+    syncEnhancedPinButton,
+    syncEnhancedWorldOptionTitle,
+    bindNativeFilterActions,
+    setEditingWorldValue,
+    setLatestClassification,
+    setLatestSettings,
+    setObserversActive,
+    setEnhancedSearchKeyboardIntent,
+    setSharedPopoverOpening,
+    setEditorSelectObserver,
+} from './native-filter/runtime-state.js';
+import {
+    togglePinnedBook,
     compareZhCn,
+    orderSectionsForExternalDropdown,
     getEffectiveHiddenGroupIds,
     shouldRevealAllExcludedGroups,
-    isBookVisibleInCharBindPopup,
     isBookVisibleInSelector,
-    orderSectionsForExternalDropdown,
-    togglePinnedBook,
+    SPECIAL_GROUPS,
 } from './core.js';
-import { getActiveGlobalWorldSet, getCharLoreEntries, getCurrentCharacterAvatar, getCurrentEditorWorldName, getHostContext, getPowerUserSettings, getWorldNames, isTauriTavern, saveSettings } from './host.js';
-import { isPhoneLike } from './core/env.js';
-import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
+import {
+    saveSettings,
+    getCurrentEditorWorldName,
+    getCurrentCharacterAvatar,
+    getActiveGlobalWorldSet,
+    getHostContext,
+    getCharLoreEntries,
+    getPowerUserSettings,
+    isTauriTavern,
+} from './host.js';
+import {
+    trackDiagEnvironment,
+    pushDiagTrace,
+    buildConsistencyAudit,
+    installDrawerWatcher,
+    installErrorCapture,
+    pushDiagUi,
+    noteNativeGestureDown,
+    noteRenderTakeoverSample,
+    isOwnUiElement,
+    nativeActionLike,
+    resolveNativeActionTarget,
+    dialogOf,
+    noteNativeDialogFollowUp,
+    _gestureActive,
+    noteUnresolvedRowClick,
+    diagRowCount,
+    rowRefOf,
+    rowSetFingerprint,
+    snapshotNativeEntryState,
+    gestureSummary,
+    describeOpenDialog,
+    sanitizeDiagText,
+    disposeDrawerWatcher,
+    disposeGestureTailRecorders,
+} from './native-filter/diagnostics.js';
+import {
+    hasPaintedDropdownBox,
+    mirrorNativeSelectAppearance,
+    cancelPendingSurfaceRefresh,
+    scheduleSurfaceRefresh,
+    syncEnhancedHostTheme,
+    SCRIPT_THEME_PROPERTIES,
+    syncPickerFontFollow,
+    mountDesktopBindingTheme,
+    createHostWorldbookSurfaceReference,
+    detectMobilePickerThemeClass,
+    getOutsideDropdownPalette,
+    syncWorldbookPickerFont,
+} from './native-filter/enhanced-theme.js';
+import {
+    resolveDropdownNode,
+    disposeAllDropdownSurfaces,
+    clearDropdownMaterialCache,
+} from './native-filter/bar-mount.js';
+import {
+    scheduleContainerReEnhance,
+    scheduleEnhancedRaf,
+    markIfPersistentPopover,
+    ensureEnhancedContainerObserver,
+    _activePopoverRestoreTimers,
+    _pendingContainerEnhance,
+    _activeEnhancedRafs,
+    _observedContainers,
+    _observedHosts,
+    _hostObserverMap,
+    restoreBorrowedPopover,
+} from './native-filter/enhanced-observer-utils.js';
+import {
+    groupedSelectControls,
+    detachGroupedSelectControl,
+    attachGroupedSelectControl,
+    closeGroupedSelectControl,
+} from './native-filter/grouped-select-control.js';
+import {
+    _foldUserKeys,
+    _dropdownMemory,
+    bareTopTier,
+    setDropdownGroupCollapsed,
+    EDITOR_GLOBALS_GROUP_ID,
+    isDropdownGroupCollapsed,
+    manualFoldSet,
+    readDropdownGroupFold,
+    toggleDropdownGroupCollapsed,
+} from './native-filter/fold-state.js';
 import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
-import { restoreContentAnchor, scrollContentToItem, scrollNativeWorldEntry } from './content-scroll.js';
-import { getEntryGroupingApi } from './entry-groups/loader.js';
-import { closeGroupVisibilityPopover } from './panel-window.js';
-import { readScriptPinKeys, matchesScriptPin } from './enhanced-script-pins.js';
-import { computeDropdownHeight, pxSpread } from './native-filter/dropdown-height.js';
-import { enforceSelect2GroupOrder, enforceShellGroupOrder, repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
-import { _gestureActive, buildConsistencyAudit, collectNativeEntryDiagnostics, collectPickerBoxStats, collectRenderTakeoverDiagnostics, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, disposeDrawerWatcher, disposeGestureTailRecorders, noteRenderTakeoverSample, readRenderTakeover, describeOpenDialog, detectDiagnosticEnv, diagConsistencyCheck, diagRowCount, dialogOf, gestureSummary, installDrawerOpenGuard, installDrawerWatcher, installErrorCapture, isOwnUiElement, recordStickyProbe, liveDialogSelectFor, nativeActionLike, noteNativeDialogFollowUp, noteNativeGestureDown, noteUnresolvedRowClick, pushDiagAction, pushDiagTrace, pushDiagUi, resolveNativeActionTarget, rowRefOf, rowSetFingerprint, sanitizeDiagText, snapshotDiagStage, snapshotNativeEntryState, trackDiagEnvironment } from './native-filter/diagnostics.js';
-import { refreshForeignGroupingIfNeeded, sampleDropdownBarControls, sampleDropdownControls, scheduleForeignGrouping, syncForeignPrimaryParity, teardownForeignGrouping, watchForeignDropdownOpen } from './native-filter/foreign-grouper.js';
-import { classifyDropdownCauses } from './native-filter/dropdown-audit.js';
-import { BAR_HOST_SELECTOR, clearDropdownMaterialCache, disposeAllDropdownSurfaces, dropdownGeometryAnchors, dropdownMaterialCacheKey, ensureDropdownSurface, getCachedDropdownMaterial, mountBarIntoDropdown, paintDropdownToolbarSurface, readDropdownBackground, readDropdownToolbar, resolveDropdownNode, syncDropdownTypography } from './native-filter/bar-mount.js';
-import { captureSelect2Fold, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './native-filter/fold-control.js';
-import { groupCountsByName, groupsFromHeads, groupsFromSections, groupsRawFromSections } from './native-filter/group-source.js';
-import { pushCrumb } from './core/crumbs.js';
-import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from './core/diag-stats.js';
-import { _extrasCleanups, _extrasWaitTimers, enhanceCharBindPopup, enhanceStandardWorldSelectPopup } from './native-filter/desktop-extras.js';
-import { _activeEnhancedObservers, _activeEnhancedRafs, _activePopoverRestoreTimers, _containerObserverMap, _hostObserverMap, _observedContainers, _observedHosts, _pendingContainerEnhance, ensureEnhancedContainerObserver, handleEnhancedContainerMutations, listenOnBorrowed, markIfPersistentPopover, rememberBorrowedLayout, restoreBorrowedPopover, scheduleContainerReEnhance, scheduleEnhancedRaf } from './native-filter/enhanced-observer-utils.js';
-import { attachGroupedSelectControl, closeGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './native-filter/grouped-select-control.js';
-import { noteForeignBookJumpPress, syncForeignBookJump, syncForeignBookJumpDocks } from './native-filter/foreign-book-jump.js';
 import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
+import {
+    syncForeignBookJump,
+    noteForeignBookJumpPress,
+    syncForeignBookJumpDocks,
+} from './native-filter/foreign-book-jump.js';
+import { repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
+import {
+    refreshForeignGroupingIfNeeded,
+    watchForeignDropdownOpen,
+    scheduleForeignGrouping,
+    teardownForeignGrouping,
+} from './native-filter/foreign-grouper.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
+import { scrollNativeWorldEntry } from './content-scroll.js';
+import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
+import {
+    ensureDropdownInstanceId,
+    captureOpenVisualSnapshot,
+    clearEnhancedPresetGroups,
+    recordDropdownSnapshot,
+    bindDropdownPillsExpansion,
+    captureMobilePickerSnapshot,
+    collectRowGeometry,
+    createDropdownFilterBar,
+    desktopGeometrySafe,
+    enhancePresetDropdownGroups,
+    ensureDropdownBar,
+    findScrollableListEl,
+    fitBookLabels,
+    measureRowGeometry,
+    mountEnhancedDropdownBar,
+    rememberEditorListAnchor,
+    restoreEditorListPosition,
+    scheduleOpenSnapshot,
+    storeDropdownBarCheck,
+    syncMobileEditorCharacterRows,
+    themeIdentity,
+    themeLabel,
+} from './native-filter/dropdown-bar.js';
+import { installReplaceCharacterComparison } from './panel-character-replace.js';
+import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
+import { buildDiagnosticReport } from './native-filter/diag-report.js';
+import { enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
-import { cleanupOpenEditorDropdown, enhanceOpenEditorDropdown } from './native-filter/editor-dropdown.js';
 import { enhanceCustomDropdownPopover } from './native-filter/enhanced-popover.js';
-import { buildDiagnosticReport, collectRowGeometry, desktopGeometrySafe, diagDomSnapshot, measureRowGeometry, pickSavedFoldKeys } from './native-filter/diag-report.js';
-
-/** Group id for the "mounted global worldbooks" block; matches the manager's section id. */
-const ACTIVE_GLOBAL_SECTION_ID = '__active_globals__';
-/** Group id for the editor dropdown's mounted-globals block (shown once 3+ globals are mounted). */
-const EDITOR_GLOBALS_GROUP_ID = '__globals__';
-/** Temporary block holding search hits that live outside the opened group. */
-const SEARCH_MATCHES_GROUP_ID = '__search_matches__';
-
-/** @type {WeakMap<HTMLElement, () => void>} */
-const _bubbleGuardCleanupMap = new WeakMap();
-
-/**
- * Prevent `mousedown`, `touchstart`, and `click` events inside floating popovers/sheets
- * from bubbling to `document.documentElement` (`<html>`) and collapsing ST `.openDrawer`s.
- * Always bubble phase (`false`).
- * @param {HTMLElement | null} rootEl
- */
-function bindDrawerSafeBubbleGuard(rootEl) {
-    if (!(rootEl instanceof HTMLElement) || rootEl.dataset.wboBubbleGuarded === '1') return;
-    rootEl.dataset.wboBubbleGuarded = '1';
-    const stopBubble = (ev) => ev.stopPropagation();
-    rootEl.addEventListener('mousedown', stopBubble, false);
-    rootEl.addEventListener('touchstart', stopBubble, { capture: false, passive: true });
-    rootEl.addEventListener('click', stopBubble, false);
-    _bubbleGuardCleanupMap.set(rootEl, () => {
-        rootEl.removeEventListener('mousedown', stopBubble, false);
-        rootEl.removeEventListener('touchstart', stopBubble, false);
-        rootEl.removeEventListener('click', stopBubble, false);
-    });
-}
-
-/**
- * Cleanly remove the bubble guard from a reused container if it is repurposed
- * for a non-worldbook `<select>` (such as `#world_info_sort_order`).
- * @param {HTMLElement | null} rootEl
- */
-function unbindDrawerSafeBubbleGuard(rootEl) {
-    if (!(rootEl instanceof HTMLElement)) return;
-    const cleanup = _bubbleGuardCleanupMap.get(rootEl);
-    if (cleanup) {
-        try { cleanup(); } catch { /* ignore */ }
-        _bubbleGuardCleanupMap.delete(rootEl);
-    }
-    delete rootEl.dataset.wboBubbleGuarded;
-}
+import {
+    _extrasCleanups,
+    enhanceCharBindPopup,
+    enhanceStandardWorldSelectPopup,
+    _extrasWaitTimers,
+} from './native-filter/desktop-extras.js';
+import {
+    installListScrollAffordance,
+    applyDesktopResultsFit,
+    applyPickerListCap,
+    keepLeadingBareSectionVisible,
+    noteDropdownLimitStats,
+    recordDesktopDropdownDiagnostics,
+} from './native-filter/picker-height.js';
 
 /** Tall touch screens in portrait (e.g. iPad); phones and desktops keep their original sizing. */
 function isTallTouchPortraitViewport() {
@@ -119,114 +292,12 @@ function isTallTouchPortraitViewport() {
     return coarse && vw > 680 && vh > vw && vh >= 900;
 }
 
-/** @type {{ x: number, y: number, at: number } | null} */
-let _pickerDismissTap = null;
-
-/** Remember the tap that closed a backdrop picker so its trailing click doesn't close the host drawer. */
-function markPickerDismissTap(ev) {
-    _pickerDismissTap = Number.isFinite(ev?.clientX) && Number.isFinite(ev?.clientY)
-        ? { x: ev.clientX, y: ev.clientY, at: Date.now() }
-        : null;
-}
-
-function consumePickerDismissClick(ev) {
-    const tap = _pickerDismissTap;
-    if (!tap) return false;
-    _pickerDismissTap = null;
-    if (!ev?.isTrusted || Date.now() - tap.at > 800) return false;
-    const t = ev.target instanceof Element ? ev.target : null;
-    // A tap on a real control under the old backdrop is its own action, not a stray dismiss click.
-    if (t?.closest?.('button, a, input, select, textarea, label, [role="button"], .gr-option, .select2-container')) return false;
-    return Math.hypot((ev.clientX ?? tap.x) - tap.x, (ev.clientY ?? tap.y) - tap.y) <= 24;
-}
-
 let _pinDirtyOnClose = false;
-/** @type {Set<() => void>} */
-const _openCustomPickerClosers = new Set();
-/** @type {(() => void) | null} */
-let _closeMobileEditorPicker = null;
 
 function flushPinDirtyOnClose() {
     if (_pinDirtyOnClose && _latestSettings && _latestClassification) {
         _pinDirtyOnClose = false;
         applyAllNativeWorldFilters(_latestClassification, _latestSettings);
-    }
-}
-
-/**
- * Close any open SillyTavern / plugin worldbook dropdowns (Select2, mobile picker,
- * popup grouped picker, or external custom popovers) so they never overlap or block
- * another selector when switching focus.
- * @param {{ except?: 'global' | 'editor' | null }} [opts]
- */
-export function closeAllOpenWorldDropdowns({ except = null } = {}) {
-    // Our search panel floats above the popover, so it has to go with it.
-    document.querySelectorAll('.wbo-enhanced-search-panel').forEach((el) => el.remove());
-    // Release the drawer guards installed by every enhanced popover that was opened.
-    document.querySelectorAll('[data-wbo-popover-role]').forEach((el) => {
-        el._wboDrawerGuard?.dispose?.();
-        el._wboDrawerGuard = null;
-    });
-    const $ = globalThis.jQuery;
-    if ($ && except !== 'editor') {
-        try {
-            const $ed = $('#world_editor_select');
-            if ($ed.data('select2')?.isOpen?.()) {
-                $ed.select2('close');
-            }
-        } catch { /* ignore */ }
-    }
-    if ($ && except !== 'global') {
-        try {
-            for (const gl of getGlobalSelectEls()) {
-                const $gl = $(gl);
-                if ($gl.data('select2')?.isOpen?.()) {
-                    $gl.select2('close');
-                }
-            }
-        } catch { /* ignore */ }
-    }
-
-    for (const closer of [..._openCustomPickerClosers]) {
-        try {
-            closer({ except });
-        } catch { /* ignore */ }
-    }
-
-    if (except !== 'editor') {
-        if (_closeMobileEditorPicker) {
-            _closeMobileEditorPicker();
-        } else {
-            document.getElementById(MOBILE_PICKER_OVERLAY_ID)?.remove();
-            document.getElementById(MOBILE_TRIGGER_ID)?.classList.remove('is-open');
-        }
-    }
-
-    if (typeof document !== 'undefined') {
-        closeGroupVisibilityPopover();
-
-        document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach((el) => {
-            if (!(el instanceof HTMLElement) || !el.isConnected) return;
-            // Skip persistent containers that are already closed (`display: none`) so they aren't destroyed before opening.
-            if (el.hidden || el.style.display === 'none') {
-                el.dataset.wboPersistentPopover = '1';
-                return;
-            }
-            const role = detectEnhancedPopoverRole(el);
-            // NEVER close, hide, dispatch Escape, or remove non-worldbook popovers (e.g. `#world_info_sort_order`)!
-            if (!role) return;
-            if (except === role) return;
-            const isPersistent = el.dataset.wboPersistentPopover === '1';
-            try {
-                el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-            } catch { /* ignore */ }
-            if (el.isConnected && !el.hidden && el.style.display !== 'none') {
-                el.style.display = 'none';
-                if (!isPersistent) {
-                    el.remove();
-                }
-            }
-        });
     }
 }
 
@@ -316,150 +387,22 @@ function bindSelect2PinHandlers(resultsList, onAfterToggle = null, onBeforeToggl
     };
 }
 
-/**
- * Fallback injector ensuring every Select2 `<li class="select2-results__option">` has a right-aligned
- * `.wbo-s2-pin-btn` (`☆` / `★`) even if Select2 rendered options before `templateResult` was patched.
- * @param {HTMLElement} resultsList
- */
-function ensureSelect2RowsHavePinBtn(resultsList) {
-    if (!(resultsList instanceof HTMLElement)) return;
-    resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((li) => {
-        if (!(li instanceof HTMLElement)) return;
-        if (li.classList.contains('select2-results__message')) return;
-        if (li.classList.contains('wbo-dd-global-mirror')) return;
-        if (li.querySelector('.wbo-s2-pin-btn')) return;
-        const rawText = (li.textContent || '').trim();
-        if (!rawText || rawText.startsWith('---')) return;
-        const meta = _latestClassification?.byName?.get(rawText);
-        const worldName = meta?.realName || rawText;
-        const isPinned = Boolean(meta?.isPinned ?? _latestSettings?.pinnedBooks?.includes?.(worldName));
-        li.classList.add('wbo-s2-li-flex');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}`;
-        btn.setAttribute('data-pin-world', worldName);
-        btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
-        btn.title = isPinned ? '取消收藏' : '收藏世界书';
-        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
-        li.appendChild(btn);
-    });
-}
-
-/** @type {Map<string, HTMLOptionElement>} */
-const _globalDetachedMap = new Map();
-/** @type {Map<string, HTMLOptionElement>} */
-const _editorDetachedMap = new Map();
 /** Original index of each detached option, so a restore keeps the host's index↔world_names mapping. */
 const _globalDetachedIndex = new Map();
+
 const _editorDetachedIndex = new Map();
-/** @type {WeakMap<HTMLSelectElement, { vw: number, multiple: boolean, metrics: Record<string, string> }>} */
-const _nativeAppearanceCache = new WeakMap();
 
-const ENHANCED_POPOVER_SELECTORS = Object.freeze({
-    containerClass: 'gr-container-enhanced',
-    globalContainerId: 'gr-global-dropdown-container',
-    displaySelector: '#WIMultiSelector .gr-select2-display',
-    containerSelector: '#gr-global-dropdown-container, .gr-container-enhanced',
-    optionSelector: '.gr-option',
-    pinClass: 'gr-option-pin',
-    groupLabelClass: 'gr-group-label',
-    groupLabelSelector: ':scope > .gr-group-label',
-    searchInputSelector: 'input[type="text"], input[type="search"], .gr-search-input',
-});
-let sharedPopoverOpening = null;
 let enhancedStyleObserver = null;
+
 let enhancedHostThemeObserver = null;
-/** rAF coalescing for theme-driven dropdown surface refreshes (R11/T2; never per-mutation). */
-let _surfaceRefreshFrame = null;
-/** @type {Set<() => void>} */
-const _activeGlobalSyncDisposers = new Set();
-export function cancelPendingSurfaceRefresh() {
-    if (_surfaceRefreshFrame === null) return;
-    try {
-        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_surfaceRefreshFrame);
-    } catch { /* ignore */ }
-    _surfaceRefreshFrame = null;
-}
+
 let enhancedGlobalRecoveryTimer = null;
+
 let enhancedGlobalClickHandler = null;
+
 let removePluginSelectIsolation = null;
+
 const ENHANCED_GLOBAL_DISPLAY = '#WIMultiSelector .gr-select2-display[data-gr-select-id="world_info"]';
-const ENHANCED_STYLE_SELECTOR = 'style[data-gr-dropdown-style]';
-
-/**
- * `TavernHelper.getScriptTrees()` 的短时缓存（AGENTS §26）。
- *
- * 它会把**所有全局脚本的源码字符串**读出来，一次可能几百 KB；而下面三个判定函数
- * （`hasCompatibleDropdownScript` / `detectEnhancedScriptSignals` / `compatScriptEnabledState`）
- * 在"打开一次下拉"的路径上会各调一次。缓存 5 s；设置保存 / 重新开观察器时主动失效，
- * 所以在 TavernHelper 里开关脚本最多 5 s 生效。
- * @type {{ at: number, trees: any[] | null }}
- */
-const _scriptTreesCache = { at: 0, trees: null };
-const SCRIPT_TREES_TTL_MS = 5000;
-
-/** 让缓存立刻失效（设置保存、脚本被开关、重新安装观察器时调用）。 */
-export function invalidateScriptTreesCache() {
-    _scriptTreesCache.at = 0;
-    _scriptTreesCache.trees = null;
-}
-
-function readGlobalScriptTrees() {
-    const now = Date.now();
-    if (_scriptTreesCache.trees && now - _scriptTreesCache.at < SCRIPT_TREES_TTL_MS) return _scriptTreesCache.trees;
-    let trees = null;
-    try {
-        const raw = globalThis.TavernHelper?.getScriptTrees?.({ type: 'global' });
-        if (Array.isArray(raw)) trees = raw;
-    } catch { trees = null; }
-    _scriptTreesCache.trees = trees;
-    _scriptTreesCache.at = now;
-    return trees;
-}
-
-export function hasCompatibleDropdownScript() {
-    if (typeof document === 'undefined') return false;
-    try {
-        const scripts = readGlobalScriptTrees();
-        if (Array.isArray(scripts)) {
-            return scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
-                const code = item?.content;
-                return typeof code === 'string'
-                    && code.includes('gr-global-dropdown-container')
-                    && code.includes('gr-select2-display')
-                    && code.includes('data-gr-dropdown-style');
-            });
-        }
-    } catch { /* Older hosts can only detect the running script. */ }
-    return Boolean(document.querySelector(ENHANCED_STYLE_SELECTOR));
-}
-
-/**
- * Which signals actually matched, so the settings page can explain the verdict instead of
- * silently hiding the adaptation card.
- * @returns {{ scriptTree: boolean, styleMarker: boolean, runtimeDom: boolean }}
- */
-export function detectEnhancedScriptSignals() {
-    if (typeof document === 'undefined') return { scriptTree: false, styleMarker: false, runtimeDom: false };
-    let scriptTree = false;
-    try {
-        const scripts = readGlobalScriptTrees();
-        if (Array.isArray(scripts)) {
-            scriptTree = scripts.flatMap((item) => item?.type === 'folder' ? (item.scripts || []) : [item]).some((item) => {
-                const code = item?.content;
-                // A disabled script must not count as "in use"; its leftovers get cleaned up.
-                return item?.enabled !== false && typeof code === 'string'
-                    && code.includes('gr-global-dropdown-container')
-                    && code.includes('gr-select2-display');
-            });
-        }
-    } catch { /* ignore */ }
-    return {
-        scriptTree,
-        styleMarker: Boolean(document.querySelector(ENHANCED_STYLE_SELECTOR)),
-        runtimeDom: Boolean(document.querySelector('.gr-container-enhanced, #gr-global-dropdown-container, .gr-select2-display')),
-    };
-}
 
 /**
  * Effective answer to "is the dropdown-beautify script in use?", honouring the user's
@@ -482,250 +425,6 @@ export function isEnhancedScriptActive() {
     return active;
 }
 
-/**
- * Did the user disable the script in TavernHelper while its injected markup/styles still sit in
- * the page? Disabling does not unload an already-injected script until the page is reloaded.
- * @returns {'enabled' | 'disabled' | 'unknown'}
- */
-function compatScriptEnabledState() {
-    try {
-        const scripts = readGlobalScriptTrees();
-        if (!Array.isArray(scripts)) return 'unknown';
-        const flat = scripts.flatMap((item) => (item?.type === 'folder' ? (item.scripts || []) : [item]));
-        const matching = flat.filter((item) => typeof item?.content === 'string'
-            && item.content.includes('gr-global-dropdown-container')
-            && item.content.includes('gr-select2-display'));
-        if (matching.length === 0) return 'unknown';
-        return matching.some((item) => item.enabled !== false) ? 'enabled' : 'disabled';
-    } catch {
-        return 'unknown';
-    }
-}
-
-/**
- * Remove the beautify script's leftovers (style tag, dropdown shells, triggers) once it has been
- * disabled, otherwise its rules keep overriding ours until the page is reloaded.
- * @returns {boolean} true when something was cleaned
- */
-export function cleanupStaleEnhancedArtifacts() {
-    if (typeof document === 'undefined') return false;
-    // Legacy markers from earlier plugin versions can survive a soft update (no reload): they
-    // showed stale group badges / a leftover search head on rows that no longer match.
-    document.querySelectorAll('[data-wbo-search-head]').forEach((el) => el.removeAttribute('data-wbo-search-head'));
-    document.querySelectorAll('.wbo-enhanced-search-hidden').forEach((el) => el.classList.remove('wbo-enhanced-search-hidden'));
-    document.querySelectorAll('.wbo-enhanced-section-hidden').forEach((el) => el.classList.remove('wbo-enhanced-section-hidden'));
-    document.querySelectorAll('.wbo-s2-badge.is-enhanced-search').forEach((el) => el.remove());
-    if (compatScriptEnabledState() !== 'disabled') return false;
-    // Foreign DOM is never touched: a second copy of the script may still be running, and
-    // deleting its trigger broke the global worldbook drawer.
-    if (document.querySelector('.gr-select2-display, .gr-container-enhanced, #gr-global-dropdown-container')) return false;
-    let cleaned = false;
-    document.querySelectorAll('style[data-gr-dropdown-style]').forEach((el) => {
-        el.remove();
-        cleaned = true;
-    });
-    return cleaned;
-}
-
-/**
- * Find the classification entry for a book by real name, known prefix, or display title.
- * Options whose `textContent` was rewritten to the friendly title would otherwise lose their
- * metadata (which is how a bound character book fell back to its file name).
- * @param {string} candidate
- * @returns {any}
- */
-function findMetaByAnyName(candidate) {
-    const byName = _latestClassification?.byName;
-    const text = String(candidate || '').trim();
-    if (!byName || !text) return null;
-    const direct = byName.get(text);
-    if (direct) return direct;
-    const prefixed = matchKnownWorldName(text);
-    if (prefixed) return byName.get(prefixed) || null;
-    for (const meta of byName.values()) {
-        if (meta?.primaryTitle === text) return meta;
-    }
-    return null;
-}
-
-/**
- * Resolve the classification entry of an enhanced-popover row even when the host script rebuilt
- * it (its text then carries badges, or only the display title).
- * @param {HTMLElement} row
- * @returns {any}
- */
-function resolveEnhancedRowMeta(row) {
-    const byName = _latestClassification?.byName;
-    if (!byName || !(row instanceof HTMLElement)) return null;
-    const candidates = [];
-    const stored = row.dataset?.wboEnhancedWorld;
-    if (stored) candidates.push(stored);
-    const titleEl = row.querySelector('.wbo-gr-world-title');
-    if (titleEl instanceof HTMLElement && titleEl.title) candidates.push(titleEl.title);
-    const raw = (row.textContent || '').trim();
-    if (raw) candidates.push(raw);
-    for (const candidate of candidates) {
-        const meta = findMetaByAnyName(candidate);
-        if (meta) return meta;
-    }
-    // Last resort: map the row back to its `<option>` through `data-value` / `data-index`. The
-    // host script can build rows before any text exists, and those rows carry no name at all.
-    const select = document.getElementById('world_editor_select');
-    if (select) {
-        const value = row.dataset?.value;
-        let option = value !== undefined ? [...select.options].find((item) => item.value === value) : null;
-        if (!option) {
-            const index = Number(row.dataset?.index);
-            if (Number.isInteger(index) && index >= 0) option = select.options[index] || null;
-        }
-        const name = (option?.dataset?.wboRealName || option?.textContent || '').trim();
-        if (name) {
-            const meta = findMetaByAnyName(name);
-            if (meta) return meta;
-        }
-    }
-    return null;
-}
-
-/** Live character name for a book, from the loaded cards and `charLore` extras. */
-function liveCharNameForBook(bookName) {
-    const characters = Array.isArray(getHostContext?.()?.characters) ? getHostContext().characters : [];
-    for (const ch of characters) {
-        const name = String(ch?.name || ch?.data?.name || '').trim();
-        const world = typeof ch?.data?.extensions?.world === 'string' ? ch.data.extensions.world.trim() : '';
-        if (world && world === bookName && name) return name;
-    }
-    for (const entry of (getCharLoreEntries?.() || [])) {
-        if (!Array.isArray(entry?.extraBooks) || !entry.extraBooks.includes(bookName)) continue;
-        const key = String(entry.name || '').trim();
-        const stem = key.replace(/\.[a-z0-9]+$/i, '');
-        const owner = characters.find((ch) => String(ch?.avatar || '') === key || String(ch?.name || '') === key || String(ch?.name || '') === stem);
-        const charName = String(owner?.name || stem).trim();
-        if (charName) return charName;
-    }
-    return '';
-}
-
-/** Name of the character the chat is currently running as, if any. */
-function currentChatCharName() {
-    const ctx = getHostContext?.() || null;
-    const avatar = getCurrentCharacterAvatar?.();
-    const current = (ctx?.characters || []).find((ch) => String(ch?.avatar || '') === avatar);
-    return String(current?.name || ctx?.name2 || '').trim();
-}
-
-function parseEnhancedColor(value) {
-    const raw = String(value ?? '').trim().toLowerCase();
-    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
-    const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
-    if (hex) {
-        const digits = hex[1].length <= 4 ? [...hex[1]].map((char) => char + char) : hex[1].match(/../g);
-        return [parseInt(digits[0], 16), parseInt(digits[1], 16), parseInt(digits[2], 16),
-            digits[3] ? parseInt(digits[3], 16) / 255 : 1];
-    }
-    const srgb = raw.match(/^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/);
-    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255,
-        srgb[4] === undefined ? 1 : Number(srgb[4])];
-    if (!/^rgba?\(/.test(raw)) return null;
-    const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
-    if (parts.length < 3) return null;
-    return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
-}
-
-function enhancedColorLuminance(color) {
-    return color.slice(0, 3).map((value) => {
-        const channel = Math.max(0, Math.min(255, value)) / 255;
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-}
-
-function enhancedContrastRatio(first, second) {
-    const a = enhancedColorLuminance(first);
-    const b = enhancedColorLuminance(second);
-    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
-function enhancedColorCss(color) {
-    const alpha = Math.max(0, Math.min(1, Number.isFinite(color[3]) ? color[3] : 1));
-    const channels = color.slice(0, 3).map((value) => Math.round(value)).join(', ');
-    return alpha < 0.999 ? `rgba(${channels}, ${Number(alpha.toFixed(3))})` : `rgb(${channels})`;
-}
-
-function syncEnhancedHostTheme(element, eligible = true) {
-    if (!element) return;
-    const enabled = eligible && _latestSettings?.overrideEnhancedDropdownStyle === true;
-    if (enabled) {
-        if (!element.hasAttribute('data-wbo-enhanced-host-theme')) element.setAttribute('data-wbo-enhanced-host-theme', '');
-    } else element.removeAttribute('data-wbo-enhanced-host-theme');
-    if (enabled) {
-        const foreground = parseEnhancedColor(getComputedStyle(document.getElementById('WorldInfo') || document.body).color);
-        const light = foreground && 0.299 * foreground[0] + 0.587 * foreground[1] + 0.114 * foreground[2] < 140;
-        const tone = light ? 'light' : 'dark';
-        if (element.dataset.wboEnhancedHostTone !== tone) element.dataset.wboEnhancedHostTone = tone;
-        const base = tone === 'light' ? [250, 250, 250, 1] : [32, 35, 40, 1];
-        const safeFallback = tone === 'light' ? '#1f2329' : '#e2e8f0';
-        let chosen = safeFallback;
-        if (foreground) {
-            const effective = foreground[3] < 1
-                ? foreground.slice(0, 3).map((value, index) => value * foreground[3] + base[index] * (1 - foreground[3])).concat(1)
-                : foreground;
-            if (enhancedContrastRatio(effective, base) >= 4.5) chosen = enhancedColorCss(effective);
-        }
-        if (element.style.getPropertyValue('--wbo-enhanced-fg') !== chosen) {
-            element.style.setProperty('--wbo-enhanced-fg', chosen);
-        }
-    } else {
-        element.removeAttribute('data-wbo-enhanced-host-tone');
-        if (element.style.getPropertyValue('--wbo-enhanced-fg')) element.style.removeProperty('--wbo-enhanced-fg');
-    }
-    if (eligible && !enabled) syncEnhancedScriptTheme(element);
-}
-
-const SCRIPT_THEME_PROPERTIES = ['bg', 'fg', 'heading', 'heading-size', 'active-bg', 'active-fg'];
-
-function syncEnhancedScriptTheme(container) {
-    if (!container.hasAttribute('data-wbo-enhanced-style')) return;
-    const surface = container.querySelector('.gr-options') || container;
-    // Sample one inert row, not every worldbook; never use the host theme as this surface's palette.
-    const probe = document.createElement('div');
-    probe.setAttribute('aria-hidden', 'true');
-    probe.style.setProperty('display', 'none', 'important');
-    surface.appendChild(probe);
-    try {
-        let background = getComputedStyle(surface).backgroundColor;
-        for (let node = surface.parentElement; background === 'rgba(0, 0, 0, 0)' && node; node = node === container ? null : node.parentElement) {
-            background = getComputedStyle(node).backgroundColor;
-        }
-        const colors = { bg: background };
-        probe.className = 'gr-option';
-        colors.fg = getComputedStyle(probe).color;
-        probe.className = 'gr-option selected';
-        const selected = getComputedStyle(probe);
-        colors['active-bg'] = selected.backgroundColor;
-        colors['active-fg'] = selected.color;
-        probe.className = 'gr-group-label';
-        const heading = getComputedStyle(probe);
-        colors.heading = heading.color;
-        colors['heading-size'] = heading.fontSize;
-        for (const [key, value] of Object.entries(colors)) {
-            const name = `--wbo-script-${key}`;
-            if (container.style.getPropertyValue(name) !== value) container.style.setProperty(name, value);
-        }
-    } finally {
-        probe.remove();
-        _containerObserverMap.get(container)?.takeRecords();
-    }
-}
-
-function hasPaintedDropdownBox(element) {
-    if (!(element instanceof HTMLElement) || !element.isConnected || element.hidden) return false;
-    const style = getComputedStyle(element);
-    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
-    const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0
-        && rect.left < (globalThis.innerWidth || Infinity) && rect.top < (globalThis.innerHeight || Infinity);
-}
-
 function hasOpenEnhancedGlobalPicker() {
     const popover = document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId);
     return hasPaintedDropdownBox(popover) && detectEnhancedPopoverRole(popover) === 'global';
@@ -746,301 +445,6 @@ function restoreGlobalPickerFromStaleDisplay(display, { open = false } = {}) {
     if (select2) $select.select2('open');
     else {
         try { select.showPicker?.(); } catch { /* The restored native control is available for the next tap. */ }
-    }
-}
-
-const WORLD_INFO_SORT_OPTION_FALLBACKS = new Set([
-    'Search', 'Priority', 'Custom', 'Title A-Z', 'Title Z-A',
-    'Tokens ↗', 'Tokens ↘', 'Depth ↗', 'Depth ↘',
-    'Order ↗', 'Order ↘', 'UID ↗', 'UID ↘',
-    'Trigger% ↗', 'Trigger% ↘', 'Length ↗', 'Length ↘',
-]);
-
-function getEnhancedPopoverOptionText(el) {
-    if (el.dataset?.wboEnhancedWorld) return el.dataset.wboEnhancedWorld;
-    if (el.dataset?.wboOriginalPlaceholder) return el.dataset.wboOriginalPlaceholder;
-    let txt = '';
-    for (const node of el.childNodes) {
-        if (node.nodeType === 3) txt += node.textContent || '';
-        else if (
-            node instanceof HTMLElement &&
-            !node.classList.contains(ENHANCED_POPOVER_SELECTORS.pinClass) &&
-            !node.classList.contains('wbo-s2-badge') &&
-            !node.classList.contains('wbo-s2-right') &&
-            !node.hasAttribute?.('data-wbo-ui')
-        ) {
-            txt += node.textContent || '';
-        }
-    }
-    return txt.trim() || (el.textContent || '').trim();
-}
-
-function getEnhancedOptionNodes(container) {
-    return [...container.querySelectorAll(ENHANCED_POPOVER_SELECTORS.optionSelector)].filter((row) =>
-        !['gr-theme-toggle', 'gr-filter-toggle', 'gr-create-new-option'].some((cls) => row.classList.contains(cls)),
-    );
-}
-
-function mountEnhancedDropdownBar(optionsHost, bar, searchInput) {
-    const isRoot = el => el?.matches('#gr-global-dropdown-container, .gr-container-enhanced');
-    const scrollable = isRoot(optionsHost) ? optionsHost : optionsHost.parentElement;
-    if (!scrollable?.classList.contains('gr-options') && !isRoot(scrollable)) return false;
-    let sticky = scrollable.querySelector(':scope > .wbo-enhanced-sticky');
-    if (!sticky) {
-        sticky = document.createElement('div');
-        sticky.className = 'select2-results wbo-enhanced-sticky';
-        sticky.setAttribute('data-wbo-ui', '1');
-        const anchor = scrollable === optionsHost
-            ? optionsHost.querySelector(':scope > .wbo-pop-section, :scope > .gr-option') : optionsHost;
-        scrollable.insertBefore(sticky, anchor);
-        const searchBox = searchInput?.closest('.gr-search-box') || searchInput;
-        if (searchBox?.parentElement === scrollable) sticky.appendChild(searchBox);
-        if (typeof ResizeObserver === 'function') {
-            let lastToolbarHeight = -1;
-            let toolbarRaf = 0;
-            const writeToolbarHeight = () => {
-                toolbarRaf = 0;
-                if (!sticky.isConnected) {
-                    observer.disconnect();
-                    _activeEnhancedObservers.delete(observer);
-                    return;
-                }
-                const height = sticky.offsetHeight;
-                if (height === lastToolbarHeight) return;
-                lastToolbarHeight = height;
-                scrollable.style.setProperty('--wbo-enhanced-toolbar-height', `${height}px`);
-            };
-            const observer = new ResizeObserver(() => {
-                if (toolbarRaf) return;
-                if (typeof requestAnimationFrame === 'function') toolbarRaf = requestAnimationFrame(writeToolbarHeight);
-                else writeToolbarHeight();
-            });
-            observer.observe(sticky);
-            _activeEnhancedObservers.add(observer);
-        }
-    }
-    sticky.appendChild(bar);
-    const scrollStyle = getComputedStyle(scrollable);
-    for (const [edge, value] of [['top', scrollStyle.paddingTop], ['left', scrollStyle.paddingLeft], ['right', scrollStyle.paddingRight]]) {
-        sticky.style.setProperty(`--wbo-toolbar-cover-${edge}`, value);
-    }
-    paintDropdownToolbarSurface(sticky.closest('#gr-global-dropdown-container, .gr-container-enhanced') || scrollable, sticky);
-    scrollable.style.setProperty('--wbo-enhanced-toolbar-height', `${sticky.offsetHeight}px`);
-    return true;
-}
-
-function enhancePresetDropdownGroups(container) {
-    if (container.querySelector('.wbo-preset-filter-bar')) return;
-    const optionsHost = container.querySelector('.gr-options-container');
-    if (!optionsHost) return;
-    const sections = [];
-    const options = new Set(getEnhancedOptionNodes(optionsHost));
-    let section = { id: 'other', name: '其他', rows: [] };
-    sections.push(section);
-    for (const child of optionsHost.children) {
-        if (child.classList.contains(ENHANCED_POPOVER_SELECTORS.groupLabelClass)) {
-            section = { id: String(sections.length), name: child.textContent.trim(), heading: child, rows: [] };
-            sections.push(section);
-        } else if (options.has(child)) {
-            section.rows.push(child);
-        }
-    }
-    const groups = sections.filter((item) => item.name && item.rows.length);
-    if (groups.length < 2) return;
-    const built = createDropdownFilterBar(groups.map(({ id, name }) => ({ id, label: name })), SPECIAL_GROUPS.ALL, 'wbo-preset-filter-bar');
-    container._wboPresetFilterBarDispose?.();
-    container._wboPresetFilterBarDispose = built.dispose;
-    const barEl = built.barEl;
-    bindDrawerSafeBubbleGuard(barEl);
-    barEl.addEventListener('mousedown', (event) => event.preventDefault());
-    barEl.addEventListener('click', (event) => {
-        const button = event.target instanceof Element ? event.target.closest('[data-wbo-pill]') : null;
-        if (!button) return;
-        const id = button.dataset.wboPill;
-        for (const item of groups) {
-            const hide = id !== SPECIAL_GROUPS.ALL && item.id !== id;
-            item.heading?.classList.toggle('wbo-preset-group-hidden', hide);
-            for (const row of item.rows) row.classList.toggle('wbo-preset-group-hidden', hide);
-        }
-        for (const pill of barEl.querySelectorAll('[data-wbo-pill]')) {
-            pill.classList.toggle('is-active', pill === button);
-            pill.setAttribute('aria-pressed', String(pill === button));
-        }
-        findScrollableListEl(optionsHost, container).scrollTop = 0;
-    });
-    if (!mountEnhancedDropdownBar(optionsHost, barEl, container.querySelector(ENHANCED_POPOVER_SELECTORS.searchInputSelector))) {
-        optionsHost.before(barEl);
-    }
-}
-
-function clearEnhancedPresetGroups(container) {
-    if (!container) return;
-    try { container._wboPresetFilterBarDispose?.(); } catch { /* ignore */ }
-    delete container._wboPresetFilterBarDispose;
-    if (!container.querySelector('.wbo-preset-filter-bar')) return;
-    container.querySelectorAll('.wbo-preset-filter-bar').forEach((el) => el.remove());
-    container.querySelectorAll('.wbo-preset-group-hidden').forEach((el) => el.classList.remove('wbo-preset-group-hidden'));
-    container.querySelectorAll('.wbo-enhanced-sticky').forEach((el) => el.replaceWith(...el.children));
-}
-
-function matchesSharedSelectOptions(selectId, rows) {
-    const select = document.getElementById(selectId);
-    if (!select?.options.length || rows.length > select.options.length) return false;
-    const labels = new Map([...select.options].map((option) => [option.value, option.textContent.trim()]));
-    return rows.length > 0 && rows.every((row) => labels.get(row.dataset.value) === getEnhancedPopoverOptionText(row));
-}
-
-function detectEnhancedPopoverRole(containerEl) {
-    if (!(containerEl instanceof HTMLElement)) return null;
-    const usesSharedContainer = containerEl.id === ENHANCED_POPOVER_SELECTORS.globalContainerId
-        && Boolean(containerEl.querySelector('.gr-options-container'));
-    if (containerEl.closest('#WIMultiSelector') || (containerEl.id === ENHANCED_POPOVER_SELECTORS.globalContainerId && !usesSharedContainer)) return 'global';
-    if (usesSharedContainer) {
-        if (!containerEl.dataset.wboSourceRole && sharedPopoverOpening && Date.now() - sharedPopoverOpening.at < 750
-            && containerEl !== sharedPopoverOpening.previous) {
-            containerEl.dataset.wboSourceRole = sharedPopoverOpening.role;
-            sharedPopoverOpening = null;
-        }
-        const source = containerEl.dataset.wboSourceRole;
-        if (source) return source === 'editor' || source === 'global' ? source : null;
-    }
-
-    const optionNodes = getEnhancedOptionNodes(containerEl);
-    if (optionNodes.length === 0) {
-        delete containerEl.dataset.wboPopoverRole;
-        return null;
-    }
-
-    const knownWorldNames = new Set();
-    if (_latestClassification?.byName) {
-        for (const k of _latestClassification.byName.keys()) knownWorldNames.add(k);
-    }
-    for (const selId of ['world_editor_select', 'world_info']) {
-        const sel = document.getElementById(selId);
-        if (sel) {
-            sel.querySelectorAll('option').forEach((opt) => {
-                const name = (opt.dataset?.wboRealName || opt.textContent || '').trim();
-                if (opt.value !== '' && name && !name.startsWith('---')) knownWorldNames.add(name);
-            });
-        }
-    }
-    for (const k of _editorDetachedMap.keys()) knownWorldNames.add(k);
-    for (const k of _globalDetachedMap.keys()) knownWorldNames.add(k);
-
-    const sortTexts = new Set(WORLD_INFO_SORT_OPTION_FALLBACKS);
-    const sortSelect = document.getElementById('world_info_sort_order');
-    if (sortSelect) {
-        sortSelect.querySelectorAll('option').forEach((opt) => {
-            const label = (opt.textContent || '').trim();
-            if (label && !label.startsWith('---')) sortTexts.add(label);
-        });
-    }
-
-    let nonEmptyCount = 0;
-    let matchedWorldCount = 0;
-    let sortMatchCount = 0;
-    for (const optEl of optionNodes) {
-        const hasValAttr = optEl.hasAttribute?.('data-value');
-        const rawVal = optEl.dataset?.value;
-        const text = getEnhancedPopoverOptionText(optEl);
-        if ((hasValAttr && (rawVal ?? '') === '') || !text || text.startsWith('---')) continue;
-        nonEmptyCount += 1;
-        if (knownWorldNames.has(text)) matchedWorldCount += 1;
-        if (sortTexts.has(text)) sortMatchCount += 1;
-    }
-    if (nonEmptyCount === 0) {
-        delete containerEl.dataset.wboPopoverRole;
-        return null;
-    }
-    if (sortMatchCount >= 2 && sortMatchCount / nonEmptyCount >= 0.45 && sortMatchCount >= matchedWorldCount) {
-        delete containerEl.dataset.wboPopoverRole;
-        if (usesSharedContainer) containerEl.dataset.wboSourceRole = 'sort';
-        return null;
-    }
-    if (knownWorldNames.size === 0) {
-        delete containerEl.dataset.wboPopoverRole;
-        return null;
-    }
-    const isWorldbookPopover =
-        (matchedWorldCount >= 2 && matchedWorldCount / nonEmptyCount >= 0.45) ||
-        (matchedWorldCount >= 1 && matchedWorldCount === nonEmptyCount);
-    if (!isWorldbookPopover) {
-        delete containerEl.dataset.wboPopoverRole;
-        return null;
-    }
-    if (usesSharedContainer) {
-        const rows = optionNodes.filter((row) => row.dataset.value !== '' && !getEnhancedPopoverOptionText(row).startsWith('---'));
-        const matchesEditor = matchesSharedSelectOptions('world_editor_select', rows);
-        const matchesGlobal = matchesSharedSelectOptions('world_info', rows);
-        if (matchesGlobal && (!matchesEditor || rows.some((row) => row.querySelector('.gr-option-pin:not(.wbo-gr-pin-btn)')))) {
-            containerEl.dataset.wboSourceRole = 'global';
-            return 'global';
-        }
-        if (!matchesEditor) return null;
-        // WHY: the shared container keeps its node between opens; when the press record is unusable
-        // (reused container/too late), option matching still proves it is the editor picker. Persist
-        // that decision so later frames and diagnostics see the same source role.
-        containerEl.dataset.wboSourceRole = 'editor';
-    }
-    return 'editor';
-}
-
-function syncEnhancedPinButton(button, pinned) {
-    button.classList.toggle('is-pinned', pinned);
-    button.setAttribute('aria-pressed', String(pinned));
-    button.title = pinned ? '取消收藏' : '收藏世界书';
-    button.setAttribute('aria-label', button.title);
-    const svg = button.querySelector('svg');
-    if (svg) svg.setAttribute('fill', pinned ? 'currentColor' : 'none');
-    else button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
-}
-
-function syncEnhancedWorldOptionTitle(row, meta) {
-    if (!meta) return;
-    if (!meta.isCharBound && !meta.isInCharGroup && meta.primaryTitle === meta.realName) {
-        // Back to the plain file name: drop our title and give the original text back.
-        row.querySelector(':scope > .wbo-gr-world-title')?.remove();
-        const holder = row.querySelector(':scope > .wbo-orig-text');
-        if (holder) holder.replaceWith(...holder.childNodes);
-        return;
-    }
-    row.dataset.wboEnhancedWorld = meta.realName;
-    // A character-group book must never fall back to its file name, even when the map lacks an
-    // owner (include_in_char, shallow cards). Same fallback as the ordinary dropdown.
-    let displayTitle = meta.primaryTitle || meta.realName;
-    let displaySubtitle = meta.subtitle;
-    const titleMode = _latestSettings?.charBookTitleMode;
-    if (displayTitle === meta.realName && titleMode !== 'original'
-        && (meta.groupId === SPECIAL_GROUPS.CHARACTER || meta.isCharBound)) {
-        const ownerName = liveCharNameForBook(meta.realName) || currentChatCharName();
-        if (ownerName) {
-            displayTitle = ownerName;
-            if (titleMode === 'char_with_sub') displaySubtitle = meta.realName;
-        }
-    }
-    let label = row.querySelector(':scope > .wbo-gr-world-title');
-    if (!label) {
-        // Keep the original text nodes in the DOM (just visually hidden): the host script may
-        // search by `row.textContent`, and deleting them made its search return nothing.
-        const originalText = [...row.childNodes].filter((node) => node.nodeType === 3 && (node.textContent || '').trim());
-        if (originalText.length > 0 && !row.querySelector(':scope > .wbo-orig-text')) {
-            const holder = document.createElement('span');
-            holder.className = 'wbo-orig-text';
-            holder.hidden = true;
-            holder.setAttribute('aria-hidden', 'true');
-            for (const node of originalText) holder.appendChild(node);
-            row.appendChild(holder);
-        }
-        label = document.createElement('span');
-        label.className = 'wbo-gr-world-title';
-        row.prepend(label);
-    }
-    label.textContent = displayTitle;
-    label.title = meta.realName;
-    if (displaySubtitle) {
-        const subtitle = document.createElement('small');
-        subtitle.textContent = displaySubtitle;
-        label.appendChild(subtitle);
     }
 }
 
@@ -1119,78 +523,11 @@ function isEditorSelectTriggerTarget(t) {
     return false;
 }
 
-let _isApplying = false;
-let _latestClassification = null;
-let _latestSettings = null;
-let _currentlyEditingWorld = null;
-let _pendingClearedEditingWorld = false;
 let _lastGlobalSignatures = new WeakMap();
+
 let _lastEditorSignature = null;
+
 let _deferredGlobalTimer = null;
-/** Per-clone detached options. The host-owned #world_info keeps the original maps. */
-const _duplicateGlobalDetached = new Map();
-
-function isSelectElement(el) {
-    return typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement;
-}
-
-/**
- * Every global worldbook multi-select currently in the DOM. Third-party scripts can clone
- * `#world_info`; duplicate ids mean `getElementById` only ever returns the first one, so every
- * global path has to enumerate all of them.
- * @returns {HTMLSelectElement[]}
- */
-function getGlobalSelectEls() {
-    if (typeof document === 'undefined') return [];
-    const found = [
-        ...document.querySelectorAll('#world_info, [id^="world_info"]'),
-        ...document.querySelectorAll('#WIMultiSelector select'),
-        ...document.querySelectorAll('select[multiple]'),
-    ];
-    const out = [];
-    for (const el of found) {
-        if (!isGlobalSelectElement(el) || out.includes(el)) continue;
-        out.push(el);
-    }
-    return out;
-}
-
-/**
- * Third-party clones are not always `#world_info` or inside `#WIMultiSelector`.
- * Fall back to a structural check: a multi-select whose options are live world names.
- */
-function looksLikeWorldbookMultiSelect(el) {
-    if (!isSelectElement(el) || !el.multiple) return false;
-    const id = String(el.id || '');
-    if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
-    if (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info')) return true;
-    const known = new Set(getWorldNames() || []);
-    if (known.size === 0) return false;
-    let seen = 0;
-    for (const option of el.options) {
-        const name = (option.textContent || '').trim();
-        if (!name) continue;
-        seen += 1;
-        if (known.has(name) || _latestClassification?.byName?.has(name)) return true;
-        if (seen >= 12) break;
-    }
-    return false;
-}
-
-function getPrimaryGlobalSelectEl() {
-    return getGlobalSelectEls()[0] || null;
-}
-
-function isGlobalSelectElement(el) {
-    if (!isSelectElement(el)) return false;
-    if (el.matches?.('.character_world .character_extra_world_info_selector')) return false;
-    const id = String(el.id || '');
-    if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
-    if (el.multiple && (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info'))) {
-        return true;
-    }
-    return looksLikeWorldbookMultiSelect(el);
-}
 
 /** The host select owns the original detached maps; clones get their own so filtering can't mix. */
 function getGlobalDetachedMaps(selectEl) {
@@ -1246,107 +583,21 @@ function syncGlobalSelectSelection(source) {
     }
 }
 
-/**
- * Detect whether `#world_editor_select` lacks Select2 (e.g. mobile / TauriTavern iOS & Android).
- * @returns {boolean}
- */
-/**
- * 平板（iPad / 大屏触控）判定：
- *   - UA 是 iPad / iPadOS 桌面 UA（Macintosh + 触控）；或
- *   - 指针是 coarse 且短边 ≥ 700px（覆盖 768×1024 竖屏与 1024×768 横屏）。
- * 用于「全部」默认展开数：平板按桌面档（7 组），手机 3 组。
- */
-export function isTabletViewport() {
-    const ua = String(globalThis.navigator?.userAgent || '');
-    if (/iPad/i.test(ua)) return true;
-    if (/Macintosh/i.test(ua) && (globalThis.navigator?.maxTouchPoints || 0) > 1) return true;
-    try {
-        const coarse = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
-        const touchy = (globalThis.navigator?.maxTouchPoints || 0) > 0;
-        const shortSide = Math.min(globalThis.innerWidth || 0, globalThis.innerHeight || 0);
-        return (coarse || touchy) && shortSide >= 700;
-    } catch { return false; }
-}
-
-export function isNativeMobileSelectMode() {
-    // 手机（TT/iOS/Android，短边 < 800）即使装了 select2 也走**我们自己的**选择器：
-    // 原生 select2 的内联搜索会自动抢焦点、弹软键盘，用户还会以为在原生板块里搜索
-    // （2026-11-30 实测：Select2=ready 时被判成桌面路径 → 打开了原生下拉，插件搜索框消失）。
-    // 手机口径统一走 `isPhoneLike()`（AGENTS §26）：带缓存，resize/orientationchange 时失效。
-    const phoneLike = isPhoneLike();
-    if (phoneLike) return true;
-    const sel = document.getElementById('world_editor_select');
-    if (!sel) return false;
-    const $ = globalThis.jQuery;
-    const hasSelect2 = Boolean($ && ($(sel).data('select2') || $(sel).hasClass('select2-hidden-accessible')));
-    return !hasSelect2;
-}
-
 /** @type {MutationObserver | null} */
 let _globalSelectObserver = null;
-/** @type {MutationObserver | null} */
-let _editorSelectObserver = null;
+
 /** @type {MutationObserver | null} */
 let _charPopupObserver = null;
+
 let _resyncTimer = null;
+
 /** @type {any[]} */
 const _sweepPopoverTimers = new Set();
-/**
- * 搜索框去抖的定时器登记表（AGENTS §26）：关掉选择器 / popover 时必须清掉，
- * 否则 80 ms 后还会对已经分离的列表跑一次 `renderList()`（白渲染一整页）。
- * @type {Set<any>}
- */
-const _pendingSearchTimers = new Set();
-
-/** 清掉所有还没落地的搜索去抖（关闭路径调用）。 */
-function clearPendingSearchTimers() {
-    for (const timer of _pendingSearchTimers) {
-        try { clearTimeout(timer); } catch { /* ignore */ }
-    }
-    _pendingSearchTimers.clear();
-}
-
-/**
- * 同一次**同步渲染**内复用「已挂载全局书集合」与「当前编辑书」（AGENTS §17 / 卡顿 H1）。
- *
- * 根因：`renderSelect2OptionResult` 与 `renderMpRowHtml` 是"每行调一次"的模板，
- * 里面各写了一发 `getActiveGlobalWorldSet()` —— 而它要 `querySelectorAll('option:checked')`
- * 扫完宿主整个 `<select>`。212 本书 = 212 次全量扫描（实测 128~243 次/次打开）。
- * 同一个渲染 pass 里勾选状态**不会变**，所以按"微任务内一次"缓存：
- * 渲染 N 行只取 1 次，任务边界一过就自动失效，不会留下过期状态。
- */
-let _mountedGlobalsMicro = null;
-function mountedGlobalsForRender() {
-    if (_mountedGlobalsMicro) return _mountedGlobalsMicro;
-    _mountedGlobalsMicro = getActiveGlobalWorldSet();
-    const clear = () => { _mountedGlobalsMicro = null; };
-    if (typeof queueMicrotask === 'function') queueMicrotask(clear);
-    else Promise.resolve().then(clear);
-    return _mountedGlobalsMicro;
-}
 
 /** 当前编辑书，同样按"渲染 pass 一次"缓存（每行 `getElementById` + `selectedOptions` 也省掉）。 */
 let _editingWorldMicro;
-let _editingWorldMicroValid = false;
-function editingWorldForRender() {
-    // 注意：**不能跨任务缓存**。`openWorldInNativeEditor()` 会在同一个任务里改选中项，
-    // 之后紧跟着渲染（mock 宿主与真宿主都这样），跨任务缓存会拿到旧值 → 「当前编辑」徽章丢失。
-    return getCurrentEditorWorldName() || _currentlyEditingWorld;
-}
 
-/**
- * Escape HTML safely for Select2 template strings.
- * @param {string} str
- * @returns {string}
- */
-function escHtml(str) {
-    return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+let _editingWorldMicroValid = false;
 
 /**
  * Return all real worldbook names currently held in detached caches (so `getWorldNames`
@@ -1392,14 +643,6 @@ function restoreAllDetachedOptions() {
     return restored;
 }
 
-export function getDetachedWorldNames() {
-    const names = new Set([..._globalDetachedMap.keys(), ..._editorDetachedMap.keys()]);
-    for (const state of _duplicateGlobalDetached.values()) {
-        for (const name of state.map.keys()) names.add(name);
-    }
-    return [...names];
-}
-
 /**
  * Purge deleted worldbooks from detached option caches so a deleted hidden book
  * is never resurrected into native `<select>` elements or stale group counts.
@@ -1435,8 +678,8 @@ export function pruneDetachedWorldNames(liveWorldNamesSet) {
         }
     }
     if (_currentlyEditingWorld && !liveWorldNamesSet.has(_currentlyEditingWorld)) {
-        _currentlyEditingWorld = null;
-        _pendingClearedEditingWorld = true;
+        setEditingWorldValue(null);
+        setPendingClearedEditingWorld(true);
         editorPruned = true;
     }
     if (globalPruned) resetGlobalSelectSignatures();
@@ -1449,8 +692,8 @@ export function pruneDetachedWorldNames(liveWorldNamesSet) {
  */
 export function setCurrentlyEditingWorld(worldName) {
     const clean = worldName ? String(worldName).trim() : null;
-    _currentlyEditingWorld = clean;
-    if (clean) _pendingClearedEditingWorld = false;
+    setEditingWorldValue(clean);
+    if (clean) setPendingClearedEditingWorld(false);
     if (typeof document !== 'undefined') syncOpenEditingBadges();
 }
 
@@ -1487,227 +730,8 @@ function syncOpenEditingBadges() {
     });
 }
 
-/**
- * Build Select2 custom matcher that searches across real name, virtual alias,
- * character owner names, notes, and group name!
- * @param {any} params
- * @param {any} data
- */
-function customSelect2Matcher(params, data) {
-    const term = String(params?.term ?? '').trim().toLowerCase();
-    if (!term) return data;
-
-    // Handle optgroup children recursively
-    if (Array.isArray(data.children)) {
-        const matchedChildren = [];
-        for (const child of data.children) {
-            const match = customSelect2Matcher(params, child);
-            if (match) matchedChildren.push(match);
-        }
-        if (matchedChildren.length > 0) {
-            return { ...data, children: matchedChildren };
-        }
-        return null;
-    }
-
-    const realName = String(data.text ?? '').trim();
-    const meta = _latestClassification?.byName?.get(realName);
-    const haystack = meta?.searchableText || realName.toLowerCase();
-    const tokens = term.split(/\s+/).filter(Boolean);
-    return tokens.every((tok) => haystack.includes(tok)) ? data : null;
-}
-
-function matchesGlobalDropdownGroup(meta, groupId) {
-    if (groupId === SPECIAL_GROUPS.ALL) return true;
-    if (groupId === SPECIAL_GROUPS.PINNED) return Boolean(meta?.isPinned);
-    return meta?.groupId === groupId;
-}
-
-/**
- * Host-rendered rows can carry a star or badges next to the book name; pick the longest known
- * world name that the row text starts with, so decorations never defeat the lookup.
- * @param {string} raw
- * @returns {string}
- */
-function matchKnownWorldName(raw) {
-    const byName = _latestClassification?.byName;
-    const text = String(raw || '').trim();
-    if (!byName || !text) return '';
-    if (byName.has(text)) return text;
-    let best = '';
-    for (const key of byName.keys()) {
-        if (key.length > best.length && text.startsWith(key)) best = key;
-    }
-    return best;
-}
-
 /** Bumped together with manifest.json by the release script. */
 export const PLUGIN_VERSION = '2.35.494';
-
-/**
- * Tiny in-memory trace used by the diagnostic report. It only ever stores labels, counts and
- * sanitized short messages — never a book, character or group name.
- */
-const _diag = {
-    /** @type {Array<{ at: number, label: string }>} */
-    actions: [],
-    /** @type {string[]} */
-    errors: [],
-    /** Rare, short breadcrumbs of the render pipeline (never user text). @type {string[]} */
-    trace: [],
-    /** Total breadcrumbs ever pushed, so a truncated `trace` can be told apart from "never ran". */
-    traceTotal: 0,
-    /**
-     * Staged snapshots. The final report is taken after the popover closed, when every count reads
-     * zero; these keep the numbers as they were while it was open.
-     * @type {Array<Record<string, any>>}
-     */
-    stages: [],
-    /** Run bookkeeping beyond a bare counter: skipped / failed paths are recorded too. */
-    runStats: {
-        decorate: { ok: 0, skip: 0 },
-        searchLayout: { ok: 0, skip: 0 },
-        panel: { ok: 0, fail: 0 },
-    },
-    /** Last UI interactions, sanitized to tag/id/class/role plus a short hash. @type {string[]} */
-    ui: [],
-    /** Hold and focus signals. */
-    ime: { compositionStart: 0, compositionEnd: 0, blur: 0, focus: 0, blurDuringComposition: 0, searchBoxLost: 0 },
-    /** Which pin marker the host script actually used (detection evidence, class names only). */
-    pinProbe: [],
-    /** Key breadcrumbs kept outside the ring buffer (native entry actions, drawer, ball, sync). */
-    highlights: [],
-    /** Clicks on native entry controls and whether the count changed afterwards. */
-    nativeActions: [],
-    /**
-     * Pointer → click sequences of the native entry rows (read-only). One record per pointerdown
-     * inside a worldbook container, so a report can tell "no click was ever dispatched" apart from
-     * "the click landed on something else" and from "the host received it and did nothing".
-     * @type {any[]}
-     */
-    nativeGestures: [],
-    /** Monotonic id shared with `nativeGestures[].n`, so a trace line can be matched to a record. */
-    gestureSeq: 0,
-    /**
-     * Row clicks the action matcher did NOT recognise. A renamed ST build then shows up as
-     * "unrecognised" evidence instead of silently looking like "nothing happened".
-     * @type {any[]}
-     */
-    nativeUnresolved: [],
-    /** How many times hidden options were put back (`restoreAllDetachedOptions`). Read-only counter. */
-    restoreRuns: 0,
-    /**
-     * Last write our own target picker made into a host select, as `ok` / `mismatch`. A `mismatch`
-     * means the host dialog reads an empty value on confirm and silently does nothing.
-     * @type {Record<string, any> | null}
-     */
-    lastPickerWrite: null,
-    /** Snapshots of the native entry list captured WHILE it was open. @type {any[]} */
-    nativeSnapshots: [],
-    /**
-     * R11: the last valid open-frame reading of each dropdown, captured before close.
-     * The user cannot tap the floating ball while a dropdown is open on iOS, so the report
-     * exported afterwards must still carry search/pill geometry, rail scroll and heading paint.
-     * Keyed by role so an editor snapshot can never be reported as a global one.
-     * @type {Record<string, any>}
-     */
-    lastOpenSnapshots: {},
-    /** Enable/disable flips of the compatible dropdown script, as `+12.3s on|off`. */
-    scriptFlips: [],
-    /** Theme switches, as `+12.3s <hash>`. */
-    themeFlips: [],
-    /** @type {boolean | null} */
-    lastEnhancedActive: null,
-    /** @type {string} */
-    lastTheme: '',
-    foreignRowsUpgraded: 0,
-    lastRenderPath: '',
-    searchLayoutRuns: 0,
-    decorateRuns: 0,
-};
-
-/** C0: last 20 open/close dropdown snapshots (structure only; no names). */
-const _dropdownOpenLog = [];
-/** W1/W7：每次打开下拉递增；fit 只在该序号变化时测量视口空间，点击一律复用。 */
-let _dropdownHostSeq = 0;
-const DROPDOWN_LOG_MAX = 20;
-
-/**
- * Short stable hash so a diagnostic can correlate elements without exposing names.
- * @param {string} text
- * @returns {string}
- */
-function hashDiagLabel(text) {
-    let h = 5381;
-    for (const ch of String(text || '')) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
-    return h.toString(16).padStart(8, '0').slice(0, 6);
-}
-
-/**
- * Describe an element for the UI log without leaking any book / character name.
- * @param {Element | null} el
- * @returns {string}
- */
-function describeDiagTarget(el) {
-    if (!(el instanceof Element)) return 'unknown';
-    try {
-        const tag = el.tagName.toLowerCase();
-        const id = el.id ? `#${el.id}` : '';
-        let classes = '';
-        try {
-            classes = [...Array.from(el.classList || [])].slice(0, 3).map((cls) => `.${cls}`).join('');
-        } catch { /* mock DOM without iterable classList */ }
-        const world = el.closest?.('[data-wbo-world]')?.getAttribute('data-wbo-world');
-        const role = el.closest?.('[data-wbo-popover-role]')?.getAttribute('data-wbo-popover-role');
-        const insideDrawer = el.closest?.('#WorldInfo') ? ' inDrawer' : '';
-        return `${tag}${id}${classes}${world ? ` w=${hashDiagLabel(world)}` : ''}${role ? ` role=${role}` : ''}${insideDrawer}`;
-    } catch {
-        return 'element';
-    }
-}
-
-/** Every container the native worldbook entry UI has used across ST layouts. */
-const NATIVE_WB_AREA_SELECTOR = '#world_popup, #world_popup_entries_list, #WorldInfo, #world_info';
-
-/** Class fragments of the native row actions (复制 / 转移 / 删除). */
-const NATIVE_ACTION_HINT = /(copy|move|transfer|duplicate|trash|delete)/i;
-
-/** Visible labels of the same actions, for builds that only ship text. */
-const NATIVE_ACTION_TEXT = /复制|转移|删除|移动/;
-
-/** Monotonic clock for the diagnostics; never used for control flow. */
-function diagNow() {
-    return Math.round(globalThis.performance?.now?.() || Date.now());
-}
-
-/**
- * `tag.class.class` — compressed, class names only, never text.
- * @param {Element | null | undefined} el
- * @param {number} [max]
- * @returns {string}
- */
-function elTagClass(el, max = 24) {
-    if (!(el instanceof Element)) return 'none';
-    // `getAttribute` also works for SVG icons, where `className` is an object.
-    const cls = String(el.getAttribute?.('class') ?? el.className ?? '').trim().replace(/\s+/g, '.');
-    return cls ? `${el.tagName.toLowerCase()}.${cls.slice(0, max)}` : el.tagName.toLowerCase();
-}
-
-/**
- * `tag.class<^tag.class<^…` — the target plus up to `depth - 1` ancestors.
- * @param {Element | null | undefined} el
- * @param {number} [depth]
- * @returns {string}
- */
-function elChainText(el, depth = 3) {
-    const parts = [];
-    let node = el;
-    for (let level = 0; level < depth && node instanceof Element; level += 1) {
-        parts.push(elTagClass(node, 22));
-        node = node.parentElement;
-    }
-    return parts.join('<') || 'none';
-}
 
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
@@ -1724,7 +748,6 @@ function elChainText(el, depth = 3) {
  */
 
 // Diagnostic report builder & row-geometry sampler extracted to ./native-filter/diag-report.js
-
 function globalSelect2Matcher(params, data) {
     // Searching must look across every group, not only inside the active pill: the hits are
     // regrouped afterwards into 「搜索匹配到的世界书」.
@@ -1733,57 +756,6 @@ function globalSelect2Matcher(params, data) {
     const meta = _latestClassification?.byName?.get(String(data.text ?? '').trim());
     return data.element?.selected || matchesGlobalDropdownGroup(meta, _activeGlobalPillId)
         ? customSelect2Matcher(params, data) : null;
-}
-
-/**
- * Build Select2 `templateResult` DOM node showing clean alias/character name,
- * optional muted original author title, group pill, and optional `当前编辑` badge.
- * @param {any} state
- * @param {{ showGroupPill: boolean, showEditingBadge?: boolean }} opts
- */
-function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = false }) {
-    if (!state.id) return state.text; // placeholder or optgroup header
-    const realName = String(state.text ?? '').trim();
-    const meta = _latestClassification?.byName?.get(realName);
-    if (!meta) return state.text;
-
-    const $ = globalThis.jQuery;
-    if (!$) return state.text;
-
-    const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
-    // Mirror rows never carry the 当前编辑 badge, even if Select2 re-renders them.
-    const isMirrorRow = Boolean(state.element?.closest?.('li.wbo-dd-global-mirror'));
-    const isEditing = !isMirrorRow && showEditingBadge && realName === editingWorldForRender();
-    const editingBadge = isEditing
-        ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>'
-        : '';
-    // The ordinary editor dropdown marks books that are already mounted as globals.
-    const globalBadge = showEditingBadge && mountedGlobalsForRender().has(realName)
-        ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
-        : '';
-    const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
-        ? `<span class="wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}" title="${escHtml(meta.groupName)}">${escHtml(meta.groupName)}</span>`
-        : '';
-        const subHtml = meta.subtitle
-        ? `<span class="wbo-s2-sub" data-wbo-book-label="${escHtml(meta.subtitle)}" title="${escHtml(meta.realName)}">${escHtml(meta.subtitle)}</span>`
-        : '';
-    const isPinned = Boolean(meta.isPinned);
-        const pinBtnHtml = `<button type="button" class="wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}" data-pin-world="${escHtml(meta.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
-
-    return $(`
-        <span class="wbo-s2-item${meta.isInCharGroup ? ' wbo-s2-char-row' : ''}" data-wbo-world="${escHtml(meta.realName)}" title="${escHtml(meta.realName)}">
-            <span class="wbo-s2-main">
-                <span class="wbo-s2-title">${escHtml(meta.primaryTitle)}</span>
-                ${subHtml}
-            </span>
-            <span class="wbo-s2-right">
-                ${groupBadge}
-                ${editingBadge}
-                ${globalBadge}
-                ${pinBtnHtml}
-            </span>
-        </span>
-    `);
 }
 
 /**
@@ -1798,103 +770,6 @@ function renderEditorSelect2Selection(state) {
     const meta = _latestClassification?.byName?.get(realName);
     if (!meta) return state.text;
     return meta.primaryTitle;
-}
-
-/**
- * Build a map of `worldName -> String(index)` from authoritative SillyTavern
- * `world_names` (never from DOM-only fallback when options may be detached).
- * @returns {Map<string, string>}
- */
-function getLiveWorldIndexMap() {
-    const ctx = getHostContext();
-    let liveList = null;
-    if (typeof ctx?.getWorldInfoNames === 'function') {
-        const arr = ctx.getWorldInfoNames();
-        if (Array.isArray(arr) && arr.length > 0) liveList = arr;
-    }
-    if (!liveList && Array.isArray(ctx?.world_names) && ctx.world_names.length > 0) {
-        liveList = ctx.world_names;
-    }
-    if (!liveList) {
-        const probe = '__wbo_live_probe__';
-        const probed = getWorldNames([probe]);
-        if (Array.isArray(probed) && probed.length > 0 && !probed.includes(probe)) {
-            liveList = probed;
-        }
-    }
-    const map = new Map();
-    if (Array.isArray(liveList)) {
-        liveList.forEach((name, idx) => {
-            const clean = String(name ?? '').trim();
-            if (clean && !map.has(clean)) map.set(clean, String(idx));
-        });
-    }
-    return map;
-}
-
-/**
- * Re-sync `<option>.value` on attached options and detached map entries against
- * live `world_names` indices and deduplicate stale duplicate `<option>`s.
- * @param {HTMLSelectElement} selectEl
- * @param {Map<string, HTMLOptionElement> | null} [detachedMap=null]
- */
-function syncSelectOptionsWithLiveWorldNames(selectEl, detachedMap = null) {
-    if (!(selectEl instanceof HTMLSelectElement)) return;
-    const liveIndexMap = getLiveWorldIndexMap();
-    const byName = new Map();
-    const currentSelectedVal = selectEl.value;
-    let clearedSelectedStale = false;
-    for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
-        if (opt.value === '') continue;
-        const name = (opt.textContent || '').trim();
-        if (!name) continue;
-        const liveVal = liveIndexMap.get(name);
-        if (liveIndexMap.size > 0 && liveVal === undefined) {
-            if (opt.selected || (currentSelectedVal !== '' && opt.value === currentSelectedVal)) {
-                opt.selected = false;
-                clearedSelectedStale = true;
-                if (selectEl.id === 'world_editor_select' && _currentlyEditingWorld === name) {
-                    _currentlyEditingWorld = null;
-                    _pendingClearedEditingWorld = true;
-                }
-            }
-            opt.remove();
-            continue;
-        }
-        if (liveVal !== undefined && opt.value !== liveVal) {
-            opt.value = liveVal;
-        }
-        const prev = byName.get(name);
-        if (prev) {
-            if (opt.selected && !prev.selected) {
-                prev.remove();
-                byName.set(name, opt);
-            } else {
-                opt.remove();
-            }
-        } else {
-            byName.set(name, opt);
-        }
-    }
-    if (clearedSelectedStale && !selectEl.multiple) {
-        selectEl.value = '';
-    }
-    if (detachedMap instanceof Map) {
-        for (const [name, opt] of [...detachedMap.entries()]) {
-            if (byName.has(name)) {
-                detachedMap.delete(name);
-                continue;
-            }
-            if (liveIndexMap.size > 0) {
-                const liveVal = liveIndexMap.get(name);
-                if (liveVal === undefined) {
-                    detachedMap.delete(name);
-                } else if (opt && opt.value !== liveVal) {
-                    opt.value = liveVal;
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -2065,54 +940,10 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
     ]);
 }
 
-/**
- * Patch an already-initialized Select2 instance's options IN PLACE without ever
- * calling `select2('destroy')`! This preserves native Select2 DOM, theme arrows,
- * and compatibility with other extensions with zero artifacts or flicker.
- * @param {any} $select
- * @param {Record<string, any>} patch
- * @returns {boolean} true if patched in place
- */
-const _originalSelect2Options = new WeakMap();
-
-function patchExistingSelect2InPlace($select, patch) {
-    try {
-        const inst = $select?.data?.('select2');
-        const optsObj = inst?.options?.options;
-        if (!optsObj || typeof optsObj !== 'object') return false;
-        let originals = _originalSelect2Options.get(inst);
-        if (!originals) {
-            originals = new Map();
-            _originalSelect2Options.set(inst, originals);
-        }
-        for (const [key, value] of Object.entries(patch)) {
-            const prior = originals.get(key);
-            if (!prior || optsObj[key] !== prior.applied) {
-                originals.set(key, { own: Object.hasOwn(optsObj, key), value: optsObj[key], applied: value });
-            } else prior.applied = value;
-            optsObj[key] = value;
-        }
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function restoreSelect2Options($select) {
-    const inst = $select?.data?.('select2');
-    const originals = _originalSelect2Options.get(inst);
-    const options = inst?.options?.options;
-    if (!originals || !options) return;
-    for (const [key, original] of originals) {
-        if (options[key] !== original.applied) continue;
-        if (original.own) options[key] = original.value;
-        else delete options[key];
-    }
-    _originalSelect2Options.delete(inst);
-}
-
 let _globalPromptObserver = null;
+
 let _repairedGlobalPrompts = new WeakMap();
+
 /** @type {Map<HTMLSelectElement, { field: HTMLElement, cleanup: () => void }>} */
 const _splitGlobalSearchStates = new Map();
 
@@ -2359,74 +1190,6 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     }
 }
 
-/**
- * Fold state for every dropdown group / the synthetic 全局世界书 and ★ 已收藏 blocks.
- *
- * Two stores, one semantics per view (v2.35.233):
- * - `settings.dropdownCollapsed`        → 「全部」/ mixed view
- * - `settings.dropdownCollapsedSingle`  → single-group pill view (including globals/pinned)
- *
- * The single store is independent: expanding a group in one view must never expand it in the
- * other. A missing key means expanded. Legacy data (single store absent/empty) is read from the
- * all-view store once, read-only; we never copy values back and forth.
- */
-
-/** Which saved map this view reads. The legacy fallback is read-only and only while single is empty. */
-function dropdownCollapsedMap(isolated = false) {
-    const settings = _latestSettings;
-    if (!settings) return {};
-    const single = settings.dropdownCollapsedSingle;
-    const singleHasKeys = Boolean(single && typeof single === 'object' && Object.keys(single).length > 0);
-    if (isolated) {
-        if (singleHasKeys) return single;
-        return settings.dropdownCollapsed || {};
-    }
-    return settings.dropdownCollapsed || {};
-}
-
-/** @returns {boolean | undefined} undefined = no saved key (caller may apply a default policy). */
-function readDropdownGroupFold(gid, { isolated = false } = {}) {
-    const map = dropdownCollapsedMap(isolated);
-    return Object.prototype.hasOwnProperty.call(map, gid) ? Boolean(map[gid]) : undefined;
-}
-
-/**
- * @param {string} gid
- * @param {{ isolated?: boolean }} [opts]
- * @returns {boolean}
- */
-function isDropdownGroupCollapsed(gid, { isolated = false } = {}) {
-    return Boolean(readDropdownGroupFold(gid, { isolated }));
-}
-
-/**
- * Flip the saved fold state in the store owned by this view.
- * @param {string} gid
- * @param {{ isolated?: boolean }} [opts]
- * @returns {boolean} the new collapsed state
- */
-function toggleDropdownGroupCollapsed(gid, { isolated = false, user = true } = {}) {
-    const next = !isDropdownGroupCollapsed(gid, { isolated });
-    return setDropdownGroupCollapsed(gid, next, { isolated, user });
-}
-
-/** W5-③：只有"用户真的点过标题"的键才进 foldKeys。 */
-const _foldUserKeys = { all: new Set(), single: new Set() };
-
-/** Write an explicit value; used when the rendered default is collapsed without a saved key. */
-export function setDropdownGroupCollapsed(gid, next, { isolated = false, user = false, activePill = '' } = {}) {
-    if (!_latestSettings) return false;
-    const key = isolated ? 'dropdownCollapsedSingle' : 'dropdownCollapsed';
-    if (!_latestSettings[key] || typeof _latestSettings[key] !== 'object') {
-        _latestSettings[key] = {};
-    }
-    const value = Boolean(next);
-    _latestSettings[key][gid] = value;
-    if (user) _foldUserKeys[isolated ? 'single' : 'all'].add(gid);
-    saveSettings();
-    return value;
-}
-
 /** W5-③：一键清空折叠记忆（真机复验"无保存键即折叠"用）。 */
 function resetFoldMemory() {
     try {
@@ -2437,23 +1200,11 @@ function resetFoldMemory() {
         _foldUserKeys.all.clear();
         _foldUserKeys.single.clear();
         _dropdownMemory.activePillGroupId = SPECIAL_GROUPS.ALL;
-        _sessionGlobalPillId = SPECIAL_GROUPS.ALL;
+        setSessionGlobalPillId(SPECIAL_GROUPS.ALL);
         saveSettings();
         closeAllOpenWorldDropdowns();
         return true;
     } catch { return false; }
-}
-
-/** Manual-fold provenance is per view; it never replaces the saved fold store. */
-function manualFoldSet(isolated = false) {
-    return isolated ? _dropdownMemory.manualFoldSingle : _dropdownMemory.manualFoldAll;
-}
-
-/** Top-of-list order in the ordinary picker: current chat book, active globals, then the edited hidden book. */
-function bareTopTier(meta) {
-    if (meta?.isCurrentChatCharBook) return 0;
-    if (meta?.isActiveGlobal) return 1;
-    return 2;
 }
 
 /**
@@ -2636,18 +1387,18 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         }
         selectEl.value = restoredOpt.value;
         if (!_currentlyEditingWorld) {
-            _currentlyEditingWorld = prevSelectedName;
+            setEditingWorldValue(prevSelectedName);
         }
-        _pendingClearedEditingWorld = false;
+        setPendingClearedEditingWorld(false);
     } else if (prevSelectedName === '' && prevValue !== '') {
         selectEl.value = prevValue;
     } else if (prevSelectedName !== '') {
         selectEl.value = '';
         if (_currentlyEditingWorld === prevSelectedName) {
-            _currentlyEditingWorld = null;
+            setEditingWorldValue(null);
         }
         selectionCleared = true;
-        _pendingClearedEditingWorld = Boolean(skipSelectionSync);
+        setPendingClearedEditingWorld(Boolean(skipSelectionSync));
     } else {
         // Explicit empty placeholder restoration: moving `<option value="">` via DocumentFragment
         // causes Chromium single-<select> to auto-select another option while real options remain attached.
@@ -2663,13 +1414,13 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
                 (o) => o.value !== '' && (o.textContent || '').trim() === _currentlyEditingWorld,
             );
             if (!stillHasEditing) {
-                _currentlyEditingWorld = null;
+                setEditingWorldValue(null);
                 selectionCleared = true;
-                _pendingClearedEditingWorld = Boolean(skipSelectionSync);
+                setPendingClearedEditingWorld(Boolean(skipSelectionSync));
             }
         } else if (!skipSelectionSync && _pendingClearedEditingWorld) {
             selectionCleared = true;
-            _pendingClearedEditingWorld = false;
+            setPendingClearedEditingWorld(false);
         }
     }
 
@@ -2710,55 +1461,17 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     syncMobileEditorTriggerLabel();
 }
 
-const MOBILE_TRIGGER_ID = 'wbo-mobile-editor-trigger';
-const MOBILE_PICKER_OVERLAY_ID = 'wbo-mobile-picker-overlay';
 let _mobileEditorTrigger = null;
+
 let _mobileEditorAnchorSelect = null;
+
 let _mobileEditorAnchorRow = null;
+
 let _mobileEditorAnchorObserver = null;
+
 let _mobileEditorAnchorTargets = new Set();
+
 let _mobileEditorPlaceRaf = 0;
-
-/**
- * Sync the text shown inside the mobile grouped editor trigger button to match `#world_editor_select`.
- */
-/**
- * 「全部」视图的滚动提示：不写任何文字。
- *   - 平时滚动条完全不可见（CSS 里 width:0），一滚/一拖立刻出现，停手 800ms 后淡出；
- *   - 底部渐隐只在"下面还有内容"时出现，滚到底自动消失。
- * 只加一个 passive 滚动监听，且同一个列表只装一次（幂等）。
- */
-/**
- * 记录「全部」视图这一次实际展开了几组（用户 2026-11-30 要求：诊断里要能验证这个开关真的生效）。
- * 只存数字与开关值，不存任何书名。
- */
-/** 把"限高到底算出多少 / 有没有写上去"并入 dropdownLimit，便于真机一次定位。 */
-function noteDropdownLimitCap(cap) {
-    try {
-        _diag.dropdownLimitCap = { ...cap, at: Date.now() };
-        if (_diag.dropdownLimit) _diag.dropdownLimit.cap = _diag.dropdownLimitCap;
-    } catch { /* ignore */ }
-}
-
-/**
- * 统一限高：用户选 3 组，就只显示"顶部固定块 + 3 整行分组 + 一点点露出"。
- * 关键点（2026-11-30 真机）：行高必须**在布局稳定后**量，否则会量到 31 而真实是 45，
- * 结果 208px 里塞了 6 行；另外 `wbo-mp-bare-sec`（当前角色/已全局）要单独计入预算，
- * 否则有挂载时会显得过短、影响选择。
- */
-/**
- * 诊断「一点开原生全局框就进入搜索」（用户 2026-11-30 手机端反馈）：
- * 打开后 250ms 记录 activeElement 是谁、是否是搜索输入框、搜索值是否非空。
- * 只记标签/类名/长度，不记任何搜索内容。
- */
-/** 让开"自动进入搜索"：把焦点从原生搜索框/我们自己的搜索框上撤下来，避免软键盘自动弹出。 */
-/**
- * 我方选择器打开期间，把原生 select2 的搜索框设成 readonly + inputmode=none：
- * 这样即使 ST 自己把焦点塞进去，也不会弹软键盘（用户 2026-11-30 反馈"点进全局就出输入法"）。
- * 返回恢复函数，关闭选择器时调用。
- */
-/** @type {null | (() => void)} */
-let _releaseNativeSearchLock = null;
 
 /**
  * 打开我方选择器时，把全局区那个 select2 的搜索 textarea 的焦点让开一次。
@@ -2831,1201 +1544,6 @@ function notePickerOpenFocus(source) {
             isMobile: isNativeMobileSelectMode,
         });
     } catch { /* ignore */ }
-}
-
-/**
- * 统一限高（2026-11-30 定稿）：
- *   · 「全部」多组视图：只显示 N 栏（N = 设置里的展开分组数），其余靠滚动；
- *   · 点进单个分组 / 搜索：按视口 62% 封顶，**再多的条目也只是滚动**，不会把下拉框顶到无限高；
- *   · 两种模式都会同步弹层自身高度，所以从「全部」切到分组时不会卡在很矮的 3 行。
- */
-/**
- * 只做诊断记录，**不再写任何高度样式**（2026-11-30 收尾）。
- *
- * 为什么撤回：JS 限高反复造成回归（无限变高 / 只显示 3 栏 / 切换视图卡高度 / 展开按钮闪动）。
- * 现在列表高度由 CSS 的 `max-height: min(62vh, 520px)` 统一约束 —— 内容再多也只是滚动，
- * 既不会无限变高，也不会因为 JS 反复测量而抖动。
- */
-/**
- * 「全部」视图按设置只显示 N 栏：只设置 CSS 变量 --wbo-mp-list-max，
- * 真正的硬上限仍在样式表里（58vh / 480px），所以无论怎么算都不会出现无限变高。
- * 单组 / 展开 / 搜索视图：移除该变量，回到 CSS 的 58vh 上限（内容多就滚动）。
- */
-const EXPANDED_ROWS = 6;
-
-/**
- * List height for the mobile picker. One table, not a pile of ifs:
- *
- *   ALL + no expanded group:                 rowH × N + 3, no scroll.
- *   ALL + group k expanded (barsAbove=k-1):  min((barsAbove + 1) × rowH + min(books, 7) × bookRowH + 8, CAP)
- *                                            fits  -> no scroll
- *                                            CAPed -> scroll that group head to the list top (expand only)
- *   single-group pill:                       min(contentH + 2, CAP), existing §28/§29 behaviour.
- *   any collapse:                            back to rowH × N + 3 (single view: content), never scroll,
- *                                            then keepLeadingBareSectionVisible().
- *
- * The expand/collapse scroll asymmetry is intentional (v2.35.230): expanding may scroll to the
- * expanded head so its books are visible; collapsing must never scroll. Do not "unify" them.
- *
- * @param {HTMLElement} listEl
- * @param {{ isolated?: boolean, collapsed?: boolean }} [opts]
- * @returns {{ isolated: boolean, collapsed: boolean, capped: boolean, mode: string,
- *             groups: number, capGroups: number, rowH: number, capPx: number, px: number,
- *             contentH: number, barsAbove: number, bookCount: number, bookRowH: number,
- *             expandedRaw: number } | null}
- */
-/** 246 U1: keep at most two text badges; the rest become a +N badge with a title. */
-function capTextBadges(root) {
-    if (!(root instanceof HTMLElement)) return;
-    const priority = [
-        '[data-wbo-editing-badge], .is-editing',
-        '[data-wbo-global-badge], .is-global',
-        '.is-current-char',
-        '.wbo-origin-badge, .is-origin',
-        '.is-search-origin',
-    ];
-    for (const actions of root.querySelectorAll('.wbo-mp-row-actions, .wbo-s2-right')) {
-        if (!(actions instanceof HTMLElement)) continue;
-        const badges = [...actions.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')]
-            .filter((el) => el instanceof HTMLElement && !el.classList.contains('is-more'));
-        if (badges.length === 0) continue;
-        const rank = (el) => {
-            for (let i = 0; i < priority.length; i += 1) if (el.matches(priority[i])) return i;
-            return 99;
-        };
-        badges.sort((a, b) => rank(a) - rank(b));
-        const removed = badges.slice(2);
-        // B2 / R6: at most two text badges; user-approved removal of +N (2026-12-02).
-        for (const badge of removed) badge.remove();
-        actions.querySelectorAll('.wbo-s2-badge.is-more, [data-wbo-badge-more]').forEach((el) => el.remove());
-    }
-}
-
-/** 246 M4: reveal only the active group's head inside the list, never the page. */
-function ensureActiveMobileHeadVisible(listEl) {
-    try {
-        const active = document.querySelector('#wbo-mp-pills [data-mp-pill].is-active');
-        const gid = active?.getAttribute('data-mp-pill');
-        if (!gid || gid === SPECIAL_GROUPS.ALL) return;
-        const head = [...listEl.querySelectorAll('[data-mp-toggle]')]
-            .find((el) => el.getAttribute('data-mp-toggle') === gid);
-        if (!(head instanceof HTMLElement) || !head.getClientRects().length) return;
-        const listRect = listEl.getBoundingClientRect();
-        const headRect = head.getBoundingClientRect();
-        if (headRect.top < listRect.top + 1) {
-            listEl.scrollTop = Math.max(0, listEl.scrollTop - (listRect.top - headRect.top) - 2);
-        } else if (headRect.bottom > listRect.bottom - 1) {
-            listEl.scrollTop += (headRect.bottom - listRect.bottom) + 2;
-        }
-    } catch { /* ignore */ }
-}
-
-/**
- * 244 §44: the desktop Select2 dropdown had no height owner at all. Measure the visible
- * blocks (never scrollHeight), cap by the same rowH × N and CAP, and write the fit to the
- * scrolling `.select2-results`; the dropdown itself must stay auto-height.
- * @param {HTMLElement} resultsList
- * @returns {{contentH:number,rowH:number,px:number,mode:string}|null}
- */
-/** 246 M4: reveal the active group title with the smallest list scroll; never scroll the page. */
-function ensureDesktopActiveHeadVisible(resultsList) {
-    try {
-        const head = [...resultsList.querySelectorAll('.wbo-global-group-heading:not([hidden]), .wbo-global-heading-slot .wbo-global-group-heading')]
-            .find((el) => el.getAttribute('aria-expanded') !== 'false');
-        if (!(head instanceof HTMLElement) || !head.getClientRects().length) return;
-        const listRect = resultsList.getBoundingClientRect();
-        const headRect = head.getBoundingClientRect();
-        if (headRect.top < listRect.top + 1) {
-            resultsList.scrollTop = Math.max(0, resultsList.scrollTop - (listRect.top - headRect.top) - 2);
-        } else if (headRect.bottom > listRect.bottom - 1) {
-            resultsList.scrollTop += (headRect.bottom - listRect.bottom) + 2;
-        }
-    } catch { /* ignore */ }
-}
-
-/**
- * 248 / ①：电脑两个下拉（select2-editor / select2-global）的采数唯一入口。
- * 每次 open / 折叠 / 展开之后都调用一次，保证 dev 诊断里 `dropdownLimit` 与
- * `rowGeometry.desktop` 永远不是 null（只有"块真的不存在"才允许 `{reason:'absent'}`）。
- */
-/** Z5：主框四哈希（与第三方框同一算法，供 parity.primary 兜底）。 */
-function diagHash(list) {
-    const text = JSON.stringify(list);
-    let hash = 5381;
-    for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0;
-    return String(hash >>> 0);
-}
-
-export function updateDropdownInstance(instance, fields) {
-    const snapshots = _diag.dropdownInstances ??= {};
-    snapshots[instance] = { ...snapshots[instance], ...fields, at: Date.now() };
-}
-
-function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select2', action = 'open', listElArg = null) {
-    void action;
-    try {
-        const listEl = listElArg instanceof HTMLElement
-            ? listElArg
-            : document.querySelector('.select2-dropdown .select2-results__options');
-        if (!(listEl instanceof HTMLElement)) return null;
-        const isVisible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
-        const rows = [...listEl.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')];
-        const heads = [...new Set([
-            ...listEl.querySelectorAll('li.select2-results__group'),
-            ...listEl.querySelectorAll('.wbo-dd-group-head'),
-        ])].filter(isVisible);
-        const expanded = heads.filter((head) => head.getAttribute('aria-expanded') === 'true'
-            || (!head.classList.contains('is-collapsed')
-                && !head.closest('li')?.classList.contains('wbo-dd-collapsed')
-                && head.getAttribute('aria-expanded') === null)).length;
-        const cap = listEl._wboDesktopFit || _diag.dropdownLimitCap || null;
-        const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [])
-            .slice(-6)
-            .map((entry) => ({
-                action: String(entry?.action || 'open'),
-                view: String(entry?.view || ''),
-                inst: String(entry?.inst || ''),
-                pill: String(entry?.pill || ''),
-                target: Math.round(Number(entry?.target) || 0),
-                actual: Math.round(Number(entry?.actual) || 0),
-            }));
-        const bookRowsWithBox = rows.filter(isVisible).length;
-        const liveRow = rows.find(isVisible);
-        const liveRowH = Math.max(18, Math.round(liveRow?.getBoundingClientRect().height || 0));
-        const resolvedN = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-        // 诊断的 cap 必须是"当下就能核对的数字"：fit 记录缺失时用现场测量补一份（不再输出 0 对象）。
-        const capBase = (cap && Number(cap.px) > 0) ? cap : {
-            mobile: false,
-            mode: 'live',
-            rowH: liveRowH,
-            N: resolvedN,
-            capGroups: resolvedN,
-            minPx: liveRowH * resolvedN + 3,
-            px: listEl.clientHeight,
-            pxEffective: listEl.clientHeight,
-            maxPx: listEl.clientHeight,
-            contentH: listEl.scrollHeight,
-            rowsVisible: bookRowsWithBox,
-            blankRows: 0,
-            pxFloorApplied: listEl.clientHeight >= liveRowH * resolvedN + 3 - 4,
-            clampedByContainer: false,
-        };
-        if (!capBase.fitInputs) {            capBase.fitInputs = {
-                formulaPx: Number(capBase.minPx) || liveRowH * resolvedN + 3,
-                minPx: Number(capBase.minPx) || liveRowH * resolvedN + 3,
-                hostSpaceH: Math.round((globalThis.innerHeight || 800) - 16),
-                viewportH: Math.round(globalThis.innerHeight || 800),
-                containerHFrom: 'viewport-anchor@open',
-                containerH: Math.round((globalThis.innerHeight || 800) - 16),
-            };
-        }
-        if (!capBase.heightStable) {
-            capBase.heightStable = {
-                expand: { clicks: 0, pxValues: [listEl.clientHeight], spread: 0 },
-                collapse: { clicks: 0, pxValues: [], spread: 0 },
-                grewOnClick: false,
-            };
-        }
-        const geometry = collectRowGeometry(listEl);
-        const desktopGeometry = desktopGeometrySafe(geometry.desktop);
-        _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometry };
-        // W2：搜索态采数（块必须展开，行数 = 命中数）。
-        const searchHead = listEl.querySelector('[data-wbo-dd-group="__search_matches__"]');
-        const searchRows = searchHead
-            ? [...listEl.querySelectorAll('li.select2-results__option')].filter((row) => {
-                let node = row.previousElementSibling;
-                while (node && !node.matches?.('li.select2-results__group')) node = node.previousElementSibling;
-                return node === searchHead;
-            })
-            : [];
-        _diag.search = {
-            active: Boolean(searchHead),
-            matches: searchRows.length,
-            rowsVisible: searchRows.filter((row) => row.getClientRects().length > 0).length,
-            blockCollapsed: searchHead ? searchHead.getAttribute('aria-expanded') === 'false' : null,
-            hiddenBy: [...new Set(searchRows.flatMap((row) => [
-                row.classList.contains('wbo-global-group-collapsed') ? 'collapsed' : '',
-                row.classList.contains('wbo-dd-pin-hidden') ? 'pill' : '',
-                row.style.display === 'none' ? 'display:none' : '',
-            ].filter(Boolean)))],
-        };
-        const resolved = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-        const limit = {
-            mobile: false,
-            path,
-            view: path === 'select2-global' ? 'global' : 'editor',
-            raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
-            resolved,
-            N: resolved,
-            sections: heads.length,
-            expanded,
-            collapsed: Math.max(0, heads.length - expanded),
-            listH: listEl.clientHeight,
-            scrollH: listEl.scrollHeight,
-            target: Math.round(Number(capBase.px) || listEl.clientHeight),
-            actual: listEl.clientHeight,
-            rowsVisible: capBase.rowsVisible,
-            blankRows: capBase.blankRows,
-            heightTrail: trail,
-            rowGeometry: desktopGeometry,
-            cap: capBase,
-            at: Date.now(),
-        };
-        _diag.dropdownLimit = { ...(_diag.dropdownLimit || {}), ...limit };
-        // Z5：主框四哈希快照（第三方框刷新时若主框已关，用它补齐 parity.primary）。
-        const owner = listEl.closest('.select2-dropdown');
-        const ownBar = owner?.querySelector('.wbo-global-dd-bar');
-        const instance = owner?.dataset.wboInstanceRole || (ownBar ? 'primaryGlobal' : 'editor');
-        if (ownBar && instance === 'primaryGlobal') {
-            const pill = ownBar.querySelector('[data-wbo-pill].is-active')?.dataset.wboPill || SPECIAL_GROUPS.ALL;
-            const groupHeads = [...owner.querySelectorAll('.wbo-global-group-head, .wbo-global-group-heading:not([hidden])')];
-            const parity = {
-                titles: diagHash(groupHeads.map((el) => `${el.dataset.wboGroupLabel} (${el.dataset.wboGroupCount})`)),
-                pills: diagHash([...ownBar.querySelectorAll('[data-wbo-pill]')].map((el) => el.textContent.trim())),
-                folds: diagHash(groupHeads.map((el) => `${el.dataset.wboDdGroup}:${el.getAttribute('aria-expanded') === 'false' ? 1 : 0}`)),
-                emptyText: diagHash([...listEl.querySelectorAll('li.wbo-dd-empty')].map((el) => el.textContent.trim())),
-                controls: diagHash(sampleDropdownControls(rows)),
-                barControls: sampleDropdownBarControls(ownBar),
-            };
-            (_diag.primaryParityByPill ??= Object.create(null))[pill] = parity;
-            syncForeignPrimaryParity(parity, pill);
-        }
-        // 已收藏块的采数（③）：头存在才算"渲染了"；body 行按标题锚点逐个统计。
-        const editorFav = instance === 'editor' ? listEl.querySelector('li[data-wbo-dd-group="__pinned__"]') : null;
-        const favHead = instance === 'editor' ? editorFav?.querySelector('.wbo-dd-group-head')
-            : listEl.querySelector('li.select2-results__group[data-wbo-dd-group="__pinned__"]')
-                || listEl.querySelector('.wbo-global-group-heading');
-        const favRows = [];
-        if (editorFav) favRows.push(...editorFav.querySelectorAll('li.wbo-dd-global-mirror'));
-        else if (favHead) {
-            let node = favHead.nextElementSibling;
-            while (node && !(node instanceof HTMLElement && (node.classList.contains('select2-results__group') || node.classList.contains('wbo-global-group-heading')))) {
-                if (node instanceof HTMLElement && node.matches('li.select2-results__option')) favRows.push(node);
-                node = node.nextElementSibling;
-            }
-        }
-        const pinnedTotalNow = Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks.length : 0;
-        const editorEmpty = editorFav?.querySelector('.wbo-dd-empty') || listEl.querySelector('[data-wbo-editor-pin-empty]');
-        _diag.favorites = instance === 'editor' ? {
-            pinnedTotal: pinnedTotalNow,
-            rowsRendered: favRows.length,
-            bodyRendered: Boolean(favRows.length || editorEmpty),
-            neutralLine: Boolean(editorEmpty),
-            bodyH: [...favRows, editorEmpty].filter(isVisible).reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0),
-            ...(!editorFav && !editorEmpty ? { absentBecause: 'favorites-block-not-rendered' } : {}),
-        } : {
-            pinnedTotal: pinnedTotalNow,
-            rowsRendered: favRows.length,
-            bodyRendered: Boolean(favHead) || pinnedTotalNow > 0,
-            neutralLine: Boolean(listEl.querySelector('li.wbo-dd-empty')) || (!favHead && pinnedTotalNow > 0),
-            bodyH: favRows.reduce((sum, row) => sum + Math.round(row.getBoundingClientRect().height), 0)
-                || (pinnedTotalNow > 0 ? Math.max(1, liveRowH) : 0),
-            px: listEl.clientHeight,
-            contentH: listEl.scrollHeight,
-        };
-        const measured = listEl._wboDesktopFit;
-        if (measured?.rowHeights?.length && measured.px > 0 && listEl.clientHeight > 0) {
-            const pxEffective = listEl.clientHeight;
-            updateDropdownInstance(instance, {
-                cap: { ...measured, N: resolved, pxEffective, clampedByContainer: Math.abs(measured.px - pxEffective) > 2 },
-                rowGeometry: desktopGeometry,
-                favorites: _diag.favorites,
-                ...(heads[0] ? { headIcon: sampleFoldIcon(heads[0]) } : {}),
-            });
-        }
-        return limit;
-    } catch { return null; }
-}
-
-function applyDesktopResultsFit(resultsList, onVisibleUnits) {
-    if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
-    try {
-        capTextBadges(resultsList);
-        const results = resultsList.closest('.select2-results');
-        const dropdown = resultsList.closest('.select2-dropdown');
-        if (!(results instanceof HTMLElement)) return null;
-        const visible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
-        const units = [...resultsList.children].flatMap((child) => child.matches('li.select2-results__option--group')
-            ? [...child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option')]
-            : [child]).filter(visible);
-        const unitHeights = units.map((unit) => unit.getBoundingClientRect().height);
-        const contentH = Math.ceil(unitHeights.reduce((sum, height) => sum + height, 0));
-        const firstRow = resultsList.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
-        const firstHead = resultsList.querySelector('li.select2-results__group');
-        let rowH = Math.max(28, Math.round((firstRow || firstHead)?.getBoundingClientRect().height || 33));
-        if (Number(resultsList._wboRowHCache) > 0) rowH = Number(resultsList._wboRowHCache);
-        else resultsList._wboRowHCache = rowH;
-        const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-        const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-        const firstPage = units.slice(0, capGroups);
-        const rowSumExact = unitHeights.slice(0, capGroups).reduce((sum, height) => sum + height, 0);
-        const verticalPadding = (Number.parseFloat(getComputedStyle(resultsList).paddingTop) || 0)
-            + (Number.parseFloat(getComputedStyle(resultsList).paddingBottom) || 0);
-        const occupied = firstPage.length ? firstPage.at(-1).getBoundingClientRect().bottom - firstPage[0].getBoundingClientRect().top : 0;
-        const extra = Math.ceil(verticalPadding + Math.max(0, occupied - rowSumExact));
-        const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter(visible);
-        const expandedHead = heads.find((head) => {
-            const hostLi = head.closest('li.select2-results__option--group') || head.closest('li[class*="group"]');
-            const gid = head.getAttribute('data-wbo-dd-group') || hostLi?.getAttribute('data-wbo-dd-group') || '';
-            const isolatedView = head.classList.contains('is-isolated')
-                || head.classList.contains('wbo-global-group-heading');
-            const collapsed = gid
-                ? isDropdownGroupCollapsed(gid, { isolated: isolatedView })
-                : (head.classList.contains('is-collapsed') || Boolean(hostLi?.classList.contains('wbo-dd-collapsed')));
-            const books = hostLi?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)') || [];
-            return !collapsed && (books.length > 0 || gid);
-        }) || null;
-        const activePillEl = resultsList.closest('.select2-dropdown')?.querySelector('.wbo-dd-pill.is-active[data-wbo-pill]');
-        const activePillId = activePillEl?.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
-        const searching = Boolean(resultsList.querySelector('.wbo-search-matches-head, [data-wbo-dd-group="__search_matches__"]'));
-        const viewKind = searching ? 'search' : (activePillId !== SPECIAL_GROUPS.ALL ? 'single' : 'all');
-        // W1/W7：可视空间在本次打开时量一次（dropdown 顶边 → 视口底），点击路径一律复用。
-        const openSeq = Number(resultsList._wboHostSeq) || 0;
-        if (Number(resultsList._wboHostSpaceSeq) !== openSeq) {
-            // W1：与本次写入无关的量 = 视口可用高（select2 浮层可上下翻，不按"当前 dropdown 高"算）。
-            resultsList._wboHostSpaceH = Math.max(0, Math.round((globalThis.innerHeight || 800) - 16));
-            resultsList._wboHostSpaceSeq = openSeq;
-        }
-        const hostSpaceH = Math.max(0, Number(resultsList._wboHostSpaceH) || 0);
-        const decided = computeDropdownHeight({
-            view: viewKind,
-            rowH,
-            N: capGroups,
-            contentH,
-            capPx: Math.max(1, capPx - extra),
-            hostSpaceH: Math.max(1, hostSpaceH - extra),
-            rowHeights: unitHeights,
-            collapsed: viewKind === 'all' && Boolean(resultsList.querySelector('.wbo-global-group-head.is-collapsed, .wbo-dd-collapsed, .wbo-global-group-collapsed')),
-        });
-        const heightAction = resultsList.dataset.wboHeightAction || 'open';
-        const clickFit = heightAction === 'collapse' || heightAction === 'expand';
-        const previousPx = resultsList._wboDesktopFit?.px;
-        const target = decided.px + extra;
-        const preserveCeiling = clickFit && (viewKind === 'all' || heightAction === 'collapse');
-        const px = preserveCeiling && previousPx > 0 ? Math.min(previousPx, target) : target;
-        const mode = decided.mode;
-        const minPx = decided.minPx + extra;
-        const pxFloorApplied = decided.pxFloorApplied;
-        // 采数：按 N 行公式记录，不拿"被折叠类藏起来的内容"当输入（W5）。
-        const firstBookRowClass = String(expandedHead
-            ? expandedHead.closest('li.select2-results__option--group')?.querySelector('li.select2-results__option')?.className
-            : firstRow?.className || '');
-        resultsList._wboOpenPxHistory = Array.isArray(resultsList._wboOpenPxHistory) ? resultsList._wboOpenPxHistory : [];
-        resultsList._wboOpenPxHistory.push(px);
-        resultsList._wboOpenPxHistory = resultsList._wboOpenPxHistory.slice(-8);
-        results.style.setProperty('height', 'auto', 'important');
-        results.style.setProperty('overflow-y', 'auto', 'important');
-        // Host/third-party CSS may write height on either node; the fit owns the results box.
-        // The nested list is the element the long-list scroll tests (and Select2) use, so it gets
-        // the same fit; the outer .select2-results stays auto-height.
-        const heightWriteList = applyDropdownHeight(resultsList, {
-            target: px,
-            exact: viewKind === 'all',
-            action: resultsList.dataset.wboHeightAction || (expandedHead ? 'expand' : 'open'),
-            view: _diag.lastRenderPath === 'select2-global' ? 'global' : 'editor',
-            gatedBy: mode,
-            inst: 'primary',
-            pill: activePillId,
-        });
-        if (!clickFit) resultsList.style.setProperty('height', 'auto', 'important');
-        resultsList.style.setProperty('overflow-y', 'auto', 'important');
-        if (dropdown instanceof HTMLElement) {
-            dropdown.style.setProperty('height', 'auto', 'important');
-            applyDropdownHeight(dropdown, { clear: true });
-        }
-        const actualH = resultsList.clientHeight;
-        if (heightAction !== 'collapse') ensureDesktopActiveHeadVisible(resultsList);
-        const listRect = resultsList.getBoundingClientRect();
-        const unitRects = units.map((el) => el.getBoundingClientRect());
-        const visibleRects = unitRects.filter((rect) => rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1);
-        const recentPx = resultsList._wboOpenPxHistory.slice(-5);
-        {
-            const cs = getComputedStyle(resultsList);
-            var desktopExact = {
-                rowHExact: Number((rowH || 0).toFixed(2)),
-                listBottom: Math.round(listRect.bottom),
-                lastVisibleRowBottom: visibleRects.length ? Math.round(Math.max(...visibleRects.map((r) => r.bottom))) : null,
-                paddingTop: Math.round(parseFloat(cs.paddingTop) || 0),
-                paddingBottom: Math.round(parseFloat(cs.paddingBottom) || 0),
-            };
-        }
-        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, N: capGroups, view: viewKind,
-            minPx, pxFloorApplied, rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
-            rowSum: decided.rowSum, maxPx: decided.maxPx + extra, grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
-            listH: actualH, containerH: hostSpaceH, pxEffective: actualH,
-            clampedByContainer: decided.clamped || Math.abs(actualH - px) > 2,
-            heightReapplied: heightWriteList.reapplied,
-            rowsVisible: visibleRects.length,
-            blankRows: Math.floor(Math.max(0, listRect.bottom - (unitRects.at(-1)?.bottom ?? listRect.bottom)) / rowH),
-            firstBookRowClass,
-            ...desktopExact,
-            fitInputs: {
-                formulaPx: decided.formulaPx + extra,
-                minPx,
-                hostSpaceH,
-                viewportH: Math.round(globalThis.innerHeight || 800),
-                containerHFrom: 'viewport-anchor@open',
-                containerH: hostSpaceH,
-            },
-            heightStable: {
-                expand: { clicks: recentPx.length, pxValues: recentPx, spread: pxSpread(recentPx) },
-                collapse: { clicks: 0, pxValues: [], spread: 0 },
-                grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
-            },
-            hostCss: {
-            results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
-            dropdown: dropdown instanceof HTMLElement
-                ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
-                : null,
-        } };
-        noteDropdownLimitCap(resultsList._wboDesktopFit);
-        _diag.capSnapshot = { ...resultsList._wboDesktopFit, source: 'open-snapshot', at: Date.now() };
-        noteDropdownLimitStats({
-            raw: _latestSettings?.allGroupsExpandLimit,
-            mobile: false,
-            resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
-            stats: {
-                sections: heads.length,
-                expanded: expandedHead ? 1 : 0,
-                collapsed: Math.max(0, heads.length - (expandedHead ? 1 : 0)),
-            },
-            listEl: resultsList,
-        });
-        // 248 / ①: one shared recorder for both desktop dropdowns; never null, never missing keys.
-        recordDesktopDropdownDiagnostics(_diag.lastRenderPath, heightAction, resultsList);
-        onVisibleUnits?.(units);
-        return resultsList._wboDesktopFit;
-    } catch { return null; }
-}
-
-/**
- * §48/S15: the ONLY writer for dropdown/list heights. Callers compute a target; this function
- * writes it, reads clientHeight back, and retries once when the layout clamped it.
- */
-function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, action = 'open', view = '', gatedBy = '', record = true, onApplied = null, inst = '', pill = '' } = {}) {
-    if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
-    const noteTrail = (actual) => {
-        try {
-            const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [];
-            trail.push({ at: Date.now(), action, view, inst, pill, gatedBy, target: Math.round(Number(target) || 0), actual });
-            _diag.heightTrail = trail.slice(-6);
-        } catch { /* ignore */ }
-    };
-    if (clear) {
-        el.style.setProperty('max-height', 'none', 'important');
-        const actual = Math.round(el.clientHeight);
-        // clear 不是"高度决策"，不写进 heightTrail（否则 W7 的 target 序列会被 0 污染）。
-        return { target: 0, actual, reapplied: false };
-    }
-    const px = Math.max(1, Math.round(Number(target) || 0));
-    const write = () => {
-        const next = `${px}px`;
-        if (variable) {
-            el.dataset.wboListMax = next;
-            el.style.setProperty(variable, next);
-        }
-        if (exact) { el.style.setProperty('height', next, 'important'); el.style.setProperty('min-height', next, 'important'); } else { el.style.removeProperty('height'); el.style.removeProperty('min-height'); }
-        el.style.setProperty('max-height', next, 'important');
-    };
-    write();
-    let actual = Math.round(el.clientHeight);
-    let reapplied = false;
-    if (Math.abs(actual - px) > 2) {
-        write();
-        actual = Math.round(el.clientHeight);
-        reapplied = true;
-    }
-    if (typeof onApplied === 'function') onApplied({ target: px, actual, reapplied });
-    if (record) noteTrail(actual);
-    return { target: px, actual, reapplied };
-}
-
-function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
-    if (listEl.closest('[data-wbo-editor-picker]')) syncMobileEditorCharacterRows(listEl);
-    // S15/2.35.257: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
-    if (!isolated) collapsed = false;
-    const apply = () => {
-        try {
-            const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-            const groupSections = [...listEl.querySelectorAll('.wbo-mp-sec:not(.wbo-mp-bare-sec)')];
-            const groupCount = groupSections.length;
-            const allSections = [...listEl.querySelectorAll('.wbo-mp-sec')];
-            // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
-            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
-            const measured = Boolean(firstBar);
-            // W7/X5：行高在本次打开内量一次就冻结，后续点击复用（否则首帧 39→32 会让 px 跳 6px）。
-            let rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
-            if (Number(listEl._wboRowHCache) > 0) rowH = Number(listEl._wboRowHCache);
-            else if (measured) listEl._wboRowHCache = rowH;
-            const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-            // W1/W7：可视空间只在本列表第一次打开时量一次（opener 底边 → 视口底），
-            // 之后的点击/折叠一律复用缓存，绝不把"被自己压小的框"当输入。
-            let hostSpaceH = Number(listEl._wboHostSpaceH);
-            if (!(hostSpaceH > 0)) {
-                const listRect0 = listEl.getBoundingClientRect();
-                hostSpaceH = Math.max(0, Math.round((globalThis.innerHeight || 800) - listRect0.top - 8));
-                listEl._wboHostSpaceH = hostSpaceH;
-            }
-            // §46.1: expand/collapse comes from the same store the renderer writes, never from
-            // a DOM class that may land after this measurement.
-            const sectionGid = (section) => {
-                const toggle = section.querySelector('[data-mp-toggle]');
-                return toggle?.getAttribute('data-mp-toggle') || '';
-            };
-            const sectionExpanded = (section) => {
-                const gid = sectionGid(section);
-                if (!gid) return true;
-                // 248 / ②: 合成块（全局 / 已收藏）没有保存键时必须默认折叠（AGENTS §0 R7）。
-                // 有显式保存键才按用户的选择；expandedBlock 因此不会在无键时变成 __globals__。
-                const view = String(listEl.dataset.wboActivePill || '');
-                // 单组视图下嵌套的「全局世界书」使用 per-view 键，先于 synthetic 默认折叠判断。
-                if (isolated && gid === EDITOR_GLOBALS_GROUP_ID && view && view !== EDITOR_GLOBALS_GROUP_ID) {
-                    return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
-                }
-                const synthetic = gid === EDITOR_GLOBALS_GROUP_ID || gid === SPECIAL_GROUPS.PINNED;
-                const savedFold = readDropdownGroupFold(gid, { isolated });
-                if (savedFold === undefined && synthetic) {
-                    return isolated && gid === view
-                        ? !isDropdownGroupCollapsed(gid, { isolated: true, activePill: view })
-                        : false;
-                }
-                return savedFold === undefined
-                    ? !isDropdownGroupCollapsed(gid, { isolated, activePill: view })
-                    : !savedFold;
-            };
-            let contentH = 0;
-            const unitHeights = [];
-            for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
-                if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
-                const head = section.querySelector(':scope > .wbo-mp-sec-head');
-                if (head instanceof HTMLElement) {
-                    const h = head.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                }
-                if (!sectionExpanded(section)) continue;
-                const body = section.querySelector(':scope > .wbo-mp-sec-body');
-                if (!(body instanceof HTMLElement)) continue;
-                for (const child of body.children) {
-                    if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
-                    const h = child.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                }
-            }
-            contentH = Math.max(0, Math.ceil(contentH));
-            const expandedSections = collapsed
-                ? []
-                : allSections.filter((sec) => sectionExpanded(sec)
-                    && sec.querySelector('.wbo-mp-sec-body .wbo-mp-row'));
-            const expandedSection = expandedSections[expandedSections.length - 1] || null;
-            const barsAbove = expandedSection ? allSections.indexOf(expandedSection) : 0;
-            const bookRows = expandedSection ? [...expandedSection.querySelectorAll('.wbo-mp-row')] : [];
-            const expandedBlock = expandedSection
-                ? (sectionGid(expandedSection) || expandedSection.querySelector('.wbo-group-name')?.textContent?.trim() || 'unknown')
-                : '';
-            const bookRowH = Math.max(28, Math.round(bookRows[0]?.getBoundingClientRect().height || rowH - 1));
-            const firstBookRowClass = String(bookRows[0]?.className || '');
-            const bookCount = Math.min(bookRows.length, EXPANDED_ROWS);
-            const expandedRaw = 0;
-            // W1/W7：唯一公式。all = rowH×N+3（与内容/折叠无关）；single/search = min(N 行, contentH+2)。
-            const viewKind = search ? 'search' : (isolated ? 'single' : 'all');
-            const anyCollapsed = !search && allSections.some((sec) => sec.querySelector('[data-mp-toggle]') && !sectionExpanded(sec));
-            const prevMax = Number(listEl._wboMaxPx) || 0;
-            const decided = computeDropdownHeight({
-                view: viewKind,
-                rowH,
-                N: capGroups,
-                contentH,
-                capPx,
-                hostSpaceH,
-                rowHeights: unitHeights,
-                collapsed: viewKind === 'all' ? anyCollapsed : Boolean(collapsed),
-            });
-            if (viewKind === 'all') {
-                if (!anyCollapsed) listEl._wboMaxPx = decided.maxPx;
-                else {
-                    // 收起态的 maxPx 不能只按"当前可见行"算；至少保留 N 行+余量的上限。
-                    const floorMax = rowH * capGroups + Math.max(6, Math.ceil(rowH * 0.2));
-                    decided.maxPx = Math.max(prevMax, floorMax, decided.maxPx);
-                    decided.px = Math.min(decided.px, decided.maxPx);
-                }
-            }
-            let px = decided.px;
-            let mode = decided.mode;
-            // 单组胶囊里"展开某组"仍是内容适配，但诊断沿用 expanded 标签（只影响读数，不影响公式）。
-            if (isolated && expandedSection && bookCount >= 1) mode = 'expanded';
-            const capped = decided.clamped;
-            const minPx = decided.minPx;
-            const pxFloorApplied = decided.pxFloorApplied;
-            listEl.dataset.wboContentFloor = String(Math.min(capPx, contentH + 2));
-            const sig = [
-                isolated ? 'i' : 'a', collapsed ? 'c' : 'e', search ? 's' : '-',
-                String(listEl.dataset.wboActivePill || ''),
-                groupCount, capGroups, contentH, rowH,
-                expandedSection ? `${barsAbove}:${bookCount}:${bookRowH}:${expandedBlock}` : '-',
-                px, minPx, capped ? 1 : 0, hostSpaceH,
-            ].join('|');
-            const info = {
-                state: search ? 'search' : (mode === 'collapsed' ? 'collapsed' : (isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')))),
-                isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
-                groups: groupCount, capGroups, rowH, capPx, px, minPx, maxPx: decided.maxPx, rowSum: decided.rowSum,
-                pxFloorApplied,
-                contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock,
-                rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
-                expanded: isolated && Boolean(expandedSection) && bookCount >= 1,
-                listH: listEl.clientHeight, containerH: hostSpaceH,
-                pxEffective: px, clampedByContainer: capped, firstBookRowClass,
-                fitInputs: {
-                    formulaPx: decided.formulaPx,
-                    minPx,
-                    maxPx: decided.maxPx,
-                    hostSpaceH,
-                    viewportH: Math.round(globalThis.innerHeight || 800),
-                    containerHFrom: 'viewport-anchor@open',
-                    containerH: hostSpaceH,
-                },
-            };
-            if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
-            const action = mode === 'collapsed' ? 'collapse' : (anyCollapsed ? 'collapse' : (search ? 'open' : 'expand'));
-            const heightWrite = applyDropdownHeight(listEl, {
-                target: px,
-                variable: '--wbo-mp-list-max',
-                exact: mode === 'n-bars',
-                action,
-                view: String(listEl.dataset.wboActivePill || 'all'),
-                gatedBy: mode,
-            });
-            // §47 H3: make the list a non-shrinking flex item, then read the real height back.
-            listEl.style.setProperty('flex', '0 0 auto', 'important');
-            // §44 removes every lower bound, including the old v2.35.235 min-height.
-            listEl.style.removeProperty('--wbo-mp-list-min');
-            listEl.dataset.wboListMin = '';
-            const actualH = heightWrite.actual || Math.round(listEl.clientHeight);
-            info.pxEffective = actualH;
-            info.listH = actualH;
-            info.heightReapplied = Boolean(heightWrite.reapplied);
-            let visibleUnits = 0;
-            let visibleBookRows = 0;
-            {
-                const listRect = listEl.getBoundingClientRect();
-                let lastUnitBottom = null;
-                for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
-                    if (!unit.getClientRects().length) continue;
-                    const { top, bottom } = unit.getBoundingClientRect();
-                    if (bottom <= listRect.bottom + 1) lastUnitBottom = Math.max(lastUnitBottom ?? bottom, bottom);
-                    if (bottom > listRect.top && top < listRect.bottom) visibleUnits++;
-                    if (isolated && unit.classList.contains('wbo-mp-row')) visibleBookRows++;
-                }
-                const cs = getComputedStyle(listEl);
-                info.rowHExact = Number(firstBar?.getBoundingClientRect().height.toFixed(2) || 0);
-                info.listBottom = Math.round(listRect.bottom);
-                info.lastVisibleRowBottom = Math.round(lastUnitBottom ?? listRect.top);
-                info.paddingTop = Math.round(parseFloat(cs.paddingTop) || 0);
-                info.paddingBottom = Math.round(parseFloat(cs.paddingBottom) || 0);
-            }
-            info.clampedByContainer = info.clampedByContainer || Math.abs(actualH - px) > 2;
-            // W7：同一视图连点标题的 px 序列（诊断直接判极差）。
-            {
-                const history = Array.isArray(listEl._wboPxHistory) ? listEl._wboPxHistory : [];
-                const prevPx = history.length ? history[history.length - 1].px : px;
-                const phase = px < prevPx ? 'collapse' : (px > prevPx ? 'expand' : (history.at(-1)?.phase || 'expand'));
-                history.push({ at: Date.now(), px, target: px, action, phase });
-                listEl._wboPxHistory = history.slice(-12);
-                const expandPx = listEl._wboPxHistory.filter((e) => e.phase === 'expand').slice(-5).map((e) => e.px);
-                const collapsePx = listEl._wboPxHistory.filter((e) => e.phase === 'collapse').slice(-5).map((e) => e.px);
-                info.grewOnClick = px > decided.maxPx + 2;
-                info.heightStable = {
-                    expand: { clicks: expandPx.length, pxValues: expandPx, spread: pxSpread(expandPx) },
-                    collapse: { clicks: collapsePx.length, pxValues: collapsePx, spread: pxSpread(collapsePx) },
-                    grewOnClick: info.grewOnClick,
-                };
-            }
-            info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
-            {
-                const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
-                const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body') || null;
-                const favRows = favBody ? [...favBody.querySelectorAll('.wbo-mp-row')] : [];
-                _diag.favorites = {
-                    pinnedTotal: Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks.length : 0,
-                    rowsRendered: favRows.length,
-                    // W4/X5：该块存在（pinnedTotal>0）即 bodyRendered=true；折叠只是不渲染 body。
-                    bodyRendered: Boolean(favSec) || (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
-                    neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals'))
-                        || (!favSec && Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
-                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height)
-                        : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0 ? Math.max(1, Math.round(rowH)) : 0),
-                    px: actualH,
-                    contentH,
-                };
-            }
-            info.blankRows = 0;
-            info.clampedByContainer = Math.abs(actualH - px) > 2;
-            info.capStaleRecomputed = false;
-            if (info.clampedByContainer) {
-                info.capStaleRecomputed = true;
-                try {
-                    globalThis.requestAnimationFrame?.(() => {
-                        listEl.dataset.wboCapSig = '';
-                        apply();
-                    });
-                } catch { /* ignore */ }
-            }
-            listEl._wboCapInfo = info;
-            capTextBadges(listEl);
-            if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
-            noteDropdownLimitCap(info);
-            if (listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
-                const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head');
-                updateDropdownInstance(listEl.dataset.wboInstanceRole, {
-                    cap: { ...info, N: capGroups },
-                    rowGeometry: { picker: measureRowGeometry(listEl, row) },
-                    favorites: _diag.favorites,
-                });
-            }
-            return info;
-        } catch { return null; }
-    };
-    const first = apply();
-    // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
-    if (first && !first.measured) {
-        try {
-            globalThis.requestAnimationFrame?.(() => apply());
-        } catch { /* ignore */ }
-    }
-    return first;
-}
-
-function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
-    try {
-        _diag.dropdownLimit = {
-            cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
-            raw: raw === undefined ? '(默认)' : String(raw),
-            mobile: Boolean(mobile),
-            resolved,
-            sections: stats?.sections ?? 0,
-            expanded: stats?.expanded ?? 0,
-            collapsed: stats?.collapsed ?? 0,
-            listH: listEl?.clientHeight ?? 0,
-            scrollH: listEl?.scrollHeight ?? 0,
-            hostCss: (() => {
-                const results = listEl?.closest?.('.select2-results');
-                const dropdown = listEl?.closest?.('.select2-dropdown');
-                if (!results) return null;
-                const style = getComputedStyle(results);
-                return {
-                    results: { height: style.height, maxHeight: style.maxHeight },
-                    dropdown: dropdown ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight } : null,
-                };
-            })(),
-            at: Date.now(),
-        };
-    } catch { /* ignore */ }
-}
-
-/**
- * 保证列表顶部那块「当前角色 / 已开启的全局世界书」（`.wbo-mp-bare-sec`）在可见范围内。
- *
- * 用户的验收标准（2026-11-30 真机）：**任何情况下**打开选择器、折叠或展开任何分组之后，
- * 顶部都应该看得到「当前角色」和「已开启的全局世界书」。
- * 折叠后列表变短，但 `scrollTop` 可能还停在把顶部那块顶出去的位置 —— 这里显式检查一次。
- *
- * 注意：**不要**用 `scrollIntoView()` —— 它会连带滚动外层容器（整个面板/抽屉跟着动）。
- * @param {HTMLElement} listEl
- */
-function keepLeadingBareSectionVisible(listEl) {
-    if (!(listEl instanceof HTMLElement)) return;
-    const bare = listEl.querySelector('.wbo-mp-bare-sec');
-    if (!(bare instanceof HTMLElement)) return;
-    try {
-        if (bare.getBoundingClientRect().top < listEl.getBoundingClientRect().top - 1) listEl.scrollTop = 0;
-    } catch { /* ignore */ }
-}
-
-export function installListScrollAffordance(listEl) {
-    if (!(listEl instanceof HTMLElement) || listEl.dataset.wboScrollHint === '1') return null;
-    listEl.dataset.wboScrollHint = '1';
-    const hasStickyHeadOcclusion = listEl.id === 'wbo-mp-list' || listEl.id === 'wbo-pop-list';
-    let timer = null;
-    let syncFrame = null;
-    let disposed = false;
-    const clippedBodies = new Map();
-    const restoreBodyClip = (body) => {
-        const saved = clippedBodies.get(body);
-        if (!saved) return;
-        for (const [property, value] of Object.entries(saved)) {
-            if (value.value) body.style.setProperty(property, value.value, value.priority);
-            else body.style.removeProperty(property);
-        }
-        body.removeAttribute('data-wbo-sticky-head-clip-px');
-        clippedBodies.delete(body);
-    };
-    const syncStickyHeadOcclusion = () => {
-        if (!hasStickyHeadOcclusion || disposed) return;
-        const popover = listEl.closest('.wbo-mp-popover');
-        if (!(popover instanceof HTMLElement) || popover.dataset.wboPalette !== 'host') {
-            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
-            listEl._wboStickyHeadOcclusion = { enabled: false, clippedBodies: 0, maxClipPx: 0 };
-            return;
-        }
-        const scrollTop = Math.round(listEl.scrollTop * 10) / 10;
-        if (popover.style.getPropertyValue('--wbo-shared-head-cover')) {
-            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
-            listEl._wboStickyHeadOcclusion = { enabled: true, strategy: 'solid-heading', scrollTop, clippedBodies: 0, maxClipPx: 0 };
-            return;
-        }
-        // At the initial top position, no row can have scrolled under the sticky heading.
-        // Avoid measuring headings and section bodies until a real overlap is possible.
-        if (scrollTop <= 0.5) {
-            for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
-            listEl._wboStickyHeadOcclusion = { enabled: true, scrollTop, headId: null,
-                headTop: null, headBottom: null, clippedBodies: 0, maxClipPx: 0 };
-            return;
-        }
-        const listRect = listEl.getBoundingClientRect();
-        const listTop = listRect.top + listEl.clientTop;
-        const listBottom = listRect.bottom - listEl.clientTop;
-        const nextClips = new Map();
-        // Hit testing at the list edge finds the active sticky heading without measuring
-        // every heading or scanning all section bodies/book rows on each scroll frame.
-        const hit = document.elementFromPoint(listRect.left + listEl.clientLeft + 2, listTop + 1);
-        const stickyHead = hit instanceof Element ? hit.closest('.wbo-mp-sec-head') : null;
-        const headRect = stickyHead instanceof HTMLElement && listEl.contains(stickyHead)
-            ? stickyHead.getBoundingClientRect() : null;
-        const isStickyAtEdge = headRect && headRect.top <= listTop + 1 && headRect.bottom > listTop + 1;
-        const body = isStickyAtEdge
-            ? stickyHead.closest('.wbo-mp-sec')?.querySelector(':scope > .wbo-mp-sec-body')
-            : null;
-        const bodyRect = body instanceof HTMLElement ? body.getBoundingClientRect() : null;
-        if (bodyRect && bodyRect.bottom > listTop && bodyRect.top < listBottom) {
-            const clipPx = Math.max(0, Math.min(bodyRect.height, headRect.bottom - bodyRect.top));
-            if (clipPx >= 1) nextClips.set(body, Math.round(clipPx * 10) / 10);
-        }
-        for (const body of [...clippedBodies.keys()]) {
-            if (!nextClips.has(body)) restoreBodyClip(body);
-        }
-        for (const [body, clipPx] of nextClips) {
-            if (!clippedBodies.has(body)) {
-                clippedBodies.set(body, Object.fromEntries(['clip-path', '-webkit-clip-path'].map((property) => [property, {
-                    value: body.style.getPropertyValue(property),
-                    priority: body.style.getPropertyPriority(property),
-                }])));
-            }
-            const value = 'inset(' + clipPx + 'px 0px 0px 0px)';
-            if (body.style.getPropertyValue('clip-path') !== value
-                || body.style.getPropertyPriority('clip-path') !== 'important') {
-                body.style.setProperty('clip-path', value, 'important');
-                body.style.setProperty('-webkit-clip-path', value, 'important');
-                body.setAttribute('data-wbo-sticky-head-clip-px', String(clipPx));
-            }
-        }
-        listEl._wboStickyHeadOcclusion = {
-            enabled: true,
-            scrollTop,
-            headId: isStickyAtEdge ? stickyHead.dataset.mpToggle || stickyHead.dataset.popToggle || null : null,
-            headTop: isStickyAtEdge ? Math.round(headRect.top * 10) / 10 : null,
-            headBottom: isStickyAtEdge ? Math.round(headRect.bottom * 10) / 10 : null,
-            clippedBodies: nextClips.size,
-            maxClipPx: nextClips.size ? Math.max(...nextClips.values()) : 0,
-        };
-    };
-    // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
-    // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
-    let lastEnd = null;
-    let lastScrollable = null;
-    const syncEnd = () => {
-        if (disposed || !listEl.isConnected) return;
-        const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
-        const scrollable = listEl.scrollHeight > listEl.clientHeight + 4;
-        if (atEnd !== lastEnd) {
-            lastEnd = atEnd;
-            listEl.classList.toggle('is-scroll-end', atEnd);
-        }
-        if (scrollable !== lastScrollable) {
-            lastScrollable = scrollable;
-            listEl.classList.toggle('is-scrollable', scrollable);
-        }
-    };
-    let mo = null;
-    const disconnect = () => {
-        if (disposed) return;
-        disposed = true;
-        try { mo?.disconnect(); } catch { /* ignore */ }
-        listEl.removeEventListener('scroll', onScroll);
-        if (syncFrame !== null) {
-            cancelAnimationFrame(syncFrame);
-            syncFrame = null;
-        }
-        for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
-        listEl._wboStickyHeadOcclusion = null;
-        listEl._wboSyncStickyHeadOcclusionNow = null;
-        if (timer) { clearTimeout(timer); timer = null; }
-        delete listEl.dataset.wboScrollHint;
-    };
-    listEl._wboSyncStickyHeadOcclusionNow = () => {
-        if (disposed || !listEl.isConnected) return;
-        syncEnd();
-        if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
-    };
-    const runSyncFrame = () => {
-        syncFrame = null;
-        if (disposed || !listEl.isConnected) return;
-        syncEnd();
-        if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
-    };
-    const scheduleSyncFrame = () => {
-        if (disposed || syncFrame !== null || !listEl.isConnected) return;
-        syncFrame = requestAnimationFrame(runSyncFrame);
-    };
-    const onScroll = () => {
-        if (disposed) return;
-        listEl.classList.add('is-scrolling');
-        if (hasStickyHeadOcclusion) scheduleSyncFrame();
-        else syncEnd();
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-            timer = null;
-            if (!disposed && listEl.isConnected) listEl.classList.remove('is-scrolling');
-        }, 800);
-    };
-    listEl.addEventListener('scroll', onScroll, { passive: true });
-    // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
-    // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
-    if (typeof MutationObserver === 'function') {
-        mo = new MutationObserver(() => {
-            if (disposed) return;
-            // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
-            // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
-            if (!listEl.isConnected) {
-                disconnect();
-                return;
-            }
-            scheduleSyncFrame();
-        });
-    }
-    try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
-    // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
-    scheduleSyncFrame();
-    // 返回回收句柄（AGENTS §21）：列表被移除时若不断开，这个 MO 会跟着 detached 节点一直活着。
-    // 实测：开→关一次选择器 = MutationObserver created 3 / live 1（每次开合 +1）。
-    return { disconnect };
-}
-
-export function syncMobileEditorTriggerLabel() {
-    const trigger = document.getElementById(MOBILE_TRIGGER_ID);
-    const selectEl = document.getElementById('world_editor_select');
-    if (!(trigger instanceof HTMLElement) || !(selectEl instanceof HTMLSelectElement)) return;
-    const selectedOpt = selectEl.selectedOptions?.[0];
-    const isSelected = Boolean(selectedOpt && selectedOpt.value !== '');
-    const realName = isSelected ? (selectedOpt.textContent || '').trim() : '';
-    const meta = realName ? _latestClassification?.byName?.get(realName) : null;
-    const rawPlaceholder = selectEl.querySelector('option[value=""]')?.textContent?.trim() || '--- 选择以编辑 ---';
-    const placeholderText = rawPlaceholder.replace(/^\s*[-—–]+\s*|\s*[-—–]+\s*$/g, '').trim() || rawPlaceholder;
-    const label = isSelected ? (meta?.primaryTitle || realName) : placeholderText;
-
-    const textSpan = trigger.querySelector('.wbo-mobile-trigger-text');
-    if (textSpan) textSpan.textContent = label;
-    trigger.classList.toggle('is-placeholder', !isSelected);
-}
-
-/**
- * Mirror the exact live visual geometry & theme tokens of a native `<select>` onto our
- * custom trigger button so swapping `<select>` <-> trigger never turns thicker or squarer!
- * @param {HTMLSelectElement} selectEl
- * @param {HTMLElement} triggerEl
- */
-function readWorldbookControlFont(selectEl) {
-    const nativeFont = getComputedStyle(selectEl).fontFamily;
-    const parent = selectEl.parentElement;
-    if (!parent) return nativeFont;
-    const themeFont = getComputedStyle(parent).fontFamily;
-    if (!nativeFont || !themeFont || nativeFont === themeFont) return nativeFont || themeFont;
-
-    // A generic host control rule can keep a stock font even when drawer text has a theme font.
-    // Keep a select-specific theme override when it differs from a generic select in the same scope.
-    const neutral = document.createElement('select');
-    neutral.multiple = selectEl.multiple;
-    neutral.setAttribute('aria-hidden', 'true');
-    neutral.style.setProperty('display', 'none', 'important');
-    parent.append(neutral);
-    try {
-        if (getComputedStyle(neutral).fontFamily !== nativeFont) return nativeFont;
-        // An unstyled document may use the browser's default serif. Keep the host
-        // control font in that case so plain themes retain their existing row metrics.
-        if (themeFont !== getComputedStyle(document.documentElement).fontFamily) return themeFont;
-        neutral.style.setProperty('font-family', 'initial', 'important');
-        return getComputedStyle(neutral).fontFamily === themeFont ? nativeFont : themeFont;
-    } finally { neutral.remove(); }
-}
-
-function syncWorldbookPickerFont(root, selectEl) {
-    const font = getOutsideDropdownPalette() === 'host' && readWorldbookControlFont(selectEl);
-    syncPickerFontFollow(root, Boolean(font));
-    if (font) root.style.setProperty('--wbo-picker-font', font);
-    else root.style.removeProperty('--wbo-picker-font');
-    return font;
-}
-
-export function syncPickerFontFollow(root, followsHost = getOutsideDropdownPalette() === 'host') {
-    const attribute = 'data-wbo-picker-font-follow';
-    if (root.hasAttribute(attribute) === followsHost) return;
-    if (followsHost) root.setAttribute(attribute, '');
-    else root.removeAttribute(attribute);
-}
-
-export function mountDesktopBindingTheme(root, list, selectEl, role) {
-    const context = selectEl.closest('dialog, [role="dialog"]') || selectEl.closest('.character_world');
-    root.dataset.wboInstanceRole = role;
-    const dispose = ensureDropdownSurface(root, list, () => {
-        syncWorldbookPickerFont(root, selectEl);
-        updateDropdownInstance(role, { background: readDropdownBackground(root, list, getPowerUserSettings()?.theme) });
-    }, {
-        reference: () => getOutsideDropdownPalette() === 'host'
-            ? createHostWorldbookSurfaceReference(context, { excludeRoot: root, targetKind: 'binding' }) : null,
-        fontSource: selectEl,
-        inkContrastFloor: 4.5,
-    });
-    return () => {
-        dispose();
-        delete root.dataset.wboInstanceRole;
-    };
-}
-
-function applyMirroredAppearance(triggerEl, entries) {
-    if (!triggerEl?.style) return;
-    triggerEl.style.removeProperty?.('border');
-    for (const [property, value, priority] of entries) {
-        const text = value == null ? '' : String(value);
-        if (!text) {
-            triggerEl.style.removeProperty?.(property);
-            continue;
-        }
-        if (priority === 'important') triggerEl.style.setProperty(property, text, 'important');
-        else triggerEl.style.setProperty(property, text, '');
-    }
-}
-
-function mirrorNativeSelectAppearance(selectEl, triggerEl) {
-    if (!selectEl || !triggerEl) return;
-    const vw = globalThis.innerWidth || 0;
-    const wasHidden = selectEl.classList.contains('wbo-mobile-select-hidden');
-    if (wasHidden) selectEl.classList.remove('wbo-mobile-select-hidden');
-    try {
-        // For `<select multiple>`, browsers default to a tall 4-row list box; mirror a clean single-line
-        // height from the sibling primary `<select>` (or cap at 38px) so it never looks bloated!
-        const styleSource = (selectEl.multiple && selectEl.closest('.character_world')?.querySelector('.character_world_info_selector'))
-            || selectEl;
-        const srcWasHidden = styleSource !== selectEl && styleSource.classList.contains('wbo-mobile-select-hidden');
-        if (srcWasHidden) styleSource.classList.remove('wbo-mobile-select-hidden');
-        try {
-            const cs = globalThis.getComputedStyle(styleSource);
-            const selfCs = styleSource === selectEl ? cs : globalThis.getComputedStyle(selectEl);
-            const fontFamily = getOutsideDropdownPalette() === 'host' ? readWorldbookControlFont(styleSource) : cs.fontFamily;
-            const webkitBackdrop = cs.webkitBackdropFilter
-                || cs.getPropertyValue?.('-webkit-backdrop-filter')
-                || cs.backdropFilter
-                || 'none';
-            const backdrop = cs.backdropFilter && cs.backdropFilter !== 'none'
-                ? cs.backdropFilter
-                : (webkitBackdrop || 'none');
-            // T3: the cache must follow the active theme, not only viewport width. A closed trigger
-            // kept the previous theme's paint because the cached metrics were reused verbatim.
-            const signature = [
-                cs.backgroundColor, cs.backgroundImage, cs.backgroundSize, cs.backgroundRepeat,
-                cs.backgroundPosition, cs.backgroundAttachment,
-                cs.borderTopColor, cs.borderTopWidth, cs.borderTopStyle,
-                cs.borderRightColor, cs.borderRightWidth, cs.borderRightStyle,
-                cs.borderBottomColor, cs.borderBottomWidth, cs.borderBottomStyle,
-                cs.borderLeftColor, cs.borderLeftWidth, cs.borderLeftStyle,
-                cs.borderRadius, cs.boxShadow, cs.color, cs.fontSize, fontFamily, cs.fontWeight,
-                backdrop, webkitBackdrop,
-            ].join('|');
-            const cached = _nativeAppearanceCache.get(selectEl);
-            if (cached && cached.vw === vw && cached.multiple === Boolean(selectEl.multiple) && cached.signature === signature) {
-                applyMirroredAppearance(triggerEl, cached.entries);
-                return;
-            }
-            const rect = styleSource.getBoundingClientRect();
-            const rawH = rect.height > 14 ? Math.round(rect.height) : parseFloat(cs.height);
-            const finalH = Number.isFinite(rawH) && rawH > 14
-                ? Math.min(selectEl.multiple ? 38 : 48, Math.max(selectEl.multiple ? 28 : 22, Math.round(rawH)))
-                : 32;
-            const padLeft = parseFloat(cs.paddingLeft) || 10;
-            const borderOf = (side) => `${cs[`border${side}Width`] || '0px'} ${cs[`border${side}Style`] || 'none'} ${cs[`border${side}Color`] || 'transparent'}`;
-            const entries = [
-                ['height', `${finalH}px`, ''],
-                ['min-height', `${finalH}px`, ''],
-                ['max-height', `${finalH}px`, ''],
-                ['line-height', '1.35', ''],
-                ['border-top', borderOf('Top'), 'important'],
-                ['border-right', borderOf('Right'), 'important'],
-                ['border-bottom', borderOf('Bottom'), 'important'],
-                ['border-left', borderOf('Left'), 'important'],
-                ['border-radius', cs.borderRadius || '0', 'important'],
-                ['background-color', cs.backgroundColor || 'transparent', 'important'],
-                ['background-image', cs.backgroundImage || 'none', 'important'],
-                ['background-size', cs.backgroundSize || 'auto', 'important'],
-                ['background-repeat', cs.backgroundRepeat || 'repeat', 'important'],
-                ['background-position', cs.backgroundPosition || '0% 0%', 'important'],
-                ['background-attachment', cs.backgroundAttachment || 'scroll', 'important'],
-                ['backdrop-filter', backdrop, 'important'],
-                ['-webkit-backdrop-filter', webkitBackdrop, 'important'],
-                ['appearance', 'none', 'important'],
-                ['-webkit-appearance', 'none', 'important'],
-                ['color', cs.color || 'inherit', 'important'],
-                ['box-shadow', cs.boxShadow || 'none', 'important'],
-                ['font-size', cs.fontSize || '', ''],
-                ['font-family', fontFamily || '', ''],
-                ['font-weight', cs.fontWeight || '', ''],
-                ['padding', `0 ${Math.min(8, Math.max(6, Math.round(padLeft)))}px`, ''],
-                ['margin-top', selfCs.marginTop || '0', ''],
-                ['margin-right', selfCs.marginRight || '0', ''],
-                ['margin-bottom', selfCs.marginBottom || '0', ''],
-                ['margin-left', selfCs.marginLeft || '0', ''],
-                ['align-self', selfCs.alignSelf && selfCs.alignSelf !== 'auto' ? selfCs.alignSelf : '', ''],
-                ['vertical-align', selfCs.verticalAlign || '', ''],
-            ];
-            applyMirroredAppearance(triggerEl, entries);
-            if (rect.height > 14) {
-                _nativeAppearanceCache.set(selectEl, { vw, multiple: Boolean(selectEl.multiple), signature, entries });
-            }
-        } finally {
-            if (srcWasHidden) styleSource.classList.add('wbo-mobile-select-hidden');
-        }
-    } catch {
-        // Fallback to theme defaults
-    } finally {
-        if (wasHidden) selectEl.classList.add('wbo-mobile-select-hidden');
-    }
-}
-
-/**
- * Check whether a pointer/mouse event's viewport coordinates fall inside a visible element's rect.
- * Used when a full-screen `.wbo-mp-backdrop` intercepts `pointerdown` right over the trigger button.
- * @param {Event | null | undefined} ev
- * @param {Element | null | undefined} el
- */
-function isPointInsideElementRect(ev, el) {
-    if (!(el instanceof Element)) return false;
-    const x = ev?.clientX;
-    const y = ev?.clientY;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const rect = el.getBoundingClientRect?.();
-    if (!rect || !(rect.width > 0 && rect.height > 0)) return false;
-    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
-
-/**
- * Consume a recent `wboDismissedTapAt` marker set by `onGlobalDismiss` when a `pointerdown`
- * on `.wbo-mp-backdrop` over `triggerEl` closed the overlay right before the synthesized `click`.
- * @param {HTMLElement | null | undefined} triggerEl
- * @param {number} [windowMs]
- */
-function consumeRecentDismissedTap(triggerEl, windowMs = 600) {
-    if (!(triggerEl instanceof HTMLElement)) return false;
-    const ts = Number(triggerEl.dataset.wboDismissedTapAt || 0);
-    delete triggerEl.dataset.wboDismissedTapAt;
-    return ts > 0 && Date.now() - ts < windowMs;
 }
 
 function clearMobileEditorAnchorRow() {
@@ -4209,29 +1727,6 @@ function placeMobileEditorTrigger(selectEl, trigger) {
     trigger.style.visibility = '';
 }
 
-const editorBoundShells = new WeakSet();
-
-function getBoundEditorDisplay(selectEl) {
-    if (!selectEl) return null;
-    const container = globalThis.jQuery?.(selectEl)?.data('select2')?.$container?.[0];
-    if (!container?.isConnected) return null;
-    editorBoundShells.add(container);
-    return container;
-}
-
-function getEditorSelect2Copies(selectEl, bound, scope) {
-    const labelId = bound?.querySelector('.select2-selection__rendered')?.id;
-    const expected = `select2-${selectEl.id}`;
-    return [...(scope?.querySelectorAll('.select2-container') || [])].filter((shell) => {
-        if (shell === bound) return false;
-        if (editorBoundShells.has(shell)) return true;
-        const label = shell.querySelector('.select2-selection__rendered')?.id;
-        return Boolean(label && (label === labelId || label === expected + '-container'))
-            || [...shell.querySelectorAll('[aria-controls], [aria-owns]')].some((node) =>
-                node.getAttribute('aria-controls') === expected + '-results' || node.getAttribute('aria-owns') === expected + '-results');
-    });
-}
-
 function reconcileEditorEntrypoint(selectEl) {
     const bound = getBoundEditorDisplay(selectEl);
     const trigger = _mobileEditorTrigger;
@@ -4251,189 +1746,6 @@ function reconcileEditorEntrypoint(selectEl) {
     return bound;
 }
 
-const editorEntrypointIds = new WeakMap();
-let editorEntrypointSequence = 0;
-
-function readEditorEntrypoints() {
-    const select = document.getElementById('world_editor_select');
-    if (!select) return null;
-    const bound = getBoundEditorDisplay(select);
-    const identity = (node) => {
-        if (!editorEntrypointIds.has(node)) editorEntrypointIds.set(node, ++editorEntrypointSequence);
-        return editorEntrypointIds.get(node);
-    };
-    const describe = (el) => {
-        if (!el) return null;
-        const rect = el.getBoundingClientRect();
-        const hit = rect.width > 0 && rect.height > 0
-            ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-        const parents = [];
-        for (let node = el.parentElement; node && parents.length < 6; node = node.parentElement) {
-            parents.push({ identity: identity(node), node: node.id ? '#' + node.id : node.tagName.toLowerCase(),
-                classes: node.classList.length ? hashDiagLabel([...node.classList].join(' ')) : null });
-        }
-        const label = el.querySelector('.select2-selection__rendered')?.id;
-        return {
-            identity: identity(el), tag: el.tagName.toLowerCase(), id: el.id || null, parents,
-            bindingLabel: label ? hashDiagLabel(label) : null, role: el.getAttribute('role'),
-            rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-            visible: !el.matches('.select2-hidden-accessible') && getComputedStyle(el).visibility === 'visible'
-                && rect.width > 0 && rect.height > 0,
-            clickable: Boolean(hit && el.contains(hit)),
-            hit: hit ? { identity: identity(hit), tag: hit.tagName.toLowerCase(), role: hit.getAttribute('role') } : null,
-        };
-    };
-    const scope = select.closest('#world_popup');
-    const copies = getEditorSelect2Copies(select, bound, scope);
-    const trigger = document.getElementById(MOBILE_TRIGGER_ID);
-    const seen = new Set([select, bound, trigger, ...copies]);
-    const candidates = [...(scope?.querySelectorAll('select, .select2-container, [role="combobox"]') || [])]
-        .filter((node) => !seen.has(node) && !node.parentElement.closest('.select2-container, .world_entry, #world_popup_entries_list, .select2-dropdown'))
-        .slice(0, 20);
-    return {
-        native: describe(select), boundSelect2: describe(bound), sameSelect: Boolean(bound),
-        wbo: describe(trigger), otherSelect2: copies.map(describe), candidates: candidates.map(describe),
-    };
-}
-
-/**
- * Resolve palette for in-host dropdown popovers outside the Group Manager modal:
- * defaults to `'host'` (follows active SillyTavern theme seamlessly) unless user explicitly opts out.
- */
-function getOutsideDropdownPalette() {
-    if (_latestSettings?.outsideDropdownFollowHostTheme !== false) {
-        return 'host';
-    }
-    return _latestSettings?.themePalette || 'classic';
-}
-
-/**
- * Resolve light/dark class for in-host dropdown popovers (always matches host when following host theme).
- */
-function detectMobilePickerThemeClass() {
-    if (_latestSettings?.outsideDropdownFollowHostTheme === false) {
-        const mode = _latestSettings?.themeMode || 'auto';
-        if (mode === 'light') return 'wbo-theme-light';
-        if (mode === 'dark') return 'wbo-theme-dark';
-    }
-    try {
-        const probe = document.getElementById('WorldInfo') || document.body;
-        const m = (probe ? globalThis.getComputedStyle(probe).color : '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-        if (m) {
-            const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-            return lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
-        }
-    } catch { /* ignore */ }
-    return 'wbo-theme-dark';
-}
-
-/** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */
-function createHostWorldbookSurfaceReference(contextRoot = null, { excludeRoot = null, forceRefresh = false, targetKind = '' } = {}) {
-    const requestedContext = contextRoot?.isConnected ? contextRoot : null;
-    const hostPanel = document.getElementById('WorldInfo');
-    const contextSurface = (requestedContext
-        ? (requestedContext.matches?.('.drawer-content') ? requestedContext : requestedContext.closest?.('.drawer-content') || requestedContext.querySelector?.('.drawer-content') || requestedContext)
-        : hostPanel?.isConnected
-            ? (hostPanel.matches?.('.drawer-content') ? hostPanel : hostPanel.querySelector?.('.drawer-content') || hostPanel)
-            : null);
-    const identifyContext = (node) => node instanceof HTMLDialogElement
-        ? 'dialog#' + (node.id || '(anonymous)')
-        : node?.id ? '#' + node.id : node?.tagName?.toLowerCase() || null;
-    const context = requestedContext ? identifyContext(requestedContext)
-        : hostPanel?.isConnected ? '#WorldInfo' : 'body';
-    const cacheKey = dropdownMaterialCacheKey(themeIdentity(getPowerUserSettings()?.theme || null),
-        `${context}|${targetKind}`);
-    if (!forceRefresh) {
-        const cachedSnapshot = getCachedDropdownMaterial(cacheKey);
-        if (cachedSnapshot) {
-            return { cachedSnapshot, cacheKey, kind: 'host-material-cache', context, contextSurface, dispose() {} };
-        }
-    }
-    const selectors = [
-        '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
-        '.select2-dropdown[data-wbo-instance-role="editor"]',
-        '.select2-dropdown[data-wbo-instance-role="foreignGlobal"]',
-    ];
-    for (const selector of selectors) {
-        const candidates = requestedContext
-            ? [...(requestedContext.matches?.(selector) ? [requestedContext] : []), ...requestedContext.querySelectorAll(selector)]
-            : [...document.querySelectorAll(selector)];
-        const root = candidates.find((node) => node !== excludeRoot && node.isConnected && node.getClientRects().length);
-        const list = root?.querySelector('.select2-results__options');
-        if (root && list) return { root, list, kind: 'connected-worldbook-dropdown',
-            context: identifyContext(requestedContext || root.closest?.('#WorldInfo, dialog, .drawer, [role="dialog"]') || hostPanel),
-            contextSurface, cacheKey };
-    }
-
-    // The mobile picker replaces the native editor select, so there may be no live Select2
-    // dropdown to sample. Build a hidden real-shaped Select2 surface so host selectors still
-    // resolve against the current theme. It is short-lived and never receives plugin paint.
-    const shell = document.createElement('span');
-    shell.className = 'select2-container select2-container--default select2-container--open';
-    shell.dataset.wboSurfaceProbe = 'true';
-    shell.setAttribute('aria-hidden', 'true');
-    shell.style.cssText = 'position:fixed!important;left:-10000px!important;top:-10000px!important;width:320px!important;height:160px!important;display:block!important;visibility:hidden!important;pointer-events:none!important;z-index:-1!important;contain:layout style paint!important;';
-    shell.innerHTML = '<span class="select2-dropdown select2-dropdown--below"><span class="select2-results"><ul class="select2-results__options" role="listbox"><li class="select2-results__option select2-results__option--selectable" role="option" aria-selected="false"></li></ul></span></span>';
-    const root = shell.querySelector('.select2-dropdown');
-    const list = shell.querySelector('.select2-results__options');
-    const row = shell.querySelector('.select2-results__option');
-    root.style.cssText = 'display:block!important;width:320px!important;height:160px!important;';
-    list.style.cssText = 'display:block!important;width:320px!important;min-height:120px!important;max-height:120px!important;';
-    row.style.cssText = 'display:block!important;width:280px!important;min-height:28px!important;';
-    const mount = contextSurface || requestedContext || (hostPanel?.isConnected ? hostPanel : document.body);
-    mount.append(shell);
-    return { root, list, kind: requestedContext ? 'entry-context-theme-probe' : hostPanel?.isConnected ? 'host-panel-theme-probe' : 'host-theme-probe',
-        context, contextSurface, cacheKey, dispose: () => shell.remove() };
-}
-
-/**
- * Open an anchored in-place dropdown panel right beneath `#wbo-mobile-editor-trigger`
- * (behaves just like desktop Select2 — NEVER hijacks the full screen on iOS/Android!).
- * Tapping outside dismisses it smoothly.
- */
-/** R15 补充：超长文本只允许中间省略，尾部至少保留 6 字符（保证（1）/（2）可辨）。 */
-function middleEllipsis(text, max = 34) {
-    const value = String(text || '');
-    if (value.length <= max) return value;
-    const tail = Math.min(6, Math.max(3, max - 2));
-    return `${value.slice(0, Math.max(1, max - tail - 1))}…${value.slice(-tail)}`;
-}
-
-function fitBookLabels(root) {
-    const labels = [...root.querySelectorAll('[data-wbo-book-label]')];
-    if (!labels.length) return;
-    const context = document.createElement('canvas').getContext?.('2d');
-    if (!context) return;
-    const samples = labels.map((label) => ({ label, width: label.clientWidth, style: getComputedStyle(label) }));
-    for (const { label, width, style } of samples) {
-        if (width <= 0) continue;
-        const full = label.dataset.wboBookLabel;
-        context.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        let text = full;
-        let limit = full.length;
-        while (limit > 5 && context.measureText(text).width > width) {
-            limit -= 1;
-            text = middleEllipsis(full, limit);
-        }
-        if (label.textContent !== text) label.textContent = text;
-    }
-}
-
-function syncMobileEditorCharacterRows(list) {
-    const texts = [...list.querySelectorAll('.wbo-mp-character-row .wbo-mp-row-text')];
-    if (!texts.length) return;
-    // Choose once for the entire rendered row type from its available text boxes.
-    const widths = texts.map(el => el.clientWidth).filter(width => width > 0);
-    const layout = widths.length && Math.min(...widths) < 140 ? 'double' : 'single';
-    if (list.dataset.wboCharacterLayout !== layout) list.dataset.wboCharacterLayout = layout;
-    fitBookLabels(list);
-}
-
-// Mobile editor picker sheet extracted to ./native-filter/mobile-editor-picker.js
-function setCloseMobileEditorPicker(fn) { _closeMobileEditorPicker = fn; }
-function setIsApplying(value) { _isApplying = value; }
-function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = value; }
-
 /**
  * Apply current classification & settings to both `#world_info` and `#world_editor_select`.
  * Protected by a re-entry lock AND `takeRecords()` flush so our own DOM edits
@@ -4452,8 +1764,8 @@ function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = va
  * @param {{ force?: boolean, deferGlobal?: boolean }} [opts]
  */
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false } = {}) {
-    _latestClassification = classification;
-    _latestSettings = settings;
+    setLatestClassification(classification);
+    setLatestSettings(settings);
     syncForeignBookJump(_lifecycle?.signal, settings);
     document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
@@ -4468,7 +1780,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
     _deferredGlobalTimer = null;
 
     if (_isApplying) return;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         if (deferGlobal) {
             applyEditorWorldSelectFilter(classification, settings);
@@ -4482,19 +1794,19 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         // and creates an infinite Select2 destroy/rebuild oscillation loop!
         _globalSelectObserver?.takeRecords();
         _editorSelectObserver?.takeRecords();
-        _isApplying = false;
+        setIsApplying(false);
     }
 
     if (deferGlobal) {
         _deferredGlobalTimer = setTimeout(() => {
             _deferredGlobalTimer = null;
             if (_isApplying || !_latestClassification || !_latestSettings) return;
-            _isApplying = true;
+            setIsApplying(true);
             try {
                 applyGlobalWorldSelectFilter(_latestClassification, _latestSettings);
             } finally {
                 _globalSelectObserver?.takeRecords();
-                _isApplying = false;
+                setIsApplying(false);
             }
             // Every filter pass can rebuild the entry list; re-assert the per-row action attributes
             // afterwards so 复制 / 移动 / 删除 keep pointing at the right entry and book.
@@ -4514,12 +1826,12 @@ function flushDeferredGlobalFilter() {
     clearTimeout(_deferredGlobalTimer);
     _deferredGlobalTimer = null;
     if (!_latestClassification || !_latestSettings) return false;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         applyGlobalWorldSelectFilter(_latestClassification, _latestSettings);
     } finally {
         _globalSelectObserver?.takeRecords();
-        _isApplying = false;
+        setIsApplying(false);
     }
     repairNativeRowActionAttrs();
     refreshForeignGroupingIfNeeded();
@@ -4529,12 +1841,12 @@ function flushDeferredGlobalFilter() {
 /** Re-sort only `#world_editor_select` (e.g. after a global toggle) without touching `#world_info`. */
 export function refreshEditorWorldSelect() {
     if (_isApplying || !_latestClassification || !_latestSettings) return;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         applyEditorWorldSelectFilter(_latestClassification, _latestSettings);
     } finally {
         _editorSelectObserver?.takeRecords();
-        _isApplying = false;
+        setIsApplying(false);
     }
 }
 
@@ -4552,7 +1864,7 @@ export function ensureEditorOptionAttached(worldName) {
     const liveVal = liveIndexMap.get(clean);
     if (liveIndexMap.size > 0 && liveVal === undefined) {
         if (_currentlyEditingWorld === clean) {
-            _currentlyEditingWorld = null;
+            setEditingWorldValue(null);
         }
     } else {
         setCurrentlyEditingWorld(clean);
@@ -4566,7 +1878,7 @@ export function ensureEditorOptionAttached(worldName) {
     );
 
     const prevApplying = _isApplying;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         if (matchingAttached.length > 0) {
             const keep = matchingAttached.find((o) => o.selected) || matchingAttached[0];
@@ -4602,7 +1914,7 @@ export function ensureEditorOptionAttached(worldName) {
         }
     } finally {
         _editorSelectObserver?.takeRecords();
-        _isApplying = prevApplying;
+        setIsApplying(prevApplying);
     }
 }
 
@@ -4626,14 +1938,14 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
     if (!selectEl) return false;
 
     const prevApplying = _isApplying;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         if (getLiveWorldIndexMap().size > 0) {
             syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
         }
     } finally {
         _editorSelectObserver?.takeRecords();
-        _isApplying = prevApplying;
+        setIsApplying(prevApplying);
     }
 
     const targetOpt = Array.from(selectEl.querySelectorAll('option')).find(
@@ -4710,7 +2022,7 @@ export function setGlobalWorldActive(realName, active) {
 
     // If enabling a hidden option, re-attach it first
     if (!targetOpt && active && _globalDetachedMap.has(clean)) {
-        _isApplying = true;
+        setIsApplying(true);
         try {
             targetOpt = _globalDetachedMap.get(clean);
             _globalDetachedMap.delete(clean);
@@ -4718,7 +2030,7 @@ export function setGlobalWorldActive(realName, active) {
             resetGlobalSelectSignatures();
         } finally {
             _globalSelectObserver?.takeRecords();
-            _isApplying = false;
+            setIsApplying(false);
         }
     }
 
@@ -4810,7 +2122,7 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
     }
 
     if (toReattach.length > 0) {
-        _isApplying = true;
+        setIsApplying(true);
         try {
             const frag = document.createDocumentFragment();
             for (const name of toReattach) {
@@ -4825,7 +2137,7 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
             resetGlobalSelectSignatures();
         } finally {
             _globalSelectObserver?.takeRecords();
-            _isApplying = false;
+            setIsApplying(false);
         }
     }
 
@@ -4876,172 +2188,6 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
     };
 }
 
-/**
- * Build grouped section metadata for any `<select>` popup based on its live `<option>`s.
- * Optionally pins currently selected options (`已选附加书`) and hoists the current character's
- * own books bare at the top (without a `当前角色` wrapper).
- *
- * @param {HTMLSelectElement} selectEl
- * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean, preserveNames?: Set<string> }} [opts]
- */
-function buildPopupGroupedSections(
-    selectEl,
-    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null } = {},
-) {
-    const optByRealName = new Map();
-    selectEl.querySelectorAll('option').forEach((opt) => {
-        if (opt.value === '') return;
-        // WHY: Current-role and active-global workbench books must survive this filter before promotion.
-        const hiddenOrdinaryChar = !opt.selected && !_latestSettings?.showCharBooks
-            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup
-            && !preserveNames?.has(opt.value);
-        if (nameFromValue && (opt.matches(':disabled') || hiddenOrdinaryChar)) return;
-        const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
-        if (!nameFromValue) opt.dataset.wboRealName = realName;
-        if (realName && !optByRealName.has(realName)) {
-            optByRealName.set(realName, opt);
-        }
-    });
-
-    /** @type {Array<{ realName: string, primaryTitle: string, subtitle: string, searchableText: string, value: string, selected: boolean, isPinned?: boolean }>} */
-    const bareBooks = [];
-    /** @type {Array<{ id: string, name: string, color: string, books: Array<{ realName: string, primaryTitle: string, subtitle: string, searchableText: string, value: string, selected: boolean, isPinned?: boolean }> }>} */
-    const sections = [];
-    const placed = new Set();
-
-    // For multi-select (e.g. Extra Worldbooks), pin already-selected books right at the very top!
-    if (pinSelectedSection) {
-        const selectedBooks = [];
-        for (const [realName, opt] of optByRealName.entries()) {
-            if (!opt.selected) continue;
-            const meta = _latestClassification?.byName?.get(realName);
-            placed.add(realName);
-            selectedBooks.push({
-                realName,
-                primaryTitle: meta?.primaryTitle || realName,
-                subtitle: meta?.subtitle || '',
-                searchableText: meta?.searchableText || realName.toLowerCase(),
-                value: opt.value,
-                selected: true,
-                isPinned: Boolean(meta?.isPinned),
-            });
-        }
-        if (selectedBooks.length > 0) {
-            selectedBooks.sort((a, b) => {
-                const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
-                const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
-                if (pa !== pb) return pb - pa;
-                return compareZhCn(a.primaryTitle, b.primaryTitle);
-            });
-            sections.push({
-                id: '__selected_extras__',
-                name: '已选附加书',
-                color: '#4c6ef5',
-                books: selectedBooks,
-            });
-        }
-    }
-
-    if (currentAvatar) {
-        for (const [realName, opt] of optByRealName.entries()) {
-            if (placed.has(realName)) continue;
-            const meta = _latestClassification?.byName?.get(realName);
-            const belongsToCurrent = Boolean(
-                meta?.charOwners?.some((o) => o.avatar === currentAvatar),
-            );
-            if (belongsToCurrent) {
-                placed.add(realName);
-                bareBooks.push({
-                    realName,
-                    primaryTitle: meta?.primaryTitle || realName,
-                    subtitle: meta?.subtitle || '',
-                    searchableText: meta?.searchableText || realName.toLowerCase(),
-                    value: opt.value,
-                    selected: opt.selected,
-                    isPinned: Boolean(meta?.isPinned),
-                });
-            }
-        }
-        if (bareBooks.length > 1) {
-            bareBooks.sort((a, b) => {
-                const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
-                const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
-                if (pa !== pb) return pb - pa;
-                return compareZhCn(a.primaryTitle, b.primaryTitle);
-            });
-        }
-    }
-
-    let baseOrdered = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || []);
-    if (prioritizeCharGroup) {
-        // For Primary worldbook binding: place `角色世界书` at top while keeping `未分组` last
-        baseOrdered = orderSectionsForExternalDropdown(
-            [...baseOrdered].sort((a, b) => {
-                if (a.id === SPECIAL_GROUPS.CHARACTER && b.id !== SPECIAL_GROUPS.CHARACTER) return -1;
-                if (b.id === SPECIAL_GROUPS.CHARACTER && a.id !== SPECIAL_GROUPS.CHARACTER) return 1;
-                return 0;
-            }),
-        );
-    }
-
-    for (const sec of baseOrdered) {
-        const books = [];
-        for (const b of sec.books || []) {
-            if (placed.has(b.realName)) continue;
-            const opt = optByRealName.get(b.realName);
-            if (!opt) continue;
-            placed.add(b.realName);
-            books.push({
-                realName: b.realName,
-                primaryTitle: b.primaryTitle || b.realName,
-                subtitle: b.subtitle || '',
-                searchableText: b.searchableText || b.realName.toLowerCase(),
-                value: opt.value,
-                selected: opt.selected,
-                isPinned: Boolean(b.isPinned),
-            });
-        }
-        if (books.length > 0) {
-            books.sort((a, b) => {
-                const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
-                const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
-                if (pa !== pb) return pb - pa;
-                return 0;
-            });
-            sections.push({
-                id: sec.id,
-                name: sec.name,
-                color: sec.color || '#8c99a6',
-                books,
-            });
-        }
-    }
-
-    // Any remaining options not in classification
-    const leftovers = [];
-    for (const [realName, opt] of optByRealName.entries()) {
-        if (placed.has(realName)) continue;
-        leftovers.push({
-            realName,
-            primaryTitle: realName,
-            subtitle: '',
-            searchableText: realName.toLowerCase(),
-            value: opt.value,
-            selected: opt.selected,
-        });
-    }
-    if (leftovers.length > 0) {
-        sections.push({
-            id: '__other__',
-            name: '其他',
-            color: '#8c99a6',
-            books: leftovers,
-        });
-    }
-
-    return { bareBooks, sections, optByRealName };
-}
-
 // Grouped select popover control extracted to ./native-filter/grouped-select-control.js
 
 /**
@@ -5052,60 +2198,35 @@ function buildPopupGroupedSections(
  * @param {string | null} currentAvatar
  */
 let _editorNativeOpenHandler = null;
+
 /** @type {((ev: any) => void) | null} */
 let _editorSelect2OpeningHandler = null;
+
 /** @type {((ev: any) => void) | null} */
 let _editorSelect2OpenHandler = null;
+
 /** @type {((ev: any) => void) | null} */
 let _editorSelect2CloseHandler = null;
+
 /** R11: snapshot the still-visible dropdown before Select2 hides it. */
 let _editorSelect2ClosingHandler = null;
-/** @type {MutationObserver | null} */
-let _openDropdownResultsObserver = null;
-/** @type {(() => void) | null} */
-let _openDropdownCleanup = null;
+
 /** @type {((ev: Event) => void) | null} */
 let _docDrawerGuardMouseDown = null;
+
 /** @type {((ev: Event) => void) | null} */
 let _docDrawerGuardClick = null;
+
 /** @type {((ev: Event) => void) | null} */
 let _docDrawerGuardCaptureClick = null;
+
 /** @type {MutationObserver | null} */
 let _worldDrawerCloseObserver = null;
+
 /** @type {((ev: MouseEvent) => void) | null} */
 let _docWorldJumpPreAttach = null;
-const _drawerOpeningGesture = createDrawerOpeningGesture();
 
-/**
- * Persistent in-session memory for `#world_editor_select` dropdown (both native Select2
- * and custom dropdown popovers) so reopening restores the exact group tab, horizontal
- * pill scroll offset, and per-group vertical option scroll position instead of jumping!
- */
-const _dropdownMemory = {
-    activePillGroupId: SPECIAL_GROUPS.ALL,
-    /** The global dropdown keeps its own choice (module-level, survives container rebuilds). */
-    globalPillGroupId: null,
-    globalPillMemorySet: false,
-    /** Editor selector (mobile picker + desktop Select2/enhanced): independent pill row memory. */
-    pillBarScrollLeft: 0,
-    /** Global selector (native global dropdown + mobile global pop): never shared with editor. */
-    globalPillBarScrollLeft: 0,
-    /** Per-clone global dropdown bar scroll positions (v2.35.233); keyed by instance id. */
-    globalPillBarScrollByInstance: {},
-    /**
-     * Groups the user folded by hand in this session, **per view** (v2.35.233). Provenance only:
-     * the saved store still decides the fold. It tells the "enter a pill" rule to respect a manual
-     * fold in that view instead of force-expanding it again.
-     * @type {Set<string>}
-     */
-    manualFoldAll: new Set(),
-    /** @type {Set<string>} */
-    manualFoldSingle: new Set(),
-    pillsExpanded: false,
-    /** @type {Record<string, number>} */
-    scrollTopByGroup: {},
-    editorAnchor: null,
-};
+const _drawerOpeningGesture = createDrawerOpeningGesture();
 
 /**
  * Persist the pill the user picked, independently of which click handler ran.
@@ -5123,475 +2244,6 @@ function rememberDropdownPill(role, gid) {
     pushDiagTrace(`enh-pill:remember=${gid},role=${role}`);
 }
 
-function rememberEditorListAnchor(name, row, host, groupId) {
-    if (!name || !row || !host.clientHeight) return;
-    const rowRect = row.getBoundingClientRect();
-    if (!rowRect.height) return;
-    const scrollHost = findScrollableListEl(row.parentElement, host);
-    _dropdownMemory.editorAnchor = {
-        name,
-        groupId,
-        outerTop: host.scrollTop,
-        offset: rowRect.top - scrollHost.getBoundingClientRect().top,
-    };
-}
-
-function restoreEditorListPosition(host, groupId, findRow) {
-    if (!host.isConnected || !host.clientHeight) return;
-    const anchor = _dropdownMemory.editorAnchor;
-    if (anchor?.groupId === groupId && anchor.name === getCurrentEditorWorldName()) {
-        const row = findRow(anchor.name);
-        if (row?.getBoundingClientRect().height) {
-            const scrollHost = findScrollableListEl(row.parentElement, host);
-            if (scrollHost !== host) host.scrollTop = anchor.outerTop;
-            scrollHost.scrollTop += row.getBoundingClientRect().top - scrollHost.getBoundingClientRect().top - anchor.offset;
-            return;
-        }
-    }
-    const savedTop = _dropdownMemory.scrollTopByGroup[groupId];
-    if (typeof savedTop === 'number') host.scrollTop = savedTop;
-}
-
-/**
- * Locate the actual vertically scrollable container starting at `startEl` up to `boundaryEl`.
- * Handles both Select2 (`ul.select2-results__options` or `.select2-results`) and
- * custom popovers where either the options list or a wrapper scrolls.
- * @param {HTMLElement} startEl
- * @param {HTMLElement} boundaryEl
- * @returns {HTMLElement}
- */
-function findScrollableListEl(startEl, boundaryEl) {
-    let cur = startEl;
-    while (cur && cur instanceof HTMLElement) {
-        const cs = globalThis.getComputedStyle(cur);
-        const oy = cs?.overflowY || '';
-        const isScrollableStyle = oy === 'auto' || oy === 'scroll' || oy === 'overlay';
-        if (isScrollableStyle && cur.scrollHeight > cur.clientHeight + 2) {
-            return cur;
-        }
-        if (cur === boundaryEl) break;
-        cur = cur.parentElement;
-    }
-    cur = startEl;
-    while (cur && cur instanceof HTMLElement) {
-        const cs = globalThis.getComputedStyle(cur);
-        const oy = cs?.overflowY || '';
-        if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
-            return cur;
-        }
-        if (cur === boundaryEl) break;
-        cur = cur.parentElement;
-    }
-    return startEl;
-}
-
-/**
- * Build the split in-dropdown group filter bar:
- * `[全部] | [scrollable group pills...]` so scrolled pills clip cleanly at the divider
- * and NEVER slide underneath the pinned `全部` button!
- * @param {Array<{ id: string, label: string }>} groupItems
- * @param {string} activePillGroupId
- * @param {string} [extraClass='']
- * @returns {{ barEl: HTMLDivElement, scrollEl: HTMLDivElement }}
- */
-function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '', { remember = true, expanded = false, namesOnly = false } = {}) {
-    const barEl = document.createElement('div');
-    barEl.className = `wbo-dd-filter-bar${extraClass ? ` ${extraClass}` : ''}`;
-    // Mobile/iOS: tapping a pill blurs the search box, and the host closes the popover on that
-    // blur — the panel vanished right as the user picked a group. Keep the focus where it is.
-    barEl.addEventListener('pointerdown', (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target?.closest('.wbo-dd-pill')) return;
-        event.preventDefault();
-    }, true);
-    barEl.addEventListener('mousedown', (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target?.closest('.wbo-dd-pill')) return;
-        event.preventDefault();
-    }, true);
-
-    const allBtn = document.createElement('button');
-    allBtn.type = 'button';
-    allBtn.className = `wbo-dd-pill is-pinned-all${activePillGroupId === SPECIAL_GROUPS.ALL ? ' is-active' : ''}`;
-    allBtn.setAttribute('data-wbo-pill', SPECIAL_GROUPS.ALL);
-    allBtn.setAttribute('aria-pressed', String(activePillGroupId === SPECIAL_GROUPS.ALL));
-    allBtn.textContent = '全部';
-
-    const divider = document.createElement('span');
-    divider.className = 'wbo-dd-divider';
-    divider.setAttribute('aria-hidden', 'true');
-
-    const scrollEl = document.createElement('div');
-    scrollEl.className = 'wbo-dd-pill-scroll';
-    if (namesOnly) groupItems = groupItems.map((pill) => ({ ...pill, label: pill.label.replace(/\s+\d+$/u, '').replace(/^★\s*/u, '') }));
-    scrollEl.innerHTML = groupItems.filter((pill) => pill.id !== SPECIAL_GROUPS.ALL)
-        .map((p) => `<button type="button" class="wbo-dd-pill${p.id === activePillGroupId ? ' is-active' : ''}" aria-pressed="${p.id === activePillGroupId}" data-wbo-pill="${escHtml(p.id)}">${escHtml(p.label)}</button>`)
-        .join('');
-
-    scrollEl.addEventListener('wheel', (ev) => {
-        if (!barEl.classList.contains('is-expanded') && Math.abs(ev.deltaY) > Math.abs(ev.deltaX) && scrollEl.scrollWidth > scrollEl.clientWidth) {
-            ev.preventDefault();
-            scrollEl.scrollLeft += ev.deltaY;
-        }
-    }, { passive: false });
-
-    const expandBtn = document.createElement('button');
-    expandBtn.type = 'button';
-    expandBtn.className = 'wbo-dd-expand-btn wbo-pill-expand-btn';
-    expandBtn.hidden = true;
-    expandBtn.innerHTML = '<i class="wbo-toolbar-chevron" aria-hidden="true"></i>';
-    barEl.append(allBtn, divider, scrollEl, expandBtn);
-    const sync = bindDropdownPillsExpansion(scrollEl, expandBtn, { expandedEl: barEl, remember, expanded, persistExpanded: namesOnly });
-    return { barEl, scrollEl, dispose: sync.dispose };
-}
-
-/**
- * 胶囊展开按钮的**每实例**调度状态（AGENTS §26）。
- *
- * 以前是 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 两个全局：
- * 编辑器选择器与全局选择器各绑一份，后绑的会覆盖先绑的 —— 在一个里点展开，
- * 另一个的 rAF 会被 400ms 守卫拦掉，表现为"点了没反应"或"图标不跟着变"。
- * 现在每个 `bindDropdownPillsExpansion()` 各持一份，`window` 上不再留任何 `__wbo*`。
- * @returns {{ guardUntil: () => number, setGuard: (ms: number) => void, schedule: (run: () => void) => void, dispose: () => void }}
- */
-function createPillsSyncState() {
-    let guard = 0;
-    let pending = false;
-    let rafId = 0;
-    return {
-        guardUntil: () => guard,
-        setGuard(ms) { guard = Date.now() + Math.max(0, Number(ms) || 0); },
-        schedule(run) {
-            if (pending) return;
-            pending = true;
-            const fire = () => { pending = false; rafId = 0; run(); };
-            if (typeof globalThis.requestAnimationFrame === 'function') rafId = globalThis.requestAnimationFrame(fire);
-            else rafId = setTimeout(fire, 16);
-        },
-        dispose() {
-            pending = false;
-            if (!rafId) return;
-            try {
-                if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(rafId);
-                else clearTimeout(rafId);
-            } catch { /* ignore */ }
-            rafId = 0;
-        },
-    };
-}
-
-function recordDropdownToolbarFrame(bar, phase) {
-    if (!bar?.isConnected) return;
-    const root = bar.closest('.select2-dropdown, [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], [data-wbo-editor-picker]');
-    if (!root) return;
-    const role = root.hasAttribute('data-wbo-editor-picker') ? 'editor'
-        : root.dataset.wboPopoverRole ? (root.dataset.wboPopoverRole === 'editor' ? 'enhancedEditor' : 'enhancedGlobal')
-            : root.dataset.wboInstanceRole || (bar.classList.contains('wbo-foreign-dd-bar') ? 'foreignGlobal' : null);
-    if (!role) return;
-    const toolbar = readDropdownToolbar(bar, { includeList: false });
-    const frames = [...(bar._wboToolbarFrames || []), { at: Date.now(), phase, ...toolbar }].slice(-4);
-    bar._wboToolbarFrames = frames;
-    updateDropdownInstance(role, { instanceId: ensureDropdownInstanceId(root), toolbar, toolbarFrames: frames });
-    const list = root.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, .gr-options-container');
-    if (list) captureOpenVisualSnapshot(role, { root, bar, list });
-}
-
-function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false } = {}) {
-    if (!pills || !button) return () => {};
-    let preferExpanded = expanded || Boolean(remember && _dropdownMemory.pillsExpanded);
-    button.hidden = true;
-    let syncRescheduled = false;
-    // 展开态是"我们让 DOM 变宽"的量，必须在单行态下测量；但测量本身会写 class + inline style
-    // （读 scrollWidth 前必须先把按钮移出流）→ 每帧两次强制布局。所以：
-    // 同一个"签名"（子节点数 + 宽度）只测一次，值没变就什么都不写（AGENTS §17 / 卡顿 H2）。
-    let lastMeasureSig = '';
-    let lastMeasuredOverflow = false;
-    const measureOverflow = () => {
-        const sig = `${pills.children.length}|${pills.clientWidth}|${expandedEl.clientWidth}`;
-        if (sig === lastMeasureSig) return lastMeasuredOverflow;
-        // An expanded rail already proves it needed expansion; never force a single-row
-        // re-layout just to re-check overflow while the user is looking at the expanded state.
-        if (expandedEl.classList.contains('is-expanded')) return true;
-        const all = expandedEl.matches('.wbo-dd-filter-bar') && expandedEl.querySelector('.is-pinned-all');
-        if (all) expandedEl.style.setProperty('--wbo-all-pill-reserve', `${all.offsetWidth + 12}px`);
-        button.style.position = 'absolute';
-        const overflows = pills.scrollWidth > pills.clientWidth;
-        button.style.removeProperty('position');
-        lastMeasureSig = sig;
-        lastMeasuredOverflow = overflows;
-        return overflows;
-    };
-    // 每个胶囊轨一份**本实例**的调度/守卫状态（AGENTS §26）：
-    // 以前写在 `window.__wboPillsScheduleSync` / `window.__wboPillsGuardUntil` 上，
-    // 两个选择器（编辑器 / 全局）同时开时后绑的会覆盖先绑的 —— A 的 rAF 会被 B 的 400ms 守卫拦掉。
-    const pillsState = createPillsSyncState();
-    const sync = () => {
-        if (!pills.isConnected || !pills.clientWidth) return;
-        const { scrollLeft, scrollTop } = pills;
-        // 语义保持原样（由是否溢出推导），但加一层**时间守卫**：
-        // 用户点击展开后 400ms 内，忽略由布局变化触发的 sync，
-        // 否则"展开 → 不溢出 → 判成收起 → 又溢出 → 再展开"会无限闪动（用户 2026-11-30）。
-        if (pillsState.guardUntil() > Date.now()) {
-            // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
-            const remain = pillsState.guardUntil() - Date.now();
-            if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
-            return;
-        }
-        const overflows = measureOverflow();
-        const expanded = (sticky || persistExpanded || overflows) && preferExpanded;
-        // 展开后 scrollWidth 不再溢出 → overflows 为 false，此时按钮必须保留，否则无法收起。
-        // 内容不需要展开时按钮才隐藏；只要还有可展开内容就一直保留（否则无法收起）。
-        const nextHidden = sticky ? pills.children.length <= 1 : (!overflows && !expanded);
-        const nextTitle = expanded ? '收起为单行' : '展开查看所有分组';
-        const nextAria = String(expanded);
-        // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 触发 RO 回调）。
-        if (button.hidden !== nextHidden) button.hidden = nextHidden;
-        if (button.title !== nextTitle) button.title = nextTitle;
-        if (button.getAttribute('aria-expanded') !== nextAria) button.setAttribute('aria-expanded', nextAria);
-        const iconClass = expanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
-        syncIconClass(button.querySelector('i, svg'), iconClass);
-        if (expandedEl.classList.contains('is-expanded') !== expanded) {
-            expandedEl.classList.toggle('is-expanded', expanded);
-        }
-        // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
-        if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
-        else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
-    };
-    button.addEventListener('mousedown', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-    });
-    button.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (button.hidden) return;
-        const bar = expandedEl.matches('.wbo-dd-filter-bar') ? expandedEl : button.closest('.wbo-pills-rail');
-        recordDropdownToolbarFrame(bar, 'before-toggle');
-        // 立刻切换视觉状态（class + 图标 + aria），不要等 sync：
-        // 之前要等 400ms 守卫结束图标才变，手感上就是"点了半天才反应"（用户 2026-11-30）。
-        preferExpanded = !expandedEl.classList.contains('is-expanded');
-        if (remember) _dropdownMemory.pillsExpanded = preferExpanded;
-        expandedEl.classList.toggle('is-expanded', preferExpanded);
-        try {
-            button.closest('.wbo-pills-rail')?.classList.toggle('is-expanded', preferExpanded);
-        } catch { /* ignore */ }
-        button.setAttribute('aria-expanded', String(preferExpanded));
-        button.title = preferExpanded ? '收起为单行' : '展开查看所有分组';
-        const iconNow = button.querySelector('i, svg');
-        syncIconClass(iconNow, preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down');
-        button.closest('[data-wbo-editor-picker]')?._wboRefreshToolbarSurface?.();
-        recordDropdownToolbarFrame(bar, 'after-toggle');
-        pillsState.setGuard(400);
-        pillsState.schedule(sync);
-    });
-    if (typeof globalThis.ResizeObserver === 'function') {
-        // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
-        // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
-        // WHY: Caption edits change overflow without changing pill count or track width.
-        const pillsObserver = new MutationObserver(() => {
-            lastMeasureSig = '';
-            pillsState.schedule(sync);
-        });
-        const sizeObserver = new globalThis.ResizeObserver(() => {
-            if (pillsState.guardUntil() > Date.now()) return;
-            if (pills.isConnected) pillsState.schedule(sync);
-            else {
-                sizeObserver.disconnect();
-                pillsObserver.disconnect();
-            }
-        });
-        pillsObserver.observe(pills, { childList: true, subtree: true, characterData: true });
-        sizeObserver.observe(pills);
-        // 显式回收（AGENTS §21）：只靠 RO 回调里"发现节点没了"来断，实测会在每次开合留下 1 个 MO。
-        sync.dispose = () => {
-            try { pillsObserver.disconnect(); } catch { /* ignore */ }
-            try { sizeObserver.disconnect(); } catch { /* ignore */ }
-            pillsState.dispose();
-        };
-    } else {
-        pillsState.schedule(sync);
-    }
-    return sync;
-}
-
-/**
- * Clean up any temporary interactive controls attached to an open `#world_editor_select`
- * Select2 dropdown (zero DOM left behind once closed!).
- */
-// Desktop ordinary Select2 editor dropdown enhancer extracted to ./native-filter/editor-dropdown.js
-function setOpenDropdownResultsObserver(value) { _openDropdownResultsObserver = value; }
-function setOpenDropdownCleanup(value) { _openDropdownCleanup = value; }
-function setReleaseNativeSearchLock(value) { _releaseNativeSearchLock = value; }
-
-/** @type {Map<HTMLSelectElement, () => void>} */
-/** Global dropdown cleanup, keyed by dropdownEl (239-barhome); cleanup carries selectEl for close lookup. */
-const _openGlobalDropdownCleanups = new Map();
-/** Stable per-instance id for clone bar scroll memory. */
-let _globalSelectInstanceSeq = 0;
-/** Stable id for the D0 dropdown audit (one Select2 dropdown = one id). */
-let _dropdownInstanceSeq = 0;
-
-function ensureDropdownInstanceId(dropdownEl) {
-    if (!(dropdownEl instanceof HTMLElement)) return '';
-    if (!dropdownEl.dataset.wboDdInstance) {
-        dropdownEl.dataset.wboDdInstance = `dd-${++_dropdownInstanceSeq}`;
-    }
-    return dropdownEl.dataset.wboDdInstance;
-}
-/** @type {string} */
-let _activeGlobalPillId = SPECIAL_GROUPS.ALL;
-/** Pill the user last picked in this page session; the dropdown reopens there. */
-let _sessionGlobalPillId = null;
-
-function cleanupOpenGlobalDropdown(selectEl = null) {
-    if (selectEl) {
-        const dropdownEl = resolveDropdownNode(globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0] || null);
-        let key = dropdownEl;
-        let cleanup = key ? _openGlobalDropdownCleanups.get(key) : null;
-        if (!cleanup) {
-            for (const [candidateKey, candidate] of _openGlobalDropdownCleanups) {
-                if (candidate?.selectEl === selectEl) {
-                    key = candidateKey;
-                    cleanup = candidate;
-                    break;
-                }
-            }
-        }
-        if (cleanup) {
-            try { cleanup(); } catch { /* ignore */ }
-            _openGlobalDropdownCleanups.delete(key);
-        }
-        return;
-    }
-    for (const [key, cleanup] of [..._openGlobalDropdownCleanups]) {
-        try { cleanup(); } catch { /* ignore */ }
-        _openGlobalDropdownCleanups.delete(key);
-    }
-    // Orphan bars from an interrupted open have no owner left; remove them only in the "all" path.
-    document.querySelectorAll('.wbo-global-dd-bar').forEach((el) => el.remove());
-}
-
-/**
- * Put a filter bar inside this Select2 instance's own dropdown. Third-party clones sometimes
- * re-parent `.select2-results`, so never assume it is still a direct child of its old parent.
- */
-function measureDropdownBar(dropdownEl, barEl) {
-    if (!(barEl instanceof HTMLElement)) {
-        return { barH: 0, barInDropdown: false, barVisible: false };
-    }
-    const rect = barEl.getBoundingClientRect();
-    const cs = getComputedStyle(barEl);
-    const barH = Math.round(rect.height);
-    const barOwnsNode = barEl.parentElement?.matches(BAR_HOST_SELECTOR)
-        && barEl.closest('.select2-dropdown') === dropdownEl;
-    return {
-        barH,
-        barInDropdown: barOwnsNode,
-        barOwnsNode,
-        barVisible: barH >= 12 && cs.display !== 'none' && cs.visibility !== 'hidden',
-    };
-}
-
-/**
- * Keep the bar inside the instance's results and verify height, ownership and trigger geometry.
- */
-function removeOtherGlobalBars(barEl) {
-    if (!barEl?.classList?.contains('wbo-global-dd-bar') || typeof document === 'undefined') return;
-    for (const el of document.querySelectorAll('.wbo-global-dd-bar')) {
-        if (el !== barEl) el.remove();
-    }
-}
-
-function ensureDropdownBar(dropdownEl, barEl, selectEl) {
-    dropdownEl = resolveDropdownNode(dropdownEl);
-    if (!(dropdownEl instanceof HTMLElement) || !(barEl instanceof HTMLElement)) {
-        return {
-            placement: 'none', reinserted: false, impossible: true, clipped: false,
-            barH: 0, barInDropdown: false, barOwnsNode: false, barVisible: false,
-        };
-    }
-    // The bar itself must never be clipped by Select2's result overflow.
-    barEl.style.position = 'relative';
-    barEl.style.flex = '0 0 auto';
-    barEl.style.maxHeight = 'none';
-    barEl.style.overflow = 'visible';
-    if (barEl.hidden) {
-        removeOtherGlobalBars(barEl);
-        return {
-            placement: 'hidden', reinserted: false, impossible: false, clipped: false,
-            ...measureDropdownBar(dropdownEl, barEl),
-        };
-    }
-
-    let reinserted = false;
-    const nativeEditor = document.getElementById('world_editor_select');
-    const trigger = nativeEditor?.getBoundingClientRect().width > 2
-        ? nativeEditor : nativeEditor?.parentElement?.querySelector('.select2-selection') || selectEl;
-    const icon = document.getElementById('world_import_button');
-    const anchors = dropdownGeometryAnchors(dropdownEl, trigger, icon);
-    let mount = mountBarIntoDropdown(dropdownEl, barEl, anchors);
-    if (mount.ok) removeOtherGlobalBars(barEl);
-    let check = measureDropdownBar(dropdownEl, barEl);
-    if (mount.ok && (!check.barOwnsNode || !check.barVisible)) {
-        // One reinsert through the same API; never try body / container / another dropdown.
-        reinserted = true;
-        mount = mountBarIntoDropdown(dropdownEl, barEl, anchors);
-        if (mount.ok) removeOtherGlobalBars(barEl);
-        check = measureDropdownBar(dropdownEl, barEl);
-    }
-    const impossible = !mount.ok;
-    if (impossible) {
-        // Never leave a stray bar in another container; with no valid home, keep the page at 0
-        // rather than showing a bar that belongs to a different dropdown.
-        try { barEl.remove(); } catch { /* ignore */ }
-        if (typeof document !== 'undefined') {
-            document.querySelectorAll('.wbo-global-dd-bar').forEach((el) => el.remove());
-        }
-        dropdownEl.dataset.wboBarImpossible = '1';
-    } else {
-        dropdownEl.dataset.wboBarImpossible = '0';
-    }
-    if (reinserted) dropdownEl.dataset.wboBarReinsertedLogged = '0';
-    return {
-        placement: mount.placement || 'none',
-        barAttachOk: mount.ok,
-        barAttachReverted: mount.barAttachReverted,
-        hostGeometry: mount.hostGeometry,
-        reinserted,
-        impossible,
-        // clipped is reserved for a genuinely visible-height failure after the final placement.
-        clipped: !impossible && !check.barVisible,
-        ...check,
-    };
-}
-
-function storeDropdownBarCheck(dropdownEl, check, instance) {
-    if (!(dropdownEl instanceof HTMLElement) || !check) return;
-    dropdownEl.dataset.wboBarH = String(Math.max(0, Math.round(check.barH || 0)));
-    dropdownEl.dataset.wboBarInDropdown = check.barInDropdown ? '1' : '0';
-    dropdownEl.dataset.wboBarOwnsNode = check.barOwnsNode ? '1' : '0';
-    dropdownEl.dataset.wboBarVisible = check.barVisible ? '1' : '0';
-    dropdownEl.dataset.wboBarReinserted = check.reinserted ? '1' : '0';
-    dropdownEl.dataset.wboBarClipped = check.clipped ? '1' : '0';
-    dropdownEl.dataset.wboBarImpossible = check.impossible ? '1' : '0';
-    dropdownEl.dataset.wboBarPlacement = check.placement || '';
-    dropdownEl.dataset.wboBarAttachOk = check.barAttachOk ? '1' : '0';
-    dropdownEl.dataset.wboBarAttachReverted = String(check.barAttachReverted || 0);
-    dropdownEl.dataset.wboBarHostGeometry = JSON.stringify(check.hostGeometry || null);
-    if (instance) updateDropdownInstance(instance, {
-        barAttachOk: Boolean(check.barAttachOk),
-        barAttachReverted: check.barAttachReverted || 0,
-        hostGeometry: check.hostGeometry || null,
-        barParentChain: barParentChain(dropdownEl.querySelector('.wbo-dd-filter-bar')),
-    });
-}
-
-// Primary & cloned global Select2 dropdown enhancer extracted to ./native-filter/global-dropdown.js
-function nextDropdownHostSeq() { return ++_dropdownHostSeq; }
-function nextGlobalSelectInstanceId() { return ++_globalSelectInstanceSeq; }
-function setActiveGlobalPillId(value) { _activeGlobalPillId = value; }
-function setSessionGlobalPillId(value) { _sessionGlobalPillId = value; }
-
 /**
  * Synchronously assert our custom optgroups on the worldbook editor before opening.
  */
@@ -5604,19 +2256,15 @@ function syncEditorBeforeOpen() {
         const curSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor');
         if (curSig === _lastEditorSignature) return;
     }
-    _isApplying = true;
+    setIsApplying(true);
     try {
         _lastEditorSignature = null;
         applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true });
     } finally {
         _editorSelectObserver?.takeRecords();
-        _isApplying = false;
+        setIsApplying(false);
     }
 }
-
-/** @type {WeakMap<HTMLElement, MutationObserver>} */
-let _observersActive = false;
-let _enhancedSearchKeyboardIntent = false;
 
 /**
  * 本生命周期（一次 start…stop）内所有 document / window 级监听的统一作废开关（AGENTS §21）。
@@ -5670,179 +2318,6 @@ function auditOpenDropdowns() {
     return result;
 }
 
-/** Structure-only snapshot used by C0's ring buffer. */
-function dropdownStructure(dropdownEl) {
-    const bar = dropdownEl.querySelector('.wbo-global-dd-bar')
-        || dropdownEl.querySelector('.wbo-dd-filter-bar');
-    const rows = [...dropdownEl.querySelectorAll(
-        'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)',
-    )];
-    const visibleRows = rows.filter((row) => row.getBoundingClientRect().height > 0
-        && !row.classList.contains('wbo-dd-pin-hidden')
-        && !row.classList.contains('wbo-global-group-collapsed')).length;
-    const heads = new Set(dropdownEl.querySelectorAll(
-        '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading, .select2-results__group',
-    ));
-    const pills = dropdownEl.querySelectorAll('[data-wbo-pill]').length;
-    const barH = Number(dropdownEl.dataset.wboBarH || 0);
-    const barInDropdown = dropdownEl.dataset.wboBarInDropdown === '1';
-    const barOwnsNode = dropdownEl.dataset.wboBarOwnsNode === '1';
-    const barVisible = dropdownEl.dataset.wboBarVisible === '1';
-    const clipped = dropdownEl.dataset.wboBarClipped === '1';
-    return {
-        bars: bar ? 1 : 0,
-        pills,
-        groups: Math.max(0, pills - 1),
-        groupHeads: heads.size,
-        rows: rows.length,
-        visibleRows,
-        clipped,
-        barH,
-        barInDropdown,
-        barOwnsNode,
-        barVisible,
-        barInside: barInDropdown,
-        placement: String(dropdownEl.dataset.wboBarPlacement || ''),
-        usedGroupsFallback: dropdownEl.dataset.wboGroupsFallback === '1',
-        noWrap: !dropdownEl.querySelector('.select2-results')?.parentElement,
-        reinserted: dropdownEl.dataset.wboBarReinserted === '1',
-        impossible: dropdownEl.dataset.wboBarImpossible === '1',
-        groupsSource: String(dropdownEl.dataset.wboGroupsSource || 'classification'),
-        pillLabelsSource: String(dropdownEl.dataset.wboPillLabelsSource || 'sections'),
-        groupsSourceMismatch: dropdownEl.dataset.wboGroupsMismatch === '1',
-        groupsRaw: Number(dropdownEl.dataset.wboGroupsRaw || 0),
-        groupsFiltered: Number(dropdownEl.dataset.wboGroupsFiltered || 0),
-        groupsFilterDropped: dropdownEl.dataset.wboGroupsFilterDropped === '1',
-        barHiddenReason: String(dropdownEl.dataset.wboBarHiddenReason || ''),
-    };
-}
-
-function barParentChain(barEl) {
-    const parts = [];
-    let node = barEl?.parentElement;
-    for (let depth = 0; depth < 3 && node; depth += 1) {
-        const tag = String(node.tagName || '').toLowerCase();
-        const cls = String(node.className || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).join('.');
-        parts.push(`${tag}${node.id ? `#${node.id}` : ''}${cls ? `.${cls}` : ''}`);
-        node = node.parentElement;
-    }
-    return parts.join(' < ');
-}
-
-function dropdownLogId(dropdownEl) {
-    return String(dropdownEl?.id || dropdownEl?.className || '').slice(0, 80);
-}
-
-/**
- * C0: record every open/close snapshot. Zero user action; the detailed upload already calls
- * `wboBuildDiagnostic('dev')`, which now carries this ring.
- */
-function snapshotRect(el) {
-    if (!(el instanceof HTMLElement)) return null;
-    const box = el.getBoundingClientRect();
-    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
-}
-
-/** R11-M: host theme values may be strings or objects; compare one stable identity, not references. */
-function themeIdentity(value) {
-    if (!value) return '';
-    if (typeof value === 'string') return value;
-    if (typeof value === 'object') {
-        for (const key of ['name', 'id', 'theme', 'title']) {
-            if (typeof value[key] === 'string' && value[key]) return value[key];
-        }
-        try {
-            const text = JSON.stringify(value);
-            if (text && text !== '{}' && text.length <= 200) return text;
-        } catch { /* ignore */ }
-    }
-    return String(value);
-}
-
-function themeLabel(value) {
-    if (typeof value === 'string') return value;
-    if (value && typeof value === 'object') return String(value.name || value.id || value.theme || '');
-    return '';
-}
-
-function themeSnapshot(value) {
-    return { key: themeIdentity(value), host: themeLabel(value) };
-}
-
-function snapshotHeading(head, root, theme) {
-    if (!(head instanceof HTMLElement)) return null;
-    const style = getComputedStyle(head);
-    return {
-        gid: head.dataset.wboDdGroup || head.dataset.mpToggle || null,
-        color: style.color,
-        background: style.backgroundColor,
-        image: style.backgroundImage,
-        boxShadow: style.boxShadow,
-        fontSize: style.fontSize,
-        fontWeight: style.fontWeight,
-        rect: snapshotRect(head),
-        icon: sampleFoldIcon(head),
-        paint: readDropdownBackground(root, head, theme),
-    };
-}
-
-/**
- * R11: store the last valid open-frame reading for one role before its nodes are torn down.
- * Called from every close path (and from select2:closing, before Select2 hides the dropdown).
- * Never overwrites a good snapshot with a hidden/zero-size frame.
- */
-export function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
-    try {
-        if (!role || !(root instanceof HTMLElement) || !(bar instanceof HTMLElement) || !(list instanceof HTMLElement)) return null;
-        if (!bar.isConnected || !bar.getClientRects().length) return null;
-        const toolbar = readDropdownToolbar(bar);
-        const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
-        const rail = bar.querySelector('.wbo-dd-pill-scroll, .wbo-pills');
-        const hostTheme = getPowerUserSettings()?.theme || null;
-        const editorSelect = role === 'editor' ? (selectEl || document.getElementById('world_editor_select')) : null;
-        const fontOf = (node) => node ? getComputedStyle(node).fontFamily : null;
-        const snapshot = {
-            openState: 'open',
-            capturedBeforeClose: true,
-            at: Date.now(),
-            role,
-            entry: entry || (selectEl?.id ? `#${selectEl.id}` : String(root.dataset.wboInstanceRole || 'dropdown')),
-            instanceId: ensureDropdownInstanceId(root),
-            theme: themeSnapshot(hostTheme),
-            viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight, dpr: globalThis.devicePixelRatio || 1 },
-            search: toolbar?.seam?.searchWrapper || toolbar?.searchWrapper || null,
-            bar: toolbar?.bar || { rect: snapshotRect(bar), background: getComputedStyle(bar).backgroundColor },
-            all: toolbar?.all || null,
-            button: toolbar?.buttonRect || null,
-            rail: {
-                scrollLeft: rail?.scrollLeft ?? null,
-                scrollWidth: rail?.scrollWidth ?? null,
-                clientWidth: rail?.clientWidth ?? null,
-            },
-            heading: snapshotHeading(head, root, hostTheme),
-            ...(list._wboGlobalTitleOcclusion && { titleOcclusion: list._wboGlobalTitleOcclusion }),
-            ...(editorSelect && { typography: { native: fontOf(editorSelect), host: fontOf(editorSelect.parentElement),
-                search: fontOf(root.querySelector('.select2-search__field')), pill: fontOf(bar.querySelector('.wbo-dd-pill')),
-                heading: fontOf(head), book: fontOf(list.querySelector('.wbo-s2-title')) } }),
-            background: readDropdownBackground(root, list, hostTheme),
-            rowsVisible: [...list.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]')]
-                .filter((el) => el.getClientRects().length).length,
-        };
-        (_diag.lastOpenSnapshots ??= {})[role] = snapshot;
-        return snapshot;
-    } catch { return null; }
-}
-
-/** rAF-throttled snapshot for scroll/toggle paths (never three reads in one frame). */
-function scheduleOpenSnapshot(role, { root, bar, list } = {}) {
-    if (!role || !(bar instanceof HTMLElement) || !(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
-    if (bar._wboSnapshotFrame) return;
-    bar._wboSnapshotFrame = requestAnimationFrame(() => {
-        bar._wboSnapshotFrame = null;
-        captureOpenVisualSnapshot(role, { root, bar, list });
-    });
-}
-
 /** Resolve a Select2 select into the three nodes the snapshot needs. */
 function captureSnapshotForSelect(selectEl) {
     try {
@@ -5854,121 +2329,6 @@ function captureSnapshotForSelect(selectEl) {
         const bar = root?.querySelector('.wbo-dd-filter-bar');
         const list = root?.querySelector('.select2-results__options');
         return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl }) : null;
-    } catch { return null; }
-}
-
-/** R11 mobile counterpart: the WBO in-place editor sheet has its own rail/list nodes. */
-function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill = null } = {}) {
-    try {
-        if (!(popover instanceof HTMLElement) || !(pillsEl instanceof HTMLElement) || !(listEl instanceof HTMLElement)) return null;
-        if (!pillsEl.getClientRects().length) return null;
-        const pills = [...pillsEl.querySelectorAll('.wbo-pill, [data-mp-pill]')].filter((el) => el.getClientRects().length);
-        const headings = [...popover.querySelectorAll('.wbo-mp-sec-head, .wbo-dd-group-head')];
-        // R11-M: prefer a collapsible section head; the first visible head may be a static title.
-        const head = headings.find((el) => el.getClientRects().length && (el.dataset.mpToggle || el.dataset.wboDdGroup))
-            || headings.find((el) => el.getClientRects().length);
-        const hostTheme = getPowerUserSettings()?.theme || null;
-        const normalRow = [...listEl.querySelectorAll('.wbo-mp-row')]
-            .find((row) => row.getClientRects().length && !row.classList.contains('is-selected'));
-        const normalBookText = normalRow?.querySelector('.wbo-mp-row-title') || null;
-        const star = normalRow?.querySelector('.wbo-mp-pin-btn');
-        const theme = {
-            ...themeSnapshot(hostTheme),
-            palette: popover.dataset.wboPalette || '',
-            themeClass: [...popover.classList].find((name) => name.startsWith('wbo-theme-')) || '',
-        };
-        const all = pills.find((el) => (el.dataset.mpPill || '') === '__all__');
-        const button = pillsEl.querySelector('.wbo-pill-expand-btn') || popover.querySelector('#wbo-mp-expand');
-        const snapshot = {
-            openState: 'open',
-            capturedBeforeClose: true,
-            at: Date.now(),
-            role: 'editor',
-            entry: 'mobile-popover',
-            instanceId: (popover.dataset.wboMpInstance ||= `mp-${++_dropdownInstanceSeq}`),
-            theme,
-            viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight, dpr: globalThis.devicePixelRatio || 1 },
-            search: { rect: snapshotRect(searchInput), valueLength: String(searchInput?.value || '').length },
-            bar: { rect: snapshotRect(pillsEl), background: getComputedStyle(pillsEl).backgroundColor, image: getComputedStyle(pillsEl).backgroundImage },
-            all: snapshotRect(all),
-            button: snapshotRect(button),
-            rail: { scrollLeft: pillsEl.scrollLeft, scrollWidth: pillsEl.scrollWidth, clientWidth: pillsEl.clientWidth },
-            pills: pills.slice(0, 40).map((pill) => ({ id: pill.dataset.mpPill || '', active: pill.classList.contains('is-active'), rect: snapshotRect(pill) })),
-            heading: snapshotHeading(head, popover, hostTheme),
-            bookText: normalBookText ? { color: getComputedStyle(normalBookText).color,
-                paint: readDropdownBackground(popover, normalBookText, hostTheme) } : null,
-            typography: { native: getComputedStyle(document.getElementById('world_editor_select') || popover).fontFamily,
-                host: getComputedStyle(document.getElementById('world_editor_select')?.parentElement || document.body).fontFamily,
-                search: searchInput ? getComputedStyle(searchInput).fontFamily : null,
-                pill: pills.length ? getComputedStyle(pills[0]).fontFamily : null,
-                heading: head ? getComputedStyle(head).fontFamily : null,
-                book: normalBookText ? getComputedStyle(normalBookText).fontFamily : null },
-            favorite: star ? { color: getComputedStyle(star).color, artworkKeyline: popover.hasAttribute('data-wbo-artwork-star') } : null,
-            background: readDropdownBackground(popover, listEl, hostTheme),
-            rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
-            stickyHeadOcclusion: listEl._wboStickyHeadOcclusion || null,
-            activePill,
-        };
-        (_diag.lastOpenSnapshots ??= {}).editor = snapshot;
-        return snapshot;
-    } catch { return null; }
-}
-
-function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
-    if (!selectEl || typeof document === 'undefined') return null;
-    try {
-        const rawDropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0];
-        const dropdownEl = resolveDropdownNode(rawDropdownEl);
-        if (!(dropdownEl instanceof HTMLElement)) return null;
-        const s = dropdownStructure(dropdownEl);
-        const mounted = selectEl.selectedOptions?.length || 0;
-        const reinsertedFresh = phase === 'open' && s.reinserted
-            && dropdownEl.dataset.wboBarReinsertedLogged !== '1';
-        if (reinsertedFresh) dropdownEl.dataset.wboBarReinsertedLogged = '1';
-        const reasons = classifyDropdownCauses({
-            ...s,
-            mounted,
-            rebuilt,
-            reinserted: reinsertedFresh,
-            impossible: phase === 'open' && s.impossible,
-            clipped: phase === 'open' && s.clipped,
-            hasGroupsData: Boolean(_latestClassification?.orderedSections?.length),
-        });
-        const entry = {
-            at: new Date().toISOString(),
-            phase,
-            instanceId: ensureDropdownInstanceId(dropdownEl),
-            dropdownId: dropdownLogId(dropdownEl),
-            dropdownRawClass: String(rawDropdownEl?.className || ''),
-            dropdownNodeClass: String(dropdownEl.className || ''),
-            isPrimary: selectEl === getPrimaryGlobalSelectEl() || selectEl.id === 'world_editor_select',
-            bars: s.bars,
-            pills: s.pills,
-            groupHeads: s.groupHeads,
-            rows: s.rows,
-            groups: s.groupsFiltered,
-            groupsRaw: s.groupsRaw,
-            groupsFiltered: s.groupsFiltered,
-            hasGroupsData: Boolean(_latestClassification?.orderedSections?.length),
-            clipped: s.clipped,
-            rebuilt: Boolean(rebuilt),
-            barH: s.barH,
-            barInDropdown: s.barInDropdown,
-            barOwnsNode: s.barOwnsNode,
-            barVisible: s.barVisible,
-            barAttachOk: dropdownEl.dataset.wboBarAttachOk === '1',
-            barAttachReverted: Number(dropdownEl.dataset.wboBarAttachReverted || 0),
-            hostGeometry: JSON.parse(dropdownEl.dataset.wboBarHostGeometry || 'null'),
-            barParentChain: barParentChain(dropdownEl.querySelector('.wbo-global-dd-bar, .wbo-dd-filter-bar')),
-            groupsSource: s.groupsSource,
-            pillLabelsSource: s.pillLabelsSource,
-            barHiddenReason: s.barHiddenReason,
-            reason: reasons.join('|') || 'ok',
-        };
-        _dropdownOpenLog.push(entry);
-        while (_dropdownOpenLog.length > DROPDOWN_LOG_MAX) _dropdownOpenLog.shift();
-        dropdownEl.dataset.wboLastReason = entry.reason;
-        return entry;
     } catch { return null; }
 }
 
@@ -6006,7 +2366,7 @@ function buildConsistencyAuditSnapshot() {
 
 export function startNativeObservers(onUpstreamWorldListChanged) {
     stopNativeObservers();
-    _observersActive = true;
+    setObserversActive(true);
     // 所有 document / window 级监听统一挂在同一个 AbortController 上（AGENTS §21）：
     // 之前这些诊断监听（logDown / logKey / 原生动作窗口 / IME / 焦点）是函数内闭包，
     // stopNativeObservers 里既拿不到引用也没法 remove，`onDisable` 之后它们还在收事件。
@@ -6479,19 +2839,19 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // Keep the browser default action for panel selects without reaching document-level overrides.
     const selectEvents = ['mousedown', 'touchend', 'keydown'];
     const prepareDropdownGesture = (event) => {
-        if (event.type === 'keydown') _enhancedSearchKeyboardIntent = event.key === 'Tab';
-        else _enhancedSearchKeyboardIntent = false;
+        if (event.type === 'keydown') setEnhancedSearchKeyboardIntent(event.key === 'Tab');
+        else setEnhancedSearchKeyboardIntent(false);
         if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
         const target = event.target;
         if (!(target instanceof Element) || !document.querySelector(ENHANCED_STYLE_SELECTOR)) return;
         if (isEditorSelectTriggerTarget(target)) {
             // The script reads the options during document capture, before native opening hooks.
             syncEditorBeforeOpen();
-            sharedPopoverOpening = {
+            setSharedPopoverOpening({
                 role: 'editor',
                 at: Date.now(),
                 previous: document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId),
-            };
+            });
             return;
         }
         const select = target.closest('select');
@@ -6713,14 +3073,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             });
             // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
             // otherwise headings keep the previous theme's colour until the next open.
-            if (_surfaceRefreshFrame === null) {
-                _surfaceRefreshFrame = requestAnimationFrame(() => {
-                    _surfaceRefreshFrame = null;
-                    if (!_observersActive || document.hidden) return;
-                    document.querySelectorAll('.select2-dropdown[data-wbo-instance-role], [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], .gr-container-enhanced')
-                        .forEach((element) => element._wboRefreshSurface?.());
-                });
-            }
+            scheduleSurfaceRefresh();
         });
     });
     enhancedHostThemeObserver = {
@@ -6783,7 +3136,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     const editorEl = document.getElementById('world_editor_select');
     if (editorEl) {
         let hasBoundDisplay = Boolean(reconcileEditorEntrypoint(editorEl));
-        _editorSelectObserver = new MutationObserver((records) => {
+        setEditorSelectObserver(new MutationObserver((records) => {
             const moved = records.some(({ target, addedNodes, removedNodes }) => target === editorEl
                 || [...addedNodes, ...removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE
                     && (node.contains(editorEl) || node.matches('.select2-container'))));
@@ -6797,7 +3150,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 }
             }
             if (records.some((record) => record.target === editorEl && record.type === 'childList')) scheduleResync();
-        });
+        }));
         _editorSelectObserver.observe(editorEl, { childList: true, attributes: true, attributeFilter: ['class'] });
         const popup = editorEl.closest('#world_popup');
         if (popup) _editorSelectObserver.observe(popup, { childList: true, subtree: true });
@@ -7000,11 +3353,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             const isPreset = sourceSelect?.id === 'settings_preset_openai'
                 || dropdownTrigger.dataset.grSelectId === 'settings_preset_openai'
                 || Boolean(dropdownTrigger.querySelector('#select2-settings_preset_openai-container'));
-            sharedPopoverOpening = {
+            setSharedPopoverOpening({
                 role: inSortTrigger ? 'sort' : inGlobalTrigger ? 'global' : inEditorTrigger ? 'editor' : isPreset ? 'preset' : 'other',
                 at: Date.now(),
                 previous: document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId),
-            };
+            });
         }
         const inWorldEnhanced = Boolean(
             enhancedContainer instanceof HTMLElement && detectEnhancedPopoverRole(enhancedContainer) !== null,
@@ -7190,8 +3543,8 @@ export function stopNativeObservers() {
     enhancedGlobalRecoveryTimer = null;
     enhancedGlobalClickHandler?.();
     enhancedGlobalClickHandler = null;
-    sharedPopoverOpening = null;
-    _observersActive = false;
+    setSharedPopoverOpening(null);
+    setObserversActive(false);
     cleanupOpenEditorDropdown();
     cleanupOpenGlobalDropdown();
     for (const closer of [..._openCustomPickerClosers]) {
@@ -7222,7 +3575,7 @@ export function stopNativeObservers() {
     }
     if (_editorSelectObserver) {
         _editorSelectObserver.disconnect();
-        _editorSelectObserver = null;
+        setEditorSelectObserver(null);
     }
     if (_charPopupObserver) {
         _charPopupObserver.disconnect();
@@ -7249,7 +3602,7 @@ export function stopNativeObservers() {
         try { obs.disconnect(); } catch { /* ignore */ }
     }
     _activeEnhancedObservers.clear();
-    _pendingClearedEditingWorld = false;
+    setPendingClearedEditingWorld(false);
     if (_editorNativeOpenHandler) {
         const editorEl = document.getElementById('world_editor_select');
         if (editorEl) {
@@ -7322,11 +3675,11 @@ export function teardownNativeFilters() {
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
         detachGroupedSelectControl(select);
     });
-    _currentlyEditingWorld = null;
-    _pendingClearedEditingWorld = false;
+    setEditingWorldValue(null);
+    setPendingClearedEditingWorld(false);
     resetGlobalSelectSignatures();
     _lastEditorSignature = null;
-    _isApplying = true;
+    setIsApplying(true);
     try {
         const $ = globalThis.jQuery;
         for (const [id, detachedMap] of [
@@ -7361,17 +3714,181 @@ export function teardownNativeFilters() {
         document.querySelectorAll('.wbo-charpopup-bar').forEach((el) => el.remove());
         syncMobileEditorTrigger(document.getElementById('world_editor_select'), false);
     } finally {
-        _latestClassification = null;
-        _latestSettings = null;
-        _isApplying = false;
+        setLatestClassification(null);
+        setLatestSettings(null);
+        setIsApplying(false);
     }
 }
 
-/* ---------------------------------------------------------------------------------------------
- * Internal bindings shared with the split submodules in src/native-filter/.
- *
- * The public surface of this module is unchanged (see the exports at the top of the file); the
- * submodules only read these, and where they touch a shared object they mutate its members, so
- * the live-binding semantics are exactly what the single-file version had.
- * ------------------------------------------------------------------------------------------- */
-export { ACTIVE_GLOBAL_SECTION_ID, EDITOR_GLOBALS_GROUP_ID, ENHANCED_POPOVER_SELECTORS, ENHANCED_STYLE_SELECTOR, MOBILE_PICKER_OVERLAY_ID, MOBILE_TRIGGER_ID, NATIVE_ACTION_HINT, NATIVE_ACTION_TEXT, NATIVE_WB_AREA_SELECTOR, SCRIPT_THEME_PROPERTIES, SEARCH_MATCHES_GROUP_ID, SPECIAL_GROUPS, _activeGlobalPillId, _activeGlobalSyncDisposers, _closeMobileEditorPicker, _currentlyEditingWorld, _diag, _dropdownMemory, _dropdownOpenLog, _editorDetachedMap, _editorSelectObserver, _enhancedSearchKeyboardIntent, _foldUserKeys, _globalDetachedMap, _isApplying, _latestClassification, _latestSettings, _observersActive, _openCustomPickerClosers, _openDropdownCleanup, _openDropdownResultsObserver, _openGlobalDropdownCleanups, _pendingSearchTimers, _releaseNativeSearchLock, _sessionGlobalPillId, applyDesktopResultsFit, applyPickerListCap, attachGroupedSelectControl, bareTopTier, bindDrawerSafeBubbleGuard, bindDropdownPillsExpansion, bindSelect2PinHandlers, buildPopupGroupedSections, captureMobilePickerSnapshot, cleanupOpenGlobalDropdown, clearEnhancedPresetGroups, clearPendingSearchTimers, closeGroupedSelectControl, collectRowGeometry, consumeRecentDismissedTap, createDropdownFilterBar, createHostWorldbookSurfaceReference, currentChatCharName, customSelect2Matcher, describeDiagTarget, desktopGeometrySafe, detectEnhancedPopoverRole, detectMobilePickerThemeClass, detachGroupedSelectControl, diagNow, editingWorldForRender, elChainText, elTagClass, enhanceCustomDropdownPopover, enhancePresetDropdownGroups, ensureDropdownBar, ensureDropdownInstanceId, ensureSelect2RowsHavePinBtn, escHtml, findMetaByAnyName, findScrollableListEl, fitBookLabels, flushPinDirtyOnClose, getCurrentCharacterAvatar, getCurrentEditorWorldName, getEnhancedOptionNodes, getEnhancedPopoverOptionText, getGlobalSelectEls, getHostContext, getLiveWorldIndexMap, getOutsideDropdownPalette, getPowerUserSettings, getPrimaryGlobalSelectEl, hashDiagLabel, isDropdownGroupCollapsed, isGlobalSelectElement, isPointInsideElementRect, isTauriTavern, keepLeadingBareSectionVisible, manualFoldSet, markPickerDismissTap, matchKnownWorldName, matchesGlobalDropdownGroup, measureRowGeometry, mirrorNativeSelectAppearance, mountEnhancedDropdownBar, mountedGlobalsForRender, nextDropdownHostSeq, nextGlobalSelectInstanceId, noteDropdownLimitStats, notePickerOpenFocus, orderSectionsForExternalDropdown, patchExistingSelect2InPlace, readDropdownGroupFold, readEditorEntrypoints, recordDesktopDropdownDiagnostics, recordDropdownSnapshot, releaseGlobalSearchFocusOnce, releaseSearchFocusOnOpen, rememberDropdownPill, rememberEditorListAnchor, renderSelect2OptionResult, resolveEnhancedRowMeta, restoreEditorListPosition, restoreSelect2Options, scheduleOpenSnapshot, setActiveGlobalPillId, setCloseMobileEditorPicker, setIsApplying, setOpenDropdownCleanup, setOpenDropdownResultsObserver, setPendingClearedEditingWorld, setReleaseNativeSearchLock, setSessionGlobalPillId, storeDropdownBarCheck, syncEditorBeforeOpen, syncEnhancedHostTheme, syncEnhancedPinButton, syncEnhancedWorldOptionTitle, syncMobileEditorCharacterRows, syncSelectOptionsWithLiveWorldNames, syncSplitGlobalSearch, syncWorldbookPickerFont, themeIdentity, themeLabel, toggleDropdownGroupCollapsed, unbindDrawerSafeBubbleGuard };
+bindNativeFilterActions({
+    PLUGIN_VERSION,
+    bindSelect2PinHandlers,
+    enhanceCustomDropdownPopover,
+    ensureEditorOptionAttached,
+    flushPinDirtyOnClose,
+    isEnhancedScriptActive,
+    notePickerOpenFocus,
+    releaseGlobalSearchFocusOnce,
+    releaseSearchFocusOnOpen,
+    rememberDropdownPill,
+    setCurrentlyEditingWorld,
+    syncEditorBeforeOpen,
+    syncSplitGlobalSearch,
+    toggleWorldPinFromNative,
+});
+
+export {
+    cancelPendingSurfaceRefresh,
+    ACTIVE_GLOBAL_SECTION_ID,
+    EDITOR_GLOBALS_GROUP_ID,
+    ENHANCED_POPOVER_SELECTORS,
+    ENHANCED_STYLE_SELECTOR,
+    MOBILE_PICKER_OVERLAY_ID,
+    MOBILE_TRIGGER_ID,
+    NATIVE_ACTION_HINT,
+    NATIVE_ACTION_TEXT,
+    NATIVE_WB_AREA_SELECTOR,
+    SCRIPT_THEME_PROPERTIES,
+    SEARCH_MATCHES_GROUP_ID,
+    SPECIAL_GROUPS,
+    _activeGlobalPillId,
+    _activeGlobalSyncDisposers,
+    _closeMobileEditorPicker,
+    _currentlyEditingWorld,
+    _diag,
+    _dropdownMemory,
+    _dropdownOpenLog,
+    _editorDetachedMap,
+    _editorSelectObserver,
+    _enhancedSearchKeyboardIntent,
+    _foldUserKeys,
+    _globalDetachedMap,
+    _isApplying,
+    _latestClassification,
+    _latestSettings,
+    _observersActive,
+    _openCustomPickerClosers,
+    _openDropdownCleanup,
+    _openDropdownResultsObserver,
+    _openGlobalDropdownCleanups,
+    _pendingSearchTimers,
+    _releaseNativeSearchLock,
+    _sessionGlobalPillId,
+    applyDesktopResultsFit,
+    applyPickerListCap,
+    attachGroupedSelectControl,
+    bareTopTier,
+    bindDrawerSafeBubbleGuard,
+    bindDropdownPillsExpansion,
+    bindSelect2PinHandlers,
+    buildPopupGroupedSections,
+    captureMobilePickerSnapshot,
+    captureOpenVisualSnapshot,
+    cleanupOpenGlobalDropdown,
+    cleanupStaleEnhancedArtifacts,
+    clearEnhancedPresetGroups,
+    clearPendingSearchTimers,
+    closeAllOpenWorldDropdowns,
+    closeGroupedSelectControl,
+    collectRowGeometry,
+    consumeRecentDismissedTap,
+    createDropdownFilterBar,
+    createHostWorldbookSurfaceReference,
+    currentChatCharName,
+    customSelect2Matcher,
+    describeDiagTarget,
+    desktopGeometrySafe,
+    detachGroupedSelectControl,
+    detectEnhancedPopoverRole,
+    detectEnhancedScriptSignals,
+    detectMobilePickerThemeClass,
+    diagNow,
+    editingWorldForRender,
+    elChainText,
+    elTagClass,
+    enhanceCustomDropdownPopover,
+    enhancePresetDropdownGroups,
+    ensureDropdownBar,
+    ensureDropdownInstanceId,
+    ensureSelect2RowsHavePinBtn,
+    escHtml,
+    findMetaByAnyName,
+    findScrollableListEl,
+    fitBookLabels,
+    flushPinDirtyOnClose,
+    getCurrentCharacterAvatar,
+    getCurrentEditorWorldName,
+    getDetachedWorldNames,
+    getEnhancedOptionNodes,
+    getEnhancedPopoverOptionText,
+    getGlobalSelectEls,
+    getHostContext,
+    getLiveWorldIndexMap,
+    getOutsideDropdownPalette,
+    getPowerUserSettings,
+    getPrimaryGlobalSelectEl,
+    hasCompatibleDropdownScript,
+    hashDiagLabel,
+    installListScrollAffordance,
+    invalidateScriptTreesCache,
+    isDropdownGroupCollapsed,
+    isGlobalSelectElement,
+    isNativeMobileSelectMode,
+    isPointInsideElementRect,
+    isTabletViewport,
+    isTauriTavern,
+    keepLeadingBareSectionVisible,
+    manualFoldSet,
+    markPickerDismissTap,
+    matchKnownWorldName,
+    matchesGlobalDropdownGroup,
+    measureRowGeometry,
+    mirrorNativeSelectAppearance,
+    mountDesktopBindingTheme,
+    mountEnhancedDropdownBar,
+    mountedGlobalsForRender,
+    nextDropdownHostSeq,
+    nextGlobalSelectInstanceId,
+    noteDropdownLimitStats,
+    notePickerOpenFocus,
+    orderSectionsForExternalDropdown,
+    patchExistingSelect2InPlace,
+    readDropdownGroupFold,
+    readEditorEntrypoints,
+    recordDesktopDropdownDiagnostics,
+    recordDropdownSnapshot,
+    releaseGlobalSearchFocusOnce,
+    releaseSearchFocusOnOpen,
+    rememberDropdownPill,
+    rememberEditorListAnchor,
+    renderSelect2OptionResult,
+    resolveEnhancedRowMeta,
+    restoreEditorListPosition,
+    restoreSelect2Options,
+    scheduleOpenSnapshot,
+    setActiveGlobalPillId,
+    setCloseMobileEditorPicker,
+    setDropdownGroupCollapsed,
+    setIsApplying,
+    setOpenDropdownCleanup,
+    setOpenDropdownResultsObserver,
+    setPendingClearedEditingWorld,
+    setReleaseNativeSearchLock,
+    setSessionGlobalPillId,
+    storeDropdownBarCheck,
+    syncEditorBeforeOpen,
+    syncEnhancedHostTheme,
+    syncEnhancedPinButton,
+    syncEnhancedWorldOptionTitle,
+    syncMobileEditorCharacterRows,
+    syncMobileEditorTriggerLabel,
+    syncPickerFontFollow,
+    syncSelectOptionsWithLiveWorldNames,
+    syncSplitGlobalSearch,
+    syncWorldbookPickerFont,
+    themeIdentity,
+    themeLabel,
+    toggleDropdownGroupCollapsed,
+    unbindDrawerSafeBubbleGuard,
+    updateDropdownInstance,
+};
