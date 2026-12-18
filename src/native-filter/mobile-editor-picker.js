@@ -84,6 +84,14 @@ import {
     updateDropdownInstance,
 } from '../native-filter.js';
 
+function mobileGlobalsFoldKey(activePillId) {
+    return activePillId
+        && activePillId !== SPECIAL_GROUPS.ALL
+        && activePillId !== EDITOR_GLOBALS_GROUP_ID
+        ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
+        : EDITOR_GLOBALS_GROUP_ID;
+}
+
 export function openMobileEditorPickerSheet() {
     _diag.lastRenderPath = 'mobile-picker';
     const selectEl = document.getElementById('world_editor_select');
@@ -716,6 +724,7 @@ export function openMobileEditorPickerSheet() {
         if (!listEl) return;
         cancelDeferredRows();
         const myGen = ++renderListGen;
+        listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
         if (q) {
@@ -754,7 +763,6 @@ export function openMobileEditorPickerSheet() {
         }
 
         const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;
-        listEl.dataset.wboActivePill = String(activePillId || '');
 
         // Mounted globals get their own foldable section (3+), above the favorites and groups.
         const mobileGlobalBooks = getMobileGlobalBooks();
@@ -765,9 +773,7 @@ export function openMobileEditorPickerSheet() {
             // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
             // single-group view every other block is collapsed unless the user explicitly
             // expanded it before (saved single value === false).
-            const globalsViewKey = (isIsolated && activePillId !== EDITOR_GLOBALS_GROUP_ID)
-                ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
-                : EDITOR_GLOBALS_GROUP_ID;
+            const globalsViewKey = mobileGlobalsFoldKey(activePillId);
             const savedGlobalsFold = readDropdownGroupFold(globalsViewKey, { isolated: isIsolated });
             const collapsed = !q && (isIsolated
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
@@ -1092,8 +1098,8 @@ export function openMobileEditorPickerSheet() {
             const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
             // Rendering and clicking must use the same store for this view (v2.35.233).
             const foldIsolated = activePillId !== SPECIAL_GROUPS.ALL;
-            const foldKey = (gid === EDITOR_GLOBALS_GROUP_ID && foldIsolated && activePillId !== EDITOR_GLOBALS_GROUP_ID)
-                ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
+            const foldKey = gid === EDITOR_GLOBALS_GROUP_ID
+                ? mobileGlobalsFoldKey(activePillId)
                 : gid;
             // Use the rendered state, not `is…`: a non-active synthetic block defaults to
             // collapsed without a saved key, and its first click must expand it (v2.35.235).

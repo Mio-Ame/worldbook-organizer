@@ -3378,6 +3378,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 // 248 / ②: 合成块（全局 / 已收藏）没有保存键时必须默认折叠（AGENTS §0 R7）。
                 // 有显式保存键才按用户的选择；expandedBlock 因此不会在无键时变成 __globals__。
                 const view = String(listEl.dataset.wboActivePill || '');
+                // 单组视图下嵌套的「全局世界书」使用 per-view 键，先于 synthetic 默认折叠判断。
                 if (isolated && gid === EDITOR_GLOBALS_GROUP_ID && view && view !== EDITOR_GLOBALS_GROUP_ID) {
                     return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
                 }
