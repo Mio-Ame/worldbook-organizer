@@ -1658,7 +1658,8 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
         diffHandle = null;
 
         // 5. Source & CSS guardrails from specs 4 & 5
-        const managerSrc = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+        const managerSrc = ['panel-manager', 'panel-manager-list', 'panel-manager-dialogs', 'panel-manager-actions']
+            .map(name => readFileSync(new URL(`../src/${name}.js`, import.meta.url), 'utf8')).join('\n');
         const accordionSrc = readFileSync(new URL('../src/entry-accordion.js', import.meta.url), 'utf8');
         const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
         const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');

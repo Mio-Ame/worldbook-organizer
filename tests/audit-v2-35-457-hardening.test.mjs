@@ -32,7 +32,7 @@ test('audit P1-12: malformed preset prompt_order tail and extension owner do not
 test('audit hardening guardrails: data-safety, memory, search and drag-race fixes stay wired', () => {
     const stitch = read('src/panel-stitch.js');
     const coreStitch = read('src/core/stitch.js');
-    const search = read('src/panel-search.js');
+    const search = read('src/panel-search-view.js');
     const entries = read('src/core/entries.js');
     const host = read('src/host.js');
     const hostPreset = read('src/host-preset.js');
@@ -44,7 +44,7 @@ test('audit hardening guardrails: data-safety, memory, search and drag-race fixe
     const replaceHost = read('src/character-replace-host.js');
     const replacePanel = read('src/panel-character-replace.js');
     const organize = read('src/panel-organize.js');
-    const scan = read('src/panel-scan.js');
+    const scan = read('src/panel-scan-view.js');
     const diff = read('src/panel-stitch-diff.js');
     const settings = read('src/panel-settings.js');
 

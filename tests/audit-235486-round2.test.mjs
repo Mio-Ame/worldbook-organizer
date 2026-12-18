@@ -38,7 +38,7 @@ test('audit 2.35.486 round 2: core algorithms and guards stay fixed', () => {
     assert.doesNotMatch(stitch, /leftRenderLimit|rightRenderLimit/);
     assert.match(stitch, /if \(originIsVirtual \|\| !isOriginActiveOnSide\(\)\) return;/);
     assert.match(stitch, /if \(kind === 'favorites' \|\| isVirtualSide\(side\)\) return;/);
-    const scan = read('src/panel-scan.js');
+    const scan = read('src/panel-scan-view.js');
     assert.match(scan, /if \(cancelSignal\.cancelled \|\| !modal\.isConnected\) break;/);
     const host = read('src/host.js');
     assert.match(host, /ctx\.chatMetadata\.world_info = cleanOld;/);

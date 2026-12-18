@@ -295,8 +295,8 @@ test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all 
     const diffJs = read('src/panel-stitch-diff.js');
     const dedupJs = read('src/panel-dedup.js');
     const entryJs = read('src/workbench-entry.js');
-    const managerJs = read('src/panel-manager.js');
-    const scanJs = read('src/panel-scan.js');
+    const managerJs = read('src/panel-manager.js') + read('src/panel-manager-dialogs.js');
+    const scanJs = read('src/panel-scan-view.js');
     const stitchCss = read('styles/90-stitch-dedup.css');
     const contrastCss = read('styles/91-workbench-contrast.css');
     const dedupCss = read('styles/92-dedup-layout.css');

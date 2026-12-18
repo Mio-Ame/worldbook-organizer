@@ -12,7 +12,7 @@ test('audit 2.35.486 P0-1/P2-1: observer-less dropdown surfaces stay caller-owne
     assert.match(bar, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
     assert.match(bar, /if \(observe\) activeDropdownSurfaces\.add\(dispose\);/);
 
-    const quick = read('src/panel-quick.js');
+    const quick = read('src/panel-quick-view.js');
     assert.match(quick, /const disposeQuickHubSurface = ensureDropdownSurface\(pop, qhubBodyEl, syncOpaqueFallback,/);
     assert.match(quick, /reference: \(\) => createHostWorldbookSurfaceReference\(anchorEl, \{ targetKind: 'qhub' \}\),\s*opaqueShellBase: true,\s*observe: false,/);
     assert.match(quick, /_modalWindowCleanupMap\.set\(pop, \(\) => \{\s*pop\.removeAttribute\('data-wbo-qhub-opaque-fallback'\);\s*disposeQuickHubSurface\(\);\s*\}\);/);
@@ -32,7 +32,7 @@ test('audit 2.35.486 P0-2: closing the manager drops minimized DOM snapshots and
     const closeStart = manager.indexOf('function closeManagerModal()');
     const closeBlock = manager.slice(
         closeStart,
-        manager.indexOf(' * Read the list of book realNames', closeStart),
+        manager.indexOf('\n}', closeStart),
     );
     assert.match(closeBlock, /_managerMinimized = false;\s*[\s\S]*_minimizedScrollSnapshots = \[\];\s*clearTimeout\(_mgrSearchTimer\);\s*_mgrSearchTimer = null;\s*syncRestorePill\(\);/);
 });
@@ -69,14 +69,14 @@ test('audit 2.35.486 P1-15/P2-9: card actions use soft/ghost hierarchy and dark 
     assert.match(base, /\.wbo-btn\.wbo-btn-soft-primary\s*\{[^}]*color-mix\(in srgb, var\(--wbo-accent\) 12%, var\(--wbo-surface\)\)/);
     assert.match(base, /\.wbo-btn\.wbo-btn-soft-primary:hover\s*\{[^}]*color-mix\(in srgb, var\(--wbo-accent\) 22%, var\(--wbo-surface\)\)/);
 
-    const quick = read('src/panel-quick.js');
+    const quick = read('src/panel-quick-view.js');
     assert.match(quick, /class="wbo-btn wbo-btn-soft-primary" data-cmb-act="apply"/);
     assert.match(quick, /class="wbo-btn wbo-btn-danger-ghost" data-cmb-act="delete"/);
     assert.match(quick, /class="wbo-btn wbo-btn-soft-primary wbo-qhub-mini-btn" data-qhub-apply=/);
     const organize = read('src/panel-organize.js');
     assert.match(organize, /class="wbo-btn wbo-btn-soft-primary" data-pm-act="save"/);
     assert.match(organize, /class="wbo-btn wbo-btn-danger-ghost" data-pm-act="delete"/);
-    const scan = read('src/panel-scan.js');
+    const scan = read('src/panel-scan-view.js');
     assert.match(scan, /class="wbo-btn wbo-btn-soft-primary" data-cov-inplugin-edit=/);
     assert.match(scan, /class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind=/);
     const manager = read('src/panel-manager.js');

@@ -6,7 +6,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { AI_ORGANIZE_CATEGORY_PRESETS, AI_ORGANIZE_NAMING_PRESETS, DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS, DEFAULT_SETTINGS, GROUP_COLOR_PALETTE, LOCAL_ORGANIZE_CATEGORIES, MODULE_NAME, SPECIAL_GROUPS, STYLE_SOURCE_FILES, WORLD_ENTRY_POSITIONS, addCustomGroup, analyzeSensitiveOrganizeState, applyAiOrganizeProposals, buildAiOrganizePrompt, buildCharBooksCountMap, buildCharacterBindingIndex, buildLocalOrganizeProposals, charaFileName, classifyWorldbooks, cleanupDeletedWorldSettings, compareWorldbookEntries, compareZhCn, createApiChannelId, createGlobalPresetId, createGroupId, createNewRawWorldEntry, deepClone, deleteAiOrganizePreset, deleteGlobalPreset, estimateEntryTokens, exportConfigData, extractEmbeddedCharacterBookPreview, extractEntryListItems, extractSingleEntryForEdit, findMatchingGlobalPreset, findSensitiveTargetGroup, formatCharacterDisplayTitle, getEffectiveAiOrganizePresets, getNativeFilterSourcePaths, getPanelSourcePaths, importConfigData, isBookPinned, isBookVisibleInCharBindPopup, isBookVisibleInSelector, matchesSearch, mergeEntryPatchOntoRaw, migrateSettingsOnWorldRename, moveBooksToNamedGroup, moveGlobalPreset, normalizeEntryKeywordsInput, normalizeSettings, parseAiOrganizeResponse, parseOptionalFiniteNumber, partitionGroupPickerBooks, pruneStaleWorldbookSettings, pushUndoSnapshot, readStyleSource, reorderBookInGroup, resetAiOrganizePresets, searchEntriesInPayload, summarizeCharacterWorldCoverage, summarizePersonaWorldBindings, togglePinnedBook, undoLastAiOrganize, updateCachedCharBindings, upsertAiOrganizePreset, upsertGlobalPreset } from './core-prelude.mjs';
 
 test('entry module and all submodules resolve and import without missing paths', async () => {
@@ -1433,7 +1433,8 @@ test('Persistent UI preferences, legacy quick-action migration, and static CSS/s
     assert.doesNotMatch(cssSrc, /\.wbo-book-more-btn\s*\{[^}]*display:\s*none/i);
 
     const forbiddenThirdPartyRe = /(?:baibai|st-baibai-tools|柏宝箱)/i;
-    for (const relPath of [...STYLE_SOURCE_FILES, '../index.js', '../README.md', '../NEXT.md', '../src/core.js', '../src/host.js', ...getPanelSourcePaths(), '../src/entry-accordion.js', ...getNativeFilterSourcePaths()]) {
+    const handoff = existsSync(new URL('../NEXT.md', import.meta.url)) ? ['../NEXT.md'] : [];
+    for (const relPath of [...STYLE_SOURCE_FILES, '../index.js', '../README.md', ...handoff, '../src/core.js', '../src/host.js', ...getPanelSourcePaths(), '../src/entry-accordion.js', ...getNativeFilterSourcePaths()]) {
         const txt = readFileSync(new URL(relPath, import.meta.url), 'utf8');
         assert.equal(forbiddenThirdPartyRe.test(txt), false, `Forbidden third-party reference found in ${relPath}`);
     }

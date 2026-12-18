@@ -1,0 +1,1309 @@
+/** Group management, batch operations and book metadata dialogs. */
+import { syncChevronIcon } from './group-chevron-icon.js';
+import { isPhoneLike } from './core/env.js';
+import {
+    _callbacks,
+    _modalWindowCleanupMap,
+    _previewCache,
+    applyThemeClass,
+    attachModalWindowControls,
+    applyPanelAdaptiveFlags,
+    bindDrawerSafeBubbleGuard,
+    bindImeSafeEnter,
+    bringOverlayToFront,
+    CLOSE_SVG,
+    closeSubModal,
+    createSubModal,
+    esc,
+    GROUP_MGR_OVERLAY_ID,
+    isDesktopAutoFocusAllowed,
+    MANAGER_OVERLAY_ID,
+    openConfirmDialog,
+    openInlineTextPrompt,
+} from './panel-window.js';
+import {
+    applyTauriSurface,
+    deleteWorldbooksFromHost,
+    getCharLoreEntries,
+    getCharactersInMemory,
+    getPowerUserSettings,
+    realRenameWorldbook,
+    showToast,
+} from './host.js';
+import {
+    addCustomGroup,
+    buildCharacterBindingIndex,
+    buildPersonaBindingIndex,
+    cleanupDeletedWorldSettings,
+    GROUP_COLOR_PALETTE,
+    moveSectionOrder,
+    partitionGroupPickerBooks,
+    SPECIAL_GROUPS,
+} from './core.js';
+
+export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroupManager }) {
+    /**
+     * Assign a worldbook to a target group (`customId`, `UNGROUPED`, or `CHARACTER`).
+     */
+    function assignBookToGroup(settings, bookMeta, targetGroupId) {
+        if (!bookMeta || !targetGroupId) return false;
+        const hasRealBinding = Boolean(
+            (bookMeta.charOwners || []).some((o) => o && o.source !== 'embedded'),
+        );
+        const needsIncludeConfirm =
+            targetGroupId === SPECIAL_GROUPS.CHARACTER &&
+            !hasRealBinding &&
+            settings.charBookOverrides?.[bookMeta.realName] !== 'include_in_char';
+        if (bookMeta.groupId === targetGroupId && !needsIncludeConfirm) return false;
+
+        settings.assignments ||= {};
+        settings.charBookOverrides ||= {};
+
+        if (targetGroupId === SPECIAL_GROUPS.CHARACTER) {
+            delete settings.assignments[bookMeta.realName];
+            if (hasRealBinding) {
+                delete settings.charBookOverrides[bookMeta.realName];
+            } else {
+                settings.charBookOverrides[bookMeta.realName] = 'include_in_char';
+            }
+            return true;
+        }
+
+        if (targetGroupId === SPECIAL_GROUPS.UNGROUPED) {
+            delete settings.assignments[bookMeta.realName];
+            if (bookMeta.isCharBound) {
+                settings.charBookOverrides[bookMeta.realName] = 'exclude_from_char';
+            } else if (settings.charBookOverrides?.[bookMeta.realName] === 'include_in_char') {
+                delete settings.charBookOverrides[bookMeta.realName];
+            }
+            return true;
+        }
+
+        settings.assignments[bookMeta.realName] = targetGroupId;
+        if (bookMeta.isCharBound) {
+            settings.charBookOverrides[bookMeta.realName] = 'exclude_from_char';
+        } else if (settings.charBookOverrides?.[bookMeta.realName] === 'include_in_char') {
+            delete settings.charBookOverrides[bookMeta.realName];
+        }
+        return true;
+    }
+
+    /**
+     * Non-blocking floating / side-docked Group Management panel: view all custom groups,
+     * batch-select groups to dissolve/delete, reorder, merge, or rename while keeping the
+     * main Worldbook list & entry accordions underneath 100% scrollable and interactive!
+     */
+    function openManageGroupsModal() {
+        if (!_callbacks) return;
+        const existingOverlay = document.getElementById(GROUP_MGR_OVERLAY_ID);
+        if (existingOverlay instanceof HTMLElement) {
+            existingOverlay.hidden = false;
+            existingOverlay.style.display = '';
+            bringOverlayToFront(existingOverlay);
+            panel.syncFloatingGroupManager?.();
+            return;
+        }
+
+        const selectedGroupIds = new Set();
+
+        const overlay = document.createElement('div');
+        overlay.id = GROUP_MGR_OVERLAY_ID;
+        overlay.className = 'wbo-modal-overlay wbo-floating-overlay wbo-gm-floating-overlay';
+        applyTauriSurface(overlay, 'backdrop');
+
+        const modal = document.createElement('div');
+        modal.className = 'wbo-modal is-pinned-layout wbo-gm-floating-panel';
+        applyThemeClass(modal);
+        applyTauriSurface(modal, 'fullscreen-window');
+
+        const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
+        const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
+        const isMobile = (vw <= 680 && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
+            || globalThis.__TAURITAVERN_HOST__?.kind === 'mobile';
+        let initialBox = null;
+        if (isMobile) {
+            // Measure the first list at its floating width, before the browser paints.
+            modal.classList.add('is-resized');
+            modal.style.width = `${Math.max(Math.min(310, vw - 16), Math.round((vw - 16) * 0.9))}px`;
+        } else if (vw > 680) {
+            const mgrModal = document.querySelector(`#${MANAGER_OVERLAY_ID} .wbo-modal`);
+            const mgrRect = mgrModal instanceof HTMLElement ? mgrModal.getBoundingClientRect() : null;
+            const panelW = Math.min(400, Math.max(340, Math.round(vw * 0.28)));
+            const panelH = Math.min(Math.max(420, Math.round(mgrRect?.height || 560)), vh - 24);
+            let panelLeft = Math.max(12, vw - panelW - 16);
+            let panelTop = Math.max(12, Math.round((vh - panelH) / 2));
+            if (vw >= 1080 && mgrRect && mgrRect.width > 0) {
+                panelTop = Math.max(12, Math.min(vh - panelH - 12, Math.round(mgrRect.top)));
+                if (mgrRect.right + 12 + panelW <= vw - 12) {
+                    panelLeft = Math.round(mgrRect.right + 12);
+                } else if (mgrRect.left - 12 - panelW >= 12) {
+                    panelLeft = Math.round(mgrRect.left - 12 - panelW);
+                }
+            }
+            initialBox = { left: panelLeft, top: panelTop, width: panelW, height: panelH };
+        }
+
+        modal.innerHTML = `
+        <div class="wbo-modal-header wbo-draggable-header">
+            <div class="wbo-modal-header-top">
+                <span class="wbo-modal-title">管理分组</span>
+                <div class="wbo-modal-header-actions">
+                    <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="group-manager" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
+                        <i class="fa-solid fa-compress" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
+                        ${CLOSE_SVG}
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="wbo-modal-body wbo-pinned-body">
+            <div class="wbo-pinned-top">
+                <div class="wbo-gm-toolbar">
+                    <span class="wbo-batch-count" id="wbo-gm-sel-count">已选 0 个分组</span>
+                    <button type="button" class="wbo-link-btn" id="wbo-gm-toggle-all">全选</button>
+                    <span class="wbo-spacer"></span>
+                    <button type="button" class="wbo-btn" id="wbo-gm-new-btn">
+                        <i class="fa-solid fa-folder-plus"></i> 新建分组
+                    </button>
+                </div>
+            </div>
+            <div class="wbo-step-scroll">
+                <div class="wbo-gm-list" id="wbo-gm-list"></div>
+                <div class="wbo-subtle-tip wbo-gm-help">解除分组不会删除世界书，相关世界书将回到「未分组」。</div>
+            </div>
+            <div class="wbo-modal-footer wbo-pinned-footer wbo-ai-footer wbo-ai-footer-single">
+                <div class="wbo-ai-footer-left">
+                    <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-gm-del-selected" disabled>
+                        <i class="fa-regular fa-trash-can"></i> 解除所选分组
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+
+        overlay.appendChild(modal);
+        document.body.appendChild(overlay);
+        bringOverlayToFront(overlay);
+        bindDrawerSafeBubbleGuard(modal);
+        modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
+
+        const listEl = modal.querySelector('#wbo-gm-list');
+        const selCountEl = modal.querySelector('#wbo-gm-sel-count');
+        const toggleAllBtn = modal.querySelector('#wbo-gm-toggle-all');
+        const delSelBtn = modal.querySelector('#wbo-gm-del-selected');
+
+        const syncSelectionUi = () => {
+            if (!modal.isConnected || !_callbacks) return;
+            const { settings } = _callbacks.getState();
+            const total = (settings.groups || []).length;
+            const validIds = new Set((settings.groups || []).map((g) => g.id));
+            for (const id of [...selectedGroupIds]) {
+                if (!validIds.has(id)) selectedGroupIds.delete(id);
+            }
+            const selCount = selectedGroupIds.size;
+            if (selCountEl) selCountEl.textContent = `已选 ${selCount} / ${total} 个分组`;
+            if (toggleAllBtn) {
+                toggleAllBtn.textContent = total > 0 && selCount === total ? '取消全选' : '全选';
+                toggleAllBtn.hidden = total === 0;
+            }
+            if (delSelBtn instanceof HTMLButtonElement) {
+                delSelBtn.disabled = selCount === 0;
+                delSelBtn.innerHTML = selCount > 0
+                    ? `<i class="fa-regular fa-trash-can"></i> 解除所选分组 (${selCount})`
+                    : '<i class="fa-regular fa-trash-can"></i> 解除所选分组';
+            }
+        };
+
+    const renderList = () => {
+            if (!modal.isConnected || !_callbacks) return;
+            const { settings, classification } = _callbacks.getState();
+            const countByGroupId = new Map(
+                (classification.customGroups || []).map((g) => [g.id, g.books.length]),
+            );
+        const groups = settings.groups || [];
+        if (!listEl) return;
+        const prevScrollTop = listEl.scrollTop;
+
+            if (groups.length === 0) {
+                listEl.innerHTML = '<div class="wbo-empty-hint">暂无自定义分组，可点右上角「新建分组」或使用「整理」自动创建</div>';
+                syncSelectionUi();
+                return;
+            }
+
+        listEl.innerHTML = groups.map((g, idx) => {
+                const bookCount = countByGroupId.get(g.id) || 0;
+                const checked = selectedGroupIds.has(g.id) ? ' checked' : '';
+                return `
+                <div class="wbo-gm-row${checked ? ' is-selected' : ''}" data-gm-id="${esc(g.id)}">
+                    <label class="wbo-gm-main">
+                        <input type="checkbox" class="wbo-gm-check" value="${esc(g.id)}"${checked}>
+                        <span class="wbo-group-dot" style="background:${esc(g.color)}"></span>
+                        <span class="wbo-gm-name">${esc(g.name)}</span>
+                        <span class="wbo-tag">${bookCount} 本</span>
+                    </label>
+                    <div class="wbo-gm-actions">
+                        <button type="button" class="wbo-icon-btn" data-gm-action="up" data-gm-id="${esc(g.id)}" ${idx === 0 ? 'disabled' : ''} title="上移">
+                            <i class="fa-solid fa-arrow-up"></i>
+                        </button>
+                        <button type="button" class="wbo-icon-btn" data-gm-action="down" data-gm-id="${esc(g.id)}" ${idx === groups.length - 1 ? 'disabled' : ''} title="下移">
+                            <i class="fa-solid fa-arrow-down"></i>
+                        </button>
+                        ${groups.length >= 2 ? `<button type="button" class="wbo-icon-btn" data-gm-action="merge" data-gm-id="${esc(g.id)}" title="整组归入其他分组"><i class="fa-solid fa-code-merge"></i></button>` : ''}
+                        <button type="button" class="wbo-icon-btn" data-gm-action="edit" data-gm-id="${esc(g.id)}" title="编辑分组名称、颜色与成员">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button type="button" class="wbo-icon-btn wbo-icon-danger" data-gm-action="delete" data-gm-id="${esc(g.id)}" title="删除分组">
+                            <i class="fa-regular fa-trash-can"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+        listEl.scrollTop = prevScrollTop;
+        syncSelectionUi();
+        };
+        panel.syncFloatingGroupManager = renderList;
+
+        const deleteGroupsByIds = async (ids) => {
+            if (!ids.length) return;
+            const { settings } = _callbacks.getState();
+            const idSet = new Set(ids);
+            const names = settings.groups.filter((g) => idSet.has(g.id)).map((g) => g.name);
+            if (names.length === 0) return;
+            const label = names.length === 1 ? `「${names[0]}」` : `这 ${names.length} 个分组（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`;
+            if (!(await openConfirmDialog({
+                title: '删除分组',
+                message: `确认解除并删除${label}？世界书本体不会被删除，将回到未分组。`,
+                confirmText: '删除',
+                danger: true,
+            }))) return;
+
+            settings.groups = settings.groups.filter((g) => !idSet.has(g.id));
+            for (const [book, assigned] of Object.entries(settings.assignments || {})) {
+                if (idSet.has(assigned)) delete settings.assignments[book];
+            }
+            if (settings.bookOrders && typeof settings.bookOrders === 'object') {
+                for (const id of idSet) delete settings.bookOrders[id];
+            }
+            if (idSet.has(settings.activeFilterGroupId)) {
+                settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+            }
+            for (const id of ids) selectedGroupIds.delete(id);
+            await _callbacks.onMutation({ save: true });
+            renderList();
+            showToast('success', names.length === 1 ? `已删除分组「${names[0]}」` : `已解除并删除 ${names.length} 个分组`);
+        };
+
+        listEl?.addEventListener('change', (ev) => {
+            const cb = ev.target;
+            if (!(cb instanceof HTMLInputElement) || !cb.classList.contains('wbo-gm-check')) return;
+            const gid = cb.value;
+            if (cb.checked) selectedGroupIds.add(gid);
+            else selectedGroupIds.delete(gid);
+            cb.closest('.wbo-gm-row')?.classList.toggle('is-selected', cb.checked);
+            syncSelectionUi();
+        });
+
+        listEl?.addEventListener('click', async (ev) => {
+            const btn = ev.target instanceof Element ? ev.target.closest('[data-gm-action]') : null;
+            if (!btn) return;
+            const act = btn.getAttribute('data-gm-action');
+            const gid = btn.getAttribute('data-gm-id');
+            if (!gid) return;
+            const { settings } = _callbacks.getState();
+
+            if (act === 'up' || act === 'down') {
+                const visibleGroupIds = (settings.groups || []).map((g) => g.id);
+                if (moveSectionOrder(settings, gid, act === 'up' ? -1 : 1, visibleGroupIds)) {
+                    await _callbacks.onMutation({ save: true });
+                    renderList();
+                }
+                return;
+            }
+            if (act === 'edit') {
+                const grp = settings.groups.find((g) => g.id === gid);
+                if (grp) openCreateOrRenameGroupModal(grp);
+                return;
+            }
+            if (act === 'merge') {
+                const srcGrp = settings.groups.find((g) => g.id === gid);
+                const others = settings.groups.filter((g) => g.id !== gid);
+                if (!srcGrp || others.length === 0) return;
+                const targetListHtml = others.map((og) => `
+                <button type="button" class="wbo-move-option" data-merge-target="${esc(og.id)}">
+                    <span class="wbo-group-dot" style="background:${esc(og.color)}"></span>
+                    <span class="wbo-move-label">${esc(og.name)}</span>
+                </button>
+            `).join('');
+                const { modal: mergeModal } = createSubModal(
+                    `将「${srcGrp.name}」整组归入`,
+                    `
+                    <div class="wbo-step-scroll">
+                        <div class="wbo-subtle-tip">该分组下的全部世界书将移入目标分组，并删除原分组「${esc(srcGrp.name)}」。</div>
+                        <div class="wbo-move-list">${targetListHtml}</div>
+                    </div>
+                    <div class="wbo-modal-footer wbo-pinned-footer">
+                        <button type="button" class="wbo-btn" id="wbo-merge-cancel-btn">返回</button>
+                    </div>
+                `,
+                    // 整组归入只有「一个列表 + 返回」：桌面端用 520px 的 pinned 版更合身，
+                    // 不再借用 680px 的宽版（分组多时那一行列表会被拉得很宽）。
+                    // 归入分组只是"选一个目标 + 返回"：用 360px 的小窗，并且**贴着管理分组面板**弹出，
+                    // 不用让用户的目光/鼠标跨越半个屏幕（原来居中在页面中间，左侧一大片空白）。
+                    (() => {
+                        const anchor = document.querySelector('.wbo-gm-floating-panel') || document.querySelector('.wbo-modal');
+                        const rect = anchor?.getBoundingClientRect?.();
+                        const width = 360;
+                        const height = 420;
+                        if (!rect || !Number.isFinite(rect.left)) {
+                            return { pinnedLayout: true, initialBox: { width, height } };
+                        }
+                        const left = Math.round(Math.min(
+                            Math.max(8, rect.left + (rect.width - width) / 2),
+                            (globalThis.innerWidth || 1024) - width - 8,
+                        ));
+                        const top = Math.round(Math.min(
+                            Math.max(8, rect.top + 64),
+                            (globalThis.innerHeight || 768) - height - 8,
+                        ));
+                        return { pinnedLayout: true, initialBox: { left, top, width, height } };
+                    })(),
+                );
+                mergeModal.querySelectorAll('[data-merge-target]').forEach((tBtn) => {
+                    tBtn.addEventListener('click', async () => {
+                        const targetId = tBtn.getAttribute('data-merge-target');
+                        const targetGrp = settings.groups.find((g) => g.id === targetId);
+                        if (!targetGrp) return;
+                        let moved = 0;
+                        for (const [book, assigned] of Object.entries(settings.assignments || {})) {
+                            if (assigned === gid) {
+                                settings.assignments[book] = targetId;
+                                moved += 1;
+                            }
+                        }
+                        settings.groups = settings.groups.filter((g) => g.id !== gid);
+                        if (settings.bookOrders && typeof settings.bookOrders === 'object') {
+                            delete settings.bookOrders[gid];
+                        }
+                        if (settings.activeFilterGroupId === gid) {
+                            settings.activeFilterGroupId = targetId;
+                        }
+                        closeSubModal();
+                        await _callbacks.onMutation({ save: true });
+                        showToast('success', `已将「${srcGrp.name}」的 ${moved} 本世界书归入「${targetGrp.name}」`);
+                        renderList();
+                    });
+                });
+                mergeModal.querySelector('#wbo-merge-cancel-btn')?.addEventListener('click', () => closeSubModal());
+                return;
+            }
+            if (act === 'delete') {
+                await deleteGroupsByIds([gid]);
+            }
+        });
+
+    toggleAllBtn?.addEventListener('click', () => {
+            const { settings } = _callbacks.getState();
+            const groups = settings.groups || [];
+            if (selectedGroupIds.size === groups.length) {
+                selectedGroupIds.clear();
+        } else {
+            groups.forEach((g) => selectedGroupIds.add(g.id));
+        }
+        listEl?.querySelectorAll('.wbo-gm-row').forEach((row) => {
+            const id = row.getAttribute('data-gm-id');
+            const selected = selectedGroupIds.has(id);
+            row.classList.toggle('is-selected', selected);
+            const check = row.querySelector('.wbo-gm-check');
+            if (check) check.checked = selected;
+        });
+        syncSelectionUi();
+    });
+
+        delSelBtn?.addEventListener('click', () => deleteGroupsByIds([...selectedGroupIds]));
+        modal.querySelector('#wbo-gm-new-btn')?.addEventListener('click', () => openCreateOrRenameGroupModal(null));
+        modal.querySelector('#wbo-gm-close-btn')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            closeFloatingGroupManager();
+        });
+        modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            closeFloatingGroupManager();
+        });
+
+        renderList();
+
+        // Fit only this opening's initial content; later list updates keep a stable box.
+        // Shared controls give saved manual geometry priority over this default.
+        let initialMobileBox = null;
+        if (isMobile) {
+            const scroll = modal.querySelector('.wbo-step-scroll');
+            const style = getComputedStyle(scroll);
+            const children = [...scroll.children].filter((el) => el.getClientRects().length);
+            const contentHeight = children.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0)
+                + Math.max(0, children.length - 1) * (parseFloat(style.rowGap) || 0)
+                + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+            const rect = modal.getBoundingClientRect();
+            const shellHeight = rect.height - scroll.getBoundingClientRect().height;
+            initialMobileBox = { width: rect.width, height: Math.min(vh * 0.75, Math.ceil(shellHeight + contentHeight)) };
+        }
+        const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
+            initialBox,
+            initialMobileBox,
+            ensureVisibleOnMount: true,
+        });
+        const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
+        _modalWindowCleanupMap.set(modal, () => {
+            try { gmWinCleanup?.(); } catch { /* ignore */ }
+            try { cleanupAdaptive?.(); } catch { /* ignore */ }
+        });
+    }
+
+    /**
+     * Open a modal to move multiple selected worldbooks into a target group at once.
+     * @param {string[]} bookNames
+     */
+    function openBatchMoveModal(bookNames) {
+        if (!_callbacks || !Array.isArray(bookNames) || bookNames.length === 0) return;
+        const { settings, classification } = _callbacks.getState();
+
+        const options = [
+            ...settings.groups.map((g) => ({ id: g.id, label: g.name, color: g.color })),
+            { id: SPECIAL_GROUPS.CHARACTER, label: '角色世界书', color: '#7c8594' },
+            { id: SPECIAL_GROUPS.UNGROUPED, label: '未分组', color: '#8c99a6' },
+        ];
+
+        const listHtml = options.map((opt) => `
+        <button type="button" class="wbo-move-option" data-target-group="${esc(opt.id)}">
+            <span class="wbo-group-dot" style="background:${esc(opt.color)}"></span>
+            <span class="wbo-move-label">${esc(opt.label)}</span>
+        </button>
+    `).join('');
+
+        const { modal, overlay } = createSubModal(
+            `批量移动 ${bookNames.length} 本世界书`,
+            `
+            <div class="wbo-move-list">${listHtml}</div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" id="wbo-batch-new-group">新建分组并移入</button>
+                <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+            </div>
+        `,
+        );
+
+        modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const targetId = btn.getAttribute('data-target-group');
+                if (!targetId) return;
+                let moved = 0;
+                for (const name of bookNames) {
+                    const meta = classification.byName.get(name);
+                    if (meta && assignBookToGroup(settings, meta, targetId)) {
+                        moved += 1;
+                    }
+                }
+                _batchSelected.clear();
+                closeSubModal();
+                await _callbacks.onMutation({ save: true });
+                showToast('success', `已将 ${moved} 本世界书移入目标分组`);
+            });
+        });
+
+        modal.querySelector('#wbo-batch-new-group')?.addEventListener('click', async () => {
+            const name = await openInlineTextPrompt({
+                title: '新建分组并移入',
+                label: '新分组名称',
+                placeholder: '例如：文风设定、世界观',
+                confirmText: '确定',
+            });
+            if (!name) return;
+            const existing = (settings.groups || []).find(
+                (g) => g.name.trim().toLowerCase() === name.toLowerCase(),
+            );
+            const targetGroup = existing || addCustomGroup(settings, { name });
+            for (const bookName of bookNames) {
+                const meta = classification.byName.get(bookName);
+                if (meta) assignBookToGroup(settings, meta, targetGroup.id);
+            }
+            _batchSelected.clear();
+            closeSubModal();
+            await _callbacks.onMutation({ save: true });
+            showToast('success', existing
+                ? `已移入已有分组「${targetGroup.name}」（共 ${bookNames.length} 本）`
+                : `已新建「${name}」并移入 ${bookNames.length} 本世界书`);
+        });
+
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+    }
+
+    /**
+     * Confirm with binding safety warnings and permanently delete selected worldbooks from disk.
+     * @param {string[]} bookNames
+     */
+    async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete, beforeDelete } = {}) {
+        if (!_callbacks || !Array.isArray(bookNames) || bookNames.length === 0) return;
+        const { settings } = _callbacks.getState();
+        const bindings = buildCharacterBindingIndex({
+            characters: getCharactersInMemory(),
+            charLore: getCharLoreEntries(),
+            cachedCharBindings: settings.cachedCharBindings,
+            worldNamesSet: new Set(bookNames),
+        });
+        const personas = buildPersonaBindingIndex(getPowerUserSettings());
+
+        const boundWarnings = [];
+        const embeddedMatches = [];
+        for (const name of bookNames) {
+            const owners = (bindings.get(name) || []).filter((owner) => !owner.orphan);
+            const refs = [];
+            for (const [source, label] of [['primary', '主世界书'], ['extra', '附加世界书']]) {
+                const names = owners.filter((owner) => owner.source === source).map((owner) => owner.charName);
+                if (names.length) refs.push(`${label}：${names.join('、')}`);
+            }
+            const personaNames = personas.get(name);
+            if (personaNames?.length) refs.push(`人设：${personaNames.join('、')}`);
+            if (refs.length > 0) {
+                boundWarnings.push(`${name}（${refs.join('；')}）`);
+            }
+            const embeddedNames = owners.filter((owner) => owner.source === 'embedded').map((owner) => owner.charName);
+            if (embeddedNames.length) {
+                embeddedMatches.push(`${name}（角色：${embeddedNames.join('、')}）`);
+            }
+        }
+
+        const previewNames = bookNames.slice(0, 8).map((n) => `<li>${esc(n)}</li>`).join('');
+        const moreNames = bookNames.length > 8 ? `<li>…等共 ${bookNames.length} 本</li>` : '';
+        const warnHtml = boundWarnings.length > 0
+            ? `<div class="wbo-refusal-box"><b>注意：其中 ${boundWarnings.length} 本正绑定在角色卡或人设上</b><br>${esc(boundWarnings.slice(0, 5).join('；'))}${boundWarnings.length > 5 ? ' 等' : ''}</div>`
+            : '';
+        const embeddedHtml = embeddedMatches.length > 0
+            ? `<p class="wbo-subtle-tip" data-delete-embedded-note>以下文件与角色卡内嵌世界书同名。卡内条目会保留在角色卡里。<br>${esc(embeddedMatches.slice(0, 5).join('；'))}${embeddedMatches.length > 5 ? ' 等' : ''}</p>`
+            : '';
+
+        let deleting = false;
+        const { modal, overlay } = createSubModal(
+            `确认删除 ${bookNames.length} 本世界书`,
+            `
+            <div class="wbo-label">以下酒馆世界书文件将永久删除（无法撤销）：</div>
+            <ul class="wbo-cov-list">${previewNames}${moreNames}</ul>
+            ${warnHtml}
+            ${embeddedHtml}
+            <div class="wbo-ai-status" id="wbo-del-status"></div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-confirm-del-btn">确认永久删除</button>
+                <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+            </div>
+        `,
+            {
+                stack,
+                closeProtection: {
+                    isProtected: () => deleting,
+                    requestClose: () => {
+                        if (!deleting && overlay.isConnected) closeSubModal({ overlay });
+                    },
+                },
+            },
+        );
+
+        const cancelBtn = modal.querySelector('#wbo-cancel-btn');
+        const closeBtn = modal.querySelector('.wbo-modal-close');
+        cancelBtn?.addEventListener('click', () => {
+            if (!deleting && overlay.isConnected) closeSubModal({ overlay });
+        });
+        modal.querySelector('#wbo-confirm-del-btn')?.addEventListener('click', async (ev) => {
+            if (deleting) return;
+            deleting = true;
+            const btn = ev.currentTarget;
+            if (btn instanceof HTMLButtonElement) btn.disabled = true;
+            if (cancelBtn instanceof HTMLButtonElement) cancelBtn.disabled = true;
+            if (closeBtn instanceof HTMLButtonElement) closeBtn.disabled = true;
+            const statusEl = modal.querySelector('#wbo-del-status');
+            if (statusEl) statusEl.textContent = '正在删除世界书...';
+
+            try {
+                const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
+                if (res.deleted.length > 0) {
+                    cleanupDeletedWorldSettings(settings, res.deleted);
+                    for (const name of res.deleted) {
+                        _batchSelected.delete(name);
+                        _previewCache.delete(name);
+                    }
+                }
+                if (overlay.isConnected) closeSubModal({ overlay });
+                await _callbacks.onMutation({ save: true });
+                onComplete?.(res);
+                showToast(
+                    res.failed.length > 0 ? 'warning' : 'success',
+                    `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
+                );
+            } catch (err) {
+                showToast('error', err?.message || '删除世界书失败');
+                if (statusEl) statusEl.textContent = '';
+            } finally {
+                deleting = false;
+                if (overlay.isConnected) {
+                    if (btn instanceof HTMLButtonElement) btn.disabled = false;
+                    if (cancelBtn instanceof HTMLButtonElement) cancelBtn.disabled = false;
+                    if (closeBtn instanceof HTMLButtonElement) closeBtn.disabled = false;
+                }
+            }
+        });
+    }
+
+    /**
+     * Create or edit a custom group (including batch member selection for BOTH new and existing groups).
+     */
+    function openCreateOrRenameGroupModal(group, { initialBookName = null } = {}) {
+        if (!_callbacks) return;
+        const { settings, classification } = _callbacks.getState();
+        const isEdit = Boolean(group);
+        const initialColor = group?.color || GROUP_COLOR_PALETTE[settings.groups.length % GROUP_COLOR_PALETTE.length];
+
+        const swatches = GROUP_COLOR_PALETTE.map(
+            (c) => `<button type="button" class="wbo-swatch${c === initialColor ? ' is-selected' : ''}" data-color="${c}" style="background:${c}" aria-label="颜色 ${c}"></button>`,
+        ).join('');
+
+        const {
+            currentMemberSet,
+            currentMembers,
+            ungroupedBooks,
+            otherGroups,
+            otherTotalCount,
+            allCandidates,
+        } = partitionGroupPickerBooks({
+            classification,
+            groupId: isEdit && group ? group.id : null,
+            initialBookName,
+        });
+
+        const pickedSet = new Set(currentMemberSet);
+
+        const renderPickRow = (b, sectionKind) => {
+            const checked = pickedSet.has(b.realName) ? ' checked' : '';
+            return `
+            <label class="wbo-ai-pick-row wbo-gp-row" data-gp-row-sec="${esc(sectionKind)}" data-gp-group-id="${esc(b.groupId)}" data-pick-search="${esc(b.searchableText || b.realName.toLowerCase())}">
+                <input type="checkbox" class="wbo-group-pick-check" value="${esc(b.realName)}"${checked}>
+                <span class="wbo-ai-pick-name" title="${esc(b.realName)}">${esc(b.primaryTitle)}${b.subtitle ? ` <small>${esc(b.subtitle)}</small>` : ''}</span>
+                <span class="wbo-tag">${esc(b.groupName)}</span>
+            </label>
+        `;
+        };
+
+        const currentSectionHtml = currentMembers.length > 0
+            ? `
+            <div class="wbo-gp-sec" data-gp-sec="current">
+                <div class="wbo-gp-sec-head">
+                    <span>本组内世界书 <small>(${currentMembers.length})</small></span>
+                </div>
+                <div class="wbo-gp-sec-body">
+                    ${currentMembers.map((b) => renderPickRow(b, 'current')).join('')}
+                </div>
+            </div>
+        `
+            : '';
+
+        const ungroupedSectionHtml = ungroupedBooks.length > 0
+            ? `
+            <div class="wbo-gp-sec" data-gp-sec="ungrouped">
+                <div class="wbo-gp-sec-head">
+                    <span>未分组 <small>(${ungroupedBooks.length})</small></span>
+                </div>
+                <div class="wbo-gp-sec-body">
+                    ${ungroupedBooks.map((b) => renderPickRow(b, 'ungrouped')).join('')}
+                </div>
+            </div>
+        `
+            : '';
+
+        const otherGroupsHtml = otherGroups.length > 0
+            ? `
+            <div class="wbo-gp-sec is-collapsed" data-gp-sec="other">
+                <button type="button" class="wbo-gp-sec-toggle" id="wbo-gp-other-toggle" aria-expanded="false">
+                    <i class="fa-solid fa-chevron-right wbo-gp-chev"></i>
+                    <span>已在其他分组的世界书 <small>(${otherTotalCount})</small></span>
+                </button>
+                <div class="wbo-gp-sec-body" id="wbo-gp-other-body" hidden>
+                    ${otherGroups.map((og) => `
+                        <div class="wbo-gp-sub" data-gp-sub="${esc(og.id)}">
+                            <button type="button" class="wbo-gp-sub-toggle" data-gp-sub-toggle="${esc(og.id)}" aria-expanded="true">
+                                <i class="fa-solid fa-chevron-down wbo-gp-chev"></i>
+                                <span class="wbo-group-dot" style="background:${esc(og.color)}"></span>
+                                <span class="wbo-gp-sub-name">${esc(og.name)}</span>
+                                <span class="wbo-tag">${og.books.length}</span>
+                            </button>
+                            <div class="wbo-gp-sub-body">
+                                ${og.books.map((b) => renderPickRow(b, 'other')).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `
+            : '';
+
+        const pickSectionHtml = allCandidates.length > 0
+            ? `
+            <div class="wbo-field wbo-group-pick-field">
+                <div class="wbo-ai-section-head">
+                    <span>${isEdit ? '管理分组内的世界书' : '选择要加入此分组的世界书'}</span>
+                    <span class="wbo-tag" id="wbo-gp-picked-badge">已选 ${pickedSet.size}</span>
+                </div>
+                <div class="wbo-gp-pills wbo-book-group-switcher" id="wbo-gp-pills" role="group" aria-label="世界书分组">
+                    <button type="button" class="wbo-pill" data-gp-pill="ungrouped">
+                        <span>未分组</span><span class="wbo-pill-count">${ungroupedBooks.length}</span>
+                    </button>
+                    <button type="button" class="wbo-pill" data-gp-pill="selected">
+                        <span>已选</span><span class="wbo-pill-count" id="wbo-gp-selected-pill-count">${pickedSet.size}</span>
+                    </button>
+                    <button type="button" class="wbo-pill is-active" data-gp-pill="all" aria-pressed="true">
+                        <span>全部</span><span class="wbo-pill-count">${allCandidates.length}</span>
+                    </button>
+                    ${otherTotalCount > 0 ? `
+                        <button type="button" class="wbo-pill" data-gp-pill="other">
+                            <span>其他已分组</span><span class="wbo-pill-count">${otherTotalCount}</span>
+                        </button>
+                    ` : ''}
+                    ${currentMembers.length ? `
+                        <button type="button" class="wbo-pill" data-gp-pill="current">
+                            <span>本组</span><span class="wbo-pill-count">${currentMembers.length}</span>
+                        </button>` : ''}
+                    ${otherGroups.map((item) => `
+                        <button type="button" class="wbo-pill" data-gp-pill="group:${esc(item.id)}">
+                            <span>${esc(item.name)}</span><span class="wbo-pill-count">${item.books.length}</span>
+                        </button>`).join('')}
+                </div>
+                <div class="wbo-gp-toolbar">
+                    <input type="search" class="wbo-input wbo-group-pick-filter" id="wbo-group-pick-filter" placeholder="搜索书名/别名/角色..." autocomplete="off" spellcheck="false">
+                    ${ungroupedBooks.length > 0 ? '<button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-gp-select-ungrouped-btn">全选当前所有未分组</button>' : ''}
+                </div>
+                <div class="wbo-ai-book-list wbo-group-pick-list" id="wbo-group-pick-list">
+                    ${currentSectionHtml}
+                    ${ungroupedSectionHtml}
+                    ${otherGroupsHtml}
+                    <div class="wbo-empty-hint" id="wbo-gp-empty" hidden>当前筛选下无匹配世界书</div>
+                </div>
+            </div>
+        `
+            : '';
+
+        const { modal } = createSubModal(
+            isEdit ? '编辑分组' : '新建分组',
+            `
+            <div class="wbo-step-scroll wbo-group-edit-scroll">
+                <div class="wbo-field">
+                    <label class="wbo-label">分组名称</label>
+                    <input type="text" class="wbo-input" id="wbo-group-name-input" value="${esc(group?.name || '')}" placeholder="例如：文风设定、世界观、系统规则" spellcheck="false">
+                </div>
+                <div class="wbo-field">
+                    <label class="wbo-label">标识颜色</label>
+                    <div class="wbo-swatches">${swatches}</div>
+                </div>
+                ${pickSectionHtml}
+            </div>
+            <div class="wbo-modal-footer wbo-pinned-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-group-btn">${isEdit ? '保存' : '创建'}</button>
+                <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+            </div>
+        `,
+            { wide: true, pinnedLayout: true },
+        );
+
+        let chosenColor = initialColor;
+        modal.querySelectorAll('.wbo-swatch').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                chosenColor = btn.getAttribute('data-color') || initialColor;
+                modal.querySelectorAll('.wbo-swatch').forEach((b) => b.classList.remove('is-selected'));
+                btn.classList.add('is-selected');
+            });
+        });
+
+        const pickListEl = modal.querySelector('#wbo-group-pick-list');
+        const pickFilter = modal.querySelector('#wbo-group-pick-filter');
+        const pillsWrap = modal.querySelector('#wbo-gp-pills');
+        const quickUngroupedBtn = modal.querySelector('#wbo-gp-select-ungrouped-btn');
+        const otherSecEl = modal.querySelector('.wbo-gp-sec[data-gp-sec="other"]');
+        const otherToggleBtn = modal.querySelector('#wbo-gp-other-toggle');
+        const otherBodyEl = modal.querySelector('#wbo-gp-other-body');
+
+        let activeGpPill = 'all';
+        let otherManuallyExpanded = false;
+
+        const syncPickedCounters = () => {
+            const badge = modal.querySelector('#wbo-gp-picked-badge');
+            const pillCnt = modal.querySelector('#wbo-gp-selected-pill-count');
+            if (badge) badge.textContent = `已选 ${pickedSet.size}`;
+            if (pillCnt) pillCnt.textContent = String(pickedSet.size);
+        };
+
+        const syncQuickUngroupedLabel = () => {
+            if (!(quickUngroupedBtn instanceof HTMLButtonElement) || !pickListEl) return;
+            const visibleUngrouped = Array.from(
+                pickListEl.querySelectorAll('.wbo-gp-row[data-gp-row-sec="ungrouped"]'),
+            ).filter((row) => row instanceof HTMLElement && !row.hidden);
+            quickUngroupedBtn.disabled = visibleUngrouped.length === 0;
+            const allChecked = visibleUngrouped.length > 0 && visibleUngrouped.every((row) => {
+                const cb = row.querySelector('.wbo-group-pick-check');
+                return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
+            });
+            quickUngroupedBtn.textContent = allChecked ? '取消全选当前未分组' : '全选当前所有未分组';
+        };
+
+        const applyPickerFilters = () => {
+            if (!pickListEl) return;
+            const q = pickFilter instanceof HTMLInputElement ? pickFilter.value.trim().toLowerCase() : '';
+            const groupId = activeGpPill.startsWith('group:') ? activeGpPill.slice('group:'.length) : '';
+            const forceOtherOpen = Boolean(q || groupId) || activeGpPill === 'other' || activeGpPill === 'selected';
+            const showOtherBody = forceOtherOpen || otherManuallyExpanded;
+
+            if (otherSecEl instanceof HTMLElement && otherBodyEl instanceof HTMLElement && otherToggleBtn) {
+                otherSecEl.classList.toggle('is-collapsed', !showOtherBody);
+                otherBodyEl.hidden = !showOtherBody;
+                otherToggleBtn.setAttribute('aria-expanded', showOtherBody ? 'true' : 'false');
+                syncChevronIcon(otherToggleBtn.querySelector('.wbo-gp-chev'), showOtherBody ? 'down' : 'right', 'wbo-gp-chev');
+            }
+
+            let totalVisibleRows = 0;
+            pickListEl.querySelectorAll('.wbo-gp-row').forEach((row) => {
+                if (!(row instanceof HTMLElement)) return;
+                const secKind = row.getAttribute('data-gp-row-sec') || '';
+                const cb = row.querySelector('.wbo-group-pick-check');
+                const val = cb instanceof HTMLInputElement ? cb.value : '';
+                const hay = row.getAttribute('data-pick-search') || '';
+
+                let matchPill = true;
+                if (activeGpPill === 'ungrouped') matchPill = secKind === 'ungrouped';
+                else if (activeGpPill === 'current') matchPill = secKind === 'current';
+                else if (activeGpPill === 'selected') matchPill = Boolean(val && pickedSet.has(val));
+                else if (activeGpPill === 'other') matchPill = secKind === 'other';
+                else if (groupId) matchPill = row.getAttribute('data-gp-group-id') === groupId;
+
+                const matchSearch = !q || hay.includes(q);
+                const show = matchPill && matchSearch;
+                row.hidden = !show;
+                if (show) totalVisibleRows += 1;
+            });
+
+            // Hide empty sub-groups & outer sections under current filter
+            pickListEl.querySelectorAll('.wbo-gp-sub').forEach((subEl) => {
+                if (!(subEl instanceof HTMLElement)) return;
+                const hasVisible = Array.from(subEl.querySelectorAll('.wbo-gp-row')).some(
+                    (r) => r instanceof HTMLElement && !r.hidden,
+                );
+                subEl.hidden = !hasVisible;
+                if (groupId && hasVisible) {
+                    const body = subEl.querySelector('.wbo-gp-sub-body');
+                    const toggle = subEl.querySelector('.wbo-gp-sub-toggle');
+                    if (body) body.hidden = false;
+                    if (toggle) toggle.setAttribute('aria-expanded', 'true');
+                    syncChevronIcon(toggle?.querySelector('.wbo-gp-chev'), 'down', 'wbo-gp-chev');
+                }
+            });
+            pickListEl.querySelectorAll('.wbo-gp-sec').forEach((secEl) => {
+                if (!(secEl instanceof HTMLElement)) return;
+                const hasVisible = Array.from(secEl.querySelectorAll('.wbo-gp-row')).some(
+                    (r) => r instanceof HTMLElement && !r.hidden,
+                );
+                secEl.hidden = !hasVisible;
+            });
+
+            const emptyHint = pickListEl.querySelector('#wbo-gp-empty');
+            if (emptyHint instanceof HTMLElement) {
+                emptyHint.hidden = totalVisibleRows > 0;
+            }
+            syncQuickUngroupedLabel();
+        };
+
+        pillsWrap?.addEventListener('click', (ev) => {
+            const btn = ev.target instanceof Element ? ev.target.closest('[data-gp-pill]') : null;
+            if (!btn) return;
+            activeGpPill = btn.getAttribute('data-gp-pill') || 'all';
+            pillsWrap.querySelectorAll('[data-gp-pill]').forEach((b) => {
+                b.classList.toggle('is-active', b === btn);
+                b.setAttribute('aria-pressed', String(b === btn));
+            });
+            applyPickerFilters();
+        });
+
+        otherToggleBtn?.addEventListener('click', () => {
+            otherManuallyExpanded = !otherManuallyExpanded;
+            applyPickerFilters();
+        });
+
+        pickListEl?.addEventListener('click', (ev) => {
+            const subToggle = ev.target instanceof Element ? ev.target.closest('[data-gp-sub-toggle]') : null;
+            if (!subToggle) return;
+            const subEl = subToggle.closest('.wbo-gp-sub');
+            const body = subEl?.querySelector('.wbo-gp-sub-body');
+            if (!(body instanceof HTMLElement)) return;
+            const willOpen = body.hidden;
+            body.hidden = !willOpen;
+            subToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            syncChevronIcon(subToggle.querySelector('.wbo-gp-chev'), willOpen ? 'down' : 'right', 'wbo-gp-chev');
+        });
+
+        pickListEl?.addEventListener('change', (ev) => {
+            const cb = ev.target;
+            if (!(cb instanceof HTMLInputElement) || !cb.classList.contains('wbo-group-pick-check')) return;
+            if (cb.checked) pickedSet.add(cb.value);
+            else pickedSet.delete(cb.value);
+            syncPickedCounters();
+            if (activeGpPill === 'selected') {
+                applyPickerFilters();
+            } else {
+                syncQuickUngroupedLabel();
+            }
+        });
+
+        quickUngroupedBtn?.addEventListener('click', () => {
+            if (!pickListEl) return;
+            const visibleUngrouped = Array.from(
+                pickListEl.querySelectorAll('.wbo-gp-row[data-gp-row-sec="ungrouped"]'),
+            ).filter((row) => row instanceof HTMLElement && !row.hidden);
+            if (visibleUngrouped.length === 0) return;
+            const allChecked = visibleUngrouped.every((row) => {
+                const cb = row.querySelector('.wbo-group-pick-check');
+                return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
+            });
+            for (const row of visibleUngrouped) {
+                const cb = row.querySelector('.wbo-group-pick-check');
+                if (!(cb instanceof HTMLInputElement)) continue;
+                cb.checked = !allChecked;
+                if (!allChecked) pickedSet.add(cb.value);
+                else pickedSet.delete(cb.value);
+            }
+            syncPickedCounters();
+            syncQuickUngroupedLabel();
+        });
+
+        if (pickFilter instanceof HTMLInputElement) {
+            let composing = false;
+            pickFilter.addEventListener('compositionstart', () => { composing = true; });
+            pickFilter.addEventListener('compositionend', () => { composing = false; applyPickerFilters(); });
+            pickFilter.addEventListener('input', () => { if (!composing) applyPickerFilters(); });
+        }
+
+        applyPickerFilters();
+
+        const input = modal.querySelector('#wbo-group-name-input');
+        if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
+            input.focus({ preventScroll: true });
+            input.select();
+        }
+
+        const submit = async () => {
+            const name = input instanceof HTMLInputElement ? input.value.trim() : '';
+            if (!name) {
+                showToast('warning', '请输入分组名称');
+                return;
+            }
+            const duplicate = (settings.groups || []).some(
+                (g) => g.id !== group?.id && g.name.trim().toLowerCase() === name.toLowerCase(),
+            );
+            if (duplicate) {
+                showToast('warning', `已存在同名分组「${name}」，请换一个名称`);
+                if (input instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
+                    input.focus({ preventScroll: true });
+                }
+                return;
+            }
+
+            if (isEdit && group) {
+                group.name = name;
+                group.color = chosenColor;
+                for (const prevBook of currentMemberSet) {
+                    if (!pickedSet.has(prevBook) && settings.assignments[prevBook] === group.id) {
+                        delete settings.assignments[prevBook];
+                    }
+                }
+                for (const bookName of pickedSet) {
+                    settings.assignments[bookName] = group.id;
+                    const meta = classification.byName.get(bookName);
+                    if (meta?.isCharBound) {
+                        settings.charBookOverrides[bookName] = 'exclude_from_char';
+                    }
+                }
+            } else {
+                const created = addCustomGroup(settings, { name, color: chosenColor });
+                for (const bookName of pickedSet) {
+                    settings.assignments[bookName] = created.id;
+                    const meta = classification.byName.get(bookName);
+                    if (meta?.isCharBound) {
+                        settings.charBookOverrides[bookName] = 'exclude_from_char';
+                    }
+                }
+                if (settings.activeFilterGroupId !== SPECIAL_GROUPS.DEFAULT && settings.activeFilterGroupId !== SPECIAL_GROUPS.ALL) {
+                    settings.activeFilterGroupId = created.id;
+                }
+            }
+            closeSubModal();
+            await _callbacks.onMutation({ save: true });
+            showToast('success', isEdit ? `已更新分组「${name}」` : `已新建分组「${name}」`);
+        };
+
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+        modal.querySelector('#wbo-save-group-btn')?.addEventListener('click', () => submit());
+        bindImeSafeEnter(input, () => submit());
+    }
+
+    /**
+     * Edit display alias OR perform a real rename (with full binding sync).
+     */
+    function openAliasNoteModal(bookMeta) {
+        if (!_callbacks) return;
+        const { settings } = _callbacks.getState();
+
+        const initialDisplayValue = bookMeta.alias || bookMeta.primaryTitle;
+        const initialRealValue = bookMeta.alias || bookMeta.realName;
+
+        const { modal } = createSubModal(
+            '编辑名称与备注',
+            `
+            <div class="wbo-field">
+                <label class="wbo-label">原文件名：<code>${esc(bookMeta.realName)}</code></label>
+            </div>
+            <div class="wbo-radio-row">
+                <label class="wbo-radio-opt">
+                    <input type="radio" name="wbo-rename-mode" value="alias" checked>
+                    <span>仅改显示名</span>
+                </label>
+                <label class="wbo-radio-opt">
+                    <input type="radio" name="wbo-rename-mode" value="real">
+                    <span>真实改名并同步绑定</span>
+                </label>
+            </div>
+            <div class="wbo-real-hint" id="wbo-real-rename-hint" hidden>
+                同步更新角色卡主/附绑定、User 人设绑定、当前聊天与全局激活；未打开的旧聊天单聊绑定与脚本里写死的固定书名需自行留意。
+            </div>
+            <div class="wbo-field">
+                <label class="wbo-label" id="wbo-name-input-label">显示名称</label>
+                <div class="wbo-input-clear-row">
+                    <input type="text" class="wbo-input" id="wbo-alias-input" value="${esc(initialDisplayValue)}" placeholder="${esc(bookMeta.primaryTitle)}" spellcheck="false">
+                    <button type="button" class="wbo-btn wbo-input-clear-btn" id="wbo-clear-name-input-btn" title="清空输入框">清空</button>
+                </div>
+            </div>
+            <div class="wbo-field">
+                <label class="wbo-label">备注</label>
+                <input type="text" class="wbo-input" id="wbo-note-input" value="${esc(bookMeta.note || '')}" placeholder="用途或特点" spellcheck="false">
+            </div>
+            <div class="wbo-ai-status" id="wbo-rename-status"></div>
+            <div class="wbo-modal-footer">
+                <button type="button" class="wbo-btn" id="wbo-clear-alias-btn">恢复默认</button>
+                <span class="wbo-spacer"></span>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-alias-btn">保存</button>
+                <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+            </div>
+        `,
+        );
+
+        const aliasInput = modal.querySelector('#wbo-alias-input');
+        const noteInput = modal.querySelector('#wbo-note-input');
+        const realHint = modal.querySelector('#wbo-real-rename-hint');
+        const nameLabel = modal.querySelector('#wbo-name-input-label');
+        const clearBtn = modal.querySelector('#wbo-clear-alias-btn');
+        const clearInputBtn = modal.querySelector('#wbo-clear-name-input-btn');
+        const statusEl = modal.querySelector('#wbo-rename-status');
+        const saveBtn = modal.querySelector('#wbo-save-alias-btn');
+
+        let userEditedName = false;
+        aliasInput?.addEventListener('input', () => {
+            userEditedName = true;
+        });
+
+        const getMode = () => modal.querySelector('input[name="wbo-rename-mode"]:checked')?.value || 'alias';
+
+        modal.querySelectorAll('input[name="wbo-rename-mode"]').forEach((radio) => {
+            radio.addEventListener('change', () => {
+                const isReal = getMode() === 'real';
+                if (realHint instanceof HTMLElement) realHint.hidden = !isReal;
+                if (nameLabel) nameLabel.textContent = isReal ? '新文件名' : '显示名称';
+                if (clearBtn instanceof HTMLElement) clearBtn.hidden = isReal;
+                if (aliasInput instanceof HTMLInputElement && !userEditedName) {
+                    aliasInput.value = isReal ? initialRealValue : initialDisplayValue;
+                }
+            });
+        });
+
+        // Avoid auto-popping iOS virtual keyboard during fullscreen modal mount (can destabilize WKWebView)
+        if (aliasInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
+            aliasInput.focus({ preventScroll: true });
+        }
+
+        const saveImpl = async () => {
+            const mode = getMode();
+            const inputName = aliasInput instanceof HTMLInputElement ? aliasInput.value.trim() : '';
+            const note = noteInput instanceof HTMLInputElement ? noteInput.value.trim() : '';
+
+            if (mode === 'real') {
+                if (!inputName) {
+                    if (statusEl) {
+                        statusEl.textContent = '真实改名不能为空';
+                        statusEl.className = 'wbo-ai-status is-error';
+                    }
+                    return;
+                }
+                if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+                if (statusEl) {
+                    statusEl.textContent = '正在改名并同步绑定...';
+                    statusEl.className = 'wbo-ai-status';
+                }
+
+                const res = await realRenameWorldbook(bookMeta.realName, inputName, settings);
+                const migratedToNew = Boolean(res.migratedToNew);
+                if (!res.ok && !migratedToNew) {
+                    if (statusEl) {
+                        statusEl.textContent = res.error || '改名失败';
+                        statusEl.className = 'wbo-ai-status is-error';
+                    }
+                    if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+                    return;
+                }
+                if (note) settings.notes[inputName] = note;
+                else delete settings.notes[inputName];
+                delete settings.aliases[inputName];
+
+                closeSubModal({ overlay });
+                // Avoid full `onRescan()` (`/api/settings/get` + double save) which can trigger iOS WebView OOM;
+                // `realRenameWorldbook` already refreshed the host world list & migrated bindings in memory.
+                await _callbacks.onMutation({ save: true });
+                const m = res.migrated;
+                const summary = [
+                    m?.chars ? `${m.chars} 张角色卡` : '',
+                    m?.extras ? `${m.extras} 条附加绑定` : '',
+                    m?.personas ? `${m.personas} 个人设` : '',
+                ].filter(Boolean).join('、');
+                if (res.ok) {
+                    showToast('success', `已改名为「${inputName}」${summary ? `，同步更新 ${summary}` : ''}`);
+                } else {
+                    showToast('warning', res.error || `已改名为「${inputName}」，但旧文件清理失败，请稍后手动处理旧文件`);
+                }
+                return;
+            }
+
+            const isUnchangedDefault = !bookMeta.alias && inputName === bookMeta.primaryTitle;
+            if (inputName && inputName !== bookMeta.realName && !isUnchangedDefault) {
+                settings.aliases[bookMeta.realName] = inputName;
+            } else if (!inputName || inputName === bookMeta.realName) {
+                delete settings.aliases[bookMeta.realName];
+            }
+
+            if (note) settings.notes[bookMeta.realName] = note;
+            else delete settings.notes[bookMeta.realName];
+
+            closeSubModal({ overlay });
+            await _callbacks.onMutation({ save: true });
+        };
+
+        let saveInFlight = false;
+        const save = async () => {
+            if (saveInFlight) return;
+            saveInFlight = true;
+            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+            try {
+                await saveImpl();
+            } finally {
+                saveInFlight = false;
+                if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+            }
+        };
+
+        clearInputBtn?.addEventListener('click', () => {
+            if (aliasInput instanceof HTMLInputElement) {
+                aliasInput.value = '';
+                userEditedName = true;
+                if (isDesktopAutoFocusAllowed()) aliasInput.focus({ preventScroll: true });
+            }
+        });
+        clearBtn?.addEventListener('click', () => {
+            if (aliasInput instanceof HTMLInputElement) {
+                aliasInput.value = bookMeta.realName;
+                userEditedName = true;
+            }
+        });
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
+        modal.querySelector('#wbo-save-alias-btn')?.addEventListener('click', save);
+        bindImeSafeEnter(aliasInput, save);
+        bindImeSafeEnter(noteInput, save);
+    }
+
+    /**
+     * Move a worldbook into a custom group, ungrouped, or back to character group.
+     */
+    function openMoveGroupModal(bookMeta) {
+        if (!_callbacks) return;
+        const { settings } = _callbacks.getState();
+
+        const options = [
+            ...settings.groups.map((g) => ({
+                id: g.id,
+                label: g.name,
+                color: g.color,
+                desc: '',
+            })),
+            {
+                id: SPECIAL_GROUPS.CHARACTER,
+                label: '角色世界书',
+                color: '#7c8594',
+                desc: bookMeta.isCharBound
+                    ? bookMeta.charOwners.map((o) => o.charName).join('、')
+                    : '手动归入角色世界书',
+            },
+            {
+                id: SPECIAL_GROUPS.UNGROUPED,
+                label: bookMeta.isCharBound ? '移出角色世界书' : '未分组',
+                color: '#8c99a6',
+                desc: '',
+            },
+        ];
+
+        const listHtml = options
+            .map(
+                (opt) => `
+            <button type="button" class="wbo-move-option${bookMeta.groupId === opt.id ? ' is-current' : ''}" data-target-group="${esc(opt.id)}">
+                <span class="wbo-group-dot" style="background:${esc(opt.color)}"></span>
+                <span class="wbo-move-label">${esc(opt.label)}</span>
+                ${opt.desc ? `<span class="wbo-move-desc">${esc(opt.desc)}</span>` : ''}
+            </button>
+        `,
+            )
+            .join('');
+
+        const { modal } = createSubModal(
+            `移动到分组：${bookMeta.primaryTitle}`,
+            `
+            <div class="wbo-move-list">${listHtml}</div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" id="wbo-move-new-group">新建分组</button>
+                <button type="button" class="wbo-btn" id="wbo-cancel-btn">关闭</button>
+            </div>
+        `,
+        );
+
+        modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const targetId = btn.getAttribute('data-target-group');
+                if (!targetId) return;
+
+                assignBookToGroup(settings, bookMeta, targetId);
+
+                closeSubModal();
+                await _callbacks.onMutation({ save: true });
+            });
+        });
+
+        modal.querySelector('#wbo-move-new-group')?.addEventListener('click', () => {
+            openCreateOrRenameGroupModal(null, { initialBookName: bookMeta.realName });
+        });
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+    }
+
+    return {
+        assignBookToGroup,
+        confirmAndDeleteWorldbooks,
+        openAliasNoteModal,
+        openBatchMoveModal,
+        openCreateOrRenameGroupModal,
+        openManageGroupsModal,
+        openMoveGroupModal,
+    };
+}

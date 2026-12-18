@@ -94,7 +94,7 @@ async function openEntrySearch(cdp) {
 }
 
 test('entry search keeps its streaming concurrency and hit bounds', async () => {
-    const source = await readFile(new URL('../src/panel-search.js', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../src/panel-search-view.js', import.meta.url), 'utf8');
     const modalSearch = source.slice(source.indexOf('function openEntrySearchModal'));
     assert.match(modalSearch,
         /searchWorldbookEntriesStream\(\{[\s\S]*?concurrency:\s*lowMem\s*\?\s*1\s*:\s*2,[\s\S]*?yieldMs:\s*lowMem\s*\?\s*32\s*:\s*12,[\s\S]*?maxTotalHits:\s*lowMem\s*\?\s*600\s*:\s*20000,[\s\S]*?maxHitsPerBook:\s*8,[\s\S]*?includeContent:\s*false,/);

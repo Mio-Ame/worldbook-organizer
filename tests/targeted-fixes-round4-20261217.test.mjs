@@ -276,7 +276,7 @@ test('sampled dark host pill first-of-type and active first-of-type use shared s
 
 test('exclusion editor shares host glass material, keeps opaque device guards and clears action link fills', () => {
     const css = read('styles/82-quick-exclusions.css');
-    const panelQuick = read('src/panel-quick.js');
+    const panelQuick = read('src/panel-quick-view.js');
     assert.doesNotMatch(css, /\.wbo-qhub-popover\.is-exclusion-view\s*\{[^}]*border-radius:\s*14px/s,
         'exclusion view no longer overrides quick-hub radius/shadow');
     const hostRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]\s*\{([\s\S]*?)\n\}/);

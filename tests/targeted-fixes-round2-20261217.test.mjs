@@ -355,7 +355,7 @@ test('scan preview resolving after modal close does not write the preview cache'
 });
 
 test('scan async guards protect preview catch writes and the final rescan call', () => {
-    const source = readFileSync(new URL('../src/panel-scan.js', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../src/panel-scan-view.js', import.meta.url), 'utf8');
     const previewGuard = /if \(cancelSignal\.cancelled \|\| !modal\.isConnected \|\| !drawer\.isConnected\) return;/g;
     assert.ok((source.match(previewGuard) || []).length >= 2,
         'both preview success and catch paths check cancellation/modal/drawer before writing');

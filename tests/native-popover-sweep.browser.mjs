@@ -24,6 +24,8 @@ function instrument(source) {
         ['syncEnhancedScriptTheme', 'themeSamples'],
         ['createDropdownFilterBar', 'rebuilds'],
     ]) {
+        // Only the defining module can wrap a function. Imports are read-only live bindings.
+        if (!source.includes(`function ${name}(`)) continue;
         source += `\n{ const original = ${name}; ${name} = function (...args) {
             if (window.sweepMetrics?.active) window.sweepMetrics.${key}++;
             return original.apply(this, args);
@@ -45,7 +47,9 @@ async function withHost(verify) {
     const proxy = http.createServer((req, res) => {
         const request = http.request(upstream + req.url, { method: req.method, headers: req.headers }, (response) => {
             const popoverModule = req.url.endsWith('/src/native-filter/enhanced-popover.js');
-            if (!popoverModule && !req.url.endsWith('/src/native-filter.js')) {
+            const measured = ['/src/native-filter.js', '/src/native-filter/runtime-state.js',
+                '/src/native-filter/enhanced-theme.js', '/src/native-filter/dropdown-bar.js'];
+            if (!popoverModule && !measured.some(path => req.url.endsWith(path))) {
                 res.writeHead(response.statusCode, response.headers);
                 response.pipe(res);
                 return;

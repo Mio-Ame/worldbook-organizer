@@ -6,8 +6,11 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const source = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
-const binding = source.slice(source.indexOf('function bindFloatingManagerTools('), source.indexOf('\nfunction minimizeManagerModal('));
+const source = readFileSync(new URL('../src/panel-manager-list.js', import.meta.url), 'utf8');
+const start = source.indexOf('function bindFloatingManagerTools(');
+const end = source.indexOf('\n    }', start);
+assert.ok(start >= 0 && end > start);
+const binding = source.slice(start, end + 6);
 
 // Execute the production binding; geometry and event delivery are the only host doubles.
 class Surface {
@@ -86,7 +89,7 @@ function host({ touch = true, resized = true } = {}) {
     doc.createElement = () => new Surface();
     const context = vm.createContext({
         window: win, document: doc, HTMLElement: Surface, Element: Surface,
-        ResizeObserver: Observer, MutationObserver: Observer, _isComposing: false,
+        ResizeObserver: Observer, MutationObserver: Observer, panel: { isComposing: false },
         getComputedStyle: (node) => ({ display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: node === scroll ? 'auto' : 'visible', position: 'static', ...node.css }),
         requestAnimationFrame: (fn) => { frames.set(++frameId, fn); return frameId; },
         cancelAnimationFrame: (id) => frames.delete(id),

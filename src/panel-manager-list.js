@@ -1,0 +1,1337 @@
+/** Manager list, inline previews, selection and floating toolbar layout. */
+import { syncChevronIcon } from './group-chevron-icon.js';
+import { isLowMemMobile } from './core/env.js';
+import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { _callbacks, _previewCache, applyThemeClass, esc, MANAGER_OVERLAY_ID, openConfirmDialog } from './panel-window.js';
+import {
+    getActiveGlobalWorldSet,
+    getCharactersInMemory,
+    getCurrentCharacterAvatar,
+    getCurrentEditorWorldName,
+} from './host.js';
+import { syncManagerComboStripUi } from './panel-quick-view.js';
+import {
+    computeScanPromptState,
+    getEffectiveHiddenGroupIds,
+    getVisibleSectionMoveBounds,
+    matchesSearch,
+    SPECIAL_GROUPS,
+} from './core.js';
+import { mountEntryAccordion } from './entry-accordion.js';
+import { openWorldInNativeEditor } from './native-filter.js';
+import { syncManagerSearchBarUi } from './panel-search-view.js';
+import { getEntryGroupingApi } from './entry-groups/loader.js';
+
+export function createManagerList(panel, {
+    ACTIVE_GLOBAL_SECTION_ID,
+    CURRENT_CHAR_BOOK_SECTION_ID,
+    _activePreviewControllers,
+    _batchSelected,
+    _managerRowQueue,
+    _renderedGroupBooksMap,
+    closeManagerModal,
+    getManagerScrollHost,
+    syncEmbeddedPanelIndicators,
+}) {
+    /** 条目分组是否真的可用：模块没加载（功能关着）就一律 false，按钮不出现。 */
+    function isEntryGroupingAvailable() {
+        return Boolean(getEntryGroupingApi()?.lifecycle?.isEntryGroupingAvailable?.());
+    }
+
+    function syncPreviewEntryGrouping() {
+        const available = isEntryGroupingAvailable();
+        for (const [bookName, controller] of _activePreviewControllers) {
+            controller.setEntryGroupingAction?.(available ? () => openEntryGroupsForBook(bookName) : null);
+        }
+        if (!available) document.querySelector('.wbo-book-more-popover [data-more-act="entry-groups"]')?.remove();
+        if (_callbacks?.getState?.()?.settings?.managerBookShortcut === 'entry-groups') {
+            document.querySelectorAll('.wbo-book-shortcut[data-book-shortcut="entry-groups"]').forEach((button) => {
+                button.hidden = !available;
+            });
+        }
+    }
+
+    let _dirtyPreviewConfirmPromise = null;
+
+    const MAX_PREVIEW_CACHE_BOOKS = 8;
+
+    const MAX_PREVIEW_CACHE_BOOKS_MOBILE = 3;
+
+    function hasAnyDirtyPreviewEditor() {
+        for (const ctrl of _activePreviewControllers.values()) {
+            if (ctrl?.hasDirtyEditors?.()) return true;
+        }
+        return false;
+    }
+
+    function confirmDiscardDirtyPreviewEditors(actionLabel = '继续操作') {
+        if (!hasAnyDirtyPreviewEditor()) return Promise.resolve(true);
+        if (_dirtyPreviewConfirmPromise) return _dirtyPreviewConfirmPromise;
+        _dirtyPreviewConfirmPromise = openConfirmDialog({
+            title: '有未保存的修改',
+            message: `展开的世界书预览中有未保存的条目修改，确定放弃修改并${actionLabel}吗？`,
+            confirmText: `放弃并${actionLabel}`,
+            cancelText: '继续编辑',
+            danger: true,
+        }).finally(() => {
+            _dirtyPreviewConfirmPromise = null;
+        });
+        return _dirtyPreviewConfirmPromise;
+    }
+
+    function destroyAllPreviewControllers() {
+        for (const ctrl of _activePreviewControllers.values()) {
+            try { ctrl?.destroy?.(); } catch { /* ignore */ }
+        }
+        _activePreviewControllers.clear();
+    }
+
+    function getPreviewCacheLimit() {
+        const w = globalThis.innerWidth || (typeof document !== 'undefined' ? document.documentElement?.clientWidth : 0) || 1200;
+        return (isLowMemMobile() || w <= 680) ? MAX_PREVIEW_CACHE_BOOKS_MOBILE : MAX_PREVIEW_CACHE_BOOKS;
+    }
+
+    function setPreviewCache(bookName, data) {
+        if (!bookName) return;
+        if (_previewCache.has(bookName)) _previewCache.delete(bookName);
+        _previewCache.set(bookName, data);
+        const limit = getPreviewCacheLimit();
+        while (_previewCache.size > limit) {
+            const oldest = _previewCache.keys().next().value;
+            if (oldest === undefined) break;
+            _previewCache.delete(oldest);
+        }
+    }
+
+    /**
+     * Invalidate cached entry preview(s) (e.g. after `weg:entries-toggled`) and
+     * refresh any currently expanded inline preview for that book.
+     * @param {string | null} [worldName=null]
+     */
+    function invalidatePreviewCache(worldName = null) {
+        const clean = typeof worldName === 'string' ? worldName.trim() : '';
+        if (clean) {
+            _previewCache.delete(clean);
+        } else {
+            _previewCache.clear();
+        }
+        if (typeof document === 'undefined' || !clean) return;
+        const activeCtrl = _activePreviewControllers.get(clean);
+        if (activeCtrl && typeof activeCtrl.refresh === 'function') {
+            void activeCtrl.refresh();
+        }
+    }
+
+    function openEntryGroupsForBook(worldName) {
+        try {
+            if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(new CustomEvent('weg:open-panel', { detail: { worldName } }));
+                return true;
+            }
+        } catch {
+            // Ignore
+        }
+        return false;
+    }
+
+    // ==================== Standalone Group Manager Modal ====================
+
+    /**
+     * Render one worldbook row inside the Group Manager modal:
+     * - Character worldbooks have NO global activation toggle (prevents accidental global enabling!)
+     * - Non-character worldbooks use an explicit right-side `全局 / 已全局` button instead of a misclick-prone left checkbox
+     */
+    function renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet = null, shortcutAction = '') {
+        const isActive = activeGlobals.has(book.realName);
+        const isEditing = currentEditor === book.realName;
+        const isExtraChar = book.isInCharGroup && book.charOwners?.every((o) => o.source === 'extra');
+
+        const extraTag = isExtraChar ? '<span class="wbo-tag">附加</span>' : '';
+        const localSameNameTag = embeddedMatchSet?.has(book.realName)
+            ? '<span class="wbo-tag is-warn" title="本地同名文件，未绑定到当前角色卡，多为旧版残留">本地同名</span>'
+            : '';
+        const ownerHint = book.isCharBound && !book.isInCharGroup
+            ? `<span class="wbo-tag" title="绑定角色：${esc(book.charOwners.map((o) => o.charName).join('、'))}">${esc(book.charOwners[0]?.charName || '')}</span>`
+            : '';
+        const personaHint = book.personaOwners?.length
+            ? `<span class="wbo-tag" title="绑定人设：${esc(book.personaOwners.join('、'))}">人设</span>`
+            : '';
+        const subHtml = book.subtitle
+            ? `<span class="wbo-book-sub" title="${esc(book.realName)}">${esc(book.subtitle)}</span>`
+            : '';
+        const editingBadgeHtml = isEditing
+            ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1">当前编辑</span>'
+            : '';
+        const noteHtml = book.note
+            ? `<div class="wbo-book-note">${esc(book.note)}</div>`
+            : '';
+
+        // Never offer global-enable button on character-group books
+        const globalBtnHtml = book.isInCharGroup
+            ? ''
+            : `
+            <button type="button"
+                class="wbo-global-pill${isActive ? ' is-on' : ''}"
+                data-action="toggle-global"
+                title="${isActive ? '点击取消全局激活' : '点击设为全局激活'}">
+                ${isActive ? '<i class="fa-solid fa-check"></i><span>已全局</span>' : '<span>全局</span>'}
+            </button>
+        `;
+
+        const batchChecked = _batchSelected.has(book.realName);
+        const batchCheckHtml = panel.batchMode
+            ? `<input type="checkbox" class="wbo-batch-check" data-action="toggle-batch-item" value="${esc(book.realName)}"${batchChecked ? ' checked' : ''}>`
+            : '';
+
+        const mainAction = panel.batchMode ? 'toggle-batch-row' : 'toggle-book-preview';
+        const mainTitle = panel.batchMode ? '点击勾选或取消勾选' : '点击展开条目列表，可拖动调序或拖入分组';
+        const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
+            ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
+        const globalShortcut = shortcutAction === 'toggle-global';
+        const shortcutLabel = globalShortcut ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
+        const shortcutPressed = globalShortcut ? ` aria-pressed="${isActive}"` : '';
+        const shortcutClass = globalShortcut ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
+        const shortcutContent = globalShortcut ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${shortcut?.icon}" aria-hidden="true"></i>`;
+        const shortcutHtml = shortcut && !panel.batchMode && !(globalShortcut && book.isInCharGroup)
+            ? `<button type="button" class="${shortcutClass} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${shortcutContent}</button>`
+            : '';
+
+        return `
+        <div class="wbo-book-item" data-book="${esc(book.realName)}">
+            <div class="wbo-book-row${isActive && !book.isInCharGroup ? ' is-active' : ''}${isEditing ? ' is-editing' : ''}${panel.batchMode && batchChecked ? ' is-batch-selected' : ''}" data-book="${esc(book.realName)}">
+                <span class="wbo-drag-handle" title="${panel.batchMode ? '拖动移动当前项或全部已勾选项' : '拖动调序或移入分组'}"><i class="fa-solid fa-grip-vertical"></i></span>
+                ${batchCheckHtml}
+                <div role="button" tabindex="0" class="wbo-book-main" data-action="${mainAction}" title="${mainTitle}">
+                    <i class="fa-solid fa-chevron-right wbo-book-chev"></i>
+                    <span class="wbo-book-text-col">
+                        <span class="wbo-book-title-line">
+                            <span class="wbo-book-title">${esc(book.primaryTitle)}</span>
+                            ${subHtml}
+                            ${editingBadgeHtml}
+                            ${localSameNameTag}
+                            ${extraTag}
+                            ${ownerHint}
+                            ${personaHint}
+                        </span>
+                        ${noteHtml}
+                    </span>
+                </div>
+                <div class="wbo-book-actions">
+                    ${globalShortcut && shortcutHtml ? '' : globalBtnHtml}
+                    ${shortcutHtml}
+                    <button type="button" class="wbo-icon-btn wbo-icon-danger wbo-book-delete-btn" data-action="delete-single-book" title="删除世界书" aria-label="删除世界书">
+                        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="wbo-icon-btn wbo-book-more-btn" data-action="book-more-menu" title="更多操作" aria-label="更多操作" aria-expanded="false">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <button type="button"
+                        class="wbo-icon-btn wbo-star-btn${book.isPinned ? ' is-pinned' : ''}"
+                        data-action="toggle-pin-book"
+                        title="${book.isPinned ? '取消收藏' : '收藏此世界书'}"
+                        aria-pressed="${book.isPinned ? 'true' : 'false'}">
+                        <i class="${book.isPinned ? 'fa-solid' : 'fa-regular'} fa-star"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="wbo-book-preview" hidden></div>
+        </div>
+    `;
+    }
+
+    /**
+     * Toggle inline on-demand entry accordion directly below a worldbook row inside the Group Manager modal.
+     * @param {HTMLElement} itemEl
+     * @param {string} bookName
+     */
+    async function toggleInlineBookPreview(itemEl, bookName) {
+        const previewEl = itemEl.querySelector('.wbo-book-preview');
+        const rowEl = itemEl.querySelector('.wbo-book-row');
+        if (!(previewEl instanceof HTMLElement)) return;
+
+        const willOpen = previewEl.hidden;
+        if (!willOpen) {
+            const existingCtrl = _activePreviewControllers.get(bookName);
+            if (existingCtrl?.hasDirtyEditors?.() && !(await openConfirmDialog({
+                title: '有未保存的修改',
+                message: '该世界书内有未保存的条目修改，确定放弃修改并收起吗？',
+                confirmText: '放弃并收起',
+                cancelText: '继续编辑',
+                danger: true,
+            }))) {
+                return;
+            }
+            existingCtrl?.destroy?.();
+            _activePreviewControllers.delete(bookName);
+            previewEl.innerHTML = '';
+            previewEl.hidden = true;
+            rowEl?.classList.remove('is-preview-open');
+            if (_activePreviewControllers.size === 0 && panel.hasPendingDeferredListRender) {
+                panel.hasPendingDeferredListRender = false;
+                renderManagerGroupsListOnly();
+            }
+            return;
+        }
+
+        const staleCtrl = _activePreviewControllers.get(bookName);
+        if (staleCtrl) {
+            staleCtrl.destroy?.();
+            _activePreviewControllers.delete(bookName);
+        }
+
+        previewEl.hidden = false;
+        rowEl?.classList.add('is-preview-open');
+
+        const ctrl = mountEntryAccordion(previewEl, {
+            worldName: bookName,
+            pageSize: 60,
+            showToolbar: true,
+            onOpenEntryGroups: isEntryGroupingAvailable() ? () => openEntryGroupsForBook(bookName) : null,
+            getMonoFont: () => Boolean(_callbacks?.getState?.()?.settings?.entryEditorMonoFont),
+            onToggleMonoFont: (nextMono) => {
+                const curSettings = _callbacks?.getState?.()?.settings;
+                if (!curSettings) return;
+                curSettings.entryEditorMonoFont = Boolean(nextMono);
+                void _callbacks.onMutation({ save: true, uiOnly: true });
+            },
+            getTallMode: () => Boolean(_callbacks?.getState?.()?.settings?.entryEditorTall),
+            onToggleTallMode: (nextTall) => {
+                const curSettings = _callbacks?.getState?.()?.settings;
+                if (!curSettings) return;
+                curSettings.entryEditorTall = Boolean(nextTall);
+                void _callbacks.onMutation({ save: true, uiOnly: true });
+            },
+            getSyncOrder: () => Boolean(_callbacks?.getState?.()?.settings?.syncEntryOrderOnDrag),
+            onEntryMutated: ({ worldName: mutatedWorld }) => {
+                _previewCache.delete(mutatedWorld);
+            },
+            onOpenNative: (uid) => {
+                if (hasAnyDirtyPreviewEditor()) {
+                    void confirmDiscardDirtyPreviewEditors('打开原生编辑器').then((ok) => {
+                        if (!ok) return;
+                        openWorldInNativeEditor(bookName, { focusUid: uid || null });
+                        closeManagerModal();
+                    });
+                    return;
+                }
+                openWorldInNativeEditor(bookName, { focusUid: uid || null });
+                closeManagerModal();
+            },
+        });
+        _activePreviewControllers.set(bookName, ctrl);
+    }
+
+    /**
+     * Short display label for the inline character-worldbook title mode pill.
+     * @param {string} mode
+     * @returns {string}
+     */
+    function getCharTitleModeShortLabel(mode) {
+        if (mode === 'char_only') return '仅角色名';
+        if (mode === 'original') return '原标题';
+        return '角色+原名';
+    }
+
+    /**
+     * Render one collapsible group section with sticky header and drag-reorder support.
+     */
+    function renderGroupSectionHtml({
+        id,
+        name,
+        color,
+        collapsed,
+        isCustom,
+        isSingleView = false,
+        hideOrderActions = false,
+        charBookTitleMode = 'char_with_sub',
+        hiddenInGlobal = false,
+        hiddenInEditor = false,
+        canMoveUp,
+        canMoveDown,
+        books,
+        activeGlobals,
+        currentEditor,
+        embeddedMatchSet = null,
+        shortcutAction = '',
+        deferRows = false,
+    }) {
+        const activeCount = books.filter((b) => activeGlobals.has(b.realName)).length;
+        const countLabel = activeCount > 0 ? `${activeCount}/${books.length}` : `${books.length}`;
+        const charTitlePill = id === SPECIAL_GROUPS.CHARACTER
+            ? `
+            <button type="button" class="wbo-char-mode-pill" data-action="cycle-char-title-mode" title="切换角色世界书标题显示：角色+原名 / 仅角色名 / 原标题">
+                <i class="fa-solid fa-font"></i>
+                <span>${esc(getCharTitleModeShortLabel(charBookTitleMode))}</span>
+            </button>
+        `
+            : '';
+        const visHiddenAny = hiddenInGlobal || hiddenInEditor;
+        const visLabel = hiddenInGlobal && hiddenInEditor
+            ? '双隐'
+            : hiddenInGlobal
+                ? '全局隐'
+                : hiddenInEditor
+                    ? '编辑隐'
+                    : '';
+        const visTitle = hiddenInGlobal && hiddenInEditor
+            ? '已在全局框和编辑框默认隐藏，点击修改'
+            : hiddenInGlobal
+                ? '已在全局激活框默认隐藏，点击修改'
+                : hiddenInEditor
+                    ? '已在编辑下拉框默认隐藏，点击修改'
+                    : '设置该分组在全局框 / 编辑框中的默认显隐';
+        const visActionBtn = id === SPECIAL_GROUPS.PINNED || id === ACTIVE_GLOBAL_SECTION_ID || id === CURRENT_CHAR_BOOK_SECTION_ID
+            ? ''
+            : visHiddenAny
+                ? `
+                <button type="button" class="wbo-group-vis-pill" data-action="open-group-visibility" data-group-id="${esc(id)}" data-group-name="${esc(name)}" title="${esc(visTitle)}">
+                    <i class="fa-solid fa-eye-slash"></i>
+                    <span>${esc(visLabel)}</span>
+                </button>
+            `
+                : `
+                <button type="button" class="wbo-icon-btn wbo-group-vis-btn" data-action="open-group-visibility" data-group-id="${esc(id)}" data-group-name="${esc(name)}" title="${esc(visTitle)}">
+                    <i class="fa-solid fa-eye"></i>
+                </button>
+            `;
+        const disableReorder = isSingleView || hideOrderActions;
+        const orderActions = disableReorder
+            ? ''
+            : `
+            <button type="button" class="wbo-icon-btn" data-action="move-section-up" data-group-id="${esc(id)}" ${canMoveUp ? '' : 'disabled'} title="上移">
+                <i class="fa-solid fa-arrow-up"></i>
+            </button>
+            <button type="button" class="wbo-icon-btn" data-action="move-section-down" data-group-id="${esc(id)}" ${canMoveDown ? '' : 'disabled'} title="下移">
+                <i class="fa-solid fa-arrow-down"></i>
+            </button>
+        `;
+        const customActions = isCustom
+            ? `
+            <button type="button" class="wbo-icon-btn" data-action="rename-group" data-group-id="${esc(id)}" title="编辑分组与世界书">
+                <i class="fa-solid fa-pen"></i>
+            </button>
+            <button type="button" class="wbo-icon-btn" data-action="delete-group" data-group-id="${esc(id)}" title="删除分组">
+                <i class="fa-solid fa-trash-can"></i>
+            </button>
+        `
+            : '';
+
+        const visibleBooks = collapsed ? [] : _managerRowQueue.partition(
+            id, books, embeddedMatchSet, deferRows);
+        const pendingRows = _managerRowQueue.has(id);
+        const rowsHtml = collapsed ? '' : books.length > 0
+            ? `<div class="wbo-group-body${pendingRows ? ' wbo-group-body-deferred' : ''}"${pendingRows ? ` data-wbo-defer-group="${esc(id)}"` : ''}>${visibleBooks.map((book) => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`
+            : '<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>';
+
+        const batchGroupCheckHtml = panel.batchMode
+            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}>`
+            : '';
+
+        const titleNode = isSingleView
+            ? `
+            ${batchGroupCheckHtml}
+            <div class="wbo-group-toggle is-static">
+                <span class="wbo-group-name">${esc(name)}</span>
+                <span class="wbo-group-count">${esc(countLabel)}</span>
+            </div>
+        `
+            : `
+            ${disableReorder ? '' : '<span class="wbo-group-drag-handle" title="拖动调整分组顺序"><i class="fa-solid fa-grip-vertical"></i></span>'}
+            ${batchGroupCheckHtml}
+            <button type="button" class="wbo-group-toggle" data-action="toggle-group-collapse" data-group-id="${esc(id)}" aria-expanded="${!collapsed}">
+                <i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>
+                <span class="wbo-group-name">${esc(name)}</span>
+                <span class="wbo-group-count">${esc(countLabel)}</span>
+            </button>
+        `;
+
+        _renderedGroupBooksMap.set(id, books.map((b) => b.realName));
+        return `
+        <div class="wbo-group${collapsed ? ' is-collapsed' : ''}" data-group-id="${esc(id)}" data-book-count="${books.length}" style="--wbo-group-accent:${esc(color)}">
+            <div class="wbo-group-header"${disableReorder ? '' : ` data-drag-group-id="${esc(id)}"`}>
+                ${titleNode}
+                <div class="wbo-group-actions">
+                    ${charTitlePill}
+                    ${visActionBtn}
+                    ${orderActions}
+                    ${customActions}
+                </div>
+            </div>
+            ${rowsHtml}
+        </div>
+    `;
+    }
+
+    function bindFloatingManagerTools(modal) {
+        const toggle = modal.querySelector('#wbo-mgr-floating-tools-btn');
+        const flyout = modal.querySelector('#wbo-mgr-floating-tools');
+        const scrollHost = modal.querySelector('.wbo-mgr-window-scroll');
+        const tools = ['.wbo-mgr-header-tools', '.wbo-mgr-subbar'].map((selector) => modal.querySelector(selector));
+        const overlay = modal.parentElement;
+        const title = modal.querySelector('.wbo-modal-header-top');
+        let locations = [];
+        let frame = 0;
+        let observing = false;
+        let disposed = false;
+
+        const close = () => {
+            if (flyout.hidden) return;
+            const top = scrollHost.scrollTop;
+            for (const [placeholder, controls] of locations) placeholder.replaceWith(controls);
+            locations = [];
+            flyout.hidden = true;
+            toggle.setAttribute('aria-expanded', 'false');
+            scrollHost.scrollTop = top;
+        };
+
+        // While portalled, measure the original slots rather than the visible flyout.
+        const isAvailable = (controls) => {
+            const slot = locations.find(([, el]) => el === controls)?.[0] || controls;
+            const rect = slot.getBoundingClientRect();
+            const viewport = window.visualViewport;
+            const bounds = modal.getBoundingClientRect();
+            let left = Math.max(bounds.left, viewport?.offsetLeft || 0);
+            let top = Math.max(bounds.top, viewport?.offsetTop || 0);
+            let right = Math.min(bounds.right, (viewport?.offsetLeft || 0) + (viewport?.width || window.innerWidth));
+            let bottom = Math.min(bounds.bottom, (viewport?.offsetTop || 0) + (viewport?.height || window.innerHeight));
+            const fixed = getComputedStyle(slot).position === 'fixed';
+            for (let parent = slot.parentElement; parent && parent !== modal; parent = parent.parentElement) {
+                const style = getComputedStyle(parent);
+                if (fixed || style.display === 'contents') continue;
+                const clip = parent.getBoundingClientRect();
+                if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) {
+                    left = Math.max(left, clip.left + parent.clientLeft);
+                    right = Math.min(right, clip.left + parent.clientLeft + parent.clientWidth);
+                }
+                if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) {
+                    top = Math.max(top, clip.top + parent.clientTop);
+                    bottom = Math.min(bottom, clip.top + parent.clientTop + parent.clientHeight);
+                }
+            }
+            const titleRect = title?.getBoundingClientRect();
+            if (titleRect && titleRect.right > rect.left && titleRect.left < rect.right) {
+                top = Math.max(top, Math.min(titleRect.bottom, bottom));
+            }
+            return rect.width > 0 && rect.height > 0 && rect.left >= left - 1 && rect.right <= right + 1
+                && rect.top >= top - 1 && rect.bottom <= bottom + 1;
+        };
+
+        // WHY: Only collapse top tools into the toolbox by default on truly cramped windows:
+        // - touch/mobile windows: normal portrait phones stay expanded at top (scroll triggers toolbox);
+        //   only very narrow (<= 320px) or short (<= 460px) resized windows auto-collapse.
+        // - desktop windows: only narrow (<= 420px) or short (<= 460px) windows auto-collapse.
+        const isCompactWindow = () => {
+            const rect = modal.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const maxWidth = modal.matches('.wbo-touch-window') ? 320 : 420;
+            return rect.width <= maxWidth || rect.height <= 460;
+        };
+
+        const sync = () => {
+            if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
+            frame = 0;
+            if (!observing || disposed) return;
+            const compact = isCompactWindow();
+            if (modal.classList.contains('is-compact-tools') !== compact) {
+                modal.classList.toggle('is-compact-tools', compact);
+            }
+            const needed = compact
+                || (modal.matches('.wbo-touch-window') && tools.some((controls) => !isAvailable(controls)));
+            if (!needed) close();
+            toggle.hidden = !needed;
+        };
+        const schedule = () => {
+            if (!observing || frame || disposed) return;
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                frame = globalThis.requestAnimationFrame(sync);
+            } else {
+                sync();
+            }
+        };
+        const resizeObserver = typeof globalThis.ResizeObserver === 'function'
+            ? new globalThis.ResizeObserver(schedule) : null;
+        const scrollOptions = { passive: true, capture: true };
+        const refresh = () => {
+            const active = !disposed && !document.hidden && modal.isConnected && !overlay.hidden
+                && overlay.style.display !== 'none' && modal.getClientRects().length > 0;
+            if (active !== observing) {
+                observing = active;
+                if (active) {
+                    scrollHost.addEventListener('scroll', schedule, scrollOptions);
+                    window.addEventListener('resize', schedule);
+                    window.addEventListener('scroll', schedule, { passive: true });
+                    window.visualViewport?.addEventListener('resize', schedule);
+                    window.visualViewport?.addEventListener('scroll', schedule);
+                    for (const el of [modal, scrollHost, ...tools]) resizeObserver?.observe(el);
+                } else {
+                    scrollHost.removeEventListener('scroll', schedule, scrollOptions);
+                    window.removeEventListener('resize', schedule);
+                    window.removeEventListener('scroll', schedule);
+                    window.visualViewport?.removeEventListener('resize', schedule);
+                    window.visualViewport?.removeEventListener('scroll', schedule);
+                    resizeObserver?.disconnect();
+                    if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
+                    frame = 0;
+                    close();
+                }
+            }
+            if (active) schedule();
+            else {
+                // WHY: Never mutate modal classes while document.hidden is true; doing so during iOS
+                // app suspension re-triggers lifecycleObserver and contributes to resume white-screen.
+                if (!document.hidden) modal.classList.remove('is-compact-tools');
+                toggle.hidden = true;
+            }
+        };
+
+        const onToggle = () => {
+            if (!flyout.hidden) {
+                close();
+                return;
+            }
+            refresh();
+            if (!observing) return;
+            sync();
+            if (toggle.hidden) return;
+            const top = scrollHost.scrollTop;
+            const compact = modal.classList.contains('is-compact-tools');
+            locations = tools.map((controls) => {
+                const placeholder = document.createElement('div');
+                placeholder.style.height = compact ? '0px' : `${controls.getBoundingClientRect().height}px`;
+                placeholder.style.flexShrink = '0';
+                placeholder.setAttribute('aria-hidden', 'true');
+                return [placeholder, controls];
+            });
+            for (const [placeholder, controls] of locations) {
+                controls.replaceWith(placeholder);
+                flyout.append(controls);
+            }
+            flyout.scrollTop = 0;
+            flyout.hidden = false;
+            toggle.setAttribute('aria-expanded', 'true');
+            scrollHost.scrollTop = top;
+        };
+
+        const onPointerDown = (event) => {
+            if (flyout.hidden) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target || flyout.contains(target) || toggle.contains(target)) return;
+            // WHY: Allow users to grab a book row / drag handle and drag it straight into a group pill
+            // inside the open toolbox flyout instead of closing the toolbox on pointerdown.
+            if (target.closest('.wbo-drag-handle, .wbo-book-row[data-book]')) return;
+            close();
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape' && !event.isComposing && !panel.isComposing && !flyout.hidden) {
+                event.stopPropagation();
+                close();
+            }
+        };
+        toggle.addEventListener('click', onToggle);
+        modal.addEventListener('pointerdown', onPointerDown);
+        modal.addEventListener('keydown', onKeyDown);
+        // Only these two roots are watched for lifecycle changes, never list rows.
+        const lifecycleObserver = typeof globalThis.MutationObserver === 'function'
+            ? new globalThis.MutationObserver(refresh) : null;
+        for (const el of [overlay, modal]) {
+            lifecycleObserver?.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+        }
+        let resumeTimer = 0;
+        const onVisibilityChange = () => {
+            if (resumeTimer) {
+                clearTimeout(resumeTimer);
+                resumeTimer = 0;
+            }
+            if (document.hidden) {
+                refresh();
+                return;
+            }
+            // WHY: Defer resume layout work ~80ms so iOS WKWebView finishes restoring its viewport
+            // before ResizeObserver/getClientRects runs, avoiding resume compositor stalls.
+            resumeTimer = setTimeout(() => {
+                resumeTimer = 0;
+                if (!disposed && !document.hidden) refresh();
+            }, 80);
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        close.dispose = () => {
+            disposed = true;
+            if (resumeTimer) {
+                clearTimeout(resumeTimer);
+                resumeTimer = 0;
+            }
+            refresh();
+            lifecycleObserver?.disconnect();
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            toggle.removeEventListener('click', onToggle);
+            modal.removeEventListener('pointerdown', onPointerDown);
+            modal.removeEventListener('keydown', onKeyDown);
+        };
+        toggle.hidden = true;
+        // 首次 `refresh()` 会读 `modal.getClientRects()`（强制布局）。打开路径上已经有一次必要的测量，
+        // 这一次只是决定"浮动工具按钮要不要显示"，完全可以等到下一帧（AGENTS §20 / §23.5）。
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(refresh);
+        else refresh();
+        return close;
+    }
+
+    /**
+     * Read the list of book realNames belonging to a rendered `.wbo-group` element (works even when collapsed!).
+     * @param {Element} groupEl
+     * @returns {string[]}
+     */
+    function getRenderedGroupBookNames(groupEl) {
+        const gid = groupEl?.getAttribute?.('data-group-id');
+        if (!gid) return [];
+        return _renderedGroupBooksMap.get(gid) || [];
+    }
+
+    function pruneBatchSelectionToVisible() {
+        const visible = new Set();
+        for (const names of _renderedGroupBooksMap.values()) {
+            for (const name of names || []) visible.add(name);
+        }
+        let removed = 0;
+        for (const name of [..._batchSelected]) {
+            if (!visible.has(name)) {
+                _batchSelected.delete(name);
+                removed += 1;
+            }
+        }
+        return removed;
+    }
+
+    function getVisibleBatchSelectedNames() {
+        if (pruneBatchSelectionToVisible() > 0) syncBatchBarUi();
+        return [..._batchSelected];
+    }
+
+    /**
+     * Sync batch selection toolbar state & per-group checkboxes inside the Group Manager modal
+     * without rebuilding the list.
+     */
+    function syncBatchBarUi() {
+        const overlay = document.getElementById(MANAGER_OVERLAY_ID);
+        if (!overlay) return;
+        const batchBtn = overlay.querySelector('#wbo-mgr-batch-btn');
+        const batchBar = overlay.querySelector('#wbo-batch-bar');
+        const countEl = overlay.querySelector('#wbo-batch-count');
+        const toggleAllBtn = overlay.querySelector('#wbo-batch-toggle-all');
+        const moveBtn = overlay.querySelector('#wbo-batch-move-btn');
+        const stitchPairBtn = overlay.querySelector('#wbo-batch-stitch-pair-btn');
+        const comparePairBtn = overlay.querySelector('#wbo-batch-compare-pair-btn');
+        const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
+        const delBtn = overlay.querySelector('#wbo-batch-del-btn');
+        if (batchBtn) batchBtn.classList.toggle('is-active', panel.batchMode);
+        if (batchBar instanceof HTMLElement) batchBar.hidden = !panel.batchMode;
+        const count = _batchSelected.size;
+        if (countEl) countEl.textContent = `已选 ${count} 本`;
+        if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
+        if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
+
+        const allVisibleNames = [];
+        overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
+            const names = getRenderedGroupBookNames(groupEl);
+            for (const n of names) allVisibleNames.push(n);
+            const grpCheck = groupEl.querySelector('.wbo-batch-group-check');
+            if (grpCheck instanceof HTMLInputElement) {
+                const selectedInGroup = names.filter((n) => _batchSelected.has(n)).length;
+                grpCheck.checked = names.length > 0 && selectedInGroup === names.length;
+                grpCheck.indeterminate = selectedInGroup > 0 && selectedInGroup < names.length;
+            }
+        });
+
+        if (toggleAllBtn) {
+            const allVisibleSelected =
+                allVisibleNames.length > 0 &&
+                allVisibleNames.every((n) => _batchSelected.has(n));
+            toggleAllBtn.textContent = allVisibleSelected ? '取消全选' : '全选当前';
+        }
+        if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = count === 0;
+        if (ungroupBtn instanceof HTMLButtonElement) ungroupBtn.disabled = count === 0;
+        if (delBtn instanceof HTMLButtonElement) delBtn.disabled = count === 0;
+    }
+
+    function syncManagerPillsExpansion(overlay, preferExpanded) {
+        const subbar = overlay.querySelector('.wbo-mgr-subbar');
+        const pills = overlay.querySelector('#wbo-mgr-pills');
+        const toggle = overlay.querySelector('#wbo-mgr-pills-expand');
+        if (overlay.hidden || !subbar || !pills || !toggle) return;
+        // WHY: compact tools use display:none; zero width must not erase saved pill expansion.
+        if (pills.clientWidth === 0) return;
+
+        const { scrollLeft, scrollTop } = pills;
+        const scrollHost = getManagerScrollHost(overlay.querySelector('#wbo-mgr-groups-list'));
+        const hostScrollTop = scrollHost?.scrollTop;
+
+        // 单行态测量会写 3 处（subbar/pills 的 class + toggle 的 inline position），
+        // 写完立刻读 scrollWidth → 一次强制布局。所以按"签名"只测一次：
+        // 子节点数 / 胶囊宽度 / 展开态都没变时，整段跳过，一个字节都不写（AGENTS §19 / §23）。
+        const wasExpanded = pills.classList.contains('is-expanded');
+        // WHY: showing the overflow button shrinks pills, not its rail; caching pills width retriggers layout on its own resize echo.
+        const sig = `${pills.children.length}|${pills.parentElement.clientWidth}|${subbar.clientWidth}|${wasExpanded ? 1 : 0}|${preferExpanded ? 1 : 0}`;
+        if (subbar.dataset.wboPillsSig === sig) return;
+        subbar.dataset.wboPillsSig = sig;
+
+        // Compare against the single row's full width before reserving room for the toggle.
+        subbar.classList.remove('is-pills-expanded');
+        pills.classList.remove('is-expanded');
+        // WHY: A hidden toggle occupies no width; temporary positioning only adds style invalidations.
+        const measureToggle = !toggle.hidden;
+        if (measureToggle) toggle.style.position = 'absolute';
+        const canExpand = pills.clientWidth > 0 && pills.scrollWidth > pills.clientWidth;
+        if (measureToggle) toggle.style.removeProperty('position');
+        const expanded = canExpand && Boolean(preferExpanded);
+
+        const nextHidden = !canExpand;
+        const nextTitle = expanded ? '收起为单行' : '展开查看全部分组';
+        const nextAria = String(expanded);
+        // 幂等：值没变就一个属性都不碰（写属性 = 失效样式 = 多一次重算）。
+        if (toggle.hidden !== nextHidden) toggle.hidden = nextHidden;
+        if (toggle.title !== nextTitle) toggle.title = nextTitle;
+        if (toggle.getAttribute('aria-expanded') !== nextAria) toggle.setAttribute('aria-expanded', nextAria);
+        syncChevronIcon(toggle.querySelector('i, svg'), expanded ? 'up' : 'down', '');
+        if (subbar.classList.contains('is-pills-expanded') !== expanded) subbar.classList.toggle('is-pills-expanded', expanded);
+        if (pills.classList.contains('is-expanded') !== expanded) pills.classList.toggle('is-expanded', expanded);
+        // WHY: Zero scroll cannot be clamped by measuring; avoid a cold-open layout after the writes above.
+        if (expanded && scrollTop > 0 && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
+        else if (!expanded && scrollLeft > 0 && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;
+        // The temporary single-row measurement can clamp the small window's outer scroll.
+        if (scrollHost && hostScrollTop > 0 && scrollHost.scrollTop !== hostScrollTop) scrollHost.scrollTop = hostScrollTop;
+    }
+
+    /**
+     * Refresh the Group Manager modal header indicators, filter pills, and list.
+     */
+    function refreshManagerModalContent({ backgroundCatchUp = false } = {}) {
+        const overlay = document.getElementById(MANAGER_OVERLAY_ID);
+        if (!overlay || !_callbacks) return;
+
+        const { settings, classification, bindingMap } = _callbacks.getState();
+        const hasCustomGroups = classification.customGroups.length > 0;
+        const orderedSections = classification.orderedSections || [];
+
+        // Sync customizable topbar tool visibility & collapse container cleanly if all hidden
+        const toolsRow = overlay.querySelector('.wbo-mgr-header-tools');
+        if (toolsRow) {
+            const cfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+                ? settings.managerHeaderTools
+                : {};
+            let visibleCount = 0;
+            let hiddenCount = 0;
+            toolsRow.querySelectorAll('[data-header-tool]').forEach((btn) => {
+                const key = btn.getAttribute('data-header-tool');
+                const isHidden = key ? cfg[key] === false : false;
+                btn.hidden = isHidden;
+                if (isHidden) hiddenCount += 1;
+                else visibleCount += 1;
+            });
+            toolsRow.hidden = visibleCount === 0;
+            if (hiddenCount > 0) toolsRow.setAttribute('data-has-hidden', '1');
+            else toolsRow.removeAttribute('data-has-hidden');
+        }
+
+        const cb = overlay.querySelector('#wbo-mgr-show-char');
+        const lbl = overlay.querySelector('#wbo-mgr-char-label');
+        if (cb instanceof HTMLInputElement) cb.checked = Boolean(settings.showCharBooks);
+        if (lbl) lbl.textContent = `角色书 ${classification.charCount}`;
+
+        const modalEl = overlay.querySelector('.wbo-modal');
+        if (modalEl instanceof HTMLElement) applyThemeClass(modalEl);
+
+        const characters = getCharactersInMemory();
+        const scanPrompt = computeScanPromptState({
+            worldNames: [...classification.byName.keys()],
+            characters,
+            bindingMap: bindingMap || new Map(),
+            settings,
+        });
+
+        const scanBtn = overlay.querySelector('#wbo-mgr-scan-btn');
+        const scanLbl = overlay.querySelector('#wbo-mgr-scan-label');
+        const scanBadge = overlay.querySelector('#wbo-mgr-scan-badge');
+        if (scanBtn) scanBtn.classList.remove('is-active');
+        if (scanLbl) scanLbl.textContent = '扫描';
+        if (scanBadge) {
+            if (scanPrompt.badgeCount > 0) {
+                scanBadge.textContent = String(scanPrompt.badgeCount);
+                scanBadge.hidden = false;
+                scanBtn?.setAttribute('aria-label', `扫描（${scanPrompt.badgeCount} 项待处理）`);
+            } else {
+                scanBadge.hidden = true;
+                scanBtn?.removeAttribute('aria-label');
+            }
+        }
+
+        const promptEl = overlay.querySelector('#wbo-mgr-scan-prompt');
+        if (promptEl instanceof HTMLElement) {
+            if (scanPrompt.shouldShowPrompt) {
+                const actionLabel = scanPrompt.promptKind === 'manual_scan' ? '立即扫描' : '查看处理';
+                const targetTab = scanPrompt.sameNameNeedConfirmCount > 0 ? 'same_name' : '';
+                promptEl.hidden = false;
+                promptEl.innerHTML = `
+                <span class="wbo-mgr-scan-prompt-text">${esc(scanPrompt.promptMessage)}</span>
+                <button type="button" class="wbo-link-btn wbo-mgr-scan-prompt-btn" data-action="open-scan-prompt-action" data-scan-tab="${esc(targetTab)}">${esc(actionLabel)}</button>
+            `;
+            } else {
+                promptEl.hidden = true;
+                promptEl.innerHTML = '';
+            }
+        }
+
+        const manageGroupsBtn = overlay.querySelector('#wbo-mgr-manage-groups-btn');
+        if (manageGroupsBtn instanceof HTMLElement) {
+            manageGroupsBtn.hidden = !hasCustomGroups;
+        }
+
+        const pills = [
+            {
+                id: SPECIAL_GROUPS.DEFAULT,
+                label: settings.showCharBooks ? '全部' : '非角色书',
+                count: settings.showCharBooks ? classification.totalCount : classification.nonCharCount,
+            },
+            ...(classification.pinnedCount > 0 || settings.activeFilterGroupId === SPECIAL_GROUPS.PINNED
+                ? [{
+                    id: SPECIAL_GROUPS.PINNED,
+                    label: '★ 已收藏',
+                    count: classification.pinnedCount || 0,
+                }]
+                : []),
+            ...orderedSections
+                .filter((sec) => !(sec.kind === 'ungrouped' && !hasCustomGroups) && !(sec.kind === 'character' && !settings.showCharBooks))
+                .map((sec) => ({
+                    id: sec.id,
+                    label: sec.name,
+                    color: sec.kind === 'custom' ? sec.color : undefined,
+                    count: sec.books.length,
+                })),
+        ];
+
+        const showGroupBar = pills.length > 1;
+        const groupBarEl = overlay.querySelector('#wbo-mgr-groupbar');
+        const listCreateBtn = overlay.querySelector('#wbo-mgr-list-create-btn');
+        if (groupBarEl instanceof HTMLElement) groupBarEl.hidden = !showGroupBar;
+        if (listCreateBtn instanceof HTMLElement) listCreateBtn.hidden = showGroupBar;
+
+        const pillsEl = overlay.querySelector('#wbo-mgr-pills');
+        if (pillsEl) {
+            pillsEl.innerHTML = showGroupBar
+                ? pills
+                    .map((p) => {
+                        const active = settings.activeFilterGroupId === p.id;
+                        const dot = p.color ? `<span class="wbo-pill-dot" style="background:${esc(p.color)}"></span>` : '';
+                        return `
+                        <button type="button"
+                            class="wbo-pill${active ? ' is-active' : ''}"
+                            data-action="select-filter"
+                            data-group-id="${esc(p.id)}">
+                            ${dot}<span>${esc(p.label)}</span><span class="wbo-pill-count">${p.count}</span>
+                        </button>
+                    `;
+                    })
+                    .join('')
+                : '';
+        }
+
+        syncManagerComboStripUi();
+        syncManagerSearchBarUi();
+        if (backgroundCatchUp && _activePreviewControllers.size > 0) {
+            panel.hasPendingDeferredListRender = true;
+        } else {
+            panel.hasPendingDeferredListRender = false;
+            renderManagerGroupsListOnly();
+        }
+        // WHY: render reads the existing scroll anchor; measuring pills before it forced a second layout.
+        syncManagerPillsExpansion(overlay, settings.groupPanelExpanded);
+        panel.syncFloatingGroupManager?.();
+    }
+
+    function scheduleDeferredGroupMaterialization(listEl) {
+        _managerRowQueue.schedule(listEl, (books, embeddedMatchSet) => {
+            const activeGlobals = getActiveGlobalWorldSet();
+            const currentEditor = getCurrentEditorWorldName();
+            const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
+            return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
+        });
+    }
+
+    /**
+     * Re-render ONLY `#wbo-mgr-groups-list` while preserving scroll position and search input!
+     * @param {{ skipIndicatorSync?: boolean }} [options]
+     * @returns {boolean} true if the list DOM was rebuilt, false if skipped
+     */
+    function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
+        panel.hasPendingDeferredListRender = false;
+        if (!_callbacks) return false;
+        const listEl = document.getElementById('wbo-mgr-groups-list');
+        if (!listEl) return false;
+
+        const { settings, classification, bindingMap } = _callbacks.getState();
+        const embeddedMatchSet = new Set();
+        if (bindingMap instanceof Map) {
+            const realBoundAvatars = new Set();
+            for (const owners of bindingMap.values()) {
+                for (const o of owners || []) {
+                    if (o && !o.orphan && o.source !== 'embedded' && o.avatar) {
+                        realBoundAvatars.add(o.avatar);
+                    }
+                }
+            }
+            for (const [worldName, owners] of bindingMap.entries()) {
+                for (const o of owners || []) {
+                    if (o && !o.orphan && o.source === 'embedded' && realBoundAvatars.has(o.avatar)) {
+                        embeddedMatchSet.add(worldName);
+                    }
+                }
+            }
+        }
+        const q = panel.searchQuery.trim();
+        const orderedSections = classification.orderedSections || [];
+        const liveGroupById = new Map((settings.groups || []).map((g) => [g.id, g]));
+
+        const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
+        const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'editor'));
+        const searchOpts = {
+            searchBookName: settings.mgrSearchInBookName !== false,
+            searchCharName: settings.mgrSearchInCharName !== false,
+            splitSpaces: Boolean(settings.mgrSearchSplitSpaces),
+        };
+
+        const currentEditor = getCurrentEditorWorldName();
+        const activeGlobals = getActiveGlobalWorldSet();
+        const filterId = settings.activeFilterGroupId;
+        const isAllView = filterId === SPECIAL_GROUPS.ALL || (filterId === SPECIAL_GROUPS.DEFAULT && settings.showCharBooks);
+        // Overview views (all / default) always surface the pinned blocks, even when character books are hidden.
+        const isOverviewView = filterId === SPECIAL_GROUPS.ALL || filterId === SPECIAL_GROUPS.DEFAULT;
+        const activeGlobalKey = isOverviewView ? JSON.stringify([...activeGlobals]) : '';
+        // Read LIVE collapse & hidden-group state from `settings` (never stale cached `classification`!)
+        const structSig = JSON.stringify([
+            q,
+            panel.batchMode,
+            currentEditor || '',
+            activeGlobalKey,
+            getCurrentCharacterAvatar() || '',
+            settings.activeFilterGroupId,
+            settings.charBookTitleMode,
+            settings.aliasTitleMode,
+            settings.managerBookShortcut,
+            Boolean(settings.showCharBooks),
+            Boolean(settings.charGroupCollapsed),
+            Boolean(settings.currentCharGroupCollapsed),
+            Boolean(settings.activeGlobalGroupCollapsed),
+            Boolean(settings.ungroupedCollapsed),
+            Boolean(settings.pinnedGroupCollapsed),
+            searchOpts.searchBookName,
+            searchOpts.searchCharName,
+            Boolean(settings.mgrSearchInEntries),
+            searchOpts.splitSpaces,
+            [...globalHiddenSet].sort().join(','),
+            [...editorHiddenSet].sort().join(','),
+            [...embeddedMatchSet].sort().join(','),
+            orderedSections.map((sec) => [
+                sec.id,
+                sec.name,
+                sec.color,
+                sec.kind === 'custom' ? Boolean(liveGroupById.get(sec.id)?.collapsed) : false,
+                sec.books.map((b) => `${b.realName}|${b.primaryTitle}|${b.subtitle}|${b.note}|${b.isPinned ? 1 : 0}`).join(','),
+            ]),
+        ]);
+        if (structSig === panel.lastModalListSig && listEl.childElementCount > 0) {
+            if (!skipIndicatorSync) {
+                syncEmbeddedPanelIndicators();
+            }
+            return false;
+        }
+        panel.lastModalListSig = structSig;
+        listEl.dataset.wboActiveGlobals = activeGlobalKey;
+
+        const scrollHost = getManagerScrollHost(listEl);
+        // WHY: a new empty list has no scroll anchor; reading scrollTop here forced header layout before row insertion.
+        const prevScroll = listEl.childElementCount > 0 ? scrollHost.scrollTop : 0;
+        _renderedGroupBooksMap.clear();
+        // 旧一轮的占位/队列全部作废（H3）：新 DOM 只能由本轮重新登记。
+        _managerRowQueue.reset();
+        const hasCustomGroups = classification.customGroups.length > 0;
+        const includeCharExplicitly = filterId === SPECIAL_GROUPS.CHARACTER || isAllView;
+        const currentChatAvatar = getCurrentCharacterAvatar();
+        const currentCharBooks = isOverviewView && currentChatAvatar
+            ? [...(classification.byName?.values?.() || [])].filter((book) =>
+                book?.charOwners?.some((owner) => owner.avatar === currentChatAvatar)
+                && (!q || matchesSearch(book, q, searchOpts)))
+            : [];
+        const currentCharBookNames = new Set(currentCharBooks.map((book) => book.realName));
+        const activeGlobalBooks = isOverviewView
+            ? [...activeGlobals].map((name) => classification.byName.get(name)).filter((book) =>
+                book && !book.isInCharGroup && !currentCharBookNames.has(book.realName)
+                && (!q || matchesSearch(book, q, searchOpts)))
+            : [];
+        const activeGlobalNames = new Set(activeGlobalBooks.map((book) => book.realName));
+
+        /** @type {Array<{ type: 'raw', html: string, isMovable?: boolean } | { type: 'section', id: string, name: string, color: string, collapsed: boolean, isCustom: boolean, isSingleView: boolean, isMovable: boolean, charBookTitleMode?: string, hiddenInGlobal?: boolean, hiddenInEditor?: boolean, books: Array<any> }>} */
+        const renderSpecs = [];
+
+        const pushSectionSpec = (sec, { isSingleView = false, isMovable = true, forceOpen = false } = {}) => {
+            if (sec.kind === 'custom') {
+                const books = sec.books.filter((b) => !activeGlobalNames.has(b.realName) && (!q || matchesSearch(b, q, searchOpts)));
+                if (q && books.length === 0) return;
+                const liveCollapsed = Boolean(liveGroupById.get(sec.id)?.collapsed);
+                renderSpecs.push({
+                    type: 'section',
+                    id: sec.id,
+                    name: sec.name,
+                    color: sec.color,
+                    collapsed: (Boolean(q) || isSingleView || forceOpen) ? false : liveCollapsed,
+                    isCustom: true,
+                    isSingleView,
+                    isMovable: isMovable && !isSingleView,
+                    hiddenInGlobal: globalHiddenSet.has(sec.id),
+                    hiddenInEditor: editorHiddenSet.has(sec.id),
+                    books,
+                });
+                return;
+            }
+            if (sec.kind === 'ungrouped') {
+                const books = sec.books.filter((b) => !activeGlobalNames.has(b.realName) && (!q || matchesSearch(b, q, searchOpts)));
+                if ((q || !isSingleView) && books.length === 0) return;
+                renderSpecs.push({
+                    type: 'section',
+                    id: SPECIAL_GROUPS.UNGROUPED,
+                    name: hasCustomGroups ? '未分组' : '非角色世界书',
+                    color: '#8c99a6',
+                    collapsed: (Boolean(q) || isSingleView || forceOpen) ? false : Boolean(settings.ungroupedCollapsed),
+                    isCustom: false,
+                    isSingleView,
+                    isMovable: isMovable && !isSingleView,
+                    hiddenInGlobal: globalHiddenSet.has(SPECIAL_GROUPS.UNGROUPED),
+                    hiddenInEditor: editorHiddenSet.has(SPECIAL_GROUPS.UNGROUPED),
+                    books,
+                });
+                return;
+            }
+            if (sec.kind === 'character' && classification.charCount > 0) {
+                // The chat character's own books lead the character group; the pinned block above
+                // repeats them on purpose.
+                const baseCharBooks = [...sec.books].sort((a, b) =>
+                    Number(currentCharBookNames.has(b.realName)) - Number(currentCharBookNames.has(a.realName)));
+                const matchedCharBooks = q ? baseCharBooks.filter((b) => matchesSearch(b, q, searchOpts)) : baseCharBooks;
+                if (q && matchedCharBooks.length === 0) return;
+                renderSpecs.push({
+                    type: 'section',
+                    id: SPECIAL_GROUPS.CHARACTER,
+                    name: '角色世界书',
+                    color: '#7c8594',
+                    collapsed: (Boolean(q) || isSingleView || forceOpen) ? false : Boolean(settings.charGroupCollapsed),
+                    isCustom: false,
+                    isSingleView,
+                    isMovable: isMovable && !isSingleView,
+                    charBookTitleMode: settings.charBookTitleMode,
+                    hiddenInGlobal: globalHiddenSet.has(SPECIAL_GROUPS.CHARACTER),
+                    hiddenInEditor: editorHiddenSet.has(SPECIAL_GROUPS.CHARACTER),
+                    books: matchedCharBooks,
+                });
+            }
+        };
+
+        /** Pinned overview blocks: current chat character's books, then the mounted globals. */
+        const pushOverviewPinnedSections = () => {
+            if (currentCharBooks.length > 0) {
+                renderSpecs.push({
+                    type: 'section',
+                    id: CURRENT_CHAR_BOOK_SECTION_ID,
+                    name: '当前角色世界书',
+                    color: '#b98cd6',
+                    // Foldable like every other group, expanded by default.
+                    collapsed: Boolean(settings.currentCharGroupCollapsed),
+                    isCustom: false,
+                    isSingleView: false,
+                    isMovable: false,
+                    books: currentCharBooks,
+                });
+            }
+            if (activeGlobalBooks.length > 0) {
+                renderSpecs.push({
+                    type: 'section',
+                    id: ACTIVE_GLOBAL_SECTION_ID,
+                    name: '已开启的全局世界书',
+                    color: '#6b8d85',
+                    collapsed: Boolean(settings.activeGlobalGroupCollapsed),
+                    isCustom: false,
+                    isSingleView: false,
+                    isMovable: false,
+                    books: activeGlobalBooks,
+                });
+            }
+        };
+
+        if (filterId === SPECIAL_GROUPS.PINNED) {
+            const pinnedList = q
+                ? (classification.pinnedBooks || []).filter((b) => matchesSearch(b, q, searchOpts))
+                : (classification.pinnedBooks || []);
+            if (pinnedList.length > 0) {
+                renderSpecs.push({
+                    type: 'section',
+                    id: SPECIAL_GROUPS.PINNED,
+                    name: '★ 已收藏',
+                    color: '#e09f3e',
+                    // WHY: The favorites pill keeps its fold control and saved state, just like its all-view block (R7).
+                    collapsed: Boolean(q) ? false : Boolean(settings.pinnedGroupCollapsed),
+                    isCustom: false,
+                    isSingleView: false,
+                    isMovable: false,
+                    books: pinnedList,
+                });
+            } else {
+                renderSpecs.push({
+                    type: 'raw',
+                    html: `<div class="wbo-empty-hint">${q ? '已收藏中无匹配世界书' : '暂无已收藏的世界书，点击书行右侧 ★ 即可收藏'}</div>`,
+                });
+            }
+        } else if (isAllView) {
+            pushOverviewPinnedSections();
+            const charSec = orderedSections.find((section) => section.kind === 'character');
+            if (charSec) pushSectionSpec(charSec, { isMovable: false });
+            const pinnedList = (classification.pinnedBooks || []).filter((book) =>
+                !activeGlobalNames.has(book.realName) && (!q || matchesSearch(book, q, searchOpts)));
+            if (pinnedList.length > 0) {
+                renderSpecs.push({
+                    type: 'section',
+                    id: SPECIAL_GROUPS.PINNED,
+                    name: '★ 已收藏',
+                    color: '#e09f3e',
+                    collapsed: Boolean(q) ? false : Boolean(settings.pinnedGroupCollapsed),
+                    isCustom: false,
+                    isSingleView: false,
+                    isMovable: false,
+                    books: pinnedList,
+                });
+            }
+            orderedSections.forEach((section) => {
+                if (section.kind !== 'character') pushSectionSpec(section);
+            });
+        } else {
+            if (isOverviewView) pushOverviewPinnedSections();
+            if (filterId === SPECIAL_GROUPS.DEFAULT && !settings.showCharBooks && currentEditor) {
+                const editingMeta = classification.byName.get(currentEditor);
+                if (editingMeta?.isInCharGroup && (!q || matchesSearch(editingMeta, q, searchOpts))) {
+                    renderSpecs.push({
+                        type: 'raw',
+                        html: `<div class="wbo-mgr-bare-editing">${renderBookRowHtml(editingMeta, activeGlobals, currentEditor, embeddedMatchSet, settings.managerBookShortcut)}</div>`,
+                    });
+                }
+            }
+            orderedSections.forEach((sec) => {
+                if (sec.kind === 'custom') {
+                    if (filterId !== SPECIAL_GROUPS.DEFAULT && filterId !== sec.id) return;
+                    pushSectionSpec(sec, { isSingleView: filterId === sec.id, isMovable: filterId !== sec.id });
+                    return;
+                }
+                if (sec.kind === 'ungrouped') {
+                    if (filterId !== SPECIAL_GROUPS.DEFAULT && filterId !== SPECIAL_GROUPS.UNGROUPED) return;
+                    pushSectionSpec(sec, { isSingleView: filterId === SPECIAL_GROUPS.UNGROUPED, isMovable: filterId !== SPECIAL_GROUPS.UNGROUPED });
+                    return;
+                }
+                if (sec.kind === 'character' && classification.charCount > 0) {
+                    if (includeCharExplicitly) {
+                        pushSectionSpec(sec, { isSingleView: filterId === SPECIAL_GROUPS.CHARACTER, isMovable: false });
+                    } else if (filterId === SPECIAL_GROUPS.DEFAULT && q) {
+                        const matchedCharBooks = sec.books.filter((b) => matchesSearch(b, q, searchOpts));
+                        if (matchedCharBooks.length > 0) {
+                            renderSpecs.push({
+                                type: 'raw',
+                                html: `
+                                <div class="wbo-char-match-bar">
+                                    <span>已隐藏的角色书中有 ${matchedCharBooks.length} 项匹配</span>
+                                    <button type="button" class="wbo-link-btn" data-action="reveal-char-books">查看</button>
+                                </div>
+                            `,
+                            });
+                        }
+                    }
+                }
+            });
+        }
+
+        const visibleMovableIds = renderSpecs
+            .filter((s) => s.type === 'section' && s.isMovable)
+            .map((s) => s.id);
+        panel.renderedMovableSectionIds = visibleMovableIds;
+        const boundsMap = getVisibleSectionMoveBounds(visibleMovableIds);
+
+        // 懒渲染预算：搜索 / 批量模式下必须完整（要按行做匹配与多选），单组视图本来只有一组。
+        // WHY: Truncating a scrolled list clamps scrollTop before deferred rows can restore its height.
+        const deferAllowed = !q && !panel.batchMode && prevScroll === 0;
+        const sections = renderSpecs.map((spec) => {
+            if (spec.type === 'raw') return spec.html;
+            const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;
+            const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed;
+            return renderGroupSectionHtml({
+                shortcutAction: settings.managerBookShortcut,
+                id: spec.id,
+                name: spec.name,
+                color: spec.color,
+                collapsed: spec.collapsed,
+                isCustom: spec.isCustom,
+                isSingleView: spec.isSingleView,
+                hideOrderActions: !spec.isMovable,
+                charBookTitleMode: spec.charBookTitleMode,
+                hiddenInGlobal: spec.hiddenInGlobal,
+                hiddenInEditor: spec.hiddenInEditor,
+                canMoveUp: Boolean(bnd?.canMoveUp),
+                canMoveDown: Boolean(bnd?.canMoveDown),
+                books: spec.books,
+                activeGlobals,
+                currentEditor,
+                embeddedMatchSet,
+                deferRows,
+            });
+        });
+        // Drop batch selections that fell outside the active search/filter before counts or actions use them.
+        pruneBatchSelectionToVisible();
+
+        if (q && !settings.mgrSearchInEntries) {
+            sections.push(`
+            <div class="wbo-entry-search-hint-bar">
+                <span>想在条目正文中找「${esc(q)}」？</span>
+                <button type="button" class="wbo-btn wbo-entry-search-hint-btn" data-action="enable-and-run-entry-search">
+                    <i class="fa-solid fa-magnifying-glass"></i> 搜条目内容
+                </button>
+            </div>
+        `);
+        }
+
+        panel.lastRenderedSearchQuery = panel.searchQuery;
+        destroyAllPreviewControllers();
+        listEl.innerHTML = sections.length > 0
+            ? sections.join('')
+            : (q && settings.mgrSearchInEntries
+                ? '<div class="wbo-empty-hint">按回车或点上方「搜索」开始检索条目内容</div>'
+                : '<div class="wbo-empty-hint">无匹配世界书</div>');
+
+        // First paint contains a bounded set of rows; append remaining rows after that paint.
+        scheduleDeferredGroupMaterialization(listEl);
+
+        // WHY: Setting even scrollTop=0 forces layout before the remaining UI writes on a cold open.
+        if (prevScroll > 0) scrollHost.scrollTop = prevScroll;
+        syncBatchBarUi();
+        return true;
+    }
+
+    return {
+        bindFloatingManagerTools,
+        confirmDiscardDirtyPreviewEditors,
+        destroyAllPreviewControllers,
+        getRenderedGroupBookNames,
+        getVisibleBatchSelectedNames,
+        hasAnyDirtyPreviewEditor,
+        invalidatePreviewCache,
+        isEntryGroupingAvailable,
+        openEntryGroupsForBook,
+        refreshManagerModalContent,
+        renderManagerGroupsListOnly,
+        setPreviewCache,
+        syncBatchBarUi,
+        syncManagerPillsExpansion,
+        syncPreviewEntryGrouping,
+        toggleInlineBookPreview,
+    };
+}
