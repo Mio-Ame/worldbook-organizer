@@ -21,7 +21,10 @@ export function getPanelSourcePaths() {
     const panelSources = readdirSync(new URL('../src/', import.meta.url))
         .filter((name) => /^panel(?:-[a-z-]+)?\.js$/.test(name))
         .map((name) => `../src/${name}`);
-    return [...panelSources, '../src/entry-groups/panel.js'];
+    const entryPanels = readdirSync(new URL('../src/entry-groups/', import.meta.url))
+        .filter((name) => /^panel(?:-[a-z-]+)?\.js$/.test(name))
+        .map((name) => `../src/entry-groups/${name}`);
+    return [...panelSources, ...entryPanels];
 }
 
 export function readPanelSource() {

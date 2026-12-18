@@ -34,7 +34,7 @@ test('native group undo and switch chrome are reset without backdrop filtering',
 });
 
 test('entry-groups host modal palette samples real host colors and uses a contrast-safe foreground fallback', () => {
-    const panel = read('src/entry-groups/panel.js');
+    const panel = read('src/entry-groups/panel-theme.js');
     assert.match(panel, /document\.getElementById\('WorldInfo'\), document\.querySelector\('\.drawer-content'\)/);
     assert.match(panel, /const style = getComputedStyle\(candidate\);/);
     assert.match(panel, /wegContrastRatio\(foreground, background\) >= 4\.5/);

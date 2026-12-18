@@ -5,7 +5,7 @@ import test from 'node:test';
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 test('audit 2.35.486 round 2: entry-group toggle/batch/collapse are local and UID-free', () => {
-    const panel = read('src/entry-groups/panel.js');
+    const panel = read('src/entry-groups/panel.js') + read('src/entry-groups/panel-entries.js');
     assert.match(panel, /function syncEntryToggleResultInPlace/);
     assert.match(panel, /function syncBatchSelectionUiInPlace/);
     assert.match(panel, /wrap\?\.classList\.toggle\('is-expanded', expanded\)|card\.classList\.toggle\('is-collapsed', collapsed\)/);
@@ -45,7 +45,7 @@ test('audit 2.35.486 round 2: core algorithms and guards stay fixed', () => {
 });
 
 test('audit 2.35.486 round 2: font/theme/portal/scroll cleanup wiring', () => {
-    assert.match(read('src/entry-groups/panel.js'), /applyPanelFontToElement\(modalEl, null, settings\.mainPanelFont/);
+    assert.match(read('src/entry-groups/panel-theme.js'), /applyPanelFontToElement\(modalEl, null, settings\.mainPanelFont/);
     assert.match(read('src/panel-settings.js'), /\.wbo-modal, \.wbo-theme-scope, \.wbo-stitch-portal-popover, \.weg-modal, \.weg-floating-menu/);
     assert.match(read('src/panel-stitch.js'), /wbo-stitch-group-more-menu wbo-stitch-portal-popover/);
     assert.match(read('styles/10-base-window.css'), /\.wbo-modal,\s*\n\.wbo-theme-scope\s*\{[^}]*user-select:\s*none/);
