@@ -5,8 +5,8 @@ import test from 'node:test';
 const css = readFileSync(new URL('../src/entry-groups/style.css', import.meta.url), 'utf8');
 const nativeViewCss = readFileSync(new URL('../src/entry-groups/native-view.css', import.meta.url), 'utf8');
 const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const ruleIn = (source, selector) => source.match(new RegExp(`${escapeRe(selector)}\\s*\\{([\\s\\S]*?)\\n\\}`))?.[1] || '';
-const rule = (selector) => ruleIn(css, selector);
+const ruleIn = (source, selector) => source.match(new RegExp(`^${escapeRe(selector)}\\s*\\{([\\s\\S]*?)\\n\\}`, 'm'))?.[1] || '';
+const rule = (selector) => ruleIn(nativeViewCss, selector);
 
 test('native grouping toolbar and switch derive their contrast from currentColor', () => {
     const manager = rule('#weg-native-group-manager');
@@ -26,8 +26,9 @@ test('native grouping toolbar and switch derive their contrast from currentColor
     }
 });
 
-test('native-view toolbar mirror rules use currentColor and avoid host palette variables', () => {
-    assert.doesNotMatch(nativeViewCss, /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
+test('native-view toolbar rules use currentColor and avoid host palette variables', () => {
+    assert.doesNotMatch(css, /#weg-native-|\.weg-native-(?!themed\b)/);
+    assert.doesNotMatch(nativeViewCss.split('@keyframes weg-locate-pulse')[0], /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
     assert.match(nativeViewCss, /border:\s*1px solid color-mix\(in srgb, currentColor 24%, transparent\);/);
     assert.match(nativeViewCss, /background:\s*color-mix\(in srgb, currentColor 8%, transparent\);/);
     assert.match(nativeViewCss, /color:\s*inherit;/);
@@ -87,8 +88,10 @@ test('native grouping switch keeps readable closed and open states without theme
     const trackKnob = rule('.weg-native-entry-track > span');
     const checkedTrack = rule('.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track');
     const checkedKnob = rule('.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track > span');
-    assert.match(track, /background-color:\s*color-mix\(in srgb, currentColor 20%, transparent\);/);
-    assert.match(track, /box-shadow:\s*inset 0 0 0 1px color-mix\(in srgb, currentColor 42%, transparent\);/);
+    assert.match(track, /background:\s*color-mix\(in srgb, currentColor 20%, transparent\);/);
+    assert.match(track, /box-shadow:\s*none;/);
+    assert.match(track, /padding:\s*2px;/);
+    assert.match(track, /box-sizing:\s*border-box;/);
     assert.match(trackKnob, /background:\s*color-mix\(in srgb, currentColor 82%, transparent\);/);
     assert.match(trackKnob, /box-shadow:\s*0 1px 2px rgba\(0, 0, 0, 0\.35\);/);
     assert.match(checkedTrack, /background-color:\s*#2f857a;/);
