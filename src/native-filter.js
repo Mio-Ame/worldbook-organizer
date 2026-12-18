@@ -3377,17 +3377,19 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 if (!gid) return true;
                 // 248 / ②: 合成块（全局 / 已收藏）没有保存键时必须默认折叠（AGENTS §0 R7）。
                 // 有显式保存键才按用户的选择；expandedBlock 因此不会在无键时变成 __globals__。
+                const view = String(listEl.dataset.wboActivePill || '');
+                if (isolated && gid === EDITOR_GLOBALS_GROUP_ID && view && view !== EDITOR_GLOBALS_GROUP_ID) {
+                    return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
+                }
                 const synthetic = gid === EDITOR_GLOBALS_GROUP_ID || gid === SPECIAL_GROUPS.PINNED;
-                const savedFold = readDropdownGroupFold(gid, { isolated: isolated || synthetic });
-                if (savedFold === undefined && synthetic) return false;
-                if (isolated && gid === EDITOR_GLOBALS_GROUP_ID) {
-                    const view = String(listEl.dataset.wboActivePill || '');
-                    if (view && view !== EDITOR_GLOBALS_GROUP_ID) {
-                        return readDropdownGroupFold(`${EDITOR_GLOBALS_GROUP_ID}@${view}`, { isolated: true }) === false;
-                    }
+                const savedFold = readDropdownGroupFold(gid, { isolated });
+                if (savedFold === undefined && synthetic) {
+                    return isolated && gid === view
+                        ? !isDropdownGroupCollapsed(gid, { isolated: true, activePill: view })
+                        : false;
                 }
                 return savedFold === undefined
-                    ? !isDropdownGroupCollapsed(gid, { isolated: isolated || synthetic, activePill: String(listEl.dataset.wboActivePill || '') })
+                    ? !isDropdownGroupCollapsed(gid, { isolated, activePill: view })
                     : !savedFold;
             };
             let contentH = 0;

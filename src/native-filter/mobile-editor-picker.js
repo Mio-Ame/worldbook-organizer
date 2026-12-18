@@ -754,6 +754,7 @@ export function openMobileEditorPickerSheet() {
         }
 
         const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;
+        listEl.dataset.wboActivePill = String(activePillId || '');
 
         // Mounted globals get their own foldable section (3+), above the favorites and groups.
         const mobileGlobalBooks = getMobileGlobalBooks();
@@ -764,9 +765,9 @@ export function openMobileEditorPickerSheet() {
             // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
             // single-group view every other block is collapsed unless the user explicitly
             // expanded it before (saved single value === false).
-            const globalsViewKey = activePillId === EDITOR_GLOBALS_GROUP_ID
-                ? EDITOR_GLOBALS_GROUP_ID
-                : `${EDITOR_GLOBALS_GROUP_ID}@${activePillId || SPECIAL_GROUPS.ALL}`;
+            const globalsViewKey = (isIsolated && activePillId !== EDITOR_GLOBALS_GROUP_ID)
+                ? `${EDITOR_GLOBALS_GROUP_ID}@${activePillId}`
+                : EDITOR_GLOBALS_GROUP_ID;
             const savedGlobalsFold = readDropdownGroupFold(globalsViewKey, { isolated: isIsolated });
             const collapsed = !q && (isIsolated
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
@@ -921,7 +922,6 @@ export function openMobileEditorPickerSheet() {
         disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        listEl.dataset.wboActivePill = String(activePillId || '');
         applyPickerListCap(listEl, { isolated: isIsolated });
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
