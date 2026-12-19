@@ -743,6 +743,7 @@ export function createManagerList(panel, {
         const stitchPairBtn = overlay.querySelector('#wbo-batch-stitch-pair-btn');
         const comparePairBtn = overlay.querySelector('#wbo-batch-compare-pair-btn');
         const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
+        const exportBtn = overlay.querySelector('#wbo-batch-export-btn');
         const delBtn = overlay.querySelector('#wbo-batch-del-btn');
         if (batchBtn) batchBtn.classList.toggle('is-active', panel.batchMode);
         if (batchBar instanceof HTMLElement) batchBar.hidden = !panel.batchMode;
@@ -777,6 +778,10 @@ export function createManagerList(panel, {
         if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = count === 0;
         if (ungroupBtn instanceof HTMLButtonElement) ungroupBtn.disabled = count === 0;
         if (delBtn instanceof HTMLButtonElement) delBtn.disabled = count === 0;
+        if (exportBtn instanceof HTMLButtonElement) {
+            exportBtn.hidden = !panel.batchMode;
+            exportBtn.disabled = count === 0;
+        }
     }
 
     /** Update the visible rows now, then yield between bounded off-screen batches. */

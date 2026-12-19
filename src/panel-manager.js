@@ -81,6 +81,8 @@ import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-e
 import { createManagerList } from './panel-manager-list.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs } from './panel-manager-dialogs.js';
+import { exportBatchWorldbooks, openBatchWorldbookImportDialog } from './batch-worldbook-io.js';
+import { wboIcon } from './icons.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
 // 事件名只好两边各留一份常量（改名必须同时改两处）。
@@ -665,6 +667,10 @@ function openManagerModal() {
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
                     </button>
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-action="batch-import" title="一次导入多本 JSON 世界书">
+                        ${wboIcon('arrow-down-to-line', 14)}
+                        <span>批量导入</span>
+                    </button>
                 </div>
             </div>
             <div class="wbo-es-history-row wbo-mgr-hist-row" id="wbo-mgr-hist-row" hidden></div>
@@ -683,10 +689,12 @@ function openManagerModal() {
                 <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
                 <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-export-btn" data-action="batch-export" disabled>${wboIcon('arrow-up-right', 14)} 导出选中</button>
                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
                 <button type="button" class="wbo-btn" data-action="toggle-batch-mode">完成</button>
             </div>
         </div>
+        <input type="file" id="wbo-batch-import-input" multiple accept=".json,application/json" hidden>
         <div class="wbo-groups-list wbo-mgr-list" id="wbo-mgr-groups-list"></div>
     </div><div class="wbo-mgr-floating-tools" id="wbo-mgr-floating-tools" role="region" aria-label="世界书工具" hidden></div>`;
 
@@ -1313,6 +1321,15 @@ function openManagerModal() {
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
+            case 'batch-import': {
+                modal.querySelector('#wbo-batch-import-input')?.click();
+                break;
+            }
+            case 'batch-export': {
+                const books = getVisibleBatchSelectedNames();
+                if (books.length > 0) await exportBatchWorldbooks(books);
+                break;
+            }
             case 'reveal-char-books': {
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('显示角色书'))) return;
                 // 管理器里点"显示角色书"= 总开关：显隐 + 两个下拉的排除列表一起放开，
@@ -1768,6 +1785,13 @@ function openManagerModal() {
                 break;
             }
         }
+    });
+
+    modal.querySelector('#wbo-batch-import-input')?.addEventListener('change', async (ev) => {
+        const input = ev.currentTarget;
+        const files = Array.from(input?.files || []);
+        if (input instanceof HTMLInputElement) input.value = '';
+        if (files.length > 0) await openBatchWorldbookImportDialog(files);
     });
 
     refreshManagerModalContent();

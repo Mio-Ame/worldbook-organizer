@@ -119,6 +119,51 @@ export function collectPrimaryCardCleanupCandidates(targetBooks, metaMap) {
     return [...candidates.values()].map((candidate) => ({ ...candidate, books: [...candidate.books] }));
 }
 
+/** Retained books from the same visible duplicate group that can receive this primary binding. */
+export function getPrimaryRebindTargets(candidate, targetBooks, groups) {
+    const targetSet = new Set(targetBooks || []);
+    const retained = new Set();
+    for (const book of candidate?.books || []) {
+        for (const group of groups || []) {
+            if (!Array.isArray(group) || !group.includes(book)) continue;
+            for (const name of group) {
+                if (name && !targetSet.has(name)) retained.add(name);
+            }
+        }
+    }
+    return [...retained];
+}
+
+/** Strict set comparison used before a migration can authorize deleting a source book. */
+export function samePrimaryBindingSet(expectedAvatars, liveAvatars) {
+    const expected = new Set(Array.from(expectedAvatars || [], (avatar) => String(avatar ?? '').trim()).filter(Boolean));
+    const live = new Set(Array.from(liveAvatars || [], (avatar) => String(avatar ?? '').trim()).filter(Boolean));
+    return expected.size === live.size && [...expected].every((avatar) => live.has(avatar));
+}
+
+/** Settle only one source-book's migrations after its binding and directory checks finish. */
+export function settleDedupBookRebindings(cleanupResult, bookRebound, { verified = false, partialRebound = [] } = {}) {
+    const destination = verified ? cleanupResult.rebound : cleanupResult.partialRebound;
+    destination.push(...bookRebound, ...partialRebound);
+    return destination;
+}
+
+/** Match a user-confirmed file identifier exactly and reject case-folded collisions. */
+export function hasUniqueExactWorldbookName(directoryNames, expectedName) {
+    if (!Array.isArray(directoryNames)) return false;
+    const exactName = String(expectedName ?? '').trim();
+    if (!exactName) return false;
+    const foldedName = exactName.toLocaleLowerCase();
+    let exactMatches = 0;
+    let foldedMatches = 0;
+    for (const rawName of directoryNames) {
+        const name = String(rawName ?? '').trim();
+        if (name === exactName) exactMatches += 1;
+        if (name.toLocaleLowerCase() === foldedName) foldedMatches += 1;
+    }
+    return exactMatches === 1 && foldedMatches === 1;
+}
+
 /** Return the two high-risk reasons that must be shown before optional card deletion. */
 export function getPrimaryCardCleanupWarnings(candidate, targetBooks, groups, metaMap) {
     const targetSet = new Set(targetBooks || []);
