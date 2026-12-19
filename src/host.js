@@ -1612,7 +1612,11 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
  * @param {{ deferRefresh?: boolean }} [opts]
  * @returns {Promise<{ ok: boolean, name?: string, error?: string }>}
  */
-export async function saveWorldbookFromImport(worldName, payload, { deferRefresh = false } = {}) {
+export async function saveWorldbookFromImport(worldName, payload, {
+    deferRefresh = false,
+    batchConflictCheck = false,
+    expectedExistingName = '',
+} = {}) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return { ok: false, error: '世界书名称为空' };
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
@@ -1630,6 +1634,21 @@ export async function saveWorldbookFromImport(worldName, payload, { deferRefresh
 
     return withWorldbookWriteLock(clean, async () => {
         try {
+            if (batchConflictCheck) {
+                const directoryNames = await fetchWorldbookDirectoryNames();
+                if (!Array.isArray(directoryNames)) {
+                    return { ok: false, name: clean, error: '无法核对最新世界书目录，已阻止导入写入' };
+                }
+                const liveName = directoryNames.find((name) => String(name).trim().toLocaleLowerCase() === clean.toLocaleLowerCase()) || '';
+                const expected = String(expectedExistingName ?? '').trim();
+                if (expected) {
+                    if (!liveName || liveName.toLocaleLowerCase() !== expected.toLocaleLowerCase()) {
+                        return { ok: false, name: clean, error: '已确认覆盖的世界书状态发生变化，已阻止写入' };
+                    }
+                } else if (liveName) {
+                    return { ok: false, name: clean, conflict: true, conflictName: liveName, error: '导入期间出现同名世界书，已阻止覆盖；请重试' };
+                }
+            }
             const copy = deepClone(payload);
             await saveFn(clean, copy, true);
             if (!deferRefresh && typeof updateListFn === 'function') {
@@ -2531,6 +2550,151 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
             }
         }
     }
+}
+
+export async function fetchWorldbookDirectoryNames() {
+    const postJson = async (path) => {
+        try {
+            const res = await fetch(path, {
+                method: 'POST',
+                headers: buildRequestHeaders(),
+                body: '{}',
+            });
+            return res.ok ? await res.json() : null;
+        } catch {
+            return null;
+        }
+    };
+    const catalog = await postJson('/api/worldinfo/list');
+    if (Array.isArray(catalog) && catalog.every((book) => typeof book?.file_id === 'string')) {
+        return [...new Set(catalog.map((book) => String(book.file_id).trim()).filter(Boolean))];
+    }
+    const settings = await postJson('/api/settings/get');
+    if (Array.isArray(settings?.world_names)) {
+        return [...new Set(settings.world_names.map((name) => String(name ?? '').trim()).filter(Boolean))];
+    }
+    return null;
+}
+
+/** Fresh, low-concurrency binding summary for the explicit dedup deletion guard. */
+export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onProgress } = {}) {
+    const cleanWorld = String(worldName ?? '').trim();
+    if (!cleanWorld) return { ok: false, avatars: [], error: '世界书名称为空' };
+    const characters = getCharactersInMemory();
+    const targets = (Array.isArray(characters) ? characters : [])
+        .map((card) => ({ avatar: String(card?.avatar ?? '').trim(), name: String(card?.name || card?.data?.name || '').trim() }))
+        .filter((card) => card.avatar);
+    if (targets.length === 0) return { ok: true, avatars: [], total: 0 };
+
+    const batchSize = isLowMemMobile() ? 1 : 2;
+    const scanned = [];
+    let done = 0;
+    for (let index = 0; index < targets.length; index += batchSize) {
+        const batch = targets.slice(index, index + batchSize);
+        const summaries = await Promise.all(batch.map(async (target) => {
+            const full = await fetchFullCharacterOnDemand(target.avatar, { fresh: true, allowUnshallow: false });
+            if (full?.avatar !== target.avatar || !full.data || full.shallow) return null;
+            const rawPrimary = full.data?.extensions?.world;
+            return {
+                avatar: target.avatar,
+                primary: typeof rawPrimary === 'string' && rawPrimary.trim() ? rawPrimary.trim() : null,
+            };
+        }));
+        for (let batchIndex = 0; batchIndex < batch.length; batchIndex += 1) {
+            done += 1;
+            onProgress?.(done, targets.length, batch[batchIndex].name);
+            if (!summaries[batchIndex]) {
+                return { ok: false, avatars: [], error: '无法完整重新核对角色主绑定，已阻止删除' };
+            }
+            scanned.push(summaries[batchIndex]);
+        }
+        if (done < targets.length) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return {
+        ok: true,
+        avatars: scanned
+            .filter((card) => card.primary === cleanWorld)
+            .map((card) => String(card.avatar ?? '').trim())
+            .filter(Boolean),
+        total: done,
+    };
+}
+
+/**
+ * Rebind a reviewed primary character worldbook under the shared per-avatar write lock.
+ * Both source and target are re-read immediately before the write and the binding is read back
+ * before the caller may delete the old book.
+ * @param {string} avatar
+ * @param {string} targetWorldName
+ * @param {string} expectedPrimary
+ * @param {Record<string, any> | null} [settings]
+ */
+export async function rebindPrimaryWorldbookForDedup(avatar, targetWorldName, expectedPrimary, settings = null) {
+    const cleanAvatar = String(avatar ?? '').trim();
+    const cleanTarget = String(targetWorldName ?? '').trim();
+    const expected = String(expectedPrimary ?? '').trim();
+    if (!cleanAvatar || !cleanTarget || !expected) return { ok: false, error: '改绑信息不完整' };
+
+    return withCharacterWorldbookBindingLock(cleanAvatar, async () => {
+        const live = await inspectCharacterWorldbookBinding(cleanAvatar);
+        if (!live) return { ok: false, error: '无法重新读取角色卡主绑定' };
+        if (live.primary !== expected) return { ok: false, stale: true, error: '角色卡主绑定已变化，已阻止删除原世界书' };
+
+        const diskNames = await fetchWorldbookDirectoryNames();
+        if (!Array.isArray(diskNames)) return { ok: false, error: '无法核对最新世界书目录，已阻止改绑' };
+        const matchedTarget = diskNames.find((name) => name.toLocaleLowerCase() === cleanTarget.toLocaleLowerCase());
+        if (!matchedTarget) return { ok: false, error: '保留目标世界书已不存在，已阻止删除原世界书' };
+
+        const ctx = getHostContext();
+        await ensureWorldInfoModule();
+        const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+        if (typeof updateListFn === 'function') await updateListFn();
+        if (!hasWorldbookForBinding(matchedTarget)) {
+            return { ok: false, error: '宿主列表未确认保留目标世界书，已阻止删除原世界书' };
+        }
+
+        const write = await bindWorldbookToCharacter(cleanAvatar, matchedTarget, {
+            kind: 'primary',
+            expectedPrimary: live.primary,
+            settings: settings || getSettings(),
+            _bypassPendingLock: true,
+        });
+        if (!write?.ok) {
+            const afterFailedWrite = await inspectCharacterWorldbookBinding(cleanAvatar);
+            const changed = Boolean(afterFailedWrite && afterFailedWrite.primary !== live.primary);
+            return {
+                ok: false,
+                changed,
+                avatar: cleanAvatar,
+                previous: live.primary,
+                name: afterFailedWrite?.primary || '',
+                error: write?.error || '角色卡主绑定写回失败',
+            };
+        }
+
+        const verified = await inspectCharacterWorldbookBinding(cleanAvatar);
+        if (!verified || verified.primary !== matchedTarget) {
+            return {
+                ok: false,
+                changed: Boolean(verified && verified.primary !== live.primary),
+                avatar: cleanAvatar,
+                previous: live.primary,
+                name: verified?.primary || '',
+                error: '主绑定写回后回读不一致，已阻止删除原世界书',
+            };
+        }
+        try { saveSettings(); } catch (error) {
+            return {
+                ok: false,
+                changed: true,
+                avatar: cleanAvatar,
+                previous: live.primary,
+                name: matchedTarget,
+                error: `角色绑定缓存保存失败：${String(error?.message || error)}`,
+            };
+        }
+        return { ok: true, avatar: cleanAvatar, previous: live.primary, name: matchedTarget };
+    });
 }
 
 /**

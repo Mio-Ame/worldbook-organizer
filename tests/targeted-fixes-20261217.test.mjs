@@ -173,7 +173,7 @@ test('dedup auto-select button text and aria-pressed stay in sync after each tog
     }
 });
 
-test('dedup delete confirmation leaves primary-card cleanup and chat deletion off by default', async () => {
+test('dedup delete confirmation defaults to books only and keeps card cleanup mutually exclusive with rebind', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
     const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
     const characters = [{
@@ -192,14 +192,28 @@ test('dedup delete confirmation leaves primary-card cleanup and chat deletion of
         deleteCheck.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
         fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
 
-        const cleanupToggle = await waitFor(() => dom.doc.querySelector('#wbo-dedup-delete-primary-cards'));
-        assert.equal(cleanupToggle.checked, false);
+        const booksOnly = await waitFor(() => dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]'));
+        assert.equal(booksOnly.checked, true);
+        const rebindPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
+        assert.ok(rebindPlan);
+        const rebindSelect = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
+        assert.ok(rebindSelect);
+        assert.equal(rebindSelect.value, 'Original (1)');
         assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats').checked, false);
         assert.deepEqual([...dom.doc.querySelectorAll('[data-dedup-card-cleanup]')].map((input) => input.value), ['primary.png']);
-        cleanupToggle.checked = true;
-        cleanupToggle.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, true);
+        const cleanupPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="cards"]');
+        booksOnly.checked = false;
+        cleanupPlan.checked = true;
+        cleanupPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
         assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]').hidden, false);
         assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-warning]').hidden, false);
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, true);
+        cleanupPlan.checked = false;
+        rebindPlan.checked = true;
+        rebindPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]').hidden, true);
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, false);
         dom.doc.querySelector('[data-dedup-cancel-delete]').click();
     } finally {
         fixture.close();

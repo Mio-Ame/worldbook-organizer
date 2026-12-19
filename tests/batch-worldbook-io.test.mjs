@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+    buildStoredZip,
+    crc32,
+    exportWorldbooksSequentially,
+    getBatchIoLimits,
+    importWorldbooksSequentially,
+    sanitizeExportFilename,
+    validateBatchImportFiles,
+} from '../src/batch-worldbook-io.js';
+import * as host from '../src/host.js';
+
+const book = (name, extra = {}) => ({ name, entries: { 0: { uid: 0, comment: name, content: 'body' } }, ...extra });
+const file = (name, payload, size = undefined) => ({
+    name,
+    size: size ?? Buffer.byteLength(typeof payload === 'string' ? payload : JSON.stringify(payload)),
+    text: async () => typeof payload === 'string' ? payload : JSON.stringify(payload),
+});
+
+test('batch import preflight skips count, per-file and total-size violations before reading', () => {
+    const files = [file('one.json', book('one'), 4), file('two.json', book('two'), 4), file('huge.json', book('huge'), 9), file('extra.json', book('extra'), 1)];
+    const { items, totalBytes } = validateBatchImportFiles(files, { maxFiles: 3, maxFileBytes: 8, maxTotalBytes: 6 });
+    assert.equal(totalBytes, 4);
+    assert.deepEqual(items.map(({ status, reason }) => [status, reason]), [
+        ['ready', ''],
+        ['skipped', '超过批次总体积上限 6 B'],
+        ['skipped', '超过单文件上限 8 B'],
+        ['skipped', '超过文件数上限 3'],
+    ]);
+    assert.equal(getBatchIoLimits(true).maxFileBytes < getBatchIoLimits(false).maxFileBytes, true);
+});
+
+test('oversized batch import files are recorded and never parsed or written', async () => {
+    let reads = 0;
+    let writes = 0;
+    const result = await importWorldbooksSequentially([file('Large.json', book('Large'), 9)], {
+        limits: { maxFiles: 4, maxFileBytes: 8, maxTotalBytes: 16 },
+        readPayload: async () => { reads += 1; return book('Large'); },
+        saveWorldbook: async () => { writes += 1; return { ok: true }; },
+        yieldBetween: false,
+    });
+    assert.equal(reads, 0);
+    assert.equal(writes, 0);
+    assert.equal(result.results[0].status, 'skipped');
+    assert.match(result.results[0].reason, /单文件上限/);
+});
+
+test('batch import renames repeated names serially with automatic numeric suffixes', async () => {
+    const saved = [];
+    const result = await importWorldbooksSequentially([
+        file('Book.json', book('Book')),
+        file('Book-again.json', book('Book')),
+    ], {
+        policy: 'rename',
+        existingNames: ['Book'],
+        saveWorldbook: async (name) => { saved.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.deepEqual(saved, ['Book (1)', 'Book (2)']);
+    assert.deepEqual(result.summary, { success: 2, skipped: 0, renamed: 2, failed: 0 });
+    assert.deepEqual(result.results.map((item) => item.status), ['renamed', 'renamed']);
+});
+
+test('batch import supports skip, confirmed overwrite, and rejected overwrite', async () => {
+    const calls = [];
+    let confirm = false;
+    const files = [file('Keep.json', book('Keep')), file('Keep2.json', book('Keep'))];
+    const result = await importWorldbooksSequentially(files, {
+        policy: 'overwrite',
+        existingNames: ['Keep'],
+        confirmOverwrite: async ({ targetName }) => { calls.push(`confirm:${targetName}`); return confirm; },
+        saveWorldbook: async (name) => { calls.push(`save:${name}`); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.deepEqual(calls, ['confirm:Keep', 'confirm:Keep']);
+    assert.equal(result.summary.skipped, 2);
+    assert.equal(result.summary.success, 0);
+
+    confirm = true;
+    calls.length = 0;
+    const overwritten = await importWorldbooksSequentially([files[0]], {
+        policy: 'overwrite', existingNames: ['Keep'],
+        confirmOverwrite: async () => true,
+        saveWorldbook: async (name) => { calls.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.deepEqual(calls, ['Keep']);
+    assert.equal(overwritten.results[0].status, 'overwritten');
+
+    const skipped = await importWorldbooksSequentially([file('Keep.json', book('Keep'))], {
+        policy: 'skip', existingNames: ['Keep'],
+        saveWorldbook: async () => assert.fail('skip policy must not write'),
+        yieldBetween: false,
+    });
+    assert.equal(skipped.results[0].status, 'skipped');
+});
+
+test('batch import checks a concurrent conflict before writing and keeps confirmed overwrite scoped', async () => {
+    const attempted = [];
+    const renamed = await importWorldbooksSequentially([file('Race.json', book('Race'))], {
+        policy: 'rename',
+        existingNames: [],
+        saveWorldbook: async (name, _payload, options) => {
+            attempted.push([name, options]);
+            return attempted.length === 1
+                ? { ok: false, conflict: true, conflictName: 'Race', error: 'collision' }
+                : { ok: true, name };
+        },
+        yieldBetween: false,
+    });
+    assert.deepEqual(attempted.map(([name]) => name), ['Race', 'Race (1)']);
+    assert.equal(attempted[0][1].batchConflictCheck, true);
+    assert.equal(attempted[0][1].expectedExistingName, '');
+    assert.equal(renamed.results[0].name, 'Race (1)');
+
+    const overwriteOptions = [];
+    await importWorldbooksSequentially([file('Known.json', book('Known'))], {
+        policy: 'overwrite',
+        existingNames: ['Known'],
+        confirmOverwrite: async () => true,
+        saveWorldbook: async (_name, _payload, options) => {
+            overwriteOptions.push(options);
+            return { ok: true, name: 'Known' };
+        },
+        yieldBetween: false,
+    });
+    assert.equal(overwriteOptions[0].expectedExistingName, 'Known');
+});
+
+test('host batch saver rechecks disk conflicts under the worldbook write lock', async (t) => {
+    const directory = [];
+    const writes = [];
+    const context = {
+        extensionSettings: { worldbook_organizer: {} },
+        getWorldInfoNames: () => directory,
+        saveWorldInfo: async (name, payload) => writes.push([name, payload]),
+        updateWorldInfoList: async () => {},
+    };
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => {
+        if (previousTavern === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = previousTavern;
+    });
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        if (url !== '/api/worldinfo/list') throw new Error(`Unexpected endpoint: ${url}`);
+        return Response.json(directory.map((file_id) => ({ file_id })));
+    });
+
+    directory.push('Conflict');
+    const refused = await host.saveWorldbookFromImport('Conflict', book('Conflict'), {
+        deferRefresh: true, batchConflictCheck: true,
+    });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.conflict, true);
+    assert.equal(writes.length, 0);
+
+    const allowed = await host.saveWorldbookFromImport('Conflict', book('replacement'), {
+        deferRefresh: true, batchConflictCheck: true, expectedExistingName: 'Conflict',
+    });
+    assert.equal(allowed.ok, true);
+    assert.equal(writes.length, 1);
+
+    const stale = await host.saveWorldbookFromImport('Conflict', book('replacement'), {
+        deferRefresh: true, batchConflictCheck: true, expectedExistingName: 'Other',
+    });
+    assert.equal(stale.ok, false);
+    assert.match(stale.error, /状态发生变化/);
+    assert.equal(writes.length, 1);
+});
+
+test('batch import assigns groups and reports independent parse/save failures', async () => {
+    const assignments = [];
+    const result = await importWorldbooksSequentially([
+        file('Grouped.json', book('Grouped')),
+        file('Invalid.json', '{'),
+        file('Rejected.json', book('Rejected')),
+    ], {
+        policy: 'rename',
+        groupId: 'group-a',
+        existingNames: [],
+        saveWorldbook: async (name) => name === 'Rejected' ? { ok: false, error: '宿主保存失败' } : { ok: true, name },
+        assignGroup: (name, groupId) => assignments.push([name, groupId]),
+        yieldBetween: false,
+    });
+    assert.deepEqual(assignments, [['Grouped', 'group-a']]);
+    assert.deepEqual(result.summary, { success: 1, skipped: 0, renamed: 0, failed: 2 });
+    assert.match(result.results[1].reason, /JSON|Unexpected/i);
+    assert.match(result.results[2].reason, /宿主保存失败/);
+});
+
+test('single export is JSON and multi export is a STORE ZIP with valid CRC32 records', async () => {
+    const payloads = new Map([['one', book('one')], ['two', book('two')]]);
+    const loadWorldbook = async (name) => payloads.get(name);
+    const single = await exportWorldbooksSequentially(['one'], { loadWorldbook, yieldBetween: false });
+    assert.equal(single.filename, 'one.json');
+    assert.equal(single.blob.type, 'application/json');
+    assert.equal(JSON.parse(await single.blob.text()).name, 'one');
+
+    const multi = await exportWorldbooksSequentially(['one', 'two'], { loadWorldbook, yieldBetween: false });
+    assert.equal(multi.filename, 'worldbooks.zip');
+    assert.equal(multi.blob.type, 'application/zip');
+    assert.equal(multi.exported[0].data, undefined, 'returned export summary releases retained entry buffers');
+    const bytes = new Uint8Array(await multi.blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    let localCount = 0;
+    while (view.getUint32(offset, true) === 0x04034b50) {
+        const crc = view.getUint32(offset + 14, true);
+        const size = view.getUint32(offset + 18, true);
+        const nameLength = view.getUint16(offset + 26, true);
+        const extraLength = view.getUint16(offset + 28, true);
+        const dataStart = offset + 30 + nameLength + extraLength;
+        const entryBytes = bytes.slice(dataStart, dataStart + size);
+        assert.equal(view.getUint16(offset + 8, true), 0, 'ZIP entries use STORE without compression');
+        assert.equal(view.getUint16(offset + 12, true), 33, 'ZIP local records use a valid DOS date');
+        assert.equal(crc32(entryBytes), crc);
+        localCount += 1;
+        offset = dataStart + size;
+    }
+    assert.equal(localCount, 2);
+    assert.equal(view.getUint32(offset, true), 0x02014b50);
+    assert.equal(view.getUint16(offset + 14, true), 33, 'ZIP central records use a valid DOS date');
+    assert.equal(view.getUint32(bytes.length - 22, true), 0x06054b50);
+    assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+});
+
+test('export filenames clean invalid characters and avoid collisions after cleaning', () => {
+    const used = new Set();
+    assert.equal(sanitizeExportFilename('A/B', used), 'A_B.json');
+    assert.equal(sanitizeExportFilename('A?B', used), 'A_B (1).json');
+    assert.deepEqual([...used], ['A_B.json', 'A_B (1).json']);
+});
+
+test('multi export reports failures and enforces the ZIP total-size limit', async () => {
+    const result = await exportWorldbooksSequentially(['good', 'missing'], {
+        loadWorldbook: async (name) => name === 'good' ? book('good') : null,
+        yieldBetween: false,
+    });
+    assert.ok(result.blob);
+    assert.equal(result.exported.length, 1);
+    assert.equal(result.failed.length, 1);
+    const oversized = await exportWorldbooksSequentially(['good'], {
+        loadWorldbook: async () => book('good'),
+        limits: { maxFiles: 1, maxFileBytes: 1, maxTotalBytes: 1, maxZipBytes: 1 },
+        yieldBetween: false,
+    });
+    assert.equal(oversized.blob, null);
+    assert.match(oversized.error, /超过上限/);
+});
+
+test('buildStoredZip handles empty and malformed input safely', () => {
+    assert.throws(() => buildStoredZip([]), /没有可导出/);
+    assert.throws(() => buildStoredZip([{ filename: 'x.json', data: 'abc' }], { maxBytes: 1 }), /超过上限/);
+});

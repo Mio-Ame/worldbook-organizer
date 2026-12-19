@@ -7,6 +7,8 @@ import {
     collectPrimaryCardCleanupCandidates,
     formatVariantSimilarityText,
     getPrimaryCardCleanupWarnings,
+    getPrimaryRebindTargets,
+    samePrimaryBindingSet,
 } from '../src/dedup-card-safety.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -77,11 +79,26 @@ test('cleanup warns when retained books have no character or a different charact
     assert.deepEqual(getPrimaryCardCleanupWarnings(candidate, ['删除书'], [['删除书', '保留书']], different), ['角色名不同']);
 });
 
-test('dedup confirmation defaults to preserving cards and chats and refreshes after card deletion', () => {
+test('primary rebind targets come only from same groups and exclude every selected book', () => {
+    const candidate = { books: ['Delete A', 'Delete B'] };
+    assert.deepEqual(getPrimaryRebindTargets(candidate, ['Delete A', 'Delete B'], [
+        ['Delete A', 'Keep A'],
+        ['Delete B', 'Keep B', 'Delete A'],
+        ['Unrelated', 'Keep C'],
+    ]), ['Keep A', 'Keep B']);
+    assert.equal(samePrimaryBindingSet(['a.png', 'b.png'], ['b.png', 'a.png']), true);
+    assert.equal(samePrimaryBindingSet(['a.png'], ['a.png', 'new.png']), false);
+    assert.equal(samePrimaryBindingSet(['a.png'], []), false);
+});
+
+test('dedup confirmation defaults to books only, offers mutually exclusive cleanup or verified rebind', () => {
     const source = read('src/panel-dedup.js');
     const dialogs = read('src/panel-manager-dialogs.js');
     const safety = read('src/dedup-card-safety.js');
-    assert.match(source, /id="wbo-dedup-delete-primary-cards">/);
+    assert.match(source, /value="books" checked/);
+    assert.match(source, /value="rebind"/);
+    assert.match(source, /value="cards"/);
+    assert.doesNotMatch(source, /type="radio" class="wbo-stitch-checkbox"/);
     assert.match(source, /id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）/);
     assert.match(source, /deleteChats: confirmModal\.querySelector\('#wbo-dedup-delete-card-chats'\)\?\.checked === true/);
     assert.match(safety, /binding\?\.source !== 'primary'/);
@@ -89,8 +106,15 @@ test('dedup confirmation defaults to preserving cards and chats and refreshes af
     assert.match(source, /await deleteCharacterCard\(candidate\.avatar,\s*\{\s*deleteChats:/);
     assert.match(source, /await refreshCharacterList\(\)/);
     assert.match(source, /await refreshDedupAfterDelete\(bookResult\.deleted \|\| \[\]\)/);
+    assert.match(source, /rebindPrimaryWorldbookForDedup\(candidate\.avatar, targetName, name, getSettings\(\)\)/);
+    assert.match(source, /samePrimaryBindingSet\(planned\.map\(\(candidate\) => candidate\.avatar\), bindingSnapshot\.avatars\)/);
+    assert.match(source, /samePrimaryBindingSet\(expectedFinalSet, finalBindings\.avatars\)/);
+    assert.match(source, /fetchWorldbookDirectoryNames\(\)/);
+    assert.match(source, /cleanupResult\.partialRebound\.push\(\{ candidate, targetName: moved\.name \|\| targetName \}\)/);
+    assert.match(source, /改绑状态未确认/);
+    assert.match(source, /全部验证成功后才删除原书/);
     assert.match(source, /保留书未绑定角色 \/ 角色名不同，请确认不是唯一角色卡或不同分支卡/);
     assert.match(dialogs, /skipConfirm = false/);
     assert.match(dialogs, /await afterDelete\?\.\(res\)/);
-    assert.match(source, /已删除 \$\{bookResult\.deleted\?\.length \|\| 0\} 本世界书、\$\{cleanupResult\.deleted\.length\} 张角色卡/);
+    assert.match(source, /已删除 \$\{bookResult\.deleted\?\.length \|\| 0\} 本世界书、改绑成功 \$\{cleanupResult\.rebound\.length\} 张角色卡.*清理 \$\{cleanupResult\.deleted\.length\} 张角色卡/);
 });

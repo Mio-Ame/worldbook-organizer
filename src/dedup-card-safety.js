@@ -119,6 +119,28 @@ export function collectPrimaryCardCleanupCandidates(targetBooks, metaMap) {
     return [...candidates.values()].map((candidate) => ({ ...candidate, books: [...candidate.books] }));
 }
 
+/** Retained books from the same visible duplicate group that can receive this primary binding. */
+export function getPrimaryRebindTargets(candidate, targetBooks, groups) {
+    const targetSet = new Set(targetBooks || []);
+    const retained = new Set();
+    for (const book of candidate?.books || []) {
+        for (const group of groups || []) {
+            if (!Array.isArray(group) || !group.includes(book)) continue;
+            for (const name of group) {
+                if (name && !targetSet.has(name)) retained.add(name);
+            }
+        }
+    }
+    return [...retained];
+}
+
+/** Strict set comparison used before a migration can authorize deleting a source book. */
+export function samePrimaryBindingSet(expectedAvatars, liveAvatars) {
+    const expected = new Set(Array.from(expectedAvatars || [], (avatar) => String(avatar ?? '').trim()).filter(Boolean));
+    const live = new Set(Array.from(liveAvatars || [], (avatar) => String(avatar ?? '').trim()).filter(Boolean));
+    return expected.size === live.size && [...expected].every((avatar) => live.has(avatar));
+}
+
 /** Return the two high-risk reasons that must be shown before optional card deletion. */
 export function getPrimaryCardCleanupWarnings(candidate, targetBooks, groups, metaMap) {
     const targetSet = new Set(targetBooks || []);

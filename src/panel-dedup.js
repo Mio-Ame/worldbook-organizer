@@ -19,16 +19,19 @@ import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import {
     fetchWorldbookEntriesForStitch,
     fetchWorldInfoUncached,
+    fetchWorldbookDirectoryNames,
     getActiveGlobalWorldSet,
     getCharLoreEntries,
     getCharactersInMemory,
     getPowerUserSettings,
     getSettings,
     getWorldNames,
+    getPrimaryWorldbookBindingAvatarsForDedup,
     currentChatAvatars,
     deleteCharacterCard,
     inspectCharacterWorldbookBinding,
     refreshCharacterList,
+    rebindPrimaryWorldbookForDedup,
     saveSettings,
     scanWorldbookFingerprintsStream,
     showToast,
@@ -59,6 +62,8 @@ import {
     formatDedupImportDate,
     formatVariantSimilarityText,
     getPrimaryCardCleanupWarnings,
+    getPrimaryRebindTargets,
+    samePrimaryBindingSet,
 } from './dedup-card-safety.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
@@ -736,6 +741,7 @@ export function openWorldbookDedupModal({
         const candidatesWithWarnings = candidates.map((candidate) => ({
             ...candidate,
             warnings: getPrimaryCardCleanupWarnings(candidate, targets, groups, state.metaMap),
+            rebindBooks: getPrimaryRebindTargets(candidate, targets, groups),
             avatarLabel: displayInfo.avatarConflictsByBook.size > 0
                 && candidate.books.some((book) => displayInfo.avatarConflictsByBook.get(book)?.has(candidate.avatar))
                 ? avatarFileLabel(candidate.avatar)
@@ -749,11 +755,23 @@ export function openWorldbookDedupModal({
                     ${candidate.importTime ? `<span class="wbo-dedup-bind-time">${esc(candidate.importTime)}</span> · ` : ''}主绑定书：${esc(candidate.books.join('、'))}</span>
             </label>
         `).join('');
-        const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
-            <label class="wbo-ai-pick-row" data-dedup-card-cleanup-toggle-row>
-                <input type="checkbox" class="wbo-stitch-checkbox" id="wbo-dedup-delete-primary-cards">
-                <span><strong>同时清理对应的主绑定角色卡</strong>（默认关闭，仅删除主绑定到待删书的角色卡）</span>
+        const rebindRows = candidatesWithWarnings.map((candidate) => `
+            <label class="wbo-ai-pick-row wbo-dedup-rebind-row">
+                <span><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
+                ${candidate.rebindBooks.length > 0
+                    ? `<select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`
+                    : '<small>同组没有保留书，选择改绑时将保留对应原书</small>'}
             </label>
+        `).join('');
+        const hasRebindChoices = candidatesWithWarnings.some((candidate) => candidate.rebindBooks.length > 0);
+        const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
+            <fieldset class="wbo-dedup-delete-plan" data-dedup-delete-plan>
+                <legend>角色主绑定处理（默认仅删除世界书）</legend>
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>，保留角色卡，不改主绑定</span></label>
+                ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑后删除</strong>：先把主绑定改到同组保留书，逐张回读成功后再删原书</span></label>' : ''}
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>（默认保留聊天记录）</span></label>
+            </fieldset>
+            ${hasRebindChoices ? `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options hidden>${rebindRows}</div>` : ''}
             <div data-dedup-card-cleanup-options hidden>
                 <div class="wbo-label">逐张核对将删除的角色卡；取消勾选可保留单张角色卡。</div>
                 <div class="wbo-cov-list" data-dedup-card-cleanup-list>${candidateRows}</div>
@@ -795,19 +813,23 @@ export function openWorldbookDedupModal({
         cancelButton?.addEventListener('click', () => {
             if (!deleting && confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay });
         });
-        const primaryToggle = confirmModal.querySelector('#wbo-dedup-delete-primary-cards');
+        const planInputs = [...confirmModal.querySelectorAll('input[name="wbo-dedup-delete-plan"]')];
+        const getDeletePlan = () => confirmModal.querySelector('input[name="wbo-dedup-delete-plan"]:checked')?.value || 'books';
+        const rebindOptions = confirmModal.querySelector('[data-dedup-rebind-options]');
         const cleanupOptions = confirmModal.querySelector('[data-dedup-card-cleanup-options]');
         const warningBox = confirmModal.querySelector('[data-dedup-card-cleanup-warning]');
         const syncCleanupOptions = () => {
-            if (cleanupOptions) cleanupOptions.hidden = !primaryToggle?.checked;
+            const plan = getDeletePlan();
+            if (cleanupOptions) cleanupOptions.hidden = plan !== 'cards';
+            if (rebindOptions) rebindOptions.hidden = plan !== 'rebind';
             const selected = [...confirmModal.querySelectorAll('[data-dedup-card-cleanup]:checked')];
             const hasWarnings = selected.some((input) => {
                 const candidate = candidatesWithWarnings.find((item) => item.avatar === input.value);
                 return candidate?.warnings.length > 0;
             });
-            if (warningBox) warningBox.hidden = !primaryToggle?.checked || !hasWarnings;
+            if (warningBox) warningBox.hidden = plan !== 'cards' || !hasWarnings;
         };
-        primaryToggle?.addEventListener('change', syncCleanupOptions);
+        planInputs.forEach((input) => input.addEventListener('change', syncCleanupOptions));
         confirmModal.querySelectorAll('[data-dedup-card-cleanup]').forEach((input) => input.addEventListener('change', syncCleanupOptions));
 
         confirmModal.querySelector('[data-dedup-confirm-delete]')?.addEventListener('click', async (event) => {
@@ -817,41 +839,94 @@ export function openWorldbookDedupModal({
             if (button instanceof HTMLButtonElement) button.disabled = true;
             if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = true;
             const status = confirmModal.querySelector('[data-dedup-delete-status]');
-            if (status) status.textContent = '正在删除世界书...';
-            const cleanupEnabled = primaryToggle?.checked === true;
-            const selectedCards = cleanupEnabled
+            const deletePlan = getDeletePlan();
+            if (status) status.textContent = deletePlan === 'rebind' ? '核对主绑定并改绑；全部验证成功后才删除原书...' : '正在删除世界书...';
+            const selectedCards = deletePlan === 'cards'
                 ? [...confirmModal.querySelectorAll('[data-dedup-card-cleanup]:checked')]
                     .map((input) => candidatesWithWarnings.find((candidate) => candidate.avatar === input.value))
                     .filter(Boolean)
                 : [];
-            const cleanupResult = { deleted: [], failed: [], refreshError: '' };
+            const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], refreshError: '' };
             try {
                 await confirmAndDeleteWorldbooks(targets, {
                     stack: true,
                     skipConfirm: true,
                     suppressToast: true,
-                    beforeDelete: suggestions.size > 0 ? async (name) => {
-                        const suggestion = suggestions.get(name);
-                        if (!suggestion) return;
+                    beforeDelete: async (name) => {
                         try {
-                            if (!modal.isConnected) throw new Error('去重窗口已关闭');
-                            if (targetSet.has(suggestion.keep)) throw new Error('推荐保留的世界书也在待删除列表中');
-                            state.deleteRecheck = recheck;
-                            const skipEntry = await getDedupDatabaseSkipEntry();
-                            await verifySuggestedDuplicateDelete(name, suggestion, {
-                                load: fetchWorldInfoUncached,
-                                signal: recheck.signal,
-                                skipEntry,
-                                isProtected: () => {
-                                    const meta = buildBookSafetyMetaMap([name]).get(name);
-                                    return meta.isGlobal || meta.boundCount > 0;
-                                },
-                            });
+                            if (suggestions.has(name)) {
+                                const suggestion = suggestions.get(name);
+                                if (!modal.isConnected) throw new Error('去重窗口已关闭');
+                                if (targetSet.has(suggestion.keep)) throw new Error('推荐保留的世界书也在待删除列表中');
+                                state.deleteRecheck = recheck;
+                                const skipEntry = await getDedupDatabaseSkipEntry();
+                                await verifySuggestedDuplicateDelete(name, suggestion, {
+                                    load: fetchWorldInfoUncached,
+                                    signal: recheck.signal,
+                                    skipEntry,
+                                    isProtected: () => {
+                                        const meta = buildBookSafetyMetaMap([name]).get(name);
+                                        return meta.isGlobal || meta.boundCount > 0;
+                                    },
+                                });
+                            }
+                            if (deletePlan === 'rebind' || deletePlan === 'cards') {
+                                const planned = candidatesWithWarnings.filter((candidate) => candidate.books.includes(name));
+                                const bindingSnapshot = await getPrimaryWorldbookBindingAvatarsForDedup(name, {
+                                    onProgress: (done, total) => {
+                                        if (status) status.textContent = `正在复核角色绑定 ${done}/${total}...`;
+                                    },
+                                });
+                                if (!bindingSnapshot?.ok) throw new Error(bindingSnapshot?.error || '无法复核角色主绑定，已阻止删除');
+                                if (!samePrimaryBindingSet(planned.map((candidate) => candidate.avatar), bindingSnapshot.avatars)) {
+                                    throw new Error('受影响角色的主绑定集合已变化，已阻止删除原世界书，请重新扫描');
+                                }
+                                const rebindTargets = [];
+                                if (deletePlan === 'rebind') {
+                                    for (const candidate of planned) {
+                                        const targetPicker = [...confirmModal.querySelectorAll('[data-dedup-rebind-target]')]
+                                            .find((input) => input.getAttribute('data-dedup-rebind-target') === candidate.avatar);
+                                        const targetName = String(targetPicker?.value || '').trim();
+                                        if (!targetName || targetSet.has(targetName) || !candidate.rebindBooks.includes(targetName)) {
+                                            throw new Error(`${candidate.charName}：没有有效的同组保留书，已阻止删除原世界书`);
+                                        }
+                                        rebindTargets.push(targetName);
+                                        if (status) status.textContent = `正在改绑 ${candidate.charName} 到「${targetName}」...`;
+                                        const moved = await rebindPrimaryWorldbookForDedup(candidate.avatar, targetName, name, getSettings());
+                                        if (!moved?.ok) {
+                                            if (moved?.changed) cleanupResult.partialRebound.push({ candidate, targetName: moved.name || targetName });
+                                            throw new Error(`${candidate.charName}：${moved?.error || '改绑失败'}，已阻止删除原世界书`);
+                                        }
+                                        cleanupResult.rebound.push({ candidate, targetName });
+                                    }
+                                }
+                                const finalBindings = await getPrimaryWorldbookBindingAvatarsForDedup(name, {
+                                    onProgress: (done, total) => {
+                                        if (status) status.textContent = `删除前最后核对角色绑定 ${done}/${total}...`;
+                                    },
+                                });
+                                const expectedFinalSet = deletePlan === 'rebind' ? [] : planned.map((candidate) => candidate.avatar);
+                                if (!finalBindings?.ok || !samePrimaryBindingSet(expectedFinalSet, finalBindings.avatars)) {
+                                    throw new Error(finalBindings?.error || '角色主绑定在删除前发生变化，已阻止删除原世界书');
+                                }
+                                if (deletePlan === 'rebind' && rebindTargets.length > 0) {
+                                    const directoryNames = await fetchWorldbookDirectoryNames();
+                                    const directoryLookup = new Set(Array.isArray(directoryNames)
+                                        ? directoryNames.map((book) => String(book ?? '').trim().toLocaleLowerCase())
+                                        : []);
+                                    const missingTarget = rebindTargets.find((targetName) => !directoryLookup.has(targetName.toLocaleLowerCase()));
+                                    if (!Array.isArray(directoryNames) || missingTarget) {
+                                        throw new Error(missingTarget
+                                            ? `保留目标世界书「${missingTarget}」已不存在，已阻止删除原世界书`
+                                            : '无法重新核对保留目标世界书目录，已阻止删除原世界书');
+                                    }
+                                }
+                            }
                         } catch (error) {
                             rejected.set(name, error.message);
                             throw error;
                         }
-                    } : undefined,
+                    },
                     afterDelete: async (bookResult) => {
                         const deletedBooks = new Set(bookResult.deleted || []);
                         for (const candidate of selectedCards) {
@@ -891,12 +966,17 @@ export function openWorldbookDedupModal({
                             for (const name of rejected.keys()) state.rejectedSuggestions.add(name);
                         }
                         await refreshDedupAfterDelete(bookResult.deleted || []);
-                        const failures = (bookResult.failed || []).length + cleanupResult.failed.length + (cleanupResult.refreshError ? 1 : 0);
+                        if ((cleanupResult.rebound.length > 0 || cleanupResult.partialRebound.length > 0) && cleanupResult.deleted.length === 0) {
+                            try { await refreshCharacterList(); } catch (error) {
+                                cleanupResult.refreshError ||= String(error?.message || error);
+                            }
+                        }
+                        const failures = (bookResult.failed || []).length + cleanupResult.failed.length + cleanupResult.partialRebound.length + (cleanupResult.refreshError ? 1 : 0);
                         const cardFailureText = cleanupResult.failed.slice(0, 2)
                             .map(({ candidate, error }) => `${candidate.charName}：${error}`).join('；');
                         const bookFailureText = (bookResult.failed || []).slice(0, 2)
                             .map(({ name, error }) => `${name}：${error}`).join('；');
-                        const message = `已删除 ${bookResult.deleted?.length || 0} 本世界书、${cleanupResult.deleted.length} 张角色卡`
+                        const message = `已删除 ${bookResult.deleted?.length || 0} 本世界书、改绑成功 ${cleanupResult.rebound.length} 张角色卡${cleanupResult.partialRebound.length ? `、改绑状态未确认 ${cleanupResult.partialRebound.length} 张` : ''}、清理 ${cleanupResult.deleted.length} 张角色卡`
                             + `${bookResult.failed?.length ? `；世界书失败 ${bookResult.failed.length} 本${bookFailureText ? `（${bookFailureText}）` : ''}` : ''}`
                             + `${cleanupResult.failed.length ? `；角色卡失败 ${cleanupResult.failed.length} 张${cardFailureText ? `（${cardFailureText}）` : ''}` : ''}`
                             + `${cleanupResult.refreshError ? `；刷新角色列表失败：${cleanupResult.refreshError}` : ''}`;
