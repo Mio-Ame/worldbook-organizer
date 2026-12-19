@@ -1334,24 +1334,27 @@ export async function fetchFullCharacterOnDemand(avatar, { allowUnshallow = true
 }
 
 /**
- * Scan shallow characters in small batches, one card at a time on touch or narrow screens.
+ * Scan shallow characters in small batches, two cards on phones and three on desktop,
  * without calling `unshallowCharacter`, so full character JSONs are released to GC immediately.
  *
  * @param {Array<{ chid: number, avatar: string, name: string }>} targets
- * @param {{ onProgress?: (done: number, total: number, currentName: string) => void, signal?: { cancelled: boolean } }} [opts]
+ * @param {{ onChunk?: (summaries: any[], done: number, total: number) => void, onProgress?: (done: number, total: number, currentName: string) => void, signal?: { cancelled: boolean } }} [opts]
  * @returns {Promise<{ scanned: Array<any>, done: number, cancelled: boolean }>}
  */
-export async function scanShallowCharactersInBatches(targets, { onProgress, signal, batchSize = 2, yieldMs = 30 } = {}) {
+export async function scanShallowCharactersInBatches(targets, { onProgress, onChunk, signal, batchSize = 3, yieldMs = 30 } = {}) {
     const scanned = [];
     const total = targets.length;
     const width = Number(globalThis.innerWidth) || 0;
     const mobile = isLowMemMobile() || (width > 0 && width <= 680) || globalThis.matchMedia?.('(pointer: coarse)').matches === true || isPhoneLike();
-    const step = Math.max(1, Math.min(mobile ? 1 : 3, Number(batchSize) || 2));
-    const pauseMs = Math.max(mobile ? 80 : 16, Number(yieldMs) || 30);
+    const step = Math.max(1, Math.min(mobile ? 2 : 3, Math.floor(Number(batchSize)) || 3));
+    const pauseMs = Math.max(16, Number(yieldMs) || 30);
     let done = 0;
 
+    let chunkStart = 0;
     for (let i = 0; i < total; i += step) {
         if (signal?.cancelled) {
+            // A manual scan can take over while we are yielding between batches.
+            if (chunkStart < scanned.length) await onChunk?.(scanned.slice(chunkStart), done, total);
             return { scanned, done, cancelled: true };
         }
         const batch = targets.slice(i, i + step);
@@ -1392,11 +1395,21 @@ export async function scanShallowCharactersInBatches(targets, { onProgress, sign
         for (const summary of results) {
             if (summary && summary.avatar) scanned.push(summary);
         }
-        // Yield briefly between batches so mobile UI stays smooth and GC can reclaim full card payloads
-        await new Promise((r) => setTimeout(r, pauseMs));
+        const boundary = done % 12 === 0 || done === total;
+        if (boundary || signal?.cancelled) {
+            await onChunk?.(scanned.slice(chunkStart), done, total);
+            chunkStart = scanned.length;
+        }
+        if (done < total && !signal?.cancelled) {
+            await new Promise((resolve) => {
+                const timer = setTimeout(resolve, boundary ? 120 : pauseMs);
+                if (signal?.wakeable) signal.wake = () => { clearTimeout(timer); resolve(); };
+            });
+            if (signal?.wakeable) signal.wake = null;
+        }
     }
 
-    return { scanned, done, cancelled: false };
+    return { scanned, done, cancelled: Boolean(signal?.cancelled) };
 }
 
 /**

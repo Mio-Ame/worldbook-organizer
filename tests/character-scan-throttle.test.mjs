@@ -38,23 +38,23 @@ async function measureScan(t, { width, coarse = false, cancel = false }) {
 }
 
 for (const device of [{ width: 390 }, { width: 1200, coarse: true }]) {
-    test(`mobile character scans read one card at a time (${device.width}, coarse ${!!device.coarse})`, async (t) => {
+    test(`mobile character scans read two cards at a time (${device.width}, coarse ${!!device.coarse})`, async (t) => {
         const scan = await measureScan(t, device);
-        assert.equal(scan.peak, 1);
+        assert.equal(scan.peak, 2);
         assert.deepEqual(scan.progress, [1, 2, 3, 4]);
         assert.equal(scan.result.scanned.length, 4);
     });
 }
 
-test('desktop character scans retain two-card throughput without confirmation steps', async (t) => {
+test('desktop character scans retain three-card throughput without confirmation steps', async (t) => {
     const scan = await measureScan(t, { width: 1280 });
-    assert.equal(scan.peak, 2);
+    assert.equal(scan.peak, 3);
     assert.equal(scan.result.done, 4);
 });
 
-test('stopping a mobile scan prevents the next card read and keeps completed summaries', async (t) => {
+test('stopping a mobile scan prevents the next batch and keeps completed summaries', async (t) => {
     const scan = await measureScan(t, { width: 390, cancel: true });
-    assert.equal(scan.reads.length, 1);
-    assert.equal(scan.result.scanned.length, 1);
+    assert.equal(scan.reads.length, 2);
+    assert.equal(scan.result.scanned.length, 2);
     assert.equal(scan.result.cancelled, true);
 });

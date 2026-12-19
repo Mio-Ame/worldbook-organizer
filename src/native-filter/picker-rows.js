@@ -1,0 +1,71 @@
+// One budget across all sections, including bare rows, favorites and search results.
+// Inert markers preserve the insertion point even for sections with no initial rows.
+export function createPickerRows(list, initial, syncRows, onComplete) {
+    let budget = initial;
+    const pending = [];
+    let frame = null;
+    let renderListGen = 0;
+    const raf = typeof globalThis.requestAnimationFrame === 'function';
+    const schedule = fn => raf ? requestAnimationFrame(fn) : setTimeout(fn, 16);
+
+    function html(books, render) {
+        const count = Math.min(budget, books.length);
+        budget -= count;
+        let result = books.slice(0, count).map(book => render(book)).join('');
+        if (count < books.length) {
+            const index = pending.push({ books, render, offset: count }) - 1;
+            result += `<template data-wbo-tail="${index}"></template>`;
+        }
+        return result;
+    }
+
+    function cancel() {
+        renderListGen++;
+        if (frame !== null) {
+            if (raf) globalThis.cancelAnimationFrame?.(frame);
+            else clearTimeout(frame);
+        }
+        frame = null;
+        pending.length = 0;
+    }
+
+    function mount() {
+        if (!pending.length) return;
+        for (const marker of list.querySelectorAll('template[data-wbo-tail]')) {
+            pending[Number(marker.dataset.wboTail)].marker = marker;
+        }
+        const gen = renderListGen;
+        function flushDeferredRows() {
+            if (gen !== renderListGen || !list.isConnected) return;
+            frame = null;
+            let remaining = 50;
+            const added = [];
+            while (remaining && pending.length) {
+                const item = pending[0];
+                const { marker, books, render, offset } = item;
+                if (!marker?.isConnected) {
+                    pending.shift();
+                    continue;
+                }
+                const batch = books.slice(offset, offset + remaining);
+                const previous = marker.previousElementSibling;
+                marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
+                for (let row = marker.previousElementSibling; row && row !== previous; row = row.previousElementSibling) {
+                    added.push(row);
+                }
+                remaining -= batch.length;
+                item.offset += batch.length;
+                if (item.offset === books.length) {
+                    marker.remove();
+                    pending.shift();
+                }
+            }
+            if (added.length) syncRows?.(list, added);
+            if (pending.length) frame = schedule(flushDeferredRows);
+            else onComplete?.();
+        }
+        frame = schedule(flushDeferredRows);
+    }
+
+    return { html, mount, cancel, get pending() { return pending.length > 0; } };
+}

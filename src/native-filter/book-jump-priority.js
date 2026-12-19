@@ -80,6 +80,7 @@ export function renderPinnedFavoriteSection({
     hiddenByGlobals = 0,
     collapsed = false,
     renderBookRow = () => '',
+    renderBooks = list => list.map(renderBookRow).join(''),
 } = {}) {
     if (allPinnedBooks.length === 0) return '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
     const hidden = Math.max(0, Number(hiddenByGlobals) || 0);
@@ -88,7 +89,7 @@ export function renderPinnedFavoriteSection({
         ? '<span class="wbo-dd-group-note" title="' + hint + '">' + hint + '</span>'
         : '';
     const body = books.length > 0
-        ? books.map(renderBookRow).join('')
+        ? (collapsed ? '' : renderBooks(books))
         : '<div class="wbo-mp-sec-hint">暂无可在此处显示的收藏世界书</div>';
     const expandedBody = collapsed ? '' : '<div class="wbo-mp-sec-body">' + body + '</div>';
     return '<div class="wbo-mp-sec' + (collapsed ? ' is-collapsed' : '') + '">'

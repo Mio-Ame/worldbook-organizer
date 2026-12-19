@@ -22,6 +22,17 @@ import { openWorldInNativeEditor } from './native-filter.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 
+export function managerPillSections(settings, classification) {
+    const sections = classification.orderedSections.filter((sec) => {
+        if (sec.kind === 'ungrouped') return classification.customGroups.length > 0 && sec.books.length > 0;
+        return sec.kind !== 'character' || settings.showCharBooks;
+    });
+    if (settings.activeFilterGroupId === SPECIAL_GROUPS.UNGROUPED && !sections.some(sec => sec.kind === 'ungrouped')) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+    }
+    return sections;
+}
+
 export function createManagerList(panel, {
     ACTIVE_GLOBAL_SECTION_ID,
     CURRENT_CHAR_BOOK_SECTION_ID,
@@ -807,9 +818,9 @@ export function createManagerList(panel, {
         const overlay = document.getElementById(MANAGER_OVERLAY_ID);
         if (!overlay || !_callbacks) return;
 
-        const { settings, classification, bindingMap } = _callbacks.getState();
+        const { settings, classification, bindingMap, autoScanProgress } = _callbacks.getState();
         const hasCustomGroups = classification.customGroups.length > 0;
-        const orderedSections = classification.orderedSections || [];
+        const pillSections = managerPillSections(settings, classification);
 
         // Sync customizable topbar tool visibility & collapse container cleanly if all hidden
         const toolsRow = overlay.querySelector('.wbo-mgr-header-tools');
@@ -865,7 +876,10 @@ export function createManagerList(panel, {
 
         const promptEl = overlay.querySelector('#wbo-mgr-scan-prompt');
         if (promptEl instanceof HTMLElement) {
-            if (scanPrompt.shouldShowPrompt) {
+            if (autoScanProgress) {
+                promptEl.hidden = false;
+                promptEl.textContent = `正在后台识别角色世界书 ${autoScanProgress.done}/${autoScanProgress.total}…`;
+            } else if (scanPrompt.shouldShowPrompt) {
                 const actionLabel = scanPrompt.promptKind === 'manual_scan' ? '立即扫描' : '查看处理';
                 const targetTab = scanPrompt.sameNameNeedConfirmCount > 0 ? 'same_name' : '';
                 promptEl.hidden = false;
@@ -897,8 +911,7 @@ export function createManagerList(panel, {
                     count: classification.pinnedCount || 0,
                 }]
                 : []),
-            ...orderedSections
-                .filter((sec) => !(sec.kind === 'ungrouped' && !hasCustomGroups) && !(sec.kind === 'character' && !settings.showCharBooks))
+            ...pillSections
                 .map((sec) => ({
                     id: sec.id,
                     label: sec.name,

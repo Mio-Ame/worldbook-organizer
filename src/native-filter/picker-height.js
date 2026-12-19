@@ -86,7 +86,7 @@ const EXPANDED_ROWS = 6;
  *             expandedRaw: number } | null}
  */
 /** 246 U1: keep at most two text badges; the rest become a +N badge with a title. */
-function capTextBadges(root) {
+export function capTextBadges(root) {
     if (!(root instanceof HTMLElement)) return;
     const priority = [
         '[data-wbo-editing-badge], .is-editing',
@@ -546,7 +546,8 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
     return { target: px, actual, reapplied };
 }
 
-function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false } = {}) {    if (!(listEl instanceof HTMLElement)) return null;
+function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false } = {}) {
+    if (!(listEl instanceof HTMLElement)) return null;
     if (listEl.closest('[data-wbo-editor-picker]')) syncMobileEditorCharacterRows(listEl);
     // S15/2.35.257: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
@@ -601,7 +602,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             };
             let contentH = 0;
             const unitHeights = [];
-            for (const section of listEl.querySelectorAll('.wbo-mp-sec')) {
+            // Beyond this point neither the first N rows nor the capped height can change.
+            const enough = () => contentH >= capPx + rowH && unitHeights.length >= capGroups;
+            for (const section of allSections) {
+                if (enough()) break;
                 if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
                 const head = section.querySelector(':scope > .wbo-mp-sec-head');
                 if (head instanceof HTMLElement) {
@@ -613,6 +617,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
                 if (!(body instanceof HTMLElement)) continue;
                 for (const child of body.children) {
+                    if (enough()) break;
                     if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
                     const h = child.getBoundingClientRect().height;
                     contentH += h;
@@ -719,9 +724,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
                     if (!unit.getClientRects().length) continue;
                     const { top, bottom } = unit.getBoundingClientRect();
+                    if (top >= listRect.bottom) break;
                     if (bottom <= listRect.bottom + 1) lastUnitBottom = Math.max(lastUnitBottom ?? bottom, bottom);
                     if (bottom > listRect.top && top < listRect.bottom) visibleUnits++;
-                    if (isolated && unit.classList.contains('wbo-mp-row')) visibleBookRows++;
+                    if (bottom > listRect.top && unit.classList.contains('wbo-mp-row')) visibleBookRows++;
                 }
                 const cs = getComputedStyle(listEl);
                 info.rowHExact = Number(firstBar?.getBoundingClientRect().height.toFixed(2) || 0);
@@ -747,6 +753,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     grewOnClick: info.grewOnClick,
                 };
             }
+            info.visibleBookRows = visibleBookRows;
             info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
             {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');

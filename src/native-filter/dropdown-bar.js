@@ -144,8 +144,9 @@ function middleEllipsis(text, max = 34) {
     return `${value.slice(0, Math.max(1, max - tail - 1))}…${value.slice(-tail)}`;
 }
 
-function fitBookLabels(root) {
-    const labels = [...root.querySelectorAll('[data-wbo-book-label]')];
+function fitBookLabels(root, rows) {
+    const selector = '[data-wbo-book-label]';
+    const labels = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...root.querySelectorAll(selector)];
     if (!labels.length) return;
     const context = document.createElement('canvas').getContext?.('2d');
     if (!context) return;
@@ -164,14 +165,15 @@ function fitBookLabels(root) {
     }
 }
 
-function syncMobileEditorCharacterRows(list) {
-    const texts = [...list.querySelectorAll('.wbo-mp-character-row .wbo-mp-row-text')];
+function syncMobileEditorCharacterRows(list, rows) {
+    const selector = '.wbo-mp-character-row .wbo-mp-row-text';
+    const texts = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...list.querySelectorAll(selector)];
     if (!texts.length) return;
     // Choose once for the entire rendered row type from its available text boxes.
     const widths = texts.map(el => el.clientWidth).filter(width => width > 0);
-    const layout = widths.length && Math.min(...widths) < 140 ? 'double' : 'single';
+    const layout = (rows && list.dataset.wboCharacterLayout === 'double') || (widths.length && Math.min(...widths) < 140) ? 'double' : 'single';
     if (list.dataset.wboCharacterLayout !== layout) list.dataset.wboCharacterLayout = layout;
-    fitBookLabels(list);
+    fitBookLabels(list, rows);
 }
 
 function rememberEditorListAnchor(name, row, host, groupId) {
@@ -812,7 +814,7 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
                 book: normalBookText ? getComputedStyle(normalBookText).fontFamily : null },
             favorite: star ? { color: getComputedStyle(star).color, artworkKeyline: popover.hasAttribute('data-wbo-artwork-star') } : null,
             background: readDropdownBackground(popover, listEl, hostTheme),
-            rowsVisible: [...listEl.querySelectorAll('.wbo-mp-row')].filter((el) => el.getClientRects().length).length,
+            rowsVisible: listEl._wboCapInfo?.visibleBookRows ?? 0,
             stickyHeadOcclusion: listEl._wboStickyHeadOcclusion || null,
             activePill,
         };

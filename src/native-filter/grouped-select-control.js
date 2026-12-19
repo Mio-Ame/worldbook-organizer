@@ -4,6 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior and public exports preserved.
  */
+import { createPickerRows } from './picker-rows.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { restoreContentAnchor, scrollContentToItem } from '../content-scroll.js';
 import { middleNameHtml } from '../middle-name.js';
@@ -180,6 +181,7 @@ export function attachGroupedSelectControl(
         const overlayToRemove = openOverlay;
         openOverlay = null;
         try {
+            overlayToRemove._wboCancelRows?.();
             try { if (overlayToRemove.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
             captureEntryPickerOnClose = null;
             if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
@@ -235,7 +237,7 @@ export function attachGroupedSelectControl(
                 options: groupOptions,
             })
             : buildPopupGroupedSections(selectEl, groupOptions);
-        const { bareBooks, sections, optByRealName } = grouped;
+        let { bareBooks, sections, optByRealName } = grouped;
         const activeGlobalNames = grouped.activeGlobalNames || new Set();
         const selection = lastSelection?.value === selectEl.value ? lastSelection : null;
         const selectionGroup = selection && sections.find((section) => section.books.some((book) => book.value === selection.value));
@@ -255,6 +257,8 @@ export function attachGroupedSelectControl(
         const overlay = document.createElement('div');
         overlay.className = 'wbo-mp-backdrop';
         openOverlay = overlay;
+        let rowQueue = null;
+        overlay._wboCancelRows = () => rowQueue?.cancel();
 
         const popover = document.createElement('div');
         popover.className = `wbo-modal wbo-mp-popover ${detectMobilePickerThemeClass()}`;
@@ -645,8 +649,10 @@ export function attachGroupedSelectControl(
             `;
         };
 
-        const renderList = () => {
-            if (!listEl) return;
+        const renderList = (onComplete) => {
+            if (!listEl || openOverlay !== overlay) return;
+            rowQueue?.cancel();
+            rowQueue = createPickerRows(listEl, 30, multiple && role !== 'global' ? fitBookLabels : null, onComplete);
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -664,8 +670,9 @@ export function attachGroupedSelectControl(
                     books: pinned,
                     hiddenByGlobals: filtered.hiddenByGlobals,
                     collapsed,
-                    renderBookRow: book => renderPopRowHtml(book, selectedSet),
+                    renderBooks: books => rowQueue.html(books, book => renderPopRowHtml(book, selectedSet)),
                 });
+                rowQueue.mount();
                 listEl.dataset.wboActivePill = activePillId;
                 // WHY: This isolated branch returns before the shared cap; short favorites must not inherit the taller All-view height.
                 applyPickerListCap(listEl, { isolated: true, collapsed });
@@ -679,7 +686,7 @@ export function attachGroupedSelectControl(
                     : bareBooks)
                 : [];
             const bareHtml = matchingBare.length > 0
-                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map((b) => renderPopRowHtml(b, selectedSet, { inlineSubtitle: Boolean(bookJump) })).join('')}</div></div>`
+                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rowQueue.html(matchingBare, b => renderPopRowHtml(b, selectedSet, { inlineSubtitle: Boolean(bookJump) }))}</div></div>`
                 : '';
 
             // 与主选择器同一口径：全部视图只展开前 N 组，其余只留一行分组栏。
@@ -692,7 +699,7 @@ export function attachGroupedSelectControl(
                     ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
                     : sec.books;
                 if (books.length === 0) return '';
-                if (bookJump && q) return books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
+                if (bookJump && q) return rowQueue.html(books, b => renderPopRowHtml(b, selectedSet));
                 const beyondPopLimit = !isIsolated && popExpandLimit > 0 && popSectionIndex >= popExpandLimit;
                 popSectionIndex += 1;
                 popLimitStats.sections += 1;
@@ -700,7 +707,7 @@ export function attachGroupedSelectControl(
                 if (collapsed) popLimitStats.collapsed += 1; else popLimitStats.expanded += 1;
                 const rowsHtml = collapsed
                     ? ''
-                    : books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
+                    : rowQueue.html(books, b => renderPopRowHtml(b, selectedSet));
 
                 return `
                     <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}">
@@ -716,6 +723,7 @@ export function attachGroupedSelectControl(
 
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
+            rowQueue.mount();
             noteDropdownLimitStats({
                 raw: _latestSettings?.allGroupsExpandLimit,
                 mobile: isNativeMobileSelectMode(),
@@ -909,6 +917,7 @@ export function attachGroupedSelectControl(
             bindPickerSearch(searchInput, (query, immediate) => {
                 clearTimeout(searchTimer);
                 _pendingSearchTimers.delete(searchTimer);
+                rowQueue?.cancel();
                 searchQuery = query;
                 if (immediate) {
                     renderList();
@@ -925,15 +934,16 @@ export function attachGroupedSelectControl(
 
         renderPills();
         restoreGlobalPillBarNextFrame();
-        renderList();
-        if (selection && listEl) {
+        const restoreSelection = () => {
+            if (!selection || !listEl || openOverlay !== overlay) return;
             const selector = `[data-pop-val="${CSS.escape(selection.value)}"]`;
             let row = listEl.querySelector(selector)?.closest('.wbo-mp-row');
             if (!row && activePillId !== SPECIAL_GROUPS.ALL) {
                 activePillId = SPECIAL_GROUPS.ALL;
                 renderPills();
                 restoreGlobalPillBarNextFrame();
-                renderList();
+                renderList(restoreSelection);
+                if (rowQueue.pending) return;
                 row = listEl.querySelector(selector)?.closest('.wbo-mp-row');
             }
             if (row) {
@@ -946,6 +956,18 @@ export function attachGroupedSelectControl(
                     if (openOverlay === overlay) restoreContentAnchor(listEl, row, selection.offset);
                 }));
             }
+        };
+        overlay._wboRefreshBooks = () => {
+            ({ bareBooks, sections, optByRealName } = buildPopupGroupedSections(selectEl, groupOptions));
+            if (activePillId !== SPECIAL_GROUPS.PINNED && !sections.some(sec => sec.id === activePillId)) activePillId = SPECIAL_GROUPS.ALL;
+            renderPills();
+            renderList();
+        };
+        if (selection) {
+            renderList(restoreSelection);
+            if (!rowQueue?.pending) restoreSelection();
+        } else {
+            renderList();
         }
     };
 
@@ -964,6 +986,6 @@ export function attachGroupedSelectControl(
     mirrorNativeSelectAppearance(selectEl, trigger);
     selectEl.classList.add('wbo-mobile-select-hidden');
     selectEl.addEventListener('change', syncTriggerText);
-    groupedSelectControls.set(selectEl, { syncTriggerText, closePopover, trigger });
+    groupedSelectControls.set(selectEl, { syncTriggerText, closePopover, trigger, refreshBooks: () => openOverlay?._wboRefreshBooks?.() });
     syncTriggerText();
 }

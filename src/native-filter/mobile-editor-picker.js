@@ -4,6 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+import { createPickerRows } from './picker-rows.js';
 import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
@@ -75,6 +76,7 @@ import {
 } from './runtime-state.js';
 import {
     applyPickerListCap,
+    capTextBadges,
     installListScrollAffordance,
     keepLeadingBareSectionVisible,
     noteDropdownLimitStats,
@@ -127,73 +129,80 @@ export function openMobileEditorPickerSheet() {
     // Build live option list from `#world_editor_select` synced to live `world_names` indices
     syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
     const optValueByRealName = new Map();
-    selectEl.querySelectorAll('option').forEach((opt) => {
-        if (opt.value !== '') {
-            optValueByRealName.set((opt.textContent || '').trim(), opt.value);
-        }
-    });
-    const currentSelectedOpt = selectEl.selectedOptions?.[0];
-    const currentSelectedVal = currentSelectedOpt && currentSelectedOpt.value !== '' ? currentSelectedOpt.value : '';
-    const currentSelectedName =
-        currentSelectedOpt && currentSelectedOpt.value !== '' ? (currentSelectedOpt.textContent || '').trim() : '';
-    const activeEditName = currentSelectedName || _currentlyEditingWorld || '';
-
-    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'editor'));
-    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(_latestSettings, 'editor');
-    const currentChatAvatar = _latestSettings.pinCurrentChatCharBookInEditor !== false
-        ? getCurrentCharacterAvatar()
-        : null;
-    const activeGlobalSet = getActiveGlobalWorldSet();
-    const bareNames = new Set();
+    let sections;
+    let currentSelectedVal;
     const bareBooks = [];
-    const bareTierByName = new Map();
-    for (const [realName] of optValueByRealName.entries()) {
-        const meta = _latestClassification.byName?.get(realName);
-        const isCurrentChatCharBook = Boolean(
-            currentChatAvatar &&
-            meta?.charOwners?.some((o) => o.avatar === currentChatAvatar),
-        );
-        const isActiveGlobal = activeGlobalSet.has(realName);
-        const isEditing = Boolean(activeEditName && realName === activeEditName);
-        const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
-        const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
-        if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
-            bareNames.add(realName);
-            bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));
-            bareBooks.push(meta || {
-                realName,
-                primaryTitle: realName,
-                subtitle: '',
-                searchableText: realName.toLowerCase(),
-                isPinned: Boolean(_latestSettings.pinnedBooks?.includes?.(realName)),
-            });
-        }
-    }
-    bareBooks.sort((a, b) => {
-        const tier = (bareTierByName.get(a.realName) ?? 2) - (bareTierByName.get(b.realName) ?? 2);
-        if (tier !== 0) return tier;
-        const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
-        const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
-        if (pa !== pb) return pb - pa;
-        return compareZhCn(a.primaryTitle || a.realName, b.primaryTitle || b.realName);
-    });
+    function readPickerBooks() {
+        optValueByRealName.clear();
+        selectEl.querySelectorAll('option').forEach((opt) => {
+            if (opt.value !== '') {
+                optValueByRealName.set((opt.textContent || '').trim(), opt.value);
+            }
+        });
+        const currentSelectedOpt = selectEl.selectedOptions?.[0];
+        currentSelectedVal = currentSelectedOpt && currentSelectedOpt.value !== '' ? currentSelectedOpt.value : '';
+        const currentSelectedName =
+            currentSelectedOpt && currentSelectedOpt.value !== '' ? (currentSelectedOpt.textContent || '').trim() : '';
+        const activeEditName = currentSelectedName || _currentlyEditingWorld || '';
 
-    const sortSectionBooksPinnedFirst = (list) => [...list].sort((a, b) => {
-        const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
-        const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
-        if (pa !== pb) return pb - pa;
-        return 0;
-    });
-
-    const sections = orderSectionsForExternalDropdown(_latestClassification.orderedSections || [])
-        .map((sec) => {
-            const books = sortSectionBooksPinnedFirst(
-                (sec.books || []).filter((b) => optValueByRealName.has(b.realName) && !bareNames.has(b.realName)),
+        const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'editor'));
+        const revealAllEditorExclusions = shouldRevealAllExcludedGroups(_latestSettings, 'editor');
+        const currentChatAvatar = _latestSettings.pinCurrentChatCharBookInEditor !== false
+            ? getCurrentCharacterAvatar()
+            : null;
+        const activeGlobalSet = getActiveGlobalWorldSet();
+        const bareNames = new Set();
+        bareBooks.length = 0;
+        const bareTierByName = new Map();
+        for (const [realName] of optValueByRealName.entries()) {
+            const meta = _latestClassification.byName?.get(realName);
+            const isCurrentChatCharBook = Boolean(
+                currentChatAvatar &&
+                meta?.charOwners?.some((o) => o.avatar === currentChatAvatar),
             );
-            return { id: sec.id, name: sec.name, color: sec.color, books };
-        })
-        .filter((sec) => sec.books.length > 0);
+            const isActiveGlobal = activeGlobalSet.has(realName);
+            const isEditing = Boolean(activeEditName && realName === activeEditName);
+            const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
+            const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
+            if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
+                bareNames.add(realName);
+                bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));
+                bareBooks.push(meta || {
+                    realName,
+                    primaryTitle: realName,
+                    subtitle: '',
+                    searchableText: realName.toLowerCase(),
+                    isPinned: Boolean(_latestSettings.pinnedBooks?.includes?.(realName)),
+                });
+            }
+        }
+        bareBooks.sort((a, b) => {
+            const tier = (bareTierByName.get(a.realName) ?? 2) - (bareTierByName.get(b.realName) ?? 2);
+            if (tier !== 0) return tier;
+            const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
+            const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
+            if (pa !== pb) return pb - pa;
+            return compareZhCn(a.primaryTitle || a.realName, b.primaryTitle || b.realName);
+        });
 
+        const sortSectionBooksPinnedFirst = (list) => [...list].sort((a, b) => {
+            const pa = _latestClassification?.byName?.get(a.realName)?.isPinned ? 1 : 0;
+            const pb = _latestClassification?.byName?.get(b.realName)?.isPinned ? 1 : 0;
+            if (pa !== pb) return pb - pa;
+            return 0;
+        });
+
+        sections = orderSectionsForExternalDropdown(_latestClassification.orderedSections || [])
+            .map((sec) => {
+                const books = sortSectionBooksPinnedFirst(
+                    (sec.books || []).filter((b) => optValueByRealName.has(b.realName) && !bareNames.has(b.realName)),
+                );
+                return { id: sec.id, name: sec.name, color: sec.color, books };
+            })
+            .filter((sec) => sec.books.length > 0);
+
+    }
+    readPickerBooks();
     const validIds = new Set(sections.map((s) => s.id));
     let activePillId =
         _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validIds.has(_dropdownMemory.activePillGroupId)
@@ -236,6 +245,8 @@ export function openMobileEditorPickerSheet() {
     const scrollRestoreTimers = [];
     let restoringScroll = true;
     let pickerClosed = false;
+    let rows = null;
+    let restoreAnchor = null;
     let searchTimer = null;
     const cancelScrollRestore = () => {
         restoringScroll = false;
@@ -364,12 +375,14 @@ export function openMobileEditorPickerSheet() {
         return String(activePillId || SPECIAL_GROUPS.ALL);
     }
     function saveViewScrollNow() {
-        if (listEl && !searchQuery.trim()) {
+        if (listEl && !searchQuery.trim() && !(rows?.pending && restoringScroll)) {
             _dropdownMemory.scrollTopByGroup[viewScrollKey()] = listEl.scrollTop;
         }
     }
     function restoreViewScroll() {
+        const view = rows;
         requestAnimationFrame(() => {
+            if (view !== rows || rows?.pending || searchQuery.trim()) return;
             if (!listEl?.isConnected) return;
             const key = viewScrollKey();
             const saved = Number(_dropdownMemory.scrollTopByGroup[key] ?? 0);
@@ -397,7 +410,7 @@ export function openMobileEditorPickerSheet() {
         writePillScrollMemory();
         clearPendingSearchTimers();
         cancelScrollRestore();
-        cancelDeferredRows();
+        rows?.cancel();
         if (_closeMobileEditorPicker === closePicker) {
             setCloseMobileEditorPicker(null);
         }
@@ -426,6 +439,7 @@ export function openMobileEditorPickerSheet() {
             globalThis.cancelAnimationFrame(paintAllFrame);
         }
         paintAllFrame = null;
+        overlay._wboRefreshBooks = null;
         popover._wboRefreshSurface = null;
         releasePopoverSurface();
     };
@@ -612,6 +626,8 @@ export function openMobileEditorPickerSheet() {
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
+    let mountedForList = new Set();
+    let editingForList = '';
     const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
         // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
@@ -621,7 +637,7 @@ export function openMobileEditorPickerSheet() {
         const baseTitle = String(b.primaryTitle || b.realName);
         const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
         const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
-        const isCurrent = b.realName === editingWorldForRender();
+        const isCurrent = b.realName === editingForList;
         const isPinned = Boolean(b.isPinned);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}${ownerName && rowSub ? ' wbo-mp-character-row' : ''}">
@@ -636,7 +652,7 @@ export function openMobileEditorPickerSheet() {
                     ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
-                    ${mountedGlobalsForRender().has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
+                    ${mountedForList.has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
             <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>
                 </div>
             </div>
@@ -680,50 +696,21 @@ export function openMobileEditorPickerSheet() {
         });
     };
 
-    // Two-stage rendering for large libraries: paint the first visible budget synchronously so
-    // the initial frame & R16 height calculation stay exact, then append offscreen rows on the next frame.
-    const DEFERRED_ROW_THRESHOLD = 48;
-    const INITIAL_SYNC_ROW_BUDGET = 24;
-    let deferredRowsFrame = null;
-    let deferredRowsTimer = null;
-    /** @type {Array<{ secId: string, books: any[] }> | null} */
-    let deferredRowsQueue = null;
-    let renderListGen = 0;
-
-    function cancelDeferredRows() {
-        if (deferredRowsFrame !== null && typeof globalThis.cancelAnimationFrame === 'function') {
-            globalThis.cancelAnimationFrame(deferredRowsFrame);
-        }
-        deferredRowsFrame = null;
-        if (deferredRowsTimer !== null) {
-            clearTimeout(deferredRowsTimer);
-            deferredRowsTimer = null;
-        }
-        deferredRowsQueue = null;
-    }
-
-    function flushDeferredRows() {
-        const queue = deferredRowsQueue;
-        cancelDeferredRows();
-        if (!queue?.length || pickerClosed || !listEl?.isConnected) return;
-        let appendedCharacterRow = false;
-        for (const item of queue) {
-            const toggle = listEl.querySelector(`[data-mp-toggle="${CSS.escape(item.secId)}"]`);
-            const secEl = toggle?.closest('.wbo-mp-sec');
-            if (!secEl || secEl.classList.contains('is-collapsed')) continue;
-            const body = secEl.querySelector(':scope > .wbo-mp-sec-body');
-            if (!body) continue;
-            body.insertAdjacentHTML('beforeend', item.books.map(renderMpRowHtml).join(''));
-            body.removeAttribute('data-wbo-deferred-rows');
-            if (secEl.classList.contains('wbo-mp-char-sec')) appendedCharacterRow = true;
-        }
-        if (appendedCharacterRow) syncMobileEditorCharacterRows(listEl);
-    }
-
     const renderList = () => {
-        if (!listEl) return;
-        cancelDeferredRows();
-        const myGen = ++renderListGen;
+        if (!listEl || pickerClosed) return;
+        rows?.cancel();
+        const savedTop = Number(_dropdownMemory.scrollTopByGroup[viewScrollKey()] || 0);
+        const restoreAfterRender = () => {
+            if (searchQuery.trim()) return;
+            if (savedTop && listEl.scrollTop === 0) restoreViewScroll();
+            restoreAnchor?.();
+        };
+        mountedForList = mountedGlobalsForRender();
+        editingForList = editingWorldForRender();
+        rows = createPickerRows(listEl, 24, (list, added) => {
+            for (const row of added) capTextBadges(row);
+            syncMobileEditorCharacterRows(list, added);
+        }, restoreAfterRender);
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -755,9 +742,10 @@ export function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">搜索匹配到的世界书</span>
                         <span class="wbo-group-count">${matched.length}</span>
                     </button>
-                    <div class="wbo-mp-sec-body">${matched.map(renderMpRowHtml).join('')}</div>
+                    <div class="wbo-mp-sec-body">${rows.html(matched, renderMpRowHtml)}</div>
                 </div>
             `;
+            rows.mount();
             applyPickerListCap(listEl, { search: true });
             return;
         }
@@ -787,7 +775,7 @@ export function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">全局世界书</span>
                         <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${mobileGlobalBooks.map((b) => renderMpRowHtml(b, { inlineSub: true })).join('')}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rows.html(mobileGlobalBooks, b => renderMpRowHtml(b, { inlineSub: true }))}</div>`}
                 </div>
             `;
         };
@@ -797,7 +785,7 @@ export function openMobileEditorPickerSheet() {
             (!isIsolated || mobileGlobalNames.has(book.realName))
             && (!hasMobileGlobalSection || !mobileGlobalNames.has(book.realName)));
         const bareHtml = matchingBare.length > 0
-            ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${matchingBare.map(renderMpRowHtml).join('')}</div></div>`
+            ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(matchingBare, renderMpRowHtml)}</div></div>`
             : '';
 
         if (activePillId === SPECIAL_GROUPS.PINNED) {
@@ -812,7 +800,7 @@ export function openMobileEditorPickerSheet() {
             // neutral line, never a second copy of "已在「全局世界书」中".
             // 248 / ③: body 永不为空 —— 收藏全在全局块里时给一行中性提示（R7）。
             const favoritesBody = pinned.length > 0
-                ? pinned.map(renderMpRowHtml).join('')
+                ? rows.html(pinned, renderMpRowHtml)
                 : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局世界书」中</div>`;
             // 信息只出现一次：body 为空且展开时由 body 那一行承担；折叠/有行时才放回标题栏。
             const headNote = hint && (pinned.length > 0 || collapsed)
@@ -823,6 +811,7 @@ export function openMobileEditorPickerSheet() {
                 : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
             listEl.innerHTML = `${globalsSecHtml}${bareHtml}${favoritesHtml}`;
             pinCurrentCharRows();
+            rows.mount();
             listEl.dataset.wboCapSig = '';
             // Pinned is a synthetic block and returns before the common tail; it still needs
             // the §44/§46 fit or reopening it keeps the collapsed one-row height.
@@ -850,7 +839,6 @@ export function openMobileEditorPickerSheet() {
         let sectionIndex = 0;
         const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
         const preparedSections = [];
-        let totalExpandedBooks = 0;
         for (const sec of sections) {
             if (isIsolated && sec.id !== activePillId) continue;
             let books = tokens.length > 0
@@ -877,36 +865,12 @@ export function openMobileEditorPickerSheet() {
             if (collapsed) mpLimitStats.collapsed += 1;
             else {
                 mpLimitStats.expanded += 1;
-                totalExpandedBooks += books.length;
             }
             preparedSections.push({ sec, books, collapsed });
         }
 
-        const savedScrollTop = Number(_dropdownMemory.scrollTopByGroup[viewScrollKey()] || 0);
-        const shouldDefer = !q && savedScrollTop <= 0 && totalExpandedBooks > DEFERRED_ROW_THRESHOLD;
-        let syncRowBudget = shouldDefer ? INITIAL_SYNC_ROW_BUDGET : Infinity;
-        /** @type {Array<{ secId: string, books: any[] }>} */
-        const pendingDeferred = [];
-
         const secHtml = preparedSections.map(({ sec, books, collapsed }) => {
-            let rowsHtml = '';
-            let deferredAttr = '';
-            if (!collapsed) {
-                if (syncRowBudget >= books.length) {
-                    rowsHtml = books.map(renderMpRowHtml).join('');
-                    syncRowBudget -= books.length;
-                } else {
-                    const immediate = syncRowBudget > 0 ? books.slice(0, syncRowBudget) : [];
-                    const rest = syncRowBudget > 0 ? books.slice(syncRowBudget) : books;
-                    syncRowBudget = 0;
-                    rowsHtml = immediate.map(renderMpRowHtml).join('');
-                    if (rest.length > 0) {
-                        pendingDeferred.push({ secId: sec.id, books: rest });
-                        deferredAttr = ` data-wbo-deferred-rows="${rest.length}"`;
-                    }
-                }
-            }
-
+            const rowsHtml = collapsed ? '' : rows.html(books, renderMpRowHtml);
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}${sec.id === SPECIAL_GROUPS.CHARACTER ? ' wbo-mp-char-sec' : ''}">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${escHtml(sec.id)}" aria-expanded="${!collapsed}">
@@ -914,7 +878,7 @@ export function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">${escHtml(sec.name)}</span>
                         <span class="wbo-group-count">${books.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body"${deferredAttr}>${rowsHtml}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rowsHtml}</div>`}
                 </div>
             `;
         }).join('');
@@ -940,24 +904,7 @@ export function openMobileEditorPickerSheet() {
         // T2-M: rows now exist; re-probe the normal book-row surface for the sticky heads.
         popover._wboRefreshSurface?.();
 
-        if (pendingDeferred.length > 0 && !pickerClosed) {
-            deferredRowsQueue = pendingDeferred;
-            const runFlush = () => {
-                if (myGen !== renderListGen || pickerClosed) return;
-                flushDeferredRows();
-            };
-            if (typeof globalThis.requestAnimationFrame === 'function') {
-                deferredRowsFrame = globalThis.requestAnimationFrame(() => {
-                    deferredRowsFrame = null;
-                    runFlush();
-                });
-            } else {
-                deferredRowsTimer = setTimeout(() => {
-                    deferredRowsTimer = null;
-                    runFlush();
-                }, 0);
-            }
-        }
+        rows.mount();
     };
 
     const selectOptionValue = (val) => {
@@ -1013,7 +960,6 @@ export function openMobileEditorPickerSheet() {
     // S7: debounce per-view scroll memory; closePicker flushes the last position.
     let viewScrollTimer = null;
     listEl?.addEventListener('scroll', () => {
-        if (deferredRowsQueue?.length) flushDeferredRows();
         clearTimeout(viewScrollTimer);
         viewScrollTimer = setTimeout(() => {
             viewScrollTimer = null;
@@ -1025,7 +971,6 @@ export function openMobileEditorPickerSheet() {
     let listPointerStart = null;
     let listMovedDuringGesture = false;
     listEl?.addEventListener('pointerdown', (ev) => {
-        if (deferredRowsQueue?.length) flushDeferredRows();
         listPointerStart = { x: ev.clientX, y: ev.clientY };
         listMovedDuringGesture = false;
     }, { passive: true });
@@ -1161,9 +1106,6 @@ export function openMobileEditorPickerSheet() {
                     }
                     secEl.classList.add('is-collapsed');
                     bodyNow?.remove();
-                    if (deferredRowsQueue?.length) {
-                        deferredRowsQueue = deferredRowsQueue.filter((item) => item.secId !== gid);
-                    }
                 } else {
                     secEl.classList.remove('is-collapsed');
                     if (!bodyNow) {
@@ -1172,7 +1114,7 @@ export function openMobileEditorPickerSheet() {
                         // 「全局世界书」「已收藏」是**合成分组**，不在 sections 里：
                         // 按 sections 取书会得到空数组 → 看起来"点了展不开"（用户 2026-11-30）。
                         // 取不到就回退整表重建，保证一定能展开。
-                        if (!sec) {
+                        if (!sec || sec.books.length > 24) {
                             renderList();
                             capInfo = listEl._wboCapInfo;
                             scrollAfterToggle(freshToggle());
@@ -1256,19 +1198,27 @@ export function openMobileEditorPickerSheet() {
         bindPickerSearch(searchInput, (query, immediate) => {
             if (pickerClosed) return;
             clearTimeout(searchTimer);
+            rows?.cancel();
             searchQuery = query;
             if (immediate) renderList();
             else searchTimer = setTimeout(renderList, 80);
         });
     }
 
+    overlay._wboRefreshBooks = () => {
+        readPickerBooks();
+        if (![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)
+            && !sections.some(sec => sec.id === activePillId)) activePillId = SPECIAL_GROUPS.ALL;
+        renderPills({ refreshSurface: false });
+        renderList();
+    };
     renderPills({ refreshSurface: false });
     renderList();
     // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
     restorePillBarNextFrame();
     if (listEl) {
-        const restore = () => {
-            if (!restoringScroll) return;
+        const restore = restoreAnchor = () => {
+            if (!restoringScroll || rows?.pending) return;
             restoreEditorListPosition(listEl, activePillId, (name) =>
                 listEl.querySelector(`[data-mp-world="${CSS.escape(name)}"]`)?.closest('.wbo-mp-row'));
         };

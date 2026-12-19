@@ -1357,25 +1357,27 @@ const bindHandlers = () => {
             ]);
 
             const { settings } = prevState;
-            const targets = findUnscannedShallowCharacters(prevChars, settings.cachedCharBindings);
             let scannedNewCount = 0;
-
-            if (targets.length > 0) {
+            await _callbacks.withManualScan(async () => {
+                if (cancelSignal.cancelled || !modal.isConnected) return;
+                const targets = findUnscannedShallowCharacters(getCharactersInMemory(), settings.cachedCharBindings);
+                if (!targets.length) {
+                    setStatus('正在刷新角色绑定与附加世界书...');
+                    return;
+                }
                 setStatus(`正在扫描 ${targets.length} 张未加载角色卡...`);
                 const res = await scanShallowCharactersInBatches(targets, {
                     signal: cancelSignal,
                     onProgress: (done, total, currentName) => {
                         setStatus(`正在扫描 (${done}/${total})：${currentName}`);
                     },
+                    onChunk(cards) {
+                        settings.cachedCharBindings = updateCachedCharBindings(settings.cachedCharBindings, cards, { pruneDeleted: false }).cached;
+                        saveSettings();
+                    },
                 });
                 scannedNewCount = res.scanned.length;
-                if (res.scanned.length > 0) {
-                    const { cached } = updateCachedCharBindings({}, res.scanned);
-                    Object.assign(settings.cachedCharBindings, cached);
-                }
-            } else {
-                setStatus('正在刷新角色绑定与附加世界书...');
-            }
+            });
 
             if (cancelSignal.cancelled || !modal.isConnected) return;
             await _callbacks.onRescan();

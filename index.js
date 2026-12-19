@@ -52,6 +52,7 @@ import {
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
     refreshEditorWorldSelect,
+    refreshOpenWorldPicker,
     scheduleMobileEditorTriggerPlacement,
     setCurrentlyEditingWorld,
     startNativeObservers,
@@ -99,6 +100,11 @@ let _incrementalAutoScanRunning = false;
 let _incrementalAutoScanTimer = null;
 let _incrementalAutoScanIdleId = null;
 let _autoScanSignal = null;
+let _autoScanTask = null;
+let _autoScanProgress = null;
+let _manualScanRunning = false;
+let _toggleFrame = null;
+let _toggleTimer = null;
 const _autoScanAttemptedAvatars = new Set();
 let _debounceTimer = null;
 let _idleRefreshId = null;
@@ -295,8 +301,10 @@ export function extractScannedCharacters(scanResult) {
  */
 export async function runSilentAutoScanBatch({
     targets = [],
-    batchSize = 1,
-    yieldMs = 80,
+    batchSize = 3,
+    yieldMs = 30,
+    onCheckpoint,
+    canFinish = () => true,
     signal = null,
     scanFn = scanShallowCharactersInBatches,
     getSettingsFn = getSettings,
@@ -305,63 +313,83 @@ export async function runSilentAutoScanBatch({
     markInitialDone = false,
     checkInitialized = () => _initialized,
 } = {}) {
-    const list = Array.isArray(targets) ? targets.filter((t) => t?.avatar) : [];
-    const curSettings = getSettingsFn();
-    if (curSettings?.autoScanNewCharacters === false) {
-        return { scannedCount: 0, changed: false, skipped: true, cancelled: false };
-    }
-    if (list.length === 0) {
-        if (markInitialDone && curSettings && !curSettings.hasDoneInitialAutoScan) {
-            curSettings.hasDoneInitialAutoScan = true;
-            saveSettingsFn();
-        }
-        return { scannedCount: 0, changed: false, skipped: false, cancelled: false };
-    }
+    const settings = getSettingsFn();
+    const list = (Array.isArray(targets) ? targets : []).filter(t =>
+        t?.avatar && !settings.cachedCharBindings?.[t.avatar]?.scanned);
+    const skipped = settings.autoScanNewCharacters === false;
+    if (skipped || !list.length) return { scannedCount: 0, changed: false, skipped, cancelled: false };
 
-    const scanRes = await scanFn(list, {
-        batchSize,
-        yieldMs,
-        signal,
-    });
-    if (!checkInitialized()) {
-        return { scannedCount: 0, changed: false, skipped: true, cancelled: true };
-    }
-
-    const cancelled = Boolean(
-        scanRes &&
-        typeof scanRes === 'object' &&
-        !Array.isArray(scanRes) &&
-        scanRes.cancelled,
-    );
-    const scannedCards = extractScannedCharacters(scanRes);
-    const doneCount = Number.isFinite(scanRes?.done) ? scanRes.done : list.length;
-
-    if (attemptedSet) {
-        const attemptedSlice = cancelled ? list.slice(0, Math.max(0, doneCount)) : list;
-        for (const item of attemptedSlice) {
-            if (item?.avatar) attemptedSet.add(item.avatar);
-        }
-    }
-
-    const latestSettings = getSettingsFn();
-    const { cached, changed } = updateCachedCharBindings(
-        latestSettings.cachedCharBindings,
-        scannedCards,
-        { pruneDeleted: false },
-    );
-    if (changed) {
-        latestSettings.cachedCharBindings = cached;
-    }
-    if (markInitialDone && !cancelled) {
-        latestSettings.hasDoneInitialAutoScan = true;
-    }
-
-    return {
-        scannedCount: scannedCards.length,
-        changed,
-        skipped: false,
-        cancelled,
+    let changed = false;
+    let committed = 0;
+    const onChunk = (cards, done, total) => {
+        if (!checkInitialized()) return;
+        const latest = getSettingsFn();
+        const update = updateCachedCharBindings(latest.cachedCharBindings, cards, { pruneDeleted: false });
+        latest.cachedCharBindings = update.cached;
+        changed ||= update.changed;
+        for (let i = committed; i < done; i++) attemptedSet?.add(list[i].avatar);
+        committed = done;
+        saveSettingsFn();
+        onCheckpoint?.(done, total);
+        if (signal && latest.autoScanNewCharacters === false) signal.cancelled = true;
     };
+    const result = await scanFn(list, { batchSize, yieldMs, signal, onChunk });
+    const cards = extractScannedCharacters(result);
+    const done = result?.done ?? cards.length;
+    const cancelled = Boolean(result?.cancelled || signal?.cancelled || !checkInitialized());
+    // Older scanners only return their summaries at the end.
+    if (!committed && done) onChunk(cards, done, list.length);
+    if (markInitialDone && !cancelled && done === list.length && cards.length === done && canFinish()) {
+        getSettingsFn().hasDoneInitialAutoScan = true;
+        saveSettingsFn();
+    }
+    return { scannedCount: cards.length, changed, skipped, cancelled };
+}
+
+function characterListReady(characters) {
+    return characters.length > 0 && !characters.includes(undefined)
+        && characters.every(ch => ch?.avatar && (ch.shallow || ch.data));
+}
+
+function startBackgroundScan(targets, initial) {
+    const signal = { cancelled: false, wakeable: true };
+    _autoScanSignal = signal;
+    _autoScanProgress = { done: 0, total: targets.length };
+    renderEmbeddedPanel({ backgroundCatchUp: true });
+    _autoScanTask = runSilentAutoScanBatch({
+        targets, signal, markInitialDone: initial,
+        checkInitialized: () => _initialized && _autoScanSignal === signal,
+        canFinish: () => {
+            const current = getCharactersInMemory();
+            return characterListReady(current) && !findUnscannedShallowCharacters(current, getSettings().cachedCharBindings).length;
+        },
+        onCheckpoint(done, total) {
+            _autoScanProgress = { done, total };
+            recomputeAndRender({ save: false, backgroundCatchUp: true });
+        },
+    }).finally(() => {
+        if (_autoScanSignal !== signal) return;
+        _autoScanSignal = _autoScanTask = _autoScanProgress = null;
+        if (_initialized) renderEmbeddedPanel({ backgroundCatchUp: true });
+    });
+    return _autoScanTask;
+}
+
+function cancelBackgroundScan() {
+    if (!_autoScanSignal) return;
+    _autoScanSignal.cancelled = true;
+    _autoScanSignal.wake?.();
+}
+
+async function withManualScan(scan) {
+    _manualScanRunning = true;
+    try {
+        cancelBackgroundScan();
+        await _autoScanTask?.catch(() => {});
+        return await scan();
+    } finally {
+        _manualScanRunning = false;
+    }
 }
 
 function scheduleIdleAutoScanCatchUp(settings, characters) {
@@ -382,7 +410,7 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
 
     clearTimeout(_incrementalAutoScanTimer);
     const runIncrementalScan = async () => {
-        if (!_initialized || _incrementalAutoScanRunning || _initialAutoScanRunning) return;
+        if (!_initialized || _manualScanRunning || _incrementalAutoScanRunning || _initialAutoScanRunning) return;
         const curSettings = getSettings();
         if (curSettings.autoScanNewCharacters === false) return;
         const freshTargets = findUnscannedShallowCharacters(getCharactersInMemory(), curSettings.cachedCharBindings)
@@ -390,27 +418,15 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
         if (freshTargets.length === 0) return;
 
         _incrementalAutoScanRunning = true;
-        const signal = { cancelled: false };
-        _autoScanSignal = signal;
-        let shouldRerender = false;
         try {
-            const res = await runSilentAutoScanBatch({
-                targets: freshTargets,
-                batchSize: 1,
-                yieldMs: 80,
-                signal,
-                markInitialDone: true,
-            });
-            if (!_initialized) return;
-            shouldRerender = Boolean(res.changed || !curSettings.hasDoneInitialAutoScan);
+            await startBackgroundScan(freshTargets, false);
         } catch {
-            // Non-fatal: user can still trigger manual scan from the Scan modal
+            // Manual scan remains available.
         } finally {
-            if (_autoScanSignal === signal) _autoScanSignal = null;
             _incrementalAutoScanRunning = false;
-        }
-        if (_initialized && shouldRerender) {
-            recomputeAndRender({ save: true, deferGlobal: true, backgroundCatchUp: true });
+            if (_initialized && !_disabled && !_manualScanRunning) {
+                scheduleIdleAutoScanCatchUp(getSettings(), getCharactersInMemory());
+            }
         }
     };
 
@@ -500,7 +516,9 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     characterImportBookProtector.seedBaselineIfEmpty(characters);
 
     // Update lazy-load cache purely from already-loaded in-memory characters
-    const { cached, changed } = updateCachedCharBindings(settings.cachedCharBindings, characters);
+    const { cached, changed } = updateCachedCharBindings(settings.cachedCharBindings, characters, {
+        pruneDeleted: (settings.hasDoneInitialAutoScan || settings.autoScanNewCharacters === false) && characterListReady(characters),
+    });
     if (changed) {
         settings.cachedCharBindings = cached;
         save = true;
@@ -537,6 +555,10 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         settings,
     });
 
+    if (settings.activeFilterGroupId === SPECIAL_GROUPS.UNGROUPED && !_classification.ungroupedBooks.length) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+        save = true;
+    }
     if (save) {
         clearTimeout(_deferredSaveTimer);
         if (deferGlobal) {
@@ -554,70 +576,53 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     renderEmbeddedPanel({ backgroundCatchUp });
     if (importedMovedCount > 0) showToast('success', `已按标题将 ${importedMovedCount} 本导入世界书归组`);
 
-    // Gentle initial auto-scan + silent idle catch-up when autoScanNewCharacters is ON
-    if (
-        !settings.hasDoneInitialAutoScan &&
-        settings.autoScanNewCharacters !== false &&
-        !_initialAutoScanRunning &&
-        characters.length > 0
-    ) {
-        const unscanned = findUnscannedShallowCharacters(characters, settings.cachedCharBindings);
-        if (unscanned.length > 0) {
-            _initialAutoScanRunning = true;
-            clearTimeout(_initialAutoScanTimer);
-            _initialAutoScanTimer = setTimeout(async () => {
-                _initialAutoScanTimer = null;
-                if (!_initialized) {
-                    _initialAutoScanRunning = false;
+    if (settings.autoScanNewCharacters === false) cancelBackgroundScan();
+    if (_manualScanRunning || _initialAutoScanRunning || _incrementalAutoScanRunning || settings.autoScanNewCharacters === false) return;
+    if (settings.hasDoneInitialAutoScan) {
+        scheduleIdleAutoScanCatchUp(settings, characters);
+        return;
+    }
+    // Even a fully cached first snapshot can just be the first page of the host list.
+    if (!characterListReady(characters)) return;
+    const avatars = characters.map(ch => ch.avatar);
+    _initialAutoScanRunning = true;
+    _initialAutoScanTimer = setTimeout(async () => {
+        _initialAutoScanTimer = null;
+        try {
+            if (!_initialized || _manualScanRunning || _incrementalAutoScanRunning) return;
+            const latest = getSettings();
+            const current = getCharactersInMemory();
+            if (latest.autoScanNewCharacters === false || !characterListReady(current)) return;
+            const pending = findUnscannedShallowCharacters(current, latest.cachedCharBindings);
+            if (!pending.length) {
+                if (avatars.length !== current.length || current.some((ch, i) => avatars[i] !== ch.avatar)) {
+                    scheduleRefresh(120);
                     return;
                 }
-                const signal = { cancelled: false };
-                _autoScanSignal = signal;
-                let batchRes = { changed: false, cancelled: false };
-                try {
-                    const curSettings = getSettings();
-                    const freshUnscanned = findUnscannedShallowCharacters(
-                        getCharactersInMemory(),
-                        curSettings.cachedCharBindings,
-                    );
-                    batchRes = await runSilentAutoScanBatch({
-                        targets: freshUnscanned,
-                        batchSize: 2,
-                        yieldMs: 30,
-                        signal,
-                        markInitialDone: true,
-                    });
-                } catch {
-                    // Non-fatal: user can always trigger manual scan later
-                } finally {
-                    if (_autoScanSignal === signal) _autoScanSignal = null;
-                    _initialAutoScanRunning = false;
-                }
-                if (!_initialized) return;
-                if (!batchRes.skipped) {
-                    recomputeAndRender({ save: true, backgroundCatchUp: true });
-                    const latest = getSettings();
-                    if (!batchRes.cancelled && (_classification?.charCount || 0) > 0 && latest.hideCharBooksByDefault) {
-                        showToast('info', `已自动识别并收纳 ${_classification.charCount} 本角色世界书，点「角色书」开关可随时查看`);
-                    }
-                }
-            }, 900);
-        } else {
-            settings.hasDoneInitialAutoScan = true;
-            saveSettings();
-            if ((_classification?.charCount || 0) > 0 && settings.hideCharBooksByDefault) {
+                latest.hasDoneInitialAutoScan = true;
+                saveSettings();
+            } else {
+                const targets = pending.filter(t => !_autoScanAttemptedAvatars.has(t.avatar));
+                if (!targets.length) return;
+                const result = await startBackgroundScan(targets, true);
+                if (!_initialized || result.cancelled || result.skipped) return;
+                if (!latest.hasDoneInitialAutoScan) scheduleRefresh(120);
+            }
+            if (_classification?.charCount > 0 && latest.hideCharBooksByDefault) {
                 showToast('info', `已自动识别并收纳 ${_classification.charCount} 本角色世界书，点「角色书」开关可随时查看`);
             }
+        } catch {
+            // A later host refresh or manual scan can resume from the last checkpoint.
+        } finally {
+            _initialAutoScanRunning = false;
         }
-    } else if (settings.hasDoneInitialAutoScan) {
-        scheduleIdleAutoScanCatchUp(settings, characters);
-    }
+    }, 900);
 }
 
 /**
  * Ultra-lightweight fast-path when ONLY `showCharBooks` (and optional section promotion) changed:
  * reuses the existing in-memory `_classification` without rescanning characters or re-sorting 200+ books,
- * updates `#world_editor_select` immediately, and defers `#world_info` + `saveSettings()` off the tap frame.
+ * paints the open view first and moves background option work out of the tap frame.
  * @param {{ save?: boolean }} [opts]
  */
 function applyCharToggleFastPath({ save = true } = {}) {
@@ -642,10 +647,24 @@ function applyCharToggleFastPath({ save = true } = {}) {
         _classification.sectionOrder = [...order];
     }
 
-    applyAllNativeWorldFilters(_classification, settings, { deferGlobal: true });
-    if (document.getElementById('wbo-manager-overlay') || document.getElementById('wbo-gm-floating-overlay')) {
-        renderEmbeddedPanel();
-    }
+    const checkbox = document.getElementById('wbo-mgr-show-char');
+    if (checkbox) checkbox.checked = Boolean(settings.showCharBooks);
+    if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);
+    clearTimeout(_toggleTimer);
+    _toggleFrame = requestAnimationFrame(() => {
+        _toggleFrame = null;
+        if (!_initialized || _disabled || !_classification) return;
+        if (document.getElementById('wbo-manager-overlay') || document.getElementById('wbo-gm-floating-overlay')) {
+            renderEmbeddedPanel();
+        }
+        refreshOpenWorldPicker(_classification, settings);
+        _toggleTimer = setTimeout(() => {
+            _toggleTimer = null;
+            if (_initialized && !_disabled && _classification) {
+                applyAllNativeWorldFilters(_classification, getSettings(), { deferGlobal: true });
+            }
+        }, 0);
+    });
 
     if (save) {
         clearTimeout(_deferredSaveTimer);
@@ -834,13 +853,16 @@ async function init() {
         }
 
     bindPanelCallbacks({
+        withManualScan,
         getState: () => ({
+            autoScanProgress: _autoScanProgress,
             settings: getSettings(),
             bindingMap: _bindingMap,
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
         onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             if (uiOnly) {
+                if (_autoScanSignal && getSettings().autoScanNewCharacters === false) cancelBackgroundScan();
                 if (save) saveSettings();
                 // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
                 syncCrumbPersistence(getSettings());
@@ -980,12 +1002,12 @@ async function init() {
     });
 
     // One-time gentle fallback if characters finished loading right after early init
-    if (getCharactersInMemory().length === 0) {
+    if (!characterListReady(getCharactersInMemory())) {
         let retries = 0;
         const waitCharsOnce = () => {
             _waitCharsTimer = null;
             if (!_initialized) return;
-            if (getCharactersInMemory().length > 0) {
+            if (characterListReady(getCharactersInMemory())) {
                 recomputeAndRender({ save: false });
                 return;
             }
@@ -1066,6 +1088,10 @@ export function onDisable() {
     cancelPendingIdleRefresh();
     clearTimeout(_deferredSaveTimer);
     _deferredSaveTimer = null;
+    if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);
+    _toggleFrame = null;
+    clearTimeout(_toggleTimer);
+    _toggleTimer = null;
     clearTimeout(_initialAutoScanTimer);
     _initialAutoScanTimer = null;
     _initialAutoScanRunning = false;
@@ -1076,10 +1102,9 @@ export function onDisable() {
         _incrementalAutoScanIdleId = null;
     }
     _incrementalAutoScanRunning = false;
-    if (_autoScanSignal) {
-        _autoScanSignal.cancelled = true;
-        _autoScanSignal = null;
-    }
+    cancelBackgroundScan();
+    _autoScanSignal = null;
+    _autoScanTask = _autoScanProgress = null;
     _autoScanAttemptedAvatars.clear();
 
     const ctx = getHostContext();

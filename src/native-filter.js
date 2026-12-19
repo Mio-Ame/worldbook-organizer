@@ -856,6 +856,21 @@ function buildBookOrderRankMap(classification) {
     return rankMap;
 }
 
+function optionComparator(classification, bareMeta) {
+    const ranks = buildBookOrderRankMap(classification);
+    const keys = new Map();
+    function key(opt) {
+        if (!keys.has(opt)) {
+            const name = (opt.textContent || '').trim();
+            const tier = bareMeta ? bareTopTier(bareMeta.get(opt)) : 0;
+            const pinned = classification.byName.get(name)?.isPinned;
+            keys.set(opt, (tier * 2 + (pinned ? 0 : 1)) * (ranks.size + 1) + (ranks.get(name) ?? ranks.size));
+        }
+        return keys.get(opt);
+    }
+    return (a, b) => key(a) - key(b);
+}
+
 const compareAsciiKey = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -1128,7 +1143,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
 
     const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
 
-    for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
+    for (const [index, opt] of Array.from(selectEl.querySelectorAll('option')).entries()) {
         if (opt.value === '') {
             placeholderOpts.push(opt);
             continue;
@@ -1149,27 +1164,14 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
         } else {
             // Remember the original index: SillyTavern maps option index ↔ world_names, so restoring
             // must put the option back where it was instead of appending it at the end.
-            detachedIndex.set(realName, [...selectEl.options].indexOf(opt));
+            detachedIndex.set(realName, index);
             opt.remove();
             detachedMap.set(realName, opt);
         }
     }
 
     // Order visible options cleanly: pinned first, then pre-sorted classification rank (O(1) integer compare)
-    const rankMap = buildBookOrderRankMap(classification);
-    visibleOpts.sort((a, b) => {
-        const na = (a.textContent || '').trim();
-        const nb = (b.textContent || '').trim();
-        const pa = classification?.byName?.get(na)?.isPinned ? 1 : 0;
-        const pb = classification?.byName?.get(nb)?.isPinned ? 1 : 0;
-        if (pa !== pb) return pb - pa;
-        const ra = rankMap.get(na);
-        const rb = rankMap.get(nb);
-        if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
-        if (ra !== undefined) return -1;
-        if (rb !== undefined) return 1;
-        return compareZhCn(na, nb);
-    });
+    visibleOpts.sort(optionComparator(classification));
 
     const frag = document.createDocumentFragment();
     for (const opt of [...placeholderOpts, ...visibleOpts]) {
@@ -1249,7 +1251,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
 
     const bareMetaByOpt = new WeakMap();
 
-    for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
+    for (const [index, opt] of Array.from(selectEl.querySelectorAll('option')).entries()) {
         if (opt.value === '') {
             placeholderOpts.push(opt);
             continue;
@@ -1290,7 +1292,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
             }
         } else {
             delete opt.dataset.wboEditing;
-            _editorDetachedIndex.set(realName, [...selectEl.options].indexOf(opt));
+            _editorDetachedIndex.set(realName, index);
             opt.remove();
             _editorDetachedMap.set(realName, opt);
         }
@@ -1302,23 +1304,9 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         frag.appendChild(opt);
     }
 
-    const rankMap = buildBookOrderRankMap(classification);
+    const compareOptions = optionComparator(classification, bareMetaByOpt);
     if (bareTopOpts.length > 0) {
-        bareTopOpts.sort((a, b) => {
-            const na = (a.textContent || '').trim();
-            const nb = (b.textContent || '').trim();
-            const tier = bareTopTier(bareMetaByOpt.get(a)) - bareTopTier(bareMetaByOpt.get(b));
-            if (tier !== 0) return tier;
-            const pa = classification?.byName?.get(na)?.isPinned ? 1 : 0;
-            const pb = classification?.byName?.get(nb)?.isPinned ? 1 : 0;
-            if (pa !== pb) return pb - pa;
-            const ra = rankMap.get(na);
-            const rb = rankMap.get(nb);
-            if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
-            if (ra !== undefined) return -1;
-            if (rb !== undefined) return 1;
-            return compareZhCn(na, nb);
-        });
+        bareTopOpts.sort(compareOptions);
         for (const opt of bareTopOpts) {
             frag.appendChild(opt);
         }
@@ -1343,19 +1331,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
 
     for (const sec of nonEmptySections) {
         const opts = visibleByGroup.get(sec.id);
-        opts.sort((a, b) => {
-            const na = (a.textContent || '').trim();
-            const nb = (b.textContent || '').trim();
-            const pa = classification?.byName?.get(na)?.isPinned ? 1 : 0;
-            const pb = classification?.byName?.get(nb)?.isPinned ? 1 : 0;
-            if (pa !== pb) return pb - pa;
-            const ra = rankMap.get(na);
-            const rb = rankMap.get(nb);
-            if (ra !== undefined && rb !== undefined && ra !== rb) return ra - rb;
-            if (ra !== undefined) return -1;
-            if (rb !== undefined) return 1;
-            return compareZhCn(na, nb);
-        });
+        opts.sort(compareOptions);
 
         if (useOptgroups) {
             const optgroup = document.createElement('optgroup');
@@ -1817,6 +1793,28 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
     } else {
         repairNativeRowActionAttrs();
         refreshForeignGroupingIfNeeded();
+    }
+}
+
+// Only the open picker needs its backing select before the next paint.
+export function refreshOpenWorldPicker(classification, settings) {
+    setLatestClassification(classification);
+    setLatestSettings(settings);
+    const editor = document.getElementById(MOBILE_PICKER_OVERLAY_ID);
+    if (editor?._wboRefreshBooks) {
+        refreshEditorWorldSelect();
+        editor._wboRefreshBooks?.();
+    }
+    const global = groupedSelectControls.get(getPrimaryGlobalSelectEl());
+    if (global?.trigger.getAttribute('aria-expanded') === 'true' && !_isApplying) {
+        setIsApplying(true);
+        try {
+            applyGlobalWorldSelectFilterToSelect(getPrimaryGlobalSelectEl(), classification, settings);
+            global.refreshBooks();
+        } finally {
+            _globalSelectObserver?.takeRecords();
+            setIsApplying(false);
+        }
     }
 }
 
