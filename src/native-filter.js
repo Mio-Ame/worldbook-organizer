@@ -554,25 +554,47 @@ let _syncingGlobalSelects = false;
 /**
  * Third-party scripts can leave two global `<select multiple>` boxes on screen. Selecting a book
  * in either one must be reflected in all of them, or the user sees "I picked it but the other
- * box still says it is off". We match by value first, then by visible world name (some clones
- * rebuild their option values), and dispatch a native bubbling `change` on each target.
+ * box still says it is off". We match the stable visible world name first (clones can rebuild or
+ * reverse numeric option values), and only use a value when one side has no usable name. Options
+ * absent from the source are left untouched: filtered clones do not represent hidden books.
  * @param {HTMLSelectElement} source
  */
 function syncGlobalSelectSelection(source) {
     if (_syncingGlobalSelects || !isGlobalSelectElement(source)) return;
     const targets = getGlobalSelectEls().filter((el) => el !== source);
     if (!targets.length) return;
-    const values = new Set([...source.selectedOptions].map((opt) => opt.value).filter(Boolean));
-    const names = new Set([...source.selectedOptions].map((opt) => (opt.textContent || '').trim()).filter(Boolean));
+    const sourceByName = new Map();
+    const sourceByValue = new Map();
+    const sourceNameByValue = new Map();
+    const ambiguousSourceValues = new Set();
+    for (const opt of source.options) {
+        if (!opt.value) continue;
+        const name = (opt.textContent || '').trim();
+        if (sourceByValue.has(opt.value)) {
+            sourceByValue.delete(opt.value);
+            ambiguousSourceValues.add(opt.value);
+        } else if (!ambiguousSourceValues.has(opt.value)) {
+            sourceByValue.set(opt.value, opt);
+        }
+        sourceNameByValue.set(opt.value, name);
+        if (name) sourceByName.set(name, opt);
+    }
     _syncingGlobalSelects = true;
     try {
         for (const target of targets) {
             let changed = false;
             for (const opt of target.options) {
                 if (!opt.value) continue;
-                const should = values.has(opt.value) || names.has((opt.textContent || '').trim());
-                if (opt.selected !== should) {
-                    opt.selected = should;
+                const name = (opt.textContent || '').trim();
+                const sourceByStableName = name ? sourceByName.get(name) : null;
+                const sourceByValueMatch = ambiguousSourceValues.has(opt.value) ? null : sourceByValue.get(opt.value);
+                const sourceOpt = sourceByStableName
+                    || (!name || !sourceNameByValue.get(opt.value) ? sourceByValueMatch : null)
+                    || null;
+                // The source can be a filtered clone. Do not infer "off" from an option it does
+                // not contain, and do not let a reused numeric index select a different book.
+                if (sourceOpt && opt.selected !== sourceOpt.selected) {
+                    opt.selected = sourceOpt.selected;
                     changed = true;
                 }
             }
@@ -2078,19 +2100,26 @@ export function setGlobalWorldActive(realName, active) {
  *
  * @param {Iterable<string>} targetBookNames
  * @param {{ mode?: 'replace' | 'add' }} [opts]
- * @returns {{ ok: boolean, changed: boolean, prevActive: string[], nextActive: string[], missing: string[] }}
+ * @returns {{ ok: boolean, changed: boolean, prevActive: string[], nextActive: string[], missing: string[], reason?: 'missing-select' | 'missing-books' | 'invalid-targets', invalidCount?: number }}
  */
 export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {}) {
+    const rawTargets = typeof targetBookNames === 'string'
+        ? [targetBookNames]
+        : targetBookNames && typeof targetBookNames[Symbol.iterator] === 'function'
+            ? Array.from(targetBookNames)
+            : [targetBookNames];
+    const invalidCount = rawTargets.filter((name) => typeof name !== 'string' || !name.trim()).length;
     const cleanTargets = [
         ...new Set(
-            Array.from(targetBookNames || [])
-                .map((n) => String(n ?? '').trim())
+            rawTargets
+                .filter((n) => typeof n === 'string')
+                .map((n) => n.trim())
                 .filter(Boolean),
         ),
     ];
     const selectEl = getPrimaryGlobalSelectEl();
     if (!(selectEl instanceof HTMLSelectElement)) {
-        return { ok: false, changed: false, prevActive: [], nextActive: [], missing: cleanTargets };
+        return { ok: false, changed: false, prevActive: [], nextActive: [], missing: cleanTargets, reason: 'missing-select' };
     }
 
     const prevActive = [];
@@ -2101,6 +2130,20 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
         if (!name) continue;
         optByName.set(name, opt);
         if (opt.selected) prevActive.push(name);
+    }
+
+    // `[]` is the explicit clear/empty-snapshot command. A non-empty payload that cleans to
+    // nothing (or mixes valid targets with blank/invalid entries) is malformed, never a clear.
+    if (invalidCount > 0) {
+        return {
+            ok: false,
+            changed: false,
+            prevActive,
+            nextActive: [...prevActive],
+            missing: [],
+            reason: 'invalid-targets',
+            invalidCount,
+        };
     }
 
     const wantSet = mode === 'add'
@@ -2117,6 +2160,19 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
                 missing.push(name);
             }
         }
+    }
+
+    // A replace with unresolved names must be atomic. Otherwise an expired/incomplete preset
+    // would clear every active book and still look successful to its caller.
+    if (missing.length > 0) {
+        return {
+            ok: false,
+            changed: false,
+            prevActive,
+            nextActive: [...prevActive],
+            missing,
+            reason: 'missing-books',
+        };
     }
 
     if (toReattach.length > 0) {

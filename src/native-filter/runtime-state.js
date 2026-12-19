@@ -653,6 +653,11 @@ function getGlobalSelectEls() {
     return out;
 }
 
+// Keep identity evidence for a clone that passed the strict first-scan check. Native filtering
+// can later reduce that same clone to one visible option (or temporarily none), which is not
+// enough evidence to claim a new arbitrary control on its own.
+const _verifiedGlobalSelectClones = new WeakSet();
+
 /**
  * Third-party clones are not always `#world_info` or inside `#WIMultiSelector`.
  * Fall back to a structural check: a multi-select whose options are live world names.
@@ -661,18 +666,36 @@ function looksLikeWorldbookMultiSelect(el) {
     if (!isSelectElement(el) || !el.multiple) return false;
     const id = String(el.id || '');
     if (id === 'world_info_sort_order' || id === 'world_editor_select') return false;
+    if (el.closest?.('.character_world')) return false;
     if (el.closest?.('#WIMultiSelector') || id === 'world_info' || id.startsWith('world_info')) return true;
+
+    // A single matching label is not enough to claim an arbitrary multi-select: several host
+    // and add-on controls can contain one worldbook among otherwise unrelated choices. A clone
+    // outside the native world selector needs both a Select2 source and a wholly worldbook-shaped
+    // option list before native filtering is allowed to detach or reorder any option.
+    const hasSelect2Source = Boolean(
+        el.classList?.contains('select2-hidden-accessible')
+        || el.hasAttribute?.('data-select2-id')
+        || globalThis.jQuery?.(el)?.data?.('select2'),
+    );
+    if (!hasSelect2Source) return false;
     const known = new Set(getWorldNames() || []);
     if (known.size === 0) return false;
-    let seen = 0;
+    const names = [];
     for (const option of el.options) {
         const name = (option.textContent || '').trim();
         if (!name) continue;
-        seen += 1;
-        if (known.has(name) || _latestClassification?.byName?.has(name)) return true;
-        if (seen >= 12) break;
+        if (!known.has(name)) return false;
+        names.push(name);
     }
-    return false;
+    if (new Set(names).size !== names.length) return false;
+    if (names.length >= 2) {
+        _verifiedGlobalSelectClones.add(el);
+        return true;
+    }
+    // The same source may now contain one (or zero) options because our earlier filter detached
+    // hidden books. Only keep trusting it if its complete pre-filter list was verified above.
+    return _verifiedGlobalSelectClones.has(el);
 }
 
 function getPrimaryGlobalSelectEl() {
