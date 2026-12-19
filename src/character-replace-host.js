@@ -3,7 +3,7 @@ import {
     fetchLatestWorldbookNamesForConflict, getWorldNames, openCharacterChatFile, withWorldbookWriteLock,
 } from './host.js';
 import { deepClone } from './core.js';
-import { prepareReplacementFile } from './character-replace-card.js';
+import { prepareReplacementFile, readReplacementCard } from './character-replace-card.js';
 import { isReplacementDatabaseProjection } from './database-entry-detect.js';
 
 function contextCard(ctx) {
@@ -150,14 +150,15 @@ async function replacementBookConverter() {
 
 export async function readReplacementWorldbook(avatar, incoming) {
     const convert = await replacementBookConverter();
-    const old = await readOldReplacementBook(await readOldReplacementCard(avatar), convert);
+    const oldCard = await readOldReplacementCard(avatar);
+    const old = await readOldReplacementBook(oldCard, convert);
     const newEmbedded = incoming.card.data?.character_book;
     if (!newEmbedded) throw new Error('新角色卡没有内嵌世界书。');
     const newBook = convert(deepClone(newEmbedded));
     if (!newBook?.entries || typeof newBook.entries !== 'object') throw new Error('无法读取新卡内嵌世界书。');
     const split = splitReplacementOldBook(old.oldBook);
     return {
-        avatar, ...old, oldBook: split.compareBook, rawOldBook: old.oldBook,
+        avatar, oldCard, ...old, oldBook: split.compareBook, rawOldBook: old.oldBook,
         skippedDatabaseEntries: split.skippedEntries, skippedDatabaseCount: split.skippedDatabaseCount,
         newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书',
     };
@@ -265,10 +266,21 @@ async function importReplacementFile(ctx, avatar, file, format) {
         const snippet = String(rawText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
         throw new Error(`酒馆没有确认替换到原角色（HTTP ${response.status}）。` + (snippet ? `响应片段：${snippet}` : ''));
     }
-    if (!response.ok || result?.error || typeof result?.file_name !== 'string'
-        || result.file_name.replace(/\.png$/i, '') !== avatar.replace(/\.png$/i, '')) {
+    const returnedAvatar = typeof result?.file_name === 'string' ? result.file_name
+        : typeof result?.avatar === 'string' ? result.avatar
+            : typeof result?.avatar_url === 'string' ? result.avatar_url : '';
+    const returnedName = returnedAvatar.split(/[\\/]/).at(-1) || '';
+    if (!response.ok || result?.error || !returnedName
+        || returnedName.replace(/\.png$/i, '') !== avatar.replace(/\.png$/i, '')) {
         throw new Error('酒馆没有确认替换到原角色。');
     }
+    if (result?.replaced === false) throw new Error('角色卡已作为普通导入处理，未确认原角色替换。');
+    if (result?.lorebook?.status === 'failed') {
+        const error = new Error('角色卡已写入，但新世界书未能接管。请手动核对当前角色绑定；不会自动重试。');
+        error.lorebookFailed = true;
+        throw error;
+    }
+    return result;
 }
 
 async function refreshReplacement(ctx, host) {
@@ -288,10 +300,23 @@ export async function commitReplacementImage(avatar, incoming) {
     }
 }
 
-export async function commitReplacementCard(source, incoming, newDraft) {
+async function readOriginalReplacementAvatar(avatar) {
+    const response = await fetch(`/characters/${encodeURIComponent(avatar)}`, { cache: 'no-cache' });
+    if (!response.ok) throw new Error('无法读取旧角色头像文件，请取消保留旧头像后重试。');
+    const blob = await response.blob();
+    if (blob.size > 32 * 1024 * 1024) throw new Error('旧角色头像文件过大，无法安全保留。');
+    const file = new File([blob], avatar, { type: blob.type || 'image/png' });
+    const preview = await readReplacementCard(file);
+    if (preview.format !== 'png') throw new Error('旧角色头像文件不是可保留的 PNG。');
+    return preview;
+}
+
+export async function commitReplacementCard(source, incoming, newDraft, { card = incoming.card, keepAvatar = false } = {}) {
     const { ctx, host, chat } = await replacementHost(source.avatar);
     const name = reserveReplacementBookName(source.bookName);
-    const prepared = prepareReplacementFile(incoming, name);
+    const avatarPreview = keepAvatar ? await readOriginalReplacementAvatar(source.avatar) : null;
+    const prepared = prepareReplacementFile(incoming, name, { card, avatarPreview });
+    const replacementInput = { ...incoming, file: prepared, format: keepAvatar ? 'png' : incoming.format };
     return withWorldbookWriteLock(name, async () => {
         let wroteBook = false;
         let importAttempted = false;
@@ -301,16 +326,32 @@ export async function commitReplacementCard(source, incoming, newDraft) {
         wroteBook = true;
         try {
             importAttempted = true;
-            await importReplacementFile(ctx, source.avatar, prepared, incoming.format);
+            const importResult = await importReplacementFile(ctx, source.avatar, prepared, replacementInput.format);
+            if (importResult?.replaced === true) {
+                const afterImport = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
+                const currentName = worldNameOf(afterImport);
+                if (currentName !== name) {
+                    if (currentName !== source.boundName) throw new Error('替换后的角色绑定已变化，未覆盖当前世界书绑定。请手动核对。');
+                    const world = await ensureWorldInfoModule();
+                    await (ctx.updateWorldInfoList || world?.updateWorldInfoList)?.();
+                    const binding = await bindWorldbookToCharacter(source.avatar, name, {
+                        kind: 'primary', expectedPrimary: source.boundName, settings: getSettings(),
+                    });
+                    if (!binding.ok) throw new Error('角色卡已替换，但新世界书绑定失败：' + (binding.error || '请手动核对当前绑定。'));
+                }
+            }
             await refreshReplacement(ctx, host);
             const updated = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
             if (worldNameOf(updated) !== name) throw new Error('已收到替换回执，但无法确认新世界书绑定。');
             const chatRestored = await openCharacterChatFile(source.avatar, chat);
             return { name, chatRestored };
         } catch (err) {
-            const wrapped = new Error('合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
+            const wrapped = new Error(err?.lorebookFailed
+                ? '合并世界书「' + name + '」已保存。' + err.message
+                : '合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
             wrapped.wroteBook = wroteBook;
             wrapped.importAttempted = importAttempted;
+            wrapped.lorebookFailed = Boolean(err?.lorebookFailed);
             throw wrapped;
         }
     });
