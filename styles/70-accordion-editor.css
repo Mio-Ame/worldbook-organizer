@@ -1129,7 +1129,11 @@
         min-height: 30px !important;
         max-height: 30px !important;
     }
-    .wbo-ai-footer:not(.wbo-ai-footer-single) .wbo-ai-footer-right,
+    .wbo-ai-footer:not(.wbo-ai-footer-single) .wbo-ai-footer-right {
+        display: flex;
+        gap: 8px;
+        width: 100%;
+    }
     .wbo-modal-footer.wbo-footer-pair {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1139,7 +1143,11 @@
     .wbo-modal-footer.wbo-footer-pair > .wbo-spacer {
         display: none !important;
     }
-    .wbo-ai-footer:not(.wbo-ai-footer-single) .wbo-ai-footer-right > .wbo-btn,
+    .wbo-ai-footer:not(.wbo-ai-footer-single) .wbo-ai-footer-right > .wbo-btn {
+        flex: 1 1 0;
+        width: 100% !important;
+        min-width: 0 !important;
+    }
     .wbo-modal-footer.wbo-footer-pair > .wbo-btn {
         width: 100% !important;
         min-width: 0 !important;

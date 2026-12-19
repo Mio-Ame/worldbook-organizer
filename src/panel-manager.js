@@ -145,6 +145,7 @@ const panel = {
 
 const {
     bindFloatingManagerTools,
+    cancelBatchSelectionDomSync,
     confirmDiscardDirtyPreviewEditors,
     destroyAllPreviewControllers,
     getRenderedGroupBookNames,
@@ -157,6 +158,7 @@ const {
     renderManagerGroupsListOnly,
     setPreviewCache,
     syncBatchBarUi,
+    syncBatchSelectionDom,
     syncManagerPillsExpansion,
     syncPreviewEntryGrouping,
     toggleInlineBookPreview,
@@ -455,6 +457,7 @@ function minimizeManagerModal() {
 }
 
 function closeManagerModal() {
+    cancelBatchSelectionDomSync();
     _managerRowQueue.reset();
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
     _managerMinimized = false;
@@ -1199,7 +1202,10 @@ function openManagerModal() {
                 }
             }
             if (movedCount > 0) {
-                if (activeDrag.bookNames.length > 1) _batchSelected.clear();
+                if (activeDrag.bookNames.length > 1) {
+                    cancelBatchSelectionDomSync();
+                    _batchSelected.clear();
+                }
                 await _callbacks.onMutation({ save: true });
                 const targetName = targetGroupId === SPECIAL_GROUPS.UNGROUPED
                     ? '未分组'
@@ -1464,6 +1470,7 @@ function openManagerModal() {
             }
             case 'toggle-batch-mode': {
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('切换批量模式'))) return;
+                cancelBatchSelectionDomSync();
                 _batchMode = !_batchMode;
                 if (!_batchMode) _batchSelected.clear();
                 _lastModalListSig = null;
@@ -1482,12 +1489,7 @@ function openManagerModal() {
                     if (nextChecked) _batchSelected.add(n);
                     else _batchSelected.delete(n);
                 }
-                groupEl.querySelectorAll('.wbo-book-row[data-book]').forEach((row) => {
-                    row.classList.toggle('is-batch-selected', nextChecked);
-                    const rowCb = row.querySelector('.wbo-batch-check');
-                    if (rowCb instanceof HTMLInputElement) rowCb.checked = nextChecked;
-                });
-                syncBatchBarUi();
+                syncBatchSelectionDom(names);
                 break;
             }
             case 'toggle-batch-item':
@@ -1495,6 +1497,7 @@ function openManagerModal() {
                 const row = target.closest('.wbo-book-row');
                 const bookName = row?.getAttribute('data-book');
                 if (!bookName) return;
+                cancelBatchSelectionDomSync();
                 const cb = row.querySelector('.wbo-batch-check');
                 let nextChecked;
                 if (action === 'toggle-batch-item' && cb instanceof HTMLInputElement) {
@@ -1559,14 +1562,7 @@ function openManagerModal() {
                 } else {
                     allNames.forEach((name) => _batchSelected.add(name));
                 }
-                modal.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row[data-book]').forEach((row) => {
-                    const name = row.getAttribute('data-book') || '';
-                    const isChecked = _batchSelected.has(name);
-                    row.classList.toggle('is-batch-selected', isChecked);
-                    const cb = row.querySelector('.wbo-batch-check');
-                    if (cb instanceof HTMLInputElement) cb.checked = isChecked;
-                });
-                syncBatchBarUi();
+                syncBatchSelectionDom(allNames);
                 break;
             }
             case 'batch-stitch-pair': {
@@ -1628,6 +1624,7 @@ function openManagerModal() {
                     }
                     if (changedThis) ungroupedCount += 1;
                 }
+                cancelBatchSelectionDomSync();
                 _batchSelected.clear();
                 await _callbacks.onMutation({ save: true });
                 showToast(

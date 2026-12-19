@@ -533,6 +533,8 @@ export function createEntryView(panel, {
         const prevScrollTop = bodyEl.scrollTop;
         const collapseTargets = [];
         let navigationSections = [];
+        let visibleSelectableCount = 0;
+        let hasActiveFilter = false;
         const settings = getSettings();
         const bookCfg = panel.currentBook ? getBookConfigMutable(settings, panel.currentBook) : normalizeBookConfig(null);
         const databaseAutoToggle = backdrop.querySelector('#weg-auto-database-grouping');
@@ -693,6 +695,8 @@ export function createEntryView(panel, {
                 });
                 const matchedUidSet = new Set([...allMatchedUidSet].filter((uid) => !databaseView.readOnlyUids.has(uid)));
                 const isFiltering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
+                hasActiveFilter = isFiltering;
+                visibleSelectableCount = matchedUidSet.size;
 
                 const conflictNoticeHtml = grouped.ifLineSummary.hasConflict ? `
                 <div class="weg-inline-notice">
@@ -929,7 +933,7 @@ export function createEntryView(panel, {
             footerEl.innerHTML = `
             <div class="weg-footer-status-wrap"><div class="weg-footer-status">已选 <strong>${_selectedUids.size}</strong> 条</div>${undoHtml}</div>
             <div class="weg-footer-buttons">
-                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="select-visible">全选当前</button>
+                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="select-visible">${hasActiveFilter ? '全选筛选' : '全选列表'} (${visibleSelectableCount})</button>
                 <button type="button" class="weg-btn weg-btn-primary" data-weg-footer-action="batch-move" ${_selectedUids.size === 0 ? 'disabled' : ''}>移入分组…</button>
                 <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="exit-batch">完成</button>
             </div>

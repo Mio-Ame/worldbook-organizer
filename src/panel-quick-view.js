@@ -431,6 +431,7 @@ function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切�
 function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false, mountRoot } = {}) {
     if (!_callbacks) return;
     let { settings, classification } = _callbacks.getState();
+    let cancelPickCheckboxSync = () => {};
 
     const startInEdit = Boolean(
         editPresetId ||
@@ -510,7 +511,13 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 </div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, floating: true, mountRoot },
+        {
+            wide: true,
+            pinnedLayout: true,
+            floating: true,
+            mountRoot,
+            onCleanup: () => cancelPickCheckboxSync(),
+        },
     );
 
     const stepList = modal.querySelector('#wbo-cmb-step-list');
@@ -538,6 +545,57 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     /** @type {Set<string>} */
     const pickedSet = new Set();
     let activeEditPill = '__nonchar__';
+    let pickCheckboxSyncGen = 0;
+    let pickCheckboxSyncFrame = 0;
+
+    cancelPickCheckboxSync = () => {
+        pickCheckboxSyncGen += 1;
+        if (pickCheckboxSyncFrame) {
+            globalThis.cancelAnimationFrame?.(pickCheckboxSyncFrame);
+            pickCheckboxSyncFrame = 0;
+        }
+    };
+
+    const queuePickCheckboxSync = (rows) => {
+        cancelPickCheckboxSync();
+        const gen = pickCheckboxSyncGen;
+        const host = editScrollHost();
+        const hostRect = host?.getBoundingClientRect?.();
+        const hostTop = hostRect ? hostRect.top + (host.clientTop || 0) : 0;
+        const hostBottom = hostRect
+            ? hostTop + (host.clientHeight || hostRect.height)
+            : (globalThis.innerHeight || document.documentElement?.clientHeight || Infinity);
+        const visibleTop = Math.max(0, hostTop);
+        const visibleBottom = Math.min(
+            hostBottom,
+            globalThis.innerHeight || document.documentElement?.clientHeight || hostBottom,
+        );
+        const visibleRows = [];
+        const offscreenRows = [];
+        for (const row of rows || []) {
+            if (!(row instanceof HTMLElement)) continue;
+            const rect = row.getBoundingClientRect();
+            (rect.bottom > visibleTop && rect.top < visibleBottom ? visibleRows : offscreenRows).push(row);
+        }
+        const syncRow = (row) => {
+            const checkbox = row.querySelector('.wbo-cmb-book-check');
+            if (checkbox instanceof HTMLInputElement) checkbox.checked = pickedSet.has(checkbox.value);
+        };
+        visibleRows.forEach(syncRow);
+        if (offscreenRows.length === 0 || typeof globalThis.requestAnimationFrame !== 'function') {
+            offscreenRows.forEach(syncRow);
+            return;
+        }
+        let cursor = 0;
+        const flush = () => {
+            pickCheckboxSyncFrame = 0;
+            if (gen !== pickCheckboxSyncGen || !modal.isConnected || stepEdit?.hidden) return;
+            const end = Math.min(cursor + 90, offscreenRows.length);
+            for (; cursor < end; cursor += 1) syncRow(offscreenRows[cursor]);
+            if (cursor < offscreenRows.length) pickCheckboxSyncFrame = globalThis.requestAnimationFrame(flush);
+        };
+        pickCheckboxSyncFrame = globalThis.requestAnimationFrame(flush);
+    };
 
     const setEditStatus = (msg, isErr = false) => {
         if (!editStatusEl) return;
@@ -646,22 +704,25 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         if (selPillCnt) selPillCnt.textContent = String(pickedSet.size);
     };
 
-    const syncToggleVisibleBtn = () => {
+    const syncToggleVisibleBtn = ({ rows = null, allChecked = null } = {}) => {
         if (!(toggleVisBtn instanceof HTMLButtonElement) || !pickListEl) return;
-        const visRows = Array.from(pickListEl.querySelectorAll('.wbo-cmb-pick-row')).filter(
+        const visRows = rows || Array.from(pickListEl.querySelectorAll('.wbo-cmb-pick-row')).filter(
             (r) => r instanceof HTMLElement && !r.hidden,
         );
+        const isFiltered = Boolean(filterInput instanceof HTMLInputElement && filterInput.value.trim())
+            || !['__all__', '__nonchar__'].includes(activeEditPill);
+        const scope = isFiltered ? '筛选' : '列表';
         if (visRows.length === 0) {
             toggleVisBtn.disabled = true;
-            toggleVisBtn.textContent = '全选当前可见';
+            toggleVisBtn.textContent = `全选${scope} (0)`;
             return;
         }
         toggleVisBtn.disabled = false;
-        const allChecked = visRows.every((r) => {
+        const checked = allChecked ?? visRows.every((r) => {
             const cb = r.querySelector('.wbo-cmb-book-check');
             return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
         });
-        toggleVisBtn.textContent = allChecked ? '取消当前可见' : '全选当前可见';
+        toggleVisBtn.textContent = `${checked ? '取消全选' : '全选'}${scope} (${visRows.length})`;
     };
 
     /** Scroll position per pill: each pill reopens exactly where it was left. */
@@ -687,6 +748,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
 
     const applyEditFilters = () => {
         if (!pickListEl) return;
+        cancelPickCheckboxSync();
         pickListEl.classList.toggle('wbo-cmb-single-group', !['__nonchar__', '__selected__', '__all__', '__global__', '__pinned__'].includes(activeEditPill));
         const q = filterInput instanceof HTMLInputElement ? filterInput.value.trim().toLowerCase() : '';
         let visibleCount = 0;
@@ -746,6 +808,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     };
 
     const openEditView = ({ preset = null, seedActive = false } = {}) => {
+        cancelPickCheckboxSync();
         ({ settings, classification } = _callbacks.getState());
         currentEditId = preset?.id || null;
         pickedSet.clear();
@@ -857,6 +920,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     };
 
     const showListView = () => {
+        cancelPickCheckboxSync();
         renderListView();
         if (stepEdit instanceof HTMLElement) stepEdit.hidden = true;
         if (stepList instanceof HTMLElement) stepList.hidden = false;
@@ -999,30 +1063,29 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         }
     });
     seedActiveBtn?.addEventListener('click', () => {
+        cancelPickCheckboxSync();
         const currentBooks = _callbacks.getState().classification.byName;
         const activeGlobals = [...getActiveGlobalWorldSet()].filter((name) => currentBooks.has(name));
         for (const name of activeGlobals) pickedSet.add(name);
-        pickListEl?.querySelectorAll('.wbo-cmb-book-check').forEach((cb) => {
-            if (cb instanceof HTMLInputElement) cb.checked = pickedSet.has(cb.value);
-        });
         syncEditPickedBadge();
         applyEditFilters();
+        queuePickCheckboxSync(pickListEl?.querySelectorAll('.wbo-cmb-pick-row') || []);
         setPickFeedback(activeGlobals.length ? `已勾选 ${activeGlobals.length} 本已开启的全局世界书` : '当前没有已开启的全局世界书');
     });
     modal.querySelector('#wbo-cmb-clear-pick-btn')?.addEventListener('click', () => {
+        cancelPickCheckboxSync();
         pickedSet.clear();
         setPickFeedback('');
-        pickListEl?.querySelectorAll('.wbo-cmb-book-check').forEach((cb) => {
-            if (cb instanceof HTMLInputElement) cb.checked = false;
-        });
         syncEditPickedBadge();
         applyEditFilters();
+        queuePickCheckboxSync(pickListEl?.querySelectorAll('.wbo-cmb-pick-row') || []);
     });
     pillRowsEl?.addEventListener('click', (ev) => {
         const btn = ev.target instanceof Element ? ev.target.closest('[data-cmb-pill]') : null;
         if (!btn) return;
         const nextPill = btn.getAttribute('data-cmb-pill') || '__nonchar__';
         if (nextPill === activeEditPill) return;
+        cancelPickCheckboxSync();
         saveActivePillScroll();
         activeEditPill = nextPill;
         pillRowsEl.querySelectorAll('[data-cmb-pill]').forEach((b) => {
@@ -1049,6 +1112,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     pickListEl?.addEventListener('change', (ev) => {
         const cb = ev.target;
         if (!(cb instanceof HTMLInputElement) || !cb.classList.contains('wbo-cmb-book-check')) return;
+        cancelPickCheckboxSync();
         if (cb.checked) pickedSet.add(cb.value);
         else pickedSet.delete(cb.value);
         setEditStatus('');
@@ -1059,6 +1123,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     });
     toggleVisBtn?.addEventListener('click', () => {
         if (!pickListEl) return;
+        cancelPickCheckboxSync();
         const visRows = Array.from(pickListEl.querySelectorAll('.wbo-cmb-pick-row')).filter(
             (r) => r instanceof HTMLElement && !r.hidden,
         );
@@ -1068,15 +1133,17 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             const cb = r.querySelector('.wbo-cmb-book-check');
             return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
         });
+        const nextChecked = !allChecked;
         for (const r of visRows) {
             const cb = r.querySelector('.wbo-cmb-book-check');
             if (!(cb instanceof HTMLInputElement)) continue;
-            cb.checked = !allChecked;
-            if (!allChecked) pickedSet.add(cb.value);
+            if (nextChecked) pickedSet.add(cb.value);
             else pickedSet.delete(cb.value);
         }
         syncEditPickedBadge();
-        syncToggleVisibleBtn();
+        syncToggleVisibleBtn({ rows: visRows, allChecked: nextChecked });
+        if (activeEditPill === '__selected__') applyEditFilters();
+        queuePickCheckboxSync(visRows);
     });
     if (filterInput instanceof HTMLInputElement) {
         let composing = false;

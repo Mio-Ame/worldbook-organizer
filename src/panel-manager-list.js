@@ -44,6 +44,17 @@ export function createManagerList(panel, {
     getManagerScrollHost,
     syncEmbeddedPanelIndicators,
 }) {
+    let batchSelectionSyncGen = 0;
+    let batchSelectionSyncFrame = 0;
+
+    function cancelBatchSelectionDomSync() {
+        batchSelectionSyncGen += 1;
+        if (batchSelectionSyncFrame) {
+            globalThis.cancelAnimationFrame?.(batchSelectionSyncFrame);
+            batchSelectionSyncFrame = 0;
+        }
+    }
+
     /** 条目分组是否真的可用：模块没加载（功能关着）就一律 false，按钮不出现。 */
     function isEntryGroupingAvailable() {
         return Boolean(getEntryGroupingApi()?.lifecycle?.isEntryGroupingAvailable?.());
@@ -740,10 +751,10 @@ export function createManagerList(panel, {
         if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
         if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
 
-        const allVisibleNames = [];
+        const allVisibleNames = new Set();
         overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
             const names = getRenderedGroupBookNames(groupEl);
-            for (const n of names) allVisibleNames.push(n);
+            for (const n of names) allVisibleNames.add(n);
             const grpCheck = groupEl.querySelector('.wbo-batch-group-check');
             if (grpCheck instanceof HTMLInputElement) {
                 const selectedInGroup = names.filter((n) => _batchSelected.has(n)).length;
@@ -754,13 +765,70 @@ export function createManagerList(panel, {
 
         if (toggleAllBtn) {
             const allVisibleSelected =
-                allVisibleNames.length > 0 &&
-                allVisibleNames.every((n) => _batchSelected.has(n));
-            toggleAllBtn.textContent = allVisibleSelected ? '取消全选' : '全选当前';
+                allVisibleNames.size > 0 &&
+                [...allVisibleNames].every((n) => _batchSelected.has(n));
+            const { settings } = _callbacks?.getState?.() || {};
+            const isFiltered = Boolean(panel.searchQuery.trim())
+                || (settings?.activeFilterGroupId || SPECIAL_GROUPS.DEFAULT) !== SPECIAL_GROUPS.DEFAULT;
+            toggleAllBtn.textContent = allVisibleSelected
+                ? '取消全选'
+                : `${isFiltered ? '全选筛选' : '全选全部'} (${allVisibleNames.size})`;
         }
         if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = count === 0;
         if (ungroupBtn instanceof HTMLButtonElement) ungroupBtn.disabled = count === 0;
         if (delBtn instanceof HTMLButtonElement) delBtn.disabled = count === 0;
+    }
+
+    /** Update the visible rows now, then yield between bounded off-screen batches. */
+    function syncBatchSelectionDom(bookNames) {
+        cancelBatchSelectionDomSync();
+        const gen = batchSelectionSyncGen;
+        syncBatchBarUi();
+        const listEl = document.getElementById('wbo-mgr-groups-list');
+        if (!listEl || !panel.batchMode) return;
+        const targets = new Set(bookNames || []);
+        if (targets.size === 0) return;
+        const scrollHost = getManagerScrollHost(listEl);
+        const hostRect = scrollHost?.getBoundingClientRect?.();
+        const hostTop = hostRect
+            ? hostRect.top + (scrollHost.clientTop || 0)
+            : 0;
+        const hostBottom = hostRect
+            ? hostTop + (scrollHost.clientHeight || hostRect.height)
+            : (globalThis.innerHeight || document.documentElement?.clientHeight || Infinity);
+        const visibleTop = Math.max(0, hostTop);
+        const visibleBottom = Math.min(
+            hostBottom,
+            globalThis.innerHeight || document.documentElement?.clientHeight || hostBottom,
+        );
+        const visibleRows = [];
+        const offscreenRows = [];
+        listEl.querySelectorAll('.wbo-book-row[data-book]').forEach((row) => {
+            if (!targets.has(row.getAttribute('data-book') || '')) return;
+            const rect = row.getBoundingClientRect();
+            (rect.bottom > visibleTop && rect.top < visibleBottom ? visibleRows : offscreenRows).push(row);
+        });
+        const applyRow = (row) => {
+            const name = row.getAttribute('data-book') || '';
+            const checked = _batchSelected.has(name);
+            row.classList.toggle('is-batch-selected', checked);
+            const checkbox = row.querySelector('.wbo-batch-check');
+            if (checkbox instanceof HTMLInputElement) checkbox.checked = checked;
+        };
+        visibleRows.forEach(applyRow);
+        if (offscreenRows.length === 0 || typeof globalThis.requestAnimationFrame !== 'function') {
+            offscreenRows.forEach(applyRow);
+            return;
+        }
+        let cursor = 0;
+        const flush = () => {
+            batchSelectionSyncFrame = 0;
+            if (gen !== batchSelectionSyncGen || !panel.batchMode || !listEl.isConnected) return;
+            const end = Math.min(cursor + 90, offscreenRows.length);
+            for (; cursor < end; cursor += 1) applyRow(offscreenRows[cursor]);
+            if (cursor < offscreenRows.length) batchSelectionSyncFrame = globalThis.requestAnimationFrame(flush);
+        };
+        batchSelectionSyncFrame = globalThis.requestAnimationFrame(flush);
     }
 
     function syncManagerPillsExpansion(overlay, preferExpanded) {
@@ -973,6 +1041,7 @@ export function createManagerList(panel, {
      * @returns {boolean} true if the list DOM was rebuilt, false if skipped
      */
     function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
+        cancelBatchSelectionDomSync();
         panel.hasPendingDeferredListRender = false;
         if (!_callbacks) return false;
         const listEl = document.getElementById('wbo-mgr-groups-list');
@@ -1334,6 +1403,7 @@ export function createManagerList(panel, {
         destroyAllPreviewControllers,
         getRenderedGroupBookNames,
         getVisibleBatchSelectedNames,
+        cancelBatchSelectionDomSync,
         hasAnyDirtyPreviewEditor,
         invalidatePreviewCache,
         isEntryGroupingAvailable,
@@ -1342,6 +1412,7 @@ export function createManagerList(panel, {
         renderManagerGroupsListOnly,
         setPreviewCache,
         syncBatchBarUi,
+        syncBatchSelectionDom,
         syncManagerPillsExpansion,
         syncPreviewEntryGrouping,
         toggleInlineBookPreview,

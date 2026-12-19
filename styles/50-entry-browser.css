@@ -812,10 +812,11 @@
     font-size: 11.5px;
 }
 
-.wbo-cov-shared-note > [data-cleanup-shared] {
-    width: 100% !important;
-    min-width: 0 !important;
-    margin-top: 4px !important;
+.wbo-cov-shared-note > [data-cleanup-shared],
+.wbo-cov-orphan-bar > #wbo-cov-clear-all-orphans {
+    min-height: 30px !important;
+    padding: 0 12px !important;
+    border-radius: 8px !important;
     font-size: 12.5px !important;
     font-weight: 600 !important;
     background: color-mix(in srgb, var(--wbo-danger) 10%, var(--wbo-surface)) !important;
@@ -823,12 +824,20 @@
     color: var(--wbo-danger) !important;
 }
 
-.wbo-cov-shared-note > [data-cleanup-shared]:hover {
+.wbo-cov-shared-note > [data-cleanup-shared] {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin-top: 4px !important;
+}
+
+.wbo-cov-shared-note > [data-cleanup-shared]:hover,
+.wbo-cov-orphan-bar > #wbo-cov-clear-all-orphans:hover {
     background: color-mix(in srgb, var(--wbo-danger) 15%, var(--wbo-surface)) !important;
     border-color: color-mix(in srgb, var(--wbo-danger) 50%, transparent) !important;
 }
 
-.wbo-cov-shared-note > [data-cleanup-shared]:active {
+.wbo-cov-shared-note > [data-cleanup-shared]:active,
+.wbo-cov-orphan-bar > #wbo-cov-clear-all-orphans:active {
     background: color-mix(in srgb, var(--wbo-danger) 20%, var(--wbo-surface)) !important;
 }
 

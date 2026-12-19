@@ -721,7 +721,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 rowsHtml: `
                     <div class="wbo-cov-orphan-bar">
                         <span>这些附加绑定对应的角色卡已删除，可直接解除残留绑定（不会删除世界书本体）。</span>
-                        <button type="button" class="wbo-cov-action-pill is-danger" id="wbo-cov-clear-all-orphans">一键清理全部 (${coverage.orphanExtraBooks.length})</button>
+                        <button type="button" class="wbo-btn" id="wbo-cov-clear-all-orphans">一键清理全部 (${coverage.orphanExtraBooks.length})</button>
                     </div>
                     ${renderCovTable(coverage.orphanExtraBooks.map((o) => `
                         <div class="wbo-cov-row-wrap">

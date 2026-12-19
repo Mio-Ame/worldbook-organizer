@@ -296,7 +296,7 @@ export function openWorldbookStitchModal({
     const windowReads = new AbortController();
     const paneContent = { left: new Map(), right: new Map() };
     const paneSearchTimers = { left: 0, right: 0 };
-    let activePortalCleanup = null;
+    const activePortalCleanups = new Set();
     let unregisterFavPicker = null;
     let activeInlineDiffView = null;
     let activeAiModal = null;
@@ -323,10 +323,13 @@ export function openWorldbookStitchModal({
 
     const cleanupBodyPortals = () => {
         unregisterFavPopover();
-        if (typeof activePortalCleanup === 'function') {
-            try { activePortalCleanup(); } catch { /* ignore */ }
-            activePortalCleanup = null;
+        for (const cleanup of [...activePortalCleanups]) {
+            activePortalCleanups.delete(cleanup);
+            try { cleanup.unregister?.(); } catch { /* ignore */ }
+            try { cleanup.dispose?.(); } catch { /* ignore */ }
+            try { cleanup.remove?.(); } catch { /* ignore */ }
         }
+        document.querySelectorAll('.wbo-stitch-portal-popover').forEach((portal) => portal.remove());
     };
 
     /** Refresh only body-portal menus + trigger ARIA classes; never rebuild either pane list. */
@@ -1719,6 +1722,7 @@ function showFavUndoToast(message, record, index) {
         if (res.starred && res.favorite?.id) {
             // 未收藏 → 收藏：弹出轻量分组浮层（不选则留未分组）
             clearOpenMenuStates('favPicker');
+            cleanupBodyPortals();
             state.favPicker = {
                 favId: res.favorite.id,
                 entryTitle: entry.title || '(无标题)',
@@ -1743,6 +1747,7 @@ function showFavUndoToast(message, record, index) {
         if (!rec) return;
         const r = anchorEl?.getBoundingClientRect?.();
         clearOpenMenuStates('favPicker');
+        cleanupBodyPortals();
         state.favPicker = {
             favId,
             entryTitle: rec.title || '(无标题)',
@@ -1793,6 +1798,7 @@ function showFavUndoToast(message, record, index) {
         const commonGroupId = uniqueGroups.length === 1 ? uniqueGroups[0] : null;
         const r = anchorEl?.getBoundingClientRect?.() || null;
         clearOpenMenuStates('favPicker');
+        cleanupBodyPortals();
         state.favPicker = {
             favId: favIds[0],
             favIds,
@@ -1829,6 +1835,7 @@ function showFavUndoToast(message, record, index) {
         const commonGroupId = uniqueGroups.length === 1 ? uniqueGroups[0] : null;
         const r = anchorEl?.getBoundingClientRect?.() || null;
         clearOpenMenuStates('favPicker');
+        cleanupBodyPortals();
         state.favPicker = {
             mode: 'move',
             favId: cleanIds[0],
@@ -2517,6 +2524,7 @@ function showFavUndoToast(message, record, index) {
         }
 
         clearOpenMenuStates();
+        cleanupBodyPortals();
         state.createEntrySide = null;
         session.newEntryForm = null;
         state.draftEdits.clear();
@@ -2626,6 +2634,9 @@ function showFavUndoToast(message, record, index) {
     }
 
     function openStitchProjectsDialog() {
+        clearOpenMenuStates();
+        cleanupBodyPortals();
+        syncChromeToolsButton();
         if (disposed) return;
         if (activeProjectsModal) {
             try { activeProjectsModal.close(); } catch { /* ignore */ }
@@ -3300,6 +3311,9 @@ function showFavUndoToast(message, record, index) {
     let _openingAiModal = false;
 
     async function openStitchAiModalForTab(tabName) {
+        clearOpenMenuStates();
+        cleanupBodyPortals();
+        syncChromeToolsButton();
         if (activeAiModal) {
             activeAiModal.setTab(tabName);
             return;
@@ -7422,6 +7436,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         root.querySelector('[data-stitch-ai-open]')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             clearOpenMenuStates();
+            cleanupBodyPortals();
+            syncChromeToolsButton();
             void openStitchAiModalForTab('write');
         });
         root.querySelector('[data-stitch-proj-notice-close]')?.addEventListener('click', (ev) => {
@@ -7844,11 +7860,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 contains: (target) => portalEl.contains(target) || Boolean(anchorEl && anchorEl.contains(target)),
                 close: onDismiss,
             });
-            activePortalCleanup = () => {
-                unregister();
-                dispose?.();
-                portalEl.remove();
-            };
+            activePortalCleanups.add({
+                unregister,
+                dispose,
+                remove: () => portalEl.remove(),
+            });
         };
 
         // 0.4 顶栏聚合「工具 ▾」浮层（批量替换 / 体检 / 项目 + 遇重策略）
@@ -7896,8 +7912,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 document.body.appendChild(menu);
                 const stopToolsPosition = positionAnchoredPortal(toolsAnchor, menu, { gap: 6, align: 'end', minWidth: 236 });
                 const closeToolsMenu = () => {
-                    if (!state.chromeToolsMenu) return;
                     state.chromeToolsMenu = false;
+                    menu.remove();
                     cleanupBodyPortals();
                     syncChromeToolsButton();
                 };
