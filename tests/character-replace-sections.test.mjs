@@ -258,6 +258,82 @@ test('old lore and exclude tags remove same-number collisions but preserve missi
     mounted.destroy();
 });
 
+test('every repeated lore and exclude annotation is previewed, counted, and cleared', () => {
+    const greeting = '<!-- lore: 4 --><!-- lore: 4 -->hello<!-- exclude: 4 --><!-- exclude: 4 -->';
+    const oldCard = { data: { first_mes: greeting } };
+    const newCard = { data: { first_mes: greeting } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags,
+        uidMap: new Map(),
+        targetBook: { entries: [{ uid: 4, comment: 'Unrelated entry', content: 'target body' }] },
+    });
+    assert.equal(root.html.match(/同号碰撞 UID 4/g)?.length, 4, 'preview must expose each repeated lore/exclude annotation');
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap: new Map(), targetUids: new Set(['4']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, 'hello');
+    assert.deepEqual(composed.invalidGreetingUids.map(({ key, reason }) => ({ key, reason })), [
+        { key: 'lore:4', reason: 'collision' },
+        { key: 'lore:4', reason: 'collision' },
+        { key: 'exclude:4', reason: 'collision' },
+        { key: 'exclude:4', reason: 'collision' },
+    ]);
+    mounted.destroy();
+});
+
+test('separate fullwidth lore annotations map each different UID independently', () => {
+    const oldGreeting = '<!-- lore：4，5 -->hello<!-- lore: 6 -->';
+    const newGreeting = '<!-- lore：14，15 -->hello<!-- lore: 16 -->';
+    const oldCard = { data: { first_mes: oldGreeting } };
+    const newCard = { data: { first_mes: newGreeting } };
+    const uidMap = new Map([['4', '14'], ['5', '15'], ['6', '16']]);
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap,
+        targetBook: { entries: [
+            { uid: 14, comment: 'Mapped 14', content: 'a' },
+            { uid: 15, comment: 'Mapped 15', content: 'b' },
+            { uid: 16, comment: 'Mapped 16', content: 'c' },
+        ] },
+    });
+    assert.match(root.html, /Mapped 14/);
+    assert.match(root.html, /Mapped 15/);
+    assert.match(root.html, /Mapped 16/);
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap, targetUids: new Set(['14', '15', '16']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, '<!-- lore：14, 15 -->hello<!-- lore: 16 -->');
+    assert.deepEqual(composed.invalidGreetingUids, []);
+    mounted.destroy();
+});
+
+test('lore annotations after a long title are previewed and collision-cleaned past the shared parser limit', () => {
+    const longTitle = `<!-- title: ${'长'.repeat(1300)} -->`;
+    const greeting = `${longTitle}<!-- lore: 4 -->hello`;
+    const oldCard = { data: { first_mes: greeting } };
+    const newCard = { data: { first_mes: greeting } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap: new Map(),
+        targetBook: { entries: [{ uid: 4, comment: 'Unrelated entry', content: 'target body' }] },
+    });
+    assert.equal(mounted.getCounts().greetings, 1, 'the reference beyond character 1200 must keep this greeting visible');
+    assert.match(root.html, /同号碰撞 UID 4/);
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap: new Map(), targetUids: new Set(['4']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, `${longTitle}hello`);
+    assert.deepEqual(composed.invalidGreetingUids.map(({ key, reason }) => ({ key, reason })), [{ key: 'lore:4', reason: 'collision' }]);
+    mounted.destroy();
+});
+
 test('settings, regex entries, and embedded scripts align by stable identity and allow retaining old data', () => {
     const oldCard = { data: {
         description: 'old description', personality: 'shared',
@@ -444,5 +520,7 @@ test('replacement dialog wires the three draft tabs, chat note, and unchecked av
     assert.match(panel, /const mayDiscardDraft = async \(\) => finished \|\| !\([\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\.checked/);
     assert.match(panel, /与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目/);
     assert.match(panel, /在目标书中不存在，会原样保留/);
+    assert.match(panel, /const invalidCount = composition\.invalidGreetingUids\.length/);
+    assert.match(panel, /composition\.invalidGreetingUids\.filter\(\(item\) => item\.reason === 'collision'\)\.length/);
     assert.doesNotMatch(panel, /globalThis\.confirm\s*\(/);
 });

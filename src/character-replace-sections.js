@@ -1,5 +1,6 @@
 import {
     alignReplacementGreetings, compareReplacementSettings, getReplacementScriptSections,
+    parseReplacementGreetingReferences,
 } from './character-replace-card.js';
 import { createRenderedDiff, renderLineDiff } from './stitch-diff-render.js';
 import { esc } from './panel-window.js';
@@ -45,25 +46,25 @@ function mappedUid(uidMap, uid) {
     return value == null ? null : String(value);
 }
 
-function greetingReferenceIssue(text, side, parseTags, uidMap, targetUids) {
-    let parsed;
-    try { parsed = parseTags?.(text) || {}; } catch { parsed = {}; }
-    for (const uid of [...(parsed.loreUids || []), ...(parsed.excludeUids || [])]) {
-        const sourceUid = String(uid);
-        const targetUid = side === 'old' ? mappedUid(uidMap, sourceUid) : sourceUid;
-        if (targetUid == null || !targetUids.has(targetUid)) return true;
+function greetingReferenceIssue(text, side, uidMap, targetUids) {
+    const parsed = parseReplacementGreetingReferences(text);
+    for (const uids of [parsed.loreUids, parsed.excludeUids]) {
+        for (const uid of uids) {
+            const sourceUid = String(uid);
+            const targetUid = side === 'old' ? mappedUid(uidMap, sourceUid) : sourceUid;
+            if (targetUid == null || !targetUids.has(targetUid)) return true;
+        }
     }
     return false;
 }
 
-function sameGreetingReferences(row, parseTags, uidMap, targetUids) {
+function sameGreetingReferences(row, uidMap, targetUids) {
     if (row.oldText == null || row.newText == null) return true;
-    const parse = (text) => {
-        try { return parseTags?.(text) || {}; } catch { return {}; }
-    };
+    const oldReferences = parseReplacementGreetingReferences(row.oldText);
+    const newReferences = parseReplacementGreetingReferences(row.newText);
     for (const field of ['loreUids', 'excludeUids']) {
-        const oldUids = parse(row.oldText)[field] || [];
-        const newUids = parse(row.newText)[field] || [];
+        const oldUids = oldReferences[field];
+        const newUids = newReferences[field];
         if (oldUids.length !== newUids.length) return false;
         for (let index = 0; index < oldUids.length; index += 1) {
             const mapped = mappedUid(uidMap, oldUids[index]);
@@ -75,9 +76,8 @@ function sameGreetingReferences(row, parseTags, uidMap, targetUids) {
     return true;
 }
 
-function greetingReferenceHtml(text, side, parseTags, uidMap, targetEntries) {
-    let parsed;
-    try { parsed = parseTags?.(text) || {}; } catch { parsed = {}; }
+function greetingReferenceHtml(text, side, uidMap, targetEntries) {
+    const parsed = parseReplacementGreetingReferences(text);
     const byUid = new Map(targetEntries.map(({ uid, entry }) => [uid, entry]));
     const invalid = [];
     const names = (uids, type) => (uids || []).map((sourceUid) => {
@@ -131,8 +131,8 @@ function renderGreetingRow(row, selected, parseTags, uidMap, targetEntries, diff
     const newDiff = row.newText ?? '';
     const choice = row.status === 'oldOnly' ? (selected || 'skip') : (selected || 'new');
     const references = [
-        row.oldText != null ? greetingReferenceHtml(row.oldText, 'old', parseTags, uidMap, targetEntries) : '',
-        row.newText != null ? greetingReferenceHtml(row.newText, 'new', parseTags, uidMap, targetEntries) : '',
+        row.oldText != null ? greetingReferenceHtml(row.oldText, 'old', uidMap, targetEntries) : '',
+        row.newText != null ? greetingReferenceHtml(row.newText, 'new', uidMap, targetEntries) : '',
     ].filter(Boolean).join('');
     const compare = row.oldIndex >= 0 && row.newIndex >= 0
         ? lineDiffHtml(oldDiff, newDiff, '旧版', '新版', `greeting:${row.key}`, diffCache)
@@ -196,9 +196,9 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             greetings: nonSame(alignReplacementGreetings(oldCard, newCard, parseTags).map((row) => {
                 if (row.status !== 'same') return row;
                 const targetUids = new Set(entries.map(({ uid }) => uid));
-                if (greetingReferenceIssue(row.oldText, 'old', parseTags, uidMap, targetUids) ||
-                    greetingReferenceIssue(row.newText, 'new', parseTags, uidMap, targetUids) ||
-                    !sameGreetingReferences(row, parseTags, uidMap, targetUids)) {
+                if (greetingReferenceIssue(row.oldText, 'old', uidMap, targetUids) ||
+                    greetingReferenceIssue(row.newText, 'new', uidMap, targetUids) ||
+                    !sameGreetingReferences(row, uidMap, targetUids)) {
                     return { ...row, status: 'modified' };
                 }
                 return row;

@@ -545,41 +545,76 @@ function mergeTavernHelperScripts(oldHelper, newHelper, choices) {
     return result;
 }
 
-function replaceGreetingUidTags(text, uidMap, targetUids, parseTags) {
+const GREETING_UID_TAG_REGEX = /<!---?[\s\u3000]*(lore|exclude)[\s\u3000]*[:：][\s\u3000]*([\d,\s\u3000，]+)[\s\u3000]*-?-->/gi;
+
+function parseGreetingUidList(rawList) {
+    const seen = new Set();
+    const uids = [];
+    for (const token of String(rawList ?? '').split(/[,，]/)) {
+        const number = Number.parseInt(token.trim(), 10);
+        if (Number.isNaN(number) || number < 0) continue;
+        const uid = String(number);
+        if (seen.has(uid)) continue;
+        seen.add(uid);
+        uids.push(uid);
+    }
+    return uids;
+}
+
+/** Parse every lore/exclude annotation across the full greeting, independent of the shared 1200-character parser cap. */
+export function parseReplacementGreetingReferences(text) {
+    const result = { loreUids: [], excludeUids: [] };
     const raw = String(text ?? '');
-    const invalid = new Map();
-    const parserData = (() => { try { return parseTags?.(raw) || {}; } catch { return {}; } })();
-    const replacements = [
-        ['lore', Array.isArray(parserData.loreUids) ? parserData.loreUids : []],
-        ['exclude', Array.isArray(parserData.excludeUids) ? parserData.excludeUids : []],
-    ];
-    let result = raw;
-    for (const [name, uids] of replacements) {
-        if (!uids.length) continue;
-        const re = new RegExp(`<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*[\\d,\\s\\u3000，]+[\\s\\u3000]*-?-->`, 'i');
-        const mapped = uids.map((uid) => {
-            const sourceUid = String(uid);
+    const pattern = new RegExp(GREETING_UID_TAG_REGEX.source, 'gi');
+    let match;
+    while ((match = pattern.exec(raw))) {
+        const field = `${match[1].toLowerCase()}Uids`;
+        for (const uid of parseGreetingUidList(match[2])) result[field].push(uid);
+    }
+    return result;
+}
+
+function replaceGreetingUidTags(text, uidMap, targetUids) {
+    const raw = String(text ?? '');
+    const invalidUids = [];
+    const pattern = new RegExp(GREETING_UID_TAG_REGEX.source, 'gi');
+    let result = '';
+    let cursor = 0;
+    let match;
+    while ((match = pattern.exec(raw))) {
+        result += raw.slice(cursor, match.index);
+        const name = match[1].toLowerCase();
+        const uids = parseGreetingUidList(match[2]);
+        const retained = [];
+        for (const sourceUid of uids) {
             const target = uidMap instanceof Map ? uidMap.get(sourceUid) : uidMap?.[sourceUid];
-            if (target != null && targetUids.has(String(target))) return String(target);
-            const key = `${name}:${sourceUid}`;
-            invalid.set(key, {
-                key,
+            if (target != null && targetUids.has(String(target))) {
+                retained.push(String(target));
+                continue;
+            }
+            invalidUids.push({
+                key: `${name}:${sourceUid}`,
                 name,
                 uid: sourceUid,
                 reason: targetUids.has(sourceUid) ? 'collision' : 'missing',
             });
-            // A stale reference with a UID already used by another target entry would
-            // silently activate that unrelated entry. Drop that UID from the tag.
-            return targetUids.has(sourceUid) ? null : sourceUid;
-        });
-        result = result.replace(re, (tag) => {
-            const prefix = tag.match(new RegExp(`^(<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*)`, 'i'))?.[1] || tag;
-            const suffix = tag.match(/([\s\u3000]*-?-->)$/)?.[1] || '-->';
-            const retained = mapped.filter((uid) => uid != null);
-            return retained.length ? `${prefix}${retained.join(', ')}${suffix}` : '';
-        });
+            // Remove same-number collisions so an old tag cannot trigger an unrelated target entry.
+            if (!targetUids.has(sourceUid)) retained.push(sourceUid);
+        }
+        if (!uids.length) {
+            result += match[0];
+        } else if (retained.length) {
+            const listStart = match[0].indexOf(match[2]);
+            const leadingSpace = match[2].length - match[2].trimStart().length;
+            const trailingSpace = match[2].length - match[2].trimEnd().length;
+            const prefixEnd = listStart + leadingSpace;
+            const suffixStart = listStart + match[2].length - trailingSpace;
+            result += `${match[0].slice(0, prefixEnd)}${retained.join(', ')}${match[0].slice(suffixStart)}`;
+        }
+        cursor = pattern.lastIndex;
     }
-    return { text: result, invalidUids: [...invalid.values()] };
+    result += raw.slice(cursor);
+    return { text: result, invalidUids };
 }
 
 export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}, parseTags, uidMap = new Map(), targetUids = new Set() }) {
@@ -596,8 +631,8 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
     for (const pair of greetingPairs) {
         const choice = choices.greetings?.[pair.key] || (pair.newIndex >= 0 ? 'new' : 'skip');
         if (choice !== 'old' || pair.oldIndex < 0) continue;
-        const rewritten = replaceGreetingUidTags(oldGreetings[pair.oldIndex], uidMap, targetUids, parseTags);
-        invalidGreetingUids.push(...rewritten.invalidUids.map((item) => ({ greetingKey: pair.key, ...item })));
+        const rewritten = replaceGreetingUidTags(oldGreetings[pair.oldIndex], uidMap, targetUids);
+        for (const item of rewritten.invalidUids) invalidGreetingUids.push({ greetingKey: pair.key, ...item });
         if (pair.newIndex === 0) firstMes = rewritten.text;
         else if (pair.newIndex > 0) alts[pair.newIndex - 1] = rewritten.text;
         else appended.push({ oldIndex: pair.oldIndex, text: rewritten.text });
