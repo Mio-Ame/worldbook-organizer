@@ -542,7 +542,14 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
      * Confirm with binding safety warnings and permanently delete selected worldbooks from disk.
      * @param {string[]} bookNames
      */
-    async function confirmAndDeleteWorldbooks(bookNames, { stack = false, onComplete, beforeDelete } = {}) {
+    async function confirmAndDeleteWorldbooks(bookNames, {
+        stack = false,
+        onComplete,
+        beforeDelete,
+        afterDelete,
+        skipConfirm = false,
+        suppressToast = false,
+    } = {}) {
         if (!_callbacks || !Array.isArray(bookNames) || bookNames.length === 0) return;
         const { settings } = _callbacks.getState();
         const bindings = buildCharacterBindingIndex({
@@ -581,6 +588,27 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const embeddedHtml = embeddedMatches.length > 0
             ? `<p class="wbo-subtle-tip" data-delete-embedded-note>以下文件与角色卡内嵌世界书同名。卡内条目会保留在角色卡里。<br>${esc(embeddedMatches.slice(0, 5).join('；'))}${embeddedMatches.length > 5 ? ' 等' : ''}</p>`
             : '';
+
+        if (skipConfirm) {
+            const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
+            if (res.deleted.length > 0) {
+                cleanupDeletedWorldSettings(settings, res.deleted);
+                for (const name of res.deleted) {
+                    _batchSelected.delete(name);
+                    _previewCache.delete(name);
+                }
+            }
+            await afterDelete?.(res);
+            await _callbacks.onMutation({ save: true });
+            await onComplete?.(res);
+            if (!suppressToast) {
+                showToast(
+                    res.failed.length > 0 ? 'warning' : 'success',
+                    `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
+                );
+            }
+            return res;
+        }
 
         let deleting = false;
         const { modal, overlay } = createSubModal(
@@ -632,12 +660,15 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     }
                 }
                 if (overlay.isConnected) closeSubModal({ overlay });
+                await afterDelete?.(res);
                 await _callbacks.onMutation({ save: true });
-                onComplete?.(res);
-                showToast(
-                    res.failed.length > 0 ? 'warning' : 'success',
-                    `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
-                );
+                await onComplete?.(res);
+                if (!suppressToast) {
+                    showToast(
+                        res.failed.length > 0 ? 'warning' : 'success',
+                        `已删除 ${res.deleted.length} 本世界书${res.failed.length > 0 ? `，失败 ${res.failed.length} 本` : ''}`,
+                    );
+                }
             } catch (err) {
                 showToast('error', err?.message || '删除世界书失败');
                 if (statusEl) statusEl.textContent = '';

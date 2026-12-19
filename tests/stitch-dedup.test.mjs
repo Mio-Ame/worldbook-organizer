@@ -2629,6 +2629,21 @@ test('P0-4/P1-7 local refresh: favorite picker creation and single-side switches
         assert.notEqual(modal.querySelector('[data-stitch-pane="right"]'), rightFavPane, 'favorite change refreshes only the favorites pane');
         assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeFavorites, 'favorite change never rebuilds the sibling pane');
         assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'favorite change never rebuilds window chrome');
+
+        modal.querySelector('[data-kind-switch="right"][data-kind="worldbook"]').click();
+        await new Promise((r) => setTimeout(r, 80));
+        const leftTargetSelect = modal.querySelector('[data-target-select="left"]');
+        leftTargetSelect.value = '甲书';
+        leftTargetSelect.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const siblingPaneBeforeDelete = modal.querySelector('[data-stitch-pane="right"]');
+        modal.querySelector('[data-toggle-multi-all]').click();
+        modal.querySelector('[data-select-all="left"]').click();
+        assert.ok(modal.querySelector('[data-batch-delete="left"]'), 'single-side selection exposes its delete action');
+        modal.querySelector('[data-batch-delete="left"]').click();
+        await new Promise((r) => setTimeout(r, 100));
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), siblingPaneBeforeDelete, 'single-side deletion reuses the opposite pane DOM node');
+        assert.equal(modal.querySelectorAll('[data-stitch-pane="left"] [data-stitch-row]').length, 0, 'the selected left-side entry was deleted');
     } finally {
         handle?.close();
         resetStitchSessionStore();
@@ -3053,7 +3068,7 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
         assert.ok(newerBoundIndex >= 0 && newerKeepIndex > newerBoundIndex, `binding badge stays before the recommendation badge: ${JSON.stringify(newerBadgeLabels)}`);
         const olderRow = rewriteRows.find((row) => row !== newerRow);
         const olderSubline = olderRow?.querySelector('.wbo-dedup-variant-sub')?.textContent.trim() || '';
-        assert.match(olderSubline, /^(?:\d{4}-)?\d{2}-\d{2} 导入 · 与推荐项相似 \d+%$/, `time must lead the similarity subline: ${olderSubline}`);
+        assert.match(olderSubline, /^(?:\d{4}-)?\d{2}-\d{2} 导入 · 与较新版相似 \d+%$/, `time must lead the matching 较新版 similarity subline: ${olderSubline}`);
         assert.doesNotMatch(rewriteCard.textContent, /推荐保留/);
         assert.doesNotMatch(rewriteCard.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似\s*\d+%/, 'variant header drops similarity for the rewritten pair too');
 
@@ -3072,6 +3087,10 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
         const nearBadgeText = [...nearCard.querySelectorAll('.wbo-dedup-book-badges')].map((el) => el.textContent).join(' ');
         assert.match(nearBadgeText, /推荐保留/);
         assert.doesNotMatch(nearCard.textContent, /较新版/, 'similarity >= 85% keeps the normal safety wording');
+        const nearSimilaritySubline = [...nearRows]
+            .map((row) => row.querySelector('.wbo-dedup-variant-sub')?.textContent.trim() || '')
+            .find((text) => text.includes('相似'));
+        if (nearSimilaritySubline) assert.match(nearSimilaritySubline, /与推荐项相似/);
     } finally {
         dedup?.close();
         pw.bindPanelCallbacks(prevCallbacks);

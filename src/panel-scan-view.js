@@ -855,6 +855,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
     };
 
     const cancelSignal = { cancelled: false };
+    let renderGen = 0;
     const scanPreviewKeys = new Set();
     let covActionBusy = false;
     const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), {
@@ -924,6 +925,7 @@ const restoreScanScrollForRerender = (saved) => {
 };
 
 const bindHandlers = () => {
+    const gen = ++renderGen;
     const setStatus = (msg, state = false) => {
         const statusEl = modal.querySelector('#wbo-scan-status');
         if (!statusEl) return;
@@ -1118,14 +1120,15 @@ const bindHandlers = () => {
                         fetchWorldbookEntriesForStitch(bookA),
                         fetchWorldbookEntriesForStitch(bookB),
                     ]);
-                    if (!modal.isConnected) return;
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     if (!resA.ok || !resB.ok) {
                         showToast('error', resA.error || resB.error || '读取对比世界书失败');
                         return;
                     }
                     const pairs = await buildAlignedPairsForScanCompare(resA.entries, resB.entries);
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
-                    if (!modal.isConnected) return;
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     openEntryCompareDiffModal({
                         pairs,
                         initialIndex: 0,
@@ -1138,6 +1141,7 @@ const bindHandlers = () => {
                         stack: true,
                     });
                 } catch (err) {
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     showToast('error', `对比失败：${err?.message || err}`);
                 } finally {
                     openingDiffModal = false;
@@ -1158,7 +1162,7 @@ const bindHandlers = () => {
                         fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
                         fetchWorldbookEntriesForStitch(embWorld),
                     ]);
-                    if (!modal.isConnected) return;
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     const embPreview = extractEmbeddedCharacterBookPreview(charObj, Infinity);
                     if (!embPreview || !Array.isArray(embPreview.entries)) {
                         showToast('warning', '未能读取该角色卡的内嵌世界书条目');
@@ -1169,8 +1173,9 @@ const bindHandlers = () => {
                         return;
                     }
                     const pairs = await buildAlignedPairsForScanCompare(embPreview.entries, localRes.entries);
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
-                    if (!modal.isConnected) return;
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     openEntryCompareDiffModal({
                         pairs,
                         initialIndex: 0,
@@ -1183,6 +1188,7 @@ const bindHandlers = () => {
                         stack: true,
                     });
                 } catch (err) {
+                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     showToast('error', `对比失败：${err?.message || err}`);
                 } finally {
                     openingDiffModal = false;
@@ -1524,10 +1530,13 @@ const bindHandlers = () => {
 
         modal.querySelector('#wbo-scan-all-btn')?.addEventListener('click', async (ev) => {
             const btn = ev.currentTarget;
+            const originalButtonHtml = btn instanceof HTMLButtonElement ? btn.innerHTML : '';
+            let scanFailed = false;
             if (btn instanceof HTMLButtonElement) {
                 btn.disabled = true;
                 btn.innerHTML = '<i class="fa-solid fa-arrows-rotate fa-spin"></i> <span>正在扫描...</span>';
             }
+            try {
             cancelSignal.cancelled = false;
 
             const prevState = _callbacks.getState();
@@ -1660,6 +1669,21 @@ showToast(
 );
     restoreScanScrollForRerender(savedScanScroll);
 }
+            } catch (error) {
+                scanFailed = true;
+                if (modal.isConnected) {
+                    setStatus(`扫描失败：${error?.message || error}`, 'error');
+                    showToast('error', `扫描失败：${error?.message || error}`);
+                }
+            } finally {
+                if (modal.isConnected) {
+                    const currentButton = modal.querySelector('#wbo-scan-all-btn');
+                    if (currentButton instanceof HTMLButtonElement) {
+                        currentButton.disabled = false;
+                        if (scanFailed) currentButton.innerHTML = originalButtonHtml;
+                    }
+                }
+            }
         });
 
         modal.querySelector('#wbo-import-selected-books-btn')?.addEventListener('click', async (ev) => {

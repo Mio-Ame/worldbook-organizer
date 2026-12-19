@@ -454,7 +454,7 @@
     cursor: pointer;
     display: block;
     color: var(--wbo-fg-muted);
-    font-size: 16px;
+    font-size: 13px;
 }
 
 .wbo-bind-help p {

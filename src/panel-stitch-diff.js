@@ -373,6 +373,8 @@ export function mountEntryCompareDiffView(root, {
     let liveDiffTimer = 0;
     let autoScrollTimer = 0;
     let blurExitTimer = 0;
+    let jumpSearchTimer = 0;
+    let jumpPopoverSearchTimer = 0;
     const clearBlurExitTimer = () => {
         if (blurExitTimer) clearTimeout(blurExitTimer);
         blurExitTimer = 0;
@@ -388,7 +390,9 @@ export function mountEntryCompareDiffView(root, {
         clearTimeout(blurExitTimer);
         clearTimeout(liveDiffTimer);
         clearTimeout(autoScrollTimer);
-        blurExitTimer = liveDiffTimer = autoScrollTimer = 0;
+        clearTimeout(jumpSearchTimer);
+        clearTimeout(jumpPopoverSearchTimer);
+        blurExitTimer = liveDiffTimer = autoScrollTimer = jumpSearchTimer = jumpPopoverSearchTimer = 0;
         diffCache = null;
         syntaxCache.clear();
         document.removeEventListener('selectionchange', syncActiveSelections);
@@ -1298,6 +1302,8 @@ export function mountEntryCompareDiffView(root, {
         const jumpPopEl = root.querySelector('[data-diff-jump-popover]');
         const closeJumpPopoverInPlace = () => {
             if (!state.jumpOpen) return;
+            if (jumpPopoverSearchTimer) clearTimeout(jumpPopoverSearchTimer);
+            jumpPopoverSearchTimer = 0;
             state.jumpOpen = false;
             if (typeof unregisterJumpPopover === 'function') {
                 const prevUnreg = unregisterJumpPopover;
@@ -1341,7 +1347,6 @@ export function mountEntryCompareDiffView(root, {
         });
         const jumpSearchInput = root.querySelector('[data-diff-jump-search]');
         if (jumpSearchInput) {
-            let jumpSearchTimer = 0;
             let jumpSearchComposing = false;
             const applyJumpSearch = () => {
                 if (!jumpSearchInput.isConnected) return;
@@ -1426,7 +1431,6 @@ export function mountEntryCompareDiffView(root, {
             });
             const input = pop.querySelector('[data-diff-jump-search]');
             if (input) {
-                let timer = 0;
                 let composing = false;
                 const apply = () => {
                     if (!input.isConnected) return;
@@ -1439,23 +1443,25 @@ export function mountEntryCompareDiffView(root, {
                 };
                 input.addEventListener('compositionstart', () => {
                     composing = true;
-                    if (timer) clearTimeout(timer);
-                    timer = 0;
+                    if (jumpPopoverSearchTimer) clearTimeout(jumpPopoverSearchTimer);
+                    jumpPopoverSearchTimer = 0;
                 });
                 input.addEventListener('compositionend', () => {
                     composing = false;
+                    if (jumpPopoverSearchTimer) clearTimeout(jumpPopoverSearchTimer);
+                    jumpPopoverSearchTimer = 0;
                     apply();
                 });
                 input.addEventListener('input', (e) => {
                     if (composing || e.isComposing) return;
-                    if (timer) clearTimeout(timer);
+                    if (jumpPopoverSearchTimer) clearTimeout(jumpPopoverSearchTimer);
+                    jumpPopoverSearchTimer = 0;
                     if (!input.value) {
-                        timer = 0;
                         apply();
                         return;
                     }
-                    timer = setTimeout(() => {
-                        timer = 0;
+                    jumpPopoverSearchTimer = setTimeout(() => {
+                        jumpPopoverSearchTimer = 0;
                         apply();
                     }, 120);
                 });

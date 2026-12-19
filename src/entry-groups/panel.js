@@ -47,6 +47,7 @@ import {
 } from './host.js';
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl } from '../native-filter.js';
+import { flushHostScrollGuard } from '../scroll-guard.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
 import {
     bindEntryGroupReordering,
@@ -1841,6 +1842,7 @@ export async function openEntryGroupsModal(opts = {}) {
 }
 
 function closeEntryGroupsModal() {
+    flushHostScrollGuard();
     closeFloatingMenu();
     _bookLoadGeneration += 1;
     _databaseRefreshGeneration += 1;

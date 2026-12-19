@@ -5,6 +5,7 @@ import { createManagerRowQueue } from './manager-row-queue.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
+import { flushHostScrollGuard } from './scroll-guard.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { bindManagerTouchDrag } from './manager-touch-drag.js';
 import {
@@ -457,6 +458,7 @@ function minimizeManagerModal() {
 }
 
 function closeManagerModal() {
+    flushHostScrollGuard();
     cancelBatchSelectionDomSync();
     _managerRowQueue.reset();
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);

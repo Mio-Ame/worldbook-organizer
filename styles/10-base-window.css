@@ -2534,7 +2534,7 @@
 .wbo-replace-message { margin: 0; line-height: 1.5; white-space: pre-line; }
 .wbo-up-tile {
     display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
-    min-height: 46px; padding: 10px 12px; border: 1px dashed currentColor; border-radius: 10px;
+    min-height: 46px; padding: 10px 12px; border: 1px dashed var(--wbo-border-strong, color-mix(in srgb, currentColor 28%, transparent)); border-radius: 10px;
     background: transparent; color: inherit; cursor: pointer; opacity: 0.9;
 }
 .wbo-up-tile-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }

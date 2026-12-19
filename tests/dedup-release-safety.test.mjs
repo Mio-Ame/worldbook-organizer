@@ -119,7 +119,7 @@ test('confirmation refreshes suggested deletions and still deletes manually chec
         manual.checked = true;
         manual.dispatchEvent(new Event('change', { bubbles: true }));
         query('[data-dedup-exec-del]').click();
-        const confirm = dom.doc.querySelector('#wbo-confirm-del-btn');
+        const confirm = dom.doc.querySelector('[data-dedup-confirm-delete]');
         assert.ok(confirm);
         assert.equal(calls.filter(([url]) => url === '/api/worldinfo/delete').length, 0);
         calls.length = 0;
@@ -142,7 +142,7 @@ test('confirmation refreshes suggested deletions and still deletes manually chec
         (await waitFor(() => query('[data-dedup-auto-select]'))).click();
         query('[data-dedup-exec-del]').click();
         calls.length = 0;
-        dom.doc.querySelector('#wbo-confirm-del-btn').click();
+        dom.doc.querySelector('[data-dedup-confirm-delete]').click();
         await waitFor(() => completed === 2);
         assert.deepEqual(calls, [
             ['/api/worldinfo/get', 'Original'],

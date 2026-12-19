@@ -765,6 +765,7 @@ function registerSlashCommands(ctx) {
             SlashCommand.fromProps({
                 name: 'wbo',
                 callback: async (_namedArgs, unnamedArgs) => {
+                    if (_disabled) return '';
                     const action = String(unnamedArgs ?? '').trim().toLowerCase() || 'toggle';
                     const settings = getSettings();
                     if (action === 'show') {

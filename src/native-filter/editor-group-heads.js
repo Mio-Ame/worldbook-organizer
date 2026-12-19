@@ -40,7 +40,14 @@ export function syncDesktopEditorSectionDividers(resultsList, { currentRow, isBa
     const visible = rows.filter(row => !row.matches('[hidden], .wbo-dd-group-hidden, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
     const boundaries = new Set();
     if (!searching) {
-        const lastGlobal = visible.findLast(row => row !== currentRow && isBareGlobal(row));
+        let lastGlobal = null;
+        for (let index = visible.length - 1; index >= 0; index -= 1) {
+            const row = visible[index];
+            if (row !== currentRow && isBareGlobal(row)) {
+                lastGlobal = row;
+                break;
+            }
+        }
         for (const row of [currentRow, lastGlobal]) {
             if (row && visible.includes(row) && row !== visible.at(-1)) boundaries.add(row);
         }

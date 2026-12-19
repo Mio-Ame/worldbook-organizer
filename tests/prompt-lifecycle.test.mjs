@@ -67,6 +67,7 @@ function host() {
         PROMPT_OVERLAY_ID: 'prompt', SUBMODAL_OVERLAY_ID: 'submodal', _subModalStack: [],
         _modalWindowCleanupMap: new WeakMap(),
         subModalCloseProtection: new WeakMap(),
+        flushHostScrollGuard() {},
         applyThemeClass() {}, applyTauriSurface() {}, placeOverlayAboveOpenPanels() {},
         bindDrawerSafeBubbleGuard() {}, prunePreviewCacheAfterSubModal() {},
         esc: String, showToast() {}, bindImeSafeEnter() {}, isDesktopAutoFocusAllowed: () => false,

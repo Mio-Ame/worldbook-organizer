@@ -143,6 +143,56 @@ test('syncDropdownTypography caches computed style reads until invalidated', () 
     }
 });
 
+test('head observer ignores title and metadata mutations but refreshes for style and link nodes', (t) => {
+    const previous = new Map(['document', 'getComputedStyle', 'innerWidth', 'innerHeight', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver']
+        .map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    const observers = [];
+    const frames = new Map();
+    let frameId = 0;
+    const docEl = createMockEl('HTML');
+    const bodyEl = createMockEl('BODY');
+    const head = {
+        tagName: 'HEAD',
+        contains(node) { return node === this || node?.parentElement === this || node?.parentElement?.parentElement === this; },
+    };
+    globalThis.document = { documentElement: docEl, body: bodyEl, head, styleSheets: [], visibilityState: 'visible' };
+    globalThis.getComputedStyle = () => createMockStyle();
+    globalThis.innerWidth = 390;
+    globalThis.innerHeight = 844;
+    globalThis.requestAnimationFrame = (fn) => { const id = ++frameId; frames.set(id, fn); return id; };
+    globalThis.cancelAnimationFrame = (id) => frames.delete(id);
+    globalThis.MutationObserver = class MockObserver {
+        constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+        observe(target, options) { this.targets.push({ target, options }); }
+        disconnect() {}
+    };
+    t.after(() => {
+        for (const [key, descriptor] of previous) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        }
+    });
+
+    const root = createMockEl('DIV');
+    const list = createMockEl('UL');
+    const dispose = ensureDropdownSurface(root, list, null, { observe: true, deferInitialRefresh: true });
+    const headObserver = observers.find((observer) => observer.targets.some(({ target }) => target === head));
+    assert.ok(headObserver, 'head observer is installed');
+    const title = { nodeType: 1, tagName: 'TITLE', parentElement: head };
+    const meta = { nodeType: 1, tagName: 'META', parentElement: head };
+    headObserver.callback([
+        { type: 'childList', target: head, addedNodes: [title, meta], removedNodes: [] },
+        { type: 'characterData', target: { nodeType: 3, parentElement: title } },
+    ]);
+    assert.equal(frames.size, 0, 'document title/meta churn does not schedule dropdown work');
+
+    const style = { nodeType: 1, tagName: 'STYLE', parentElement: head };
+    const link = { nodeType: 1, tagName: 'LINK', parentElement: head };
+    headObserver.callback([{ type: 'childList', target: head, addedNodes: [style, link], removedNodes: [] }]);
+    assert.equal(frames.size, 1, 'stylesheet insertion schedules one coalesced refresh');
+    dispose();
+});
+
 test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up on detach or global dispose', () => {
     const prevDoc = globalThis.document;
     const prevGcs = globalThis.getComputedStyle;

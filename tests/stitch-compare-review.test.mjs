@@ -82,3 +82,62 @@ test('line diff keeps a late edit reachable without rendering all rows at once',
         dom.restore();
     }
 });
+
+test('Diff view destroy clears both jump-search debounce timers', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const host = dom.doc.createElement('div');
+    dom.doc.body.appendChild(host);
+    const previousSetTimeout = Object.getOwnPropertyDescriptor(globalThis, 'setTimeout');
+    const previousClearTimeout = Object.getOwnPropertyDescriptor(globalThis, 'clearTimeout');
+    const pending = new Set();
+    const cleared = new Set();
+    let timerId = 0;
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        if (delay === 120) {
+            const id = ++timerId;
+            pending.add(id);
+            return id;
+        }
+        return previousSetTimeout.value(callback, delay, ...args);
+    };
+    globalThis.clearTimeout = (id) => {
+        if (pending.delete(id)) {
+            cleared.add(id);
+            return;
+        }
+        previousClearTimeout.value(id);
+    };
+    let view;
+    try {
+        const { mountEntryCompareDiffView } = await import('../src/panel-stitch-diff.js');
+        view = mountEntryCompareDiffView(host, {
+            pairs: [{
+                left: { uid: 'l', title: '旧标题', content: '旧正文' },
+                right: { uid: 'r', title: '新标题', content: '新正文' },
+            }],
+        });
+        host.querySelector('[data-diff-jump-toggle]').click();
+        let input = host.querySelector('[data-diff-jump-popover] [data-diff-jump-search]');
+        input.value = '旧';
+        input.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        assert.equal(pending.size, 1, 'the in-place popover search owns a timer');
+
+        host.querySelector('[data-diff-jump-popover] [data-diff-jump-filter="modified"]').click();
+        input = host.querySelector('[data-diff-jump-popover] [data-diff-jump-search]');
+        input.value = '新';
+        input.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        assert.equal(pending.size, 2, 'rerendered search and prior popover timers can coexist');
+
+        view.destroy();
+        view = null;
+        assert.equal(pending.size, 0);
+        assert.equal(cleared.size, 2, 'cleanupView clears both view-scoped timers');
+    } finally {
+        view?.destroy();
+        if (previousSetTimeout) Object.defineProperty(globalThis, 'setTimeout', previousSetTimeout);
+        else delete globalThis.setTimeout;
+        if (previousClearTimeout) Object.defineProperty(globalThis, 'clearTimeout', previousClearTimeout);
+        else delete globalThis.clearTimeout;
+        dom.restore();
+    }
+});

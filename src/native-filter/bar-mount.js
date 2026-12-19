@@ -1249,11 +1249,30 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             refresh();
         });
     };
+    const mutationTouchesStyleOrLink = (record) => {
+        const isStyleOrLink = (node) => {
+            const element = node?.nodeType === 1 ? node : node?.parentElement;
+            if (!element) return false;
+            const tag = String(element.tagName || '').toUpperCase();
+            if (tag === 'STYLE' || tag === 'LINK') return true;
+            try { return Boolean(element.querySelector?.('style, link')); } catch { return false; }
+        };
+        if (isStyleOrLink(record.target)) return true;
+        if (record.type !== 'childList') return false;
+        return [...(record.addedNodes || []), ...(record.removedNodes || [])].some(isStyleOrLink);
+    };
+    const headContains = (node) => {
+        const head = document.head;
+        if (!head || !node) return false;
+        return node === head || Boolean(head.contains?.(node));
+    };
     const observer = observe ? new MutationObserver((records) => {
         const rootPaintChanged = records.some((record) => record.target === root)
             && rootPaintSignature() !== lastRootPaintSignature;
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
-        if (rootPaintChanged || records.some((record) => record.target !== root)) scheduleRefresh();
+        const headPaintChanged = records.some((record) => headContains(record.target) && mutationTouchesStyleOrLink(record));
+        const externalPaintChanged = records.some((record) => record.target !== root && !headContains(record.target));
+        if (rootPaintChanged || headPaintChanged || externalPaintChanged) scheduleRefresh();
     }) : null;
     for (const node of [document.documentElement, document.body]) {
         if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
