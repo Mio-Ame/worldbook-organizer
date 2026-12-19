@@ -456,7 +456,13 @@ function resolveHostAccentFg(el, mode) {
         const readProp = (node, prop) => (node instanceof Element ? globalThis.getComputedStyle?.(node)?.getPropertyValue(prop)?.trim() : '');
         const rawAccent = readProp(el, '--SmartThemeQuoteColor') || readProp(document?.documentElement, '--SmartThemeQuoteColor');
         const lum = parseCssColorLuminance(rawAccent);
-        if (lum !== null) return lum >= 0.35 ? '#14181d' : '#ffffff';
+        if (lum !== null) {
+            // Choose the higher WCAG contrast ratio, including mid-tone host accents.
+            const darkContrast = (lum + 0.05) / 0.05;
+            const lightContrast = 1.05 / (lum + 0.05);
+            const channel = Math.round(255 * Number(lightContrast > darkContrast));
+            return `rgb(${channel}, ${channel}, ${channel})`;
+        }
     } catch { /* fallback by mode */ }
     return mode === 'dark' ? '#14181d' : '#ffffff';
 }

@@ -96,6 +96,10 @@ function scheduleWrite() {
  */
 export function setCrumbsPersistence(enabled) {
     const next = Boolean(enabled);
+    if (!next && _pendingFlush !== null) {
+        clearTimeout(_pendingFlush);
+        _pendingFlush = null;
+    }
     if (next === _persistenceEnabled) {
         if (next) scheduleWrite();
         return;

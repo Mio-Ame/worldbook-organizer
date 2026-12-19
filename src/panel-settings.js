@@ -1,5 +1,6 @@
 /** Organizer settings and configuration import/export. */
 
+import { triggerBlobDownload } from './download-url.js';
 import {
     _callbacks,
     applyPanelFontToElement,
@@ -55,17 +56,14 @@ function nativeEntryButtonVisible() {
 function triggerConfigExport() {
     if (!_callbacks) return;
     const { settings } = _callbacks.getState();
-    const data = exportConfigData(settings);
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `worldbook-organizer-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-    showToast('success', '已导出配置');
+    try {
+        const data = exportConfigData(settings);
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        triggerBlobDownload(blob, `worldbook-organizer-backup-${new Date().toISOString().slice(0, 10)}.json`, 2000);
+        showToast('success', '已导出配置');
+    } catch {
+        showToast('error', '配置导出失败，请检查浏览器下载权限');
+    }
 }
 
 async function handleConfigImportFile(file) {
@@ -1283,13 +1281,8 @@ function openSettingsModal() {
         }
         try {
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
             const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = 'wbo-diagnostic-' + stamp + '.txt';
-            anchor.click();
-            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            triggerBlobDownload(blob, 'wbo-diagnostic-' + stamp + '.txt', 4000);
             showToast('success', '已开始下载详细诊断（' + Math.max(1, Math.round(text.length / 1024)) + ' KB）');
             return;
         } catch { /* 落盘失败就走复制 */ }

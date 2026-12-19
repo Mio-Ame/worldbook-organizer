@@ -662,6 +662,26 @@ export function applyAiOrganizeProposals(settings, proposals, optionsOrFn = {}, 
     return { appliedCount, createdGroups };
 }
 
+// Undo restores metadata, never the old filename on disk.
+function renameOrganizeKeys(record, cleanOld, cleanNew) {
+    if (!record || typeof record !== 'object') return;
+    for (const dictKey of ['assignments', 'notes', 'charBookOverrides']) {
+        const dict = record[dictKey];
+        if (dict && typeof dict === 'object' && Object.hasOwn(dict, cleanOld)) {
+            dict[cleanNew] = dict[cleanOld];
+            delete dict[cleanOld];
+        }
+    }
+
+    if (record.aliases && typeof record.aliases === 'object' && Object.hasOwn(record.aliases, cleanOld)) {
+        const oldAlias = record.aliases[cleanOld];
+        delete record.aliases[cleanOld];
+        if (oldAlias && oldAlias !== cleanNew) {
+            record.aliases[cleanNew] = oldAlias;
+        }
+    }
+}
+
 /**
  * Migrate all plugin metadata keys cleanly when a worldbook is truly renamed on disk.
  * @param {Record<string, any>} settings
@@ -675,20 +695,10 @@ export function migrateSettingsOnWorldRename(settings, oldName, newName) {
     if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
     if (['__proto__', 'constructor', 'prototype'].includes(cleanOld) || ['__proto__', 'constructor', 'prototype'].includes(cleanNew)) return;
 
-    for (const dictKey of ['assignments', 'notes', 'charBookOverrides']) {
-        const dict = settings[dictKey];
-        if (dict && Object.hasOwn(dict, cleanOld)) {
-            dict[cleanNew] = dict[cleanOld];
-            delete dict[cleanOld];
-        }
-    }
-
-    if (settings.aliases && Object.hasOwn(settings.aliases, cleanOld)) {
-        const oldAlias = settings.aliases[cleanOld];
-        delete settings.aliases[cleanOld];
-        if (oldAlias && oldAlias !== cleanNew) {
-            settings.aliases[cleanNew] = oldAlias;
-        }
+    renameOrganizeKeys(settings, cleanOld, cleanNew);
+    renameOrganizeKeys(settings.initialSnapshot, cleanOld, cleanNew);
+    if (Array.isArray(settings.undoSnapshots)) {
+        for (const snapshot of settings.undoSnapshots) renameOrganizeKeys(snapshot, cleanOld, cleanNew);
     }
 
     if (settings.cachedCharBindings && typeof settings.cachedCharBindings === 'object') {

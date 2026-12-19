@@ -11,6 +11,7 @@
  *   detaches observers, and unregisters all host event listeners.
  */
 
+import { cleanupDownloadUrls } from './src/download-url.js';
 import {
     SPECIAL_GROUPS,
     buildCharacterBindingIndex,
@@ -496,7 +497,10 @@ function syncCrumbPersistence(settings) {
  * 模块本身只在第一次调用时 `import()`，关闭状态下整条子图不会被求值。
  */
 async function ensureEntryGroupingGate({ sync = false } = {}) {
+    if (_disabled) return null;
     const api = getEntryGroupingApi() || await loadEntryGroupingApi();
+    // A dynamic import can finish after the extension has been disabled.
+    if (_disabled) return null;
     if (!_entryGroupingGate) {
         _entryGroupingGate = api.gate.configureEntryGroupingFeatureGate({
             getSettings,
@@ -513,8 +517,7 @@ async function ensureEntryGroupingGate({ sync = false } = {}) {
 /** 设置面板勾/取消「条目分组」：开 = 加载 + 安装；关 = sync 到关闭态（逐个回收 + 广播事件）。 */
 async function setEntryGroupingEnabled(enabled) {
     if (enabled) {
-        await ensureEntryGroupingGate({ sync: true });
-        return true;
+        return Boolean(await ensureEntryGroupingGate({ sync: true }));
     }
     // 注意：这里必须走 `gate.sync()` 而不是 `gate.dispose()`——dispose 不广播
     // `wbo:entry-grouping-state-changed`，已经渲染出来的「条目分组」按钮就不会被立刻摘掉。
@@ -1059,6 +1062,7 @@ async function init() {
     // 条目分组只在用户真的开启时才加载整条子图（默认关闭 → 这里什么都不会 import）。
     if (isEntryGroupingEnabledSetting(settings)) {
         await ensureEntryGroupingGate({ sync: true });
+        if (_disabled) return;
     }
         // 面包屑默认只进内存；只有用户**显式配了**诊断上传地址才允许落盘（AGENTS §12 / §21）。
         syncCrumbPersistence(settings);
@@ -1078,7 +1082,7 @@ export function onDisable() {
     ++_chatImportSeq;
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
-    disposePhoneLike();
+    cleanupDownloadUrls();
     _disposeScrollGuard?.();
     _disposeScrollGuard = null;
     _bootCleanup?.();
@@ -1153,8 +1157,13 @@ export function onDisable() {
     if (_entryGroupingGate) _entryGroupingGate.dispose();
     else getEntryGroupingApi()?.lifecycle?.stopEntryGrouping?.();
     _entryGroupingGate = null;
-    teardownNativeFilters();
-    teardownPanels();
+    try {
+        teardownNativeFilters();
+        teardownPanels();
+    } finally {
+        // Closing the last modal may itself call isLowMemMobile().
+        disposePhoneLike();
+    }
     const assetRoot = new URL('./', import.meta.url).href;
     document.querySelectorAll('link[rel="stylesheet"]').forEach((link) => {
         if (link.href.startsWith(assetRoot)) link.remove();
