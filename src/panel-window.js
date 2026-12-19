@@ -10,6 +10,7 @@ import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { createDesktopMaximizeController } from './desktop-maximize.js';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
+import { flushHostScrollGuard } from './scroll-guard.js';
 
 const CHAR_TOGGLE_BTN_ID = 'wbo-hdr-show-char';
 
@@ -1571,6 +1572,7 @@ function closeInlinePrompt() {
 }
 
 function closeSubModal(opts = null) {
+    flushHostScrollGuard();
     const closeAll = Boolean(opts && opts.all === true);
     if (closeAll) {
         const candidates = new Set([..._subModalStack, ...document.querySelectorAll('.wbo-submodal-overlay')]);

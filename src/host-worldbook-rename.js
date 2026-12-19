@@ -5,6 +5,7 @@ export async function migratePrimaryWorldbookBindings(
     newName,
     buildHeaders,
     fetchFullCharacter = null,
+    withAvatarLock = null,
 ) {
     const resolved = [];
     const failures = [];
@@ -39,18 +40,22 @@ export async function migratePrimaryWorldbookBindings(
     for (const { orig, hydrated } of targets) {
         const { avatar } = orig;
         try {
-            // WHY: writeExtensionField changes local state before saving and can hide a rejected HTTP write.
-            const response = await fetch('/api/characters/merge-attributes', {
-                method: 'POST',
-                headers: buildHeaders(),
-                body: JSON.stringify({ avatar, data: { extensions: { world: newName } } }),
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            if (orig.data?.extensions) orig.data.extensions.world = newName;
-            if (hydrated !== orig && hydrated.data?.extensions) hydrated.data.extensions.world = newName;
-            const cached = cachedBindings?.[avatar];
-            if (cached?.primary === oldName) cached.primary = newName;
-            migratedCount += 1;
+            const migrate = async () => {
+                // WHY: writeExtensionField changes local state before saving and can hide a rejected HTTP write.
+                const response = await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: buildHeaders(),
+                    body: JSON.stringify({ avatar, data: { extensions: { world: newName } } }),
+                });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                if (orig.data?.extensions) orig.data.extensions.world = newName;
+                if (hydrated !== orig && hydrated.data?.extensions) hydrated.data.extensions.world = newName;
+                const cached = cachedBindings?.[avatar];
+                if (cached?.primary === oldName) cached.primary = newName;
+                migratedCount += 1;
+            };
+            if (typeof withAvatarLock === 'function') await withAvatarLock(avatar, migrate);
+            else await migrate();
         } catch (error) {
             failures.push({ avatar, error: String(error?.message || error) });
         }

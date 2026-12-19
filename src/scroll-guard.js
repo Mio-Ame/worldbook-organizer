@@ -24,6 +24,7 @@ function readHostScroll() {
     return Math.max(
         window.scrollY || 0,
         window.pageYOffset || 0,
+        window.visualViewport?.offsetTop || 0,
         doc?.scrollTop || 0,
         body?.scrollTop || 0,
     );
@@ -67,6 +68,16 @@ function scheduleHostScrollReset(expectedTop = null) {
         _resetTimerLate = 0;
         checkReset();
     }, 320);
+}
+
+/** Reset host scroll after a plugin modal removes a focused field without a WebKit focusout. */
+export function flushHostScrollGuard() {
+    const viewportTop = typeof window === 'undefined' ? 0 : (window.visualViewport?.offsetTop || 0);
+    if (_hostScrollBefore === null && viewportTop <= 0) return false;
+    const expected = _hostScrollBefore ?? 0;
+    _hostScrollBefore = null;
+    scheduleHostScrollReset(expected);
+    return true;
 }
 
 function isPluginField(el) {

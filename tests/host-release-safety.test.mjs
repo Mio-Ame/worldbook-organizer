@@ -91,6 +91,34 @@ test('an empty draft base cannot recreate a deleted or unverifiable worldbook', 
     assert.equal(edits, 1);
 });
 
+test('worldbook rename removes the old entry from the context worldInfoCache', async (t) => {
+    const cache = new Map([['Original', worldbook('cached old payload')]]);
+    const names = ['Original'];
+    const context = {
+        getWorldInfoNames: () => names,
+        characters: [],
+        worldInfoCache: cache,
+        updateWorldInfoList: async () => {},
+    };
+    setHost(t, context, (url, body) => {
+        if (url === '/api/worldinfo/list') return ok([{ file_id: 'Original' }]);
+        if (url === '/api/worldinfo/get') return ok(worldbook('disk payload'));
+        if (url === '/api/worldinfo/edit') {
+            names.push(body.name);
+            return ok({});
+        }
+        if (url === '/api/worldinfo/delete') {
+            names.splice(names.indexOf(body.name), 1);
+            return ok({});
+        }
+        assert.fail(`unexpected request: ${url}`);
+    });
+
+    const result = await realRenameWorldbook('Original', 'Renamed', {}, { existingNamesSet: new Set(['Original']) });
+    assert.equal(result.ok, true);
+    assert.equal(cache.has('Original'), false);
+});
+
 test('background preset reload reads the changed file and clears deleted content', async (t) => {
     const files = new Map();
     let managerWrites = 0;

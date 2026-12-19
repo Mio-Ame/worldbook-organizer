@@ -2167,6 +2167,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         cleanNew,
         buildRequestHeaders,
         (avatar) => fetchFullCharacterOnDemand(avatar, { fresh: false }),
+        (avatar, migrate) => withCharacterWorldbookBindingLock(avatar, migrate),
     );
     migrated.chars = primary.count;
     // WHY: The old file is still required by any character whose primary binding failed to save.
@@ -2295,6 +2296,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
     }
 
     deleteWorldInfoCacheEntry(_worldInfoModule?.worldInfoCache, cleanOld);
+    deleteWorldInfoCacheEntry(ctx?.worldInfoCache, cleanOld);
 
     if (existingNamesSet) {
         existingNamesSet.delete(cleanOld);
@@ -2442,10 +2444,11 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
     }
     let releaseBindingLock = null;
     let bindingGate = null;
+    const bindingLockKey = String(avatar ?? '').trim();
     if (!_bypassPendingLock) {
-        if (_pendingCharacterWorldbookBindings.has(avatar)) return { ok: false, error: '正在保存这张角色卡，请稍等' };
+        if (_pendingCharacterWorldbookBindings.has(bindingLockKey)) return { ok: false, error: '正在保存这张角色卡，请稍等' };
         bindingGate = new Promise((resolve) => { releaseBindingLock = resolve; });
-        _pendingCharacterWorldbookBindings.set(avatar, bindingGate);
+        _pendingCharacterWorldbookBindings.set(bindingLockKey, bindingGate);
     }
 
     try {
@@ -2523,8 +2526,8 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
     } finally {
         if (!_bypassPendingLock) {
             releaseBindingLock?.();
-            if (_pendingCharacterWorldbookBindings.get(avatar) === bindingGate) {
-                _pendingCharacterWorldbookBindings.delete(avatar);
+            if (_pendingCharacterWorldbookBindings.get(bindingLockKey) === bindingGate) {
+                _pendingCharacterWorldbookBindings.delete(bindingLockKey);
             }
         }
     }
