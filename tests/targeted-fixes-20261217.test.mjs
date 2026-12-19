@@ -105,12 +105,14 @@ function sampleDedupBook() {
     };
 }
 
-async function openDedupFixture(dom, books, settings = {}) {
+async function openDedupFixture(dom, books, settings = {}, characters = []) {
     const prevST = globalThis.SillyTavern;
     const prevFetch = globalThis.fetch;
     globalThis.SillyTavern = {
         getContext: () => ({
             getWorldInfoNames: () => [...books.keys()],
+            characters,
+            characterId: -1,
             extensionSettings: { worldbook_organizer: {} },
         }),
     };
@@ -165,6 +167,40 @@ test('dedup auto-select button text and aria-pressed stay in sync after each tog
         assert.equal(auto.textContent.trim(), '勾选建议删除项');
         assert.equal(auto.classList.contains('is-active'), false);
         assert.equal(duplicateCheck.checked, false);
+    } finally {
+        fixture.close();
+        dom.restore();
+    }
+});
+
+test('dedup delete confirmation leaves primary-card cleanup and chat deletion off by default', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
+    const characters = [{
+        avatar: 'primary.png',
+        name: '绑定角色',
+        date_added: '2025-11-10T14:32:00Z',
+        data: { name: '绑定角色', extensions: { world: 'Original' } },
+    }];
+    const fixture = await openDedupFixture(dom, books, {}, characters);
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        const deleteCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+            .find((checkbox) => checkbox.value === 'Original');
+        deleteCheck.checked = true;
+        deleteCheck.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
+
+        const cleanupToggle = await waitFor(() => dom.doc.querySelector('#wbo-dedup-delete-primary-cards'));
+        assert.equal(cleanupToggle.checked, false);
+        assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats').checked, false);
+        assert.deepEqual([...dom.doc.querySelectorAll('[data-dedup-card-cleanup]')].map((input) => input.value), ['primary.png']);
+        cleanupToggle.checked = true;
+        cleanupToggle.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]').hidden, false);
+        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-warning]').hidden, false);
+        dom.doc.querySelector('[data-dedup-cancel-delete]').click();
     } finally {
         fixture.close();
         dom.restore();

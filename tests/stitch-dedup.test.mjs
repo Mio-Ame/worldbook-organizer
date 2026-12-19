@@ -3068,7 +3068,7 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
         assert.ok(newerBoundIndex >= 0 && newerKeepIndex > newerBoundIndex, `binding badge stays before the recommendation badge: ${JSON.stringify(newerBadgeLabels)}`);
         const olderRow = rewriteRows.find((row) => row !== newerRow);
         const olderSubline = olderRow?.querySelector('.wbo-dedup-variant-sub')?.textContent.trim() || '';
-        assert.match(olderSubline, /^(?:\d{4}-)?\d{2}-\d{2} 导入 · 与推荐项相似 \d+%$/, `time must lead the similarity subline: ${olderSubline}`);
+        assert.match(olderSubline, /^(?:\d{4}-)?\d{2}-\d{2} 导入 · 与较新版相似 \d+%$/, `time must lead the matching 较新版 similarity subline: ${olderSubline}`);
         assert.doesNotMatch(rewriteCard.textContent, /推荐保留/);
         assert.doesNotMatch(rewriteCard.querySelector('.wbo-dedup-card-title.is-variant')?.textContent || '', /相似\s*\d+%/, 'variant header drops similarity for the rewritten pair too');
 
@@ -3087,6 +3087,10 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
         const nearBadgeText = [...nearCard.querySelectorAll('.wbo-dedup-book-badges')].map((el) => el.textContent).join(' ');
         assert.match(nearBadgeText, /推荐保留/);
         assert.doesNotMatch(nearCard.textContent, /较新版/, 'similarity >= 85% keeps the normal safety wording');
+        const nearSimilaritySubline = [...nearRows]
+            .map((row) => row.querySelector('.wbo-dedup-variant-sub')?.textContent.trim() || '')
+            .find((text) => text.includes('相似'));
+        if (nearSimilaritySubline) assert.match(nearSimilaritySubline, /与推荐项相似/);
     } finally {
         dedup?.close();
         pw.bindPanelCallbacks(prevCallbacks);

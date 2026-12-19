@@ -1,0 +1,140 @@
+/** Pure display and safety helpers for the duplicate-worldbook view. */
+
+export function avatarFileLabel(avatar) {
+    const clean = String(avatar ?? '').trim().split(/[\\/]/).pop() || '';
+    return clean.replace(/\.[^.]+$/, '');
+}
+
+export function formatVariantSimilarityText(keepLabel, similarity) {
+    const value = Number(similarity);
+    if (!Number.isFinite(value)) return '';
+    const prefix = keepLabel === '较新版' ? '与较新版相似' : '与推荐项相似';
+    return `${prefix} ${value}%`;
+}
+
+function latestImportTimestamp(meta) {
+    let latest = 0;
+    for (const binding of Array.isArray(meta?.charBindings) ? meta.charBindings : []) {
+        const timestamp = Number(binding?.importTimestamp || 0);
+        if (Number.isFinite(timestamp) && timestamp > latest) latest = timestamp;
+    }
+    return latest;
+}
+
+function dayKey(timestamp) {
+    const date = new Date(timestamp);
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+export function formatDedupImportDate(timestamp, { includeTime = false, now = Date.now() } = {}) {
+    const value = Number(timestamp);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (number) => String(number).padStart(2, '0');
+    const md = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const dateLabel = date.getFullYear() === new Date(now).getFullYear()
+        ? md
+        : `${date.getFullYear()}-${md}`;
+    const time = includeTime ? ` ${pad(date.getHours())}:${pad(date.getMinutes())}` : '';
+    return `${dateLabel}${time} 导入`;
+}
+
+/** Build per-book import labels and same-name avatar disambiguators for result groups. */
+export function buildDedupGroupDisplayInfo(groups, metaMap, { now = Date.now() } = {}) {
+    const importDatesByBook = new Map();
+    const avatarConflictsByBook = new Map();
+
+    for (const rawGroup of Array.isArray(groups) ? groups : []) {
+        const books = [...new Set((rawGroup || []).map((name) => String(name ?? '').trim()).filter(Boolean))];
+        const timestamps = new Map();
+        const namesToAvatars = new Map();
+        for (const book of books) {
+            const meta = metaMap?.get?.(book) || {};
+            const timestamp = latestImportTimestamp(meta);
+            if (timestamp) timestamps.set(book, timestamp);
+            for (const binding of Array.isArray(meta.charBindings) ? meta.charBindings : []) {
+                const name = String(binding?.charName ?? '').trim();
+                const avatar = String(binding?.avatar ?? '').trim();
+                if (!name || !avatar) continue;
+                if (!namesToAvatars.has(name)) namesToAvatars.set(name, new Set());
+                namesToAvatars.get(name).add(avatar);
+            }
+        }
+
+        const datesToBooks = new Map();
+        for (const [book, timestamp] of timestamps) {
+            const key = dayKey(timestamp);
+            if (!datesToBooks.has(key)) datesToBooks.set(key, []);
+            datesToBooks.get(key).push([book, timestamp]);
+        }
+        for (const [book, timestamp] of timestamps) {
+            const sameDay = datesToBooks.get(dayKey(timestamp)) || [];
+            const distinctTimes = new Set(sameDay.map(([, value]) => value));
+            importDatesByBook.set(book, formatDedupImportDate(timestamp, {
+                includeTime: sameDay.length > 1 && distinctTimes.size > 1,
+                now,
+            }));
+        }
+
+        const conflictingAvatars = new Set();
+        for (const avatars of namesToAvatars.values()) {
+            if (avatars.size > 1) for (const avatar of avatars) conflictingAvatars.add(avatar);
+        }
+        if (conflictingAvatars.size > 0) {
+            for (const book of books) {
+                const avatars = (metaMap?.get?.(book)?.charBindings || [])
+                    .map((binding) => String(binding?.avatar ?? '').trim())
+                    .filter((avatar) => conflictingAvatars.has(avatar));
+                if (avatars.length > 0) {
+                    const merged = avatarConflictsByBook.get(book) || new Set();
+                    for (const avatar of avatars) merged.add(avatar);
+                    avatarConflictsByBook.set(book, merged);
+                }
+            }
+        }
+    }
+    return { importDatesByBook, avatarConflictsByBook };
+}
+
+/** Only live primary bindings are eligible; extra, embedded and orphan refs stay out. */
+export function collectPrimaryCardCleanupCandidates(targetBooks, metaMap) {
+    const candidates = new Map();
+    for (const book of targetBooks || []) {
+        for (const binding of metaMap?.get?.(book)?.charBindings || []) {
+            if (binding?.source !== 'primary' || binding?.orphan) continue;
+            const avatar = String(binding?.avatar ?? '').trim();
+            if (!avatar) continue;
+            const candidate = candidates.get(avatar) || {
+                avatar,
+                charName: String(binding?.charName ?? '').trim() || avatarFileLabel(avatar),
+                importTime: String(binding?.importTime ?? '').trim(),
+                books: new Set(),
+            };
+            candidate.books.add(book);
+            if (!candidate.importTime && binding?.importTime) candidate.importTime = String(binding.importTime);
+            candidates.set(avatar, candidate);
+        }
+    }
+    return [...candidates.values()].map((candidate) => ({ ...candidate, books: [...candidate.books] }));
+}
+
+/** Return the two high-risk reasons that must be shown before optional card deletion. */
+export function getPrimaryCardCleanupWarnings(candidate, targetBooks, groups, metaMap) {
+    const targetSet = new Set(targetBooks || []);
+    const warnings = new Set();
+    for (const book of candidate?.books || []) {
+        for (const group of groups || []) {
+            if (!group.includes(book)) continue;
+            const retainedBooks = group.filter((name) => !targetSet.has(name));
+            if (retainedBooks.length === 0) continue;
+            const retainedBindings = retainedBooks.flatMap((name) => metaMap?.get?.(name)?.charBindings || [])
+                .filter((binding) => !binding?.orphan && String(binding?.avatar ?? '').trim());
+            if (retainedBindings.length === 0) warnings.add('保留书未绑定角色');
+            else if (!retainedBindings.some((binding) => String(binding?.charName ?? '').trim() === candidate.charName)) {
+                warnings.add('角色名不同');
+            }
+        }
+    }
+    return [...warnings];
+}
