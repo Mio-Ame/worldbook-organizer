@@ -141,6 +141,13 @@ export function samePrimaryBindingSet(expectedAvatars, liveAvatars) {
     return expected.size === live.size && [...expected].every((avatar) => live.has(avatar));
 }
 
+/** Settle only one source-book's migrations after its binding and directory checks finish. */
+export function settleDedupBookRebindings(cleanupResult, bookRebound, { verified = false, partialRebound = [] } = {}) {
+    const destination = verified ? cleanupResult.rebound : cleanupResult.partialRebound;
+    destination.push(...bookRebound, ...partialRebound);
+    return destination;
+}
+
 /** Return the two high-risk reasons that must be shown before optional card deletion. */
 export function getPrimaryCardCleanupWarnings(candidate, targetBooks, groups, metaMap) {
     const targetSet = new Set(targetBooks || []);

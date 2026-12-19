@@ -27,6 +27,7 @@ import {
     getSettings,
     getWorldNames,
     getPrimaryWorldbookBindingAvatarsForDedup,
+    getPrimaryWorldbookBindingSnapshotForDedup,
     currentChatAvatars,
     deleteCharacterCard,
     inspectCharacterWorldbookBinding,
@@ -64,6 +65,7 @@ import {
     getPrimaryCardCleanupWarnings,
     getPrimaryRebindTargets,
     samePrimaryBindingSet,
+    settleDedupBookRebindings,
 } from './dedup-card-safety.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
@@ -848,11 +850,22 @@ export function openWorldbookDedupModal({
                 : [];
             const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], refreshError: '' };
             try {
+                let sharedBindingSnapshot = null;
+                if (deletePlan === 'rebind' || deletePlan === 'cards') {
+                    if (status) status.textContent = '正在一次性初筛角色主绑定...';
+                    sharedBindingSnapshot = await getPrimaryWorldbookBindingSnapshotForDedup({
+                        onProgress: (done, total) => {
+                            if (status) status.textContent = `正在初筛角色主绑定 ${done}/${total}...`;
+                        },
+                    });
+                }
                 await confirmAndDeleteWorldbooks(targets, {
                     stack: true,
                     skipConfirm: true,
                     suppressToast: true,
                     beforeDelete: async (name) => {
+                        const bookRebound = [];
+                        const bookPartialRebound = [];
                         try {
                             if (suggestions.has(name)) {
                                 const suggestion = suggestions.get(name);
@@ -872,10 +885,13 @@ export function openWorldbookDedupModal({
                             }
                             if (deletePlan === 'rebind' || deletePlan === 'cards') {
                                 const planned = candidatesWithWarnings.filter((candidate) => candidate.books.includes(name));
+                                const expectedSourceBindings = new Map(planned.map((candidate) => [candidate.avatar, name]));
                                 const bindingSnapshot = await getPrimaryWorldbookBindingAvatarsForDedup(name, {
                                     onProgress: (done, total) => {
-                                        if (status) status.textContent = `正在复核角色绑定 ${done}/${total}...`;
+                                        if (status) status.textContent = `正在核对受影响角色绑定 ${done}/${total}...`;
                                     },
+                                    expectedBindings: expectedSourceBindings,
+                                    snapshot: sharedBindingSnapshot,
                                 });
                                 if (!bindingSnapshot?.ok) throw new Error(bindingSnapshot?.error || '无法复核角色主绑定，已阻止删除');
                                 if (!samePrimaryBindingSet(planned.map((candidate) => candidate.avatar), bindingSnapshot.avatars)) {
@@ -896,62 +912,70 @@ export function openWorldbookDedupModal({
                                         if (status) status.textContent = `正在改绑 ${candidate.charName} 到「${targetName}」...`;
                                         const moved = await rebindPrimaryWorldbookForDedup(candidate.avatar, targetName, name, getSettings());
                                         if (!moved?.ok) {
-                                            if (moved?.changed) cleanupResult.partialRebound.push({ candidate, targetName: moved.name || targetName });
+                                            if (moved?.changed) bookPartialRebound.push({ candidate, targetName: moved.name || targetName });
                                             throw new Error(`${candidate.charName}：${moved?.error || '改绑失败'}，已阻止删除原世界书`);
                                         }
-                                        cleanupResult.rebound.push({ candidate, targetName });
+                                        bookRebound.push({ candidate, targetName });
                                     }
                                 }
-                                const finalBindings = await getPrimaryWorldbookBindingAvatarsForDedup(name, {
-                                    onProgress: (done, total) => {
-                                        if (status) status.textContent = `删除前最后核对角色绑定 ${done}/${total}...`;
-                                    },
-                                    expectedBindings: deletePlan === 'rebind' ? expectedRebindings : null,
-                                });
+                                const finalExpectedBindings = deletePlan === 'rebind'
+                                    ? expectedRebindings
+                                    : expectedSourceBindings;
+                                const finalBindings = finalExpectedBindings.size > 0
+                                    ? await getPrimaryWorldbookBindingAvatarsForDedup(name, {
+                                        onProgress: (done, total) => {
+                                            if (status) status.textContent = `删除前最后核对受影响角色 ${done}/${total}...`;
+                                        },
+                                        expectedBindings: finalExpectedBindings,
+                                        avatars: [...finalExpectedBindings.keys()],
+                                    })
+                                    : { ok: true, avatars: [], bindingMismatches: [] };
                                 const expectedFinalSet = deletePlan === 'rebind' ? [] : planned.map((candidate) => candidate.avatar);
                                 if (!finalBindings?.ok) {
-                                    if (deletePlan === 'rebind' && cleanupResult.rebound.length > 0) {
-                                        cleanupResult.partialRebound.push(...cleanupResult.rebound.splice(0));
-                                    }
                                     throw new Error(finalBindings?.error || '角色主绑定在删除前发生变化，已阻止删除原世界书');
                                 }
                                 const changedRebindings = finalBindings.bindingMismatches || [];
                                 if (changedRebindings.length > 0) {
                                     for (const mismatch of changedRebindings) {
-                                        const movedIndex = cleanupResult.rebound.findIndex((item) => item.candidate.avatar === mismatch.avatar);
+                                        const movedIndex = bookRebound.findIndex((item) => item.candidate.avatar === mismatch.avatar);
                                         if (movedIndex < 0) continue;
-                                        const [moved] = cleanupResult.rebound.splice(movedIndex, 1);
-                                        cleanupResult.partialRebound.push({
-                                            candidate: moved.candidate,
-                                            targetName: moved.targetName,
+                                        bookRebound[movedIndex] = {
+                                            ...bookRebound[movedIndex],
                                             actual: mismatch.actual,
                                             missing: mismatch.missing,
-                                        });
+                                            unread: mismatch.unread,
+                                        };
                                     }
                                     const changedRebinding = changedRebindings[0];
                                     const candidate = planned.find((item) => item.avatar === changedRebinding.avatar);
                                     const reason = changedRebinding.missing
                                         ? '角色卡已消失'
-                                        : `主绑定已变为「${changedRebinding.actual || '空'}」`;
+                                        : changedRebinding.unread
+                                            ? '无法重新读取角色卡'
+                                            : `主绑定已变为「${changedRebinding.actual || '空'}」`;
                                     throw new Error(`${candidate?.charName || changedRebinding.avatar}：${reason}，已阻止删除原世界书`);
                                 }
                                 if (!samePrimaryBindingSet(expectedFinalSet, finalBindings.avatars)) {
                                     throw new Error('角色主绑定在删除前发生变化，已阻止删除原世界书');
                                 }
-                                if (deletePlan === 'rebind' && rebindTargets.length > 0) {
-                                    const directoryNames = await fetchWorldbookDirectoryNames();
-                                    const directoryLookup = new Set(Array.isArray(directoryNames)
-                                        ? directoryNames.map((book) => String(book ?? '').trim().toLocaleLowerCase())
-                                        : []);
-                                    const missingTarget = rebindTargets.find((targetName) => !directoryLookup.has(targetName.toLocaleLowerCase()));
-                                    if (!Array.isArray(directoryNames) || missingTarget) {
-                                        throw new Error(missingTarget
-                                            ? `保留目标世界书「${missingTarget}」已不存在，已阻止删除原世界书`
-                                            : '无法重新核对保留目标世界书目录，已阻止删除原世界书');
-                                    }
+                                const directoryNames = await fetchWorldbookDirectoryNames();
+                                if (!Array.isArray(directoryNames)) {
+                                    throw new Error('无法重新核对世界书目录，已阻止删除原世界书');
                                 }
+                                const directoryLookup = new Set(directoryNames.map((book) => String(book ?? '').trim().toLocaleLowerCase()));
+                                if (!directoryLookup.has(name.toLocaleLowerCase())) {
+                                    throw new Error(`原世界书「${name}」已不存在，已阻止删除`);
+                                }
+                                const missingTarget = rebindTargets.find((targetName) => !directoryLookup.has(targetName.toLocaleLowerCase()));
+                                if (missingTarget) throw new Error(`保留目标世界书「${missingTarget}」已不存在，已阻止删除原世界书`);
+                                settleDedupBookRebindings(cleanupResult, bookRebound, { verified: true });
                             }
                         } catch (error) {
+                            if (bookRebound.length > 0 || bookPartialRebound.length > 0) {
+                                settleDedupBookRebindings(cleanupResult, bookRebound, {
+                                    partialRebound: bookPartialRebound,
+                                });
+                            }
                             rejected.set(name, error.message);
                             throw error;
                         }

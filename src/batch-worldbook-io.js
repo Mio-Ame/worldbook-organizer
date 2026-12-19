@@ -21,8 +21,53 @@ import { isLowMemMobile } from './core/env.js';
 
 export const BATCH_IO_LIMITS = Object.freeze({
     desktop: Object.freeze({ maxFiles: 50, maxFileBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxZipBytes: 160 * 1024 * 1024 }),
-    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 20 * 1024 * 1024 }),
+    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 6 * 1024 * 1024 }),
 });
+
+const _batchExportObjectUrls = new Map();
+let _batchExportUrlEventTarget = null;
+let _batchExportUrlPageCleanup = null;
+
+function unbindBatchExportUrlPageCleanup() {
+    if (!_batchExportUrlEventTarget || !_batchExportUrlPageCleanup) return;
+    _batchExportUrlEventTarget.removeEventListener?.('pagehide', _batchExportUrlPageCleanup);
+    _batchExportUrlEventTarget.removeEventListener?.('unload', _batchExportUrlPageCleanup);
+    _batchExportUrlEventTarget = null;
+    _batchExportUrlPageCleanup = null;
+}
+
+function revokeBatchExportObjectUrl(url) {
+    const timer = _batchExportObjectUrls.get(url);
+    if (timer !== undefined) clearTimeout(timer);
+    _batchExportObjectUrls.delete(url);
+    try { URL.revokeObjectURL(url); } catch { /* Ignore unsupported or already released URLs. */ }
+    if (_batchExportObjectUrls.size === 0) unbindBatchExportUrlPageCleanup();
+}
+
+/** Release every retained download URL when the page is leaving, including its timers. */
+export function cleanupBatchWorldbookExportUrls() {
+    for (const url of [..._batchExportObjectUrls.keys()]) revokeBatchExportObjectUrl(url);
+    unbindBatchExportUrlPageCleanup();
+}
+
+/** Schedule normal download cleanup and bind a page lifecycle fallback for suspended tabs. */
+export function scheduleBatchWorldbookExportUrlCleanup(url, delayMs = 1200) {
+    if (!url) return;
+    if (!_batchExportUrlPageCleanup) {
+        const target = globalThis.window && typeof globalThis.window.addEventListener === 'function'
+            ? globalThis.window
+            : (typeof globalThis.addEventListener === 'function' ? globalThis : null);
+        if (target) {
+            _batchExportUrlEventTarget = target;
+            _batchExportUrlPageCleanup = cleanupBatchWorldbookExportUrls;
+            target.addEventListener('pagehide', _batchExportUrlPageCleanup);
+            target.addEventListener('unload', _batchExportUrlPageCleanup);
+        }
+    }
+    const previous = _batchExportObjectUrls.get(url);
+    if (previous !== undefined) clearTimeout(previous);
+    _batchExportObjectUrls.set(url, setTimeout(() => revokeBatchExportObjectUrl(url), Math.max(0, Number(delayMs) || 0)));
+}
 
 export function getBatchIoLimits(lowMemory = isLowMemMobile()) {
     return lowMemory ? BATCH_IO_LIMITS.lowMemory : BATCH_IO_LIMITS.desktop;
@@ -317,17 +362,21 @@ export async function importWorldbooksSequentially(files, {
 export async function exportWorldbooksSequentially(bookNames, {
     loadWorldbook = fetchWorldInfoUncached,
     limits = getBatchIoLimits(),
-    existingNames = null,
+    existingNames = undefined,
     onProgress = () => {},
     yieldBetween = true,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
+    if (existingNames === null || (existingNames !== undefined && !Array.isArray(existingNames))) {
+        const error = '无法取得世界书目录，无法确认导出目标';
+        return { blob: null, filename: '', exported: [], failed: names.map((name) => ({ name, error })), error };
+    }
     const used = new Set();
     const exported = [];
     const failed = [];
     let totalBytes = 0;
-    const existingLower = existingNames == null ? null : new Set(Array.from(existingNames, lowerName));
+    const existingLower = existingNames === undefined ? null : new Set(existingNames.map(lowerName));
     for (let index = 0; index < names.length; index += 1) {
         const name = names[index];
         try {
@@ -519,25 +568,30 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     const directoryNames = await fetchWorldbookDirectoryNames();
     const result = await exportWorldbooksSequentially(names, {
         limits,
-        existingNames: Array.isArray(directoryNames) ? directoryNames : [],
+        existingNames: directoryNames,
         onProgress: ({ done, total, currentName }) => { progress.textContent = `正在导出 ${done}/${total} · ${currentName}`; },
     });
     if (result.blob) {
+        let url = '';
+        let anchor = null;
         try {
-            const url = URL.createObjectURL(result.blob);
-            const anchor = document.createElement('a');
+            url = URL.createObjectURL(result.blob);
+            anchor = document.createElement('a');
             anchor.href = url;
             anchor.download = result.filename;
             anchor.hidden = true;
             document.body.appendChild(anchor);
             anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            scheduleBatchWorldbookExportUrlCleanup(url);
+            url = '';
             downloaded = true;
             progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
         } catch (error) {
             result.error = String(error?.message || error || '下载失败');
             progress.textContent = result.error;
+        } finally {
+            anchor?.remove();
+            if (url) revokeBatchExportObjectUrl(url);
         }
     } else {
         progress.textContent = result.error || '导出失败';

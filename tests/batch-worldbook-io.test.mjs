@@ -3,10 +3,12 @@ import test from 'node:test';
 import {
     buildStoredZip,
     crc32,
+    cleanupBatchWorldbookExportUrls,
     exportWorldbooksSequentially,
     getBatchIoLimits,
     importWorldbooksSequentially,
     sanitizeExportFilename,
+    scheduleBatchWorldbookExportUrlCleanup,
     validateBatchImportFiles,
 } from '../src/batch-worldbook-io.js';
 import * as host from '../src/host.js';
@@ -248,6 +250,57 @@ test('multi export reports failures and enforces the ZIP total-size limit', asyn
     });
     assert.equal(oversized.blob, null);
     assert.match(oversized.error, /超过上限/);
+});
+
+test('export treats an unavailable directory as unavailable and rejects an empty Tauri response', async () => {
+    let loads = 0;
+    const unavailable = await exportWorldbooksSequentially(['Missing'], {
+        existingNames: null,
+        loadWorldbook: async () => { loads += 1; return book('Missing'); },
+        yieldBetween: false,
+    });
+    assert.equal(loads, 0, 'no worldbook read runs while the directory itself is unavailable');
+    assert.equal(unavailable.blob, null);
+    assert.match(unavailable.error, /无法取得世界书目录/);
+    assert.match(unavailable.failed[0].error, /无法取得世界书目录/);
+    assert.doesNotMatch(unavailable.error, /文件已不在当前目录/);
+
+    const emptyTauriResponse = await exportWorldbooksSequentially(['Missing'], {
+        existingNames: ['Missing'],
+        loadWorldbook: async () => ({}),
+        yieldBetween: false,
+    });
+    assert.equal(emptyTauriResponse.blob, null);
+    assert.match(emptyTauriResponse.failed[0].error, /有效的 entries/);
+});
+
+test('low-memory ZIP cap limits buffer amplification and page lifecycle revokes download URLs', async (t) => {
+    assert.equal(getBatchIoLimits(true).maxZipBytes, 6 * 1024 * 1024);
+    assert.ok(getBatchIoLimits(true).maxZipBytes * 3 <= 18 * 1024 * 1024);
+
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    const handlers = new Map();
+    globalThis.window = {
+        addEventListener: (type, handler) => handlers.set(type, handler),
+        removeEventListener: (type, handler) => {
+            if (handlers.get(type) === handler) handlers.delete(type);
+        },
+    };
+    const revoked = [];
+    t.mock.method(URL, 'revokeObjectURL', (url) => revoked.push(url));
+    t.after(() => {
+        cleanupBatchWorldbookExportUrls();
+        if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+        else delete globalThis.window;
+    });
+
+    scheduleBatchWorldbookExportUrlCleanup('blob:wbo-test', 30_000);
+    assert.equal(typeof handlers.get('pagehide'), 'function');
+    assert.equal(typeof handlers.get('unload'), 'function');
+    handlers.get('pagehide')();
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    assert.deepEqual(revoked, ['blob:wbo-test'], 'pagehide revokes once and cancels its delayed timer');
+    assert.equal(handlers.size, 0, 'both lifecycle listeners are removed after cleanup');
 });
 
 test('buildStoredZip handles empty and malformed input safely', () => {

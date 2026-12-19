@@ -2576,32 +2576,29 @@ export async function fetchWorldbookDirectoryNames() {
     return null;
 }
 
-/** Fresh, low-concurrency binding summary for the explicit dedup deletion guard. */
-export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onProgress, expectedBindings = null } = {}) {
-    const cleanWorld = String(worldName ?? '').trim();
-    if (!cleanWorld) return { ok: false, avatars: [], error: '世界书名称为空' };
+/**
+ * Read one fresh snapshot for a dedup deletion batch. Failed reads remain attached to their
+ * avatar so callers can block only when a failed card is one of that batch's candidates.
+ */
+export async function getPrimaryWorldbookBindingSnapshotForDedup({ onProgress, avatars = null } = {}) {
     const characters = getCharactersInMemory();
-    const targets = (Array.isArray(characters) ? characters : [])
-        .map((card) => ({ avatar: String(card?.avatar ?? '').trim(), name: String(card?.name || card?.data?.name || '').trim() }))
-        .filter((card) => card.avatar);
-    const expectedEntries = expectedBindings instanceof Map
-        ? [...expectedBindings.entries()]
-        : Object.entries(expectedBindings || {});
-    const expectedByAvatar = new Map(expectedEntries
-        .map(([avatar, primary]) => [String(avatar ?? '').trim(), String(primary ?? '').trim()])
-        .filter(([avatar]) => avatar));
-    if (targets.length === 0) {
-        return {
-            ok: true,
-            avatars: [],
-            total: 0,
-            bindings: [],
-            bindingMismatches: [...expectedByAvatar].map(([avatar, expected]) => ({ avatar, expected, actual: null, missing: true })),
-        };
+    const characterTargetsByAvatar = new Map();
+    for (const card of Array.isArray(characters) ? characters : []) {
+        const avatar = String(card?.avatar ?? '').trim();
+        if (!avatar || characterTargetsByAvatar.has(avatar)) continue;
+        characterTargetsByAvatar.set(avatar, { avatar, name: String(card?.name || card?.data?.name || '').trim() });
     }
-
+    const characterTargets = [...characterTargetsByAvatar.values()];
+    const requestedAvatars = avatars == null
+        ? null
+        : new Set(Array.from(avatars, (avatar) => String(avatar ?? '').trim()).filter(Boolean));
+    const targets = requestedAvatars
+        ? characterTargets.filter((card) => requestedAvatars.has(card.avatar))
+        : characterTargets;
+    const startAvatarSet = new Set(characterTargets.map((card) => card.avatar));
+    const records = [];
+    const failedAvatars = [];
     const batchSize = isLowMemMobile() ? 1 : 2;
-    const scanned = [];
     let done = 0;
     for (let index = 0; index < targets.length; index += batchSize) {
         const batch = targets.slice(index, index + batchSize);
@@ -2617,31 +2614,72 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onP
         for (let batchIndex = 0; batchIndex < batch.length; batchIndex += 1) {
             done += 1;
             onProgress?.(done, targets.length, batch[batchIndex].name);
-            if (!summaries[batchIndex]) {
-                return { ok: false, avatars: [], error: '无法完整重新核对角色主绑定，已阻止删除' };
-            }
-            scanned.push(summaries[batchIndex]);
+            if (!summaries[batchIndex]) failedAvatars.push(batch[batchIndex].avatar);
+            else records.push(summaries[batchIndex]);
         }
         if (done < targets.length) await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    const scannedByAvatar = new Map(scanned.map((card) => [card.avatar, card]));
     const latestCharacters = getCharactersInMemory();
-    const latestAvatarSet = new Set((Array.isArray(latestCharacters) ? latestCharacters : [])
-        .map((card) => String(card?.avatar ?? '').trim()).filter(Boolean));
+    const liveAvatars = [...new Set((Array.isArray(latestCharacters) ? latestCharacters : [])
+        .map((card) => String(card?.avatar ?? '').trim()).filter(Boolean))];
+    return {
+        records,
+        failedAvatars,
+        startAvatars: [...startAvatarSet],
+        liveAvatars,
+        total: done,
+    };
+}
+
+/** Fresh binding summary; an optional shared snapshot avoids rescanning the full character list. */
+export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, {
+    onProgress,
+    expectedBindings = null,
+    snapshot = null,
+    avatars = null,
+} = {}) {
+    const cleanWorld = String(worldName ?? '').trim();
+    if (!cleanWorld) return { ok: false, avatars: [], error: '世界书名称为空' };
+    const expectedEntries = expectedBindings instanceof Map
+        ? [...expectedBindings.entries()]
+        : Object.entries(expectedBindings || {});
+    const expectedByAvatar = new Map(expectedEntries
+        .map(([avatar, primary]) => [String(avatar ?? '').trim(), String(primary ?? '').trim()])
+        .filter(([avatar]) => avatar));
+    const readAvatars = avatars == null ? [...expectedByAvatar.keys()] : avatars;
+    const bindingSnapshot = snapshot || await getPrimaryWorldbookBindingSnapshotForDedup({
+        onProgress,
+        avatars: avatars == null && expectedByAvatar.size === 0 ? null : readAvatars,
+    });
+    const scannedByAvatar = new Map((bindingSnapshot.records || []).map((card) => [card.avatar, card]));
+    const failedSet = new Set(bindingSnapshot.failedAvatars || []);
+    const startAvatarSet = new Set(bindingSnapshot.startAvatars || []);
+    const liveAvatarSet = new Set(bindingSnapshot.liveAvatars || []);
     const bindings = [...expectedByAvatar].map(([avatar, expected]) => {
         const live = scannedByAvatar.get(avatar);
-        if (!live || !latestAvatarSet.has(avatar)) return { avatar, expected, actual: null, missing: true };
-        return { avatar, expected, actual: live.primary, missing: false };
+        const missing = !startAvatarSet.has(avatar) || !liveAvatarSet.has(avatar);
+        const unread = failedSet.has(avatar);
+        return {
+            avatar,
+            expected,
+            actual: live?.primary ?? null,
+            missing,
+            ...(unread ? { unread: true } : {}),
+        };
     });
+    const bindingMismatches = bindings.filter((binding) => binding.missing || binding.unread || binding.actual !== binding.expected);
+    const unreadExpected = bindings.some((binding) => binding.missing || binding.unread);
     return {
-        ok: true,
-        avatars: scanned
+        ok: !unreadExpected,
+        avatars: (bindingSnapshot.records || [])
             .filter((card) => card.primary === cleanWorld)
             .map((card) => String(card.avatar ?? '').trim())
             .filter(Boolean),
-        total: done,
+        total: bindingSnapshot.total || 0,
         bindings,
-        bindingMismatches: bindings.filter((binding) => binding.missing || binding.actual !== binding.expected),
+        bindingMismatches,
+        failedAvatars: [...failedSet],
+        error: unreadExpected ? '无法重新核对受影响角色主绑定，已阻止删除' : '',
     };
 }
 
