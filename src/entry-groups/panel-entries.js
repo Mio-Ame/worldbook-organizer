@@ -51,6 +51,7 @@ export function createEntryView(panel, {
     _undoStacks,
     adoptGroupToggleSummaries,
     closeEntryGroupsModal,
+    closeFloatingMenu,
     cssEsc,
     entryDisplayLabel,
     esc,
@@ -520,6 +521,7 @@ export function createEntryView(panel, {
     }
 
     function renderBodyAndFooterOnly() {
+        closeFloatingMenu();
         if (!panel.isOpen || typeof document === 'undefined') return;
         const backdrop = document.getElementById(MODAL_BACKDROP_ID);
         if (!backdrop) return;

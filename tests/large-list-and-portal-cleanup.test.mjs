@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createChunkedDomSync } from '../src/chunked-dom-sync.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -55,15 +56,137 @@ test('manager batch selection paints visible rows first and cancels stale frame 
     assert.match(list, /全选全部/);
 });
 
-test('combo batch selection defers off-screen checkbox writes and cancels on filter or close', () => {
+test('combo batch selection keeps dirty checkbox rows synchronized across pill and row changes', () => {
     const quick = read('src/panel-quick-view.js');
-    assert.match(quick, /cursor \+ 90/);
+    assert.match(quick, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+    assert.match(quick, /let checkboxDomDirty = false/);
     assert.match(quick, /cancelPickCheckboxSync = \(\) =>/);
-    assert.match(quick, /onCleanup:\s*\(\) => cancelPickCheckboxSync\(\)/);
-    assert.match(quick, /const applyEditFilters = \(\) => \{\s*if \(!pickListEl\) return;\s*cancelPickCheckboxSync\(\)/);
+    assert.match(quick, /onCleanup:\s*\(\) => \{[\s\S]*?cancelPickCheckboxSync\(\)/);
+    const applyEditFilters = quick.slice(quick.indexOf('const applyEditFilters = () => {'), quick.indexOf('const openEditView ='));
+    assert.doesNotMatch(applyEditFilters, /cancelPickCheckboxSync\(\)/);
+    assert.match(applyEditFilters, /if \(checkboxDomDirty\) queuePickCheckboxSync\(pickListEl\.querySelectorAll\('\.wbo-cmb-pick-row'\)\)/);
     assert.match(quick, /syncToggleVisibleBtn\(\{ rows: visRows, allChecked: nextChecked \}\)/);
-    assert.match(quick, /queuePickCheckboxSync\(visRows\)/);
+    const changeHandler = quick.slice(quick.indexOf("pickListEl?.addEventListener('change'"), quick.indexOf("toggleVisBtn?.addEventListener('click'"));
+    assert.doesNotMatch(changeHandler, /cancelPickCheckboxSync\(\)/);
     assert.match(quick, /已选 \$\{pickedSet\.size\} 本/);
+});
+
+test('800-row selection queue survives an immediate single deselect and pill switch', (t) => {
+    const previousRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const previousCancelRaf = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+    const previousHeight = Object.getOwnPropertyDescriptor(globalThis, 'innerHeight');
+    const frames = new Map();
+    let frameId = 0;
+    globalThis.requestAnimationFrame = (fn) => { const id = ++frameId; frames.set(id, fn); return id; };
+    globalThis.cancelAnimationFrame = (id) => { frames.delete(id); };
+    globalThis.innerHeight = 120;
+    t.after(() => {
+        for (const [key, descriptor] of [['requestAnimationFrame', previousRaf], ['cancelAnimationFrame', previousCancelRaf], ['innerHeight', previousHeight]]) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        }
+    });
+
+    const host = { clientHeight: 120, getBoundingClientRect: () => ({ top: 0, bottom: 120, height: 120 }) };
+    const rows = Array.from({ length: 800 }, (_, index) => ({
+        value: `book-${index}`,
+        group: index % 2 ? 'B' : 'A',
+        index,
+        checked: false,
+        hidden: false,
+        getBoundingClientRect() {
+            if (this.hidden) return { top: 0, bottom: 0 };
+            const top = this.index * 20;
+            return { top, bottom: top + 20 };
+        },
+    }));
+    const selected = new Set(rows.map((row) => row.value));
+    const syncer = createChunkedDomSync({ batchSize: 90 });
+    let dirty = true;
+    const syncAll = () => syncer.sync(rows, (row) => { row.checked = selected.has(row.value); }, {
+        scrollHost: host,
+        onComplete: () => { dirty = false; },
+    });
+    const flushFrames = () => {
+        while (frames.size) {
+            const [id, callback] = frames.entries().next().value;
+            frames.delete(id);
+            callback();
+        }
+    };
+
+    syncAll();
+    assert.equal(frames.size, 1);
+    selected.delete('book-2');
+    rows[2].checked = false; // A single-row event updates only its own control.
+    flushFrames();
+    assert.ok(rows.every((row) => row.checked === selected.has(row.value)));
+
+    selected.add('book-2');
+    dirty = true;
+    syncAll();
+    assert.equal(frames.size, 1);
+    rows.forEach((row) => { row.hidden = row.group !== 'B'; });
+    assert.equal(dirty, true);
+    syncAll(); // Equivalent to applyEditFilters re-queuing all dirty rows for the new pill.
+    assert.ok(rows.some((row) => !row.hidden && row.checked));
+    flushFrames();
+    assert.ok(rows.every((row) => row.checked === selected.has(row.value)));
+    syncer.cancel();
+});
+
+test('manager single-row batch changes leave the active off-screen queue alive', () => {
+    const manager = read('src/panel-manager.js');
+    const quick = read('src/panel-quick-view.js');
+    const rowHandler = manager.slice(manager.indexOf("case 'toggle-batch-item':"), manager.indexOf("case 'toggle-pills-expand':"));
+    assert.doesNotMatch(rowHandler, /cancelBatchSelectionDomSync\(\)/);
+    const comboChange = quick.slice(quick.indexOf("pickListEl?.addEventListener('change'"), quick.indexOf("toggleVisBtn?.addEventListener('click'"));
+    assert.doesNotMatch(comboChange, /cancelPickCheckboxSync\(\)/);
+});
+
+test('large pickers debounce search, clear timers and mark visible sections in one row pass', () => {
+    const managerDialogs = read('src/panel-manager-dialogs.js');
+    const organize = read('src/panel-organize.js');
+    const quick = read('src/panel-quick-view.js');
+    for (const source of [managerDialogs, organize, quick]) {
+        assert.match(source, /setTimeout\(\(\) => \{[^\n]*apply(?:Picker|Ai|Edit)Filters\(\)|100\)/);
+        assert.match(source, /onCleanup:[\s\S]*?(?:pickFilterTimer|aiBookFilterTimer)[\s\S]*?clearTimeout/);
+    }
+    for (const [source, start, end] of [
+        [managerDialogs, 'const applyPickerFilters = () => {', 'pillsWrap?.addEventListener'],
+        [organize, 'const applyAiFilter = () => {', 'bookGroupTabs?.addEventListener'],
+        [quick, 'const applyEditFilters = () => {', 'const openEditView ='],
+    ]) {
+        const filter = source.slice(source.indexOf(start), source.indexOf(end));
+        assert.match(filter, /new Set\(\)/);
+        assert.doesNotMatch(filter, /querySelectorAll\([^\n]*\)\.some\(/);
+    }
+    assert.match(managerDialogs, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+    assert.match(managerDialogs, /if \(pickerDomDirty\) syncPickerChecks\(\)/);
+    assert.match(organize, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+    assert.match(organize, /queueAiBookChecks\(boxes\)/);
+});
+
+test('entry group floating menu closes on scroll, resize and list redraw', () => {
+    const dialogs = read('src/entry-groups/panel-dialogs.js');
+    const entries = read('src/entry-groups/panel-entries.js');
+    const menu = dialogs.slice(dialogs.indexOf('function openFloatingMenu('), dialogs.indexOf('function openGroupActionsMenu('));
+    assert.match(menu, /anchorEl\.closest\('\.weg-modal-body'\)/);
+    assert.match(menu, /addEventListener\('scroll', onLayoutChange, \{ passive: true, once: true \}\)/);
+    assert.match(menu, /addEventListener\('resize', onLayoutChange\)/);
+    assert.match(menu, /removeEventListener\('scroll', onLayoutChange\)/);
+    assert.match(menu, /removeEventListener\('resize', onLayoutChange\)/);
+    const render = entries.slice(entries.indexOf('function renderBodyAndFooterOnly()'), entries.indexOf('function ', entries.indexOf('function renderBodyAndFooterOnly()') + 10));
+    assert.match(render, /^function renderBodyAndFooterOnly\(\) \{\s*closeFloatingMenu\(\)/);
+});
+
+test('background scan checkpoints defer native select filtering until the final refresh', () => {
+    const index = read('index.js');
+    const scan = index.slice(index.indexOf('function startBackgroundScan('), index.indexOf('function cancelBackgroundScan('));
+    assert.match(scan, /recomputeAndRender\(\{ save: false, deferGlobal: true, backgroundCatchUp: true, skipNativeFilters: true \}\)/);
+    assert.match(scan, /if \(_initialized\) recomputeAndRender\(\{ save: false, backgroundCatchUp: true \}\)/);
+    assert.match(index, /function recomputeAndRender\(\{ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false \} = \{\}/);
+    assert.match(index, /if \(!skipNativeFilters\) applyAllNativeWorldFilters\(_classification, settings, \{ deferGlobal \}\)/);
 });
 
 test('stitch portal cleanup tracks every portal and runs before modal entry points', () => {

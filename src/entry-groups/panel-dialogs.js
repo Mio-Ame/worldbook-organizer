@@ -189,14 +189,20 @@ export function createPanelDialogs(panel, {
                 closeFloatingMenu();
             }
         };
+        const modalBody = anchorEl.closest('.weg-modal-body');
+        const onLayoutChange = () => closeFloatingMenu();
 
         document.addEventListener('pointerdown', onOutsidePointer, true);
         document.addEventListener('keydown', onEscape, true);
+        modalBody?.addEventListener('scroll', onLayoutChange, { passive: true, once: true });
+        window.addEventListener('resize', onLayoutChange);
 
         _floatingMenuCleanup = () => {
             anchorEl.setAttribute('aria-expanded', 'false');
             document.removeEventListener('pointerdown', onOutsidePointer, true);
             document.removeEventListener('keydown', onEscape, true);
+            modalBody?.removeEventListener('scroll', onLayoutChange);
+            window.removeEventListener('resize', onLayoutChange);
         };
     }
 

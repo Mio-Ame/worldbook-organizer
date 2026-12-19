@@ -49,6 +49,7 @@ import {
     upsertAiOrganizePreset,
 } from './core.js';
 import { dismissImportRulesIntro, openImportRulesModal, shouldOfferImportRules } from './panel-import-rules.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
 
 const sensitiveDefaultWarning = '有疑似敏感世界书，发送可能会触发AI拒绝回答，因此已默认移除选中。';
 const sensitiveSelectedWarning = '已勾选了疑似敏感世界书，发送可能会触发AI拒绝回答。';
@@ -103,6 +104,10 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     );
     const isDefaultAiPick = (book) => book.groupId === SPECIAL_GROUPS.UNGROUPED && !sensitiveSet.has(book.realName);
     const defaultChecked = new Set(classification.ungroupedBooks.filter(isDefaultAiPick).map((book) => book.realName));
+    let selectedAiBooks = new Set(defaultChecked);
+    let aiBookFilterTimer = null;
+    let aiBookDomDirty = false;
+    const aiBookDomSync = createChunkedDomSync({ batchSize: 90 });
 
     const renderBookPickRow = (b, checkedSet, isSens) => {
         const checked = checkedSet.has(b.realName) ? 'checked' : '';
@@ -605,6 +610,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             },
             onCleanup: () => {
                 cancelAiRun();
+                aiBookDomSync.cancel();
+                if (aiBookFilterTimer) clearTimeout(aiBookFilterTimer);
+                aiBookFilterTimer = null;
                 if (ruleSaveTimer) {
                     clearTimeout(ruleSaveTimer);
                     ruleSaveTimer = null;
@@ -1141,19 +1149,23 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         if (!(aiBookFilter instanceof HTMLInputElement)) return;
         const q = aiBookFilter.value.trim().toLowerCase();
         const group = bookGroupByTab[activeBookTab];
-        let hasVisibleRow = false;
+        const visibleSections = new Set();
         modal.querySelectorAll('#wbo-ai-book-list .wbo-ai-pick-row').forEach((row) => {
             if (!(row instanceof HTMLElement)) return;
             const hay = row.getAttribute('data-ai-search') || '';
             row.hidden = Boolean((q && !hay.includes(q)) || (group && row.getAttribute('data-ai-group') !== group));
+            if (!row.hidden) {
+                const section = row.closest('.wbo-ai-pick-section');
+                if (section) visibleSections.add(section);
+            }
         });
         modal.querySelectorAll('#wbo-ai-book-list .wbo-ai-pick-section').forEach((sec) => {
             if (!(sec instanceof HTMLElement)) return;
-            sec.hidden = sec.getAttribute('data-ai-section') !== activeBookTab;
-            if (!sec.hidden) hasVisibleRow = Array.from(sec.querySelectorAll('.wbo-ai-pick-row')).some((row) => !row.hidden);
+            sec.hidden = sec.getAttribute('data-ai-section') !== activeBookTab || !visibleSections.has(sec);
         });
         const empty = modal.querySelector('#wbo-ai-pick-empty');
-        if (empty) empty.hidden = hasVisibleRow;
+        if (empty) empty.hidden = visibleSections.has(modal.querySelector(`.wbo-ai-pick-section[data-ai-section="${activeBookTab}"]`));
+        if (aiBookDomDirty) queueAiBookChecks();
     };
     bookGroupTabs?.addEventListener('click', (ev) => {
         const pill = ev.target instanceof Element ? ev.target.closest('[data-ai-group-tab]') : null;
@@ -1167,9 +1179,23 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     });
     if (aiBookFilter instanceof HTMLInputElement) {
         let composing = false;
-        aiBookFilter.addEventListener('compositionstart', () => { composing = true; });
-        aiBookFilter.addEventListener('compositionend', () => { composing = false; applyAiFilter(); });
-        aiBookFilter.addEventListener('input', () => { if (!composing) applyAiFilter(); });
+        const runFilter = () => {
+            if (aiBookFilterTimer) clearTimeout(aiBookFilterTimer);
+            aiBookFilterTimer = null;
+            applyAiFilter();
+        };
+        aiBookFilter.addEventListener('compositionstart', () => {
+            composing = true;
+            if (aiBookFilterTimer) clearTimeout(aiBookFilterTimer);
+            aiBookFilterTimer = null;
+        });
+        aiBookFilter.addEventListener('compositionend', () => { composing = false; runFilter(); });
+        aiBookFilter.addEventListener('input', () => {
+            if (composing) return;
+            if (!aiBookFilter.value.trim()) { runFilter(); return; }
+            if (aiBookFilterTimer) clearTimeout(aiBookFilterTimer);
+            aiBookFilterTimer = setTimeout(() => { aiBookFilterTimer = null; applyAiFilter(); }, 100);
+        });
     }
 
     const setStatus = (msg, state = false, target = 'main') => {
@@ -1200,11 +1226,9 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         `;
         box.hidden = false;
         box.querySelector('[data-refusal-uncheck-sens]')?.addEventListener('click', () => {
-            modal.querySelectorAll('.wbo-ai-book-check').forEach((el) => {
-                if (el instanceof HTMLInputElement && sensitiveSet.has(el.value)) {
-                    el.checked = false;
-                }
-            });
+            const sensitiveBoxes = allChecks().filter((el) => sensitiveSet.has(el.value));
+            for (const el of sensitiveBoxes) selectedAiBooks.delete(el.value);
+            queueAiBookChecks(sensitiveBoxes);
             box.hidden = true;
             syncSensBannerUi();
             setStatus('已取消勾选疑似敏感世界书。', false, target);
@@ -1454,16 +1478,15 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         radio.addEventListener('change', syncRealHint);
     });
 
-    const getSelectedBookNames = () =>
-        Array.from(modal.querySelectorAll('.wbo-ai-book-check:checked')).map((el) => el.value);
+    const getSelectedBookNames = () => Array.from(selectedAiBooks);
 
     const setCheckedByPredicate = (pred) => {
-        modal.querySelectorAll('.wbo-ai-book-check').forEach((el) => {
-            if (el instanceof HTMLInputElement) {
-                const meta = classification.byName.get(el.value);
-                el.checked = Boolean(meta && pred(meta));
-            }
-        });
+        selectedAiBooks.clear();
+        for (const book of allBooks) {
+            const meta = classification.byName.get(book.realName);
+            if (meta && pred(meta)) selectedAiBooks.add(book.realName);
+        }
+        queueAiBookChecks();
     };
 
     const sensConfirmBar = modal.querySelector('#wbo-sens-confirm-bar');
@@ -1479,6 +1502,18 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     const targetSelect = modal.querySelector('#wbo-sens-target-group');
     const sensitiveChecks = () => Array.from(modal.querySelectorAll('[data-ai-section="sensitive"] .wbo-ai-book-check'));
     const allChecks = () => Array.from(modal.querySelectorAll('.wbo-ai-book-check'));
+    const queueAiBookChecks = (boxes = allChecks()) => {
+        aiBookDomDirty = true;
+        aiBookDomSync.sync(boxes, (box) => {
+            if (box instanceof HTMLInputElement && box.isConnected) {
+                box.checked = selectedAiBooks.has(box.value);
+            }
+        }, {
+            scrollHost: modal.querySelector('#wbo-ai-book-list'),
+            isActive: () => modal.isConnected,
+            onComplete: () => { aiBookDomDirty = false; },
+        });
+    };
     const selectedCountValue = modal.querySelector('[data-ai-selected-value]');
     const newNsfwGroup = '__new_nsfw__';
     const newNamedGroup = '__new_named_group__';
@@ -1517,7 +1552,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             const badge = button.querySelector('.wbo-pill-count');
             if (badge) badge.textContent = String(count);
         }
-        const selectedCount = sensChecks.filter((box) => box.checked).length;
+        const selectedCount = sensChecks.reduce((count, box) => count + (selectedAiBooks.has(box.value) ? 1 : 0), 0);
         const banner = modal.querySelector('#wbo-sens-banner');
         if (banner) {
             banner.hidden = sensChecks.length === 0;
@@ -1539,7 +1574,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             moveButton.querySelector('[data-sens-move-width]')?.setAttribute('data-sens-max-text', `归入分组（${'0'.repeat(String(sensChecks.length).length)} 本）`);
         }
         const boxes = allChecks();
-        const checkedCount = boxes.filter((box) => box.checked).length;
+        const checkedCount = selectedAiBooks.size;
         const countText = String(checkedCount);
         if (selectedCountValue && selectedCountValue.textContent !== countText) selectedCountValue.textContent = countText;
         const toggleAllButton = modal.querySelector('#wbo-pick-none');
@@ -1552,6 +1587,10 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     const refreshAiBookPicker = (checked) => {
         const list = modal.querySelector('#wbo-ai-book-list');
         if (list) {
+            aiBookDomSync.cancel();
+            aiBookDomDirty = false;
+            const availableNames = new Set(allBooks.map((book) => book.realName));
+            selectedAiBooks = new Set([...checked].filter((name) => availableNames.has(name)));
             const savedTop = list.scrollTop;
             list.innerHTML = renderAiBookListHtml(checked, analyzeSensitiveOrganizeState({ allBooks }));
             list.scrollTop = savedTop;
@@ -1568,7 +1607,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     };
 
     const showSensitiveMoveConfirmation = async () => {
-        const books = sensitiveChecks().filter((box) => box.checked).map((box) => box.value);
+        const books = sensitiveChecks().filter((box) => selectedAiBooks.has(box.value)).map((box) => box.value);
         if (!books.length) return;
         clearSensitiveConfirm();
         const choice = targetSelect?.value;
@@ -1637,7 +1676,14 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         clearSensitiveConfirm();
         syncSensBannerUi();
     };
-    modal.querySelector('#wbo-ai-book-list')?.addEventListener('change', handleSelectionChange);
+    modal.querySelector('#wbo-ai-book-list')?.addEventListener('change', (ev) => {
+        const checkbox = ev.target;
+        if (checkbox instanceof HTMLInputElement && checkbox.classList.contains('wbo-ai-book-check')) {
+            if (checkbox.checked) selectedAiBooks.add(checkbox.value);
+            else selectedAiBooks.delete(checkbox.value);
+        }
+        handleSelectionChange();
+    });
     targetSelect?.addEventListener('change', handleSelectionChange);
     modal.querySelector('#wbo-ai-book-tabs')?.addEventListener('click', (ev) => {
         const button = ev.target instanceof Element ? ev.target.closest('[data-ai-book-tab]') : null;
@@ -1690,8 +1736,12 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         handleSelectionChange();
     });
     const toggleChecks = (boxes) => {
-        const next = !boxes.every((box) => box.checked);
-        for (const box of boxes) box.checked = next;
+        const next = !boxes.every((box) => selectedAiBooks.has(box.value));
+        for (const box of boxes) {
+            if (next) selectedAiBooks.add(box.value);
+            else selectedAiBooks.delete(box.value);
+        }
+        queueAiBookChecks(boxes);
         handleSelectionChange();
     };
     modal.querySelector('#wbo-pick-toggle-sens')?.addEventListener('click', () => toggleChecks(sensitiveChecks()));

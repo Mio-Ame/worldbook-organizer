@@ -50,6 +50,7 @@ import {
 } from './host.js';
 import { bindForeignComboActions } from './native-filter/foreign-combo-shortcut.js';
 import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
 
 /** @type {{ prevBooks: string[], label: string } | null} */
 let _lastGlobalSwitchUndo = null;
@@ -432,6 +433,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     if (!_callbacks) return;
     let { settings, classification } = _callbacks.getState();
     let cancelPickCheckboxSync = () => {};
+    let pickFilterTimer = null;
 
     const startInEdit = Boolean(
         editPresetId ||
@@ -516,7 +518,11 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             pinnedLayout: true,
             floating: true,
             mountRoot,
-            onCleanup: () => cancelPickCheckboxSync(),
+            onCleanup: () => {
+                cancelPickCheckboxSync();
+                if (pickFilterTimer) clearTimeout(pickFilterTimer);
+                pickFilterTimer = null;
+            },
         },
     );
 
@@ -545,56 +551,28 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     /** @type {Set<string>} */
     const pickedSet = new Set();
     let activeEditPill = '__nonchar__';
-    let pickCheckboxSyncGen = 0;
-    let pickCheckboxSyncFrame = 0;
+    const pickCheckboxDomSync = createChunkedDomSync({ batchSize: 90 });
+    let checkboxDomDirty = false;
 
     cancelPickCheckboxSync = () => {
-        pickCheckboxSyncGen += 1;
-        if (pickCheckboxSyncFrame) {
-            globalThis.cancelAnimationFrame?.(pickCheckboxSyncFrame);
-            pickCheckboxSyncFrame = 0;
-        }
+        pickCheckboxDomSync.cancel();
     };
 
     const queuePickCheckboxSync = (rows) => {
-        cancelPickCheckboxSync();
-        const gen = pickCheckboxSyncGen;
-        const host = editScrollHost();
-        const hostRect = host?.getBoundingClientRect?.();
-        const hostTop = hostRect ? hostRect.top + (host.clientTop || 0) : 0;
-        const hostBottom = hostRect
-            ? hostTop + (host.clientHeight || hostRect.height)
-            : (globalThis.innerHeight || document.documentElement?.clientHeight || Infinity);
-        const visibleTop = Math.max(0, hostTop);
-        const visibleBottom = Math.min(
-            hostBottom,
-            globalThis.innerHeight || document.documentElement?.clientHeight || hostBottom,
-        );
-        const visibleRows = [];
-        const offscreenRows = [];
-        for (const row of rows || []) {
-            if (!(row instanceof HTMLElement)) continue;
-            const rect = row.getBoundingClientRect();
-            (rect.bottom > visibleTop && rect.top < visibleBottom ? visibleRows : offscreenRows).push(row);
-        }
         const syncRow = (row) => {
             const checkbox = row.querySelector('.wbo-cmb-book-check');
-            if (checkbox instanceof HTMLInputElement) checkbox.checked = pickedSet.has(checkbox.value);
+            if (checkbox instanceof HTMLInputElement && checkbox.isConnected) {
+                checkbox.checked = pickedSet.has(checkbox.value);
+            }
         };
-        visibleRows.forEach(syncRow);
-        if (offscreenRows.length === 0 || typeof globalThis.requestAnimationFrame !== 'function') {
-            offscreenRows.forEach(syncRow);
-            return;
-        }
-        let cursor = 0;
-        const flush = () => {
-            pickCheckboxSyncFrame = 0;
-            if (gen !== pickCheckboxSyncGen || !modal.isConnected || stepEdit?.hidden) return;
-            const end = Math.min(cursor + 90, offscreenRows.length);
-            for (; cursor < end; cursor += 1) syncRow(offscreenRows[cursor]);
-            if (cursor < offscreenRows.length) pickCheckboxSyncFrame = globalThis.requestAnimationFrame(flush);
-        };
-        pickCheckboxSyncFrame = globalThis.requestAnimationFrame(flush);
+        const syncRows = checkboxDomDirty && pickListEl
+            ? Array.from(pickListEl.querySelectorAll('.wbo-cmb-pick-row'))
+            : Array.from(rows || []);
+        pickCheckboxDomSync.sync(syncRows, syncRow, {
+            scrollHost: editScrollHost(),
+            isActive: () => modal.isConnected && !stepEdit?.hidden,
+            onComplete: () => { checkboxDomDirty = false; },
+        });
     };
 
     const setEditStatus = (msg, isErr = false) => {
@@ -748,10 +726,10 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
 
     const applyEditFilters = () => {
         if (!pickListEl) return;
-        cancelPickCheckboxSync();
         pickListEl.classList.toggle('wbo-cmb-single-group', !['__nonchar__', '__selected__', '__all__', '__global__', '__pinned__'].includes(activeEditPill));
         const q = filterInput instanceof HTMLInputElement ? filterInput.value.trim().toLowerCase() : '';
         let visibleCount = 0;
+        const visibleSections = new Set();
 
         pickListEl.querySelectorAll('.wbo-cmb-pick-row').forEach((row) => {
             if (!(row instanceof HTMLElement)) return;
@@ -783,15 +761,17 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             const matchSearch = !q || hay.includes(q);
             const show = matchPill && matchSearch;
             row.hidden = !show;
-            if (show) visibleCount += 1;
+            if (show) {
+                visibleCount += 1;
+                const section = row.closest('.wbo-gp-sec');
+                if (section) visibleSections.add(section);
+            }
         });
 
         const foldable = activeEditPill === '__all__' || activeEditPill === '__nonchar__';
         pickListEl.querySelectorAll('.wbo-gp-sec').forEach((sec) => {
             if (!(sec instanceof HTMLElement)) return;
-            const hasVis = Array.from(sec.querySelectorAll('.wbo-cmb-pick-row')).some(
-                (r) => r instanceof HTMLElement && !r.hidden,
-            );
+            const hasVis = visibleSections.has(sec);
             sec.hidden = !hasVis;
             const gid = sec.getAttribute('data-cmb-sec') || '';
             const folded = foldable && Boolean(settings.comboGroupCollapsed?.[gid]);
@@ -805,6 +785,9 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         const emptyEl = pickListEl.querySelector('#wbo-cmb-pick-empty');
         if (emptyEl instanceof HTMLElement) emptyEl.hidden = visibleCount > 0;
         syncToggleVisibleBtn();
+        // A pill/search change may reveal rows that were not in the old frame batch.
+        // Sync newly visible rows now, then finish the whole dirty list off-screen.
+        if (checkboxDomDirty) queuePickCheckboxSync(pickListEl.querySelectorAll('.wbo-cmb-pick-row'));
     };
 
     const openEditView = ({ preset = null, seedActive = false } = {}) => {
@@ -1063,29 +1046,26 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         }
     });
     seedActiveBtn?.addEventListener('click', () => {
-        cancelPickCheckboxSync();
+        checkboxDomDirty = true;
         const currentBooks = _callbacks.getState().classification.byName;
         const activeGlobals = [...getActiveGlobalWorldSet()].filter((name) => currentBooks.has(name));
         for (const name of activeGlobals) pickedSet.add(name);
         syncEditPickedBadge();
         applyEditFilters();
-        queuePickCheckboxSync(pickListEl?.querySelectorAll('.wbo-cmb-pick-row') || []);
         setPickFeedback(activeGlobals.length ? `已勾选 ${activeGlobals.length} 本已开启的全局世界书` : '当前没有已开启的全局世界书');
     });
     modal.querySelector('#wbo-cmb-clear-pick-btn')?.addEventListener('click', () => {
-        cancelPickCheckboxSync();
+        checkboxDomDirty = true;
         pickedSet.clear();
         setPickFeedback('');
         syncEditPickedBadge();
         applyEditFilters();
-        queuePickCheckboxSync(pickListEl?.querySelectorAll('.wbo-cmb-pick-row') || []);
     });
     pillRowsEl?.addEventListener('click', (ev) => {
         const btn = ev.target instanceof Element ? ev.target.closest('[data-cmb-pill]') : null;
         if (!btn) return;
         const nextPill = btn.getAttribute('data-cmb-pill') || '__nonchar__';
         if (nextPill === activeEditPill) return;
-        cancelPickCheckboxSync();
         saveActivePillScroll();
         activeEditPill = nextPill;
         pillRowsEl.querySelectorAll('[data-cmb-pill]').forEach((b) => {
@@ -1112,7 +1092,6 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     pickListEl?.addEventListener('change', (ev) => {
         const cb = ev.target;
         if (!(cb instanceof HTMLInputElement) || !cb.classList.contains('wbo-cmb-book-check')) return;
-        cancelPickCheckboxSync();
         if (cb.checked) pickedSet.add(cb.value);
         else pickedSet.delete(cb.value);
         setEditStatus('');
@@ -1123,7 +1102,6 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     });
     toggleVisBtn?.addEventListener('click', () => {
         if (!pickListEl) return;
-        cancelPickCheckboxSync();
         const visRows = Array.from(pickListEl.querySelectorAll('.wbo-cmb-pick-row')).filter(
             (r) => r instanceof HTMLElement && !r.hidden,
         );
@@ -1134,6 +1112,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
         });
         const nextChecked = !allChecked;
+        checkboxDomDirty = true;
         for (const r of visRows) {
             const cb = r.querySelector('.wbo-cmb-book-check');
             if (!(cb instanceof HTMLInputElement)) continue;
@@ -1143,13 +1122,27 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         syncEditPickedBadge();
         syncToggleVisibleBtn({ rows: visRows, allChecked: nextChecked });
         if (activeEditPill === '__selected__') applyEditFilters();
-        queuePickCheckboxSync(visRows);
+        else queuePickCheckboxSync(pickListEl.querySelectorAll('.wbo-cmb-pick-row'));
     });
     if (filterInput instanceof HTMLInputElement) {
         let composing = false;
-        filterInput.addEventListener('compositionstart', () => { composing = true; });
-        filterInput.addEventListener('compositionend', () => { composing = false; applyEditFilters(); });
-        filterInput.addEventListener('input', () => { if (!composing) applyEditFilters(); });
+        const runFilter = () => {
+            if (pickFilterTimer) clearTimeout(pickFilterTimer);
+            pickFilterTimer = null;
+            applyEditFilters();
+        };
+        filterInput.addEventListener('compositionstart', () => {
+            composing = true;
+            if (pickFilterTimer) clearTimeout(pickFilterTimer);
+            pickFilterTimer = null;
+        });
+        filterInput.addEventListener('compositionend', () => { composing = false; runFilter(); });
+        filterInput.addEventListener('input', () => {
+            if (composing) return;
+            if (!filterInput.value.trim()) { runFilter(); return; }
+            if (pickFilterTimer) clearTimeout(pickFilterTimer);
+            pickFilterTimer = setTimeout(() => { pickFilterTimer = null; applyEditFilters(); }, 100);
+        });
     }
 
     modal.querySelector('#wbo-cmb-save-only-btn')?.addEventListener('click', () => {
