@@ -2629,6 +2629,21 @@ test('P0-4/P1-7 local refresh: favorite picker creation and single-side switches
         assert.notEqual(modal.querySelector('[data-stitch-pane="right"]'), rightFavPane, 'favorite change refreshes only the favorites pane');
         assert.equal(modal.querySelector('[data-stitch-pane="left"]'), leftPaneBeforeFavorites, 'favorite change never rebuilds the sibling pane');
         assert.equal(modal.querySelector('[data-stitch-close]'), chromeClose, 'favorite change never rebuilds window chrome');
+
+        modal.querySelector('[data-kind-switch="right"][data-kind="worldbook"]').click();
+        await new Promise((r) => setTimeout(r, 80));
+        const leftTargetSelect = modal.querySelector('[data-target-select="left"]');
+        leftTargetSelect.value = '甲书';
+        leftTargetSelect.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 80));
+        const siblingPaneBeforeDelete = modal.querySelector('[data-stitch-pane="right"]');
+        modal.querySelector('[data-toggle-multi-all]').click();
+        modal.querySelector('[data-select-all="left"]').click();
+        assert.ok(modal.querySelector('[data-batch-delete="left"]'), 'single-side selection exposes its delete action');
+        modal.querySelector('[data-batch-delete="left"]').click();
+        await new Promise((r) => setTimeout(r, 100));
+        assert.equal(modal.querySelector('[data-stitch-pane="right"]'), siblingPaneBeforeDelete, 'single-side deletion reuses the opposite pane DOM node');
+        assert.equal(modal.querySelectorAll('[data-stitch-pane="left"] [data-stitch-row]').length, 0, 'the selected left-side entry was deleted');
     } finally {
         handle?.close();
         resetStitchSessionStore();

@@ -287,6 +287,26 @@ test('createStitchProjectStore supports CRUD across IndexedDB, localStorage, and
     assert.equal((await memStore.list()).length, 1);
     await memStore.remove(memSaved.project.id);
     assert.equal((await memStore.list()).length, 0);
+
+    const quotaStore = createStitchProjectStore({
+        indexedDB: null,
+        localStorage: {
+            getItem: () => null,
+            setItem: () => { throw new Error('QuotaExceededError'); },
+        },
+    });
+    const quotaSaved = await quotaStore.save({ name: '空间不足项目' });
+    assert.equal(quotaSaved.ok, true);
+    assert.equal(quotaSaved.backend, 'memory');
+    assert.equal(quotaSaved.storageFallback, true);
+    assert.match(quotaSaved.persistenceWarning, /内存/);
+    assert.equal((await quotaStore.list()).length, 1, 'failed localStorage writes remain readable from memoryMap');
+    const quotaRenamed = await quotaStore.rename(quotaSaved.project.id, '空间不足项目已改名');
+    assert.equal(quotaRenamed.storageFallback, true);
+    assert.equal((await quotaStore.get(quotaSaved.project.id))?.name, '空间不足项目已改名');
+    const stitchPanelSource = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+    assert.match(stitchPanelSource, /if \(saved\.storageFallback\) notifyProjectStorageFallback\(saved\)/);
+    assert.match(stitchPanelSource, /浏览器存储空间不足，缝合项目仅保存在当前页面内存中/);
 });
 
 test('captureStitchProjectSnapshot and planStitchProjectRestore restore full workspace and handle missing host targets gracefully', () => {
@@ -355,6 +375,20 @@ test('captureStitchProjectSnapshot and planStitchProjectRestore restore full wor
     const virtualMap = new Map(missingRestore.virtualTargetsEntries);
     assert.equal(virtualMap.get('worldbook::DraftBook')?.missingFromHost, true);
     assert.equal(virtualMap.get('worldbook::DraftBook')?.entries?.[0]?.content, 'edited');
+
+    const undoStack = Array.from({ length: 7 }, (_, index) => ({ label: `撤回 ${index + 1}` }));
+    const desktopSnapshot = captureStitchProjectSnapshot({ name: '桌面快照', state, session: { ...session, undoStack } });
+    assert.deepEqual(desktopSnapshot.undoStack.map((item) => item.label), ['撤回 5', '撤回 6', '撤回 7']);
+    const lowMemoryDescriptor = Object.getOwnPropertyDescriptor(globalThis, '__TAURITAVERN__');
+    Object.defineProperty(globalThis, '__TAURITAVERN__', { configurable: true, writable: true, value: true });
+    try {
+        const mobileSnapshot = captureStitchProjectSnapshot({ name: '手机快照', state, session: { ...session, undoStack } });
+        assert.deepEqual(mobileSnapshot.undoStack, [], 'low-memory mobile snapshots omit full undo payloads');
+        assert.equal(mobileSnapshot.drafts.length, 1, 'low-memory snapshots still preserve draft data');
+    } finally {
+        if (lowMemoryDescriptor) Object.defineProperty(globalThis, '__TAURITAVERN__', lowMemoryDescriptor);
+        else delete globalThis.__TAURITAVERN__;
+    }
     resetStitchSessionStore();
 });
 

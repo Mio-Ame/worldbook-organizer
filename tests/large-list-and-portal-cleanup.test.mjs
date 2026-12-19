@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createChunkedDomSync } from '../src/chunked-dom-sync.js';
+import { getStitchJsonImportSizeAction } from '../src/stitch-import-size.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -69,6 +70,95 @@ test('combo batch selection keeps dirty checkbox rows synchronized across pill a
     const changeHandler = quick.slice(quick.indexOf("pickListEl?.addEventListener('change'"), quick.indexOf("toggleVisBtn?.addEventListener('click'"));
     assert.doesNotMatch(changeHandler, /cancelPickCheckboxSync\(\)/);
     assert.match(quick, /已选 \$\{pickedSet\.size\} 本/);
+});
+
+test('Stitch large JSON import limits run before reading the file', () => {
+    const mib = 1024 * 1024;
+    assert.equal(getStitchJsonImportSizeAction(8 * mib, true).action, 'allow');
+    assert.equal(getStitchJsonImportSizeAction(8 * mib + 1, true).action, 'confirm');
+    assert.equal(getStitchJsonImportSizeAction(25 * mib, true).action, 'confirm');
+    assert.equal(getStitchJsonImportSizeAction(25 * mib + 1, true).action, 'block');
+    assert.equal(getStitchJsonImportSizeAction(25 * mib, false).action, 'allow');
+    assert.equal(getStitchJsonImportSizeAction(25 * mib + 1, false).action, 'confirm');
+    assert.equal(getStitchJsonImportSizeAction(80 * mib, false).action, 'confirm');
+    assert.equal(getStitchJsonImportSizeAction(80 * mib + 1, false).action, 'block');
+
+    const panel = read('src/panel-stitch.js');
+    const start = panel.indexOf('async function handleImportJson(side)');
+    const end = panel.indexOf('fileInput.click();', start);
+    const handler = panel.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.ok(handler.indexOf('getStitchJsonImportSizeAction(file.size') < handler.indexOf('await file.text()'));
+    assert.match(handler, /await openConfirmDialog\(\{[\s\S]*?继续读取/);
+    assert.match(handler, /sizePolicy\.action === 'block'[\s\S]*?showToast\('warning'/);
+});
+
+test('Stitch pane batch selection synchronizes large checkbox lists without canceling on one-row changes', () => {
+    const panel = read('src/panel-stitch.js');
+    assert.match(panel, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+    const sideRefresh = panel.slice(panel.indexOf('function renderAfterTargetMutation'), panel.indexOf('function render({ preserveScroll'));
+    assert.match(sideRefresh, /!state\.inlineDiff && matchingSides\.length === 1/);
+    assert.match(sideRefresh, /changedSide: matchingSides\[0\]/);
+    const multiToggle = panel.slice(panel.indexOf('function setBothMultiSelect'), panel.indexOf('function bindPaneSelectionBarEvents'));
+    assert.doesNotMatch(multiToggle, /changedSide/);
+    const stitchFlow = panel.slice(panel.indexOf('async function performStitch('), panel.indexOf('async function handleMigrateToCounterpart('));
+    assert.doesNotMatch(stitchFlow, /changedSide/);
+    assert.match(panel, /syncPaneSelectionCheckboxes\(side\)/);
+    assert.match(panel, /sync\.sync\(checkboxes, apply,\s*\{\s*scrollHost: listEl/);
+    for (const selector of ['data-select-all', 'data-select-only', 'data-select-clear']) {
+        const offset = panel.indexOf(`container.querySelectorAll('[${selector}]')`);
+        assert.ok(offset >= 0, `${selector} selection action is bound`);
+        assert.match(panel.slice(offset, offset + 1600), /syncPaneSelectionCheckboxes\(side\)/);
+    }
+    const rowChange = panel.slice(panel.indexOf("listEl.addEventListener('change'"), panel.indexOf("listEl.addEventListener('pointerdown'"));
+    assert.match(rowChange, /sel\.add\(cb\.value\)|sel\.delete\(cb\.value\)/);
+    assert.doesNotMatch(rowChange, /paneSelectionSync\[side\]\.cancel\(\)/);
+
+    const previousRaf = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame');
+    const previousCancelRaf = Object.getOwnPropertyDescriptor(globalThis, 'cancelAnimationFrame');
+    const previousHeight = Object.getOwnPropertyDescriptor(globalThis, 'innerHeight');
+    const frames = new Map();
+    let frameId = 0;
+    globalThis.requestAnimationFrame = (fn) => { const id = ++frameId; frames.set(id, fn); return id; };
+    globalThis.cancelAnimationFrame = (id) => { frames.delete(id); };
+    globalThis.innerHeight = 120;
+    try {
+        const host = { clientHeight: 120, getBoundingClientRect: () => ({ top: 0, bottom: 120, height: 120 }) };
+        const checkboxes = Array.from({ length: 800 }, (_, index) => ({
+            value: `entry-${index}`,
+            checked: false,
+            getBoundingClientRect: () => ({ top: index * 20, bottom: index * 20 + 20 }),
+        }));
+        const selected = new Set(checkboxes.map((cb) => cb.value));
+        const syncer = createChunkedDomSync({ batchSize: 90 });
+        syncer.sync(checkboxes, (cb) => { cb.checked = selected.has(cb.value); }, { scrollHost: host });
+        assert.equal(frames.size, 1);
+        selected.delete('entry-2');
+        checkboxes[2].checked = false; // a single-row event updates its own checkbox only
+        while (frames.size) {
+            const [id, callback] = frames.entries().next().value;
+            frames.delete(id);
+            callback();
+        }
+        assert.ok(checkboxes.every((cb) => cb.checked === selected.has(cb.value)));
+        syncer.cancel();
+    } finally {
+        for (const [key, descriptor] of [['requestAnimationFrame', previousRaf], ['cancelAnimationFrame', previousCancelRaf], ['innerHeight', previousHeight]]) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+        }
+    }
+});
+
+test('Diff jump search timers belong to the view cleanup scope', () => {
+    const diff = read('src/panel-stitch-diff.js');
+    const cleanup = diff.match(/const cleanupView = \(\) => \{[\s\S]*?\n    \};/)?.[0] || '';
+    assert.match(diff, /let jumpSearchTimer = 0;\s*\n\s*let jumpPopoverSearchTimer = 0;/);
+    assert.match(cleanup, /clearTimeout\(jumpSearchTimer\)/);
+    assert.match(cleanup, /clearTimeout\(jumpPopoverSearchTimer\)/);
+    assert.match(cleanup, /jumpSearchTimer = jumpPopoverSearchTimer = 0/);
+    assert.equal((diff.match(/let jumpSearchTimer = 0;/g) || []).length, 1);
+    assert.doesNotMatch(diff, /let timer = 0;/);
 });
 
 test('800-row selection queue survives an immediate single deselect and pill switch', (t) => {

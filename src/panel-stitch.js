@@ -17,8 +17,10 @@ import { armDragReleaseClickGuard, clearDragReleaseClickGuard } from './drag-rel
 import { findStitchGroupDrop, moveBefore, pointInElement } from './stitch-reorder.js';
 import { selectTextareaRange } from './textarea-selection.js';
 import { focusElementPreventScroll } from './scroll-guard.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
 import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } from './stitch-undo.js';
 import { isLowMemMobile } from './core/env.js';
+import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 
 import {
     _callbacks,
@@ -304,6 +306,10 @@ export function openWorldbookStitchModal({
     const attachedSelects = new Set();
     const activeFullscreenDisposers = new Set();
     const pendingFileInputs = new Set();
+    const paneSelectionSync = {
+        left: createChunkedDomSync({ batchSize: 90 }),
+        right: createChunkedDomSync({ batchSize: 90 }),
+    };
 
     const clearPaneSearchTimers = () => {
         for (const s of ['left', 'right']) {
@@ -494,6 +500,8 @@ export function openWorldbookStitchModal({
         if (_activeStitchBridge === bridge) _activeStitchBridge = null;
     clearPaneSearchTimers();
     cancelDeferredSyntaxScan();
+        paneSelectionSync.left.cancel();
+        paneSelectionSync.right.cancel();
         if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
         state.favUndo = null;
         stripResizeObserver?.disconnect();
@@ -1385,7 +1393,7 @@ function scheduleDeferredSyntaxScan() {
             state.pendingFocusLeftUid = '';
             if (hit) {
                 state.leftExpanded.add(String(hit.uid));
-                render({ preserveScroll: true });
+                render({ preserveScroll: true, changedSide: 'left' });
                 requestAnimationFrame(() => {
                     if (!modal.isConnected) return;
                     const wrap = root.querySelector(`[data-entry-wrap="left"][data-entry-uid="${cssAttrEscape(String(hit.uid))}"]`);
@@ -2133,7 +2141,7 @@ function showFavUndoToast(message, record, index) {
             }
             refreshPanesForTarget(kind, targetName);
             showToast('success', `已保存「${targetName}」到酒馆`);
-            render({ preserveScroll: true });
+            renderAfterTargetMutation(kind, targetName);
         });
     }
 
@@ -2208,7 +2216,7 @@ function showFavUndoToast(message, record, index) {
                 if (!disposed && res?.error) showToast('error', res.error);
                 return;
             }
-            if ((res.summary?.changedCount || 0) > 0) render({ preserveScroll: true });
+            if ((res.summary?.changedCount || 0) > 0) renderAfterTargetMutation(kind, targetName);
         });
     }
 
@@ -2375,7 +2383,7 @@ function showFavUndoToast(message, record, index) {
             savedOk = true;
             state.draftEdits.delete(dKey);
             syncInlineSaveBtn(panelEl, false);
-            render({ preserveScroll: true });
+            renderAfterTargetMutation(kind, targetName);
         });
         return savedOk;
     }
@@ -2655,6 +2663,11 @@ function showFavUndoToast(message, record, index) {
             return '缝合项目';
         };
         let draftName = suggestName();
+        const notifyProjectStorageFallback = (result) => {
+            if (result?.storageFallback) {
+                showToast('warning', result.persistenceWarning || '浏览器存储空间不足，缝合项目仅保存在当前页面内存中，关闭或刷新后会丢失。');
+            }
+        };
 
         const dlg = createSubModal('缝合项目', '<div class="wbo-stitch-projects-body" data-stitch-projects-body></div>', {
             stack: true,
@@ -2782,7 +2795,8 @@ function showFavUndoToast(message, record, index) {
                     draftName = saved.project.name;
                     projects = await listStitchProjectSummaries();
                     syncProjectsChromeButton();
-                    showToast('success', overwriteCurrent ? `已更新缝合项目「${saved.project.name}」` : `已保存缝合项目「${saved.project.name}」`);
+                    if (saved.storageFallback) notifyProjectStorageFallback(saved);
+                    else showToast('success', overwriteCurrent ? `已更新缝合项目「${saved.project.name}」` : `已保存缝合项目「${saved.project.name}」`);
                 } finally {
                     busy = false;
                     if (!projDisposed) renderDialog();
@@ -2853,6 +2867,7 @@ function showFavUndoToast(message, record, index) {
                             syncProjectsChromeButton();
                         }
                         projects = await listStitchProjectSummaries();
+                        notifyProjectStorageFallback(res);
                     } finally {
                         busy = false;
                         if (!projDisposed) renderDialog();
@@ -2891,6 +2906,7 @@ function showFavUndoToast(message, record, index) {
                             syncProjectsChromeButton();
                         }
                         projects = await listStitchProjectSummaries();
+                        notifyProjectStorageFallback(res);
                     } finally {
                         busy = false;
                         if (!projDisposed) renderDialog();
@@ -3301,7 +3317,7 @@ function showFavUndoToast(message, record, index) {
                 return { ok: true, changedCount: appliedCount, nextPayload: curPayload, nextPendingWbAssigns: curPending };
             });
             if (disposed || !result?.ok) return;
-            render({ preserveScroll: false });
+            renderAfterTargetMutation(kind, targetName);
             restoreScrollPositions(scrollSaved);
         });
         if (!result?.ok) return { ok: false, error: result?.error || '写入草稿失败' };
@@ -3449,7 +3465,7 @@ function showFavUndoToast(message, record, index) {
             if (srcSide === 'left') state.leftSelected.clear();
             else state.rightSelected.clear();
             showToast('info', `已跳过 ${plan.skippedCount} 条重复条目`);
-            render({ preserveScroll: true });
+            renderAfterSingleSideMutation(srcSide);
             return;
         }
         const compatPlan = await resolveStitchCompatPlan({
@@ -3658,7 +3674,7 @@ function showFavUndoToast(message, record, index) {
             refreshPanesForTarget(rec.kind, rec.name);
             markActiveProjectDirty();
             showToast('success', `已撤回：${record.label || '上次修改'}`);
-            render({ preserveScroll: false });
+            renderAfterTargetMutation(rec.kind, rec.name);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -3739,7 +3755,7 @@ function showFavUndoToast(message, record, index) {
                 exp.delete(id);
                 state.draftEdits.delete(draftKeyFor(side, kind, targetName, id));
             }
-            render({ preserveScroll: false });
+            renderAfterTargetMutation(kind, targetName);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -3917,6 +3933,28 @@ function showFavUndoToast(message, record, index) {
             return;
         }
         const fileName = String(file.name ?? '');
+        const lowMemoryMobile = isLowMemMobile();
+        const sizePolicy = getStitchJsonImportSizeAction(file.size, lowMemoryMobile);
+        if (sizePolicy.action === 'block') {
+            const limitMb = Math.round(sizePolicy.blockBytes / (1024 * 1024));
+            showToast('warning', `文件超过 ${limitMb} MB 安全上限，已阻止读取以避免内存耗尽`);
+            file = null;
+            return;
+        }
+        if (sizePolicy.action === 'confirm') {
+            const sizeMb = (Number(file.size) / (1024 * 1024)).toFixed(1);
+            const limitMb = Math.round(sizePolicy.confirmBytes / (1024 * 1024));
+            const proceed = await openConfirmDialog({
+                title: '确认读取大型 JSON',
+                message: `该文件约 ${sizeMb} MB，超过 ${limitMb} MB 的常规读取提示线。继续读取可能占用较多内存，是否继续？`,
+                confirmText: '继续读取',
+                cancelText: '取消',
+            });
+            if (!proceed || disposed) {
+                file = null;
+                return;
+            }
+        }
         let raw;
         try {
             raw = await file.text();
@@ -4052,7 +4090,7 @@ function showFavUndoToast(message, record, index) {
                 return;
             }
             state.presetGroupMenu = null;
-            render({ preserveScroll: false });
+            renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -4084,7 +4122,7 @@ function showFavUndoToast(message, record, index) {
                 return;
             }
             state.presetGroupMenu = null;
-            render({ preserveScroll: false });
+            renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -4114,7 +4152,7 @@ function showFavUndoToast(message, record, index) {
                 return;
             }
             state.presetGroupMenu = null;
-            render({ preserveScroll: false });
+            renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -4145,7 +4183,7 @@ function showFavUndoToast(message, record, index) {
                 return;
             }
             state.presetGroupMenu = null;
-            render({ preserveScroll: false });
+            renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
         });
     }
@@ -4426,7 +4464,7 @@ function showFavUndoToast(message, record, index) {
             return false;
         }
         state.createEntrySide = null;
-        render({ preserveScroll: false });
+        renderAfterTargetMutation(kind, targetName);
         restoreScrollPositions(scrollSaved);
         return true;
     }
@@ -4485,7 +4523,7 @@ function showFavUndoToast(message, record, index) {
                 state.rightOnlyEnabled = false;
                 state.rightQuery = '';
             }
-            render({ preserveScroll: true });
+            renderAfterTargetMutation(kind, targetName);
             const list = root.querySelector(`[data-pane-list="${side}"]`);
             const copy = list?.querySelector(`[data-entry-uid="${cssAttrEscape(res.uid)}"]`);
             if (copy) scrollWithinContainer(list, copy, { block: 'center', behavior: 'auto' });
@@ -4884,7 +4922,7 @@ function showFavUndoToast(message, record, index) {
                 applyDraftReorderEntries(kind, targetName, payload, sourceUids, { targetUid, targetGroupId }, record.pendingWbGroupAssigns)
             ));
             if (!res.ok) showToast('error', res.error || '调整条目顺序失败');
-            else render({ preserveScroll: true });
+            else renderAfterTargetMutation(kind, targetName);
         });
     }
 
@@ -4904,7 +4942,7 @@ function showFavUndoToast(message, record, index) {
                     : { ok: true, nextPendingWbAssigns: [...record.pendingWbGroupAssigns, { orderedGroupIds: nextIds }] }
             ));
             if (!res.ok) showToast('error', res.error || '调整分组顺序失败');
-            else render({ preserveScroll: true });
+            else renderAfterTargetMutation(kind, targetName);
         });
     }
 
@@ -6046,6 +6084,28 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         syncMultiToggleButton();
     }
 
+    function syncPaneSelectionCheckboxes(side) {
+        const listEl = root.querySelector(`[data-pane-list="${side}"]`);
+        if (!listEl) return;
+        const checkboxes = [...listEl.querySelectorAll('[data-entry-check]')];
+        const selected = side === 'left' ? state.leftSelected : state.rightSelected;
+        const apply = (checkbox) => {
+            const checked = selected.has(String(checkbox.value));
+            checkbox.checked = checked;
+            checkbox.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', checked);
+        };
+        const sync = paneSelectionSync[side];
+        if (checkboxes.length <= 120) {
+            sync.cancel();
+            for (const checkbox of checkboxes) apply(checkbox);
+            return;
+        }
+        sync.sync(checkboxes, apply, {
+            scrollHost: listEl,
+            isActive: () => !disposed && listEl.isConnected,
+        });
+    }
+
     /**
      * One single multi-select switch for BOTH panes (R27). Each side keeps its own draft bottom bar,
      * its own selection set and its own cross-pane drag behavior — only the entry/exit is merged.
@@ -6093,6 +6153,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         for (const side of ['left', 'right']) {
             const listEl = root.querySelector(`[data-pane-list="${side}"]`);
             if (!listEl) continue;
+            paneSelectionSync[side].cancel();
             const savedTop = listEl.scrollTop;
             listEl.innerHTML = renderPaneListHtml(side);
             bindPaneListRowEvents(listEl);
@@ -6160,7 +6221,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const side = btn.getAttribute('data-select-all');
                 const sel = side === 'left' ? state.leftSelected : state.rightSelected;
                 const visibleUids = getRenderedVisibleUids(side);
-                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
                 const allSelected = visibleUids.length > 0 && visibleUids.every((uid) => sel.has(uid));
                 const nextChecked = !allSelected;
                 if (nextChecked) {
@@ -6168,13 +6228,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 } else {
                     for (const uid of visibleUids) sel.delete(uid);
                 }
-                if (listEl) {
-                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
-                        const on = sel.has(cb.value);
-                        cb.checked = on;
-                        cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', on);
-                    });
-                }
+                syncPaneSelectionCheckboxes(side);
                 updatePaneSelectionSlot(side);
             });
         });
@@ -6199,14 +6253,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 for (const item of visibleItems) {
                     if (item.stitchStatus === 'only') sel.add(item.uid);
                 }
-                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
-                if (listEl) {
-                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
-                        const on = sel.has(cb.value);
-                        cb.checked = on;
-                        cb.closest('.wbo-stitch-entry-row')?.classList.toggle('is-checked', on);
-                    });
-                }
+                syncPaneSelectionCheckboxes(side);
                 updatePaneSelectionSlot(side);
             });
         });
@@ -6215,13 +6262,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const side = btn.getAttribute('data-select-clear');
                 const sel = side === 'left' ? state.leftSelected : state.rightSelected;
                 sel.clear();
-                const listEl = root.querySelector(`[data-pane-list="${side}"]`);
-                if (listEl) {
-                    listEl.querySelectorAll('[data-entry-check]').forEach((cb) => {
-                        cb.checked = false;
-                        cb.closest('.wbo-stitch-entry-row')?.classList.remove('is-checked');
-                    });
-                }
+                syncPaneSelectionCheckboxes(side);
                 updatePaneSelectionSlot(side);
             });
         });
@@ -6341,7 +6382,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 }
                 savedOk = true;
                 state.draftEdits.delete(dKey);
-                render({ preserveScroll: true });
+                renderAfterTargetMutation(originKind, originTarget);
             });
             if (savedOk) closeFs();
         });
@@ -8869,8 +8910,39 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         });
     }
 
+    function renderAfterTargetMutation(kind, targetName) {
+        if (!targetName || (kind !== 'worldbook' && kind !== 'preset')) {
+            render({ preserveScroll: true });
+            return;
+        }
+        const matchingSides = ['left', 'right'].filter((side) => (
+            state[side + 'Kind'] === kind && state[side + 'Target'] === targetName
+        ));
+        if (!state.inlineDiff && matchingSides.length === 1) {
+            render({ preserveScroll: true, changedSide: matchingSides[0] });
+        } else {
+            render({ preserveScroll: true });
+        }
+    }
+
+    function renderAfterSingleSideMutation(side) {
+        const kind = state[side + 'Kind'];
+        const targetName = state[side + 'Target'];
+        if (kind === 'favorites') {
+            render({ preserveScroll: true });
+            return;
+        }
+        renderAfterTargetMutation(kind, targetName);
+    }
+
     function render({ preserveScroll = false, changedSide } = {}) {
         if (disposed || !modal.isConnected) return;
+        if (!state.inlineDiff && (changedSide === 'left' || changedSide === 'right')) {
+            paneSelectionSync[changedSide].cancel();
+        } else {
+            paneSelectionSync.left.cancel();
+            paneSelectionSync.right.cancel();
+        }
         clearPaneSearchTimers();
         activeDragAbort?.();
         const saved = preserveScroll ? captureScrollPositions(changedSide) : null;

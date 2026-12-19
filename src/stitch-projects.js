@@ -10,6 +10,7 @@ import { deepClone } from './core.js';
 import { discoverPresetPromptGroups, extractPresetEntriesForStitch } from './core/stitch.js';
 import { extractWorldbookEntriesForStitchFromPayload } from './host.js';
 import { stitchDraftKey } from './stitch-draft.js';
+import { isLowMemMobile } from './core/env.js';
 
 const DB_NAME = 'wbo_stitch_projects_db';
 const DB_VERSION = 1;
@@ -333,6 +334,9 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
     }
 
     function readFallbackList() {
+        if (lastBackend === 'memory') {
+            return sortProjectsNewestFirst([...memoryMap.values()].map((row) => normalizeProjectRecord(row, { clone: true })));
+        }
         if (lsStorage) {
             try {
                 const raw = lsStorage.getItem(LS_FALLBACK_KEY);
@@ -351,6 +355,9 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
     }
 
     function readFallbackSummaries() {
+        if (lastBackend === 'memory') {
+            return sortProjectsNewestFirst([...memoryMap.values()].map(summarizeProjectRecord).filter(Boolean));
+        }
         if (lsStorage) {
             try {
                 const raw = lsStorage.getItem(LS_FALLBACK_KEY);
@@ -381,7 +388,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 memoryMap.clear();
                 for (const item of normalized) memoryMap.set(item.id, normalizeProjectRecord(item, { clone: true }));
                 lastBackend = 'memory';
-                return { ok: true, backend: 'memory', warning: err?.message || '' };
+                return { ok: true, backend: 'memory', warning: err?.message || 'localStorage write failed' };
             }
         }
         memoryMap.clear();
@@ -537,7 +544,13 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             else listNow.unshift(record);
             const written = writeFallbackList(listNow);
             if (!written.ok) return { ok: false, error: '保存缝合项目失败' };
-            return { ok: true, project: record, backend: written.backend };
+            return {
+                ok: true,
+                project: record,
+                backend: written.backend,
+                storageFallback: written.backend === 'memory' && Boolean(written.warning),
+                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+            };
         });
     }
 
@@ -582,7 +595,13 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             listNow[idx] = updated;
             const written = writeFallbackList(listNow);
             if (!written.ok) return { ok: false, error: '重命名缝合项目失败' };
-            return { ok: true, project: updated, backend: written.backend };
+            return {
+                ok: true,
+                project: updated,
+                backend: written.backend,
+                storageFallback: written.backend === 'memory' && Boolean(written.warning),
+                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+            };
         });
     }
 
@@ -607,7 +626,13 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
             const nextList = readFallbackList().filter((item) => item.id !== cleanId);
             const written = writeFallbackList(nextList);
             if (!written.ok) return { ok: false, error: '删除缝合项目失败' };
-            return { ok: true, deletedId: cleanId, backend: written.backend };
+            return {
+                ok: true,
+                deletedId: cleanId,
+                backend: written.backend,
+                storageFallback: written.backend === 'memory' && Boolean(written.warning),
+                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+            };
         });
     }
 
@@ -699,7 +724,10 @@ export function captureStitchProjectSnapshot({ name = '', id = '', state = {}, s
         if (normalized) virtualTargets.push(normalized);
     }
 
-    const undoStack = deepClone(Array.isArray(session.undoStack) ? session.undoStack : []);
+    // The workbench's live undo stack can contain repeated full payload snapshots. Persist only a
+    // short tail on desktop; on low-memory phones persist drafts without serializing undo payloads.
+    const undoSource = Array.isArray(session.undoStack) ? session.undoStack : [];
+    const undoStack = isLowMemMobile() ? [] : deepClone(undoSource.slice(-3));
     return normalizeProjectRecord({
         id,
         name,
