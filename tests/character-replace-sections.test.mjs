@@ -188,6 +188,20 @@ test('same-content greeting reference changes remain visible with invalid source
     mounted.destroy();
 });
 
+test('greeting reference rendering uses a simplified entry fallback when target entries have no title', () => {
+    const oldCard = { data: { first_mes: '<!-- lore: 4 -->Hello' } };
+    const newCard = { data: { first_mes: 'New hello' } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags,
+        uidMap: new Map([['4', '8']]),
+        targetBook: { entries: [{ uid: 8, content: 'Target body' }] },
+    });
+    assert.match(root.html, /条目 #8/);
+    assert.doesNotMatch(root.html, /條目 #8/);
+    mounted.destroy();
+});
+
 test('identical stale greeting annotations produce a warning and cannot map to a different target uid', () => {
     const greeting = '<!-- lore: 4 -->hello';
     const oldCard = { data: { first_mes: greeting } };
@@ -385,6 +399,35 @@ test('keeping the old avatar uses its PNG image chunks with the selected incomin
         new TextDecoder().decode(item.data.subarray(item.separator + 1)), 'base64',
     ).toString('utf8')));
     assert.deepEqual(decodedMetadata[0], decodedMetadata[1], 'V2 chara and V3 ccv3 blocks must contain the same replacement card');
+    assert.equal(decodedMetadata[0].data.extensions.world, 'Merged book');
+});
+
+test('keeping a chara-only old PNG with JSON input adds a matching ccv3 block', async () => {
+    const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const chunk = (type, data) => {
+        const raw = new Uint8Array(12 + data.length);
+        new DataView(raw.buffer).setUint32(0, data.length);
+        raw.set(new TextEncoder().encode(type), 4);
+        raw.set(data, 8);
+        return raw;
+    };
+    const oldCard = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Old', extensions: {} } };
+    const incomingCard = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'New', extensions: {} } };
+    const oldPng = new File([
+        signature,
+        chunk('tEXt', new TextEncoder().encode(`chara\0${Buffer.from(JSON.stringify(oldCard)).toString('base64')}`)),
+        chunk('IEND', new Uint8Array()),
+    ], 'avatar.png', { type: 'image/png' });
+    const avatarPreview = await readReplacementCard(oldPng);
+    const incoming = await readReplacementCard(cardFile(incomingCard));
+    const written = await readReplacementCard(prepareReplacementFile(incoming, 'Merged book', { card: incomingCard, avatarPreview }));
+    const metadataChunks = written.chunks.filter((item) => item.key === 'chara' || item.key === 'ccv3');
+    assert.deepEqual(metadataChunks.map((item) => item.key), ['chara', 'ccv3'], 'the V2 block must stay and the missing V3 block must be added');
+    const decodedMetadata = metadataChunks.map((item) => JSON.parse(Buffer.from(
+        new TextDecoder().decode(item.data.subarray(item.separator + 1)), 'base64',
+    ).toString('utf8')));
+    assert.deepEqual(decodedMetadata[0], decodedMetadata[1]);
+    assert.equal(decodedMetadata[0].data.name, 'New');
     assert.equal(decodedMetadata[0].data.extensions.world, 'Merged book');
 });
 

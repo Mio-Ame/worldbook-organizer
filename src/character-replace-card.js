@@ -113,13 +113,9 @@ function encodeCardChunk(key, card) {
 export function prepareReplacementFile(preview, bookName, { card = null, avatarPreview = null } = {}) {
     const cardToWrite = bindCard(card || preview.card, bookName);
     if (avatarPreview?.format === 'png' && Array.isArray(avatarPreview.chunks)) {
-        const avatarKeys = [...new Set(avatarPreview.chunks
-            .filter((chunk) => (chunk.key === 'chara' || chunk.key === 'ccv3') && chunk.separator >= 0)
-            .map((chunk) => chunk.key))];
-        const incomingKeys = avatarKeys.length ? avatarKeys : preview.format === 'png'
-            ? [...new Set(preview.chunks.filter((chunk) => (chunk.key === 'chara' || chunk.key === 'ccv3') && chunk.separator >= 0).map((chunk) => chunk.key))]
-            : ['ccv3'];
-        const encodedByKey = new Map(incomingKeys.map((key) => [key, encodeCardChunk(key, cardToWrite)]));
+        // Keep both legacy V2 and V3 readers working when the old avatar only has
+        // one metadata block. Existing blocks are refreshed and a missing block is added.
+        const encodedByKey = new Map(['chara', 'ccv3'].map((key) => [key, encodeCardChunk(key, cardToWrite)]));
         const usedKeys = new Set();
         const blocks = [];
         for (const chunk of avatarPreview.chunks) {

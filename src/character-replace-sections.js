@@ -37,7 +37,7 @@ function entryUid(entry, index) {
 
 function entryTitle(entry, uid) {
     const title = String(entry?.comment || entry?.title || entry?.name || '').trim();
-    return title || `條目 #${uid}`;
+    return title || `条目 #${uid}`;
 }
 
 function mappedUid(uidMap, uid) {
