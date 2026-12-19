@@ -1026,6 +1026,43 @@ export function extractEntryListItems(payload) {
 }
 
 /**
+ * Resolve one raw entry by its explicit UID first, falling back to the object key
+ * only when that record has no UID. Duplicate explicit UIDs are ambiguous.
+ * @param {Record<string, any> | any[]} entriesObj
+ * @param {string | number} uid
+ * @returns {{ key: string | null, entry: any, ambiguous: boolean }}
+ */
+export function resolveEntryByUid(entriesObj, uid) {
+    if (!entriesObj || typeof entriesObj !== 'object') {
+        return { key: null, entry: null, ambiguous: false };
+    }
+    const targetUid = String(uid ?? '').trim();
+    if (!targetUid) return { key: null, entry: null, ambiguous: false };
+
+    let explicitMatch = null;
+    let explicitMatchCount = 0;
+    for (const [key, entry] of Object.entries(entriesObj)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const explicitUid = String(entry.uid ?? '').trim();
+        if (explicitUid !== targetUid) continue;
+        explicitMatch = { key, entry };
+        explicitMatchCount += 1;
+    }
+    if (explicitMatchCount > 1) {
+        return { key: null, entry: null, ambiguous: true };
+    }
+    if (explicitMatch) {
+        return { ...explicitMatch, ambiguous: false };
+    }
+
+    const keyedEntry = Object.hasOwn(entriesObj, targetUid) ? entriesObj[targetUid] : null;
+    if (keyedEntry && typeof keyedEntry === 'object' && String(keyedEntry.uid ?? '').trim() === '') {
+        return { key: targetUid, entry: keyedEntry, ambiguous: false };
+    }
+    return { key: null, entry: null, ambiguous: false };
+}
+
+/**
  * Extract editable fields for a single entry by UID (loaded on demand when editing 1 entry).
  * @param {any} payload
  * @param {string | number} uid
@@ -1035,18 +1072,7 @@ export function extractSingleEntryForEdit(payload, uid) {
     const entriesObj = payload?.entries;
     if (!entriesObj || typeof entriesObj !== 'object') return null;
     const targetUid = String(uid);
-    let raw = null;
-    const direct = Object.hasOwn(entriesObj, targetUid) ? entriesObj[targetUid] : null;
-    if (direct && typeof direct === 'object' && (!Array.isArray(entriesObj) || String(direct.uid ?? targetUid) === targetUid)) {
-        raw = direct;
-    } else {
-        for (const [k, e] of Object.entries(entriesObj)) {
-            if (e && typeof e === 'object' && String(e.uid ?? k) === targetUid) {
-                raw = e;
-                break;
-            }
-        }
-    }
+    const { entry: raw } = resolveEntryByUid(entriesObj, targetUid);
     if (!raw) return null;
     const constant = Boolean(raw.constant);
     const posNum = parseOptionalFiniteNumber(raw.position);

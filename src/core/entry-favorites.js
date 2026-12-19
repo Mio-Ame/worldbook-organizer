@@ -26,6 +26,25 @@ function createFavoriteRecordId(existingIds) {
     return candidate;
 }
 
+function normalizeSnapshotKeywords(primary, alternate) {
+    const values = Array.isArray(primary) ? primary : (Array.isArray(alternate) ? alternate : []);
+    return values.map((value) => String(value ?? '').trim()).filter(Boolean);
+}
+
+function applyFavoriteEntrySnapshot(favorite, entry) {
+    favorite.title = String(entry.title ?? entry.comment ?? entry.name ?? favorite.title ?? '').trim() || '(无标题)';
+    favorite.content = String(entry.content ?? '');
+    favorite.disabled = Boolean(entry.disabled ?? entry.disable);
+    favorite.constant = entry.constant !== undefined ? Boolean(entry.constant) : true;
+    favorite.keys = normalizeSnapshotKeywords(entry.keys, entry.key);
+    favorite.secondaryKeys = normalizeSnapshotKeywords(entry.secondaryKeys, entry.keysecondary);
+    favorite.position = Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0;
+    favorite.depth = Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4;
+    favorite.order = Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100;
+    favorite.role = normalizePresetRole(entry.role);
+    return favorite;
+}
+
 export function toggleFavoriteEntry(settings, { sourceKind = 'worldbook', sourceName = '', entry = null, groupId = '' } = {}) {
     if (!settings || typeof settings !== 'object' || !entry) {
         return { ok: false, starred: false };
@@ -50,25 +69,17 @@ export function toggleFavoriteEntry(settings, { sourceKind = 'worldbook', source
     const cleanGroupId = typeof groupId === 'string' && validGroupIds.has(groupId.trim()) ? groupId.trim() : '';
     const existingIds = new Set(settings.favoriteEntries.map((f) => f.id));
     const now = Date.now();
-    const favorite = {
+    const favorite = applyFavoriteEntrySnapshot({
         id: createFavoriteRecordId(existingIds),
         groupId: cleanGroupId,
         sourceKind: kind,
         sourceName: cleanName,
         sourceUid: uid,
-        title: String(entry.title ?? entry.comment ?? entry.name ?? '').trim() || '(无标题)',
-        content: String(entry.content ?? ''),
-        disabled: Boolean(entry.disabled ?? entry.disable),
-        constant: entry.constant !== undefined ? Boolean(entry.constant) : true,
-        keys: Array.isArray(entry.keys) ? entry.keys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
-        secondaryKeys: Array.isArray(entry.secondaryKeys) ? entry.secondaryKeys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
-        position: Number.isFinite(Number(entry.position)) ? Number(entry.position) : 0,
-        depth: Number.isFinite(Number(entry.depth)) ? Number(entry.depth) : 4,
-        order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
-        role: normalizePresetRole(entry.role),
+    }, entry);
+    Object.assign(favorite, {
         createdAt: now,
         updatedAt: now,
-    };
+    });
     settings.favoriteEntries.push(favorite);
     return { ok: true, starred: true, favorite };
 }
@@ -86,9 +97,7 @@ export function upsertFavoriteEntrySnapshot(settings, { sourceKind = 'worldbook'
     const cleanGroupId = typeof groupId === 'string' && validGroupIds.has(groupId.trim()) ? groupId.trim() : '';
 
     if (existing) {
-        existing.title = String(entry.title ?? entry.comment ?? entry.name ?? existing.title).trim() || '(无标题)';
-        existing.content = String(entry.content ?? '');
-        existing.disabled = Boolean(entry.disabled ?? entry.disable);
+        applyFavoriteEntrySnapshot(existing, entry);
         if (cleanGroupId) existing.groupId = cleanGroupId;
         existing.updatedAt = Date.now();
         return { ok: true, created: false, favorite: existing };

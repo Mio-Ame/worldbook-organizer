@@ -30,6 +30,7 @@ import {
     sortEntryListItems,
     updateCachedCharBindings,
 } from './core.js';
+import { resolveEntryByUid } from './core/entries.js';
 import { pushCrumb } from './core/crumbs.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
@@ -635,22 +636,12 @@ async function _saveWorldbookEntryPatchUnlocked(clean, uid, patch) {
         return { ok: false, error: `无法读取世界书「${clean}」` };
     }
 
-    const targetUid = String(uid);
-    let entryKey = null;
-    if (
-        Object.hasOwn(data.entries, targetUid) &&
-        data.entries[targetUid] &&
-        typeof data.entries[targetUid] === 'object' &&
-        (!Array.isArray(data.entries) || String(data.entries[targetUid].uid ?? targetUid) === targetUid)
-    ) {
-        entryKey = targetUid;
-    } else {
-        for (const [k, e] of Object.entries(data.entries)) {
-            if (e && typeof e === 'object' && String(e.uid ?? k) === targetUid) {
-                entryKey = k;
-                break;
-            }
-        }
+    const targetUid = String(uid).trim();
+    const lookup = resolveEntryByUid(data.entries, targetUid);
+    const entryKey = lookup.key;
+    if (lookup.ambiguous) {
+        data = null;
+        return { ok: false, error: '条目 UID 重复，无法安全保存' };
     }
     if (entryKey === null) {
         data = null;
@@ -754,21 +745,11 @@ async function _deleteWorldbookEntryDirectUnlocked(clean, uid) {
     }
 
     const targetUid = String(uid).trim();
-    let entryKey = null;
-    if (
-        Object.hasOwn(data.entries, targetUid) &&
-        data.entries[targetUid] &&
-        typeof data.entries[targetUid] === 'object' &&
-        (!Array.isArray(data.entries) || String(data.entries[targetUid].uid ?? targetUid) === targetUid)
-    ) {
-        entryKey = targetUid;
-    } else {
-        for (const [k, e] of Object.entries(data.entries)) {
-            if (e && typeof e === 'object' && String(e.uid ?? k) === targetUid) {
-                entryKey = k;
-                break;
-            }
-        }
+    const lookup = resolveEntryByUid(data.entries, targetUid);
+    const entryKey = lookup.key;
+    if (lookup.ambiguous) {
+        data = null;
+        return { ok: false, error: '条目 UID 重复，无法安全删除' };
     }
     if (entryKey === null) {
         data = null;
