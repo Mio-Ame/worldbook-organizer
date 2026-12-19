@@ -86,7 +86,14 @@ function greetingReferenceHtml(text, side, parseTags, uidMap, targetEntries) {
         const entry = targetUid == null ? null : byUid.get(targetUid);
         if (!entry) {
             invalid.push(`${type}:${oldUid}`);
-            return `<span class="wbo-replace-invalid-uid">失效 UID ${esc(oldUid)}</span>`;
+            const collidingEntry = side === 'old' ? byUid.get(oldUid) : null;
+            if (collidingEntry) {
+                return `<span class="wbo-replace-invalid-uid is-collision">同号碰撞 UID ${esc(oldUid)}：保留旧注释会误触发「${esc(entryTitle(collidingEntry, oldUid))}」，替换时将清除此引用</span>`;
+            }
+            const missingLabel = side === 'old'
+                ? `未映射 UID ${esc(oldUid)}：目标书当前不存在，替换时保留原注释`
+                : `新版引用 UID ${esc(oldUid)}：目标书当前不存在，使用新版时保留此注释`;
+            return `<span class="wbo-replace-invalid-uid is-missing">${missingLabel}</span>`;
         }
         return `<span class="wbo-replace-ref-name" title="UID ${esc(targetUid)}">${esc(entryTitle(entry, targetUid))}</span>`;
     });
@@ -234,9 +241,8 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
                 : sectionChoice === 'regex' || sectionChoice === 'tavern' ? choices.scripts[sectionChoice]
                     : choices.greetings;
             const key = choiceKey;
-            const previous = target[key];
-            const nextValue = choiceValue === 'old' && previous === 'old' && sectionChoice === 'greetings' ? 'new' : choiceValue;
-            target[key] = nextValue;
+            target[key] = choiceValue;
+            const nextValue = choiceValue;
             update();
             const nextButton = [...root.querySelectorAll('[data-section-choice]')].find((item) => item.dataset.sectionChoice === sectionChoice
                 && item.dataset.choiceKey === key && item.dataset.choiceValue === nextValue);
@@ -260,6 +266,10 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         update,
         setView,
         getChoices: () => JSON.parse(JSON.stringify(choices)),
+        hasChanges: () => Object.values(choices.greetings).includes('old')
+            || Object.values(choices.settings).includes('old')
+            || Object.values(choices.scripts.regex).includes('old')
+            || Object.values(choices.scripts.tavern).includes('old'),
         destroy: () => lifecycle.abort(),
         getCounts: () => ({
             greetings: model.greetings.length,

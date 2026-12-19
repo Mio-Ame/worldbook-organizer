@@ -113,7 +113,10 @@ function encodeCardChunk(key, card) {
 export function prepareReplacementFile(preview, bookName, { card = null, avatarPreview = null } = {}) {
     const cardToWrite = bindCard(card || preview.card, bookName);
     if (avatarPreview?.format === 'png' && Array.isArray(avatarPreview.chunks)) {
-        const incomingKeys = preview.format === 'png'
+        const avatarKeys = [...new Set(avatarPreview.chunks
+            .filter((chunk) => (chunk.key === 'chara' || chunk.key === 'ccv3') && chunk.separator >= 0)
+            .map((chunk) => chunk.key))];
+        const incomingKeys = avatarKeys.length ? avatarKeys : preview.format === 'png'
             ? [...new Set(preview.chunks.filter((chunk) => (chunk.key === 'chara' || chunk.key === 'ccv3') && chunk.separator >= 0).map((chunk) => chunk.key))]
             : ['ccv3'];
         const encodedByKey = new Map(incomingKeys.map((key) => [key, encodeCardChunk(key, cardToWrite)]));
@@ -548,7 +551,7 @@ function mergeTavernHelperScripts(oldHelper, newHelper, choices) {
 
 function replaceGreetingUidTags(text, uidMap, targetUids, parseTags) {
     const raw = String(text ?? '');
-    const invalid = new Set();
+    const invalid = new Map();
     const parserData = (() => { try { return parseTags?.(raw) || {}; } catch { return {}; } })();
     const replacements = [
         ['lore', Array.isArray(parserData.loreUids) ? parserData.loreUids : []],
@@ -559,18 +562,28 @@ function replaceGreetingUidTags(text, uidMap, targetUids, parseTags) {
         if (!uids.length) continue;
         const re = new RegExp(`<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*[\\d,\\s\\u3000，]+[\\s\\u3000]*-?-->`, 'i');
         const mapped = uids.map((uid) => {
-            const target = uidMap instanceof Map ? uidMap.get(String(uid)) : uidMap?.[String(uid)];
+            const sourceUid = String(uid);
+            const target = uidMap instanceof Map ? uidMap.get(sourceUid) : uidMap?.[sourceUid];
             if (target != null && targetUids.has(String(target))) return String(target);
-            invalid.add(`${name}:${uid}`);
-            return String(uid);
+            const key = `${name}:${sourceUid}`;
+            invalid.set(key, {
+                key,
+                name,
+                uid: sourceUid,
+                reason: targetUids.has(sourceUid) ? 'collision' : 'missing',
+            });
+            // A stale reference with a UID already used by another target entry would
+            // silently activate that unrelated entry. Drop that UID from the tag.
+            return targetUids.has(sourceUid) ? null : sourceUid;
         });
         result = result.replace(re, (tag) => {
             const prefix = tag.match(new RegExp(`^(<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*)`, 'i'))?.[1] || tag;
             const suffix = tag.match(/([\s\u3000]*-?-->)$/)?.[1] || '-->';
-            return `${prefix}${mapped.join(', ')}${suffix}`;
+            const retained = mapped.filter((uid) => uid != null);
+            return retained.length ? `${prefix}${retained.join(', ')}${suffix}` : '';
         });
     }
-    return { text: result, invalidUids: [...invalid] };
+    return { text: result, invalidUids: [...invalid.values()] };
 }
 
 export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}, parseTags, uidMap = new Map(), targetUids = new Set() }) {
@@ -588,7 +601,7 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
         const choice = choices.greetings?.[pair.key] || (pair.newIndex >= 0 ? 'new' : 'skip');
         if (choice !== 'old' || pair.oldIndex < 0) continue;
         const rewritten = replaceGreetingUidTags(oldGreetings[pair.oldIndex], uidMap, targetUids, parseTags);
-        invalidGreetingUids.push(...rewritten.invalidUids.map((key) => ({ greetingKey: pair.key, key })));
+        invalidGreetingUids.push(...rewritten.invalidUids.map((item) => ({ greetingKey: pair.key, ...item })));
         if (pair.newIndex === 0) firstMes = rewritten.text;
         else if (pair.newIndex > 0) alts[pair.newIndex - 1] = rewritten.text;
         else appended.push({ oldIndex: pair.oldIndex, text: rewritten.text });

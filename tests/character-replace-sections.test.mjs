@@ -126,10 +126,14 @@ test('section choice clicks preserve greetings, settings, regex, and embedded-sc
     const sections = getReplacementScriptSections(oldCard, newCard);
     const root = createMockSectionRoot();
     const mounted = mountReplacementSections(root, { oldCard, newCard, parseTags: parseGreetingCommentTags });
+    assert.equal(mounted.hasChanges(), false, 'unselected replacement choices start at the default');
     root.choose('greetings', 'g-o0-n0', 'old');
+    root.choose('greetings', 'g-o0-n0', 'old');
+    assert.equal(mounted.getChoices().greetings['g-o0-n0'], 'old', 'repeating the selected old choice must not switch to new');
     root.choose('settings', 'description', 'old');
     root.choose('regex', sections.regex[0].key, 'old');
     root.choose('tavern', sections.tavern[0].key, 'old');
+    assert.equal(mounted.hasChanges(), true);
 
     assert.deepEqual(mounted.getChoices(), {
         greetings: { 'g-o0-n0': 'old' },
@@ -144,6 +148,11 @@ test('section choice clicks preserve greetings, settings, regex, and embedded-sc
     assert.equal(composed.card.data.description, 'old description');
     assert.equal(composed.card.data.extensions.regex_scripts[0].findRegex, 'old regex');
     assert.equal(composed.card.data.extensions.tavern_helper.scripts[0].content, 'old helper');
+    root.choose('greetings', 'g-o0-n0', 'new');
+    root.choose('settings', 'description', 'new');
+    root.choose('regex', sections.regex[0].key, 'new');
+    root.choose('tavern', sections.tavern[0].key, 'new');
+    assert.equal(mounted.hasChanges(), false, 'restoring every section to its default must clear the dirty state');
     mounted.destroy();
 });
 
@@ -165,16 +174,17 @@ test('same-content greeting reference changes remain visible with invalid source
         ] },
     });
     assert.equal(mounted.getCounts().greetings, 1);
-    assert.match(root.html, /失效 UID 4/);
+    assert.match(root.html, /同号碰撞 UID 4/);
     assert.match(root.html, /Unrelated entry/);
+    assert.match(root.html, /替换时将清除此引用/);
     assert.match(root.html, /role="alert"/);
     root.choose('greetings', 'g-o0-n0', 'old');
     const composed = composeReplacementCharacterCard({
         oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap, targetUids: new Set(['4', '8']),
         choices: mounted.getChoices(),
     });
-    assert.equal(composed.card.data.first_mes, greeting);
-    assert.deepEqual(composed.invalidGreetingUids.map((item) => item.key), ['lore:4']);
+    assert.equal(composed.card.data.first_mes, 'hello', 'a colliding lore UID must be removed so it cannot activate the unrelated target entry');
+    assert.deepEqual(composed.invalidGreetingUids.map(({ key, reason }) => ({ key, reason })), [{ key: 'lore:4', reason: 'collision' }]);
     mounted.destroy();
 });
 
@@ -192,14 +202,45 @@ test('identical stale greeting annotations produce a warning and cannot map to a
         targetBook: { entries: [{ uid: 8, comment: 'Unrelated entry', content: 'target body' }] },
     });
     assert.equal(mounted.getCounts().greetings, 1);
-    assert.match(root.html, /失效 UID 4/);
+    assert.match(root.html, /未映射 UID 4/);
+    assert.match(root.html, /替换时保留原注释/);
     root.choose('greetings', 'g-o0-n0', 'old');
     const composed = composeReplacementCharacterCard({
         oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap, targetUids: new Set(['8']),
         choices: mounted.getChoices(),
     });
     assert.equal(composed.card.data.first_mes, greeting);
-    assert.deepEqual(composed.invalidGreetingUids.map((item) => item.key), ['lore:4']);
+    assert.deepEqual(composed.invalidGreetingUids.map(({ key, reason }) => ({ key, reason })), [{ key: 'lore:4', reason: 'missing' }]);
+    mounted.destroy();
+});
+
+test('old lore and exclude tags remove same-number collisions but preserve missing ids and mapped ids', () => {
+    const oldGreeting = '<!-- lore: 4, 5, 6 -->Hello <!-- exclude: 4 -->';
+    const oldCard = { data: { first_mes: oldGreeting } };
+    const newCard = { data: { first_mes: 'New hello' } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags,
+        uidMap: new Map([['5', '8']]),
+        targetBook: { entries: [
+            { uid: 4, comment: 'Unrelated target entry', content: 'different body' },
+            { uid: 8, comment: 'Mapped target entry', content: 'same body' },
+        ] },
+    });
+    assert.match(root.html, /同号碰撞 UID 4/);
+    assert.match(root.html, /未映射 UID 6/);
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags,
+        uidMap: new Map([['5', '8']]), targetUids: new Set(['4', '8']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, '<!-- lore: 8, 6 -->Hello ');
+    assert.deepEqual(composed.invalidGreetingUids.map(({ key, reason }) => ({ key, reason })), [
+        { key: 'lore:4', reason: 'collision' },
+        { key: 'lore:6', reason: 'missing' },
+        { key: 'exclude:4', reason: 'collision' },
+    ]);
     mounted.destroy();
 });
 
@@ -261,6 +302,19 @@ test('settings, regex entries, and embedded scripts align by stable identity and
     assert.equal(result.card.data.extensions.tavern_helper.version, 3);
 });
 
+test('restoring an old-only greeting to skip clears the replacement selection dirty state', () => {
+    const oldCard = { data: { first_mes: 'old opening', alternate_greetings: ['old-only scene'] } };
+    const newCard = { data: { first_mes: 'new opening', alternate_greetings: [] } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, { oldCard, newCard, parseTags: parseGreetingCommentTags });
+    assert.equal(mounted.hasChanges(), false);
+    root.choose('greetings', 'g-o1-n-1', 'old');
+    assert.equal(mounted.hasChanges(), true);
+    root.choose('greetings', 'g-o1-n-1', 'skip');
+    assert.equal(mounted.hasChanges(), false, 'skipping the old-only greeting restores the default');
+    mounted.destroy();
+});
+
 test('old direct tavern scripts stay optional while folder-only and nested folders survive merge', () => {
     const oldCard = { data: { extensions: { tavern_helper: { version: 1, scripts: [
         { type: 'script', id: 'old-direct', name: 'Old direct', content: 'keep only when selected' },
@@ -313,16 +367,25 @@ test('keeping the old avatar uses its PNG image chunks with the selected incomin
     const oldPng = new File([
         signature,
         chunk('tEXt', metadata('note', 'preserved-image-metadata')),
+        chunk('tEXt', metadata('chara', Buffer.from(JSON.stringify(oldCard)).toString('base64'))),
         chunk('tEXt', metadata('ccv3', Buffer.from(JSON.stringify(oldCard)).toString('base64'))),
         chunk('IEND', new Uint8Array()),
     ], 'avatar.png', { type: 'image/png' });
     const avatarPreview = await readReplacementCard(oldPng);
     const incoming = await readReplacementCard(cardFile(incomingCard));
-    const written = await readReplacementCard(prepareReplacementFile(incoming, 'Merged book', { card: incomingCard, avatarPreview }));
+    const prepared = prepareReplacementFile(incoming, 'Merged book', { card: incomingCard, avatarPreview });
+    const written = await readReplacementCard(prepared);
     assert.equal(written.format, 'png');
     assert.equal(written.card.data.name, 'New');
     assert.equal(written.card.data.extensions.world, 'Merged book');
     assert.ok(written.chunks.some((item) => item.key === 'note'));
+    const metadataChunks = written.chunks.filter((item) => item.key === 'chara' || item.key === 'ccv3');
+    assert.deepEqual(metadataChunks.map((item) => item.key), ['chara', 'ccv3']);
+    const decodedMetadata = metadataChunks.map((item) => JSON.parse(Buffer.from(
+        new TextDecoder().decode(item.data.subarray(item.separator + 1)), 'base64',
+    ).toString('utf8')));
+    assert.deepEqual(decodedMetadata[0], decodedMetadata[1], 'V2 chara and V3 ccv3 blocks must contain the same replacement card');
+    assert.equal(decodedMetadata[0].data.extensions.world, 'Merged book');
 });
 
 test('replacement dialog wires the three draft tabs, chat note, and unchecked avatar option', () => {
@@ -333,5 +396,10 @@ test('replacement dialog wires the three draft tabs, chat note, and unchecked av
     assert.match(panel, /原地替换会保留当前角色的全部历史聊天记录/);
     assert.match(panel, /data-wbo-replace-keep-avatar/);
     assert.match(panel, /commitReplacementCard\(source, incoming, right\.draft, \{ card: composition\.card, keepAvatar: keepOldAvatar \}\)/);
+    assert.equal(panel.match(/sectionsView\?\.hasChanges\?\.\(\)/g)?.length, 2, 'both close protection and discard confirmation must include section selections');
+    assert.match(panel, /closeProtection:\s*\{[\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\?\.checked/);
+    assert.match(panel, /const mayDiscardDraft = async \(\) => finished \|\| !\([\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\.checked/);
+    assert.match(panel, /与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目/);
+    assert.match(panel, /在目标书中不存在，会原样保留/);
     assert.doesNotMatch(panel, /globalThis\.confirm\s*\(/);
 });

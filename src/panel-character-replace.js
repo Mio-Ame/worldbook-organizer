@@ -65,7 +65,8 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
         onCleanup: () => { closed = true; view?.destroy(); sectionsView?.destroy?.(); lifecycle.abort(); },
         closeProtection: {
-            isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes || view?.isCloseProtected())),
+            isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes
+                || sectionsView?.hasChanges?.() || keepAvatar?.checked || view?.isCloseProtected())),
             requestClose: () => diffRoot?.hidden === false && view ? view.close() : close(),
         },
     });
@@ -112,7 +113,8 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         cModal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => finish(true, cOverlay));
     });
 
-    const mayDiscardDraft = async () => finished || !(left?.changes || right?.changes)
+    const mayDiscardDraft = async () => finished || !(left?.changes || right?.changes
+        || sectionsView?.hasChanges?.() || keepAvatar.checked)
         || await openInPluginConfirm('放弃此次迁移草稿？', { confirmText: '放弃' });
     const leaveDraft = async () => {
         if (await mayDiscardDraft()) closeSubModal({ overlay });
@@ -371,9 +373,11 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
         });
         const invalidCount = composition.invalidGreetingUids.length;
+        const collisionCount = composition.invalidGreetingUids.filter((item) => item.reason === 'collision').length;
+        const missingCount = invalidCount - collisionCount;
         const confirmed = await openInPluginConfirm(
             replacing
-                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白中有 ${invalidCount} 个失效 UID，替换后会保留原注释并无法关联新书条目。` : ''}`
+                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白有 ${invalidCount} 个 UID 无法映射：${collisionCount} 个与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目；${missingCount} 个在目标书中不存在，会原样保留（当前不会触发条目）。` : ''}`
                 : source.oldBookFromBinding
                     ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
                     : '为当前旧角色创建并绑定一本新的世界书？',
