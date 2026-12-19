@@ -5,9 +5,49 @@ import {
     alignReplacementGreetings, buildReplacementWorldbookUidMap, composeReplacementCharacterCard,
     getReplacementScriptSections, prepareReplacementFile, readReplacementCard,
 } from '../src/character-replace-card.js';
+import { mountReplacementSections } from '../src/character-replace-sections.js';
 import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
 
 const cardFile = (card, name = 'incoming.json') => new File([JSON.stringify(card)], name, { type: 'application/json' });
+
+function createMockSectionRoot() {
+    class MockElement {
+        constructor(dataset) { this.dataset = dataset; this.hidden = false; this.focused = false; }
+        closest(selector) { return selector === '[data-section-choice]' && this.dataset.sectionChoice ? this : null; }
+        focus() { this.focused = true; }
+    }
+    return {
+        buttons: [], sections: [], html: '', listeners: new Map(),
+        set innerHTML(html) {
+            this.html = html;
+            this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(([, raw]) => {
+                const dataset = {};
+                for (const [, key, value] of raw.matchAll(/\b(data-[\w-]+)="([^"]*)"/g)) {
+                    const property = key.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+                    dataset[property] = value;
+                }
+                return new MockElement(dataset);
+            });
+            this.sections = [...html.matchAll(/<section\b[^>]*data-replace-section-body="([^"]+)"[^>]*>/g)]
+                .map(([, view]) => ({ dataset: { replaceSectionBody: view }, hidden: false }));
+        },
+        get innerHTML() { return this.html; },
+        addEventListener(type, listener) { this.listeners.set(type, listener); },
+        querySelectorAll(selector) {
+            if (selector === '[data-section-choice]') return this.buttons;
+            if (selector === '[data-replace-section-body]') return this.sections;
+            return [];
+        },
+        contains(element) { return this.buttons.includes(element); },
+        click(button) { this.listeners.get('click')?.({ target: button }); },
+        choose(section, key, value) {
+            const button = this.buttons.find((item) => item.dataset.sectionChoice === section
+                && item.dataset.choiceKey === key && item.dataset.choiceValue === value);
+            assert.ok(button, `missing ${section}:${key}:${value} button`);
+            this.click(button);
+        },
+    };
+}
 
 test('greeting alignment retains an old-only alternative at the end and remaps its annotations', async () => {
     const oldCard = {
@@ -68,6 +108,101 @@ test('greeting references report invalid ids while worldbook mappings include mi
     assert.deepEqual(composed.invalidGreetingUids.map((item) => item.key), ['lore:404']);
 });
 
+test('section choice clicks preserve greetings, settings, regex, and embedded-script selections separately', () => {
+    const oldCard = { data: {
+        first_mes: 'old opening', description: 'old description',
+        extensions: {
+            regex_scripts: [{ id: 'rx-a', scriptName: 'Regex A', findRegex: 'old regex' }],
+            tavern_helper: { scripts: [{ type: 'script', id: 'th-a', name: 'Helper A', content: 'old helper' }] },
+        },
+    } };
+    const newCard = { data: {
+        first_mes: 'new opening', description: 'new description',
+        extensions: {
+            regex_scripts: [{ id: 'rx-a', scriptName: 'Regex A', findRegex: 'new regex' }],
+            tavern_helper: { scripts: [{ type: 'script', id: 'th-a', name: 'Helper A', content: 'new helper' }] },
+        },
+    } };
+    const sections = getReplacementScriptSections(oldCard, newCard);
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, { oldCard, newCard, parseTags: parseGreetingCommentTags });
+    root.choose('greetings', 'g-o0-n0', 'old');
+    root.choose('settings', 'description', 'old');
+    root.choose('regex', sections.regex[0].key, 'old');
+    root.choose('tavern', sections.tavern[0].key, 'old');
+
+    assert.deepEqual(mounted.getChoices(), {
+        greetings: { 'g-o0-n0': 'old' },
+        settings: { description: 'old' },
+        scripts: {
+            regex: { [sections.regex[0].key]: 'old' },
+            tavern: { [sections.tavern[0].key]: 'old' },
+        },
+    });
+    const composed = composeReplacementCharacterCard({ oldCard, newCard, choices: mounted.getChoices() });
+    assert.equal(composed.card.data.first_mes, 'old opening');
+    assert.equal(composed.card.data.description, 'old description');
+    assert.equal(composed.card.data.extensions.regex_scripts[0].findRegex, 'old regex');
+    assert.equal(composed.card.data.extensions.tavern_helper.scripts[0].content, 'old helper');
+    mounted.destroy();
+});
+
+test('same-content greeting reference changes remain visible with invalid source-side warnings', () => {
+    const greeting = '<!-- lore: 4 -->hello';
+    const oldCard = { data: { first_mes: greeting } };
+    const newCard = { data: { first_mes: greeting } };
+    const uidMap = buildReplacementWorldbookUidMap(
+        [{ uid: 4, title: 'Removed entry', content: 'removed body' }],
+        [{ uid: 4, title: 'Unrelated entry', content: 'different body' }, { uid: 8, title: 'Other entry', content: 'other body' }],
+    );
+    assert.equal(uidMap.has('4'), false);
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap,
+        targetBook: { entries: [
+            { uid: 4, comment: 'Unrelated entry', content: 'different body' },
+            { uid: 8, comment: 'Other entry', content: 'other body' },
+        ] },
+    });
+    assert.equal(mounted.getCounts().greetings, 1);
+    assert.match(root.html, /失效 UID 4/);
+    assert.match(root.html, /Unrelated entry/);
+    assert.match(root.html, /role="alert"/);
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap, targetUids: new Set(['4', '8']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, greeting);
+    assert.deepEqual(composed.invalidGreetingUids.map((item) => item.key), ['lore:4']);
+    mounted.destroy();
+});
+
+test('identical stale greeting annotations produce a warning and cannot map to a different target uid', () => {
+    const greeting = '<!-- lore: 4 -->hello';
+    const oldCard = { data: { first_mes: greeting } };
+    const newCard = { data: { first_mes: greeting } };
+    const uidMap = buildReplacementWorldbookUidMap(
+        [{ uid: 4, title: 'Removed entry', content: 'old body' }],
+        [{ uid: 8, title: 'Unrelated entry', content: 'target body' }],
+    );
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap,
+        targetBook: { entries: [{ uid: 8, comment: 'Unrelated entry', content: 'target body' }] },
+    });
+    assert.equal(mounted.getCounts().greetings, 1);
+    assert.match(root.html, /失效 UID 4/);
+    root.choose('greetings', 'g-o0-n0', 'old');
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard, parseTags: parseGreetingCommentTags, uidMap, targetUids: new Set(['8']),
+        choices: mounted.getChoices(),
+    });
+    assert.equal(composed.card.data.first_mes, greeting);
+    assert.deepEqual(composed.invalidGreetingUids.map((item) => item.key), ['lore:4']);
+    mounted.destroy();
+});
+
 test('settings, regex entries, and embedded scripts align by stable identity and allow retaining old data', () => {
     const oldCard = { data: {
         description: 'old description', personality: 'shared',
@@ -124,6 +259,31 @@ test('settings, regex entries, and embedded scripts align by stable identity and
     assert.deepEqual(result.card.data.extensions.tavern_helper.scripts.map((item) => item.id), ['th-a', 'th-new', 'th-old']);
     assert.equal(result.card.data.extensions.tavern_helper.scripts[0].content, 'old helper');
     assert.equal(result.card.data.extensions.tavern_helper.version, 3);
+});
+
+test('old direct tavern scripts stay optional while folder-only and nested folders survive merge', () => {
+    const oldCard = { data: { extensions: { tavern_helper: { version: 1, scripts: [
+        { type: 'script', id: 'old-direct', name: 'Old direct', content: 'keep only when selected' },
+    ] } } } };
+    const newFolder = {
+        type: 'folder', id: 'folder-new', name: 'New folder', children: [
+            { type: 'folder', id: 'nested-folder', name: 'Nested', children: [
+                { type: 'script', id: 'nested-new', name: 'Nested new', content: 'preserve nested script' },
+            ] },
+        ],
+    };
+    const newCard = { data: { extensions: { tavern_helper: { version: 2, scripts: [newFolder] } } } };
+    const sections = getReplacementScriptSections(oldCard, newCard);
+    const oldOnly = sections.tavern.find((row) => row.old?.id === 'old-direct');
+    assert.equal(oldOnly.status, 'oldOnly');
+    const defaultResult = composeReplacementCharacterCard({ oldCard, newCard });
+    assert.deepEqual(defaultResult.card.data.extensions.tavern_helper.scripts, [newFolder]);
+    const appendedResult = composeReplacementCharacterCard({
+        oldCard, newCard, choices: { scripts: { tavern: { [oldOnly.key]: 'old' } } },
+    });
+    assert.equal(appendedResult.card.data.extensions.tavern_helper.scripts[0].type, 'folder');
+    assert.deepEqual(appendedResult.card.data.extensions.tavern_helper.scripts[0].children, newFolder.children);
+    assert.equal(appendedResult.card.data.extensions.tavern_helper.scripts[1].id, 'old-direct');
 });
 
 test('final composed JSON writeback keeps unselected fields and binds the merged worldbook', async () => {

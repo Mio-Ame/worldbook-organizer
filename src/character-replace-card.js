@@ -466,7 +466,9 @@ function getTavernScriptArrays(root) {
         if (!value || typeof value !== 'object' || seen.has(value)) return;
         seen.add(value);
         if (Array.isArray(value)) {
-            if (value.some((item) => item && typeof item === 'object' && item.type === 'script')) {
+            const isScriptList = value.some((item) => item && typeof item === 'object' && item.type === 'script');
+            const isScriptsContainer = /(?:^|\.)scripts$/.test(path);
+            if (isScriptList || isScriptsContainer) {
                 found.push({
                     path,
                     items: value.filter((item) => item && typeof item === 'object' && item.type === 'script'),
@@ -559,7 +561,6 @@ function replaceGreetingUidTags(text, uidMap, targetUids, parseTags) {
         const mapped = uids.map((uid) => {
             const target = uidMap instanceof Map ? uidMap.get(String(uid)) : uidMap?.[String(uid)];
             if (target != null && targetUids.has(String(target))) return String(target);
-            if (targetUids.has(String(uid))) return String(uid);
             invalid.add(`${name}:${uid}`);
             return String(uid);
         });

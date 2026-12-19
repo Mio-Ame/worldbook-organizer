@@ -40,6 +40,41 @@ function entryTitle(entry, uid) {
     return title || `條目 #${uid}`;
 }
 
+function mappedUid(uidMap, uid) {
+    const value = uidMap instanceof Map ? uidMap.get(String(uid)) : uidMap?.[String(uid)];
+    return value == null ? null : String(value);
+}
+
+function greetingReferenceIssue(text, side, parseTags, uidMap, targetUids) {
+    let parsed;
+    try { parsed = parseTags?.(text) || {}; } catch { parsed = {}; }
+    for (const uid of [...(parsed.loreUids || []), ...(parsed.excludeUids || [])]) {
+        const sourceUid = String(uid);
+        const targetUid = side === 'old' ? mappedUid(uidMap, sourceUid) : sourceUid;
+        if (targetUid == null || !targetUids.has(targetUid)) return true;
+    }
+    return false;
+}
+
+function sameGreetingReferences(row, parseTags, uidMap, targetUids) {
+    if (row.oldText == null || row.newText == null) return true;
+    const parse = (text) => {
+        try { return parseTags?.(text) || {}; } catch { return {}; }
+    };
+    for (const field of ['loreUids', 'excludeUids']) {
+        const oldUids = parse(row.oldText)[field] || [];
+        const newUids = parse(row.newText)[field] || [];
+        if (oldUids.length !== newUids.length) return false;
+        for (let index = 0; index < oldUids.length; index += 1) {
+            const mapped = mappedUid(uidMap, oldUids[index]);
+            if (mapped == null || !targetUids.has(mapped) || !targetUids.has(String(newUids[index])) || mapped !== String(newUids[index])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 function greetingReferenceHtml(text, side, parseTags, uidMap, targetEntries) {
     let parsed;
     try { parsed = parseTags?.(text) || {}; } catch { parsed = {}; }
@@ -47,8 +82,8 @@ function greetingReferenceHtml(text, side, parseTags, uidMap, targetEntries) {
     const invalid = [];
     const names = (uids, type) => (uids || []).map((sourceUid) => {
         const oldUid = String(sourceUid);
-        const targetUid = side === 'old' ? (uidMap.get(oldUid) ?? oldUid) : oldUid;
-        const entry = byUid.get(String(targetUid));
+        const targetUid = side === 'old' ? mappedUid(uidMap, oldUid) : oldUid;
+        const entry = targetUid == null ? null : byUid.get(targetUid);
         if (!entry) {
             invalid.push(`${type}:${oldUid}`);
             return `<span class="wbo-replace-invalid-uid">失效 UID ${esc(oldUid)}</span>`;
@@ -151,7 +186,16 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (next.targetBook) targetBook = next.targetBook;
         entries = entryList(targetBook).map((entry, index) => ({ uid: entryUid(entry, index), entry }));
         model = {
-            greetings: nonSame(alignReplacementGreetings(oldCard, newCard, parseTags)),
+            greetings: nonSame(alignReplacementGreetings(oldCard, newCard, parseTags).map((row) => {
+                if (row.status !== 'same') return row;
+                const targetUids = new Set(entries.map(({ uid }) => uid));
+                if (greetingReferenceIssue(row.oldText, 'old', parseTags, uidMap, targetUids) ||
+                    greetingReferenceIssue(row.newText, 'new', parseTags, uidMap, targetUids) ||
+                    !sameGreetingReferences(row, parseTags, uidMap, targetUids)) {
+                    return { ...row, status: 'modified' };
+                }
+                return row;
+            })),
             settings: compareReplacementSettings(oldCard, newCard),
             scripts: getReplacementScriptSections(oldCard, newCard),
             uidMap, targetBook,
@@ -185,16 +229,16 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
     root.addEventListener('click', (event) => {
         const choice = event.target.closest('[data-section-choice]');
         if (choice && root.contains(choice)) {
-            const { section, choiceKey, choiceValue } = choice.dataset;
-            const target = section === 'settings' ? choices.settings
-                : section === 'regex' || section === 'tavern' ? choices.scripts[section]
+            const { sectionChoice, choiceKey, choiceValue } = choice.dataset;
+            const target = sectionChoice === 'settings' ? choices.settings
+                : sectionChoice === 'regex' || sectionChoice === 'tavern' ? choices.scripts[sectionChoice]
                     : choices.greetings;
             const key = choiceKey;
             const previous = target[key];
-            const nextValue = choiceValue === 'old' && previous === 'old' && choices.greetings === target ? 'new' : choiceValue;
+            const nextValue = choiceValue === 'old' && previous === 'old' && sectionChoice === 'greetings' ? 'new' : choiceValue;
             target[key] = nextValue;
             update();
-            const nextButton = [...root.querySelectorAll('[data-section-choice]')].find((item) => item.dataset.section === section
+            const nextButton = [...root.querySelectorAll('[data-section-choice]')].find((item) => item.dataset.sectionChoice === sectionChoice
                 && item.dataset.choiceKey === key && item.dataset.choiceValue === nextValue);
             nextButton?.focus?.({ preventScroll: true });
             return;

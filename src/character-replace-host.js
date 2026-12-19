@@ -332,6 +332,8 @@ export async function commitReplacementCard(source, incoming, newDraft, { card =
                 const currentName = worldNameOf(afterImport);
                 if (currentName !== name) {
                     if (currentName !== source.boundName) throw new Error('替换后的角色绑定已变化，未覆盖当前世界书绑定。请手动核对。');
+                    const world = await ensureWorldInfoModule();
+                    await (ctx.updateWorldInfoList || world?.updateWorldInfoList)?.();
                     const binding = await bindWorldbookToCharacter(source.avatar, name, {
                         kind: 'primary', expectedPrimary: source.boundName, settings: getSettings(),
                     });

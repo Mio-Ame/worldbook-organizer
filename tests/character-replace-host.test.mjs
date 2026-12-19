@@ -20,6 +20,8 @@ test('replacement confirmation follows explicit replace receipt with a guarded w
     const worldbooks = new Map([['OldBook', { entries: { 0: { uid: 0, comment: 'Old entry', content: 'old body' } } }]]);
     let importCount = 0;
     let bindCount = 0;
+    let listRefreshes = 0;
+    let listRefreshesWhenBound = -1;
     let chatOpened = '';
     const ctx = {
         characterId: 0,
@@ -33,16 +35,18 @@ test('replacement confirmation follows explicit replace receipt with a guarded w
         convertCharacterBook: (book) => book,
         saveWorldInfo: async (name, payload) => {
             worldbooks.set(name, clone(payload));
-            if (!worldNames.includes(name)) worldNames.push(name);
         },
-        updateWorldInfoList: async () => {},
+        updateWorldInfoList: async () => {
+            listRefreshes++;
+            worldNames.splice(0, worldNames.length, ...worldbooks.keys());
+        },
     };
     globalThis.SillyTavern = { getContext: () => ctx };
     globalThis.fetch = async (url, init = {}) => {
         const path = String(url);
         const body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
         if (path.includes('/api/characters/get')) return jsonResponse(clone(currentCard));
-        if (path.includes('/api/worldinfo/list')) return jsonResponse(worldNames.map((file_id) => ({ file_id })));
+        if (path.includes('/api/worldinfo/list')) return jsonResponse([...worldbooks.keys()].map((file_id) => ({ file_id })));
         if (path.includes('/api/worldinfo/get')) {
             return worldbooks.has(body.name)
                 ? jsonResponse(worldbooks.get(body.name))
@@ -61,7 +65,9 @@ test('replacement confirmation follows explicit replace receipt with a guarded w
             return jsonResponse({ avatar_url: `/characters/${avatar}`, replaced: true });
         }
         if (path.includes('/api/characters/merge-attributes')) {
+            if (!worldNames.includes(body.data.extensions.world)) return jsonResponse({ ok: false }, { ok: false, status: 404 });
             bindCount++;
+            listRefreshesWhenBound = listRefreshes;
             currentCard.data.extensions.world = body.data.extensions.world;
             ctx.characters[0] = currentCard;
             return jsonResponse({ ok: true });
@@ -82,6 +88,7 @@ test('replacement confirmation follows explicit replace receipt with a guarded w
         const result = await commitReplacementCard(source, incoming, { entries: { 0: { uid: 0, comment: 'New entry', content: 'new body' } } });
         assert.equal(importCount, 1);
         assert.equal(bindCount, 1);
+        assert.ok(listRefreshesWhenBound > 0, 'the new book list must be refreshed before binding');
         assert.equal(currentCard.data.extensions.world, result.name);
         assert.equal(result.chatRestored, true);
         assert.equal(chatOpened, 'saved-chat');
