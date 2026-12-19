@@ -45,6 +45,7 @@ import {
 } from './panel-search-results.js';
 
 let _lastEntrySearchQuery = '';
+let _searchOptionsDiscardPromise = null;
 
 /** @type {{ cancelled: boolean } | null} */
 let _mgrInlineEntrySignal = null;
@@ -229,6 +230,17 @@ function openManagerSearchOptionsPopover(anchorBtn) {
             if (!(cb instanceof HTMLInputElement) || !_callbacks) return;
             const key = cb.getAttribute('data-so-key');
             if (!key) return;
+            const settings = _callbacks.getState().settings;
+            const wasChecked = key === 'mgrSearchInBookName' || key === 'mgrSearchInCharName'
+                ? settings[key] !== false
+                : Boolean(settings[key]);
+            if (cb.checked !== wasChecked && await hasDirtyManagerPreviewEditors()) {
+                const confirmed = await confirmDiscardSearchOptionDrafts();
+                if (!confirmed) {
+                    cb.checked = wasChecked;
+                    return;
+                }
+            }
             const cur = _callbacks.getState().settings;
             cur[key] = cb.checked;
             if (key === 'mgrSearchInEntries' && !cb.checked) {
@@ -239,6 +251,27 @@ function openManagerSearchOptionsPopover(anchorBtn) {
             await _callbacks.onMutation({ save: true, uiOnly: true });
         });
     });
+}
+
+function hasDirtyManagerPreviewEditors() {
+    for (const controller of _activePreviewControllers.values()) {
+        if (controller?.hasDirtyEditors?.()) return true;
+    }
+    return false;
+}
+
+function confirmDiscardSearchOptionDrafts() {
+    if (_searchOptionsDiscardPromise) return _searchOptionsDiscardPromise;
+    _searchOptionsDiscardPromise = openConfirmDialog({
+        title: '有未保存的修改',
+        message: '展开的世界书预览中有未保存的条目修改，确定放弃修改并更新搜索结果吗？',
+        confirmText: '放弃修改并更新',
+        cancelText: '继续编辑',
+        danger: true,
+    }).finally(() => {
+        _searchOptionsDiscardPromise = null;
+    });
+    return _searchOptionsDiscardPromise;
 }
 
 async function runManagerInlineEntrySearch() {

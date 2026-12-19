@@ -435,7 +435,7 @@ export function getPreferredDefaultBook(settings) {
 
 const _inFlightWorldReads = new Map();
 
-async function fetchWorldInfoUncached(worldName, signal, { bypassInFlight = false } = {}) {
+async function fetchWorldInfoUncached(worldName, signal, { bypassInFlight = false, requireApiSuccess = false } = {}) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return null;
 
@@ -458,6 +458,9 @@ async function fetchWorldInfoUncached(worldName, signal, { bypassInFlight = fals
             // Fallback below
         }
 
+        // Whole-book writes must be based on the fresh API payload. A cached host
+        // loader may return a stale copy after a failed API read and overwrite newer data.
+        if (requireApiSuccess) return null;
         if (signal?.aborted) return null;
         try {
             const ctx = getHostContext();
@@ -747,7 +750,7 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
     } catch {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: '数据库条目保护暂不可用，未写入世界书' };
     }
-    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true });
+    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true, requireApiSuccess: true });
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         return { ok: false, changedCount: 0, appliedChanges: [], summaries: [], error: `无法读取世界书「${clean}」` };
     }
@@ -842,7 +845,7 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
     } catch {
         return { ok: false, error: '数据库条目保护暂不可用，旧编辑草稿未保存' };
     }
-    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true });
+    let payload = await fetchWorldInfoUncached(clean, undefined, { bypassInFlight: true, requireApiSuccess: true });
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         payload = null;
         return { ok: false, error: `无法读取世界书「${clean}」` };

@@ -23,6 +23,7 @@ import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
     estimateEntryTokens,
+    normalizeEntryKeywordsInput,
     reorderEntryUids,
     resolveEntryDisplayIndex,
     sortEntryListItems,
@@ -1209,19 +1210,29 @@ export function mountEntryAccordion(
             const depthTrim = snap.depth.trim();
             const orderTrim = snap.order.trim();
 
-            const patch = {
-                comment: snap.comment,
-                disable: !snap.enabled,
-                constant: isBlue,
-                key: snap.key,
-                keysecondary: snap.keysecondary,
-                position: posTrim !== '' ? Number(posTrim) : entry.position,
-                depth: depthTrim !== '' ? Number(depthTrim) : entry.depth,
-                order: orderTrim !== '' ? Number(orderTrim) : entry.order,
-                content: snap.content,
-            };
-            if (isBlue !== Boolean(entry.constant)) {
+            const submittedSnap = { ...snap };
+            const changed = (field) => snap[field] !== baseline[field];
+            const patch = {};
+            if (changed('comment')) patch.comment = snap.comment;
+            if (changed('enabled')) patch.disable = !snap.enabled;
+            if (changed('mode')) {
+                patch.constant = isBlue;
                 patch.selective = !isBlue;
+            }
+            if (changed('key')) patch.key = normalizeEntryKeywordsInput(snap.key);
+            if (changed('keysecondary')) patch.keysecondary = normalizeEntryKeywordsInput(snap.keysecondary);
+            if (changed('position')) patch.position = posTrim !== '' ? Number(posTrim) : entry.position;
+            if (changed('depth')) patch.depth = depthTrim !== '' ? Number(depthTrim) : entry.depth;
+            if (changed('order')) patch.order = orderTrim !== '' ? Number(orderTrim) : entry.order;
+            if (changed('content')) patch.content = snap.content;
+
+            if (Object.keys(patch).length === 0) {
+                if (statusEl) {
+                    statusEl.textContent = '没有需要保存的修改';
+                    statusEl.className = 'wbo-acc-save-status';
+                }
+                if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+                return;
             }
 
             const res = await saveWorldbookEntryPatch(cleanWorld, uid, patch);
@@ -1244,7 +1255,7 @@ export function mountEntryAccordion(
                 entry.disable = !snap.enabled;
                 entry.constant = isBlue;
             }
-            baseline = readFormSnapshot();
+            baseline = submittedSnap;
             syncSaveState();
 
             const idx = listState.items.findIndex((x) => x.uid === uid);
@@ -1278,11 +1289,13 @@ export function mountEntryAccordion(
                 action: 'save',
                 uid,
             });
+            const hasNewUnsavedChanges = isDirty();
             if (statusEl) {
-                statusEl.textContent = '已保存';
-                statusEl.className = 'wbo-acc-save-status is-success';
+                statusEl.textContent = hasNewUnsavedChanges ? '有新修改未保存' : '已保存';
+                statusEl.className = hasNewUnsavedChanges ? 'wbo-acc-save-status' : 'wbo-acc-save-status is-success';
             }
-            showToast('success', '条目已保存');
+            if (hasNewUnsavedChanges) showToast('info', '本次修改已保存，仍有新修改未保存');
+            else showToast('success', '条目已保存');
         });
 
         return {
@@ -1795,9 +1808,11 @@ export function mountEntryAccordion(
         const validSet = new Set(listState.items.map((x) => x.uid));
         for (const [uid, el] of [...itemElByUid.entries()]) {
             if (!validSet.has(uid)) {
+                const removedCtrl = expandedEditors.get(uid);
+                removedCtrl?.dispose?.();
+                expandedEditors.delete(uid);
                 el.remove();
                 itemElByUid.delete(uid);
-                expandedEditors.delete(uid);
             }
         }
         for (let i = 0; i < listState.items.length; i += 1) {
@@ -1963,21 +1978,30 @@ export function mountEntryAccordion(
         let entryForFav = { ...item };
         if (entryForFav.content === undefined) {
             inFlightStars.add(uid);
+            let fetched = null;
             try {
-                const fetched = await fetchSingleWorldbookEntry(worldName, uid);
-                if (fetched?.ok && fetched.entry) {
-                    entryForFav = {
-                        ...entryForFav,
-                        content: String(fetched.entry.content ?? ''),
-                        keys: Array.isArray(fetched.entry.key) ? fetched.entry.key : entryForFav.keys,
-                        depth: fetched.entry.depth ?? entryForFav.depth,
-                        order: fetched.entry.order ?? entryForFav.order,
-                        position: fetched.entry.position ?? entryForFav.position,
-                    };
-                }
-            } catch { /* fallback to summary fields */ }
+                fetched = await fetchSingleWorldbookEntry(worldName, uid);
+            } catch { /* handled below */ }
             finally { inFlightStars.delete(uid); }
             if (destroyed || !starBtn.isConnected) return;
+            if (!fetched?.ok || !fetched.entry) {
+                showToast('error', fetched?.error || '读取条目失败，未添加收藏');
+                return;
+            }
+            const fullEntry = fetched.entry;
+            entryForFav = {
+                ...entryForFav,
+                uid: String(fullEntry.uid ?? uid),
+                title: String(fullEntry.comment ?? '').trim() || entryForFav.title || '',
+                content: String(fullEntry.content ?? ''),
+                disabled: Boolean(fullEntry.disable),
+                constant: Boolean(fullEntry.constant),
+                keys: Array.isArray(fullEntry.key) ? fullEntry.key : [],
+                secondaryKeys: Array.isArray(fullEntry.keysecondary) ? fullEntry.keysecondary : [],
+                depth: fullEntry.depth ?? entryForFav.depth,
+                order: fullEntry.order ?? entryForFav.order,
+                position: fullEntry.position ?? entryForFav.position,
+            };
         }
         const res = toggleFavoriteEntry(settings, { sourceKind: 'worldbook', sourceName: worldName, entry: entryForFav });
         if (!res.ok) return;
