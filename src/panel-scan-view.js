@@ -594,21 +594,24 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         : '';
                     return `
                         <div class="wbo-cov-shared-owner-row" data-cov-shared-owner="${esc(o.avatar)}">
-                            <div class="wbo-cov-owner-info">
-                                ${charJumpBtn(o.avatar, o.charName)}
-                                ${metaHtml}
+                            <div class="wbo-cov-shared-owner-top">
+                                <div class="wbo-cov-owner-info">
+                                    ${charJumpBtn(o.avatar, o.charName)}
+                                </div>
+                                ${actionsHtml}
                             </div>
-                            ${actionsHtml}
+                            ${metaHtml}
                         </div>
                     `;
                 }).join('');
                 return `
                 <div class="wbo-cov-row-wrap wbo-cov-shared-card">
                     <div class="wbo-cov-shared-book-head">
-                        ${worldChipHtml(s.worldName, {
-                            suffix: `${owners.length}卡共用`,
-                            roleText: `此书被 ${owners.map((o) => `「${o.charName}」`).join('、')} 共用`,
-                        })}
+                        <span class="wbo-cov-chip-group">
+                            <button type="button" class="wbo-jump-link is-world" data-jump-world="${esc(s.worldName)}" data-cov-role-text="${esc(`此书被 ${owners.map((o) => `「${o.charName}」`).join('、')} 共用`)}" data-cov-unbind-kind="" data-cov-unbind-target="" title="点击查看此世界书的操作选项">${esc(s.worldName)}</button>
+                            <button type="button" class="wbo-cov-shared-count" data-jump-world="${esc(s.worldName)}" data-cov-role-text="${esc(`此书被 ${owners.map((o) => `「${o.charName}」`).join('、')} 共用`)}" data-cov-unbind-kind="" data-cov-unbind-target="" title="点击查看此世界书的操作选项">${owners.length}卡共用</button>
+                            <button type="button" class="wbo-cov-mini-btn" data-cov-preview="${esc(s.worldName)}" title="原地预览此世界书条目"><i class="fa-regular fa-eye"></i></button>
+                        </span>
                     </div>
                     <div class="wbo-cov-shared-owners">
                         ${ownerRowsHtml}

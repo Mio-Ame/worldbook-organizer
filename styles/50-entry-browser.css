@@ -761,6 +761,42 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 4px 16px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--wbo-accent-soft) 42%, var(--wbo-surface));
+}
+
+.wbo-cov-panel:has(> .wbo-cov-panes > .wbo-cov-pane[data-cov-pane="shared"]:not([hidden])) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.wbo-cov-panel:has(> .wbo-cov-panes > .wbo-cov-pane[data-cov-pane="shared"]:not([hidden])) > .wbo-ai-section-head {
+    display: none;
+}
+
+.wbo-cov-panes:has(> .wbo-cov-pane[data-cov-pane="shared"]:not([hidden])) {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+.wbo-cov-pane[data-cov-pane="shared"] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.wbo-cov-shared-list {
+    display: grid;
+    gap: 10px;
+    padding: 0;
+    border: none;
+    background: transparent;
 }
 
 .wbo-cov-shared-note > p {
@@ -782,16 +818,18 @@
     margin-top: 4px !important;
     font-size: 12.5px !important;
     font-weight: 600 !important;
-    background: var(--wbo-accent-soft) !important;
-    border-color: var(--wbo-accent) !important;
+    background: color-mix(in srgb, var(--wbo-danger) 10%, var(--wbo-surface)) !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-danger) 35%, transparent) !important;
+    color: var(--wbo-danger) !important;
 }
 
 .wbo-cov-shared-note > [data-cleanup-shared]:hover {
-    background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-accent-soft)) !important;
+    background: color-mix(in srgb, var(--wbo-danger) 15%, var(--wbo-surface)) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 50%, transparent) !important;
 }
 
 .wbo-cov-shared-note > [data-cleanup-shared]:active {
-    background: color-mix(in srgb, var(--wbo-accent) 22%, var(--wbo-accent-soft)) !important;
+    background: color-mix(in srgb, var(--wbo-danger) 20%, var(--wbo-surface)) !important;
 }
 
 @container plugin-win (min-width: 540px) {
@@ -2605,36 +2643,123 @@
     overflow-wrap: anywhere;
 }
 
-.wbo-cov-shared-card {
-    padding: 10px 12px;
+.wbo-cov-row-wrap.wbo-cov-shared-card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    overflow: hidden;
+    padding: 0;
+    gap: 0;
+    border: 1px solid var(--wbo-border);
+    border-radius: 10px;
+    background: var(--wbo-surface);
 }
 
 .wbo-cov-shared-book-head {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--wbo-border);
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 45%, var(--wbo-surface));
+}
+
+.wbo-cov-shared-book-head .wbo-cov-chip-group {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    gap: 10px;
+}
+
+.wbo-cov-shared-book-head .wbo-jump-link.is-world {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 3px 5px !important;
+    margin: -3px -5px !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: var(--wbo-fg) !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    text-align: left;
+}
+
+.wbo-cov-shared-book-head .wbo-jump-link.is-world:hover {
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-accent) !important;
+}
+
+.wbo-cov-shared-count {
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    font-weight: 400;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.wbo-cov-shared-count:hover {
+    color: var(--wbo-accent);
+}
+
+.wbo-cov-shared-book-head .wbo-cov-mini-btn {
+    flex: 0 0 auto;
 }
 
 .wbo-cov-shared-owners {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
 }
 
 .wbo-cov-shared-owner-row {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+.wbo-cov-shared-owner-row + .wbo-cov-shared-owner-row {
+    border-top: 1px solid var(--wbo-border);
+}
+
+.wbo-cov-shared-owner-top {
+    display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    padding: 7px 10px;
-    border: 1px solid var(--wbo-border);
-    border-radius: 7px;
-    background: var(--wbo-surface);
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-cov-shared-owner-top .wbo-cov-owner-info {
+    flex: 1 1 auto;
+}
+
+.wbo-cov-shared-owner-top .wbo-jump-link[data-jump-char] {
+    max-width: 100%;
+    min-width: 0;
+    padding: 1px 2px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 4px !important;
+    background: transparent !important;
+    color: var(--wbo-fg) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.wbo-cov-shared-owner-top .wbo-jump-link[data-jump-char]:hover {
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-accent) !important;
 }
 
 .wbo-cov-owner-info {
@@ -2647,9 +2772,11 @@
 }
 
 .wbo-cov-owner-meta {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
+    width: 100%;
+    margin-top: 4px;
     gap: 3px 10px;
     font-size: 11.5px;
     color: var(--wbo-fg-muted);

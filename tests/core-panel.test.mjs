@@ -2316,10 +2316,28 @@ test('M3 R4: mountEntryAccordion supports custom/order/title sort, DOM reconcili
 
         // v2.35.1 features preserved inside expanded editor
         assert.ok(hostEl.querySelector('[data-acc-delete]'), 'v2.35.1 delete entry button preserved');
-        assert.ok(hostEl.querySelector('[data-acc-tall]'), 'v2.35.1 tall toggle button preserved');
+        const tallBtn = hostEl.querySelector('[data-acc-tall]');
+        assert.ok(tallBtn, 'v2.35.1 tall toggle button preserved');
+        assert.ok(tallBtn.closest('.wbo-acc-toolbar-left'), 'tall toggle stays beside the content heading and stats');
         assert.ok(hostEl.querySelector('[data-acc-ta-backdrop]'), 'v2.35.1 find backdrop preserved');
         assert.ok(hostEl.querySelector('.wbo-acc-find-nav'), 'v2.35.1 find nav preserved');
         assert.ok(hostEl.querySelector('.wbo-undo-svg'), 'v2.35.1 undo SVG preserved');
+
+        const saveBtn = hostEl.querySelector('[data-acc-save]');
+        const contentArea = hostEl.querySelector('[data-acc-field="content"]');
+        assert.equal(saveBtn.classList.contains('is-dirty'), false, 'the save button starts in its quiet state');
+        contentArea.value += '\n未保存内容';
+        contentArea.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        assert.equal(saveBtn.classList.contains('is-dirty'), true, 'typing highlights save');
+        hostEl.querySelector('[data-acc-undo]').dispatchEvent(new dom.MockEvent('click', { bubbles: true }));
+        assert.equal(saveBtn.classList.contains('is-dirty'), false, 'undo restores the quiet state');
+        hostEl.querySelector('[data-acc-redo]').dispatchEvent(new dom.MockEvent('click', { bubbles: true }));
+        assert.equal(saveBtn.classList.contains('is-dirty'), true, 'redo restores the pending state');
+        failNextSave = false;
+        saveBtn.dispatchEvent(new dom.MockEvent('click', { bubbles: true }));
+        await new Promise((r) => prevSetTimeout(r, 20));
+        assert.equal(saveBtn.classList.contains('is-dirty'), false, 'successful save clears the pending state');
+        assert.equal(hostEl.querySelector('[data-acc-status]').textContent, '已保存');
 
         ctrl.destroy();
     } finally {

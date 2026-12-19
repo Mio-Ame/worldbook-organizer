@@ -102,3 +102,16 @@ test('shared pane uses the new explanation, existing save-as action and an opt-i
     assert.match(source, /key: 'shared'[\s\S]*?class="wbo-btn" data-cleanup-shared>批量清理重复旧卡</);
     assert.match(source, /<input type="checkbox" data-delete-chats>/);
 });
+
+test('shared-book coverage renders one card per book with full-width metadata and theme-derived accents', () => {
+    const source = readFileSync(new URL('../src/panel-scan-view.js', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../styles/50-entry-browser.css', import.meta.url), 'utf8');
+    const groups = readFileSync(new URL('../styles/20-manager-lists.css', import.meta.url), 'utf8');
+    assert.match(source, /data-cov-shared-owner="\$\{esc\(o\.avatar\)\}"[\s\S]*?class="wbo-cov-shared-owner-top"/);
+    assert.match(source, /data-jump-world="\$\{esc\(s\.worldName\)\}"[\s\S]*?data-cov-preview="\$\{esc\(s\.worldName\)\}"/);
+    assert.match(source, /class="wbo-cov-owner-meta"/);
+    assert.match(css, /\.wbo-cov-shared-list\s*\{[^}]*display:\s*grid;[^}]*gap:\s*10px;[^}]*padding:\s*0;[^}]*border:\s*none;[^}]*background:\s*transparent;/s);
+    assert.match(css, /\.wbo-cov-row-wrap\.wbo-cov-shared-card\s*\{[^}]*overflow:\s*hidden;[^}]*border:\s*1px solid var\(--wbo-border\);[^}]*border-radius:\s*10px;[^}]*background:\s*var\(--wbo-surface\);/s);
+    assert.match(css, /data-cleanup-shared[\s\S]*?var\(--wbo-danger\)/);
+    assert.match(groups, /\.wbo-group-body\s*\{[^}]*border-radius:\s*0 0 9px 9px;[^}]*overflow:\s*hidden;/s);
+});

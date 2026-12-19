@@ -1017,6 +1017,8 @@
 .wbo-group-body {
     display: flex;
     flex-direction: column;
+    border-radius: 0 0 9px 9px;
+    overflow: hidden;
 }
 
 .wbo-book-row {

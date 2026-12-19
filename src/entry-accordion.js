@@ -508,6 +508,9 @@ export function mountEntryAccordion(
                         <div class="wbo-acc-toolbar-left">
                             <span class="wbo-label">条目正文</span>
                             <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn${initialTall ? ' is-active' : ''}" data-acc-tall aria-pressed="${initialTall ? 'true' : 'false'}" title="${initialTall ? '恢复默认编辑区高度' : '加高编辑区以便阅读和修改长文本'}">
+                                <i class="fa-solid fa-up-down"></i><span>${initialTall ? '默认' : '加高'}</span>
+                            </button>
                         </div>
                         <div class="wbo-acc-toolbar-right">
                             <span class="wbo-btn-pair">
@@ -526,9 +529,6 @@ export function mountEntryAccordion(
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
                                 <i class="fa-solid fa-code"></i><span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
-                            </button>
-                            <button type="button" class="wbo-btn wbo-acc-mini-btn${initialTall ? ' is-active' : ''}" data-acc-tall aria-pressed="${initialTall ? 'true' : 'false'}" title="${initialTall ? '恢复默认编辑区高度' : '加高编辑区以便阅读和修改长文本'}">
-                                <i class="fa-solid fa-up-down"></i><span>${initialTall ? '恢复默认高度' : '加高编辑区'}</span>
                             </button>
                         </div>
                     </div>
@@ -592,18 +592,20 @@ export function mountEntryAccordion(
                     </div>
                 </details>
                 <div class="wbo-acc-editor-footer">
-                    <span class="wbo-btn-pair">
-                        <button type="button" class="wbo-btn wbo-btn-primary" data-acc-save>保存</button>
+                    <div class="wbo-acc-footer-tools">
+                        <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
+                            <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
+                        </button>
+                        <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
+                        <span class="wbo-acc-save-status" data-acc-status></span>
+                        <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
+                            <i class="fa-regular fa-trash-can"></i> 删除条目
+                        </button>
+                    </div>
+                    <span class="wbo-btn-pair wbo-acc-footer-primary">
                         <button type="button" class="wbo-btn" data-acc-collapse>收起</button>
+                        <button type="button" class="wbo-btn" data-acc-save>保存</button>
                     </span>
-                    <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
-                        <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
-                    </button>
-                    <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
-                    <span class="wbo-acc-save-status" data-acc-status></span>
-                    <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
-                        <i class="fa-regular fa-trash-can"></i> 删除条目
-                    </button>
                 </div>
             </div>
         `;
@@ -697,6 +699,7 @@ export function mountEntryAccordion(
             if (statsEl) statsEl.textContent = formatContentStats(contentArea.value);
             updateFindMatchCount();
             syncHistoryButtons();
+            syncSaveState();
         };
 
         const performUndo = () => {
@@ -1013,6 +1016,16 @@ export function mountEntryAccordion(
             const cur = readFormSnapshot();
             return Object.keys(baseline).some((k) => cur[k] !== baseline[k]);
         };
+        const syncSaveState = () => {
+            if (saveBtn instanceof HTMLButtonElement) {
+                saveBtn.classList.toggle('is-dirty', isDirty());
+            }
+        };
+        syncSaveState();
+        for (const el of [commentInput, enabledCb, modeSelect, keysInput, keys2Input, posSelect, depthInput, orderInput, contentArea]) {
+            el?.addEventListener('input', syncSaveState);
+            el?.addEventListener('change', syncSaveState);
+        }
 
         const syncMonoUi = (monoOn) => {
             if (contentArea instanceof HTMLTextAreaElement) {
@@ -1079,7 +1092,7 @@ export function mountEntryAccordion(
                 tallBtn.setAttribute('aria-pressed', localTallOn ? 'true' : 'false');
                 tallBtn.title = localTallOn ? '恢复默认编辑区高度' : '加高编辑区以便阅读和修改长文本';
                 const span = tallBtn.querySelector('span');
-                if (span) span.textContent = localTallOn ? '恢复默认高度' : '加高编辑区';
+                if (span) span.textContent = localTallOn ? '默认' : '加高';
             }
         };
         if (initialTall) {
@@ -1110,8 +1123,12 @@ export function mountEntryAccordion(
             });
         };
         for (const el of [enabledCb, modeSelect, keysInput, posSelect, depthInput, orderInput]) {
-            el?.addEventListener('input', refreshMetaBrief);
-            el?.addEventListener('change', refreshMetaBrief);
+            const refreshFieldState = () => {
+                refreshMetaBrief();
+                syncSaveState();
+            };
+            el?.addEventListener('input', refreshFieldState);
+            el?.addEventListener('change', refreshFieldState);
         }
 
         collapseBtn?.addEventListener('click', () => {
@@ -1228,6 +1245,7 @@ export function mountEntryAccordion(
                 entry.constant = isBlue;
             }
             baseline = readFormSnapshot();
+            syncSaveState();
 
             const idx = listState.items.findIndex((x) => x.uid === uid);
             if (idx >= 0 && res.entry) {
@@ -1282,6 +1300,7 @@ export function mountEntryAccordion(
                 }
                 entry.disable = Boolean(nextDisable);
                 baseline.enabled = !nextDisable;
+                syncSaveState();
                 refreshMetaBrief();
             },
             syncOrderFromReorder: (nextOrder) => {
@@ -1291,6 +1310,7 @@ export function mountEntryAccordion(
                     orderInput.value = String(nextOrder);
                 }
                 baseline.order = String(nextOrder);
+                syncSaveState();
                 refreshMetaBrief();
             },
             dispose: () => {

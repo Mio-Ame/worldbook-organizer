@@ -555,6 +555,10 @@
     flex-wrap: wrap;
 }
 
+.wbo-acc-toolbar-left [data-acc-tall] {
+    flex: 0 0 auto;
+}
+
 .wbo-acc-toolbar-right,
 .wbo-acc-content-btns {
     display: inline-flex;
@@ -817,9 +821,46 @@
     gap: 8px;
 }
 
+.wbo-acc-footer-tools {
+    display: inline-flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-acc-footer-primary {
+    order: -1;
+}
+
 /* 删除条目靠右隔离，避免误触（.wbo-btn 自带 margin:0 !important，这里必须同样 !important） */
-.wbo-acc-editor-footer > .wbo-acc-del-entry-btn {
+.wbo-acc-footer-tools > .wbo-acc-del-entry-btn {
     margin-left: auto !important;
+}
+
+.wbo-acc-editor-footer [data-acc-save] {
+    border-color: var(--wbo-border) !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg-muted) !important;
+    font-weight: 500 !important;
+}
+
+.wbo-acc-editor-footer [data-acc-save]:hover {
+    border-color: var(--wbo-border-strong) !important;
+    background: var(--wbo-surface-hover) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-acc-editor-footer [data-acc-save].is-dirty {
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border)) !important;
+    background: var(--wbo-accent-soft) !important;
+    color: var(--wbo-accent) !important;
+    font-weight: 600 !important;
+}
+
+.wbo-acc-editor-footer [data-acc-save].is-dirty:hover {
+    border-color: var(--wbo-accent) !important;
+    background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-accent-soft)) !important;
 }
 
 .wbo-acc-editor-actions {
@@ -932,6 +973,59 @@
         flex-direction: column;
         align-items: stretch;
         gap: 6px;
+    }
+    .wbo-acc-toolbar-left {
+        width: 100%;
+        justify-content: flex-start;
+    }
+    .wbo-acc-toolbar-right {
+        width: 100%;
+        flex-wrap: nowrap;
+        justify-content: space-between;
+    }
+    .wbo-acc-toolbar-right > .wbo-btn-pair {
+        flex: 0 0 auto;
+    }
+    .wbo-acc-toolbar-right > [data-acc-copy],
+    .wbo-acc-toolbar-right > [data-acc-find-toggle] {
+        flex: 1 1 0;
+    }
+    .wbo-acc-editor-footer {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+    }
+    .wbo-acc-footer-tools {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        gap: 5px;
+        width: 100%;
+    }
+    .wbo-acc-footer-tools > .wbo-acc-del-entry-btn {
+        margin-left: 0 !important;
+    }
+    .wbo-acc-footer-tools > [data-acc-native],
+    .wbo-acc-footer-tools > [data-acc-stitch],
+    .wbo-acc-footer-tools > .wbo-acc-del-entry-btn {
+        min-width: 0 !important;
+        padding-inline: 6px !important;
+    }
+    .wbo-acc-save-status {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .wbo-acc-footer-primary {
+        display: grid;
+        order: 0;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+        width: 100%;
+        gap: 6px;
+    }
+    .wbo-acc-footer-primary > .wbo-btn {
+        width: 100% !important;
+        min-width: 0 !important;
     }
     .wbo-acc-toolbar-right,
     .wbo-acc-content-btns {
