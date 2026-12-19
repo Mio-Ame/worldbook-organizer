@@ -53,7 +53,7 @@ test('scan opens full-text comparison, confirms deletion, and links to unbound c
         await cdp.clickSelector('[data-cov-tab="shared"]');
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-cov-pane="shared"] p')?.textContent), '多张角色卡共用了同一本世界书。');
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-cov-pane="shared"] .wbo-cov-shared-reason')?.textContent),
-            '原因可能是多次存入同一张角色卡、角色卡新旧版本（但只更新了开场白）。');
+            '原因可能是重复导入了同一张角色卡，或同时保留了新旧版本。');
         assert.equal(await cdp.evalFn(() => {
             const note = document.querySelector('[data-cov-pane="shared"] .wbo-cov-pane-note > p:first-child');
             const reason = document.querySelector('[data-cov-pane="shared"] .wbo-cov-shared-reason');

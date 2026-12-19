@@ -2672,66 +2672,65 @@ export function showToast(type, message) {
     }
 }
 
-/**
- * 列出某个角色（avatar）已有的聊天档。
- * TT / ST 都提供 `/api/characters/chats`（POST + avatar_url），返回 [{ file_name, ... }]。
- * @param {string} avatar
- * @returns {Promise<Array<Record<string, any>>>}
- */
-const _lastChatFetch = { url: '', status: 0, bodyLen: 0, count: 0, tried: [] };
-
-/**
- * 列出某个角色已有的聊天档。不同宿主/版本返回结构不一致，这里按顺序兼容：
- * 纯数组 / {chats} / {chatList} / {data} / {items}；接口本身失败时再试 /api/chats/search。
- * 结果与每次尝试的 URL+状态都记在 `_lastChatFetch` 里，方便写进诊断。
- * @param {string} avatar
- * @returns {Promise<Array<Record<string, any>>>}
- */
-async function fetchCharacterChats(avatar) {
+/** A failed or unrecognized response must never be mistaken for zero chats. */
+export async function fetchCharacterChats(avatar, { signal } = {}) {
     const clean = String(avatar ?? '').trim();
-    _lastChatFetch.url = '';
-    _lastChatFetch.status = 0;
-    _lastChatFetch.bodyLen = 0;
-    _lastChatFetch.count = 0;
-    _lastChatFetch.tried = [];
-    if (!clean) return [];
-
-    const pickList = (payload) => {
-        if (Array.isArray(payload)) return payload;
-        for (const key of ['chats', 'chatList', 'data', 'items']) {
-            if (Array.isArray(payload?.[key])) return payload[key];
-        }
-        return [];
-    };
-
+    if (!clean) throw new Error('缺少角色卡文件名');
     const attempts = [
         { url: '/api/characters/chats', body: { avatar_url: clean } },
         { url: '/api/chats/search', body: { avatar_url: clean, query: '' } },
     ];
-    for (const attempt of attempts) {
+    for (const { url, body } of attempts) {
         try {
-            const res = await fetch(attempt.url, {
-                method: 'POST',
-                headers: buildRequestHeaders(),
-                body: JSON.stringify(attempt.body),
+            const res = await fetch(url, {
+                method: 'POST', headers: buildRequestHeaders(), body: JSON.stringify(body), signal,
             });
-            const text = await res.text();
-            _lastChatFetch.tried.push(`${attempt.url}:${res.status}:${text.length}`);
             if (!res.ok) continue;
-            let payload = null;
-            try { payload = JSON.parse(text); } catch { payload = null; }
-            const list = pickList(payload);
-            if (!list.length) continue;
-            _lastChatFetch.url = attempt.url;
-            _lastChatFetch.status = res.status;
-            _lastChatFetch.bodyLen = text.length;
-            _lastChatFetch.count = list.length;
-            return list;
+            const payload = await res.json();
+            if (payload?.error) continue;
+            if (Array.isArray(payload)) return payload;
+            for (const key of ['chats', 'chatList', 'data', 'items']) {
+                if (Array.isArray(payload?.[key])) return payload[key];
+            }
         } catch (err) {
-            _lastChatFetch.tried.push(`${attempt.url}:ERR`);
+            if (signal?.aborted) throw err;
         }
     }
-    return [];
+    throw new Error('无法查询聊天记录');
+}
+
+/** Include group participants when the host is in a group chat. */
+export function currentChatAvatars() {
+    const ctx = getHostContext();
+    const current = getCurrentCharacterAvatar();
+    if (current) return new Set([current]);
+    if (!ctx?.groupId) return new Set();
+    const group = ctx.groups?.find?.(item => String(item.id) === String(ctx.groupId));
+    return new Set(group?.members || []);
+}
+
+export async function deleteCharacterCard(avatar, { deleteChats = false } = {}) {
+    const clean = String(avatar ?? '').trim();
+    if (!clean || /[/\\\0]/.test(clean) || clean === '.' || clean === '..') throw new Error('角色卡文件名无效');
+    if (currentChatAvatars().has(clean)) throw new Error('无法删除当前对话中的角色');
+    const response = await fetch('/api/characters/delete', {
+        method: 'POST',
+        headers: buildRequestHeaders(),
+        body: JSON.stringify({ avatar_url: clean, delete_chats: deleteChats === true }),
+    });
+    if (!response.ok) throw new Error(`删除角色卡失败（HTTP ${response.status}）`);
+    if (response.headers?.get('content-type')?.includes('application/json')) {
+        const result = await response.json();
+        if (result?.error || result?.success === false) throw new Error('宿主未确认删除角色卡');
+    }
+}
+
+export async function refreshCharacterList() {
+    const ctx = getHostContext();
+    const host = typeof ctx?.getCharacters === 'function'
+        ? ctx
+        : await import(new URL('/script.js', globalThis.location.href).href);
+    await host.getCharacters();
 }
 
 export async function openCharacterChatFile(avatar, fileName = '') {

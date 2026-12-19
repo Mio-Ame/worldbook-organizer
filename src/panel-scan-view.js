@@ -13,6 +13,10 @@ import {
     openConfirmDialog,
 } from './panel-window.js';
 import {
+    currentChatAvatars,
+    deleteCharacterCard,
+    fetchCharacterChats,
+    refreshCharacterList,
     fetchFullCharacterOnDemand,
     fetchWorldbookEntriesForStitch,
     fetchWorldbookPreviewEntries,
@@ -52,6 +56,194 @@ import {
 } from './panel-manager-actions.js';
 import { openBookEntryBrowserModal } from './panel-search-view.js';
 import { openWorldInNativeEditor } from './native-filter.js';
+
+// A card can share several books. A newer or undated copy protected in any
+// group must also stay unchecked everywhere else.
+export function planSharedCardCleanup(sharedBooks, characters, counts, current) {
+    const byAvatar = new Map(characters.map(ch => [ch?.avatar, ch]));
+    const cards = new Map();
+    const groups = sharedBooks.map(({ worldName, owners }) => {
+        const rows = owners.map(({ avatar, charName }) => {
+            if (!cards.has(avatar)) {
+                const ch = byAvatar.get(avatar);
+                const count = counts.get(avatar);
+                const disabled = !ch || current.has(avatar);
+                cards.set(avatar, {
+                    avatar, charName, count, disabled, current: current.has(avatar),
+                    timestamp: parseCharacterImportTimestamp(ch),
+                    time: formatCharacterImportTime(ch) || '导入时间未知',
+                    checked: !disabled && count === 0,
+                });
+            }
+            return cards.get(avatar);
+        });
+        const newest = Math.max(...rows.map(row => row.timestamp || 0));
+        const incomplete = rows.some(row => row.timestamp === null);
+        for (const row of rows) {
+            if (row.timestamp === null || row.timestamp === newest || (incomplete && row === rows[0])) {
+                row.checked = false;
+            }
+        }
+        return { worldName, rows };
+    });
+    return { groups, cards };
+}
+
+export async function loadSharedChatCounts(avatars, signal, progress) {
+    const counts = new Map();
+    const unique = new Set(avatars);
+    const queue = unique.values();
+    async function worker() {
+        while (!signal.aborted) {
+            const { value: avatar, done } = queue.next();
+            if (done) return;
+            let count = null;
+            try {
+                count = (await fetchCharacterChats(avatar, { signal })).length;
+            } catch {
+                // Unknown counts are never eligible for automatic selection.
+            }
+            if (signal.aborted) return;
+            counts.set(avatar, count);
+            progress?.(counts.size, unique.size);
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, unique.size) }, worker));
+    return counts;
+}
+
+async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let deleting = false;
+    const close = () => {
+        if (!deleting) closeSubModal({ overlay });
+    };
+    const { modal, overlay } = createSubModal('清理重复旧卡', `
+        <div class="wbo-step-scroll">
+            <div class="wbo-ai-status" role="status" data-cleanup-status>正在查询聊天记录…</div>
+            <div data-cleanup-groups></div>
+        </div>
+        <div class="wbo-modal-footer wbo-pinned-footer">
+            <div class="wbo-ai-options">
+                <label class="wbo-check-line"><input type="checkbox" data-delete-chats>
+                    <span>同时删除所选旧卡关联的聊天记录</span>
+                </label>
+                <span class="wbo-ai-pick-name">仅删除选中的角色卡，不会删除共用的世界书本体</span>
+            </div>
+            <button type="button" class="wbo-btn" data-cleanup-cancel>取消</button>
+            <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cleanup-delete disabled>删除所选（0 张）</button>
+        </div>
+    `, {
+        stack: true, pinnedLayout: true, windowClass: 'wbo-card-cleanup',
+        onCleanup: () => controller.abort(),
+        closeProtection: { isProtected: () => deleting, requestClose: close },
+    });
+    const cancel = modal.querySelector('[data-cleanup-cancel]');
+    const remove = modal.querySelector('[data-cleanup-delete]');
+    const chatOption = modal.querySelector('[data-delete-chats]');
+    const status = modal.querySelector('[data-cleanup-status]');
+    const list = modal.querySelector('[data-cleanup-groups]');
+    cancel.addEventListener('click', close);
+    const avatars = sharedBooks.flatMap(group => group.owners.map(owner => owner.avatar));
+    const counts = await loadSharedChatCounts(avatars, signal, (done, total) => {
+        status.textContent = `正在查询聊天记录 ${done}/${total}…`;
+    });
+    if (signal.aborted || !modal.isConnected) return;
+    const { groups, cards } = planSharedCardCleanup(sharedBooks, getCharactersInMemory(), counts, currentChatAvatars());
+    status.textContent = '已预选没有聊天记录的较早版本。共用世界书的角色不一定重复，请逐张核对。';
+    list.innerHTML = groups.map(({ worldName, rows }) => `
+        <section class="wbo-card">
+            <div class="wbo-ai-section-head"><b>${esc(worldName)}</b></div>
+            ${rows.map(card => `
+                <label class="wbo-ai-pick-row">
+                    <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}"${card.disabled ? ' disabled' : ''}${card.checked ? ' checked' : ''}>
+                    <span class="wbo-ai-pick-name">
+                        <b>${esc(card.charName)}</b> · ${card.count == null ? '聊天记录查询失败' : card.count + ' 条聊天'}
+                        ${card.current ? '<strong>当前对话中</strong>' : card.disabled ? '角色卡已不在列表中' : ''}
+                        <br><span class="wbo-cov-owner-meta"><span>${esc(card.time)}</span><span>文件：${esc(card.avatar)}</span></span>
+                    </span>
+                </label>
+            `).join('')}
+        </section>
+    `).join('');
+    const inputs = [...list.querySelectorAll('[data-cleanup-avatar]')];
+    const selected = () => [...cards.values()].filter(card => card.checked && !card.disabled);
+    const sync = () => {
+        for (const input of inputs) {
+            const card = cards.get(input.dataset.cleanupAvatar);
+            input.checked = card.checked;
+            input.disabled = deleting || card.disabled;
+        }
+        const count = selected().length;
+        remove.disabled = deleting || count === 0;
+        remove.textContent = `删除所选（${count} 张）`;
+    };
+    list.addEventListener('change', event => {
+        const input = event.target;
+        const card = cards.get(input.dataset.cleanupAvatar);
+        if (!card || card.disabled || deleting) return;
+        card.checked = input.checked;
+        sync();
+    });
+    sync();
+    remove.addEventListener('click', async () => {
+        if (remove.disabled || deleting) return;
+        const targets = selected();
+        const deleteChats = chatOption.checked;
+        const withChats = targets.filter(card => card.count > 0).length;
+        const unknown = targets.filter(card => card.count == null).length;
+        remove.disabled = true;
+        const confirmed = await openConfirmDialog({
+            title: '确认删除角色卡',
+            message: [
+                `将删除 ${targets.length} 张角色卡，此操作无法撤销。`,
+                withChats ? `其中 ${withChats} 张有聊天记录。` : '未发现已知聊天记录。',
+                unknown ? `${unknown} 张查询失败，可能仍有聊天记录。` : '',
+                deleteChats ? '将同时永久删除所选角色卡关联的聊天记录。' : '将保留所有聊天记录文件。',
+                '共用的世界书不会被删除。',
+            ].join(''),
+            confirmText: deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡',
+            danger: true,
+        });
+        if (signal.aborted || !modal.isConnected) return;
+        if (!confirmed) { sync(); return; }
+        deleting = true;
+        cancel.disabled = chatOption.disabled = true;
+        sync();
+        const removed = [];
+        let failed = 0;
+        for (const card of targets) {
+            if (signal.aborted) break;
+            remove.textContent = `正在删除 ${removed.length + failed + 1}/${targets.length}…`;
+            try {
+                const live = getCharactersInMemory().find(ch => ch?.avatar === card.avatar);
+                if (!live || parseCharacterImportTimestamp(live) !== card.timestamp) throw new Error('角色卡已变更');
+                await deleteCharacterCard(card.avatar, { deleteChats });
+                removed.push(card.avatar);
+            } catch {
+                failed++;
+            }
+        }
+        let message = `已删除 ${removed.length} 张角色卡。`;
+        if (failed) message += `${failed} 张未删除，请核对当前对话、角色卡变化或宿主状态。`;
+        let refreshFailed = false;
+        if (removed.length) {
+            try {
+                await refreshCharacterList();
+                const { settings } = _callbacks.getState();
+                for (const avatar of removed) delete settings.cachedCharBindings[avatar];
+                await _callbacks.onRescan();
+            } catch {
+                refreshFailed = true;
+                message += '角色列表刷新失败，请刷新页面核对结果。';
+            }
+        }
+        deleting = false;
+        if (!signal.aborted) close();
+        rerenderScanBody('shared', message, failed || refreshFailed ? 'error' : 'success');
+    });
+}
 
 async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
     const { alignWorldbookEntriesForStitch } = await import('./core/stitch.js');
@@ -154,6 +346,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         return `与角色「${m.charName}」近似同名，但角色卡未绑定`;
     };
 
+    let sharedBooks = [];
     const renderModalBody = () => {
         const { settings, classification } = _callbacks.getState();
         const characters = getCharactersInMemory();
@@ -215,6 +408,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             cachedCharBindings: settings.cachedCharBindings,
             settings,
         });
+        sharedBooks = coverage.sharedBooks;
         const personaSummary = summarizePersonaWorldBindings({
             powerUserSettings: getPowerUserSettings(),
             worldNamesSet,
@@ -388,7 +582,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     const actionsHtml = emb
                         ? `<div class="wbo-cov-owner-actions">
                             <button type="button" class="wbo-cov-action-pill" data-cov-emb-diff="${esc(o.avatar)}" data-cov-emb-world="${esc(s.worldName)}" title="对比这张卡内嵌世界书与当前共用世界书的条目差异">对比差异</button>
-                            <button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(o.avatar)}" data-cov-import-char="${esc(o.charName)}" title="将自动另存为「${esc(emb.suggestedName)}」并仅绑定此卡，不覆盖旧书">拆为独立书</button>
+                            <button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(o.avatar)}" data-cov-import-char="${esc(o.charName)}" title="将自动另存为「${esc(emb.suggestedName)}」并仅绑定此卡，不覆盖旧书">独立另存</button>
                         </div>`
                         : '';
                     return `
@@ -423,7 +617,8 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 rowsHtml: `
                     <div class="wbo-cov-pane-note wbo-cov-shared-note">
                         <p>多张角色卡共用了同一本世界书。</p>
-                        <p class="wbo-cov-shared-reason">原因可能是多次存入同一张角色卡、角色卡新旧版本（但只更新了开场白）。</p>
+                        <p class="wbo-cov-shared-reason">原因可能是重复导入了同一张角色卡，或同时保留了新旧版本。</p>
+                        <button type="button" class="wbo-cov-action-pill" data-cleanup-shared>清理重复旧卡…</button>
                     </div>
                     <div class="wbo-cov-list-card wbo-cov-shared-list">${rowsHtml}</div>
                 `,
@@ -803,6 +998,10 @@ const bindHandlers = () => {
         }
         restoreScanScroll(savedScroll);
     };
+
+        modal.querySelector('[data-cleanup-shared]')?.addEventListener('click', () => {
+            void openSharedCardCleanup(sharedBooks, rerenderScanBody);
+        });
 
         const getActiveCovTabKey = () =>
             modal.querySelector('[data-cov-tab].is-active')?.getAttribute('data-cov-tab') || '';
