@@ -154,7 +154,10 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
     status.textContent = '已预选没有聊天记录的较早版本。共用世界书的角色不一定重复，请逐张核对。';
     list.innerHTML = groups.map(({ worldName, rows }) => `
         <section class="wbo-card">
-            <div class="wbo-ai-section-head"><b>${esc(worldName)}</b></div>
+            <div class="wbo-ai-section-head">
+                <b>${esc(worldName)}</b>
+                <span data-cleanup-review hidden>需手动核对</span>
+            </div>
             ${rows.map(card => `
                 <label class="wbo-ai-pick-row">
                     <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}"${card.disabled ? ' disabled' : ''}${card.checked ? ' checked' : ''}>
@@ -168,6 +171,7 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
         </section>
     `).join('');
     const inputs = [...list.querySelectorAll('[data-cleanup-avatar]')];
+    const reviewHints = list.querySelectorAll('[data-cleanup-review]');
     const selected = () => [...cards.values()].filter(card => card.checked && !card.disabled);
     const sync = () => {
         for (const input of inputs) {
@@ -175,6 +179,9 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
             input.checked = card.checked;
             input.disabled = deleting || card.disabled;
         }
+        reviewHints.forEach((hint, index) => {
+            hint.hidden = groups[index].rows.some(card => card.checked);
+        });
         const count = selected().length;
         remove.disabled = deleting || count === 0;
         remove.textContent = `删除所选（${count} 张）`;
@@ -618,7 +625,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     <div class="wbo-cov-pane-note wbo-cov-shared-note">
                         <p>多张角色卡共用了同一本世界书。</p>
                         <p class="wbo-cov-shared-reason">原因可能是重复导入了同一张角色卡，或同时保留了新旧版本。</p>
-                        <button type="button" class="wbo-cov-action-pill" data-cleanup-shared>清理重复旧卡…</button>
+                        <button type="button" class="wbo-btn" data-cleanup-shared>批量清理重复旧卡</button>
                     </div>
                     <div class="wbo-cov-list-card wbo-cov-shared-list">${rowsHtml}</div>
                 `,
@@ -914,15 +921,14 @@ const restoreScanScrollForRerender = (saved) => {
 };
 
 const bindHandlers = () => {
-    const statusEl = modal.querySelector('#wbo-scan-status');
-        const setStatus = (msg, state = false) => {
-            const kind = state === true ? 'error' : (state === 'error' || state === 'success' ? state : 'info');
-            const cls = `wbo-ai-status wbo-scan-top-status${kind === 'error' ? ' is-error' : (kind === 'success' ? ' is-success' : '')}`;
-            if (statusEl instanceof HTMLElement) {
-                statusEl.textContent = msg;
-                statusEl.className = cls;
-                statusEl.hidden = !msg;
-        }
+    const setStatus = (msg, state = false) => {
+        const statusEl = modal.querySelector('#wbo-scan-status');
+        if (!statusEl) return;
+        const kind = state === true ? 'error' : state;
+        statusEl.textContent = msg;
+        statusEl.classList.toggle('is-error', kind === 'error');
+        statusEl.classList.toggle('is-success', kind === 'success');
+        statusEl.hidden = !msg;
     };
 
     const getScanScrollEl = () => {
@@ -982,19 +988,13 @@ const bindHandlers = () => {
         const savedScroll = captureScanScroll();
         body.innerHTML = renderModalBody();
         bindHandlers();
-            if (activeTabKey) {
-                const tabBtn = modal.querySelector(`[data-cov-tab="${CSS.escape(activeTabKey)}"]`);
-                if (tabBtn instanceof HTMLElement) tabBtn.click();
-            }
-            if (statusMsg) {
-                const kind = statusKind === true ? 'error' : (statusKind === 'error' || statusKind === 'success' ? statusKind : 'info');
-                const cls = `wbo-ai-status wbo-scan-top-status${kind === 'error' ? ' is-error' : (kind === 'success' ? ' is-success' : '')}`;
-                const nextStatus = modal.querySelector('#wbo-scan-status');
-                if (nextStatus instanceof HTMLElement) {
-                    nextStatus.textContent = statusMsg;
-                    nextStatus.className = cls;
-                nextStatus.hidden = false;
-            }
+        const tab = activeTabKey && modal.querySelector(`[data-cov-tab="${CSS.escape(activeTabKey)}"]`);
+        if (tab) tab.click();
+        if (statusMsg) setStatus(statusMsg, statusKind);
+        if (activeTabKey === 'shared' && !tab && statusMsg) {
+            // The old list anchor disappeared. Keep the completion message in view.
+            getScanScrollEl().scrollTop = 0;
+            return;
         }
         restoreScanScroll(savedScroll);
     };

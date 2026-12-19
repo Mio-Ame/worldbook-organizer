@@ -708,13 +708,14 @@
 .wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-text {
     display: flex !important;
     flex-direction: row !important;
-    align-items: center;
-    gap: 6px !important;
+    align-items: baseline;
+    gap: 8px !important;
 }
 .wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-title {
     display: block !important;
     flex: 0 0 auto;
     font-size: 13px !important;
+    font-weight: 600 !important;
     line-height: 16px !important;
     white-space: nowrap !important;
     overflow: visible !important;
@@ -724,6 +725,8 @@
     flex: 1 1 auto;
     min-width: 0;
     font-size: 11px !important;
+    color: inherit !important;
+    opacity: 0.65 !important;
     line-height: 16px !important;
     white-space: nowrap !important;
     overflow: hidden !important;

@@ -99,6 +99,6 @@ test('shared pane uses the new explanation, existing save-as action and an opt-i
     assert.doesNotMatch(source, /只更新了开场白|拆为独立书/);
     assert.match(source, /原因可能是重复导入了同一张角色卡，或同时保留了新旧版本。/);
     assert.match(source, /data-cov-import-rename=.*title="将自动另存为.*并仅绑定此卡，不覆盖旧书">独立另存</);
-    assert.match(source, /key: 'shared'[\s\S]*?data-cleanup-shared>清理重复旧卡…</);
+    assert.match(source, /key: 'shared'[\s\S]*?class="wbo-btn" data-cleanup-shared>批量清理重复旧卡</);
     assert.match(source, /<input type="checkbox" data-delete-chats>/);
 });
