@@ -199,6 +199,32 @@ test('withWorldbookWriteLock recovers after rejected write so queued writes cont
     assert.deepEqual(order, ['fail-1', 'ok-2']);
 });
 
+test('same-worldbook writes queued before a rejection still run in order', async () => {
+    const order = [];
+    let releaseFirst;
+    let firstStarted;
+    const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+    const started = new Promise((resolve) => { firstStarted = resolve; });
+    const first = withWorldbookWriteLock('QueuedRecoveryBook', async () => {
+        order.push('first-start');
+        firstStarted();
+        await firstGate;
+        order.push('first-reject');
+        throw new Error('first write failed');
+    });
+    const second = withWorldbookWriteLock('queuedrecoverybook', async () => {
+        order.push('second-start');
+        return 'second-result';
+    });
+
+    await started;
+    assert.deepEqual(order, ['first-start'], 'the case-insensitive waiter stays queued while the first write is active');
+    releaseFirst();
+    await assert.rejects(first, /first write failed/);
+    assert.equal(await second, 'second-result');
+    assert.deepEqual(order, ['first-start', 'first-reject', 'second-start']);
+});
+
 test('saveBookAsCopyDirect and saveImportedBookDirect reject illegal characters and case-insensitive collisions', async () => {
     const { saveBookAsCopyDirect, saveImportedBookDirect } = await import('../src/host-preset.js');
     const prevST = globalThis.SillyTavern;
