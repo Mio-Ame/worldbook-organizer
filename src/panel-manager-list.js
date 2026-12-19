@@ -893,11 +893,6 @@ export function createManagerList(panel, {
             }
         }
 
-        const manageGroupsBtn = overlay.querySelector('#wbo-mgr-manage-groups-btn');
-        if (manageGroupsBtn instanceof HTMLElement) {
-            manageGroupsBtn.hidden = !hasCustomGroups;
-        }
-
         const pills = [
             {
                 id: SPECIAL_GROUPS.DEFAULT,
@@ -922,9 +917,13 @@ export function createManagerList(panel, {
 
         const showGroupBar = pills.length > 1;
         const groupBarEl = overlay.querySelector('#wbo-mgr-groupbar');
-        const listCreateBtn = overlay.querySelector('#wbo-mgr-list-create-btn');
         if (groupBarEl instanceof HTMLElement) groupBarEl.hidden = !showGroupBar;
-        if (listCreateBtn instanceof HTMLElement) listCreateBtn.hidden = showGroupBar;
+
+        // 收藏或角色书也会显示筛选栏，只有自定义分组才需要独立的操作区。
+        const groupActions = overlay.querySelector('.wbo-mgr-group-actions');
+        const listCreateBtn = overlay.querySelector('#wbo-mgr-list-create-btn');
+        if (groupActions instanceof HTMLElement) groupActions.hidden = !hasCustomGroups;
+        if (listCreateBtn instanceof HTMLElement) listCreateBtn.hidden = hasCustomGroups;
 
         const pillsEl = overlay.querySelector('#wbo-mgr-pills');
         if (pillsEl) {

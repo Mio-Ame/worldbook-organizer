@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { addCustomGroup, classifyWorldbooks, installMockNativeFilterDom, normalizeSettings } from './core-prelude.mjs';
+import { createManagerList } from '../src/panel-manager-list.js';
+import { bindPanelCallbacks, disposePopoverGlobalListeners } from '../src/panel-window.js';
 
 const source = readFileSync(new URL('../src/panel-manager-list.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const binding = source.slice(source.indexOf('function syncManagerPillsExpansion('), source.indexOf('/**\n     * Refresh the Group Manager', source.indexOf('function syncManagerPillsExpansion(')));
@@ -42,4 +45,34 @@ test('showing the overflow toggle does not invalidate its own pill-width measure
     pills.clientWidth = 218;
     sync(overlay, false);
     assert.ok(writes > previous, 'a real available-width change still remeasures');
+});
+
+test('the create button follows custom groups even when favorites keep the filter bar visible', () => {
+    const { doc, restore } = installMockNativeFilterDom();
+    try {
+        doc.body.innerHTML = `<div id="wbo-manager-overlay">
+            <div id="wbo-mgr-groupbar"><div class="wbo-mgr-group-actions"></div></div>
+            <button id="wbo-mgr-list-create-btn" hidden></button>
+        </div>`;
+        const settings = normalizeSettings({ pinnedBooks: ['测试书'] });
+        bindPanelCallbacks({ getState: () => ({
+            settings, classification: classifyWorldbooks({ settings, worldNames: ['测试书'] }),
+        }) });
+        const { refreshManagerModalContent } = createManagerList({}, {});
+        const check = (hasGroups) => {
+            refreshManagerModalContent();
+            assert.equal(doc.getElementById('wbo-mgr-groupbar').hidden, false);
+            assert.equal(doc.querySelector('.wbo-mgr-group-actions').hidden, !hasGroups);
+            assert.equal(doc.getElementById('wbo-mgr-list-create-btn').hidden, hasGroups);
+        };
+        check(false);
+        addCustomGroup(settings, { name: '测试组' });
+        check(true);
+        settings.groups = [];
+        check(false);
+    } finally {
+        bindPanelCallbacks(null);
+        disposePopoverGlobalListeners();
+        restore();
+    }
 });

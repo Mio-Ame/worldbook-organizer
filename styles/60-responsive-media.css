@@ -149,13 +149,12 @@
         gap: 6px;
     }
     .wbo-mgr-group-actions {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        display: flex;
         gap: 6px;
         width: 100%;
     }
     .wbo-mgr-group-actions > .wbo-tool-btn {
-        width: 100% !important;
+        flex: 1 1 0;
         min-width: 0 !important;
     }
     .wbo-mgr-listbar {
