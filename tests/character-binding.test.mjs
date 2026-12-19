@@ -219,10 +219,58 @@ test('dedup binding-set verification fetches every card fresh and serially in lo
         return Response.json(cards.get(avatar));
     });
 
-    const result = await host.getPrimaryWorldbookBindingAvatarsForDedup('Source');
+    const result = await host.getPrimaryWorldbookBindingAvatarsForDedup('Source', {
+        expectedBindings: new Map([['first.png', 'Source'], ['second.png', 'Keep']]),
+    });
     assert.equal(result.ok, true);
     assert.deepEqual(result.avatars, ['first.png']);
     assert.equal(result.total, 2);
+    assert.deepEqual(result.bindingMismatches, []);
+    assert.deepEqual(result.bindings, [
+        { avatar: 'first.png', expected: 'Source', actual: 'Source', missing: false },
+        { avatar: 'second.png', expected: 'Keep', actual: 'Keep', missing: false },
+    ]);
     assert.equal(maxConcurrentReads, 1);
     assert.equal(reads, 2);
+});
+
+test('fresh final binding summaries detect changed, cleared, and missing rebind targets', async (t) => {
+    const first = { avatar: 'first.png', name: 'First', shallow: true };
+    const second = { avatar: 'second.png', name: 'Second', shallow: true };
+    const context = { characters: [first, second] };
+    const primaries = new Map([['first.png', 'Keep A'], ['second.png', 'Keep B']]);
+    const previousST = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => {
+        if (previousST === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = previousST;
+    });
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const avatar = JSON.parse(options.body).avatar_url;
+        return Response.json({ avatar, name: avatar, data: { extensions: { world: primaries.get(avatar) || '' } } });
+    });
+    const expectedBindings = new Map([['first.png', 'Keep A'], ['second.png', 'Keep B']]);
+    const checked = await host.getPrimaryWorldbookBindingAvatarsForDedup('Old', { expectedBindings });
+    assert.equal(checked.ok, true);
+    assert.deepEqual(checked.avatars, []);
+    assert.deepEqual(checked.bindingMismatches, []);
+
+    primaries.set('first.png', 'Third');
+    const changed = await host.getPrimaryWorldbookBindingAvatarsForDedup('Old', { expectedBindings });
+    assert.deepEqual(changed.bindingMismatches, [
+        { avatar: 'first.png', expected: 'Keep A', actual: 'Third', missing: false },
+    ]);
+
+    primaries.set('first.png', '');
+    const cleared = await host.getPrimaryWorldbookBindingAvatarsForDedup('Old', { expectedBindings });
+    assert.deepEqual(cleared.bindingMismatches, [
+        { avatar: 'first.png', expected: 'Keep A', actual: null, missing: false },
+    ]);
+
+    primaries.set('first.png', 'Keep A');
+    context.characters = [second];
+    const missing = await host.getPrimaryWorldbookBindingAvatarsForDedup('Old', { expectedBindings });
+    assert.deepEqual(missing.bindingMismatches, [
+        { avatar: 'first.png', expected: 'Keep A', actual: null, missing: true },
+    ]);
 });

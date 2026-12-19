@@ -107,6 +107,9 @@ test('dedup confirmation defaults to books only, offers mutually exclusive clean
     assert.match(source, /await refreshCharacterList\(\)/);
     assert.match(source, /await refreshDedupAfterDelete\(bookResult\.deleted \|\| \[\]\)/);
     assert.match(source, /rebindPrimaryWorldbookForDedup\(candidate\.avatar, targetName, name, getSettings\(\)\)/);
+    assert.match(source, /expectedBindings: deletePlan === 'rebind' \? expectedRebindings : null/);
+    assert.match(source, /const changedRebindings = finalBindings\.bindingMismatches \|\| \[\]/);
+    assert.match(source, /cleanupResult\.partialRebound\.push\(\{\s*candidate: moved\.candidate,/);
     assert.match(source, /samePrimaryBindingSet\(planned\.map\(\(candidate\) => candidate\.avatar\), bindingSnapshot\.avatars\)/);
     assert.match(source, /samePrimaryBindingSet\(expectedFinalSet, finalBindings\.avatars\)/);
     assert.match(source, /fetchWorldbookDirectoryNames\(\)/);

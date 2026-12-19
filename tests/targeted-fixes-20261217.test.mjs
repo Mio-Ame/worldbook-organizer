@@ -105,30 +105,30 @@ function sampleDedupBook() {
     };
 }
 
-async function openDedupFixture(dom, books, settings = {}, characters = []) {
+async function openDedupFixture(dom, books, settings = {}, characters = [], overrides = {}) {
     const prevST = globalThis.SillyTavern;
     const prevFetch = globalThis.fetch;
-    globalThis.SillyTavern = {
-        getContext: () => ({
+    const context = {
             getWorldInfoNames: () => [...books.keys()],
             characters,
             characterId: -1,
             extensionSettings: { worldbook_organizer: {} },
-        }),
-    };
-    globalThis.fetch = async (url, init = {}) => {
+            ...(overrides.context || {}),
+        };
+    globalThis.SillyTavern = { getContext: () => context };
+    globalThis.fetch = overrides.fetch || (async (url, init = {}) => {
         const { name } = init.body ? JSON.parse(init.body) : {};
         if (String(url).includes('/api/worldinfo/get')) {
             return { ok: books.has(name), status: books.has(name) ? 200 : 404, json: async () => clone(books.get(name) || { entries: {} }) };
         }
         return jsonResponse({ ok: true });
-    };
+    });
     const { normalizeSettings } = await import('./core-prelude.mjs');
     const { bindPanelCallbacks } = await import('../src/panel-window.js');
     const prevCallbacks = bindPanelCallbacks._callbacks;
     bindPanelCallbacks({
         getState: () => ({ settings: normalizeSettings(settings), worldNames: [...books.keys()] }),
-        onMutation: () => {},
+        onMutation: overrides.onMutation || (() => {}),
         onRescan: async () => {},
     });
     const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
@@ -218,6 +218,120 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
     } finally {
         fixture.close();
         dom.restore();
+    }
+});
+
+test('dedup rebind deletion rechecks every migrated card target before deleting the source', async () => {
+    const scenarios = [
+        { label: 'third book', mutateFirst: () => 'Third' },
+        { label: 'cleared binding', mutateFirst: () => '' },
+        { label: 'missing card', removeFirst: true },
+        { label: 'unchanged targets', normal: true },
+    ];
+
+    for (const scenario of scenarios) {
+        const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+        const books = new Map([
+            ['Original', sampleDedupBook()],
+            ['Original (1)', sampleDedupBook()],
+            ['Third', { entries: { 0: { uid: 0, comment: 'Different', content: 'Other branch body' } } }],
+        ]);
+        const characters = [
+            { avatar: 'first.png', name: 'First', date_added: '2025-11-10T14:32:00Z', data: { name: 'First', extensions: { world: 'Original' } } },
+            { avatar: 'second.png', name: 'Second', date_added: '2025-11-10T14:32:00Z', data: { name: 'Second', extensions: { world: 'Original' } } },
+        ];
+        const primaries = new Map([['first.png', 'Original'], ['second.png', 'Original']]);
+        const deleteCalls = [];
+        const toasts = [];
+        let mergeCount = 0;
+        const previousToastr = globalThis.toastr;
+        globalThis.toastr = {
+            warning: (message) => toasts.push(['warning', String(message)]),
+            success: (message) => toasts.push(['success', String(message)]),
+            error: (message) => toasts.push(['error', String(message)]),
+            info: (message) => toasts.push(['info', String(message)]),
+        };
+        const fixture = await openDedupFixture(dom, books, {}, characters, {
+            context: {
+                getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+                updateWorldInfoList: async () => {},
+                getCharacters: async () => {},
+                saveSettingsDebounced: () => {},
+            },
+            fetch: async (url, init = {}) => {
+                const body = init.body ? JSON.parse(init.body) : {};
+                if (url === '/api/worldinfo/get') {
+                    return jsonResponse(clone(books.get(body.name) || { entries: {} }), {
+                        ok: books.has(body.name), status: books.has(body.name) ? 200 : 404,
+                    });
+                }
+                if (url === '/api/worldinfo/list') return jsonResponse([...books.keys()].map((file_id) => ({ file_id })));
+                if (url === '/api/characters/get') {
+                    const avatar = body.avatar_url;
+                    return jsonResponse({ avatar, name: avatar, data: { extensions: { world: primaries.get(avatar) || '' } } });
+                }
+                if (url === '/api/characters/merge-attributes') {
+                    mergeCount += 1;
+                    const avatar = body.avatar;
+                    primaries.set(avatar, body.data.extensions.world);
+                    if (avatar === 'second.png' && !scenario.normal) {
+                        if (scenario.removeFirst) {
+                            characters.splice(characters.findIndex((card) => card.avatar === 'first.png'), 1);
+                        } else {
+                            primaries.set('first.png', scenario.mutateFirst());
+                        }
+                    }
+                    return jsonResponse({});
+                }
+                if (url === '/api/worldinfo/delete') {
+                    deleteCalls.push(body.name);
+                    books.delete(body.name);
+                    return jsonResponse({});
+                }
+                return jsonResponse({});
+            },
+        });
+
+        try {
+            fixture.handle.modal.querySelector('[data-dedup-start]').click();
+            await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+            const sourceCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+                .find((checkbox) => checkbox.value === 'Original');
+            sourceCheck.checked = true;
+            sourceCheck.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+            fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
+
+            const confirm = await waitFor(() => dom.doc.querySelector('[data-dedup-confirm-delete]'));
+            const plan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
+            assert.ok(plan, `${scenario.label}: rebind choice is available`);
+            dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
+            plan.checked = true;
+            plan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="first.png"]').value, 'Original (1)');
+            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="second.png"]').value, 'Original (1)');
+            toasts.length = 0;
+            confirm.click();
+            await waitFor(() => !dom.doc.querySelector('[data-dedup-confirm-delete]'));
+            await waitFor(() => toasts.length > 0);
+
+            assert.equal(mergeCount, 2, `${scenario.label}: both reviewed cards were migrated before final verification`);
+            if (scenario.normal) {
+                assert.deepEqual(deleteCalls, ['Original']);
+                assert.equal(books.has('Original'), false);
+                assert.ok(toasts.some(([kind, message]) => kind === 'success' && message.includes('删除 1 本世界书')));
+            } else {
+                assert.deepEqual(deleteCalls, [], `${scenario.label}: the changed target blocks source deletion`);
+                assert.equal(books.has('Original'), true);
+                assert.ok(toasts.some(([kind, message]) => kind === 'warning'
+                    && message.includes('删除 0 本世界书')
+                    && message.includes('改绑状态未确认')));
+            }
+        } finally {
+            fixture.close();
+            if (previousToastr === undefined) delete globalThis.toastr;
+            else globalThis.toastr = previousToastr;
+            dom.restore();
+        }
     }
 });
 

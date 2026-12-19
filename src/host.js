@@ -2577,14 +2577,28 @@ export async function fetchWorldbookDirectoryNames() {
 }
 
 /** Fresh, low-concurrency binding summary for the explicit dedup deletion guard. */
-export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onProgress } = {}) {
+export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onProgress, expectedBindings = null } = {}) {
     const cleanWorld = String(worldName ?? '').trim();
     if (!cleanWorld) return { ok: false, avatars: [], error: '世界书名称为空' };
     const characters = getCharactersInMemory();
     const targets = (Array.isArray(characters) ? characters : [])
         .map((card) => ({ avatar: String(card?.avatar ?? '').trim(), name: String(card?.name || card?.data?.name || '').trim() }))
         .filter((card) => card.avatar);
-    if (targets.length === 0) return { ok: true, avatars: [], total: 0 };
+    const expectedEntries = expectedBindings instanceof Map
+        ? [...expectedBindings.entries()]
+        : Object.entries(expectedBindings || {});
+    const expectedByAvatar = new Map(expectedEntries
+        .map(([avatar, primary]) => [String(avatar ?? '').trim(), String(primary ?? '').trim()])
+        .filter(([avatar]) => avatar));
+    if (targets.length === 0) {
+        return {
+            ok: true,
+            avatars: [],
+            total: 0,
+            bindings: [],
+            bindingMismatches: [...expectedByAvatar].map(([avatar, expected]) => ({ avatar, expected, actual: null, missing: true })),
+        };
+    }
 
     const batchSize = isLowMemMobile() ? 1 : 2;
     const scanned = [];
@@ -2610,6 +2624,15 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onP
         }
         if (done < targets.length) await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    const scannedByAvatar = new Map(scanned.map((card) => [card.avatar, card]));
+    const latestCharacters = getCharactersInMemory();
+    const latestAvatarSet = new Set((Array.isArray(latestCharacters) ? latestCharacters : [])
+        .map((card) => String(card?.avatar ?? '').trim()).filter(Boolean));
+    const bindings = [...expectedByAvatar].map(([avatar, expected]) => {
+        const live = scannedByAvatar.get(avatar);
+        if (!live || !latestAvatarSet.has(avatar)) return { avatar, expected, actual: null, missing: true };
+        return { avatar, expected, actual: live.primary, missing: false };
+    });
     return {
         ok: true,
         avatars: scanned
@@ -2617,6 +2640,8 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, { onP
             .map((card) => String(card.avatar ?? '').trim())
             .filter(Boolean),
         total: done,
+        bindings,
+        bindingMismatches: bindings.filter((binding) => binding.missing || binding.actual !== binding.expected),
     };
 }
 
