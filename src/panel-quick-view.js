@@ -408,7 +408,13 @@ function syncManagerComboStripUi() {
 function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切换组合', recordUndo = true } = {}) {
     const res = setGlobalWorldsBatch(targetBooks, { mode });
     if (!res.ok) {
-        showToast('warning', '未找到原生全局世界书选择框 (#world_info)');
+        if (res.reason === 'missing-books') {
+            showToast('warning', `组合中有 ${res.missing.length} 本世界书当前不可用，已保留现有全局选择`);
+        } else if (res.reason === 'invalid-targets') {
+            showToast('warning', `组合包含 ${res.invalidCount} 个无效目标，已保留现有全局选择`);
+        } else {
+            showToast('warning', '当前全局世界书选择框不可用，已保留现有全局选择');
+        }
         return res;
     }
     if (res.changed && recordUndo) {
