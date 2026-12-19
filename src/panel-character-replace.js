@@ -2,11 +2,15 @@ import { extractWorldbookEntriesForStitchFromPayload, showToast } from './host.j
 import { deepClone } from './core.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
 import { isPhoneLike } from './core/env.js';
-import { createReplacementDraft, pairReplacementEntries, readReplacementCard, readReplacementCardFile } from './character-replace-card.js';
+import {
+    buildReplacementWorldbookUidMap, composeReplacementCharacterCard, createReplacementDraft, getReplacementUidTargetSet,
+    pairReplacementEntries, readReplacementCard, readReplacementCardFile,
+} from './character-replace-card.js';
 import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
 import { createReplacementMigrationManager } from './character-replace-migrations.js';
 
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
+import { mountReplacementSections } from './character-replace-sections.js';
 import {
     bindReplacementChild, keepReplaceDialogOpenOnFileCancel, matchReplacementButtonStyle, watchCharacterReplaceDialogs,
 } from './character-replace-dialog.js';
@@ -26,8 +30,9 @@ function replacementPickerMarkup(text, mode = 'reselect') {
 async function preparePreview(avatar, file) {
     const incoming = await readReplacementCard(file);
     const source = await readReplacementWorldbook(avatar, incoming);
+    const { parseGreetingCommentTags } = await import('./entry-groups/core.js');
     const { mountEntryCompareDiffView } = await import('./panel-stitch-diff.js');
-    return { incoming, source, mountEntryCompareDiffView };
+    return { incoming, source, mountEntryCompareDiffView, parseGreetingCommentTags };
 }
 
 function openReplacementComparison(nativeDialog, avatar, signal, preview) {
@@ -36,19 +41,29 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let confirming = false;
     let finished = false;
     let closed = false;
+    let activeSection = 'worldbook';
+    let sectionsView = null;
     const lifecycle = new AbortController();
-    const { overlay, modal } = createSubModal('新旧世界书缝合', `
+    const { overlay, modal } = createSubModal('角色替换前对比', `
+        <div class="wbo-replace-segment-tabs" data-wbo-replace-segments role="tablist" aria-label="新旧角色卡差异">
+            <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="worldbook" role="tab" aria-selected="true">世界书</button>
+            <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="greetings" role="tab" aria-selected="false">开场白</button>
+            <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="settings" role="tab" aria-selected="false">设定与扩展</button>
+        </div>
+        <p class="wbo-replace-history-note" data-wbo-replace-history-note>原地替换会保留当前角色的全部历史聊天记录</p>
         <p class="wbo-replace-db-skip-note" data-wbo-replace-db-skip hidden></p>
         <p class="wbo-replace-status" data-wbo-replace-status role="status"></p>
         <div class="wbo-stitch-root wbo-replace-overview" data-wbo-replace-overview></div>
+        <div class="wbo-replace-section-root" data-wbo-replace-card-sections hidden></div>
         <div class="wbo-diffview-root" data-wbo-replace-diff hidden></div>
         <div class="wbo-modal-footer wbo-footer-pair">
+            <label class="wbo-replace-keep-avatar"><input type="checkbox" class="wbo-stitch-checkbox" data-wbo-replace-keep-avatar>保留旧角色头像</label>
             <button type="button" class="wbo-btn" data-wbo-replace-merge disabled>保存到旧世界书</button>
             <button type="button" class="wbo-btn" data-wbo-replace-confirm disabled>用新卡替换角色</button>
         </div>
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
-        onCleanup: () => { closed = true; view?.destroy(); lifecycle.abort(); },
+        onCleanup: () => { closed = true; view?.destroy(); sectionsView?.destroy?.(); lifecycle.abort(); },
         closeProtection: {
             isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes || view?.isCloseProtected())),
             requestClose: () => diffRoot?.hidden === false && view ? view.close() : close(),
@@ -60,10 +75,14 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const status = modal.querySelector('[data-wbo-replace-status]');
     const dbSkipNote = modal.querySelector('[data-wbo-replace-db-skip]');
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
+    const segmentTabs = modal.querySelector('[data-wbo-replace-segments]');
+    const historyNote = modal.querySelector('[data-wbo-replace-history-note]');
+    const cardSectionsRoot = modal.querySelector('[data-wbo-replace-card-sections]');
+    const keepAvatar = modal.querySelector('[data-wbo-replace-keep-avatar]');
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
     const replace = modal.querySelector('[data-wbo-replace-confirm]');
     const outerFooter = modal.querySelector('.wbo-modal-footer');
-    let source, incoming, left, right, mountEntryCompareDiffView;
+    let source, incoming, left, right, mountEntryCompareDiffView, parseGreetingCommentTags;
     let migrations = createReplacementMigrationManager();
 
     const openInPluginConfirm = (message, { confirmText = '确定', danger = false } = {}) => new Promise((resolve) => {
@@ -106,6 +125,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     keepReplaceDialogOpenOnFileCancel(input, lifecycle.signal);
     const updateActions = () => {
         input.disabled = busy || finished;
+        keepAvatar.disabled = busy || finished;
         saveOld.disabled = busy || finished || !left?.changes;
         replace.disabled = busy || finished || !right;
     };
@@ -113,6 +133,49 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const overviewRoot = modal.querySelector('[data-wbo-replace-overview]');
     const extract = extractWorldbookEntriesForStitchFromPayload;
     const getPairs = () => pairReplacementEntries(extract(left.draft), extract(right.draft));
+    const getUidMapping = () => {
+        const oldEntries = extract(left?.draft || { entries: {} });
+        const newEntries = extract(right?.draft || { entries: {} });
+        const migrationsNow = migrations.values();
+        return {
+            uidMap: buildReplacementWorldbookUidMap(oldEntries, newEntries, migrationsNow),
+            targetUids: getReplacementUidTargetSet(right?.draft),
+            targetBook: right?.draft || { entries: {} },
+        };
+    };
+
+    function renderSectionTabs() {
+        const worldbookCount = left && right ? getPairs().filter(pair => pair.status !== 'same').length : 0;
+        const counts = { worldbook: worldbookCount, ...(sectionsView?.getCounts?.() || { greetings: 0, settings: 0 }) };
+        const labels = { worldbook: '世界书', greetings: '开场白', settings: '设定与扩展' };
+        segmentTabs.querySelectorAll('[data-replace-section-tab]').forEach((button) => {
+            const key = button.dataset.replaceSectionTab;
+            const count = Number(counts[key]) || 0;
+            button.textContent = count ? `${labels[key]} · ${count} 项` : `${labels[key]} · 无变化`;
+            button.setAttribute('aria-selected', key === activeSection ? 'true' : 'false');
+            button.classList.toggle('is-active', key === activeSection);
+        });
+    }
+
+    function setActiveSection(section) {
+        activeSection = ['worldbook', 'greetings', 'settings'].includes(section) ? section : 'worldbook';
+        overviewRoot.hidden = activeSection !== 'worldbook';
+        cardSectionsRoot.hidden = activeSection === 'worldbook';
+        sectionsView?.setView?.(activeSection);
+        renderSectionTabs();
+    }
+
+    function refreshSections() {
+        if (!sectionsView || !source || !incoming) return;
+        sectionsView.update({ oldCard: source.oldCard, newCard: incoming.card, parseTags: parseGreetingCommentTags, ...getUidMapping() });
+        renderSectionTabs();
+    }
+
+    segmentTabs.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-replace-section-tab]');
+        if (!button || !segmentTabs.contains(button) || busy || diffRoot.hidden === false) return;
+        setActiveSection(button.dataset.replaceSectionTab);
+    }, { signal: lifecycle.signal });
     const refreshOverview = mountReplacementStitchOverview(overviewRoot, openEntry, {
         getMigrations: () => migrations.values(),
         getEntry: (side, uid) => {
@@ -130,6 +193,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     function refreshAfterDraftMigration() {
         updateActions();
         if (source) refreshOverview(getPairs(), source);
+        refreshSections();
     }
 
     function migrateEntry(side, uid) {
@@ -192,16 +256,21 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         view = null;
         modal.classList.remove('is-mobile-editor-focus');
         reselectControl.hidden = false;
+        segmentTabs.hidden = false;
+        historyNote.hidden = false;
         if (outerFooter) outerFooter.hidden = false;
         diffRoot.replaceChildren();
         diffRoot.hidden = true;
-        overviewRoot.hidden = false;
+        setActiveSection(activeSection);
         refreshOverview(getPairs(), source, { resetFilter });
     }
 
     function openEntry(pairs, initialIndex) {
         if (busy || !pairs[initialIndex]) return;
         overviewRoot.hidden = true;
+        cardSectionsRoot.hidden = true;
+        segmentTabs.hidden = true;
+        historyNote.hidden = true;
         diffRoot.hidden = false;
         reselectControl.hidden = true;
         if (outerFooter) outerFooter.hidden = true;
@@ -218,6 +287,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             onSaveDraftPatch: (side, uid, patch) => {
                 const result = (side === 'left' ? left : right).patch(uid, patch);
                 updateActions();
+                refreshSections();
                 return result;
             },
             onCreateDraftEntry: (side, patch, sourceUid) => {
@@ -228,6 +298,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 const result = draft.add(patch, from.raw(sourceUid));
                 if (result.ok) migrations.track(sourceSide, sourceUid, side, result.uid, { left, right });
                 updateActions();
+                refreshSections();
                 return result;
             },
             onClose: () => {
@@ -247,6 +318,13 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         right = nextRight;
         migrations = createReplacementMigrationManager();
         mountEntryCompareDiffView = mountDiff;
+        parseGreetingCommentTags = preview.parseGreetingCommentTags;
+        sectionsView?.destroy?.();
+        sectionsView = mountReplacementSections(cardSectionsRoot, {
+            oldCard: source.oldCard, newCard: incoming.card, parseTags: parseGreetingCommentTags, ...getUidMapping(),
+        });
+        activeSection = 'worldbook';
+        keepAvatar.checked = false;
         const skippedDatabaseCount = Number(bookSource.skippedDatabaseCount) || 0;
         if (dbSkipNote) {
             dbSkipNote.hidden = skippedDatabaseCount < 1;
@@ -258,6 +336,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         showOverview({ resetFilter: true });
         status.textContent = '';
         updateActions();
+        renderSectionTabs();
     };
     input.addEventListener('change', () => {
         const file = input.files?.[0];
@@ -285,9 +364,16 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         try {
         const replacing = mode === 'replace';
         const cardName = incoming.card.data.name || incoming.file.name;
+        const keepOldAvatar = Boolean(keepAvatar.checked);
+        const uidState = getUidMapping();
+        const composition = composeReplacementCharacterCard({
+            oldCard: source.oldCard, newCard: incoming.card, choices: sectionsView?.getChoices?.() || {},
+            parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
+        });
+        const invalidCount = composition.invalidGreetingUids.length;
         const confirmed = await openInPluginConfirm(
             replacing
-                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。`
+                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白中有 ${invalidCount} 个失效 UID，替换后会保留原注释并无法关联新书条目。` : ''}`
                 : source.oldBookFromBinding
                     ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
                     : '为当前旧角色创建并绑定一本新的世界书？',
@@ -299,7 +385,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         status.textContent = '正在保存…';
         try {
             if (replacing) {
-                const result = await commitReplacementCard(source, incoming, right.draft);
+                const result = await commitReplacementCard(source, incoming, right.draft, { card: composition.card, keepAvatar: keepOldAvatar });
                 showToast('success', '角色已替换并绑定「' + result.name + '」。' + (result.chatRestored ? '' : '请手动重开原聊天。'));
                 finished = true;
                 closeSubModal({ overlay });
@@ -320,6 +406,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 }
                 left = createReplacementDraft(source.oldBook);
                 migrations = createReplacementMigrationManager();
+                refreshSections();
                 saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
                 showOverview();
                 status.textContent = '旧世界书已保存，可继续用新卡替换角色。';

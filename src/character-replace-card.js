@@ -110,14 +110,42 @@ function encodeCardChunk(key, card) {
     return raw;
 }
 
-export function prepareReplacementFile(preview, bookName) {
+export function prepareReplacementFile(preview, bookName, { card = null, avatarPreview = null } = {}) {
+    const cardToWrite = bindCard(card || preview.card, bookName);
+    if (avatarPreview?.format === 'png' && Array.isArray(avatarPreview.chunks)) {
+        const incomingKeys = preview.format === 'png'
+            ? [...new Set(preview.chunks.filter((chunk) => (chunk.key === 'chara' || chunk.key === 'ccv3') && chunk.separator >= 0).map((chunk) => chunk.key))]
+            : ['ccv3'];
+        const encodedByKey = new Map(incomingKeys.map((key) => [key, encodeCardChunk(key, cardToWrite)]));
+        const usedKeys = new Set();
+        const blocks = [];
+        for (const chunk of avatarPreview.chunks) {
+            if (chunk.key === 'chara' || chunk.key === 'ccv3') {
+                if (!usedKeys.has(chunk.key) && encodedByKey.has(chunk.key)) {
+                    blocks.push(encodedByKey.get(chunk.key));
+                    usedKeys.add(chunk.key);
+                }
+                continue;
+            }
+            if (chunk.type === 'IEND') {
+                for (const [key, encoded] of encodedByKey) {
+                    if (!usedKeys.has(key)) {
+                        blocks.push(encoded);
+                        usedKeys.add(key);
+                    }
+                }
+            }
+            blocks.push(chunk.raw);
+        }
+        return new File([Uint8Array.from(pngSignature), ...blocks], preview.file.name.replace(/\.json$/i, '.png'), { type: 'image/png' });
+    }
     if (preview.format === 'json') {
-        return new File([JSON.stringify(bindCard(preview.card, bookName))], preview.file.name, { type: 'application/json' });
+        return new File([JSON.stringify(cardToWrite)], preview.file.name, { type: 'application/json' });
     }
     const blocks = preview.chunks.map(chunk => {
         if (chunk.key !== 'chara' && chunk.key !== 'ccv3') return chunk.raw;
         try {
-            return encodeCardChunk(chunk.key, bindCard(decodeCardChunk(chunk), bookName));
+            return encodeCardChunk(chunk.key, cardToWrite);
         } catch {
             return chunk.raw;
         }
@@ -214,4 +242,396 @@ export function summarizeReplacementEntries(pairs) {
     const totals = { same: 0, modified: 0, oldOnly: 0, newOnly: 0 };
     for (const { status } of pairs) totals[status]++;
     return totals;
+}
+
+const REPLACEMENT_SETTING_FIELDS = Object.freeze([
+    'description', 'personality', 'scenario', 'system_prompt', 'post_history_instructions',
+]);
+const REPLACEMENT_SETTING_LABELS = Object.freeze({
+    description: '角色描述', personality: '性格', scenario: '场景',
+    system_prompt: '系统提示', post_history_instructions: '历史后指令',
+});
+
+function replacementCardData(card) {
+    return card?.data && typeof card.data === 'object' && !Array.isArray(card.data) ? card.data : {};
+}
+
+function cardGreetingSource(card) {
+    const data = replacementCardData(card);
+    const first = data.first_mes ?? card?.first_mes ?? '';
+    const alts = data.alternate_greetings ?? card?.alternate_greetings ?? [];
+    return [String(first ?? ''), ...(Array.isArray(alts) ? alts.map((value) => String(value ?? '')) : [])];
+}
+
+function normalizedGreetingText(value) {
+    return String(value ?? '').replace(/<!---[\s\S]*?-->|<!--[\s\S]*?-->/g, '')
+        .replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+}
+
+function tokenSimilarity(a, b) {
+    const tokens = (value) => {
+        const compact = [...String(value ?? '').toLocaleLowerCase()].filter((char) => /[\p{L}\p{N}]/u.test(char));
+        if (compact.length < 3) return compact;
+        const grams = [];
+        for (let index = 0; index <= compact.length - 3; index++) grams.push(compact.slice(index, index + 3).join(''));
+        return grams;
+    };
+    const left = tokens(a);
+    const right = tokens(b);
+    if (!left.length || !right.length) return 0;
+    const leftSet = new Set(left);
+    const rightSet = new Set(right);
+    let overlap = 0;
+    for (const token of leftSet) if (rightSet.has(token)) overlap++;
+    return overlap / (leftSet.size + rightSet.size - overlap);
+}
+
+function stableJson(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+}
+
+function recordIdentity(record, nameKey) {
+    const id = String(record?.id ?? '').trim();
+    const name = String(record?.[nameKey] ?? '').trim();
+    return { id, name };
+}
+
+function alignReplacementRecords(oldRecords, newRecords, nameKey, equalForDiff = (left, right) => stableJson(left) === stableJson(right)) {
+    const oldItems = Array.isArray(oldRecords) ? oldRecords : [];
+    const newItems = Array.isArray(newRecords) ? newRecords : [];
+    const oldUsed = new Set();
+    const newUsed = new Set();
+    const links = [];
+    const candidates = [];
+    for (let oi = 0; oi < oldItems.length; oi++) {
+        const oldIdentity = recordIdentity(oldItems[oi], nameKey);
+        for (let ni = 0; ni < newItems.length; ni++) {
+            const newIdentity = recordIdentity(newItems[ni], nameKey);
+            if (oldIdentity.id && newIdentity.id && oldIdentity.id === newIdentity.id) {
+                candidates.push({ oi, ni, score: 1000 - Math.abs(oi - ni) });
+            } else if (oldIdentity.name && newIdentity.name && oldIdentity.name.toLocaleLowerCase() === newIdentity.name.toLocaleLowerCase()) {
+                candidates.push({ oi, ni, score: 500 - Math.abs(oi - ni) });
+            }
+        }
+    }
+    candidates.sort((a, b) => b.score - a.score || a.oi - b.oi || a.ni - b.ni);
+    for (const candidate of candidates) {
+        if (oldUsed.has(candidate.oi) || newUsed.has(candidate.ni)) continue;
+        oldUsed.add(candidate.oi);
+        newUsed.add(candidate.ni);
+        links.push(candidate);
+    }
+    const oldRemaining = oldItems.map((_, index) => index).filter((index) => !oldUsed.has(index));
+    const newRemaining = newItems.map((_, index) => index).filter((index) => !newUsed.has(index));
+    for (let index = 0; index < Math.min(oldRemaining.length, newRemaining.length); index++) {
+        const oi = oldRemaining[index];
+        const ni = newRemaining[index];
+        const oldIdentity = recordIdentity(oldItems[oi], nameKey);
+        const newIdentity = recordIdentity(newItems[ni], nameKey);
+        if ((oldIdentity.id || oldIdentity.name) && (newIdentity.id || newIdentity.name)) continue;
+        oldUsed.add(oi);
+        newUsed.add(ni);
+        links.push({ oi, ni, score: 1 });
+    }
+    const rows = links.map(({ oi, ni }) => ({
+        key: `o${oi}-n${ni}`, old: oldItems[oi], new: newItems[ni], oldIndex: oi, newIndex: ni,
+        status: equalForDiff(oldItems[oi], newItems[ni]) ? 'same' : 'modified',
+    }));
+    for (let oi = 0; oi < oldItems.length; oi++) {
+        if (!oldUsed.has(oi)) rows.push({ key: `o${oi}-none`, old: oldItems[oi], new: null, oldIndex: oi, newIndex: -1, status: 'oldOnly' });
+    }
+    for (let ni = 0; ni < newItems.length; ni++) {
+        if (!newUsed.has(ni)) rows.push({ key: `none-n${ni}`, old: null, new: newItems[ni], oldIndex: -1, newIndex: ni, status: 'newOnly' });
+    }
+    return rows.sort((a, b) => {
+        if (a.newIndex >= 0 && b.newIndex >= 0) return a.newIndex - b.newIndex || a.oldIndex - b.oldIndex;
+        if (a.newIndex >= 0) return -1;
+        if (b.newIndex >= 0) return 1;
+        return a.oldIndex - b.oldIndex;
+    });
+}
+
+function greetingTitle(text, parseTags) {
+    try { return String(parseTags?.(text)?.title || '').trim(); } catch { return ''; }
+}
+
+function greetingSimilarity(oldText, newText, oldTags, newTags) {
+    const oldTitle = greetingTitle(oldText, oldTags);
+    const newTitle = greetingTitle(newText, newTags);
+    if (oldTitle && newTitle && oldTitle.toLocaleLowerCase() === newTitle.toLocaleLowerCase()) return 100;
+    const oldBody = normalizedGreetingText(oldText);
+    const newBody = normalizedGreetingText(newText);
+    if (oldBody && newBody && oldBody === newBody) return 95;
+    const titleScore = oldTitle && newTitle ? tokenSimilarity(oldTitle, newTitle) : 0;
+    const bodyScore = tokenSimilarity(oldBody, newBody);
+    return Math.max(titleScore * 62 + bodyScore * 35, bodyScore * 78);
+}
+
+/** Align first messages by position, then alternate greetings by tagged title/body with order fallback. */
+export function alignReplacementGreetings(oldCard, newCard, parseTags) {
+    const oldGreetings = cardGreetingSource(oldCard);
+    const newGreetings = cardGreetingSource(newCard);
+    const pairs = [{ oldIndex: 0, newIndex: 0, oldText: oldGreetings[0], newText: newGreetings[0] }];
+    const oldUsed = new Set([0]);
+    const newUsed = new Set([0]);
+    const candidates = [];
+    for (let oi = 1; oi < oldGreetings.length; oi++) {
+        for (let ni = 1; ni < newGreetings.length; ni++) {
+            const similarity = greetingSimilarity(oldGreetings[oi], newGreetings[ni], parseTags, parseTags);
+            if (similarity >= 44) candidates.push({ oi, ni, score: similarity - Math.abs(oi - ni) * 0.1 });
+        }
+    }
+    candidates.sort((a, b) => b.score - a.score || a.oi - b.oi || a.ni - b.ni);
+    for (const candidate of candidates) {
+        if (oldUsed.has(candidate.oi) || newUsed.has(candidate.ni)) continue;
+        oldUsed.add(candidate.oi);
+        newUsed.add(candidate.ni);
+        pairs.push({ oldIndex: candidate.oi, newIndex: candidate.ni, oldText: oldGreetings[candidate.oi], newText: newGreetings[candidate.ni] });
+    }
+    const oldRemaining = oldGreetings.map((_, index) => index).filter((index) => index > 0 && !oldUsed.has(index));
+    const newRemaining = newGreetings.map((_, index) => index).filter((index) => index > 0 && !newUsed.has(index));
+    for (let index = 0; index < Math.min(oldRemaining.length, newRemaining.length); index++) {
+        const oi = oldRemaining[index];
+        const ni = newRemaining[index];
+        const oldTitle = greetingTitle(oldGreetings[oi], parseTags);
+        const newTitle = greetingTitle(newGreetings[ni], parseTags);
+        const bodySimilarity = tokenSimilarity(normalizedGreetingText(oldGreetings[oi]), normalizedGreetingText(newGreetings[ni]));
+        if (oldTitle && newTitle && oldTitle.toLocaleLowerCase() !== newTitle.toLocaleLowerCase() && bodySimilarity < 0.25) continue;
+        oldUsed.add(oi);
+        newUsed.add(ni);
+        pairs.push({ oldIndex: oi, newIndex: ni, oldText: oldGreetings[oi], newText: newGreetings[ni] });
+    }
+    for (let oi = 0; oi < oldGreetings.length; oi++) {
+        if (!oldUsed.has(oi)) pairs.push({ oldIndex: oi, newIndex: -1, oldText: oldGreetings[oi], newText: null });
+    }
+    for (let ni = 0; ni < newGreetings.length; ni++) {
+        if (!newUsed.has(ni)) pairs.push({ oldIndex: -1, newIndex: ni, oldText: null, newText: newGreetings[ni] });
+    }
+    return pairs.map((pair) => ({
+        ...pair,
+        key: `g-o${pair.oldIndex}-n${pair.newIndex}`,
+        title: greetingTitle(pair.newText ?? pair.oldText, parseTags),
+        status: pair.oldIndex < 0 ? 'newOnly' : pair.newIndex < 0 ? 'oldOnly'
+            : pair.oldText === pair.newText ? 'same' : 'modified',
+    })).sort((a, b) => {
+        if (a.newIndex >= 0 && b.newIndex >= 0) return a.newIndex - b.newIndex || a.oldIndex - b.oldIndex;
+        if (a.newIndex >= 0) return -1;
+        if (b.newIndex >= 0) return 1;
+        return a.oldIndex - b.oldIndex;
+    });
+}
+
+export function compareReplacementSettings(oldCard, newCard) {
+    const oldData = replacementCardData(oldCard);
+    const newData = replacementCardData(newCard);
+    return REPLACEMENT_SETTING_FIELDS.flatMap((field) => {
+        const oldValue = String(oldData[field] ?? '');
+        const newValue = String(newData[field] ?? '');
+        return oldValue === newValue ? [] : [{ field, label: REPLACEMENT_SETTING_LABELS[field], oldValue, newValue, status: 'modified' }];
+    });
+}
+
+function compareTavernScriptData(left, right) {
+    const fields = ['id', 'name', 'enabled', 'content', 'button', 'data'];
+    return stableJson(Object.fromEntries(fields.map((field) => [field, left?.[field]])))
+        === stableJson(Object.fromEntries(fields.map((field) => [field, right?.[field]])));
+}
+
+function scriptRows(oldList, newList, nameKey, prefix, compare = (left, right) => stableJson(left) === stableJson(right)) {
+    return alignReplacementRecords(oldList, newList, nameKey, compare).map((row, index) => ({
+        ...row, key: `${prefix}:${row.key}:${index}`,
+        name: row.new?.[nameKey] || row.old?.[nameKey] || row.new?.id || row.old?.id || `脚本 ${index + 1}`,
+    }));
+}
+
+export function getReplacementScriptSections(oldCard, newCard) {
+    const oldExtensions = replacementCardData(oldCard).extensions || {};
+    const newExtensions = replacementCardData(newCard).extensions || {};
+    const regex = scriptRows(oldExtensions.regex_scripts, newExtensions.regex_scripts, 'scriptName', 'regex');
+    const oldLocations = getTavernScriptArrays(oldExtensions.tavern_helper);
+    const newLocations = getTavernScriptArrays(newExtensions.tavern_helper);
+    const oldByPath = new Map(oldLocations.map((item) => [item.path, item.items]));
+    const newByPath = new Map(newLocations.map((item) => [item.path, item.items]));
+    const tavern = [...new Set([...oldByPath.keys(), ...newByPath.keys()])].flatMap((path) =>
+        scriptRows(oldByPath.get(path), newByPath.get(path), 'name', `tavern:${path}`, compareTavernScriptData));
+    return { regex, tavern };
+}
+
+function getTavernScriptArrays(root) {
+    const found = [];
+    const seen = new Set();
+    const walk = (value, path) => {
+        if (!value || typeof value !== 'object' || seen.has(value)) return;
+        seen.add(value);
+        if (Array.isArray(value)) {
+            if (value.some((item) => item && typeof item === 'object' && item.type === 'script')) {
+                found.push({
+                    path,
+                    items: value.filter((item) => item && typeof item === 'object' && item.type === 'script'),
+                    raw: value,
+                });
+            }
+            value.forEach((item, index) => walk(item, `${path}[${index}]`));
+            return;
+        }
+        for (const [key, item] of Object.entries(value)) walk(item, path ? `${path}.${key}` : key);
+    };
+    walk(root, '');
+    return found;
+}
+
+function setPathValue(root, path, value) {
+    if (!path) return value;
+    const tokens = path.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+    let parent = root;
+    for (const token of tokens.slice(0, -1)) parent = parent?.[token];
+    if (parent && tokens.length) parent[tokens.at(-1)] = value;
+    return root;
+}
+
+function mergeScriptArray(oldArray, newArray, nameKey, prefix, choices, compare = stableJson, isManaged = (item) => item && typeof item === 'object') {
+    const oldScripts = (Array.isArray(oldArray) ? oldArray : []).filter(isManaged);
+    const newScripts = (Array.isArray(newArray) ? newArray : []).filter(isManaged);
+    const rows = scriptRows(oldScripts, newScripts, nameKey, prefix, compare);
+    const selectedByNewIndex = new Map();
+    const retainedOldOnly = [];
+    for (const row of rows) {
+        const choice = choices?.[row.key] || (row.new ? 'new' : 'skip');
+        if (row.newIndex >= 0) {
+            if (choice !== 'skip') selectedByNewIndex.set(row.newIndex, deepClone(choice === 'old' && row.old ? row.old : row.new));
+        } else if (row.old && choice === 'old') retainedOldOnly.push(deepClone(row.old));
+    }
+    let managedIndex = 0;
+    const merged = [];
+    for (const item of Array.isArray(newArray) ? newArray : []) {
+        if (isManaged(item)) {
+            const replacement = selectedByNewIndex.get(managedIndex++);
+            if (replacement) merged.push(replacement);
+        } else {
+            merged.push(deepClone(item));
+        }
+    }
+    return [...merged, ...retainedOldOnly];
+}
+
+function mergeTavernHelperScripts(oldHelper, newHelper, choices) {
+    const oldCopy = deepClone(oldHelper && typeof oldHelper === 'object' ? oldHelper : {});
+    const newCopy = deepClone(newHelper && typeof newHelper === 'object' ? newHelper : {});
+    const oldLocations = getTavernScriptArrays(oldCopy);
+    const newLocations = getTavernScriptArrays(newCopy);
+    const oldByPath = new Map(oldLocations.map((item) => [item.path, item.raw]));
+    const newByPath = new Map(newLocations.map((item) => [item.path, item.raw]));
+    const allPaths = [...new Set([...oldByPath.keys(), ...newByPath.keys()])];
+    let result = newCopy;
+    let firstArrayPath = newLocations[0]?.path || '';
+    for (const path of allPaths) {
+        const nextArray = mergeScriptArray(oldByPath.get(path), newByPath.get(path), 'name', `tavern:${path}`, choices?.tavern,
+            compareTavernScriptData, (item) => item && typeof item === 'object' && item.type === 'script');
+        if (newByPath.has(path)) result = setPathValue(result, path, nextArray);
+        else if (firstArrayPath) {
+            const current = firstArrayPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean).reduce((value, key) => value?.[key], result);
+            const oldOnly = nextArray.filter((item) => item?.type === 'script');
+            result = setPathValue(result, firstArrayPath, [...(Array.isArray(current) ? current : []), ...oldOnly]);
+        } else if (oldLocations.length) {
+            const nextScripts = nextArray.filter((item) => item?.type === 'script');
+            if (Array.isArray(result)) return [...result, ...nextScripts];
+            if (result && typeof result === 'object') result.scripts = [...nextScripts];
+            firstArrayPath = 'scripts';
+        }
+    }
+    return result;
+}
+
+function replaceGreetingUidTags(text, uidMap, targetUids, parseTags) {
+    const raw = String(text ?? '');
+    const invalid = new Set();
+    const parserData = (() => { try { return parseTags?.(raw) || {}; } catch { return {}; } })();
+    const replacements = [
+        ['lore', Array.isArray(parserData.loreUids) ? parserData.loreUids : []],
+        ['exclude', Array.isArray(parserData.excludeUids) ? parserData.excludeUids : []],
+    ];
+    let result = raw;
+    for (const [name, uids] of replacements) {
+        if (!uids.length) continue;
+        const re = new RegExp(`<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*[\\d,\\s\\u3000，]+[\\s\\u3000]*-?-->`, 'i');
+        const mapped = uids.map((uid) => {
+            const target = uidMap instanceof Map ? uidMap.get(String(uid)) : uidMap?.[String(uid)];
+            if (target != null && targetUids.has(String(target))) return String(target);
+            if (targetUids.has(String(uid))) return String(uid);
+            invalid.add(`${name}:${uid}`);
+            return String(uid);
+        });
+        result = result.replace(re, (tag) => {
+            const prefix = tag.match(new RegExp(`^(<!---?[\\s\\u3000]*${name}[\\s\\u3000]*[:：][\\s\\u3000]*)`, 'i'))?.[1] || tag;
+            const suffix = tag.match(/([\s\u3000]*-?-->)$/)?.[1] || '-->';
+            return `${prefix}${mapped.join(', ')}${suffix}`;
+        });
+    }
+    return { text: result, invalidUids: [...invalid] };
+}
+
+export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}, parseTags, uidMap = new Map(), targetUids = new Set() }) {
+    const result = deepClone(newCard);
+    const oldData = replacementCardData(oldCard);
+    const newData = replacementCardData(result);
+    const oldGreetings = cardGreetingSource(oldCard);
+    const newGreetings = cardGreetingSource(result);
+    const greetingPairs = alignReplacementGreetings(oldCard, result, parseTags);
+    let firstMes = newGreetings[0] ?? '';
+    const alts = newGreetings.slice(1);
+    const appended = [];
+    const invalidGreetingUids = [];
+    for (const pair of greetingPairs) {
+        const choice = choices.greetings?.[pair.key] || (pair.newIndex >= 0 ? 'new' : 'skip');
+        if (choice !== 'old' || pair.oldIndex < 0) continue;
+        const rewritten = replaceGreetingUidTags(oldGreetings[pair.oldIndex], uidMap, targetUids, parseTags);
+        invalidGreetingUids.push(...rewritten.invalidUids.map((key) => ({ greetingKey: pair.key, key })));
+        if (pair.newIndex === 0) firstMes = rewritten.text;
+        else if (pair.newIndex > 0) alts[pair.newIndex - 1] = rewritten.text;
+        else appended.push({ oldIndex: pair.oldIndex, text: rewritten.text });
+    }
+    appended.sort((a, b) => a.oldIndex - b.oldIndex).forEach((item) => alts.push(item.text));
+    if ('first_mes' in newData || !('first_mes' in result)) newData.first_mes = firstMes;
+    else result.first_mes = firstMes;
+    if ('alternate_greetings' in newData || !('alternate_greetings' in result) || alts.length > 0) newData.alternate_greetings = alts;
+    else result.alternate_greetings = alts;
+
+    for (const field of REPLACEMENT_SETTING_FIELDS) {
+        if (choices.settings?.[field] === 'old' && field in oldData) newData[field] = deepClone(oldData[field]);
+    }
+
+    const oldExtensions = oldData.extensions && typeof oldData.extensions === 'object' ? oldData.extensions : {};
+    const newExtensions = newData.extensions && typeof newData.extensions === 'object' ? deepClone(newData.extensions) : {};
+    if (Array.isArray(oldExtensions.regex_scripts) || Array.isArray(newExtensions.regex_scripts)) {
+        newExtensions.regex_scripts = mergeScriptArray(oldExtensions.regex_scripts, newExtensions.regex_scripts, 'scriptName', 'regex', choices.scripts?.regex,
+            (left, right) => stableJson(left) === stableJson(right), (item) => item && typeof item === 'object');
+    }
+    if (oldExtensions.tavern_helper || newExtensions.tavern_helper) {
+        newExtensions.tavern_helper = mergeTavernHelperScripts(oldExtensions.tavern_helper, newExtensions.tavern_helper, choices.scripts);
+    }
+    newData.extensions = newExtensions;
+    if (result.data && typeof result.data === 'object') result.data = newData;
+    return { card: result, invalidGreetingUids };
+}
+
+export function getReplacementUidTargetSet(payload) {
+    const entries = payload?.entries;
+    const list = Array.isArray(entries) ? entries : entries && typeof entries === 'object' ? Object.values(entries) : [];
+    return new Set(list.map((entry, index) => String(entry?.uid ?? index)).filter(Boolean));
+}
+
+export function buildReplacementWorldbookUidMap(oldEntries, newEntries, migrations = []) {
+    const { leftItems, rightItems } = alignWorldbookEntriesForStitch(oldEntries, newEntries);
+    const uidMap = new Map();
+    for (const oldEntry of leftItems) {
+        if (oldEntry.counterpartUid != null) uidMap.set(String(oldEntry.uid), String(oldEntry.counterpartUid));
+    }
+    for (const record of migrations || []) {
+        if (record?.sourceSide === 'left' && record.targetSide === 'right' && record.sourceUid != null && record.targetUid != null) {
+            uidMap.set(String(record.sourceUid), String(record.targetUid));
+        }
+    }
+    return uidMap;
 }
