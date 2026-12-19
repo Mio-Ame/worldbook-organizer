@@ -221,6 +221,7 @@ const {
     _undoStacks,
     adoptGroupToggleSummaries,
     closeEntryGroupsModal,
+    closeFloatingMenu: (...args) => closeFloatingMenu(...args),
     cssEsc,
     entryDisplayLabel,
     esc,

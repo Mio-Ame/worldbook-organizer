@@ -321,15 +321,33 @@ export async function runSilentAutoScanBatch({
 
     let changed = false;
     let committed = 0;
+    let pendingPersist = false;
+    let changedChunksSinceSave = 0;
+    let hasSavedCheckpoint = false;
+    const flushPendingCheckpoint = () => {
+        if (!pendingPersist) return;
+        saveSettingsFn();
+        pendingPersist = false;
+        changedChunksSinceSave = 0;
+        hasSavedCheckpoint = true;
+    };
     const onChunk = (cards, done, total) => {
         if (!checkInitialized()) return;
         const latest = getSettingsFn();
         const update = updateCachedCharBindings(latest.cachedCharBindings, cards, { pruneDeleted: false });
         latest.cachedCharBindings = update.cached;
         changed ||= update.changed;
+        if (update.changed) {
+            pendingPersist = true;
+            changedChunksSinceSave += 1;
+        }
         for (let i = committed; i < done; i++) attemptedSet?.add(list[i].avatar);
         committed = done;
-        saveSettingsFn();
+        // Persist the first changed checkpoint immediately, then amortize later
+        // writes across three changed chunks. A final/cancelled tail is flushed below.
+        if (pendingPersist && (!hasSavedCheckpoint || changedChunksSinceSave >= 3 || done >= list.length)) {
+            flushPendingCheckpoint();
+        }
         onCheckpoint?.(done, total);
         if (signal && latest.autoScanNewCharacters === false) signal.cancelled = true;
     };
@@ -339,6 +357,7 @@ export async function runSilentAutoScanBatch({
     const cancelled = Boolean(result?.cancelled || signal?.cancelled || !checkInitialized());
     // Older scanners only return their summaries at the end.
     if (!committed && done) onChunk(cards, done, list.length);
+    flushPendingCheckpoint();
     if (markInitialDone && !cancelled && done === list.length && cards.length === done && canFinish()) {
         getSettingsFn().hasDoneInitialAutoScan = true;
         saveSettingsFn();
@@ -365,12 +384,12 @@ function startBackgroundScan(targets, initial) {
         },
         onCheckpoint(done, total) {
             _autoScanProgress = { done, total };
-            recomputeAndRender({ save: false, backgroundCatchUp: true });
+            recomputeAndRender({ save: false, deferGlobal: true, backgroundCatchUp: true, skipNativeFilters: true });
         },
     }).finally(() => {
         if (_autoScanSignal !== signal) return;
         _autoScanSignal = _autoScanTask = _autoScanProgress = null;
-        if (_initialized) renderEmbeddedPanel({ backgroundCatchUp: true });
+        if (_initialized) recomputeAndRender({ save: false, backgroundCatchUp: true });
     });
     return _autoScanTask;
 }
@@ -509,7 +528,7 @@ async function setEntryGroupingEnabled(enabled) {
     return true;
 }
 
-function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false } = {}) {
+function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}) {
     if (_disabled) return;
     const settings = getSettings();
     const characters = getCharactersInMemory();
@@ -572,7 +591,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         }
     }
 
-    applyAllNativeWorldFilters(_classification, settings, { deferGlobal });
+    if (!skipNativeFilters) applyAllNativeWorldFilters(_classification, settings, { deferGlobal });
     renderEmbeddedPanel({ backgroundCatchUp });
     if (importedMovedCount > 0) showToast('success', `已按标题将 ${importedMovedCount} 本导入世界书归组`);
 

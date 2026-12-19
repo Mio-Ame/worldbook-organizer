@@ -1497,7 +1497,6 @@ function openManagerModal() {
                 const row = target.closest('.wbo-book-row');
                 const bookName = row?.getAttribute('data-book');
                 if (!bookName) return;
-                cancelBatchSelectionDomSync();
                 const cb = row.querySelector('.wbo-batch-check');
                 let nextChecked;
                 if (action === 'toggle-batch-item' && cb instanceof HTMLInputElement) {

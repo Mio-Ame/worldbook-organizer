@@ -1,6 +1,7 @@
 /** Group management, batch operations and book metadata dialogs. */
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isPhoneLike } from './core/env.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -678,6 +679,9 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         });
 
         const pickedSet = new Set(currentMemberSet);
+        const pickerDomSync = createChunkedDomSync({ batchSize: 90 });
+        let pickerDomDirty = false;
+        let pickFilterTimer = null;
 
         const renderPickRow = (b, sectionKind) => {
             const checked = pickedSet.has(b.realName) ? ' checked' : '';
@@ -806,7 +810,15 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
             </div>
         `,
-            { wide: true, pinnedLayout: true },
+            {
+                wide: true,
+                pinnedLayout: true,
+                onCleanup: () => {
+                    pickerDomSync.cancel();
+                    if (pickFilterTimer) clearTimeout(pickFilterTimer);
+                    pickFilterTimer = null;
+                },
+            },
         );
 
         let chosenColor = initialColor;
@@ -825,6 +837,20 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const otherSecEl = modal.querySelector('.wbo-gp-sec[data-gp-sec="other"]');
         const otherToggleBtn = modal.querySelector('#wbo-gp-other-toggle');
         const otherBodyEl = modal.querySelector('#wbo-gp-other-body');
+
+        const syncPickerChecks = () => {
+            if (!pickListEl) return;
+            pickerDomDirty = true;
+            const rows = Array.from(pickListEl.querySelectorAll('.wbo-gp-row'));
+            pickerDomSync.sync(rows, (row) => {
+                const cb = row.querySelector('.wbo-group-pick-check');
+                if (cb instanceof HTMLInputElement && cb.isConnected) cb.checked = pickedSet.has(cb.value);
+            }, {
+                scrollHost: pickListEl,
+                isActive: () => modal.isConnected,
+                onComplete: () => { pickerDomDirty = false; },
+            });
+        };
 
         let activeGpPill = 'all';
         let otherManuallyExpanded = false;
@@ -864,6 +890,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             }
 
             let totalVisibleRows = 0;
+            const visibleSubGroups = new Set();
+            const visibleSections = new Set();
             pickListEl.querySelectorAll('.wbo-gp-row').forEach((row) => {
                 if (!(row instanceof HTMLElement)) return;
                 const secKind = row.getAttribute('data-gp-row-sec') || '';
@@ -881,15 +909,19 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 const matchSearch = !q || hay.includes(q);
                 const show = matchPill && matchSearch;
                 row.hidden = !show;
-                if (show) totalVisibleRows += 1;
+                if (show) {
+                    totalVisibleRows += 1;
+                    const sub = row.closest('.wbo-gp-sub');
+                    const section = row.closest('.wbo-gp-sec');
+                    if (sub) visibleSubGroups.add(sub);
+                    if (section) visibleSections.add(section);
+                }
             });
 
             // Hide empty sub-groups & outer sections under current filter
             pickListEl.querySelectorAll('.wbo-gp-sub').forEach((subEl) => {
                 if (!(subEl instanceof HTMLElement)) return;
-                const hasVisible = Array.from(subEl.querySelectorAll('.wbo-gp-row')).some(
-                    (r) => r instanceof HTMLElement && !r.hidden,
-                );
+                const hasVisible = visibleSubGroups.has(subEl);
                 subEl.hidden = !hasVisible;
                 if (groupId && hasVisible) {
                     const body = subEl.querySelector('.wbo-gp-sub-body');
@@ -901,9 +933,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             });
             pickListEl.querySelectorAll('.wbo-gp-sec').forEach((secEl) => {
                 if (!(secEl instanceof HTMLElement)) return;
-                const hasVisible = Array.from(secEl.querySelectorAll('.wbo-gp-row')).some(
-                    (r) => r instanceof HTMLElement && !r.hidden,
-                );
+                const hasVisible = visibleSections.has(secEl);
                 secEl.hidden = !hasVisible;
             });
 
@@ -912,6 +942,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 emptyHint.hidden = totalVisibleRows > 0;
             }
             syncQuickUngroupedLabel();
+            if (pickerDomDirty) syncPickerChecks();
         };
 
         pillsWrap?.addEventListener('click', (ev) => {
@@ -968,19 +999,33 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             for (const row of visibleUngrouped) {
                 const cb = row.querySelector('.wbo-group-pick-check');
                 if (!(cb instanceof HTMLInputElement)) continue;
-                cb.checked = !allChecked;
                 if (!allChecked) pickedSet.add(cb.value);
                 else pickedSet.delete(cb.value);
             }
+            syncPickerChecks();
             syncPickedCounters();
             syncQuickUngroupedLabel();
         });
 
         if (pickFilter instanceof HTMLInputElement) {
             let composing = false;
-            pickFilter.addEventListener('compositionstart', () => { composing = true; });
-            pickFilter.addEventListener('compositionend', () => { composing = false; applyPickerFilters(); });
-            pickFilter.addEventListener('input', () => { if (!composing) applyPickerFilters(); });
+            const runFilter = () => {
+                if (pickFilterTimer) clearTimeout(pickFilterTimer);
+                pickFilterTimer = null;
+                applyPickerFilters();
+            };
+            pickFilter.addEventListener('compositionstart', () => {
+                composing = true;
+                if (pickFilterTimer) clearTimeout(pickFilterTimer);
+                pickFilterTimer = null;
+            });
+            pickFilter.addEventListener('compositionend', () => { composing = false; runFilter(); });
+            pickFilter.addEventListener('input', () => {
+                if (composing) return;
+                if (!pickFilter.value.trim()) { runFilter(); return; }
+                if (pickFilterTimer) clearTimeout(pickFilterTimer);
+                pickFilterTimer = setTimeout(() => { pickFilterTimer = null; applyPickerFilters(); }, 100);
+            });
         }
 
         applyPickerFilters();

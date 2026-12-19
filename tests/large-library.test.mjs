@@ -72,6 +72,46 @@ test('initial scan checkpoints before refresh and resumes after cancellation wit
     assert.equal(saved.hasDoneInitialAutoScan, true);
 });
 
+test('silent scan throttles changed checkpoint writes and flushes the cancelled tail', async () => {
+    const { runSilentAutoScanBatch } = await import('../index.js');
+    const targets = Array.from({ length: 72 }, (_, i) => ({ avatar: `${i}.png` }));
+    const settings = normalizeSettings({});
+    let saves = 0;
+    const signal = { cancelled: false };
+    const result = await runSilentAutoScanBatch({
+        targets,
+        signal,
+        markInitialDone: true,
+        getSettingsFn: () => settings,
+        saveSettingsFn: () => { saves += 1; },
+        checkInitialized: () => true,
+        canFinish: () => true,
+        scanFn: async (list, { onChunk }) => {
+            const scanned = [];
+            for (let start = 0; start < list.length; start += 12) {
+                const part = list.slice(start, start + 12).map(({ avatar }) => ({
+                    avatar,
+                    name: avatar,
+                    wboCompactSummary: true,
+                    primary: `book-${avatar}`,
+                    embedded: null,
+                    embeddedEntryCount: 0,
+                }));
+                scanned.push(...part);
+                onChunk(part, scanned.length, list.length);
+            }
+            return { scanned, done: scanned.length, cancelled: signal.cancelled };
+        },
+        onCheckpoint(done) {
+            if (done === targets.length) signal.cancelled = true;
+        },
+    });
+    assert.equal(result.cancelled, true);
+    assert.equal(Object.keys(settings.cachedCharBindings).length, targets.length);
+    assert.equal(settings.hasDoneInitialAutoScan, false);
+    assert.equal(saves, 3, 'six changed chunks should persist first, every three chunks, and at the final boundary');
+});
+
 test('800 books: cap and diagnostics stop reading layout after the visible prefix', t => {
     let probes = 0;
     class Element {
