@@ -8,11 +8,13 @@ import {
     formatVariantSimilarityText,
     getPrimaryCardCleanupWarnings,
     getPrimaryRebindTargets,
+    hasUniqueExactWorldbookName,
     samePrimaryBindingSet,
     settleDedupBookRebindings,
 } from '../src/dedup-card-safety.js';
 import {
     getPrimaryWorldbookBindingAvatarsForDedup,
+    getPrimaryWorldbookBindingChangeCandidatesForDedup,
     getPrimaryWorldbookBindingSnapshotForDedup,
 } from '../src/host.js';
 
@@ -109,6 +111,13 @@ test('dedup rebind settlement keeps an earlier verified book out of a later part
     assert.deepEqual(cleanupResult.partialRebound, [secondBook, changedInSecondBook]);
 });
 
+test('dedup directory identity requires one exact identifier with no case-folded collision', () => {
+    assert.equal(hasUniqueExactWorldbookName(['Original', 'Original (1)'], 'Original (1)'), true);
+    assert.equal(hasUniqueExactWorldbookName(['ORIGINAL (1)'], 'Original (1)'), false);
+    assert.equal(hasUniqueExactWorldbookName(['Original (1)', 'ORIGINAL (1)'], 'Original (1)'), false);
+    assert.equal(hasUniqueExactWorldbookName(null, 'Original (1)'), false);
+});
+
 test('dedup screens 804 cards once, isolates unrelated failures, and fresh-reads only affected candidates', async (t) => {
     const targetBooks = ['Book A', 'Book B', 'Book C'];
     const targetCards = Array.from({ length: 800 }, (_, index) => ({
@@ -172,6 +181,40 @@ test('dedup screens 804 cards once, isolates unrelated failures, and fresh-reads
     assert.equal(requested.length, 804 + bookBCandidates.size, 'final fresh verification reads candidates only');
 });
 
+test('dedup recheck candidates include new avatars and live or persisted primary changes', (t) => {
+    const characters = [
+        { avatar: 'memory-changed.png', data: { extensions: { world: 'Original' } } },
+        { avatar: 'cache-changed.png', shallow: true },
+        { avatar: 'stable.png', data: { extensions: { world: 'Other' } } },
+        { avatar: 'late.png', data: { extensions: { world: 'Original' } } },
+    ];
+    const previousHost = Object.getOwnPropertyDescriptor(globalThis, 'SillyTavern');
+    globalThis.SillyTavern = { getContext: () => ({
+        characters,
+        extensionSettings: { worldbook_organizer: { cachedCharBindings: {
+            'memory-changed.png': { primary: 'Third' },
+            'cache-changed.png': { primary: 'Original' },
+            'stable.png': { primary: 'Other' },
+            'late.png': { primary: 'Original' },
+        } } },
+    }) };
+    t.after(() => {
+        if (previousHost) Object.defineProperty(globalThis, 'SillyTavern', previousHost);
+        else delete globalThis.SillyTavern;
+    });
+
+    const snapshot = {
+        startAvatars: ['memory-changed.png', 'cache-changed.png', 'stable.png'],
+        records: [
+            { avatar: 'memory-changed.png', primary: 'Third' },
+            { avatar: 'cache-changed.png', primary: 'Third' },
+            { avatar: 'stable.png', primary: 'Other' },
+        ],
+    };
+    assert.deepEqual(new Set(getPrimaryWorldbookBindingChangeCandidatesForDedup(snapshot, 'Original')),
+        new Set(['memory-changed.png', 'cache-changed.png', 'late.png']));
+});
+
 test('dedup confirmation defaults to books only, offers mutually exclusive cleanup or verified rebind', () => {
     const source = read('src/panel-dedup.js');
     const dialogs = read('src/panel-manager-dialogs.js');
@@ -189,15 +232,16 @@ test('dedup confirmation defaults to books only, offers mutually exclusive clean
     assert.match(source, /await refreshDedupAfterDelete\(bookResult\.deleted \|\| \[\]\)/);
     assert.match(source, /rebindPrimaryWorldbookForDedup\(candidate\.avatar, targetName, name, getSettings\(\)\)/);
     assert.match(source, /getPrimaryWorldbookBindingSnapshotForDedup\(/);
+    assert.match(source, /getPrimaryWorldbookBindingChangeCandidatesForDedup\(sharedBindingSnapshot, name\)/);
     assert.match(source, /snapshot: sharedBindingSnapshot/);
-    assert.match(source, /avatars: \[\.\.\.finalExpectedBindings\.keys\(\)\]/);
+    assert.match(source, /avatars: \[\.\.\.finalCheckAvatars\]/);
     assert.match(source, /const changedRebindings = finalBindings\.bindingMismatches \|\| \[\]/);
     assert.match(source, /settleDedupBookRebindings\(cleanupResult, bookRebound, \{ verified: true \}\)/);
     assert.match(source, /settleDedupBookRebindings\(cleanupResult, bookRebound, \{\s*partialRebound: bookPartialRebound,/);
     assert.match(source, /samePrimaryBindingSet\(planned\.map\(\(candidate\) => candidate\.avatar\), bindingSnapshot\.avatars\)/);
     assert.match(source, /samePrimaryBindingSet\(expectedFinalSet, finalBindings\.avatars\)/);
     assert.match(source, /fetchWorldbookDirectoryNames\(\)/);
-    assert.match(source, /if \(!directoryLookup\.has\(name\.toLocaleLowerCase\(\)\)\)/);
+    assert.match(source, /hasUniqueExactWorldbookName\(directoryNames, name\)/);
     assert.match(source, /bookPartialRebound\.push\(\{ candidate, targetName: moved\.name \|\| targetName \}\)/);
     assert.ok(
         source.indexOf('const directoryNames = await fetchWorldbookDirectoryNames()')

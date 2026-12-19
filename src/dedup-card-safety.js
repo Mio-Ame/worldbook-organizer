@@ -148,6 +148,22 @@ export function settleDedupBookRebindings(cleanupResult, bookRebound, { verified
     return destination;
 }
 
+/** Match a user-confirmed file identifier exactly and reject case-folded collisions. */
+export function hasUniqueExactWorldbookName(directoryNames, expectedName) {
+    if (!Array.isArray(directoryNames)) return false;
+    const exactName = String(expectedName ?? '').trim();
+    if (!exactName) return false;
+    const foldedName = exactName.toLocaleLowerCase();
+    let exactMatches = 0;
+    let foldedMatches = 0;
+    for (const rawName of directoryNames) {
+        const name = String(rawName ?? '').trim();
+        if (name === exactName) exactMatches += 1;
+        if (name.toLocaleLowerCase() === foldedName) foldedMatches += 1;
+    }
+    return exactMatches === 1 && foldedMatches === 1;
+}
+
 /** Return the two high-risk reasons that must be shown before optional card deletion. */
 export function getPrimaryCardCleanupWarnings(candidate, targetBooks, groups, metaMap) {
     const targetSet = new Set(targetBooks || []);

@@ -27,6 +27,7 @@ import {
     getSettings,
     getWorldNames,
     getPrimaryWorldbookBindingAvatarsForDedup,
+    getPrimaryWorldbookBindingChangeCandidatesForDedup,
     getPrimaryWorldbookBindingSnapshotForDedup,
     currentChatAvatars,
     deleteCharacterCard,
@@ -64,6 +65,7 @@ import {
     formatVariantSimilarityText,
     getPrimaryCardCleanupWarnings,
     getPrimaryRebindTargets,
+    hasUniqueExactWorldbookName,
     samePrimaryBindingSet,
     settleDedupBookRebindings,
 } from './dedup-card-safety.js';
@@ -921,13 +923,17 @@ export function openWorldbookDedupModal({
                                 const finalExpectedBindings = deletePlan === 'rebind'
                                     ? expectedRebindings
                                     : expectedSourceBindings;
-                                const finalBindings = finalExpectedBindings.size > 0
+                                const finalCheckAvatars = new Set([
+                                    ...finalExpectedBindings.keys(),
+                                    ...getPrimaryWorldbookBindingChangeCandidatesForDedup(sharedBindingSnapshot, name),
+                                ]);
+                                const finalBindings = finalCheckAvatars.size > 0
                                     ? await getPrimaryWorldbookBindingAvatarsForDedup(name, {
                                         onProgress: (done, total) => {
                                             if (status) status.textContent = `删除前最后核对受影响角色 ${done}/${total}...`;
                                         },
                                         expectedBindings: finalExpectedBindings,
-                                        avatars: [...finalExpectedBindings.keys()],
+                                        avatars: [...finalCheckAvatars],
                                     })
                                     : { ok: true, avatars: [], bindingMismatches: [] };
                                 const expectedFinalSet = deletePlan === 'rebind' ? [] : planned.map((candidate) => candidate.avatar);
@@ -962,12 +968,11 @@ export function openWorldbookDedupModal({
                                 if (!Array.isArray(directoryNames)) {
                                     throw new Error('无法重新核对世界书目录，已阻止删除原世界书');
                                 }
-                                const directoryLookup = new Set(directoryNames.map((book) => String(book ?? '').trim().toLocaleLowerCase()));
-                                if (!directoryLookup.has(name.toLocaleLowerCase())) {
-                                    throw new Error(`原世界书「${name}」已不存在，已阻止删除`);
+                                if (!hasUniqueExactWorldbookName(directoryNames, name)) {
+                                    throw new Error(`原世界书「${name}」标识已变化或存在重名歧义，已阻止删除`);
                                 }
-                                const missingTarget = rebindTargets.find((targetName) => !directoryLookup.has(targetName.toLocaleLowerCase()));
-                                if (missingTarget) throw new Error(`保留目标世界书「${missingTarget}」已不存在，已阻止删除原世界书`);
+                                const invalidTarget = rebindTargets.find((targetName) => !hasUniqueExactWorldbookName(directoryNames, targetName));
+                                if (invalidTarget) throw new Error(`保留目标世界书「${invalidTarget}」标识已变化或存在重名歧义，已阻止删除原世界书`);
                                 settleDedupBookRebindings(cleanupResult, bookRebound, { verified: true });
                             }
                         } catch (error) {

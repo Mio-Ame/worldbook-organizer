@@ -226,6 +226,7 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
         { label: 'third book', mutateFirst: () => 'Third' },
         { label: 'cleared binding', mutateFirst: () => '' },
         { label: 'missing card', removeFirst: true },
+        { label: 'late source binding', addLateSourceBinding: true },
         { label: 'unchanged targets', normal: true },
     ];
 
@@ -241,6 +242,10 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
             { avatar: 'second.png', name: 'Second', date_added: '2025-11-10T14:32:00Z', data: { name: 'Second', extensions: { world: 'Original' } } },
         ];
         const primaries = new Map([['first.png', 'Original'], ['second.png', 'Original']]);
+        const pluginSettings = { cachedCharBindings: {
+            'first.png': { name: 'First', primary: 'Original', embedded: null, scanned: true },
+            'second.png': { name: 'Second', primary: 'Original', embedded: null, scanned: true },
+        } };
         const deleteCalls = [];
         const toasts = [];
         let mergeCount = 0;
@@ -257,6 +262,7 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
                 updateWorldInfoList: async () => {},
                 getCharacters: async () => {},
                 saveSettingsDebounced: () => {},
+                extensionSettings: { worldbook_organizer: pluginSettings },
             },
             fetch: async (url, init = {}) => {
                 const body = init.body ? JSON.parse(init.body) : {};
@@ -277,9 +283,18 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
                     if (avatar === 'second.png' && !scenario.normal) {
                         if (scenario.removeFirst) {
                             characters.splice(characters.findIndex((card) => card.avatar === 'first.png'), 1);
-                        } else {
+                        } else if (scenario.mutateFirst) {
                             primaries.set('first.png', scenario.mutateFirst());
                         }
+                    }
+                    if (avatar === 'second.png' && scenario.addLateSourceBinding) {
+                        primaries.set('late.png', 'Original');
+                        pluginSettings.cachedCharBindings['late.png'] = {
+                            name: 'Late', primary: 'Original', embedded: null, scanned: true,
+                        };
+                        characters.push({
+                            avatar: 'late.png', name: 'Late', data: { name: 'Late', extensions: { world: 'Original' } },
+                        });
                     }
                     return jsonResponse({});
                 }
@@ -332,6 +347,116 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
             else globalThis.toastr = previousToastr;
             dom.restore();
         }
+    }
+});
+
+test('dedup blocks a replaced exact target after a prior source already committed', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const bookA = { entries: { 0: { uid: 0, comment: 'Alpha', content: 'Alpha branch' } } };
+    const bookB = { entries: { 0: { uid: 0, comment: 'Beta', content: 'Beta branch' } } };
+    const books = new Map([
+        ['Original', clone(bookA)],
+        ['Keep A', clone(bookA)],
+        ['Source B', clone(bookB)],
+        ['Original (1)', clone(bookB)],
+    ]);
+    const characters = [
+        { avatar: 'first.png', name: 'First', data: { name: 'First', extensions: { world: 'Original' } } },
+        { avatar: 'second.png', name: 'Second', data: { name: 'Second', extensions: { world: 'Source B' } } },
+    ];
+    const primaries = new Map([['first.png', 'Original'], ['second.png', 'Source B']]);
+    const pluginSettings = { cachedCharBindings: {
+        'first.png': { name: 'First', primary: 'Original', embedded: null, scanned: true },
+        'second.png': { name: 'Second', primary: 'Source B', embedded: null, scanned: true },
+    } };
+    const deleteCalls = [];
+    const toasts = [];
+    const previousToastr = globalThis.toastr;
+    globalThis.toastr = {
+        warning: (message) => toasts.push(['warning', String(message)]),
+        success: (message) => toasts.push(['success', String(message)]),
+        error: (message) => toasts.push(['error', String(message)]),
+        info: (message) => toasts.push(['info', String(message)]),
+    };
+    const fixture = await openDedupFixture(dom, books, {}, characters, {
+        context: {
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            updateWorldInfoList: async () => {},
+            getCharacters: async () => {},
+            saveSettingsDebounced: () => {},
+            extensionSettings: { worldbook_organizer: pluginSettings },
+        },
+        fetch: async (url, init = {}) => {
+            const body = init.body ? JSON.parse(init.body) : {};
+            if (url === '/api/worldinfo/get') {
+                return jsonResponse(clone(books.get(body.name) || { entries: {} }), {
+                    ok: books.has(body.name), status: books.has(body.name) ? 200 : 404,
+                });
+            }
+            if (url === '/api/worldinfo/list') return jsonResponse([...books.keys()].map((file_id) => ({ file_id })));
+            if (url === '/api/characters/get') {
+                const avatar = body.avatar_url;
+                return jsonResponse({ avatar, name: avatar, data: { extensions: { world: primaries.get(avatar) || '' } } });
+            }
+            if (url === '/api/characters/merge-attributes') {
+                const avatar = body.avatar;
+                const targetName = body.data.extensions.world;
+                primaries.set(avatar, targetName);
+                const character = characters.find((item) => item.avatar === avatar);
+                if (character) character.data.extensions.world = targetName;
+                pluginSettings.cachedCharBindings[avatar].primary = targetName;
+                if (avatar === 'second.png') {
+                    books.delete('Original (1)');
+                    books.set('ORIGINAL (1)', clone(bookB));
+                }
+                return jsonResponse({});
+            }
+            if (url === '/api/worldinfo/delete') {
+                deleteCalls.push(body.name);
+                books.delete(body.name);
+                return jsonResponse({});
+            }
+            return jsonResponse({});
+        },
+    });
+
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        for (const name of ['Original', 'Source B']) {
+            const checkbox = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+                .find((item) => item.value === name);
+            assert.ok(checkbox, `${name}: source appears in the scan results`);
+            checkbox.checked = true;
+            checkbox.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        }
+        fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
+        const confirm = await waitFor(() => dom.doc.querySelector('[data-dedup-confirm-delete]'));
+        const plan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
+        assert.ok(plan);
+        dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
+        plan.checked = true;
+        plan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="first.png"]').value, 'Keep A');
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="second.png"]').value, 'Original (1)');
+        confirm.click();
+        await waitFor(() => !dom.doc.querySelector('[data-dedup-confirm-delete]'));
+        await waitFor(() => toasts.length > 0);
+
+        assert.deepEqual(deleteCalls, ['Original'], 'the changed second source is blocked after the first is deleted');
+        assert.equal(books.has('Original'), false);
+        assert.equal(books.has('Source B'), true);
+        assert.equal(books.has('Original (1)'), false);
+        assert.equal(books.has('ORIGINAL (1)'), true, 'the differently cased replacement is not treated as the selected target');
+        assert.ok(toasts.some(([kind, message]) => kind === 'warning'
+            && message.includes('改绑成功 1 张角色卡')
+            && message.includes('改绑状态未确认 1 张')),
+        'the first source remains successful while only the second source migration is partial');
+    } finally {
+        fixture.close();
+        if (previousToastr === undefined) delete globalThis.toastr;
+        else globalThis.toastr = previousToastr;
+        dom.restore();
     }
 });
 

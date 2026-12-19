@@ -33,6 +33,7 @@ import {
 import { pushCrumb } from './core/crumbs.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
+import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 
@@ -2631,6 +2632,42 @@ export async function getPrimaryWorldbookBindingSnapshotForDedup({ onProgress, a
     };
 }
 
+/**
+ * Return only avatars whose lightweight live or persisted binding state changed after the
+ * shared fresh snapshot. Callers fresh-read this small set before authorizing source deletion.
+ */
+export function getPrimaryWorldbookBindingChangeCandidatesForDedup(snapshot, worldName) {
+    const cleanWorld = String(worldName ?? '').trim();
+    if (!snapshot || !cleanWorld) return [];
+    const baselineByAvatar = new Map((snapshot.records || []).map((record) => [record.avatar, record]));
+    const baselineAvatarSet = new Set(snapshot.startAvatars || []);
+    const cachedBindings = getSettings()?.cachedCharBindings || {};
+    const changedAvatars = new Set();
+    const normalizePrimary = (value) => typeof value === 'string' && value.trim() ? value.trim() : null;
+
+    for (const card of getCharactersInMemory()) {
+        const avatar = String(card?.avatar ?? '').trim();
+        if (!avatar) continue;
+        const baseline = baselineByAvatar.get(avatar);
+        const isNew = !baselineAvatarSet.has(avatar);
+        const hasLivePrimary = !card?.shallow && Boolean(card?.data && typeof card.data === 'object');
+        const livePrimary = hasLivePrimary ? normalizePrimary(card.data?.extensions?.world) : null;
+        const cached = cachedBindings?.[avatar];
+        const hasCachedPrimary = Boolean(cached && Object.hasOwn(cached, 'primary'));
+        const cachedPrimary = hasCachedPrimary ? normalizePrimary(cached.primary) : null;
+
+        if (isNew
+            || (baseline && hasLivePrimary && livePrimary !== baseline.primary)
+            || (baseline && hasCachedPrimary && cachedPrimary !== baseline.primary)
+            || (hasLivePrimary && hasCachedPrimary && livePrimary !== cachedPrimary)
+            || livePrimary === cleanWorld
+            || cachedPrimary === cleanWorld) {
+            changedAvatars.add(avatar);
+        }
+    }
+    return [...changedAvatars];
+}
+
 /** Fresh binding summary; an optional shared snapshot avoids rescanning the full character list. */
 export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, {
     onProgress,
@@ -2646,6 +2683,13 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, {
     const expectedByAvatar = new Map(expectedEntries
         .map(([avatar, primary]) => [String(avatar ?? '').trim(), String(primary ?? '').trim()])
         .filter(([avatar]) => avatar));
+    const requiredAvatars = new Set(expectedByAvatar.keys());
+    if (avatars != null) {
+        for (const avatar of avatars) {
+            const cleanAvatar = String(avatar ?? '').trim();
+            if (cleanAvatar) requiredAvatars.add(cleanAvatar);
+        }
+    }
     const readAvatars = avatars == null ? [...expectedByAvatar.keys()] : avatars;
     const bindingSnapshot = snapshot || await getPrimaryWorldbookBindingSnapshotForDedup({
         onProgress,
@@ -2668,9 +2712,12 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, {
         };
     });
     const bindingMismatches = bindings.filter((binding) => binding.missing || binding.unread || binding.actual !== binding.expected);
-    const unreadExpected = bindings.some((binding) => binding.missing || binding.unread);
+    const unreadRequired = [...requiredAvatars].some((avatar) => {
+        const missing = !startAvatarSet.has(avatar) || !liveAvatarSet.has(avatar);
+        return missing || failedSet.has(avatar) || !scannedByAvatar.has(avatar);
+    });
     return {
-        ok: !unreadExpected,
+        ok: !unreadRequired,
         avatars: (bindingSnapshot.records || [])
             .filter((card) => card.primary === cleanWorld)
             .map((card) => String(card.avatar ?? '').trim())
@@ -2679,7 +2726,7 @@ export async function getPrimaryWorldbookBindingAvatarsForDedup(worldName, {
         bindings,
         bindingMismatches,
         failedAvatars: [...failedSet],
-        error: unreadExpected ? '无法重新核对受影响角色主绑定，已阻止删除' : '',
+        error: unreadRequired ? '无法重新核对受影响角色主绑定，已阻止删除' : '',
     };
 }
 
@@ -2705,8 +2752,13 @@ export async function rebindPrimaryWorldbookForDedup(avatar, targetWorldName, ex
 
         const diskNames = await fetchWorldbookDirectoryNames();
         if (!Array.isArray(diskNames)) return { ok: false, error: '无法核对最新世界书目录，已阻止改绑' };
-        const matchedTarget = diskNames.find((name) => name.toLocaleLowerCase() === cleanTarget.toLocaleLowerCase());
-        if (!matchedTarget) return { ok: false, error: '保留目标世界书已不存在，已阻止删除原世界书' };
+        if (!hasUniqueExactWorldbookName(diskNames, expected)) {
+            return { ok: false, error: '原世界书已不存在、标识已变化或存在重名歧义，已阻止改绑' };
+        }
+        if (!hasUniqueExactWorldbookName(diskNames, cleanTarget)) {
+            return { ok: false, error: '保留目标世界书已不存在、标识已变化或存在重名歧义，已阻止改绑' };
+        }
+        const matchedTarget = cleanTarget;
 
         const ctx = getHostContext();
         await ensureWorldInfoModule();
