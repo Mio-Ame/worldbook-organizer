@@ -5,6 +5,7 @@ import {
     alignReplacementGreetings, buildReplacementWorldbookUidMap, compareReplacementSettings, composeReplacementCharacterCard,
     getReplacementScriptSections, prepareReplacementFile, readReplacementCard,
 } from '../src/character-replace-card.js';
+import { installMockNativeFilterDom } from './core-prelude.mjs';
 import { mountReplacementSections } from '../src/character-replace-sections.js';
 import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
 
@@ -607,4 +608,127 @@ test('replacement dialog wires the three draft tabs, chat note, and unchecked av
     assert.match(panel, /const invalidCount = composition\?\.invalidGreetingUids\.length \|\| 0/);
     assert.match(panel, /composition\?\.invalidGreetingUids\.filter\(\(item\) => item\.reason === 'collision'\)\.length \|\| 0/);
     assert.doesNotMatch(panel, /globalThis\.confirm\s*\(/);
+});
+
+function mountGreetingDom(t, oldData, newData, options = {}) {
+    const { doc, restore } = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    t.after(restore);
+    const root = doc.createElement('div');
+    doc.body.appendChild(root);
+    const view = mountReplacementSections(root, {
+        oldCard: { data: oldData }, newCard: { data: newData }, parseTags: parseGreetingCommentTags, ...options,
+    });
+    t.after(() => view.destroy());
+    return { root, view, tab: root.querySelector('[data-replace-section-body="greetings"]') };
+}
+
+test('compact greeting changes show only one line of context, fold gaps and expand without code gutters', t => {
+    const lines = Array.from({ length: 500 }, (_, i) => `段落【${i}】`);
+    lines[250] = '夜色中，列车慢慢驶向海边。';
+    const oldText = lines.join('\n');
+    const newText = oldText.replace('慢慢', '缓缓').replace('段落【499】', '终点站。');
+    const { tab } = mountGreetingDom(t, { first_mes: oldText }, { first_mes: newText });
+    assert.match(tab.textContent, /首条开场白/);
+    assert.match(tab.textContent, /\+2 \/ -2 行/);
+    assert.doesNotMatch(tab.textContent, /行级 Diff|段落【0】|段落【248】|段落【252】/);
+    for (const i of [249, 251, 498]) assert.ok(tab.textContent.includes(`段落【${i}】`));
+    assert.equal(tab.querySelector('.wbo-diffview-lno'), null);
+    assert.equal(tab.querySelector('.wbo-diffview-line-head'), null);
+    assert.equal(tab.querySelector('.is-del mark').textContent, '慢慢');
+    assert.equal(tab.querySelector('.is-add mark').textContent, '缓缓');
+    const gaps = tab.querySelectorAll('[data-greeting-action="gap"]');
+    assert.deepEqual(gaps.map(button => button.textContent), ['… 省略 249 行相同内容', '… 省略 246 行相同内容']);
+    gaps[0].click();
+    assert.match(tab.textContent, /段落【0】/);
+    assert.doesNotMatch(tab.textContent, /段落【252】/);
+    const toggle = () => tab.querySelector('[data-greeting-action="full"]');
+    assert.equal(toggle().textContent, '展开全文');
+    toggle().click();
+    assert.equal(toggle().textContent, '仅看差异');
+    assert.equal(tab.querySelector('[data-greeting-action="gap"]'), null);
+    for (const line of lines) assert.ok(tab.textContent.includes(line), line);
+    toggle().click();
+    assert.equal(tab.querySelectorAll('[data-greeting-action="gap"]').length, 2);
+    assert.doesNotMatch(tab.textContent, /段落【0】|段落【252】/);
+});
+
+test('only an association changed: show both linked entries, no greeting body or diff', t => {
+    const first_mes = '<!-- title: 误导标题 --><!-- lore: 7 -->这段没有变化';
+    const { tab, view } = mountGreetingDom(t, { first_mes }, { first_mes }, {
+        uidMap: new Map([['7', '12']]),
+        targetBook: { entries: { 7: { comment: '新条目' }, 12: { comment: '迁移条目' } } },
+    });
+    assert.equal(view.getCounts().greetings, 1);
+    assert.equal(tab.querySelector('.wbo-replace-content-head strong').textContent, '首条开场白');
+    assert.equal(tab.querySelector('.wbo-replace-section-status').textContent, '关联条目变化');
+    assert.equal(tab.querySelector('[data-greeting-filter="modified"]').textContent, '有修改 (1)');
+    assert.match(tab.querySelector('.is-old').textContent, /迁移条目/);
+    assert.match(tab.querySelector('.is-new').textContent, /新条目/);
+    assert.doesNotMatch(tab.textContent, /这段没有变化|展开全文|行级 Diff/);
+    assert.equal(tab.querySelector('[data-greeting-reader]'), null);
+    tab.querySelector('[data-choice-value="old"]').click();
+    assert.equal(view.getChoices().greetings['g-o0-n0'], 'old');
+});
+
+test('greeting filters preserve choices and three-line previews across categories and tabs', t => {
+    const { tab, view } = mountGreetingDom(t,
+        { first_mes: '原文', alternate_greetings: ['<!-- title: 森林 -->\n甲\n乙\n丙\n丁'] },
+        { first_mes: '新版', alternate_greetings: ['<!-- title: 新城 -->\n一\n二\n三\n四'] });
+    const filter = status => tab.querySelector(`[data-greeting-filter="${status}"]`).click();
+    const visible = () => tab.querySelectorAll('[data-greeting-status]').filter(card => !card.hidden);
+    assert.deepEqual(tab.querySelectorAll('[data-greeting-filter]').map(pill => pill.textContent),
+        ['全部 (3)', '新增 (1)', '有修改 (1)', '仅旧卡 (1)']);
+    for (const [status, preview, last] of [['newOnly', '一\n二\n三', '四'], ['oldOnly', '甲\n乙\n丙', '丁']]) {
+        filter(status);
+        assert.deepEqual(visible().map(card => card.dataset.greetingStatus), [status]);
+        const card = visible()[0];
+        assert.equal(card.querySelector('.wbo-replace-greeting-only').textContent, preview);
+        card.querySelector('[data-greeting-action="full"]').click();
+        assert.ok(card.querySelector('.wbo-replace-greeting-only').textContent.endsWith(last));
+        assert.equal(card.querySelector('[data-greeting-action="full"]').textContent, '收起');
+        card.querySelector('[data-greeting-action="full"]').click();
+        assert.equal(card.querySelector('.wbo-replace-greeting-only').textContent, preview);
+    }
+    visible()[0].querySelector('[data-section-choice]').click();
+    filter('modified');
+    visible()[0].querySelector('[data-choice-value="old"]').click();
+    filter('newOnly');
+    view.setView('settings');
+    view.setView('greetings');
+    filter('all');
+    assert.equal(visible().length, 3);
+    assert.deepEqual(view.getChoices().greetings, { 'g-o0-n0': 'old', 'g-o1-n-1': 'old' });
+    assert.equal(tab.querySelectorAll('[data-section-choice][aria-pressed="true"]').length, 2);
+    filter('modified');
+    visible()[0].querySelector('[data-choice-value="new"]').click();
+    filter('all');
+    assert.deepEqual(view.getChoices().greetings, { 'g-o0-n0': 'new', 'g-o1-n-1': 'old' });
+});
+
+test('a last-line replacement keeps the preceding line and escapes fully changed text', t => {
+    const prefix = '第一段\n第二段\n保留这一行\n';
+    const { tab } = mountGreetingDom(t, { first_mes: prefix + '旅程结束' },
+        { first_mes: prefix + '<img src=x>' + 'x'.repeat(800) });
+    assert.equal(tab.querySelector('.wbo-greeting-gap').textContent, '… 省略 2 行相同内容');
+    assert.equal(tab.querySelector('.is-same').textContent, '保留这一行');
+    assert.ok(tab.querySelector('.is-add mark').textContent.includes('x'.repeat(800)));
+    assert.equal(tab.querySelector('img'), null);
+    assert.doesNotMatch(tab.textContent, /第一段|第二段/);
+    tab.querySelector('[data-greeting-action="full"]').click();
+    assert.match(tab.textContent, /第一段\n第二段/);
+});
+
+test('dense changes stay bounded and every page remains reachable', t => {
+    const { tab } = mountGreetingDom(t, { first_mes: '开场' },
+        { first_mes: '开场\n' + Array.from({ length: 410 }, (_, i) => `追加【${i}】`).join('\n') });
+    const seen = [];
+    for (let page = 0; page < 3; page++) {
+        const lines = tab.querySelectorAll('.wbo-greeting-line');
+        assert.ok(lines.length <= 160);
+        seen.push(...lines.map(line => line.textContent));
+        if (page < 2) tab.querySelector('[data-greeting-action="next"]').click();
+    }
+    assert.deepEqual(seen, ['开场', ...Array.from({ length: 410 }, (_, i) => `追加【${i}】`)]);
+    tab.querySelector('[data-greeting-action="prev"]').click();
+    assert.ok(tab.textContent.includes('追加【159】'));
 });

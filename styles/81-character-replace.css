@@ -263,6 +263,135 @@
 
 .wbo-replace-comparison .wbo-replace-section-root[hidden] { display: none !important; }
 
+/* The native replace dialog centers its content, including preformatted previews. */
+.wbo-replace-comparison .wbo-replace-section-root,
+.wbo-replace-comparison .wbo-replace-section-root :is(
+    .wbo-replace-section-stack, .wbo-replace-content-card, .wbo-replace-setting-card,
+    .wbo-replace-script-card, .wbo-replace-content-head, .wbo-replace-content-head strong,
+    .wbo-replace-greeting-refs, .wbo-replace-greeting-only, .wbo-replace-script-only,
+    .wbo-replace-section-diff, .wbo-diffview-lines, .wbo-diffview-line, .wbo-diffview-text,
+    .wbo-greeting-reader, .wbo-greeting-diff, .wbo-greeting-line, summary
+) {
+    text-align: left !important;
+}
+
+.wbo-replace-comparison [data-replace-greeting-card][hidden] { display: none !important; }
+
+.wbo-replace-comparison :is(.wbo-greeting-filters, .wbo-greeting-tools) {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--wbo-st-fg-muted);
+}
+
+.wbo-greeting-filters .wbo-replace-choice {
+    padding-inline: 7px;
+    white-space: nowrap;
+}
+
+.wbo-greeting-filters .wbo-replace-choice:disabled {
+    color: var(--wbo-st-fg-muted);
+    opacity: 0.58;
+    cursor: default;
+}
+
+.wbo-greeting-reader {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+}
+
+/* One compact footer for the preview toggle and the retention choice. */
+.wbo-replace-content-card:is(.is-old-only, .is-new-only) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+}
+
+.wbo-replace-content-card:is(.is-old-only, .is-new-only) .wbo-greeting-reader { display: contents; }
+.wbo-replace-content-card:is(.is-old-only, .is-new-only) :is(.wbo-replace-content-head, .wbo-replace-greeting-refs, .wbo-replace-greeting-only) {
+    grid-column: 1 / -1;
+}
+
+.wbo-greeting-reader > button { justify-self: start; }
+.wbo-greeting-tools > span:first-child { margin-inline-end: auto; }
+
+.wbo-greeting-diff {
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--wbo-st-fg);
+}
+
+.wbo-greeting-line {
+    padding: 2px 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-inline-start: 3px solid var(--wbo-st-pane-border);
+}
+
+.wbo-greeting-line.is-del {
+    border-inline-start-color: var(--wbo-st-danger);
+    background: var(--wbo-st-danger-bg);
+}
+
+.wbo-greeting-line.is-add {
+    border-inline-start-color: var(--wbo-st-teal);
+    background: var(--wbo-st-teal-bg);
+}
+
+.wbo-replace-comparison .wbo-greeting-line mark {
+    color: var(--wbo-st-fg);
+    font-weight: 600;
+    border-radius: 3px;
+}
+
+.wbo-replace-comparison .wbo-greeting-line.is-del mark {
+    background: color-mix(in srgb, var(--wbo-st-danger) 24%, var(--wbo-st-card-on));
+    text-decoration: line-through;
+}
+
+.wbo-replace-comparison .wbo-greeting-line.is-add mark {
+    background: color-mix(in srgb, var(--wbo-st-teal) 24%, var(--wbo-st-card-on));
+}
+
+.wbo-replace-comparison .wbo-greeting-gap {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 32px;
+    margin: 3px 0;
+    padding: 4px;
+    border: 1px dashed var(--wbo-st-pane-border);
+    border-radius: 6px;
+    background: var(--wbo-st-tray);
+    color: var(--wbo-st-fg-muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.wbo-greeting-reader .wbo-replace-greeting-only {
+    max-height: none;
+    min-width: 0;
+    overflow: visible;
+    box-sizing: border-box;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.wbo-greeting-reader .wbo-replace-greeting-only.is-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+}
+
 .wbo-replace-section-stack {
     display: flex;
     flex: 1 1 auto;

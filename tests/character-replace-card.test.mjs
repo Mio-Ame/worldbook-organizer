@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createReplacementDraft, pairReplacementEntries, summarizeReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
+import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
+import { alignReplacementGreetings, composeReplacementCharacterCard, createReplacementDraft, pairReplacementEntries, summarizeReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
 
 const card = {
     spec: 'chara_card_v2', spec_version: '2.0',
@@ -93,4 +94,32 @@ test('stitch overview separates only-old, only-new and changed entries from iden
     ]);
     assert.deepEqual(summarizeReplacementEntries(pairs), { same: 1, modified: 2, oldOnly: 1, newOnly: 1 });
     assert.deepEqual(summarizeReplacementEntries([]), { same: 0, modified: 0, oldOnly: 0, newOnly: 0 });
+});
+
+test('unrelated alternates never pair by leftover position, even with missing titles', () => {
+    for (const [leftTitle, rightTitle] of [['', ''], ['故乡', ''], ['', '海底'], ['故乡', '海底']]) {
+        const oldText = (leftTitle ? `<!-- title: ${leftTitle} -->` : '') + '小镇的石板路上，落满了金黄的银杏叶。';
+        const newText = (rightTitle ? `<!-- title: ${rightTitle} -->` : '') + '深潜器打开探照灯，扫描远处鲸群。';
+        const oldCard = { data: { first_mes: '<!-- title: 故乡 -->日出', alternate_greetings: [oldText] } };
+        const newCard = { data: { first_mes: '<!-- title: 海底 -->星夜', alternate_greetings: [newText] } };
+        const rows = alignReplacementGreetings(oldCard, newCard, parseGreetingCommentTags);
+        assert.deepEqual(rows.map(({ oldIndex, newIndex, status }) => [oldIndex, newIndex, status]), [
+            [0, 0, 'modified'], [-1, 1, 'newOnly'], [1, -1, 'oldOnly'],
+        ]);
+        assert.equal(rows[0].title, '首条开场白');
+        const result = composeReplacementCharacterCard({
+            oldCard, newCard, parseTags: parseGreetingCommentTags, choices: { greetings: { [rows[2].key]: 'old' } },
+        });
+        assert.deepEqual(result.card.data.alternate_greetings, [newText, oldText]);
+    }
+});
+
+test('title and sufficiently similar untagged body still pair across reordered alternatives', () => {
+    const body = '沿着安静的小路走到尽头，你看见一座刚修建完成的红色小木屋。';
+    const oldCard = { data: { alternate_greetings: [body, '<!-- title: 车站 -->春雨', '…'] } };
+    const newCard = { data: { alternate_greetings: ['<!-- title: 车站 -->秋风', body.replace('红色', '蓝色'), '…'] } };
+    const rows = alignReplacementGreetings(oldCard, newCard, parseGreetingCommentTags);
+    assert.deepEqual(rows.map(({ oldIndex, newIndex, status }) => [oldIndex, newIndex, status]), [
+        [0, 0, 'same'], [2, 1, 'modified'], [1, 2, 'modified'], [3, 3, 'same'],
+    ]);
 });

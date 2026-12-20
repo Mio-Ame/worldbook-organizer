@@ -458,6 +458,7 @@ function greetingTitle(text, parseTags) {
 }
 
 function greetingSimilarity(oldText, newText, oldTags, newTags) {
+    if (oldText === newText) return 100;
     const oldTitle = greetingTitle(oldText, oldTags);
     const newTitle = greetingTitle(newText, newTags);
     if (oldTitle && newTitle && oldTitle.toLocaleLowerCase() === newTitle.toLocaleLowerCase()) return 100;
@@ -469,7 +470,7 @@ function greetingSimilarity(oldText, newText, oldTags, newTags) {
     return Math.max(titleScore * 62 + bodyScore * 35, bodyScore * 78);
 }
 
-/** Align first messages by position, then alternate greetings by tagged title/body with order fallback. */
+/** Align first messages by position, then alternate greetings only by matching titles or sufficiently similar text. */
 export function alignReplacementGreetings(oldCard, newCard, parseTags) {
     if (oldCard && typeof oldCard === 'object' && newCard && typeof newCard === 'object') {
         let byNewCard = GREETING_ALIGNMENT_CACHE.get(oldCard);
@@ -505,19 +506,6 @@ function alignReplacementGreetingsUncached(oldCard, newCard, parseTags) {
         newUsed.add(candidate.ni);
         pairs.push({ oldIndex: candidate.oi, newIndex: candidate.ni, oldText: oldGreetings[candidate.oi], newText: newGreetings[candidate.ni] });
     }
-    const oldRemaining = oldGreetings.map((_, index) => index).filter((index) => index > 0 && !oldUsed.has(index));
-    const newRemaining = newGreetings.map((_, index) => index).filter((index) => index > 0 && !newUsed.has(index));
-    for (let index = 0; index < Math.min(oldRemaining.length, newRemaining.length); index++) {
-        const oi = oldRemaining[index];
-        const ni = newRemaining[index];
-        const oldTitle = greetingTitle(oldGreetings[oi], parseTags);
-        const newTitle = greetingTitle(newGreetings[ni], parseTags);
-        const bodySimilarity = tokenSimilarity(normalizedGreetingText(oldGreetings[oi]), normalizedGreetingText(newGreetings[ni]));
-        if (oldTitle && newTitle && oldTitle.toLocaleLowerCase() !== newTitle.toLocaleLowerCase() && bodySimilarity < 0.25) continue;
-        oldUsed.add(oi);
-        newUsed.add(ni);
-        pairs.push({ oldIndex: oi, newIndex: ni, oldText: oldGreetings[oi], newText: newGreetings[ni] });
-    }
     for (let oi = 0; oi < oldGreetings.length; oi++) {
         if (!oldUsed.has(oi)) pairs.push({ oldIndex: oi, newIndex: -1, oldText: oldGreetings[oi], newText: null });
     }
@@ -527,7 +515,7 @@ function alignReplacementGreetingsUncached(oldCard, newCard, parseTags) {
     return pairs.map((pair) => ({
         ...pair,
         key: `g-o${pair.oldIndex}-n${pair.newIndex}`,
-        title: greetingTitle(pair.newText ?? pair.oldText, parseTags),
+        title: pair.newIndex === 0 ? '首条开场白' : greetingTitle(pair.newText ?? pair.oldText, parseTags),
         status: pair.oldIndex < 0 ? 'newOnly' : pair.newIndex < 0 ? 'oldOnly'
             : pair.oldText === pair.newText ? 'same' : 'modified',
     })).sort((a, b) => {
