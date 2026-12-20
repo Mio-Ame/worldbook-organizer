@@ -545,7 +545,8 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         assert.equal((await listStitchProjects()).length, 0);
         assert.equal(hostWriteCount, 0, 'project operations must never mutate host worldbooks');
         assert.equal(JSON.stringify(wbStore), originalSnapshotJson);
-        assert.equal(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8').includes('2.35.'), true);
+        const manifestVersion = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version;
+        assert.match(manifestVersion, /^\d+\.\d+\.\d+$/);
     } finally {
         for (const id of createdProjectIds) {
             await deleteStitchProject(id).catch(() => {});

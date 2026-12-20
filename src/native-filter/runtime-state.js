@@ -900,7 +900,7 @@ const _diag = {
     ime: { compositionStart: 0, compositionEnd: 0, blur: 0, focus: 0, blurDuringComposition: 0, searchBoxLost: 0 },
     /** Which pin marker the host script actually used (detection evidence, class names only). */
     pinProbe: [],
-    /** Key breadcrumbs kept outside the ring buffer (native entry actions, drawer, ball, sync). */
+    /** Key breadcrumbs kept outside the ring buffer (native entry actions, drawer, sync). */
     highlights: [],
     /** Clicks on native entry controls and whether the count changed afterwards. */
     nativeActions: [],
@@ -931,8 +931,8 @@ const _diag = {
     nativeSnapshots: [],
     /**
      * R11: the last valid open-frame reading of each dropdown, captured before close.
-     * The user cannot tap the floating ball while a dropdown is open on iOS, so the report
-     * exported afterwards must still carry search/pill geometry, rail scroll and heading paint.
+     * On iOS, diagnostics are opened after the dropdown closes, so the report must still carry
+     * search/pill geometry, rail scroll and heading paint from the last open frame.
      * Keyed by role so an editor snapshot can never be reported as a global one.
      * @type {Record<string, any>}
      */
