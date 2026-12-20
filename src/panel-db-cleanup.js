@@ -6,7 +6,7 @@
 
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import {
-    bindWorldbookToCharacter, ensureWorldInfoModule, fetchLatestWorldbookNamesForConflict, fetchWorldInfoUncached,
+    bindWorldbookToCharacter, ensureWorldInfoModule, fetchWorldbookDirectoryNames, fetchWorldInfoUncached,
     deleteWorldbooksFromHost, getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext,
     getWorldNames, saveSettings, showToast, unbindExtraWorldbookFromChar, withWorldbookWriteLock,
 } from './host.js';
@@ -286,16 +286,19 @@ export async function saveDatabasePureCopy(bookName, {
     const cleaned = cleanDatabaseCleanupPayload(payload, { cleanupDefault, cleanupImported, stripAgentMeta });
     if (!cleaned.ok) return { ok: false, error: cleaned.error || '世界书数据无效，未另存副本。' };
     const baseName = `${sourceName}（纯净设定）`;
-    const reserved = Array.isArray(extraReservedNames) ? extraReservedNames : [];
+    const reserved = new Set(Array.isArray(extraReservedNames) ? extraReservedNames : []);
+    const reservedDirectoryNames = new Set();
     for (let attempt = 0; attempt < 8; attempt += 1) {
-        const latest = await fetchLatestWorldbookNamesForConflict();
-        const knownNames = [...(Array.isArray(latest) ? latest : getWorldNames()), ...reserved];
+        const knownNames = [...getWorldNames(), ...reserved, ...reservedDirectoryNames];
         const targetName = resolveUniqueWorldbookName(baseName, knownNames);
         if (!targetName) return { ok: false, error: '无法生成纯净副本名称。' };
         const outcome = await withWorldbookWriteLock(targetName, async () => {
-            const insideNames = await fetchLatestWorldbookNamesForConflict();
-            if (Array.isArray(insideNames) && insideNames.some((name) => sameWorldbookName(name, targetName))) {
-                return { collision: true };
+            const insideNames = await fetchWorldbookDirectoryNames();
+            if (!Array.isArray(insideNames)) {
+                return { ok: false, error: '无法核对最新世界书目录，已阻止另存纯净副本。' };
+            }
+            if ([...insideNames, ...reserved].some((name) => sameWorldbookName(name, targetName))) {
+                return { collision: true, directoryNames: insideNames };
             }
             try {
                 await saveWorldbookPayload(targetName, cleaned.payload);
@@ -309,7 +312,10 @@ export async function saveDatabasePureCopy(bookName, {
                 removedCount: cleaned.deletedCount, strippedCount: cleaned.strippedCount,
             };
         });
-        if (outcome.collision) continue;
+        if (outcome.collision) {
+            for (const name of outcome.directoryNames || []) reservedDirectoryNames.add(name);
+            continue;
+        }
         return outcome;
     }
     return { ok: false, error: `无法为「${sourceName}」生成不重名的纯净副本名称。` };
@@ -1171,7 +1177,7 @@ export async function createDatabaseMemoryWorldbookForCurrentCharacter(options =
 async function createDatabaseMemoryWorldbookUnlocked({
     avatar = getCurrentCharacterAvatar(),
     characters = getCharactersInMemory(),
-    getLatestNames = fetchLatestWorldbookNamesForConflict,
+    getLatestNames = fetchWorldbookDirectoryNames,
     getKnownNames = getWorldNames,
     saveBook = saveWorldbookPayload,
     bindExtra = bindWorldbookToCharacter,
@@ -1214,24 +1220,25 @@ async function createDatabaseMemoryWorldbookUnlocked({
     }
     let targetName = '';
     let created = false;
+    const reservedDirectoryNames = new Set();
     for (let attempt = 0; attempt < 8; attempt += 1) {
-        const latest = await getLatestNames();
-        const latestNames = Array.isArray(latest) ? [...latest] : null;
-        const known = Array.isArray(latest) ? latest : (getKnownNames() || []);
-        targetName = resolveUniqueWorldbookName(baseName, known);
+        let knownNames = [];
+        try {
+            const known = getKnownNames();
+            if (Array.isArray(known)) knownNames = known;
+        } catch { /* the locked directory read remains the write authority */ }
+        targetName = resolveUniqueWorldbookName(baseName, [...knownNames, ...reservedDirectoryNames]);
         if (!targetName) {
             toast('error', '无法生成数据库记忆世界书名称。');
             return { ok: false, reason: 'name' };
         }
         const locked = await withWorldbookWriteLock(targetName, async () => {
-            let inside = latestNames;
-            if (Array.isArray(inside)) {
-                const memoryNames = getKnownNames();
-                if (Array.isArray(memoryNames)) inside = [...new Set([...inside, ...memoryNames])];
-            } else {
-                inside = await getLatestNames();
+            let inside = null;
+            try { inside = await getLatestNames(); } catch { /* a failed directory read must block the write */ }
+            if (!Array.isArray(inside)) {
+                return { ok: false, error: '无法核对最新世界书目录，已阻止新建数据库记忆世界书。' };
             }
-            if (Array.isArray(inside) && inside.some((name) => sameWorldbookName(name, targetName))) return { collision: true };
+            if (inside.some((name) => sameWorldbookName(name, targetName))) return { collision: true, directoryNames: inside };
             try {
                 await saveBook(targetName, { entries: {} });
             } catch (err) {
@@ -1239,7 +1246,10 @@ async function createDatabaseMemoryWorldbookUnlocked({
             }
             return { ok: true, worldName: targetName };
         });
-        if (locked.collision) continue;
+        if (locked.collision) {
+            for (const name of locked.directoryNames || []) reservedDirectoryNames.add(name);
+            continue;
+        }
         if (!locked.ok) {
             toast('error', locked.error);
             return { ok: false, reason: 'create', error: locked.error };

@@ -101,7 +101,7 @@ test('worldbook rename removes the old entry from the context worldInfoCache', a
         updateWorldInfoList: async () => {},
     };
     setHost(t, context, (url, body) => {
-        if (url === '/api/worldinfo/list') return ok([{ file_id: 'Original' }]);
+        if (url === '/api/worldinfo/list') return ok(names.map((file_id) => ({ file_id })));
         if (url === '/api/worldinfo/get') return ok(worldbook('disk payload'));
         if (url === '/api/worldinfo/edit') {
             names.push(body.name);
@@ -198,6 +198,7 @@ test('partial rename retains the old file and reports every failed primary chara
         // The native helper can return successfully even after a failed HTTP write.
         writeExtensionField: async () => {},
     }, (url, body) => {
+        if (url === '/api/worldinfo/list') return ok([...files.keys()].map((file_id) => ({ file_id })));
         if (url === '/api/worldinfo/get') return ok(files.get(body.name));
         if (url === '/api/worldinfo/edit') {
             files.set(body.name, body.data);

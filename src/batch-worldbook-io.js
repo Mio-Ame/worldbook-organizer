@@ -16,7 +16,8 @@ import {
     showToast,
 } from './host.js';
 import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
-import { validateWorldbookFileName } from './core/worldbook-name.js';
+import { isReservedWindowsDeviceName, validateWorldbookFileName } from './core/worldbook-name.js';
+import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { isLowMemMobile } from './core/env.js';
 
 export const BATCH_IO_LIMITS = Object.freeze({
@@ -82,6 +83,17 @@ function uniqueCaseInsensitiveName(name, reserved) {
     return lower.has(lowerName(name)) ? resolveUniqueWorldbookName(name, reserved) : name;
 }
 
+function truncateUnicodeCodePoints(value, maxPoints) {
+    let result = '';
+    let count = 0;
+    for (const point of value) {
+        if (count >= maxPoints) break;
+        result += point;
+        count += 1;
+    }
+    return result;
+}
+
 export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
     const items = Array.from(files || []).map((file, index) => ({ file, index, status: 'ready', reason: '' }));
     let totalBytes = 0;
@@ -116,32 +128,180 @@ export function formatBytes(bytes) {
     return `${Math.round(value)} B`;
 }
 
-export function sanitizeExportFilename(rawName, usedNames = new Set(), extension = '.json') {
+function allocateSafeExportFilename(rawName, usedKeys, extension = '.json') {
     const suffix = extension.startsWith('.') ? extension : `.${extension}`;
-    const base = String(rawName ?? '')
+    let base = String(rawName ?? '')
         .trim()
         .replace(/\.json$/i, '')
         .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
         .replace(/\.{2,}/g, '_')
         .replace(/[. ]+$/g, '')
         .trim()
-        .slice(0, 120) || 'worldbook';
-    const used = new Set([...usedNames].map(lowerName));
+        || 'worldbook';
+    base = truncateUnicodeCodePoints(base, 120);
+    if (isReservedWindowsDeviceName(base)) {
+        base = `_${base}`;
+    }
     let candidate = base;
     let index = 1;
-    while (used.has(`${candidate}${suffix}`.toLocaleLowerCase())) {
+    while (usedKeys.has(lowerName(`${candidate}${suffix}`))) {
         candidate = `${base} (${index})`;
         index += 1;
     }
-    usedNames.add(`${candidate}${suffix}`);
-    return `${candidate}${suffix}`;
+    const filename = `${candidate}${suffix}`;
+    usedKeys.add(lowerName(filename));
+    return filename;
 }
 
-export function serializeWorldbookJson(payload) {
+export function sanitizeExportFilename(rawName, usedNames = new Set(), extension = '.json') {
+    const usedKeys = new Set(Array.from(usedNames || [], lowerName));
+    const filename = allocateSafeExportFilename(rawName, usedKeys, extension);
+    usedNames.add(filename);
+    return filename;
+}
+
+function releaseExportFilename(usedKeys, filename) {
+    usedKeys.delete(lowerName(filename));
+}
+
+function quotedJsonUtf8Length(value) {
+    let bytes = 2;
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code === 0x22 || code === 0x5c || code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d) {
+            bytes += 2;
+        } else if (code < 0x20) {
+            bytes += 6;
+        } else if (code >= 0xd800 && code <= 0xdbff) {
+            const next = value.charCodeAt(index + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                bytes += 4;
+                index += 1;
+            } else {
+                bytes += 6;
+            }
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+            bytes += 6;
+        } else if (code < 0x80) {
+            bytes += 1;
+        } else if (code < 0x800) {
+            bytes += 2;
+        } else {
+            bytes += 3;
+        }
+    }
+    return bytes;
+}
+
+function utf8ByteLength(value) {
+    let bytes = 0;
+    for (let index = 0; index < value.length; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code < 0x80) bytes += 1;
+        else if (code < 0x800) bytes += 2;
+        else if (code >= 0xd800 && code <= 0xdbff && value.charCodeAt(index + 1) >= 0xdc00 && value.charCodeAt(index + 1) <= 0xdfff) {
+            bytes += 4;
+            index += 1;
+        } else bytes += 3;
+    }
+    return bytes;
+}
+
+/** Count pretty-printed JSON UTF-8 bytes without building a full string or byte buffer. */
+function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = '') {
+    let bytes = 0;
+    const ancestors = new WeakSet();
+    const add = (count) => {
+        bytes += count;
+        if (bytes > maxBytes) throw new Error(limitMessage || `JSON 超过安全序列化上限 ${formatBytes(maxBytes)}`);
+    };
+    const indentation = (depth) => add(depth * 2);
+    const objectChildren = function* (value) {
+        for (const key in value) {
+            if (!Object.hasOwn(value, key)) continue;
+            const child = value[key];
+            if (child === undefined || typeof child === 'function' || typeof child === 'symbol') continue;
+            yield { key, value: child };
+        }
+    };
+    const arrayChildren = function* (value) {
+        for (let index = 0; index < value.length; index += 1) {
+            let child = value[index];
+            if (child === undefined || typeof child === 'function' || typeof child === 'symbol') child = null;
+            yield { value: child };
+        }
+    };
+    const stack = [{ type: 'value', value: payload, depth: 0, inArray: false }];
+    while (stack.length > 0) {
+        const task = stack.pop();
+        if (task.type === 'container') {
+            const next = task.iterator.next();
+            if (next.done) {
+                add(1);
+                add(task.depth * 2);
+                if (task.array) add(1);
+                else add(1);
+                ancestors.delete(task.value);
+                continue;
+            }
+            if (task.index > 0) add(1);
+            add(1);
+            indentation(task.depth + 1);
+            if (Object.hasOwn(next.value, 'key')) {
+                add(quotedJsonUtf8Length(String(next.value.key)));
+                add(2);
+            }
+            task.index += 1;
+            stack.push(task);
+            stack.push({ type: 'value', value: next.value.value, depth: task.depth + 1, inArray: task.array });
+            continue;
+        }
+
+        const value = task.value;
+        if (value === null) {
+            add(4);
+        } else if (typeof value === 'string') {
+            add(quotedJsonUtf8Length(value));
+        } else if (typeof value === 'boolean') {
+            add(value ? 4 : 5);
+        } else if (typeof value === 'number') {
+            add(Number.isFinite(value) ? String(value).length : 4);
+        } else if (typeof value === 'bigint') {
+            throw new TypeError('Do not know how to serialize a BigInt');
+        } else if (typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol') {
+            if (task.inArray) add(4);
+        } else if (typeof value === 'object') {
+            if (typeof value.toJSON === 'function') throw new TypeError('自定义 toJSON 数据不支持安全预估');
+            if (ancestors.has(value)) throw new TypeError('Converting circular structure to JSON');
+            ancestors.add(value);
+            const array = Array.isArray(value);
+            const iterator = array ? arrayChildren(value) : objectChildren(value);
+            const first = iterator.next();
+            if (first.done) {
+                add(2);
+                ancestors.delete(value);
+                continue;
+            }
+            add(1);
+            add(1);
+            indentation(task.depth + 1);
+            if (Object.hasOwn(first.value, 'key')) {
+                add(quotedJsonUtf8Length(String(first.value.key)));
+                add(2);
+            }
+            stack.push({ type: 'container', value, iterator, depth: task.depth, array, index: 1 });
+            stack.push({ type: 'value', value: first.value.value, depth: task.depth + 1, inArray: array });
+        }
+    }
+    return bytes;
+}
+
+export function serializeWorldbookJson(payload, { maxBytes = Infinity, limitMessage = '' } = {}) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || !payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
         throw new Error('世界书内容缺少有效的 entries 字段');
     }
+    estimatePrettyJsonBytes(payload, maxBytes, limitMessage);
     return JSON.stringify(payload, null, 2);
 }
 
@@ -376,27 +536,52 @@ export async function exportWorldbooksSequentially(bookNames, {
     const exported = [];
     const failed = [];
     let totalBytes = 0;
-    const existingLower = existingNames === undefined ? null : new Set(existingNames.map(lowerName));
+    let zipOverhead = names.length === 1 ? 0 : 22;
+    let zipLimitFailure = '';
     for (let index = 0; index < names.length; index += 1) {
         const name = names[index];
+        let reservedFilename = '';
         try {
-            if (existingLower && !existingLower.has(lowerName(name))) throw new Error('世界书文件已不在当前目录');
+            if (Array.isArray(existingNames) && !hasUniqueExactWorldbookName(existingNames, name)) {
+                throw new Error('世界书文件标识已变化、不唯一或不在当前目录');
+            }
             const payload = await loadWorldbook(name);
-            const text = serializeWorldbookJson(payload);
+            const limit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
+            const perFileLimit = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : limit;
+            reservedFilename = allocateSafeExportFilename(name, used, '.json');
+            const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + 76 + (utf8ByteLength(reservedFilename) * 2);
+            const archiveBudget = limit - totalBytes - nextZipOverhead;
+            const serializationLimit = Math.min(perFileLimit, archiveBudget);
+            const limitMessage = names.length === 1
+                ? `导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`
+                : archiveBudget < perFileLimit
+                    ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
+                    : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
+            if (serializationLimit < 0) throw new Error(limitMessage);
+            const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage });
             const bytes = new TextEncoder().encode(text);
             const nextTotalBytes = totalBytes + bytes.byteLength;
-            const limit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
-            if (nextTotalBytes > limit) throw new Error(`${names.length === 1 ? '导出文件' : 'ZIP 总体积'}超过上限 ${formatBytes(limit)}`);
+            if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
+            if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
             totalBytes = nextTotalBytes;
-            exported.push({ filename: sanitizeExportFilename(name, used, '.json'), data: bytes });
+            zipOverhead = nextZipOverhead;
+            exported.push({ filename: reservedFilename, data: bytes });
+            reservedFilename = '';
         } catch (error) {
-            failed.push({ name, error: String(error?.message || error || '读取失败') });
+            if (reservedFilename) releaseExportFilename(used, reservedFilename);
+            const message = String(error?.message || error || '读取失败');
+            failed.push({ name, error: message });
+            if (names.length > 1 && message.includes('ZIP 总体积超过上限')) {
+                zipLimitFailure = message;
+                break;
+            }
         } finally {
             onProgress({ done: index + 1, total: names.length, currentName: name });
             if (yieldBetween) await new Promise((resolve) => setTimeout(resolve, 0));
         }
     }
     const exportManifest = exported.map(({ filename }) => ({ filename }));
+    if (zipLimitFailure) return { blob: null, filename: '', exported: [], failed, error: zipLimitFailure };
     if (exported.length === 0) return { blob: null, filename: '', exported: exportManifest, failed, error: failed[0]?.error || '没有可导出的世界书' };
     if (names.length === 1) {
         return { blob: new Blob([exported[0].data], { type: 'application/json' }), filename: exported[0].filename, exported: exportManifest, failed };

@@ -45,6 +45,13 @@ export function normalizeSuffixOptionsFromSettings(settings) {
 }
 
 const INVALID_WORLDBOOK_NAME_RE = /[\\/:*?"<>|\x00-\x1f\x7f]/;
+const WINDOWS_RESERVED_DEVICE_STEM_RE = /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])$/i;
+
+/** Windows reserves these device names even when followed by an extension. */
+export function isReservedWindowsDeviceName(rawName) {
+    const firstComponent = String(rawName ?? '').trim().split('.', 1)[0].replace(/[ .]+$/g, '');
+    return WINDOWS_RESERVED_DEVICE_STEM_RE.test(firstComponent);
+}
 
 /**
  * Validate a user-entered worldbook filename against filesystem & traversal constraints.
@@ -57,7 +64,7 @@ export function validateWorldbookFileName(rawName) {
     if (!clean) {
         return { ok: false, clean: '', error: '世界书名称不能为空' };
     }
-    if (clean.includes('..') || INVALID_WORLDBOOK_NAME_RE.test(clean) || clean.endsWith('.')) {
+    if (clean.includes('..') || INVALID_WORLDBOOK_NAME_RE.test(clean) || clean.endsWith('.') || isReservedWindowsDeviceName(clean)) {
         return { ok: false, clean, error: '世界书名称不能包含 / \\ .. 特殊符号或以句点结尾' };
     }
     return { ok: true, clean, error: '' };

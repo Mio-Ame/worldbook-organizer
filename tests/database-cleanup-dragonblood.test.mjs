@@ -306,6 +306,44 @@ test('pure copy batch creates one filtered copy per selected source and reports 
     }
 });
 
+test('pure copy stops when the locked directory recheck fails instead of using cached names', async () => {
+    const source = { entries: { 0: entry(0, '普通条目') } };
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    let directoryReads = 0;
+    let saves = 0;
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            getWorldInfoNames: () => ['Source', 'Source（纯净设定）'],
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            extensionSettings: { worldbook_organizer: {} },
+            saveWorldInfo: async () => { saves += 1; },
+            updateWorldInfoList: async () => {},
+        }),
+    };
+    globalThis.fetch = async (url) => {
+        if (String(url).includes('/api/worldinfo/get')) return Response.json(source);
+        if (String(url).includes('/api/worldinfo/list')) {
+            directoryReads += 1;
+            return new Response('', { status: 503 });
+        }
+        if (String(url).includes('/api/settings/get')) return new Response('', { status: 503 });
+        throw new Error(`Unexpected endpoint: ${url}`);
+    };
+    try {
+        const result = await saveDatabasePureCopy('Source', {
+            cleanupDefault: true, cleanupImported: false, stripAgentMeta: false,
+        });
+        assert.equal(directoryReads, 1, 'the directory is read under the candidate write lock');
+        assert.equal(result.ok, false);
+        assert.match(result.error, /无法核对最新世界书目录/);
+        assert.equal(saves, 0, 'the stale host snapshot cannot authorize a copy write');
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+    }
+});
+
 test('cleanup entry point stays lazy and the settings button is confined to the advanced pane', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const settings = read('src/panel-settings.js');

@@ -639,15 +639,50 @@ export function createWorldbookImportProtector({
                     continue;
                 }
             }
-            const uniqueName = cleanCustom
-                ? resolveUniqueWorldbookName(cleanCustom, [...knownBefore, ...cleanCleanTargetNames, ...saved])
-                : resolveUniqueWorldbookName(item.originalName, [...knownBefore, ...cleanCleanTargetNames, ...saved], suffixOptions);
-            trackImports([`${uniqueName}.json`], knownBefore);
-            const res = await saveWorldbook(uniqueName, parsed, { deferRefresh: true });
-            if (res?.ok) {
-                saved.push(res.name || uniqueName);
-            } else {
+            const reservedNames = [...knownBefore, ...cleanCleanTargetNames, ...saved];
+            let uniqueName = cleanCustom
+                ? resolveUniqueWorldbookName(cleanCustom, reservedNames)
+                : resolveUniqueWorldbookName(item.originalName, reservedNames, suffixOptions);
+            let imported = false;
+            const errorCountBeforeSave = errors.length;
+            for (let attempt = 0; attempt < 8; attempt += 1) {
+                const nameCheck = validateWorldbookFileName(uniqueName);
+                if (!nameCheck.ok) {
+                    errors.push(nameCheck.error);
+                    break;
+                }
+                const res = await saveWorldbook(uniqueName, parsed, {
+                    deferRefresh: true,
+                    batchConflictCheck: true,
+                });
+                if (res?.ok) {
+                    const savedName = res.name || uniqueName;
+                    trackImports([`${savedName}.json`], knownBefore);
+                    saved.push(savedName);
+                    imported = true;
+                    break;
+                }
+                if (res?.conflict) {
+                    const latestNames = [
+                        ...reservedNames,
+                        ...(Array.isArray(res.directoryNames) ? res.directoryNames : []),
+                        res.conflictName || uniqueName,
+                    ];
+                    const nextName = cleanCustom
+                        ? resolveUniqueWorldbookName(cleanCustom, latestNames)
+                        : resolveUniqueWorldbookName(item.originalName, latestNames, suffixOptions);
+                    if (!nextName || nextName.toLowerCase() === uniqueName.toLowerCase()) {
+                        errors.push(res.error || `保存「${uniqueName}」失败`);
+                        break;
+                    }
+                    uniqueName = nextName;
+                    continue;
+                }
                 errors.push(res?.error || `保存「${uniqueName}」失败`);
+                break;
+            }
+            if (!imported && errors.length === errorCountBeforeSave) {
+                errors.push(`保存「${uniqueName}」失败：世界书目录冲突重试次数过多`);
             }
         }
 

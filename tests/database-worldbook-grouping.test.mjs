@@ -368,7 +368,7 @@ test('new database maintenance entry points remain lazy and confined to settings
     assert.match(lifecycle, /document\.documentElement\.removeAttribute\('data-wbo-entry-groups'\)/);
 });
 
-test('memory book creation silently rejects concurrent reentry, releases the lock and avoids a second full name refresh', async () => {
+test('memory book creation silently rejects concurrent reentry, releases the lock and rechecks the directory under its write lock', async () => {
     let releaseNames;
     const namesGate = new Promise((resolve) => { releaseNames = resolve; });
     const names = [];
@@ -399,13 +399,13 @@ test('memory book creation silently rejects concurrent reentry, releases the loc
         saveBook: async () => { throw new Error('busy reentry must not save'); },
     });
     assert.deepEqual(second, { ok: false, reason: 'busy' });
-    assert.equal(latestCalls, 1, 'the busy call returns before any network wait');
+    assert.equal(latestCalls, 0, 'directory refresh waits until the first call acquires its candidate write lock');
     assert.deepEqual(toasts, [], 'busy reentry is silent');
     releaseNames();
     const firstResult = await first;
     assert.equal(firstResult.ok, true);
     assert.equal(firstResult.worldName, '勇者-数据库记忆');
-    assert.equal(latestCalls, 1, 'a confirmed-free name is not fully refreshed a second time inside the lock');
+    assert.equal(latestCalls, 1, 'the latest directory is read once after acquiring the target write lock');
     assert.equal(saveCalls, 1);
     assert.equal(bindCalls, 1);
     assert.deepEqual(toasts, []);
@@ -419,6 +419,32 @@ test('memory book creation silently rejects concurrent reentry, releases the loc
     assert.equal(afterRelease.ok, true, 'the module lock is released after completion');
     assert.notEqual(afterRelease.worldName, firstResult.worldName);
     assert.equal(saveCalls, 2);
+});
+
+test('memory book creation stops if the directory fails after acquiring the target lock', async () => {
+    let directoryReads = 0;
+    let saveCalls = 0;
+    const toasts = [];
+    const result = await createDatabaseMemoryWorldbookForCurrentCharacter({
+        avatar: 'hero.png',
+        characters: [{ avatar: 'hero.png', name: '勇者' }],
+        getLatestNames: async () => {
+            directoryReads += 1;
+            return null;
+        },
+        getKnownNames: () => ['勇者-数据库记忆'],
+        saveBook: async () => { saveCalls += 1; },
+        bindExtra: async () => ({ ok: true }),
+        getAppSettings: () => ({ groups: [], assignments: {}, charBookOverrides: {} }),
+        saveAppSettings: async () => {},
+        toast: (...args) => toasts.push(args),
+        openCreatedDialog: () => ({}),
+    });
+    assert.equal(directoryReads, 1, 'the name list is read while holding the candidate write lock');
+    assert.equal(result.ok, false);
+    assert.match(result.error, /无法核对最新世界书目录/);
+    assert.equal(saveCalls, 0, 'a stale in-memory name list cannot authorize a write');
+    assert.equal(toasts.at(-1)?.[0], 'error');
 });
 
 test('created-book dialog undo unbinds the character, deletes the new book, cleans WBO records and closes', async () => {

@@ -144,6 +144,7 @@ test('findCardsWithConflictingEmbeddedBooks detects missing/unbound conflicts an
 
 test('importEmbeddedWorldbookForCharacter respects renameOnConflict via writeExtensionField and preserves old card binding', async () => {
     const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
     const savedBooks = {
         '世界书A': { entries: { 0: { uid: 0, content: '旧书内容' } } },
     };
@@ -187,6 +188,10 @@ test('importEmbeddedWorldbookForCharacter respects renameOnConflict via writeExt
             };
         },
     };
+    globalThis.fetch = async (url) => {
+        if (url === '/api/worldinfo/list') return Response.json(worldNames.map((file_id) => ({ file_id })));
+        return new Response('', { status: 404 });
+    };
 
     try {
         // Default mode skips existing name without mutating anything
@@ -219,6 +224,8 @@ test('importEmbeddedWorldbookForCharacter respects renameOnConflict via writeExt
     } finally {
         if (prevST === undefined) delete globalThis.SillyTavern;
         else globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch;
+        else globalThis.fetch = prevFetch;
     }
 });
 
@@ -249,6 +256,9 @@ test('importEmbeddedWorldbookForCharacter falls back to merge-attributes API whe
     const settings = normalizeSettings({});
 
     globalThis.fetch = async (url, init = {}) => {
+        if (url === '/api/worldinfo/list') {
+            return Response.json(worldNames.map((file_id) => ({ file_id })));
+        }
         if (url === '/api/characters/get') {
             const { avatar_url } = JSON.parse(init.body);
             const card = characters.find((c) => c.avatar === avatar_url);
@@ -305,6 +315,7 @@ test('importEmbeddedWorldbookForCharacter falls back to merge-attributes API whe
 
 test('importEmbeddedWorldbookForCharacter with onlyWhenMissing skips existing bindings & prevents CHAT_CHANGED import loops', async () => {
     const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
     const { readFileSync } = await import('node:fs');
 
     // Static check: index.js CHAT_CHANGED passes onlyWhenMissing: true
@@ -366,6 +377,10 @@ test('importEmbeddedWorldbookForCharacter with onlyWhenMissing skips existing bi
             };
         },
     };
+    globalThis.fetch = async (url) => {
+        if (url === '/api/worldinfo/list') return Response.json(worldNames.map((file_id) => ({ file_id })));
+        return new Response('', { status: 404 });
+    };
 
     try {
         // 1. Bound existing book + onlyWhenMissing + renameOnConflict => exists, 0 saves, 0 binding rewrites
@@ -425,6 +440,148 @@ test('importEmbeddedWorldbookForCharacter with onlyWhenMissing skips existing bi
     } finally {
         if (prevST === undefined) delete globalThis.SillyTavern;
         else globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch;
+        else globalThis.fetch = prevFetch;
+    }
+});
+
+test('onlyWhenMissing keeps a known binding when the directory listing temporarily omits it', async () => {
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const saveCalls = [];
+    const writeCalls = [];
+    const character = {
+        name: 'Bound card',
+        avatar: 'bound-known.png',
+        shallow: false,
+        data: {
+            extensions: { world: 'A' },
+            character_book: { name: 'A', entries: [{ id: 1, content: 'embedded' }] },
+        },
+    };
+    const context = {
+        characters: [character],
+        getWorldInfoNames: () => ['A'],
+        convertCharacterBook: (book) => ({ entries: { 0: { uid: 0, content: book.entries[0].content } } }),
+        saveWorldInfo: async (name) => { saveCalls.push(name); },
+        updateWorldInfoList: async () => {},
+        writeExtensionField: async (...args) => { writeCalls.push(args); },
+    };
+    globalThis.SillyTavern = { getContext: () => context };
+    globalThis.fetch = async (url) => url === '/api/worldinfo/list'
+        ? Response.json([])
+        : new Response('', { status: 404 });
+    try {
+        const result = await importEmbeddedWorldbookForCharacter('bound-known.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: true,
+        });
+        assert.deepEqual(result, { status: 'exists', name: 'A' });
+        assert.deepEqual(saveCalls, []);
+        assert.deepEqual(writeCalls, []);
+        assert.equal(character.data.extensions.world, 'A');
+    } finally {
+        if (prevST === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
+    }
+});
+
+test('embedded import preserves a manual binding changed while worldbook save is pending', async () => {
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    let saveStarted;
+    const started = new Promise((resolve) => { saveStarted = resolve; });
+    let releaseSave;
+    const saveGate = new Promise((resolve) => { releaseSave = resolve; });
+    const saveCalls = [];
+    const writeCalls = [];
+    const character = {
+        name: 'Unbound card',
+        avatar: 'manual-change.png',
+        shallow: false,
+        data: {
+            extensions: { world: '' },
+            character_book: { name: 'A', entries: [{ id: 1, content: 'embedded' }] },
+        },
+    };
+    const context = {
+        characters: [character],
+        getWorldInfoNames: () => [],
+        convertCharacterBook: (book) => ({ entries: { 0: { uid: 0, content: book.entries[0].content } } }),
+        saveWorldInfo: async (name) => {
+            saveCalls.push(name);
+            saveStarted();
+            await saveGate;
+        },
+        updateWorldInfoList: async () => {},
+        writeExtensionField: async (...args) => { writeCalls.push(args); },
+    };
+    globalThis.SillyTavern = { getContext: () => context };
+    globalThis.fetch = async (url) => url === '/api/worldinfo/list'
+        ? Response.json([])
+        : new Response('', { status: 404 });
+    try {
+        const importing = importEmbeddedWorldbookForCharacter('manual-change.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: false,
+        });
+        await started;
+        character.data.extensions.world = 'Manual book';
+        releaseSave();
+        const result = await importing;
+        assert.equal(result.status, 'failed');
+        assert.equal(result.saved, true);
+        assert.equal(result.name, 'A');
+        assert.match(result.error, /已保存.*绑定已变化.*未改绑/);
+        assert.deepEqual(saveCalls, ['A']);
+        assert.deepEqual(writeCalls, []);
+        assert.equal(character.data.extensions.world, 'Manual book');
+    } finally {
+        releaseSave?.();
+        if (prevST === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
+    }
+});
+
+test('embedded import reports saved state when the later character binding write fails', async () => {
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const savedNames = [];
+    const character = {
+        name: 'Unbound card',
+        avatar: 'binding-write-fails.png',
+        shallow: false,
+        data: {
+            extensions: { world: '' },
+            character_book: { name: 'A', entries: [{ id: 1, content: 'embedded' }] },
+        },
+    };
+    const context = {
+        characters: [character],
+        getWorldInfoNames: () => [],
+        convertCharacterBook: () => ({ entries: { 0: { uid: 0, content: 'embedded' } } }),
+        saveWorldInfo: async (name) => { savedNames.push(name); },
+        updateWorldInfoList: async () => {},
+        writeExtensionField: async () => { throw new Error('binding store unavailable'); },
+    };
+    globalThis.SillyTavern = { getContext: () => context };
+    globalThis.fetch = async (url) => url === '/api/worldinfo/list'
+        ? Response.json([])
+        : new Response('', { status: 404 });
+    try {
+        const result = await importEmbeddedWorldbookForCharacter('binding-write-fails.png', {
+            renameOnConflict: true,
+            onlyWhenMissing: false,
+        });
+        assert.equal(result.status, 'failed');
+        assert.equal(result.saved, true);
+        assert.equal(result.name, 'A');
+        assert.match(result.error, /世界书已保存.*绑定失败.*binding store unavailable/);
+        assert.deepEqual(savedNames, ['A']);
+        assert.equal(character.data.extensions.world, '');
+    } finally {
+        if (prevST === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = prevST;
+        if (prevFetch === undefined) delete globalThis.fetch; else globalThis.fetch = prevFetch;
     }
 });
 
@@ -619,6 +776,44 @@ test('createWorldbookImportProtector covers passthrough, rename, overwrite, canc
         assert.deepEqual(h.forwardedCalls, [['全新书.json']]);
         assert.equal(res.forwarded, 1);
     }
+});
+
+test('ordinary import renaming retries against the locked directory before choosing a free suffix', async () => {
+    const diskNames = new Set(['A', 'A (1)']);
+    const attempted = [];
+    const writes = [];
+    const protector = createWorldbookImportProtector({
+        getSettings: () => ({ protectWorldbookImportOverwrite: true, protectWorldbookImportMode: 'ask' }),
+        getWorldNames: () => ['A'],
+        promptConflict: async ({ plan }) => {
+            assert.equal(plan.conflicts[0].suggestedName, 'A (1)');
+            return { canceled: false, policies: ['rename'] };
+        },
+        saveWorldbook: async (name, payload, options) => {
+            attempted.push({ name, options });
+            if ([...diskNames].some((existing) => existing.toLowerCase() === name.toLowerCase())) {
+                return {
+                    ok: false, conflict: true, conflictName: name, directoryNames: [...diskNames],
+                    error: 'name already exists',
+                };
+            }
+            diskNames.add(name);
+            writes.push({ name, payload });
+            return { ok: true, name };
+        },
+        refreshWorldList: async () => {},
+        onAfterImport: async () => {},
+    });
+    const input = {
+        id: 'world_import_file', type: 'file', value: 'A.json',
+        files: [makeJsonFile('A.json', { entries: { 0: { uid: 0, content: 'new' } } })],
+    };
+    const result = await protector.handleChange(makeChangeEvent(input));
+    assert.deepEqual(attempted.map(({ name }) => name), ['A (1)', 'A (2)']);
+    assert.equal(attempted[0].options.batchConflictCheck, true);
+    assert.deepEqual(writes.map(({ name }) => name), ['A (2)']);
+    assert.ok(diskNames.has('A (1)'), 'the existing A (1) worldbook remains untouched');
+    assert.deepEqual(result.saved, ['A (2)']);
 });
 
 test('protectWorldbookImportOverwrite normalizes and round-trips through backup export/import', () => {
