@@ -68,10 +68,14 @@ test('PNG metadata with an invalid chunk checksum is rejected before trying late
     const corruptedChunk = corruptCrc(tEXt('ccv3', cardText(damagedV3)));
     const parsed = await readReplacementCard(png(corruptedChunk, tEXt('chara', cardText(validV2))));
     assert.equal(parsed.card.data.name, 'valid fallback card', 'a CRC-invalid metadata chunk must not supply trusted card JSON');
+    assert.equal(parsed.chunks.find((item) => item.key === 'ccv3').crcValid, false);
+    assert.equal(parsed.chunks.find((item) => item.key === 'chara').crcValid, true);
 });
 
 test('iTXt-only character card metadata decodes as a card', async () => {
     const source = { spec: 'chara_card_v3', data: { name: 'iTXt 卡', extensions: { world: '图书' } } };
     const parsed = await readReplacementCard(png(iTXt('ccv3', cardText(source))));
     assert.deepEqual(parsed.card, source);
+    assert.equal(parsed.chunks.find((item) => item.key === 'ccv3').type, 'iTXt');
+    assert.equal(parsed.chunks.find((item) => item.key === 'ccv3').crcValid, true);
 });

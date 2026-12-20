@@ -101,11 +101,20 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
             let file;
             if (format === 'png' || format === 'photo') {
                 const signature = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
+                const crc32 = bytes => {
+                    let crc = 0xffffffff;
+                    for (const byte of bytes) {
+                        crc ^= byte;
+                        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+                    }
+                    return (crc ^ 0xffffffff) >>> 0;
+                };
                 const makeChunk = (type, bytes) => {
                     const chunk = new Uint8Array(12 + bytes.length);
                     new DataView(chunk.buffer).setUint32(0, bytes.length);
                     chunk.set(new TextEncoder().encode(type), 4);
                     chunk.set(bytes, 8);
+                    new DataView(chunk.buffer).setUint32(chunk.length - 4, crc32(chunk.subarray(4, chunk.length - 4)));
                     return chunk;
                 };
                 const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(json)));

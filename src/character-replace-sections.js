@@ -29,11 +29,14 @@ function choiceButtons(section, key, selected, { old = true, newer = true, oldOn
 
 function entryList(payload) {
     const entries = payload?.entries;
-    return Array.isArray(entries) ? entries : entries && typeof entries === 'object' ? Object.values(entries) : [];
+    if (Array.isArray(entries)) return entries.map((entry, index) => ({ key: String(index), entry })).filter(({ entry }) => entry && typeof entry === 'object');
+    return entries && typeof entries === 'object'
+        ? Object.entries(entries).map(([key, entry]) => ({ key, entry })).filter(({ entry }) => entry && typeof entry === 'object')
+        : [];
 }
 
-function entryUid(entry, index) {
-    return String(entry?.uid ?? index);
+function entryUid(entry, key) {
+    return String(entry?.uid ?? key);
 }
 
 function entryTitle(entry, uid) {
@@ -191,7 +194,7 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (next.parseTags) parseTags = next.parseTags;
         if (next.uidMap instanceof Map) uidMap = next.uidMap;
         if (next.targetBook) targetBook = next.targetBook;
-        entries = entryList(targetBook).map((entry, index) => ({ uid: entryUid(entry, index), entry }));
+        entries = entryList(targetBook).map(({ key, entry }) => ({ uid: entryUid(entry, key), entry }));
         model = {
             greetings: nonSame(alignReplacementGreetings(oldCard, newCard, parseTags).map((row) => {
                 if (row.status !== 'same') return row;
@@ -242,11 +245,23 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
                     : choices.greetings;
             const key = choiceKey;
             target[key] = choiceValue;
-            const nextValue = choiceValue;
-            update();
-            const nextButton = [...root.querySelectorAll('[data-section-choice]')].find((item) => item.dataset.sectionChoice === sectionChoice
-                && item.dataset.choiceKey === key && item.dataset.choiceValue === nextValue);
-            nextButton?.focus?.({ preventScroll: true });
+            const row = sectionChoice === 'greetings' ? model.greetings.find((item) => item.key === key)
+                : sectionChoice === 'regex' ? model.scripts.regex.find((item) => item.key === key)
+                    : sectionChoice === 'tavern' ? model.scripts.tavern.find((item) => item.key === key)
+                        : null;
+            const oldOnly = row?.status === 'oldOnly';
+            const selectedValue = oldOnly ? (choiceValue === 'old' ? 'old' : 'skip') : choiceValue;
+            for (const button of root.querySelectorAll('[data-section-choice]')) {
+                if (button.dataset.sectionChoice !== sectionChoice || button.dataset.choiceKey !== key) continue;
+                const isSelected = oldOnly ? selectedValue === 'old' : button.dataset.choiceValue === selectedValue;
+                button.classList?.toggle('is-selected', isSelected);
+                button.setAttribute?.('aria-pressed', isSelected ? 'true' : 'false');
+                if (oldOnly) {
+                    button.dataset.choiceValue = isSelected ? 'skip' : 'old';
+                    button.textContent = isSelected ? '已追加旧版' : '追加保留旧版';
+                }
+                if (button === choice) button.focus?.({ preventScroll: true });
+            }
             return;
         }
         const pager = event.target.closest('[data-diff-lines-step]');

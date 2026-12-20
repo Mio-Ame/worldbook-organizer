@@ -6,6 +6,17 @@ const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 const MAX_REPLACEMENT_CARD_BYTES = 32 * 1024 * 1024;
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, value) => {
+    let crc = value;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    return crc >>> 0;
+});
+
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+}
 
 function parseCard(json) {
     const card = JSON.parse(json);
@@ -25,17 +36,58 @@ function readPngChunks(bytes) {
         if (end > bytes.length) break;
         const type = decoder.decode(bytes.subarray(offset + 4, offset + 8));
         const data = bytes.subarray(offset + 8, end - 4);
-        const separator = type === 'tEXt' ? data.indexOf(0) : -1;
-        const key = separator >= 0 ? decoder.decode(data.subarray(0, separator)) : '';
-        chunks.push({ type, key, separator, data, raw: bytes.subarray(offset, end) });
+        const storedCrc = view.getUint32(end - 4);
+        const crcValid = crc32(bytes.subarray(offset + 4, end - 4)) === storedCrc;
+        const metadata = inspectCardMetadataChunk(type, data);
+        chunks.push({ type, ...metadata, crcValid, data, raw: bytes.subarray(offset, end) });
         if (type === 'IEND') return chunks;
         offset = end;
     }
     throw new Error('PNG 文件不完整。');
 }
 
-function decodeCardChunk(chunk) {
-    const base64 = decoder.decode(chunk.data.subarray(chunk.separator + 1));
+function inspectCardMetadataChunk(type, data) {
+    if (type === 'tEXt') {
+        const separator = data.indexOf(0);
+        return {
+            key: separator >= 0 ? decoder.decode(data.subarray(0, separator)) : '',
+            separator,
+            textData: separator >= 0 ? data.subarray(separator + 1) : null,
+            compressed: false,
+        };
+    }
+    if (type !== 'iTXt') return { key: '', separator: -1, textData: null, compressed: false };
+    const keywordEnd = data.indexOf(0);
+    if (keywordEnd < 0 || keywordEnd + 2 >= data.length) return { key: '', separator: -1, textData: null, compressed: false };
+    const keyword = decoder.decode(data.subarray(0, keywordEnd));
+    const compressionFlag = data[keywordEnd + 1];
+    const compressionMethod = data[keywordEnd + 2];
+    if ((compressionFlag !== 0 && compressionFlag !== 1) || compressionMethod !== 0) {
+        return { key: keyword, separator: -1, textData: null, compressed: false };
+    }
+    const languageEnd = data.indexOf(0, keywordEnd + 3);
+    if (languageEnd < 0) return { key: keyword, separator: -1, textData: null, compressed: false };
+    const translatedEnd = data.indexOf(0, languageEnd + 1);
+    if (translatedEnd < 0) return { key: keyword, separator: -1, textData: null, compressed: false };
+    return {
+        key: keyword,
+        separator: translatedEnd,
+        textData: data.subarray(translatedEnd + 1),
+        compressed: compressionFlag === 1,
+    };
+}
+
+async function decodeCardChunk(chunk) {
+    if (!chunk.textData) throw new Error('角色卡元数据块格式不受支持。');
+    let textData = chunk.textData;
+    if (chunk.compressed) {
+        if (typeof DecompressionStream !== 'function') throw new Error('当前环境无法解压角色卡元数据。');
+        const stream = new Blob([textData]).stream().pipeThrough(new DecompressionStream('deflate'));
+        textData = new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    const value = decoder.decode(textData).trim();
+    if (value.startsWith('{')) return parseCard(value);
+    const base64 = value.replace(/\s/g, '');
     const binary = atob(base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -71,9 +123,9 @@ async function readReplacementImage(file) {
     const format = 'png';
     const chunks = readPngChunks(new Uint8Array(await file.arrayBuffer()));
     for (const key of ['ccv3', 'chara']) {
-        for (const chunk of chunks.filter(item => item.key === key)) {
+        for (const chunk of chunks.filter(item => item.crcValid && item.key === key)) {
             try {
-                return { file, format, card: decodeCardChunk(chunk), chunks };
+                return { file, format, card: await decodeCardChunk(chunk), chunks };
             } catch { /* Try the other metadata chunk. */ }
         }
     }
@@ -89,24 +141,30 @@ function bindCard(card, name) {
     return copy;
 }
 
-function encodeCardChunk(key, card) {
+function encodeCardChunk(key, card, type = 'tEXt') {
     const json = encoder.encode(JSON.stringify(card));
     const parts = [];
     for (let i = 0; i < json.length; i += 8192) {
         parts.push(String.fromCharCode(...json.subarray(i, i + 8192)));
     }
-    const data = encoder.encode(key + '\0' + btoa(parts.join('')));
+    const text = btoa(parts.join(''));
+    let data;
+    if (type === 'iTXt') {
+        const keyword = encoder.encode(key);
+        const value = encoder.encode(text);
+        data = new Uint8Array(keyword.length + 5 + value.length);
+        data.set(keyword);
+        data.set([0, 0, 0, 0, 0], keyword.length);
+        data.set(value, keyword.length + 5);
+    } else {
+        data = encoder.encode(key + '\0' + text);
+    }
     const raw = new Uint8Array(data.length + 12);
     const view = new DataView(raw.buffer);
     view.setUint32(0, data.length);
-    raw.set(encoder.encode('tEXt'), 4);
+    raw.set(encoder.encode(type), 4);
     raw.set(data, 8);
-    let crc = 0xffffffff;
-    for (const byte of raw.subarray(4, raw.length - 4)) {
-        crc ^= byte;
-        for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
-    }
-    view.setUint32(raw.length - 4, crc ^ 0xffffffff);
+    view.setUint32(raw.length - 4, crc32(raw.subarray(4, raw.length - 4)));
     return raw;
 }
 
@@ -120,8 +178,8 @@ export function prepareReplacementFile(preview, bookName, { card = null, avatarP
         const blocks = [];
         for (const chunk of avatarPreview.chunks) {
             if (chunk.key === 'chara' || chunk.key === 'ccv3') {
-                if (!usedKeys.has(chunk.key) && encodedByKey.has(chunk.key)) {
-                    blocks.push(encodedByKey.get(chunk.key));
+                if (!usedKeys.has(chunk.key)) {
+                    blocks.push(encodeCardChunk(chunk.key, cardToWrite, chunk.type));
                     usedKeys.add(chunk.key);
                 }
                 continue;
@@ -143,11 +201,7 @@ export function prepareReplacementFile(preview, bookName, { card = null, avatarP
     }
     const blocks = preview.chunks.map(chunk => {
         if (chunk.key !== 'chara' && chunk.key !== 'ccv3') return chunk.raw;
-        try {
-            return encodeCardChunk(chunk.key, cardToWrite);
-        } catch {
-            return chunk.raw;
-        }
+        return encodeCardChunk(chunk.key, cardToWrite, chunk.type);
     });
     return new File([Uint8Array.from(pngSignature), ...blocks], preview.file.name, { type: 'image/png' });
 }
@@ -169,13 +223,10 @@ export function rewriteCharacterCardWorldbookFile(preview, bookName) {
             { type: preview.file.type || 'application/json' },
         );
     }
+    const card = rewriteCardWorldbook(preview.card, bookName);
     const blocks = preview.chunks.map(chunk => {
         if (chunk.key !== 'chara' && chunk.key !== 'ccv3') return chunk.raw;
-        try {
-            return encodeCardChunk(chunk.key, rewriteCardWorldbook(decodeCardChunk(chunk), bookName));
-        } catch {
-            return chunk.raw;
-        }
+        return encodeCardChunk(chunk.key, card, chunk.type);
     });
     return new File(
         [Uint8Array.from(pngSignature), ...blocks],
@@ -184,12 +235,25 @@ export function rewriteCharacterCardWorldbookFile(preview, bookName) {
     );
 }
 
-export function createReplacementDraft(payload) {
+export function createReplacementDraft(payload, reservedEntries = []) {
     if (!payload || typeof payload !== 'object' || !payload.entries || typeof payload.entries !== 'object') {
         throw new Error('无效的世界书条目数据');
     }
     const draft = deepClone(payload);
     if (!draft.entries || typeof draft.entries !== 'object') draft.entries = {};
+    const seenUids = new Map();
+    for (const [key, entry] of Object.entries(draft.entries)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const uid = String(entry.uid ?? key).trim();
+        if (!uid) continue;
+        const numericUid = Number(uid);
+        const identity = Number.isSafeInteger(numericUid) && numericUid >= 0 ? `n:${numericUid}` : `s:${uid}`;
+        const previousKey = seenUids.get(identity);
+        if (previousKey !== undefined) {
+            throw new Error(`检测到重复的条目 UID ${uid}（键「${previousKey}」和「${key}」），已停止创建替换草稿，避免误改其他条目。`);
+        }
+        seenUids.set(identity, key);
+    }
     let changes = 0;
     return {
         draft,
@@ -205,7 +269,15 @@ export function createReplacementDraft(payload) {
             return { ok: true };
         },
         add(patch, template) {
-            const allocated = createNewRawWorldEntry(draft.entries, patch);
+            const allocationEntries = Array.isArray(draft.entries) ? draft.entries.slice() : { ...draft.entries };
+            for (const [index, reserved] of (Array.isArray(reservedEntries) ? reservedEntries : []).entries()) {
+                const key = String(reserved?.key ?? '');
+                const entry = reserved?.entry && typeof reserved.entry === 'object' ? reserved.entry : {};
+                const reservedEntry = { ...entry, uid: entry.uid ?? key };
+                const reserveAt = !Object.hasOwn(allocationEntries, key) ? key : `__wbo_reserved_${index}`;
+                allocationEntries[reserveAt] = reservedEntry;
+            }
+            const allocated = createNewRawWorldEntry(allocationEntries, patch);
             const entry = template
                 ? { ...mergeEntryPatchOntoRaw(deepClone(template), patch), uid: allocated.uid, displayIndex: allocated.displayIndex }
                 : allocated;
@@ -262,27 +334,49 @@ function cardGreetingSource(card) {
     return [String(first ?? ''), ...(Array.isArray(alts) ? alts.map((value) => String(value ?? '')) : [])];
 }
 
+const NORMALIZED_GREETING_CACHE = new Map();
+const GREETING_TOKEN_CACHE = new Map();
+const GREETING_TITLE_CACHE = new WeakMap();
+const GREETING_ALIGNMENT_CACHE = new WeakMap();
+const GREETING_REFERENCE_CACHE = new Map();
+const GREETING_CACHE_LIMIT = 256;
+const EMPTY_TAG_PARSER = () => ({});
+
+function cacheSet(cache, key, value, limit = GREETING_CACHE_LIMIT) {
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, value);
+    if (cache.size > limit) cache.delete(cache.keys().next().value);
+    return value;
+}
+
 function normalizedGreetingText(value) {
-    return String(value ?? '').replace(/<!---[\s\S]*?-->|<!--[\s\S]*?-->/g, '')
+    const raw = String(value ?? '');
+    if (NORMALIZED_GREETING_CACHE.has(raw)) return NORMALIZED_GREETING_CACHE.get(raw);
+    const normalized = raw.replace(/<!---[\s\S]*?-->|<!--[\s\S]*?-->/g, '')
         .replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+    return raw.length > 30_000 ? normalized : cacheSet(NORMALIZED_GREETING_CACHE, raw, normalized);
+}
+
+function greetingTokens(value) {
+    const text = String(value ?? '').toLocaleLowerCase();
+    if (GREETING_TOKEN_CACHE.has(text)) return GREETING_TOKEN_CACHE.get(text);
+    const compact = [...text].filter((char) => /[\p{L}\p{N}]/u.test(char));
+    const tokens = new Set();
+    if (compact.length < 3) {
+        for (const char of compact) tokens.add(char);
+    } else {
+        for (let index = 0; index <= compact.length - 3; index++) tokens.add(compact.slice(index, index + 3).join(''));
+    }
+    return compact.length > 1200 ? tokens : cacheSet(GREETING_TOKEN_CACHE, text, tokens, 192);
 }
 
 function tokenSimilarity(a, b) {
-    const tokens = (value) => {
-        const compact = [...String(value ?? '').toLocaleLowerCase()].filter((char) => /[\p{L}\p{N}]/u.test(char));
-        if (compact.length < 3) return compact;
-        const grams = [];
-        for (let index = 0; index <= compact.length - 3; index++) grams.push(compact.slice(index, index + 3).join(''));
-        return grams;
-    };
-    const left = tokens(a);
-    const right = tokens(b);
-    if (!left.length || !right.length) return 0;
-    const leftSet = new Set(left);
-    const rightSet = new Set(right);
+    const left = greetingTokens(a);
+    const right = greetingTokens(b);
+    if (!left.size || !right.size) return 0;
     let overlap = 0;
-    for (const token of leftSet) if (rightSet.has(token)) overlap++;
-    return overlap / (leftSet.size + rightSet.size - overlap);
+    for (const token of left) if (right.has(token)) overlap++;
+    return overlap / (left.size + right.size - overlap);
 }
 
 function stableJson(value) {
@@ -353,7 +447,14 @@ function alignReplacementRecords(oldRecords, newRecords, nameKey, equalForDiff =
 }
 
 function greetingTitle(text, parseTags) {
-    try { return String(parseTags?.(text)?.title || '').trim(); } catch { return ''; }
+    const parser = typeof parseTags === 'function' ? parseTags : EMPTY_TAG_PARSER;
+    let titles = GREETING_TITLE_CACHE.get(parser);
+    if (!titles) GREETING_TITLE_CACHE.set(parser, titles = new Map());
+    const key = String(text ?? '');
+    if (titles.has(key)) return titles.get(key);
+    let title = '';
+    try { title = String(parser(key)?.title || '').trim(); } catch { /* Invalid tag parsers do not block comparison. */ }
+    return cacheSet(titles, key, title);
 }
 
 function greetingSimilarity(oldText, newText, oldTags, newTags) {
@@ -370,6 +471,21 @@ function greetingSimilarity(oldText, newText, oldTags, newTags) {
 
 /** Align first messages by position, then alternate greetings by tagged title/body with order fallback. */
 export function alignReplacementGreetings(oldCard, newCard, parseTags) {
+    if (oldCard && typeof oldCard === 'object' && newCard && typeof newCard === 'object') {
+        let byNewCard = GREETING_ALIGNMENT_CACHE.get(oldCard);
+        if (!byNewCard) GREETING_ALIGNMENT_CACHE.set(oldCard, byNewCard = new WeakMap());
+        let byParser = byNewCard.get(newCard);
+        if (!byParser) byNewCard.set(newCard, byParser = new Map());
+        const parser = typeof parseTags === 'function' ? parseTags : EMPTY_TAG_PARSER;
+        if (byParser.has(parser)) return byParser.get(parser).map((pair) => ({ ...pair }));
+        const pairs = alignReplacementGreetingsUncached(oldCard, newCard, parser);
+        byParser.set(parser, pairs);
+        return pairs.map((pair) => ({ ...pair }));
+    }
+    return alignReplacementGreetingsUncached(oldCard, newCard, parseTags);
+}
+
+function alignReplacementGreetingsUncached(oldCard, newCard, parseTags) {
     const oldGreetings = cardGreetingSource(oldCard);
     const newGreetings = cardGreetingSource(newCard);
     const pairs = [{ oldIndex: 0, newIndex: 0, oldText: oldGreetings[0], newText: newGreetings[0] }];
@@ -426,9 +542,17 @@ export function compareReplacementSettings(oldCard, newCard) {
     const oldData = replacementCardData(oldCard);
     const newData = replacementCardData(newCard);
     return REPLACEMENT_SETTING_FIELDS.flatMap((field) => {
-        const oldValue = String(oldData[field] ?? '');
-        const newValue = String(newData[field] ?? '');
-        return oldValue === newValue ? [] : [{ field, label: REPLACEMENT_SETTING_LABELS[field], oldValue, newValue, status: 'modified' }];
+        const oldHas = Object.hasOwn(oldData, field);
+        const newHas = Object.hasOwn(newData, field);
+        const oldRaw = oldData[field];
+        const newRaw = newData[field];
+        if (oldHas === newHas && stableJson(oldRaw) === stableJson(newRaw)) return [];
+        return [{
+            field, label: REPLACEMENT_SETTING_LABELS[field],
+            oldValue: oldHas ? String(oldRaw ?? '') : '（未设置）',
+            newValue: newHas ? String(newRaw ?? '') : '（未设置）',
+            status: 'modified',
+        }];
     });
 }
 
@@ -492,6 +616,46 @@ function setPathValue(root, path, value) {
     return root;
 }
 
+function getPathValue(root, path) {
+    return path.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean)
+        .reduce((value, key) => value?.[key], root);
+}
+
+function tavernScriptInsertionPath(root) {
+    if (Array.isArray(root)) return '';
+    if (!root || typeof root !== 'object') return 'scripts';
+    if (Array.isArray(root.scripts)) return 'scripts';
+    let path = 'scripts';
+    for (let depth = 0; depth < 4; depth++) {
+        const current = getPathValue(root, path);
+        if (current === undefined || Array.isArray(current)) return path;
+        if (!current || typeof current !== 'object') return `${path}.scripts`;
+        path += '.scripts';
+    }
+    return path;
+}
+
+function appendTavernScripts(root, path, scripts) {
+    if (!scripts.length) return root;
+    if (!path) return Array.isArray(root) ? [...root, ...scripts] : scripts;
+    let result = root;
+    if (!result || typeof result !== 'object') result = {};
+    const tokens = path.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+    let parent = result;
+    for (let index = 0; index < tokens.length - 1; index++) {
+        const token = tokens[index];
+        const nextToken = tokens[index + 1];
+        if (!parent[token] || typeof parent[token] !== 'object') {
+            parent[token] = /^\d+$/.test(nextToken) ? [] : {};
+        }
+        parent = parent[token];
+    }
+    const last = tokens.at(-1);
+    const current = parent?.[last];
+    parent[last] = Array.isArray(current) ? [...current, ...scripts] : scripts;
+    return result;
+}
+
 function mergeScriptArray(oldArray, newArray, nameKey, prefix, choices, compare = stableJson, isManaged = (item) => item && typeof item === 'object') {
     const oldScripts = (Array.isArray(oldArray) ? oldArray : []).filter(isManaged);
     const newScripts = (Array.isArray(newArray) ? newArray : []).filter(isManaged);
@@ -526,23 +690,15 @@ function mergeTavernHelperScripts(oldHelper, newHelper, choices) {
     const newByPath = new Map(newLocations.map((item) => [item.path, item.raw]));
     const allPaths = [...new Set([...oldByPath.keys(), ...newByPath.keys()])];
     let result = newCopy;
-    let firstArrayPath = newLocations[0]?.path || '';
+    const targetPath = tavernScriptInsertionPath(newCopy);
+    const retainedOldScripts = [];
     for (const path of allPaths) {
         const nextArray = mergeScriptArray(oldByPath.get(path), newByPath.get(path), 'name', `tavern:${path}`, choices?.tavern,
             compareTavernScriptData, (item) => item && typeof item === 'object' && item.type === 'script');
         if (newByPath.has(path)) result = setPathValue(result, path, nextArray);
-        else if (firstArrayPath) {
-            const current = firstArrayPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean).reduce((value, key) => value?.[key], result);
-            const oldOnly = nextArray.filter((item) => item?.type === 'script');
-            result = setPathValue(result, firstArrayPath, [...(Array.isArray(current) ? current : []), ...oldOnly]);
-        } else if (oldLocations.length) {
-            const nextScripts = nextArray.filter((item) => item?.type === 'script');
-            if (Array.isArray(result)) return [...result, ...nextScripts];
-            if (result && typeof result === 'object') result.scripts = [...nextScripts];
-            firstArrayPath = 'scripts';
-        }
+        else retainedOldScripts.push(...nextArray.filter((item) => item?.type === 'script'));
     }
-    return result;
+    return appendTavernScripts(result, targetPath, retainedOldScripts);
 }
 
 const GREETING_UID_TAG_REGEX = /<!---?[\s\u3000]*(lore|exclude)[\s\u3000]*[:：][\s\u3000]*([\d,\s\u3000，]+)[\s\u3000]*-?-->/gi;
@@ -563,15 +719,18 @@ function parseGreetingUidList(rawList) {
 
 /** Parse every lore/exclude annotation across the full greeting, independent of the shared 1200-character parser cap. */
 export function parseReplacementGreetingReferences(text) {
-    const result = { loreUids: [], excludeUids: [] };
     const raw = String(text ?? '');
+    const cached = GREETING_REFERENCE_CACHE.get(raw);
+    if (cached) return { loreUids: [...cached.loreUids], excludeUids: [...cached.excludeUids] };
+    const result = { loreUids: [], excludeUids: [] };
     const pattern = new RegExp(GREETING_UID_TAG_REGEX.source, 'gi');
     let match;
     while ((match = pattern.exec(raw))) {
         const field = `${match[1].toLowerCase()}Uids`;
         for (const uid of parseGreetingUidList(match[2])) result[field].push(uid);
     }
-    return result;
+    cacheSet(GREETING_REFERENCE_CACHE, raw, result);
+    return { loreUids: [...result.loreUids], excludeUids: [...result.excludeUids] };
 }
 
 function replaceGreetingUidTags(text, uidMap, targetUids) {
@@ -623,7 +782,7 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
     const newData = replacementCardData(result);
     const oldGreetings = cardGreetingSource(oldCard);
     const newGreetings = cardGreetingSource(result);
-    const greetingPairs = alignReplacementGreetings(oldCard, result, parseTags);
+    const greetingPairs = alignReplacementGreetings(oldCard, newCard, parseTags);
     let firstMes = newGreetings[0] ?? '';
     const alts = newGreetings.slice(1);
     const appended = [];
@@ -644,7 +803,9 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
     else result.alternate_greetings = alts;
 
     for (const field of REPLACEMENT_SETTING_FIELDS) {
-        if (choices.settings?.[field] === 'old' && field in oldData) newData[field] = deepClone(oldData[field]);
+        if (choices.settings?.[field] !== 'old') continue;
+        if (Object.hasOwn(oldData, field)) newData[field] = deepClone(oldData[field]);
+        else delete newData[field];
     }
 
     const oldExtensions = oldData.extensions && typeof oldData.extensions === 'object' ? oldData.extensions : {};
@@ -663,8 +824,10 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
 
 export function getReplacementUidTargetSet(payload) {
     const entries = payload?.entries;
-    const list = Array.isArray(entries) ? entries : entries && typeof entries === 'object' ? Object.values(entries) : [];
-    return new Set(list.map((entry, index) => String(entry?.uid ?? index)).filter(Boolean));
+    const keyedEntries = Array.isArray(entries)
+        ? entries.map((entry, index) => [String(index), entry])
+        : entries && typeof entries === 'object' ? Object.entries(entries) : [];
+    return new Set(keyedEntries.map(([key, entry]) => String(entry?.uid ?? key)).filter(Boolean));
 }
 
 export function buildReplacementWorldbookUidMap(oldEntries, newEntries, migrations = []) {

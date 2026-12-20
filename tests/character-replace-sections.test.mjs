@@ -2,11 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-    alignReplacementGreetings, buildReplacementWorldbookUidMap, composeReplacementCharacterCard,
+    alignReplacementGreetings, buildReplacementWorldbookUidMap, compareReplacementSettings, composeReplacementCharacterCard,
     getReplacementScriptSections, prepareReplacementFile, readReplacementCard,
 } from '../src/character-replace-card.js';
 import { mountReplacementSections } from '../src/character-replace-sections.js';
 import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
+
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
 
 const cardFile = (card, name = 'incoming.json') => new File([JSON.stringify(card)], name, { type: 'application/json' });
 
@@ -17,8 +26,9 @@ function createMockSectionRoot() {
         focus() { this.focused = true; }
     }
     return {
-        buttons: [], sections: [], html: '', listeners: new Map(),
+        buttons: [], sections: [], html: '', renders: 0, listeners: new Map(),
         set innerHTML(html) {
+            this.renders++;
             this.html = html;
             this.buttons = [...html.matchAll(/<button\b([^>]*)>/g)].map(([, raw]) => {
                 const dataset = {};
@@ -127,8 +137,10 @@ test('section choice clicks preserve greetings, settings, regex, and embedded-sc
     const root = createMockSectionRoot();
     const mounted = mountReplacementSections(root, { oldCard, newCard, parseTags: parseGreetingCommentTags });
     assert.equal(mounted.hasChanges(), false, 'unselected replacement choices start at the default');
+    const firstRenderCount = root.renders;
     root.choose('greetings', 'g-o0-n0', 'old');
     root.choose('greetings', 'g-o0-n0', 'old');
+    assert.equal(root.renders, firstRenderCount, 'a choice updates only its own controls without rerendering the section model');
     assert.equal(mounted.getChoices().greetings['g-o0-n0'], 'old', 'repeating the selected old choice must not switch to new');
     root.choose('settings', 'description', 'old');
     root.choose('regex', sections.regex[0].key, 'old');
@@ -430,6 +442,75 @@ test('old direct tavern scripts stay optional while folder-only and nested folde
     assert.equal(appendedResult.card.data.extensions.tavern_helper.scripts[1].id, 'old-direct');
 });
 
+test('retained old scripts survive a direct-array to wrapped-script-container change', () => {
+    const oldCard = { data: { extensions: { tavern_helper: [
+        { type: 'script', id: 'old-direct', name: 'Old direct', content: 'retain' },
+    ] } } };
+    const newCard = { data: { extensions: { tavern_helper: { version: 2, scripts: [
+        { type: 'script', id: 'new-direct', name: 'New direct', content: 'keep new' },
+    ] } } } };
+    const sections = getReplacementScriptSections(oldCard, newCard);
+    const oldOnly = sections.tavern.find((row) => row.old?.id === 'old-direct');
+    assert.equal(oldOnly.status, 'oldOnly');
+    const result = composeReplacementCharacterCard({
+        oldCard, newCard, choices: { scripts: { tavern: { [oldOnly.key]: 'old' } } },
+    });
+    assert.deepEqual(result.card.data.extensions.tavern_helper.scripts.map((item) => item.id), ['new-direct', 'old-direct']);
+});
+
+test('retained old direct scripts append to a new helper array without flattening its folders', () => {
+    const oldScript = { type: 'script', id: 'keep', name: 'Keep', content: 'old script' };
+    const newFolder = {
+        type: 'folder', name: 'root', scripts: [{ type: 'script', id: 'N', name: 'New', content: 'new script' }],
+    };
+    const oldCard = { data: { extensions: { tavern_helper: [oldScript] } } };
+    const newCard = { data: { extensions: { tavern_helper: [newFolder] } } };
+    const oldOnly = getReplacementScriptSections(oldCard, newCard).tavern.find((row) => row.old?.id === 'keep');
+    const result = composeReplacementCharacterCard({
+        oldCard, newCard, choices: { scripts: { tavern: { [oldOnly.key]: 'old' } } },
+    });
+    assert.deepEqual(result.card.data.extensions.tavern_helper, [newFolder, oldScript]);
+});
+
+test('retained old direct scripts append beside new helper folders and keep nested arrays intact', () => {
+    const oldScript = { type: 'script', id: 'keep', name: 'Keep', content: 'old script' };
+    const newFolder = {
+        type: 'folder', name: 'root', scripts: [{ type: 'script', id: 'N', name: 'New', content: 'new script' }],
+    };
+    const oldCard = { data: { extensions: { tavern_helper: [oldScript] } } };
+    const newCard = { data: { extensions: { tavern_helper: { folders: [newFolder], marker: true } } } };
+    const oldOnly = getReplacementScriptSections(oldCard, newCard).tavern.find((row) => row.old?.id === 'keep');
+    const result = composeReplacementCharacterCard({
+        oldCard, newCard, choices: { scripts: { tavern: { [oldOnly.key]: 'old' } } },
+    });
+    assert.deepEqual(result.card.data.extensions.tavern_helper, { folders: [newFolder], marker: true, scripts: [oldScript] });
+});
+
+test('keeping a missing old setting deletes the new card field', () => {
+    const oldCard = { data: { name: 'Old' } };
+    const newCard = { data: { name: 'New', description: 'new description' } };
+    const setting = compareReplacementSettings(oldCard, newCard).find((item) => item.field === 'description');
+    assert.equal(setting.oldValue, '（未设置）');
+    const result = composeReplacementCharacterCard({
+        oldCard, newCard, choices: { settings: { description: 'old' } },
+    });
+    assert.equal(Object.hasOwn(result.card.data, 'description'), false);
+});
+
+test('sparse object keys provide implicit UIDs for greeting references', () => {
+    const oldCard = { data: { first_mes: '<!-- lore: 42 -->old greeting' } };
+    const newCard = { data: { first_mes: 'new greeting' } };
+    const root = createMockSectionRoot();
+    const mounted = mountReplacementSections(root, {
+        oldCard, newCard, parseTags: parseGreetingCommentTags,
+        uidMap: new Map([['42', '42']]),
+        targetBook: { entries: { 42: { comment: 'Sparse target', content: 'target body' } } },
+    });
+    assert.match(root.html, /Sparse target/);
+    assert.doesNotMatch(root.html, /未映射 UID 42/);
+    mounted.destroy();
+});
+
 test('final composed JSON writeback keeps unselected fields and binds the merged worldbook', async () => {
     const oldCard = { data: { description: 'old', extensions: { marker: { kept: true } } } };
     const newCard = { spec: 'card', data: { name: 'New card', description: 'new', extensions: { marker: { kept: true } }, character_book: { entries: [] } } };
@@ -449,6 +530,7 @@ test('keeping the old avatar uses its PNG image chunks with the selected incomin
         new DataView(raw.buffer).setUint32(0, data.length);
         raw.set(new TextEncoder().encode(type), 4);
         raw.set(data, 8);
+        new DataView(raw.buffer).setUint32(raw.length - 4, crc32(raw.subarray(4, raw.length - 4)));
         return raw;
     };
     const metadata = (key, value) => new TextEncoder().encode(`${key}\0${value}`);
@@ -485,6 +567,7 @@ test('keeping a chara-only old PNG with JSON input adds a matching ccv3 block', 
         new DataView(raw.buffer).setUint32(0, data.length);
         raw.set(new TextEncoder().encode(type), 4);
         raw.set(data, 8);
+        new DataView(raw.buffer).setUint32(raw.length - 4, crc32(raw.subarray(4, raw.length - 4)));
         return raw;
     };
     const oldCard = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Old', extensions: {} } };
@@ -520,7 +603,8 @@ test('replacement dialog wires the three draft tabs, chat note, and unchecked av
     assert.match(panel, /const mayDiscardDraft = async \(\) => finished \|\| !\([\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\.checked/);
     assert.match(panel, /与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目/);
     assert.match(panel, /在目标书中不存在，会原样保留/);
-    assert.match(panel, /const invalidCount = composition\.invalidGreetingUids\.length/);
-    assert.match(panel, /composition\.invalidGreetingUids\.filter\(\(item\) => item\.reason === 'collision'\)\.length/);
+    assert.match(panel, /if \(replacing\) \{[\s\S]*?composeReplacementCharacterCard/);
+    assert.match(panel, /const invalidCount = composition\?\.invalidGreetingUids\.length \|\| 0/);
+    assert.match(panel, /composition\?\.invalidGreetingUids\.filter\(\(item\) => item\.reason === 'collision'\)\.length \|\| 0/);
     assert.doesNotMatch(panel, /globalThis\.confirm\s*\(/);
 });

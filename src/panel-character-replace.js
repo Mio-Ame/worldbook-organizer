@@ -312,7 +312,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
 
     const mountPreview = ({ incoming: card, source: bookSource, mountEntryCompareDiffView: mountDiff }) => {
         if (closed || !nativeDialog.open) return;
-        const nextLeft = createReplacementDraft(bookSource.oldBook);
+        const nextLeft = createReplacementDraft(bookSource.oldBook, bookSource.skippedDatabaseEntries);
         const nextRight = createReplacementDraft(bookSource.newBook);
         incoming = card;
         source = bookSource;
@@ -367,13 +367,16 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         const replacing = mode === 'replace';
         const cardName = incoming.card.data.name || incoming.file.name;
         const keepOldAvatar = Boolean(keepAvatar.checked);
-        const uidState = getUidMapping();
-        const composition = composeReplacementCharacterCard({
-            oldCard: source.oldCard, newCard: incoming.card, choices: sectionsView?.getChoices?.() || {},
-            parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
-        });
-        const invalidCount = composition.invalidGreetingUids.length;
-        const collisionCount = composition.invalidGreetingUids.filter((item) => item.reason === 'collision').length;
+        let composition = null;
+        if (replacing) {
+            const uidState = getUidMapping();
+            composition = composeReplacementCharacterCard({
+                oldCard: source.oldCard, newCard: incoming.card, choices: sectionsView?.getChoices?.() || {},
+                parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
+            });
+        }
+        const invalidCount = composition?.invalidGreetingUids.length || 0;
+        const collisionCount = composition?.invalidGreetingUids.filter((item) => item.reason === 'collision').length || 0;
         const missingCount = invalidCount - collisionCount;
         const confirmed = await openInPluginConfirm(
             replacing
@@ -406,9 +409,10 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                         boundName: savedName,
                         oldBookFromBinding: true,
                         oldBook: deepClone(left.draft),
+                        rawOldBook: deepClone(committed?.rawBook || left.draft),
                     };
                 }
-                left = createReplacementDraft(source.oldBook);
+                left = createReplacementDraft(source.oldBook, source.skippedDatabaseEntries);
                 migrations = createReplacementMigrationManager();
                 refreshSections();
                 saveOld.textContent = source.oldBookFromBinding ? '仅更新旧世界书' : '另存旧栏为新世界书';
@@ -419,7 +423,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             status.textContent = err?.message || '未能确认保存。';
             // Only lock the dialog after a real write/import attempt; validation or host-check
             // failures before that point must leave the primary actions usable for correction.
-            if (replacing && (err?.wroteBook || err?.importAttempted)) finished = true;
+            if (replacing && (err?.writeAttempted || err?.wroteBook || err?.importAttempted)) finished = true;
         } finally {
             busy = false;
             updateActions();

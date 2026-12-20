@@ -22,6 +22,15 @@ const jsonResponse = (payload, { ok = true, status = 200 } = {}) => ({
     json: async () => payload,
 });
 
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
 test('sticky head occlusion exposes a synchronous sync hook and clears it on disconnect', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
     const prevCancelRaf = globalThis.cancelAnimationFrame;
@@ -615,6 +624,7 @@ test('commitReplacementOldBook refreshes names inside the write lock and avoids 
         const draft = { entries: { 0: { uid: 0, comment: 'draft', content: 'new merged body' } } };
         const result = await commitReplacementOldBook({
             avatar,
+            oldCard: clone(card),
             boundName: '',
             oldBookFromBinding: false,
             oldBook: { entries: {} },
@@ -694,6 +704,7 @@ test('replacement import reports upstream HTML failures with status and a text s
         await assert.rejects(
             commitReplacementCard({
                 avatar,
+                oldCard: clone(card),
                 boundName: '',
                 oldBookFromBinding: false,
                 oldBook: { entries: {} },
@@ -781,6 +792,7 @@ test('replacement card reading rejects oversized files before reading and still 
         new DataView(blob.buffer).setUint32(0, data.length);
         blob.set(Buffer.from(type), 4);
         blob.set(data, 8);
+        new DataView(blob.buffer).setUint32(blob.length - 4, crc32(blob.subarray(4, blob.length - 4)));
         return blob;
     };
     const card = { spec: 'chara_card_v2', data: { name: 'Hero', description: '段落 '.repeat(200000) } };
