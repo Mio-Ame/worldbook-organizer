@@ -600,7 +600,7 @@ test('replacement dialog wires the three draft tabs, chat note, and unchecked av
     assert.doesNotMatch(panel, /data-wbo-replace-history-note|原地替换会保留当前角色的全部历史聊天记录/);
     assert.match(panel, /原聊天会保留/);
     assert.match(panel, /data-wbo-replace-keep-avatar/);
-    assert.match(panel, /commitReplacementCard\(source, incoming, right\.draft, \{ card: composition\.card, keepAvatar: keepOldAvatar \}\)/);
+    assert.match(panel, /commitReplacementCard\(source, incoming, right\.draft,\s*\{[\s\S]*?card: composition\.card, keepAvatar: keepOldAvatar, overwriteBoundBook: overwriteChoice/);
     assert.equal(panel.match(/sectionsView\?\.hasChanges\?\.\(\)/g)?.length, 2, 'both close protection and discard confirmation must include section selections');
     assert.match(panel, /closeProtection:\s*\{[\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\?\.checked/);
     assert.match(panel, /const mayDiscardDraft = async \(\) => finished \|\| !\([\s\S]*?sectionsView\?\.hasChanges\?\.\(\)\s*\|\|\s*keepAvatar\.checked/);
@@ -733,20 +733,20 @@ test('replacement settings and regex scripts show changed fields and literal mul
     assert.equal(settings.querySelectorAll('[data-diff-lines-step]').length, 0);
     const script = settings.querySelector('.wbo-replace-script-card');
     assert.ok(script.querySelector('[data-section-choice="regex"]'));
-    assert.ok(script.querySelector('[data-reader-action="full"]'));
+    assert.ok(script.querySelector('[data-compare-mode]'), 'expanded long script fields use the clean compare/new view controls');
 });
 
-test('dense one-sided greeting opens fully without a line pager and section UI has no redundant note', t => {
+test('dense one-sided greeting is fully visible by default without an expand control', t => {
     const many = Array.from({ length: 410 }, (_, i) => '新增段落【' + i + '】').join('\n');
     const { root, tab } = mountGreetingDom(t, { first_mes: '共同首条' },
         { first_mes: '共同首条', alternate_greetings: [many] });
     const picker = tab.querySelector('[data-greeting-select]');
     assert.equal(picker.options.length, 1);
     assert.match(tab.querySelector('[data-greeting-focus]').textContent, /新增/);
+    assert.match(tab.querySelector('[data-greeting-focus]').textContent, /新增段落【409】/);
     assert.equal(tab.querySelector('[data-diff-lines-step]'), null);
     assert.doesNotMatch(tab.textContent, /上一页|下一页/);
-    tab.querySelector('[data-greeting-focus] [data-reader-action="full"]').click();
-    assert.match(tab.querySelector('[data-greeting-focus]').textContent, /新增段落【409】/);
+    assert.equal(tab.querySelector('[data-greeting-focus] [data-reader-action="full"]'), null);
     const panel = readFileSync(new URL('../src/panel-character-replace.js', import.meta.url), 'utf8');
     assert.doesNotMatch(panel, /data-wbo-replace-history-note/);
     assert.match(panel, /原聊天会保留/);

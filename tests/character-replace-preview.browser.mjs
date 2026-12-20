@@ -612,7 +612,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.equal(photoCommit.dialogOpen, false, JSON.stringify(photoCommit));
     assert.deepEqual(await cdp.evalFn(() => window.imageRequests), [{ target: 'old.png', format: 'png', filename: 'IMG_001', mime: 'image/png' }]);
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 3);
-    assert.match(await cdp.evalFn(() => window.replacement.card.data.extensions.world), /新书 · 替换合并/);
+    assert.equal(await cdp.evalFn(() => window.replacement.card.data.extensions.world), '新书');
     await cdp.evalFn(() => window.openFixtureReplace({ desktop: true }));
     await waitForCondition(cdp, () => !!document.querySelector('dialog[open] [data-wbo-replace-compare]'));
     await cdp.clickSelector('dialog[open] .popup-button-cancel');

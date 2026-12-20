@@ -1437,7 +1437,7 @@ function showCharacterFileImportConflictModal({
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
                     <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-file-choice="rename">${esc(formatPrimaryLabel(single.suggestedName))}</button>
-                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-choice="keep">按酒馆原生直接导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-choice="keep">按酒馆原生直接导入（可能覆盖或共用旧书）</button>
                     <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-file-choice="cancel">取消导入角色卡</button>
                 </div>
                 ${footnote}
@@ -1462,7 +1462,7 @@ function showCharacterFileImportConflictModal({
                             </div>
                             <select class="wbo-select wbo-import-conflict-select" data-char-file-policy="${index}" aria-label="处理 ${esc(item.charName)}">
                                 <option value="rename" selected>顺延为「${esc(item.suggestedName)}」</option>
-                                <option value="keep">按酒馆原生导入（会覆盖）</option>
+                                <option value="keep">按酒馆原生导入（可能覆盖或共用）</option>
                                 <option value="skip">跳过</option>
                             </select>
                         </div>
@@ -1472,7 +1472,7 @@ function showCharacterFileImportConflictModal({
                 ${dontAsk}
                 <div class="wbo-import-conflict-actions">
                     <button type="button" class="wbo-btn wbo-import-btn-safe" data-char-file-batch="apply">一键全部加后缀导入</button>
-                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-batch="keep-all">全部按酒馆原生导入（会覆盖旧书）</button>
+                    <button type="button" class="wbo-btn wbo-import-btn-native" data-char-file-batch="keep-all">全部按酒馆原生导入（可能覆盖或共用旧书）</button>
                     <button type="button" class="wbo-btn wbo-import-btn-cancel" data-char-file-choice="cancel">取消导入角色卡</button>
                     ${disableBtn}
                 </div>

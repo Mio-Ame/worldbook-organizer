@@ -56,26 +56,29 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         row.className = 'wbo-inline-group-create';
         row.setAttribute('aria-label', '新建分组');
         row.innerHTML = `
-            <input type="text" class="wbo-input" data-inline-group-name placeholder="分组名称" aria-label="分组名称" spellcheck="false">
-            <button type="button" class="wbo-inline-group-color" data-inline-group-color aria-label="切换分组颜色" title="切换分组颜色"><span aria-hidden="true"></span></button>
-            <button type="submit" class="wbo-btn wbo-btn-primary">创建</button>
-            <button type="button" class="wbo-btn" data-inline-group-cancel>取消</button>
+            <div class="wbo-inline-group-create-main">
+                <input type="text" class="wbo-input" data-inline-group-name placeholder="分组名称" aria-label="分组名称" spellcheck="false">
+                <button type="submit" class="wbo-btn wbo-btn-primary">创建</button>
+                <button type="button" class="wbo-btn" data-inline-group-cancel>取消</button>
+            </div>
+            <div class="wbo-inline-group-palette" role="radiogroup" aria-label="分组颜色">
+                ${GROUP_COLOR_PALETTE.map((color, index) => `<button type="button" class="wbo-inline-group-swatch${color === chosenColor ? ' is-selected' : ''}" data-inline-group-color="${esc(color)}" style="--wbo-inline-group-color:${esc(color)}" role="radio" aria-checked="${color === chosenColor}" aria-label="颜色 ${index + 1}" title="颜色 ${index + 1}"><span aria-hidden="true"></span></button>`).join('')}
+            </div>
         `;
         const groupBar = container.querySelector('.wbo-mgr-groupbar, .wbo-gm-toolbar');
         if (groupBar?.parentElement === container) groupBar.insertAdjacentElement('afterend', row);
         else container.appendChild(row);
 
         const nameInput = row.querySelector('[data-inline-group-name]');
-        const colorButton = row.querySelector('[data-inline-group-color]');
-        const paintColor = () => {
-            if (!(colorButton instanceof HTMLElement)) return;
-            colorButton.style.setProperty('--wbo-inline-group-color', chosenColor);
-        };
-        paintColor();
-        colorButton?.addEventListener('click', () => {
-            const currentIndex = GROUP_COLOR_PALETTE.indexOf(chosenColor);
-            chosenColor = GROUP_COLOR_PALETTE[(currentIndex + 1) % GROUP_COLOR_PALETTE.length];
-            paintColor();
+        row.querySelector('.wbo-inline-group-palette')?.addEventListener('click', (event) => {
+            const swatch = event.target.closest('[data-inline-group-color]');
+            if (!swatch || !row.contains(swatch)) return;
+            chosenColor = swatch.dataset.inlineGroupColor;
+            row.querySelectorAll('[data-inline-group-color]').forEach((item) => {
+                const selected = item === swatch;
+                item.classList.toggle('is-selected', selected);
+                item.setAttribute('aria-checked', String(selected));
+            });
         });
         row.querySelector('[data-inline-group-cancel]')?.addEventListener('click', () => row.remove());
         row.addEventListener('submit', async (event) => {

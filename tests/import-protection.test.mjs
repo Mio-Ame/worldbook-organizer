@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
     DEFAULT_SETTINGS,
@@ -50,6 +51,15 @@ function makeChangeEvent(input) {
         get stopped() { return stopped; },
     };
 }
+
+test('character conflict actions warn about native overwrite or shared-book behavior without changing JSON import wording', () => {
+    const source = readFileSync(new URL('../src/worldbook-import-protect.js', import.meta.url), 'utf8');
+    assert.match(source, /按酒馆原生直接导入（可能覆盖或共用旧书）/);
+    assert.match(source, /按酒馆原生导入（可能覆盖或共用）/);
+    assert.match(source, /全部按酒馆原生导入（可能覆盖或共用旧书）/);
+    assert.match(source, /按酒馆原生直接覆盖「\$\{esc\(single\.originalName\)\}」/);
+    assert.doesNotMatch(source, /按酒馆原生直接导入（会覆盖旧书）|按酒馆原生导入（会覆盖）|全部按酒馆原生导入（会覆盖旧书）/);
+});
 
 test('resolveUniqueWorldbookName handles non-conflicting, sequential, existing suffix and edge inputs', () => {
     assert.equal(resolveUniqueWorldbookName('新世界书', ['旧书']), '新世界书');

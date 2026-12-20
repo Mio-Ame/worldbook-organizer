@@ -1,4 +1,4 @@
-const openDialogSelector = 'dialog[open]';
+const openDialogSelector = 'dialog';
 const replaceUrl = /^(?:replace with url|替换为\s*url|从\s*url\s*替换)$/i;
 const replaceFile = /^(?:replace with file|替换为\s*文件|从\s*文件\s*替换)$/i;
 
@@ -30,21 +30,24 @@ function resetReplaceMenu() {
 
 export function watchCharacterReplaceDialogs(signal, mount) {
     const mounted = new Map();
+    const closedDialogs = new WeakSet();
     function attach(dialog) {
-        if (!dialog.isConnected || !dialog.open || mounted.has(dialog)) return;
+        if (!dialog.isConnected || mounted.has(dialog) || (closedDialogs.has(dialog) && !dialog.open)) return;
+        if (dialog.open) closedDialogs.delete(dialog);
         const match = findReplaceControls(dialog);
         if (!match) return;
         const { controls, nativeFileButton, nativeUrlButton, nativeCancelButton } = match;
 
-        resetReplaceMenu();
+        if (dialog.open) resetReplaceMenu();
         const lifecycle = new AbortController();
         const row = mount(dialog, controls, lifecycle.signal, { nativeFileButton, nativeUrlButton, nativeCancelButton });
         if (!row) return;
-        mounted.set(dialog, { row, lifecycle });
+        mounted.set(dialog, { row, lifecycle, wasOpen: Boolean(dialog.open) });
     }
 
     function detach(dialog, entry) {
         mounted.delete(dialog);
+        if (entry.wasOpen && !dialog.open && dialog.isConnected) closedDialogs.add(dialog);
         entry.lifecycle.abort();
         entry.row.remove();
     }
@@ -52,7 +55,8 @@ export function watchCharacterReplaceDialogs(signal, mount) {
     const observer = new MutationObserver(records => {
         if (document.hidden) return;
         for (const [dialog, entry] of mounted) {
-            if (!dialog.isConnected || !dialog.open || !entry.row.isConnected) detach(dialog, entry);
+            if (!dialog.isConnected || !entry.row.isConnected || (entry.wasOpen && !dialog.open)) detach(dialog, entry);
+            else if (dialog.open) entry.wasOpen = true;
         }
         const candidates = new Set();
         for (const record of records) {
@@ -84,9 +88,10 @@ export function keepReplaceDialogOpenOnFileCancel(input, signal) {
 export function matchReplacementButtonStyle(row, nativeButtons, signal, { pickers = [], primary = null, controls = null } = {}) {
     const nativeFileButton = nativeButtons[1];
     const buttons = nativeButtons.filter(Boolean);
-    // WHY: Measure the host's untouched control before our grid reflow can narrow and wrap it.
-    const fileStyle = nativeFileButton ? getComputedStyle(nativeFileButton) : null;
-    const height = nativeFileButton?.getBoundingClientRect().height || 0;
+    // Closed dialogs are not laid out yet; CSS fallbacks keep the first open frame stable without forcing layout.
+    const canMeasure = Boolean(controls?.closest('dialog')?.open);
+    const fileStyle = canMeasure && nativeFileButton ? getComputedStyle(nativeFileButton) : null;
+    const height = canMeasure ? nativeFileButton?.getBoundingClientRect().height || 0 : 0;
     for (const button of buttons) button.classList.add('wbo-replace-native-secondary');
     controls?.classList.add('wbo-replace-host-controls');
     if (height > 0 && controls) controls.style.setProperty('--wbo-replace-secondary-height', `${height}px`);

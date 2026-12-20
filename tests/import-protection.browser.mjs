@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -10,6 +11,16 @@ const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await load('fixtures.mjs');
 const { getServerState, openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
+
+test('character import conflict actions describe native overwrite or shared-book behavior', () => {
+    const source = readFileSync(resolve('src/worldbook-import-protect.js'), 'utf8');
+    assert.match(source, /按酒馆原生直接导入（可能覆盖或共用旧书）/);
+    assert.match(source, /按酒馆原生导入（可能覆盖或共用）/);
+    assert.match(source, /全部按酒馆原生导入（可能覆盖或共用旧书）/);
+    assert.match(source, /按酒馆原生直接覆盖「\$\{esc\(single\.originalName\)\}」/,
+        'the independent worldbook JSON import dialog keeps its direct-overwrite wording');
+    assert.doesNotMatch(source, /按酒馆原生直接导入（会覆盖旧书）|按酒馆原生导入（会覆盖）|全部按酒馆原生导入（会覆盖旧书）/);
+});
 
 async function installMockImportInput(cdp) {
     await cdp.evalFn(() => {
@@ -551,7 +562,7 @@ test('Scenario D: native #character_import_file PNG upload rewrites conflicting 
         );
         assert.equal(
             await cdp.evalFn(() => document.querySelector('[data-char-file-choice="keep"]')?.textContent?.trim()),
-            '按酒馆原生直接导入（会覆盖旧书）',
+            '按酒馆原生直接导入（可能覆盖或共用旧书）',
         );
         assert.equal(
             await cdp.evalFn(() => document.querySelector('[data-char-file-choice="cancel"]')?.textContent?.trim()),
@@ -796,7 +807,7 @@ test('Scenario E: first-time onboarding preview, dont-ask-again auto mode, one-c
         assert.match(introState.leadCombined, /酒馆原生/);
         assert.match(introState.previewText, /周之逸/);
         assert.match(introState.previewText, /12-10 21:15 导入/);
-        assert.equal(introState.keepText, '按酒馆原生直接导入（会覆盖旧书）');
+        assert.equal(introState.keepText, '按酒馆原生直接导入（可能覆盖或共用旧书）');
         assert.equal(introState.insideViewport, true);
         assert.ok(introState.centeredXDiff <= 4, `modal must be horizontally centered, diff=${introState.centeredXDiff}`);
         assert.ok(introState.centeredYDiff <= 24, `modal must be vertically centered, diff=${introState.centeredYDiff}`);

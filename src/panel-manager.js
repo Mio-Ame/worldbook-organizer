@@ -583,9 +583,6 @@ function openManagerModal() {
                 <span class="wbo-modal-title"><span class="wbo-manager-title-mark" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>世界书分组管理</span>
                 <div class="wbo-modal-header-actions">
                     <span class="wbo-mgr-header-divider" aria-hidden="true"></span>
-                    <button type="button" class="wbo-icon-btn wbo-mgr-batch-import-btn" data-action="batch-import" title="批量导入世界书" aria-label="批量导入世界书">
-                        ${wboIcon('arrow-down-to-line', 14)}
-                    </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-settings-btn" data-action="open-settings-modal" title="显示与行为设置" aria-label="设置">
                         <i class="fa-solid fa-gear"></i>
                     </button>
@@ -667,6 +664,10 @@ function openManagerModal() {
                         <i class="fa-solid fa-folder-plus"></i>
                         <span>新建分组</span>
                     </button>
+                    <button type="button" class="wbo-tool-btn" data-action="batch-import" title="批量导入世界书">
+                        <i class="fa-solid fa-file-import" aria-hidden="true"></i>
+                        <span>导入</span>
+                    </button>
                     <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除">
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
@@ -683,7 +684,7 @@ function openManagerModal() {
                 <span class="wbo-batch-count" id="wbo-batch-count">已选 0 本</span>
                 <div class="wbo-batch-top-actions">
                     <button type="button" class="wbo-link-btn" id="wbo-batch-toggle-all" data-action="batch-toggle-visible">全选 (0)</button>
-                    <button type="button" class="wbo-link-btn" data-action="toggle-batch-mode">完成</button>
+                    <button type="button" class="wbo-link-btn wbo-batch-done-btn" data-action="toggle-batch-mode">完成</button>
                 </div>
             </div>
             <div class="wbo-batch-bar-actions">

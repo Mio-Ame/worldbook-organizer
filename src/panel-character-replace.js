@@ -6,7 +6,7 @@ import {
     buildReplacementWorldbookUidMap, composeReplacementCharacterCard, createReplacementDraft, getReplacementUidTargetSet,
     pairReplacementEntries, readReplacementCard, readReplacementCardFile,
 } from './character-replace-card.js';
-import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, readReplacementWorldbook } from './character-replace-host.js';
+import { commitReplacementCard, commitReplacementImage, commitReplacementOldBook, currentReplacementAvatar, inspectReplacementWorldbookOwnership, readReplacementWorldbook } from './character-replace-host.js';
 import { createReplacementMigrationManager } from './character-replace-migrations.js';
 
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
@@ -84,17 +84,21 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let source, incoming, left, right, mountEntryCompareDiffView, parseGreetingCommentTags;
     let migrations = createReplacementMigrationManager();
 
-    const openInPluginConfirm = (message, { confirmText = '确定', danger = false } = {}) => new Promise((resolve) => {
+    const openInPluginConfirm = (message, { confirmText = '确定', danger = false, choices = null } = {}) => new Promise((resolve) => {
         let settled = false;
-        const finish = (accepted, overlayToClose = null) => {
+        const finish = (accepted, overlayToClose = null, selectedChoice = null) => {
             if (settled) return;
             settled = true;
             if (overlayToClose?.isConnected) closeSubModal({ overlay: overlayToClose });
-            resolve(accepted);
+            resolve(accepted && choices ? selectedChoice : accepted);
         };
+        const choiceMarkup = Array.isArray(choices) && choices.length
+            ? `<fieldset class="wbo-replace-confirm-choices"><legend>世界书保存方式</legend>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${esc(choice.value)}"${choice.checked ? ' checked' : ''}><span>${esc(choice.label)}</span></label>`).join('')}</fieldset>`
+            : '';
         const { overlay: cOverlay, modal: cModal } = createSubModal('请确认', `
                 <div class="wbo-step-scroll wbo-replace-scroll-slim">
                     <p class="wbo-replace-message">${esc(message)}</p>
+                    ${choiceMarkup}
             </div>
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" data-replace-cf-cancel>取消</button>
@@ -108,7 +112,10 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             onCleanup: () => finish(false),
         });
         cModal?.querySelector('[data-replace-cf-cancel]')?.addEventListener('click', () => finish(false, cOverlay));
-        cModal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => finish(true, cOverlay));
+        cModal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => {
+            const selectedChoice = cModal.querySelector('[name="wbo-replace-book-mode"]:checked')?.value || null;
+            finish(true, cOverlay, selectedChoice);
+        });
     });
 
     const mayDiscardDraft = async () => finished || !(left?.changes || right?.changes
@@ -363,6 +370,30 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         const replacing = mode === 'replace';
         const cardName = incoming.card.data.name || incoming.file.name;
         const keepOldAvatar = Boolean(keepAvatar.checked);
+        let overwriteChoice = false;
+        let bookModeChoices = null;
+        let bookModeReason = '';
+        if (replacing && source.oldBookFromBinding && source.boundName) {
+            try {
+                const ownership = await inspectReplacementWorldbookOwnership(source, { refreshCharacters: true });
+                if (ownership.boundBookCanOverwrite) {
+                    bookModeChoices = [
+                        { value: 'overwrite', label: '覆盖更新当前世界书（不产生副本）', checked: true },
+                        { value: 'copy', label: '另存为新世界书（保留旧书作备份）' },
+                    ];
+                } else if (ownership.boundBookSharedOwnerCount > 0) {
+                    bookModeReason = `旧世界书还被其他 ${ownership.boundBookSharedOwnerCount} 个角色使用，本次将另存新书以免影响其他角色。`;
+                } else {
+                    bookModeReason = '无法确认旧世界书由当前角色独占，本次将另存新书以免影响其他角色。';
+                }
+            } catch (err) {
+                bookModeReason = `无法完成旧书独占校验（${err?.message || '读取失败'}），本次将另存新书。`;
+            }
+        } else if (replacing) {
+            bookModeReason = source.oldBookFromBinding
+                ? '旧角色的世界书绑定无法确认，本次将另存新书。'
+                : '旧角色原本未绑定外部世界书，本次将另存新书。';
+        }
         let composition = null;
         if (replacing) {
             const uidState = getUidMapping();
@@ -376,19 +407,22 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         const missingCount = invalidCount - collisionCount;
         const confirmed = await openInPluginConfirm(
             replacing
-                ? `用「${cardName}」替换当前角色，并绑定对比中的新卡世界书？原聊天会保留，原角色卡上的本地修改会被覆盖。${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白有 ${invalidCount} 个 UID 无法映射：${collisionCount} 个与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目；${missingCount} 个在目标书中不存在，会原样保留（当前不会触发条目）。` : ''}`
+                ? `用「${cardName}」替换当前角色，并${bookModeChoices ? `更新当前绑定世界书「${source.boundName}」或另存新书` : '绑定对比中的新卡世界书'}？原聊天会保留，原角色卡上的本地修改会被覆盖。${bookModeReason ? ` ${bookModeReason}` : ''}${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白有 ${invalidCount} 个 UID 无法映射：${collisionCount} 个与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目；${missingCount} 个在目标书中不存在，会原样保留（当前不会触发条目）。` : ''}`
                 : source.oldBookFromBinding
                     ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
                     : '为当前旧角色创建并绑定一本新的世界书？',
-            { confirmText: replacing ? '确认替换' : '确认保存' },
+            { confirmText: replacing ? '确认替换' : '确认保存', choices: bookModeChoices },
         );
         if (!confirmed || closed || busy || finished || !source || !right) return;
+        overwriteChoice = confirmed === 'overwrite';
         busy = true;
         updateActions();
         status.textContent = '正在保存…';
         try {
             if (replacing) {
-                const result = await commitReplacementCard(source, incoming, right.draft, { card: composition.card, keepAvatar: keepOldAvatar });
+                const result = await commitReplacementCard(source, incoming, right.draft, {
+                    card: composition.card, keepAvatar: keepOldAvatar, overwriteBoundBook: overwriteChoice,
+                });
                 showToast('success', '角色已替换并绑定「' + result.name + '」。' + (result.chatRestored ? '' : '请手动重开原聊天。'));
                 finished = true;
                 closeSubModal({ overlay });

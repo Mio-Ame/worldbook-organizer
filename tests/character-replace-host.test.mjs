@@ -9,13 +9,13 @@ const jsonResponse = (data, init = {}) => ({
     json: async () => clone(data), text: async () => JSON.stringify(data),
 });
 
-function makeReplacementHarness({ card, worldbooks = new Map(), catalogNames = null, afterSave = null }) {
+function makeReplacementHarness({ card, worldbooks = new Map(), catalogNames = null, afterSave = null, extraCharacters = [] }) {
     let currentCard = clone(card);
     let imports = 0;
     let saves = 0;
     const ctx = {
         characterId: 0,
-        characters: [currentCard],
+        characters: [currentCard, ...clone(extraCharacters)],
         extensionSettings: { worldbook_organizer: {} },
         getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
         getWorldInfoNames: () => [...worldbooks.keys()],
@@ -54,6 +54,13 @@ function makeReplacementHarness({ card, worldbooks = new Map(), catalogNames = n
             ctx.characters[0] = currentCard;
             return jsonResponse({ avatar_url: `/characters/${card.avatar}`, replaced: true });
         }
+        if (path.includes('/api/characters/merge-attributes')) {
+            if (body.avatar === card.avatar) {
+                currentCard.data.extensions.world = body.data.extensions.world;
+                ctx.characters[0] = currentCard;
+            }
+            return jsonResponse({ ok: true });
+        }
         return jsonResponse({ ok: true });
     };
     return {
@@ -63,6 +70,25 @@ function makeReplacementHarness({ card, worldbooks = new Map(), catalogNames = n
         setCard(value) { currentCard = clone(value); ctx.characters[0] = currentCard; },
         get imports() { return imports; },
         get saves() { return saves; },
+    };
+}
+
+function makeIncomingReplacement(name, bookName) {
+    const card = {
+        spec: 'chara_card_v2', spec_version: '2.0',
+        data: { name, extensions: {}, character_book: { name: bookName, entries: [{ id: 0, keys: ['new'], content: 'new body' }] } },
+    };
+    return {
+        format: 'json',
+        file: new File([JSON.stringify(card)], `${name}.json`, { type: 'application/json' }),
+        card,
+    };
+}
+
+function makeBoundReplacementCard(avatar, boundName) {
+    return {
+        avatar, name: '旧角色', chat: 'saved-chat',
+        data: { name: '旧角色', extensions: { world: boundName } },
     };
 }
 
@@ -150,6 +176,105 @@ test('replacement confirmation follows explicit replace receipt with a guarded w
         assert.equal(currentCard.data.extensions.world, result.name);
         assert.equal(result.chatRestored, true);
         assert.equal(chatOpened, 'saved-chat');
+    } finally {
+        globalThis.SillyTavern = previousSt;
+        globalThis.fetch = previousFetch;
+        dom.restore();
+    }
+});
+
+test('exclusive bound replacement defaults to an in-place book overwrite without creating a copy', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const previousSt = globalThis.SillyTavern;
+    const previousFetch = globalThis.fetch;
+    const avatar = 'exclusive.png';
+    const original = makeBoundReplacementCard(avatar, 'OnlyBook');
+    const oldBook = { entries: {
+        0: { uid: 0, comment: '旧条目', content: 'old body' },
+        1: { uid: 41, comment: 'TavernDB-ACU-MemoryStart', content: 'preserve hidden data' },
+    } };
+    const harness = makeReplacementHarness({ card: original, worldbooks: new Map([['OnlyBook', oldBook]]) });
+    try {
+        const { readReplacementWorldbook, inspectReplacementWorldbookOwnership, commitReplacementCard } = await import('../src/character-replace-host.js');
+        const incoming = makeIncomingReplacement('新版角色', 'IncomingBook');
+        const source = await readReplacementWorldbook(avatar, incoming);
+        assert.deepEqual(await inspectReplacementWorldbookOwnership(source, { refreshCharacters: true }), {
+            boundBookCanOverwrite: true, boundBookSharedOwnerCount: 0,
+        });
+        const result = await commitReplacementCard(source, incoming, {
+            entries: { 0: { uid: 0, comment: '新条目', content: 'merged body' } },
+        }, { overwriteBoundBook: true });
+        assert.equal(result.name, 'OnlyBook');
+        assert.equal(harness.saves, 1);
+        assert.deepEqual([...harness.worldbooks.keys()], ['OnlyBook']);
+        assert.equal(harness.worldbooks.get('OnlyBook').entries['0'].content, 'merged body');
+        assert.equal(harness.worldbooks.get('OnlyBook').entries['1'].comment, 'TavernDB-ACU-MemoryStart');
+        assert.equal(harness.card.data.extensions.world, 'OnlyBook');
+        assert.equal(harness.imports, 1);
+    } finally {
+        globalThis.SillyTavern = previousSt;
+        globalThis.fetch = previousFetch;
+        dom.restore();
+    }
+});
+
+test('shared bound replacement cannot overwrite and saves the incoming book as a new book', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const previousSt = globalThis.SillyTavern;
+    const previousFetch = globalThis.fetch;
+    const avatar = 'shared.png';
+    const original = makeBoundReplacementCard(avatar, 'SharedBook');
+    const oldBook = { entries: { 0: { uid: 0, comment: '共享旧条目', content: 'keep this' } } };
+    const other = { avatar: 'other.png', name: '其他角色', data: { name: '其他角色', extensions: { world: 'SharedBook' } } };
+    const harness = makeReplacementHarness({ card: original, worldbooks: new Map([['SharedBook', oldBook]]), extraCharacters: [other] });
+    try {
+        const { readReplacementWorldbook, inspectReplacementWorldbookOwnership, commitReplacementCard } = await import('../src/character-replace-host.js');
+        const incoming = makeIncomingReplacement('新版角色', 'IncomingBook');
+        const source = await readReplacementWorldbook(avatar, incoming);
+        assert.deepEqual(await inspectReplacementWorldbookOwnership(source, { refreshCharacters: true }), {
+            boundBookCanOverwrite: false, boundBookSharedOwnerCount: 1,
+        });
+        await assert.rejects(commitReplacementCard(source, incoming, { entries: { 0: { uid: 0, content: 'merged body' } } }, {
+            overwriteBoundBook: true,
+        }), /其他 1 个角色使用/);
+        assert.equal(harness.worldbooks.get('SharedBook').entries['0'].content, 'keep this');
+
+        const result = await commitReplacementCard(source, incoming, {
+            entries: { 0: { uid: 0, comment: '新条目', content: 'merged body' } },
+        });
+        assert.equal(result.name, 'IncomingBook');
+        assert.equal(harness.worldbooks.get('SharedBook').entries['0'].content, 'keep this');
+        assert.equal(harness.worldbooks.get('IncomingBook').entries['0'].content, 'merged body');
+        assert.equal(harness.card.data.extensions.world, 'IncomingBook');
+    } finally {
+        globalThis.SillyTavern = previousSt;
+        globalThis.fetch = previousFetch;
+        dom.restore();
+    }
+});
+
+test('copying a replacement book strips its existing merge suffix before numbering collisions', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const previousSt = globalThis.SillyTavern;
+    const previousFetch = globalThis.fetch;
+    const avatar = 'suffix.png';
+    const rootName = 'IncomingBook';
+    const harness = makeReplacementHarness({
+        card: makeBoundReplacementCard(avatar, 'OldBook'),
+        worldbooks: new Map([
+            ['OldBook', { entries: { 0: { uid: 0, content: 'old body' } } }],
+            [rootName, { entries: { 0: { uid: 0, content: 'existing copy' } } }],
+        ]),
+    });
+    try {
+        const { readReplacementWorldbook, commitReplacementCard } = await import('../src/character-replace-host.js');
+        const incoming = makeIncomingReplacement('新版角色', `${rootName} · 替换合并`);
+        const source = await readReplacementWorldbook(avatar, incoming);
+        const result = await commitReplacementCard(source, incoming, { entries: { 0: { uid: 0, content: 'new body' } } });
+        assert.equal(result.name, `${rootName} (2)`);
+        assert.equal(harness.worldbooks.has(`${rootName} · 替换合并`), false);
+        assert.equal(harness.worldbooks.has(`${rootName} · 替换合并 · 替换合并`), false);
+        assert.equal(harness.card.data.extensions.world, `${rootName} (2)`);
     } finally {
         globalThis.SillyTavern = previousSt;
         globalThis.fetch = previousFetch;

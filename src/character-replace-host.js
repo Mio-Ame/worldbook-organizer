@@ -1,8 +1,9 @@
 import {
     bindWorldbookToCharacter, ensureWorldInfoModule, fetchFullCharacterOnDemand, getHostContext, getSettings,
     fetchLatestWorldbookNamesForConflict, getWorldNames, openCharacterChatFile, withWorldbookWriteLock,
+    getCharactersInMemory, getCharLoreEntries,
 } from './host.js';
-import { deepClone } from './core.js';
+import { buildCharacterBindingIndex, deepClone } from './core.js';
 import { prepareReplacementFile, readReplacementCard } from './character-replace-card.js';
 import { isReplacementDatabaseProjection } from './database-entry-detect.js';
 
@@ -17,6 +18,37 @@ export function currentReplacementAvatar() {
 
 function worldNameOf(card) {
     return String(card?.data?.extensions?.world || '').trim();
+}
+
+function replacementBookBindingState(avatar, boundName, oldBookFromBinding, freshCard = null) {
+    if (!oldBookFromBinding || !boundName) {
+        return { boundBookCanOverwrite: false, boundBookSharedOwnerCount: 0 };
+    }
+    const currentAvatar = String(avatar || '').trim();
+    const currentBook = String(boundName).trim().toLocaleLowerCase();
+    const characters = getCharactersInMemory().filter(card => String(card?.avatar || '').trim() !== currentAvatar);
+    if (freshCard) characters.push(freshCard);
+    const index = buildCharacterBindingIndex({
+        characters,
+        charLore: getCharLoreEntries(),
+        includeEmbeddedNameMatch: false,
+    });
+    const ownersByAvatar = new Map();
+    for (const [name, owners] of index) {
+        if (String(name).trim().toLocaleLowerCase() !== currentBook) continue;
+        for (const owner of owners || []) {
+            if (owner.source !== 'primary' && owner.source !== 'extra') continue;
+            const previous = ownersByAvatar.get(owner.avatar);
+            const precedence = { primary: 2, extra: 1 };
+            if (!previous || precedence[owner.source] > precedence[previous.source]) ownersByAvatar.set(owner.avatar, owner);
+        }
+    }
+    const activePrimary = ownersByAvatar.get(currentAvatar)?.source === 'primary';
+    const sharedOwners = [...ownersByAvatar.values()].filter(owner => owner.avatar !== currentAvatar);
+    return {
+        boundBookCanOverwrite: Boolean(activePrimary && sharedOwners.length === 0),
+        boundBookSharedOwnerCount: sharedOwners.length,
+    };
 }
 
 function sameReplacementSnapshot(left, right) {
@@ -211,20 +243,37 @@ export async function readReplacementWorldbook(avatar, incoming) {
     const newBook = convert(deepClone(newEmbedded));
     if (!newBook?.entries || typeof newBook.entries !== 'object') throw new Error('无法读取新卡内嵌世界书。');
     const split = splitReplacementOldBook(old.oldBook);
+    const bindingState = replacementBookBindingState(avatar, old.boundName, old.oldBookFromBinding, oldCard);
     return {
         avatar, oldCard, ...old, oldBook: split.compareBook, rawOldBook: old.oldBook,
         skippedDatabaseEntries: split.skippedEntries, skippedDatabaseCount: split.skippedDatabaseCount,
-        newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书',
+        newBook, bookName: newEmbedded.name || incoming.card.data.name || '角色世界书', ...bindingState,
     };
 }
 
-async function verifyOldReplacementSource(source) {
+export async function inspectReplacementWorldbookOwnership(source, { refreshCharacters = false } = {}) {
+    if (!source?.avatar || !source?.boundName || !source.oldBookFromBinding) {
+        return { boundBookCanOverwrite: false, boundBookSharedOwnerCount: 0 };
+    }
+    const { host } = await replacementHost(source.avatar);
+    if (refreshCharacters) await host.getCharacters();
+    const freshCard = await readOldReplacementCard(source.avatar);
+    if (worldNameOf(freshCard) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
+    return replacementBookBindingState(source.avatar, source.boundName, true, freshCard);
+}
+
+async function verifyOldReplacementCard(source) {
     ensureSameTarget(source.avatar);
     const card = await readOldReplacementCard(source.avatar);
     if (worldNameOf(card) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
     if (!source.oldCard?.data || !sameReplacementSnapshot(replacementCardSnapshot(card), replacementCardSnapshot(source.oldCard))) {
         throw new Error('旧角色卡设定、开场白或脚本已变化，请重新对比后再保存，避免覆盖新修改。');
     }
+    return card;
+}
+
+async function verifyOldReplacementSource(source) {
+    const card = await verifyOldReplacementCard(source);
     const current = await readOldReplacementBook(card, await replacementBookConverter());
     const expectedOldBook = source.rawOldBook ?? source.oldBook;
     if (current.oldBookFromBinding !== source.oldBookFromBinding || !sameReplacementSnapshot(current.oldBook, expectedOldBook)) {
@@ -291,8 +340,25 @@ export async function commitReplacementOldBook(source, oldDraft) {
     });
 }
 
+function cleanReplacementBookName(base) {
+    return String(base).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || '角色世界书';
+}
+
+function reserveIncomingReplacementBookName(base, names = getWorldNames()) {
+    const root = cleanReplacementBookName(base)
+        .replace(/\s*·\s*替换合并(?:\s+\(\d+\))?\s*$/i, '')
+        .trim() || '角色世界书';
+    const knownNames = Array.isArray(names) ? names : getWorldNames();
+    const usedLower = new Set(knownNames.map((name) => String(name ?? '').trim().toLocaleLowerCase()).filter(Boolean));
+    if (!usedLower.has(root.toLocaleLowerCase())) return root;
+    for (let index = 2; ; index += 1) {
+        const candidate = `${root} (${index})`;
+        if (!usedLower.has(candidate.toLocaleLowerCase())) return candidate;
+    }
+}
+
 function reserveReplacementBookName(base, names = getWorldNames()) {
-    const root = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80) || '角色世界书';
+    const root = cleanReplacementBookName(base);
     const knownNames = Array.isArray(names) ? names : getWorldNames();
     const usedLower = new Set(knownNames.map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
     let name = root + ' · 替换合并';
@@ -375,9 +441,14 @@ async function readOriginalReplacementAvatar(avatar) {
     return preview;
 }
 
-export async function commitReplacementCard(source, incoming, newDraft, { card = incoming.card, keepAvatar = false } = {}) {
+export async function commitReplacementCard(source, incoming, newDraft, {
+    card = incoming.card, keepAvatar = false, overwriteBoundBook = false,
+} = {}) {
     const { ctx, host, chat } = await replacementHost(source.avatar);
-    const name = reserveReplacementBookName(source.bookName);
+    if (overwriteBoundBook && (!source.oldBookFromBinding || !source.boundName)) {
+        throw new Error('旧角色没有可安全覆盖的绑定世界书，请另存为新世界书。');
+    }
+    const name = overwriteBoundBook ? source.boundName : reserveIncomingReplacementBookName(source.bookName);
     const avatarPreview = keepAvatar ? await readOriginalReplacementAvatar(source.avatar) : null;
     const prepared = prepareReplacementFile(incoming, name, { card, avatarPreview });
     const replacementInput = { ...incoming, file: prepared, format: keepAvatar ? 'png' : incoming.format };
@@ -385,13 +456,31 @@ export async function commitReplacementCard(source, incoming, newDraft, { card =
         let writeAttempted = false;
         let wroteBook = false;
         let importAttempted = false;
-        await ensureNewReplacementBook(name);
-        await verifyOldReplacementSource(source);
         try {
+            await host.getCharacters();
+            const oldCard = await verifyOldReplacementSource(source);
+            if (overwriteBoundBook) {
+                const ownership = replacementBookBindingState(source.avatar, source.boundName, true, oldCard);
+                if (!ownership.boundBookCanOverwrite) {
+                    const count = ownership.boundBookSharedOwnerCount;
+                    throw new Error(count
+                        ? `旧世界书还被其他 ${count} 个角色使用，本次不能原位覆盖，请另存为新世界书。`
+                        : '无法确认旧世界书由当前角色独占，本次不能原位覆盖，请另存为新世界书。');
+                }
+            } else {
+                const latestNames = await fetchLatestWorldbookNamesForConflict();
+                const latestName = reserveIncomingReplacementBookName(source.bookName, latestNames);
+                if (latestName !== name) throw new Error('世界书目录刚发生变化，请重新确认另存名称后重试。');
+                await ensureNewReplacementBook(name);
+            }
             writeAttempted = true;
-            await writeBook(name, newDraft);
+            const draftToWrite = overwriteBoundBook
+                ? preserveSkippedReplacementEntries(newDraft, source.skippedDatabaseEntries)
+                : newDraft;
+            await writeBook(name, draftToWrite);
             wroteBook = true;
-            await verifyOldReplacementSource(source);
+            if (overwriteBoundBook) await verifyOldReplacementCard(source);
+            else await verifyOldReplacementSource(source);
             importAttempted = true;
             const importResult = await importReplacementFile(ctx, source.avatar, prepared, replacementInput.format);
             if (importResult?.replaced === true) {
@@ -415,7 +504,7 @@ export async function commitReplacementCard(source, incoming, newDraft, { card =
         } catch (err) {
             const state = wroteBook
                 ? importAttempted ? `合并世界书「${name}」已保存。` : `合并世界书「${name}」已保存，但角色导入尚未开始。`
-                : `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。`;
+                : writeAttempted ? `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。` : '';
             const wrapped = new Error(state + (err?.message || '替换结果未确认。') + ' 请核对当前角色和世界书后再操作。');
             wrapped.writeAttempted = writeAttempted;
             wrapped.wroteBook = wroteBook;

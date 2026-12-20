@@ -222,12 +222,7 @@ function renderGreetingCard(row, uidMap, targetEntries, readers, renderCompariso
     } else if (row.oldText != null && row.newText != null) {
         compare = renderComparison(key);
     } else {
-        let reader = readers.get(key);
-        if (!reader) {
-            reader = createCompactReader(null, null, row.oldText ?? row.newText);
-            readers.set(key, reader);
-        }
-        compare = compactReaderHtml(reader, key);
+        compare = plainReadingText(row.oldText ?? row.newText);
     }
     const status = referencesOnly ? '关联条目变化' : ({ modified: '有修改', oldOnly: '仅旧卡', newOnly: '新增' }[row.status] || '相同');
     return `<article class="wbo-replace-content-card${row.status === 'oldOnly' ? ' is-old-only' : row.status === 'newOnly' ? ' is-new-only' : ''}" data-replace-greeting-card="${esc(row.key)}">

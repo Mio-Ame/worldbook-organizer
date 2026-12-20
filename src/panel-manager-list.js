@@ -751,6 +751,7 @@ export function createManagerList(panel, {
         if (countEl) countEl.textContent = `已选 ${count} 本`;
         if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
         if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
+        if (batchBar instanceof HTMLElement) batchBar.classList.toggle('has-pair-actions', panel.batchMode && count === 2);
 
         const allVisibleNames = new Set();
         overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
