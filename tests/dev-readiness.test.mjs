@@ -199,3 +199,25 @@ test('batch import refreshes disk state even if only a partial save occurred', a
     assert.match(events[2][1], /1 本世界书已保存/);
     assert.equal(events.length, 3);
 });
+
+test('database undo targets the precise extra-binding key and never deletes on a lost binding', async t => {
+    const { restore } = installMockNativeFilterDom();
+    t.after(restore);
+    const { openDatabaseMemoryCreatedDialog } = await import('../src/panel-db-cleanup.js');
+    const calls = [];
+    const feedback = Promise.withResolvers();
+    const { modal } = openDatabaseMemoryCreatedDialog('original', {
+        avatar: 'a.old.png',
+        unbindExtra: async (avatar, book, options) => {
+            calls.push([avatar, book, options]);
+            return { ok: false, error: '记录已消失' };
+        },
+        deleteBook: async () => { calls.push('delete'); return { ok: true }; },
+        toast: (...args) => feedback.resolve(args),
+    });
+    modal.querySelector('[data-db-memory-undo]').click();
+    const [kind, message] = await feedback.promise;
+    assert.equal(kind, 'error');
+    assert.match(message, /记录已消失/);
+    assert.deepEqual(calls, [['a.old.png', 'original', { exactCharLoreName: 'a.old' }]]);
+});

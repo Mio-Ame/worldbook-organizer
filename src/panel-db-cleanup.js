@@ -10,7 +10,7 @@ import {
     deleteWorldbooksFromHost, getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext,
     getWorldNames, saveSettings, showToast, unbindExtraWorldbookFromChar, withWorldbookWriteLock,
 } from './host.js';
-import { addCustomGroup, deepClone, resolveUniqueWorldbookName } from './core.js';
+import { addCustomGroup, charaFileName, deepClone, resolveUniqueWorldbookName } from './core.js';
 import { isLowMemMobile } from './core/env.js';
 import {
     classifyDatabaseCleanupEntry, classifyDatabaseEntry, hasAgentWorldbookMeta, isDedicatedDatabaseWorldbookPayload,
@@ -996,7 +996,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
         if (copyBtn) copyBtn.disabled = true;
         if (doneBtn) doneBtn.disabled = true;
         try {
-            const unbindResult = await unbindExtra(cleanAvatar, name);
+            const unbindResult = await unbindExtra(cleanAvatar, name, { exactCharLoreName: charaFileName(cleanAvatar) });
             if (!unbindResult?.ok) {
                 toast('error', `撤销失败：${unbindResult?.error || '解除附加世界书挂载失败'}`);
                 return;
