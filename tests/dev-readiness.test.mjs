@@ -139,3 +139,63 @@ test('download errors release immediately, successful downloads are released on 
     assert.equal(active.resize.size, 0);
     assert.equal(active.orientationchange.size, 0);
 });
+
+test('automatic import reports an unconfirmed binding without a success notification or stale chat update', async () => {
+    const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+    const start = source.indexOf('trackHostEvent(eventSource, et.CHAT_CHANGED,');
+    assert.ok(start > 0);
+    const hook = source.slice(start, source.indexOf('\n    });', start) + 8);
+    const messages = [], refreshes = [];
+    let onChange, timer, avatar = 'hero.png';
+    const env = {
+        eventSource: {}, et: { CHAT_CHANGED: 'CHAT_CHANGED' },
+        trackHostEvent: (_, __, fn) => { onChange = fn; }, scheduleRefresh() {},
+        clearTimeout() {}, setTimeout: fn => { timer = fn; },
+        _chatImportTimer: null, _chatImportSeq: 0, _disabled: false, _initialized: true,
+        getSettings: () => ({ autoImportMissingCharBook: true }), getCurrentCharacterAvatar: () => avatar,
+        importEmbeddedWorldbookForCharacter: async () => ({ status: 'failed', saved: true, name: 'A', error: '已保存，角色绑定已变化' }),
+        showToast: (...args) => messages.push(args), recomputeAndRender: ({ save }) => refreshes.push(save),
+    };
+    runInNewContext(hook, env);
+    onChange();
+    await timer();
+    assert.deepEqual(messages, [['warning', '已保存，角色绑定已变化']]);
+    assert.deepEqual(refreshes, [false]);
+    onChange();
+    const pending = timer();
+    avatar = 'other.png';
+    await pending;
+    assert.equal(messages.length, 1);
+    assert.equal(refreshes.length, 1);
+});
+
+test('batch import refreshes disk state even if only a partial save occurred', async () => {
+    const source = readFileSync(new URL('../src/panel-scan-view.js', import.meta.url), 'utf8');
+    const start = source.indexOf("modal.querySelector('#wbo-import-selected-books-btn')?.addEventListener");
+    assert.ok(start > 0);
+    const handler = source.slice(start, source.indexOf('\n        });', start) + 12);
+    const events = [];
+    const modal = {
+        isConnected: true, querySelectorAll: () => [{ value: 'hero.png' }, { value: 'other.png' }],
+        querySelector: selector => selector === '#wbo-import-selected-books-btn' ? {
+            addEventListener: (_, fn) => { modal.submit = fn; },
+        } : null,
+    };
+    const env = {
+        modal, HTMLButtonElement: class {}, setStatus() {}, cancelSignal: { cancelled: false }, getWorldNames: () => [],
+        importEmbeddedWorldbookForCharacter: async (avatar, { worldNamesSet }) => {
+            if (avatar === 'hero.png') return { status: 'failed', saved: true, name: 'A' };
+            assert.ok(worldNamesSet.has('A'));
+            return { status: 'exists' };
+        },
+        flushWorldInfoListRefresh: async () => events.push('refresh'),
+        _callbacks: { onRescan: async () => events.push('rescan') },
+        showToast: (kind, message) => events.push([kind, message]),
+    };
+    runInNewContext(handler, env);
+    await modal.submit({ currentTarget: {} });
+    assert.deepEqual(events.slice(0, 2), ['refresh', 'rescan']);
+    assert.equal(events[2][0], 'warning');
+    assert.match(events[2][1], /1 本世界书已保存/);
+    assert.equal(events.length, 3);
+});

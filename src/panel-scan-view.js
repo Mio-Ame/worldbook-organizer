@@ -1698,6 +1698,7 @@ showToast(
             }
 
             let imported = 0;
+            let savedWithoutBinding = 0;
             let skipped = 0;
             let failed = 0;
             const knownNames = new Set(getWorldNames());
@@ -1712,18 +1713,21 @@ showToast(
                 if (res.status === 'imported') {
                     imported += 1;
                     if (res.name) knownNames.add(res.name);
+                } else if (res.saved) {
+                    savedWithoutBinding += 1;
+                    if (res.name) knownNames.add(res.name);
                 } else if (res.status === 'exists' || res.status === 'nobook') {
                     skipped += 1;
                 } else {
                     failed += 1;
                 }
             }
-            if (cancelSignal.cancelled || !modal.isConnected) return;
-
-            if (imported > 0) {
+            if (imported > 0 || savedWithoutBinding > 0) {
                 await flushWorldInfoListRefresh();
             }
+            if (cancelSignal.cancelled || !modal.isConnected) return;
             await _callbacks.onRescan();
+            if (cancelSignal.cancelled || !modal.isConnected) return;
 const body = modal.querySelector('.wbo-modal-body');
 if (body) {
     const savedScanScroll = captureScanScrollForRerender();
@@ -1733,11 +1737,13 @@ if (body) {
     if (activeScanTab) modal.querySelector(`[data-cov-tab="${CSS.escape(activeScanTab)}"]`)?.click();
                 const nextStatus = modal.querySelector('#wbo-scan-status');
                 if (nextStatus) {
-        nextStatus.textContent = `导入完成：成功 ${imported} 本，跳过 ${skipped} 本${failed > 0 ? `，失败 ${failed} 本` : ''}。`;
+        nextStatus.textContent = `导入完成：成功 ${imported} 本，跳过 ${skipped} 本${savedWithoutBinding ? `，已保存但未确认绑定 ${savedWithoutBinding} 本` : ''}${failed > 0 ? `，失败 ${failed} 本` : ''}。`;
     }
     restoreScanScrollForRerender(savedScanScroll);
 }
-            if (imported > 0) {
+            if (savedWithoutBinding > 0) {
+                showToast('warning', `${savedWithoutBinding} 本世界书已保存，但未能确认角色绑定，请检查当前绑定。`);
+            } else if (imported > 0) {
                 showToast('success', `已导入 ${imported} 本角色世界书`);
             }
         });

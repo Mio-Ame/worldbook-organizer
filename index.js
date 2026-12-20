@@ -1016,6 +1016,9 @@ async function init() {
                     if (res.status === 'imported') {
                         showToast('info', `已自动导入角色内嵌世界书「${res.name}」并归入角色分组`);
                         recomputeAndRender({ save: true });
+                    } else if (res.saved) {
+                        showToast('warning', res.error || `已保存世界书「${res.name}」，但未能确认角色绑定，请检查当前绑定。`);
+                        recomputeAndRender({ save: false });
                     }
                 } catch (err) {
                     console.warn('[WorldbookOrganizer] CHAT_CHANGED auto-import failed:', err);
