@@ -36,7 +36,7 @@
 
 该次运行有明显调度/垃圾回收抖动，250→500 本和 800→1000 本的倍率受影响；条目 500→1000 的采样也有离群值。这里仅记录单机 Node 合成负载，未覆盖 DOM 布局、宿主读写、设备内存压力、WKWebView 或浏览器端性能。脚本输出保留 15 个采样值，供复跑时查看波动。
 
-## Wave 3 C 后续专项
+## Wave 3 C 后续专项（修复前记录）
 
 - 新增 `tests/integration/concurrency-state.test.mjs`，通过 `WBO_SOURCE_ROOT` 动态加载联合源码。4 项行为测试覆盖批量删除并发拦截与部分失败后的重试、改绑服务端部分落地后的状态回读与锁恢复、同名批量导入的大小写不敏感锁及失败后恢复、导入弹窗重复点击拦截和部分成功状态保存。
 - 新增 `tests/integration/png-uid.test.mjs`，6 项通过用例覆盖角色卡 JSON/PNG 读写、PNG 非卡片 chunk 保留、损坏文本块回退、UID 映射与注释引用改写。
@@ -45,7 +45,7 @@
 - 在基线可独立运行的 `tests/data-safety.test.mjs` 新增同书等待写入在前序写入拒绝后继续执行的行为测试；单文件运行结果为 **13/13 通过**。`npm test` 全量为 **792/792 通过，0 失败、0 跳过**。联合源码下三份集成文件共 **17/17 通过**；六项独立缺陷复现均按原断言失败。
 - 以上新增 Node 行为测试未覆盖真实宿主 UI、PNG 图片解码器差异或设备文件读写；集成专项运行时用 `WBO_SOURCE_ROOT` 指向 A+B 联合源码树。
 
-从最终联合树根目录复跑：
+从修复前的联合树根目录复跑：
 
 ```sh
 WBO_SOURCE_ROOT="$PWD" node --test --test-concurrency=1 tests/integration/*.test.mjs
@@ -54,3 +54,15 @@ WBO_SOURCE_ROOT="$PWD" node tests/repro/worldbook-io.mjs
 ```
 
 第一条只跑通过用例；后两条应分别以 PNG 2 项、文件名 4 项断言失败，作为独立业务缺陷复现，不纳入默认 `npm test`。上述 `npm test` 全量从 C 独立分支运行，不包含 `tests/integration/` 与 `tests/repro/` 文件。
+
+
+## 开发候选分支的回归检查
+
+在合入三条功能和测试分支的候选树上，运行 `npm test` 会串行执行常规测试、`tests/integration/*.test.mjs` 和下列六项原始复现。运行时请使用仓库根目录，并让 `WBO_SOURCE_ROOT` 保持未设置，确保专项读取本次候选代码。
+
+| 测试文件 | 纳入默认门禁的行为 |
+| --- | --- |
+| `tests/repro/character-card-png-metadata.mjs` | 忽略 CRC 错误的卡数据并尝试有效块，读取只有未压缩 iTXt 的角色卡 |
+| `tests/repro/worldbook-io.mjs` | 导入拒绝系统设备保留名，导出生成安全文件名，截断时保留完整 Unicode 码点，ZIP 清单与实际文件名一致 |
+
+可单独运行 `node --test --test-concurrency=1 tests/integration/*.test.mjs tests/repro/*.mjs` 定位这些问题。性能基准仍用 `node scripts/bench-large-library.mjs` 独立运行。浏览器、真实酒馆宿主和移动设备验收另外记录。
