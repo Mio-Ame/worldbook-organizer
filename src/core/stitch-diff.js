@@ -504,6 +504,31 @@ export function computeDetailedLineDiff(textA = '', textB = '', options = {}) {
             else adds.push(out[idx]);
             idx += 1;
         }
+        // Blank lines should not split two paragraphs that are clearly the same
+        // passage with a small wording change. Keep those blank lines in `out`
+        // for display, while pairing the surrounding changed lines for inline diff.
+        while ((dels.length === 0) !== (adds.length === 0)) {
+            let next = idx;
+            while (next < out.length && out[next].type === 'same' && !String(out[next].text).trim()) next += 1;
+            if (next === idx || next >= out.length || out[next].type === 'same') break;
+            const nextDels = [];
+            const nextAdds = [];
+            while (next < out.length && out[next].type !== 'same') {
+                if (out[next].type === 'del') nextDels.push(out[next]);
+                else nextAdds.push(out[next]);
+                next += 1;
+            }
+            const extendsPair = dels.length === 0
+                ? nextDels.length > 0 && nextAdds.length === 0
+                : nextAdds.length > 0 && nextDels.length === 0;
+            if (!extendsPair) break;
+            const leftPassage = [...dels, ...nextDels].map((line) => line.text).join('\n');
+            const rightPassage = [...adds, ...nextAdds].map((line) => line.text).join('\n');
+            if (inlineUnitSimilarity(leftPassage, rightPassage) < 0.35) break;
+            dels.push(...nextDels);
+            adds.push(...nextAdds);
+            idx = next;
+        }
         const pairCount = Math.min(dels.length, adds.length);
         if (pairCount === 0) continue;
         const sameLineCount = dels.length === adds.length;

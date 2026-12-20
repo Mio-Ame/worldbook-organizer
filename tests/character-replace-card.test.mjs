@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
-import { alignReplacementGreetings, composeReplacementCharacterCard, createReplacementDraft, pairReplacementEntries, summarizeReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
+import { alignReplacementGreetings, compareReplacementSettings, composeReplacementCharacterCard, createReplacementDraft, getReplacementScriptSections, normalizeLineEndings, pairReplacementEntries, summarizeReplacementEntries, prepareReplacementFile, readReplacementCard } from '../src/character-replace-card.js';
 
 const card = {
     spec: 'chara_card_v2', spec_version: '2.0',
@@ -122,4 +122,27 @@ test('title and sufficiently similar untagged body still pair across reordered a
     assert.deepEqual(rows.map(({ oldIndex, newIndex, status }) => [oldIndex, newIndex, status]), [
         [0, 0, 'same'], [2, 1, 'modified'], [1, 2, 'modified'], [3, 3, 'same'],
     ]);
+});
+
+test('CRLF and LF are equivalent for greeting alignment and character settings', () => {
+    assert.equal(normalizeLineEndings('甲\r\n乙\r丙'), '甲\n乙\n丙');
+    const oldCard = { data: { first_mes: '首段\r\n次段', description: '描述甲\r\n描述乙', scenario: '场景' } };
+    const newCard = { data: { first_mes: '首段\n次段', description: '描述甲\n描述乙', scenario: '新场景' } };
+    const greetings = alignReplacementGreetings(oldCard, newCard);
+    assert.equal(greetings[0].status, 'same');
+    assert.deepEqual(compareReplacementSettings(oldCard, newCard).map(({ field }) => field), ['scenario']);
+});
+
+test('CRLF and LF are equivalent inside regex and embedded-script fields', () => {
+    const oldCard = { data: { extensions: {
+        regex_scripts: [{ id: 'r', scriptName: 'Regex', findRegex: '甲\r\n乙' }],
+        tavern_helper: { scripts: [{ type: 'script', id: 's', name: 'Helper', content: '<p>甲</p>\r\n乙' }] },
+    } } };
+    const newCard = { data: { extensions: {
+        regex_scripts: [{ id: 'r', scriptName: 'Regex', findRegex: '甲\n乙' }],
+        tavern_helper: { scripts: [{ type: 'script', id: 's', name: 'Helper', content: '<p>甲</p>\n乙' }] },
+    } } };
+    const sections = getReplacementScriptSections(oldCard, newCard);
+    assert.equal(sections.regex[0].status, 'same');
+    assert.equal(sections.tavern[0].status, 'same');
 });

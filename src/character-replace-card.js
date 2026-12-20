@@ -342,6 +342,10 @@ const GREETING_REFERENCE_CACHE = new Map();
 const GREETING_CACHE_LIMIT = 256;
 const EMPTY_TAG_PARSER = () => ({});
 
+export function normalizeLineEndings(text) {
+    return String(text ?? '').replace(/\r\n?/g, '\n');
+}
+
 function cacheSet(cache, key, value, limit = GREETING_CACHE_LIMIT) {
     if (cache.has(key)) cache.delete(key);
     cache.set(key, value);
@@ -350,7 +354,7 @@ function cacheSet(cache, key, value, limit = GREETING_CACHE_LIMIT) {
 }
 
 function normalizedGreetingText(value) {
-    const raw = String(value ?? '');
+    const raw = normalizeLineEndings(value);
     if (NORMALIZED_GREETING_CACHE.has(raw)) return NORMALIZED_GREETING_CACHE.get(raw);
     const normalized = raw.replace(/<!---[\s\S]*?-->|<!--[\s\S]*?-->/g, '')
         .replace(/\s+/g, ' ').trim().toLocaleLowerCase();
@@ -385,13 +389,26 @@ function stableJson(value) {
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
 }
 
+function normalizeNestedLineEndings(value) {
+    if (typeof value === 'string') return normalizeLineEndings(value);
+    if (Array.isArray(value)) return value.map(normalizeNestedLineEndings);
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalizeNestedLineEndings(item)]));
+    }
+    return value;
+}
+
+function sameReplacementScript(left, right) {
+    return stableJson(normalizeNestedLineEndings(left)) === stableJson(normalizeNestedLineEndings(right));
+}
+
 function recordIdentity(record, nameKey) {
     const id = String(record?.id ?? '').trim();
     const name = String(record?.[nameKey] ?? '').trim();
     return { id, name };
 }
 
-function alignReplacementRecords(oldRecords, newRecords, nameKey, equalForDiff = (left, right) => stableJson(left) === stableJson(right)) {
+function alignReplacementRecords(oldRecords, newRecords, nameKey, equalForDiff = sameReplacementScript) {
     const oldItems = Array.isArray(oldRecords) ? oldRecords : [];
     const newItems = Array.isArray(newRecords) ? newRecords : [];
     const oldUsed = new Set();
@@ -517,7 +534,7 @@ function alignReplacementGreetingsUncached(oldCard, newCard, parseTags) {
         key: `g-o${pair.oldIndex}-n${pair.newIndex}`,
         title: pair.newIndex === 0 ? '首条开场白' : greetingTitle(pair.newText ?? pair.oldText, parseTags),
         status: pair.oldIndex < 0 ? 'newOnly' : pair.newIndex < 0 ? 'oldOnly'
-            : pair.oldText === pair.newText ? 'same' : 'modified',
+            : normalizeLineEndings(pair.oldText) === normalizeLineEndings(pair.newText) ? 'same' : 'modified',
     })).sort((a, b) => {
         if (a.newIndex >= 0 && b.newIndex >= 0) return a.newIndex - b.newIndex || a.oldIndex - b.oldIndex;
         if (a.newIndex >= 0) return -1;
@@ -534,11 +551,13 @@ export function compareReplacementSettings(oldCard, newCard) {
         const newHas = Object.hasOwn(newData, field);
         const oldRaw = oldData[field];
         const newRaw = newData[field];
-        if (oldHas === newHas && stableJson(oldRaw) === stableJson(newRaw)) return [];
+        const oldComparable = typeof oldRaw === 'string' ? normalizeLineEndings(oldRaw) : oldRaw;
+        const newComparable = typeof newRaw === 'string' ? normalizeLineEndings(newRaw) : newRaw;
+        if (oldHas === newHas && stableJson(oldComparable) === stableJson(newComparable)) return [];
         return [{
             field, label: REPLACEMENT_SETTING_LABELS[field],
-            oldValue: oldHas ? String(oldRaw ?? '') : '（未设置）',
-            newValue: newHas ? String(newRaw ?? '') : '（未设置）',
+            oldValue: oldHas ? normalizeLineEndings(oldRaw) : '（未设置）',
+            newValue: newHas ? normalizeLineEndings(newRaw) : '（未设置）',
             status: 'modified',
         }];
     });
@@ -546,11 +565,11 @@ export function compareReplacementSettings(oldCard, newCard) {
 
 function compareTavernScriptData(left, right) {
     const fields = ['id', 'name', 'enabled', 'content', 'button', 'data'];
-    return stableJson(Object.fromEntries(fields.map((field) => [field, left?.[field]])))
-        === stableJson(Object.fromEntries(fields.map((field) => [field, right?.[field]])));
+    return sameReplacementScript(Object.fromEntries(fields.map((field) => [field, left?.[field]])),
+        Object.fromEntries(fields.map((field) => [field, right?.[field]])));
 }
 
-function scriptRows(oldList, newList, nameKey, prefix, compare = (left, right) => stableJson(left) === stableJson(right)) {
+function scriptRows(oldList, newList, nameKey, prefix, compare = sameReplacementScript) {
     return alignReplacementRecords(oldList, newList, nameKey, compare).map((row, index) => ({
         ...row, key: `${prefix}:${row.key}:${index}`,
         name: row.new?.[nameKey] || row.old?.[nameKey] || row.new?.id || row.old?.id || `脚本 ${index + 1}`,
@@ -800,7 +819,7 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
     const newExtensions = newData.extensions && typeof newData.extensions === 'object' ? deepClone(newData.extensions) : {};
     if (Array.isArray(oldExtensions.regex_scripts) || Array.isArray(newExtensions.regex_scripts)) {
         newExtensions.regex_scripts = mergeScriptArray(oldExtensions.regex_scripts, newExtensions.regex_scripts, 'scriptName', 'regex', choices.scripts?.regex,
-            (left, right) => stableJson(left) === stableJson(right), (item) => item && typeof item === 'object');
+            sameReplacementScript, (item) => item && typeof item === 'object');
     }
     if (oldExtensions.tavern_helper || newExtensions.tavern_helper) {
         newExtensions.tavern_helper = mergeTavernHelperScripts(oldExtensions.tavern_helper, newExtensions.tavern_helper, choices.scripts);

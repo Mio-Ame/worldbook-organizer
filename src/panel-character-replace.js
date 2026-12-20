@@ -50,7 +50,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="greetings" role="tab" aria-selected="false">开场白</button>
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="settings" role="tab" aria-selected="false">设定与扩展</button>
         </div>
-        <p class="wbo-replace-history-note" data-wbo-replace-history-note>原地替换会保留当前角色的全部历史聊天记录</p>
         <p class="wbo-replace-db-skip-note" data-wbo-replace-db-skip hidden></p>
         <p class="wbo-replace-status" data-wbo-replace-status role="status"></p>
         <div class="wbo-stitch-root wbo-replace-overview" data-wbo-replace-overview></div>
@@ -77,7 +76,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     const dbSkipNote = modal.querySelector('[data-wbo-replace-db-skip]');
     const diffRoot = modal.querySelector('[data-wbo-replace-diff]');
     const segmentTabs = modal.querySelector('[data-wbo-replace-segments]');
-    const historyNote = modal.querySelector('[data-wbo-replace-history-note]');
     const cardSectionsRoot = modal.querySelector('[data-wbo-replace-card-sections]');
     const keepAvatar = modal.querySelector('[data-wbo-replace-keep-avatar]');
     const saveOld = modal.querySelector('[data-wbo-replace-merge]');
@@ -259,7 +257,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         modal.classList.remove('is-mobile-editor-focus');
         reselectControl.hidden = false;
         segmentTabs.hidden = false;
-        historyNote.hidden = false;
         if (outerFooter) outerFooter.hidden = false;
         diffRoot.replaceChildren();
         diffRoot.hidden = true;
@@ -272,7 +269,6 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         overviewRoot.hidden = true;
         cardSectionsRoot.hidden = true;
         segmentTabs.hidden = true;
-        historyNote.hidden = true;
         diffRoot.hidden = false;
         reselectControl.hidden = true;
         if (outerFooter) outerFooter.hidden = true;
