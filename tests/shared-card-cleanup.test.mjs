@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deleteCharacterCard, fetchCharacterChats, refreshCharacterList } from '../src/host.js';
+import {
+    deleteCharacterCard,
+    fetchCharacterChats,
+    isCharLoreEntryOrphan,
+    refreshCharacterList,
+    resolveCharLoreEntryKey,
+    unbindPrimaryWorldbookFromChar,
+} from '../src/host.js';
 import { planSharedCardCleanup, loadSharedChatCounts } from '../src/panel-scan-view.js';
+import { buildCharacterBindingIndex } from '../src/core/classify.js';
+import { summarizeCharacterWorldCoverage } from '../src/core/bindings.js';
 
 const card = (id, day) => ({ avatar: id + '.png', name: '同名角色', date_added: day && Date.UTC(2025, 0, day) });
 const group = (...characters) => ({
     worldName: '共用书',
-    owners: characters.map(({ avatar, name }) => ({ avatar, charName: name })),
+    owners: characters.map(({ avatar, name }) => ({ avatar, charName: name, source: 'primary' })),
 });
 
 test('only strictly older cards with a successful zero-chat lookup are preselected', () => {
@@ -29,6 +38,115 @@ test('unknown dates, missing cards and a card newest in another book stay protec
     assert.equal(cards.get(missing.avatar).disabled, true);
     assert.ok([...cards.values()].every(c => !c.checked));
     assert.equal(groups[0].rows[1], groups[1].rows[1]);
+});
+
+test('shared extras, passive same-name entries, and different-name roles are never preselected', () => {
+    const characters = [
+        { ...card('a', 1), name: '角色甲', data: { extensions: { world: '甲主书' } } },
+        { ...card('b', 2), name: '角色乙', data: { extensions: { world: '乙主书' } } },
+        { ...card('c', 1), name: '同名卡', data: { extensions: { world: '' }, character_book: { name: '内嵌共用' } } },
+        { ...card('d', 2), name: '同名卡', data: { extensions: { world: '' }, character_book: { name: '内嵌共用' } } },
+        { ...card('e', 1), name: '异名甲', data: { extensions: { world: '各自不同' } } },
+        { ...card('f', 2), name: '异名乙', data: { extensions: { world: '各自不同' } } },
+    ];
+    const worldNames = new Set(['甲主书', '乙主书', '附加共用', '内嵌共用', '各自不同']);
+    const bindingMap = buildCharacterBindingIndex({
+        characters,
+        charLore: [
+            { name: 'a', extraBooks: ['附加共用'] },
+            { name: 'b', extraBooks: ['附加共用'] },
+        ],
+        worldNamesSet: worldNames,
+    });
+    const coverage = summarizeCharacterWorldCoverage({ characters, bindingMap, worldNamesSet: worldNames });
+    const sharedExtra = coverage.sharedBooks.find((item) => item.worldName === '附加共用');
+    assert.deepEqual(sharedExtra.owners.map((owner) => [owner.source, owner.primaryWorld]), [
+        ['extra', '甲主书'],
+        ['extra', '乙主书'],
+    ]);
+
+    const counts = new Map(characters.map((item) => [item.avatar, 0]));
+    const { groups, cards } = planSharedCardCleanup(coverage.sharedBooks, characters, counts, new Set());
+    assert.equal(groups.find((item) => item.worldName === '附加共用').requiresManualReview, true);
+    assert.equal(cards.get('a.png').checked, false, 'zero chats do not make an extra-bound card a duplicate');
+    assert.equal(cards.get('b.png').checked, false, 'a different primary world confirms the cards are separate roles');
+    assert.equal(cards.get('c.png').checked, false, 'passive embedded-name matches require manual review');
+    assert.equal(cards.get('e.png').checked, false, 'different character names are not auto-selected');
+    assert.equal(cards.get('a.png').sharedBooks[0].primaryWorld, '甲主书');
+});
+
+test('orphan extra cleanup resolves exact charLore keys through inline and drawer actions', () => {
+    const charLore = [{ name: 'a.old', extraBooks: ['旧附加书'] }, { name: 'a', extraBooks: ['角色A附加书'] }];
+    assert.equal(resolveCharLoreEntryKey('a.old', charLore), 'a.old');
+    assert.equal(resolveCharLoreEntryKey('a.png', charLore, 'a'), 'a');
+    assert.equal(resolveCharLoreEntryKey('a.old', [{ name: 'a' }]), 'a', 'an ambiguous avatar-like key needs its exact charLore name');
+    assert.equal(resolveCharLoreEntryKey('a.old', [{ name: 'a' }], 'a.old'), 'a.old');
+    assert.equal(isCharLoreEntryOrphan('a.old', [{ avatar: 'a.png' }, { avatar: 'a.old.png' }]), false);
+    assert.equal(isCharLoreEntryOrphan('a.old', [{ avatar: 'a.png' }]), true);
+    assert.equal(isCharLoreEntryOrphan('a.old', []), false, 'an empty character list cannot prove an orphan');
+
+    const source = readFileSync(new URL('../src/panel-scan-view.js', import.meta.url), 'utf8');
+    assert.match(source, /data-cov-unbind-extra-key="\$\{esc\(unbindExtraExactKey\)\}"/);
+    assert.match(source, /data-cov-unbind-require-orphan="\$\{isOrphanExtra \? 'true' : 'false'\}"/);
+    assert.match(source, /data-cov-strip-extra-key="\$\{esc\(btn\.getAttribute\('data-cov-unbind-extra-key'\) \|\| ''\)\}"/);
+    assert.match(source, /data-cov-strip-require-orphan="\$\{btn\.getAttribute\('data-cov-unbind-require-orphan'\) === 'true' \? 'true' : 'false'\}"/);
+    assert.match(source, /await unbindExtraWorldbookFromChar\(targetKey, worldName, \{ exactCharLoreName, requireOrphan \}\)/);
+});
+
+test('primary unbind rechecks the reviewed source and only clears a confirmed missing worldbook', async (t) => {
+    const previousHost = Object.getOwnPropertyDescriptor(globalThis, 'SillyTavern');
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            characters: [{ avatar: 'card.png', name: '角色', data: { extensions: { world: '旧书' } } }],
+            characterId: null,
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            saveSettingsDebounced() {},
+        }),
+    };
+    t.after(() => {
+        if (previousHost) Object.defineProperty(globalThis, 'SillyTavern', previousHost);
+        else delete globalThis.SillyTavern;
+    });
+
+    let livePrimary = '新书';
+    let directoryNames = ['旧书'];
+    const mutations = [];
+    t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+        const body = options.body ? JSON.parse(options.body) : {};
+        if (url === '/api/worldinfo/list') {
+            return Response.json(directoryNames.map((file_id) => ({ file_id })));
+        }
+        if (url === '/api/characters/get') {
+            return Response.json({ avatar: body.avatar_url, data: { extensions: { world: livePrimary } } });
+        }
+        if (url === '/api/characters/merge-attributes') {
+            mutations.push(body);
+            return Response.json({ ok: true });
+        }
+        return Response.json({ ok: true });
+    });
+
+    const changedAfterReview = await unbindPrimaryWorldbookFromChar('card.png', null, { expectedPrimary: '旧书' });
+    assert.equal(changedAfterReview.ok, false);
+    assert.equal(changedAfterReview.stale, true);
+    assert.equal(mutations.length, 0, 'a confirmed unbind must not erase a newer primary book');
+
+    livePrimary = '旧书';
+    const stillExists = await unbindPrimaryWorldbookFromChar('card.png', null, {
+        expectedPrimary: '旧书',
+        requireMissingWorldbook: true,
+    });
+    assert.equal(stillExists.ok, false);
+    assert.equal(stillExists.stale, true);
+    assert.equal(mutations.length, 0, 'the missing-file cleanup must not clear a book still in the directory');
+
+    directoryNames = [];
+    const actuallyMissing = await unbindPrimaryWorldbookFromChar('card.png', null, {
+        expectedPrimary: '旧书',
+        requireMissingWorldbook: true,
+    });
+    assert.equal(actuallyMissing.ok, true);
+    assert.deepEqual(mutations, [{ avatar: 'card.png', data: { extensions: { world: '' } } }]);
 });
 
 test('chat lookup deduplicates cards, caps concurrency at three and distinguishes errors from zero', async t => {

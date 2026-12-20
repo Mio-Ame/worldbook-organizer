@@ -46,16 +46,34 @@ function canonicalWorldbook(payload) {
     }
 }
 
+/**
+ * Database projections can be regenerated from the database and control metadata
+ * does not carry lore. Imported external text is user content and remains part of
+ * duplicate comparison and delete verification.
+ *
+ * `skipEntry` may return either a boolean predicate result or the database
+ * classifier's category string.
+ */
+export function shouldSkipDedupEntry(entry, skipEntry) {
+    if (typeof skipEntry !== 'function') return false;
+    const result = skipEntry(entry);
+    return result !== 'imported' && Boolean(result);
+}
+
+export function filterDedupComparableEntries(entries, skipEntry) {
+    return (Array.isArray(entries) ? entries : []).filter((entry) => !shouldSkipDedupEntry(entry, skipEntry));
+}
+
 function filterFingerprintEntries(entries, skipEntry) {
     if (!entries || typeof entries !== 'object') return { entries, changed: false };
     if (Array.isArray(entries)) {
-        const filtered = entries.filter((entry) => !entry || typeof entry !== 'object' || !skipEntry(entry));
+        const filtered = entries.filter((entry) => !entry || typeof entry !== 'object' || !shouldSkipDedupEntry(entry, skipEntry));
         return { entries: filtered.length === entries.length ? entries : filtered, changed: filtered.length !== entries.length };
     }
     const filtered = {};
     let changed = false;
     for (const [key, entry] of Object.entries(entries)) {
-        if (entry && typeof entry === 'object' && skipEntry(entry)) {
+        if (entry && typeof entry === 'object' && shouldSkipDedupEntry(entry, skipEntry)) {
             changed = true;
             continue;
         }

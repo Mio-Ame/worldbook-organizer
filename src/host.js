@@ -2370,6 +2370,24 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, opts
     }
 }
 
+/** Resolve one charLore key without stripping a dot from an orphan key such as `a.old`. */
+export function resolveCharLoreEntryKey(charKeyOrAvatar, charLore = [], exactCharLoreName = '') {
+    const explicit = String(exactCharLoreName ?? '').trim();
+    if (explicit) return explicit;
+    const requested = String(charKeyOrAvatar ?? '').trim();
+    if (!requested) return '';
+    if (Array.isArray(charLore) && charLore.some((entry) => String(entry?.name ?? '').trim() === requested)) {
+        return requested;
+    }
+    return charaFileName(requested) || requested;
+}
+
+export function isCharLoreEntryOrphan(charLoreName, characters = []) {
+    const exactKey = String(charLoreName ?? '').trim();
+    if (!exactKey || !Array.isArray(characters) || characters.length === 0) return false;
+    return !characters.some((card) => charaFileName(card?.avatar) === exactKey);
+}
+
 /**
  * Remove a specific extra worldbook binding from `world_info.charLore` for a character
  * (also works for deleted/orphan character entries!).
@@ -2378,40 +2396,49 @@ export async function realRenameWorldbook(oldName, newName, pluginSettings, opts
  * @param {{ deferSave?: boolean }} [opts]
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
-export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, { deferSave = false } = {}) {
+export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
+    deferSave = false,
+    exactCharLoreName = '',
+    requireOrphan = false,
+} = {}) {
     const cleanWorld = String(worldName ?? '').trim();
-    const keyCandidate = charaFileName(String(charKeyOrAvatar ?? '').trim()) || String(charKeyOrAvatar ?? '').trim();
-    if (!keyCandidate || !cleanWorld) return { ok: false, error: '参数无效' };
+    const requestedKey = String(charKeyOrAvatar ?? '').trim();
+    if (!requestedKey || !cleanWorld) return { ok: false, error: '参数无效' };
 
-    await ensureWorldInfoModule();
-    const charLore = _worldInfoModule?.world_info?.charLore;
-    if (!Array.isArray(charLore)) {
-        return { ok: false, error: '未能访问酒馆附加世界书列表' };
-    }
+    return withCharacterWorldbookBindingLock(requestedKey, async () => {
+        await ensureWorldInfoModule();
+        const charLore = _worldInfoModule?.world_info?.charLore;
+        if (!Array.isArray(charLore)) {
+            return { ok: false, error: '未能访问酒馆附加世界书列表' };
+        }
+        const exactKey = resolveCharLoreEntryKey(requestedKey, charLore, exactCharLoreName);
+        if (requireOrphan && !isCharLoreEntryOrphan(exactKey, getCharactersInMemory())) {
+            return { ok: false, stale: true, error: '该角色卡已重新出现，请重新扫描后清理' };
+        }
 
-    let removed = false;
-    for (let i = charLore.length - 1; i >= 0; i -= 1) {
-        const entry = charLore[i];
-        const entryKey = String(entry?.name ?? '').trim();
-        if (!entryKey) continue;
-        if (entryKey !== keyCandidate && entryKey !== String(charKeyOrAvatar ?? '').trim()) continue;
-        if (Array.isArray(entry.extraBooks) && entry.extraBooks.includes(cleanWorld)) {
-            entry.extraBooks = entry.extraBooks.filter((b) => b !== cleanWorld);
-            removed = true;
-            if (entry.extraBooks.length === 0) {
-                charLore.splice(i, 1);
+        let removed = false;
+        for (let i = charLore.length - 1; i >= 0; i -= 1) {
+            const entry = charLore[i];
+            const entryKey = String(entry?.name ?? '').trim();
+            if (entryKey !== exactKey) continue;
+            if (Array.isArray(entry.extraBooks) && entry.extraBooks.includes(cleanWorld)) {
+                entry.extraBooks = entry.extraBooks.filter((b) => b !== cleanWorld);
+                removed = true;
+                if (entry.extraBooks.length === 0) {
+                    charLore.splice(i, 1);
+                }
             }
         }
-    }
 
-    if (!removed) {
-        return { ok: false, error: '未找到对应的附加世界书绑定记录' };
-    }
+        if (!removed) {
+            return { ok: false, error: '未找到对应的附加世界书绑定记录' };
+        }
 
-    if (!deferSave) {
-        saveSettings();
-    }
-    return { ok: true };
+        if (!deferSave) {
+            saveSettings();
+        }
+        return { ok: true };
+    });
 }
 
 function hasWorldbookForBinding(worldName) {
@@ -2798,13 +2825,37 @@ export async function rebindPrimaryWorldbookForDedup(avatar, targetWorldName, ex
  * e.g. to clean up a broken reference to a deleted worldbook file.
  * @param {string} avatar
  * @param {Record<string, any>} [pluginSettings]
+ * @param {{ expectedPrimary?: string, requireMissingWorldbook?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, error?: string }>}
  */
-export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = null) {
+export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = null, options = {}) {
     const cleanAvatar = String(avatar ?? '').trim();
     if (!cleanAvatar) return { ok: false, error: '角色标识为空' };
+    const hasExpectedPrimary = Object.hasOwn(options || {}, 'expectedPrimary');
+    const expectedPrimary = hasExpectedPrimary ? String(options.expectedPrimary ?? '').trim() : '';
+    const requireMissingWorldbook = options?.requireMissingWorldbook === true;
+    if (requireMissingWorldbook && (!hasExpectedPrimary || !expectedPrimary)) {
+        return { ok: false, error: '缺少待核对的失效主绑定名称' };
+    }
 
     return withCharacterWorldbookBindingLock(cleanAvatar, async () => {
+        if (requireMissingWorldbook) {
+            const directoryNames = await fetchWorldbookDirectoryNames();
+            if (!Array.isArray(directoryNames)) {
+                return { ok: false, error: '无法核对最新世界书目录，已保留角色主绑定' };
+            }
+            const expectedLower = expectedPrimary.toLowerCase();
+            if (directoryNames.some((name) => String(name ?? '').trim().toLowerCase() === expectedLower)) {
+                return { ok: false, stale: true, error: '该世界书仍存在，已保留角色主绑定' };
+            }
+        }
+        if (hasExpectedPrimary) {
+            const live = await inspectCharacterWorldbookBinding(cleanAvatar);
+            if (!live) return { ok: false, error: '无法重新读取角色卡主绑定，已保留原设置' };
+            if (live.primary !== expectedPrimary) {
+                return { ok: false, stale: true, error: '角色卡主绑定已变化，已保留新绑定' };
+            }
+        }
         const ctx = getHostContext();
         try {
             const res = await fetch('/api/characters/merge-attributes', {
@@ -3124,7 +3175,7 @@ export async function scanWorldbookFingerprintsStream({
     let skipDatabaseEntry;
     try {
         const { classifyDatabaseEntry } = await import('./database-entry-detect.js');
-        skipDatabaseEntry = (entry) => Boolean(classifyDatabaseEntry(entry));
+        skipDatabaseEntry = classifyDatabaseEntry;
     } catch { /* Dedup still works when the database classifier is unavailable. */ }
     const list = Array.isArray(worldNames) ? worldNames.filter(Boolean) : [];
     const total = list.length;

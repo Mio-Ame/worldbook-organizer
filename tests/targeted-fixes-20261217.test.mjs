@@ -221,6 +221,184 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
     }
 });
 
+test('dedup freezes rebind plan and target before its first asynchronous read', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const books = new Map([
+        ['Original', sampleDedupBook()],
+        ['Original (1)', sampleDedupBook()],
+        ['Original (2)', sampleDedupBook()],
+    ]);
+    const characters = [{
+        avatar: 'primary.png', name: '绑定角色',
+        data: { name: '绑定角色', extensions: { world: 'Original' } },
+    }];
+    const primaries = new Map([['primary.png', 'Original']]);
+    let holdNextCharacterRead = false;
+    let releaseCharacterRead = null;
+    const mergeTargets = [];
+    const deleteCalls = [];
+    const fixture = await openDedupFixture(dom, books, {}, characters, {
+        context: {
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            updateWorldInfoList: async () => {},
+            getCharacters: async () => {},
+            saveSettingsDebounced: () => {},
+            extensionSettings: { worldbook_organizer: { cachedCharBindings: {
+                'primary.png': { name: '绑定角色', primary: 'Original', embedded: null, scanned: true },
+            } } },
+        },
+        fetch: async (url, init = {}) => {
+            const body = init.body ? JSON.parse(init.body) : {};
+            if (url === '/api/worldinfo/get') {
+                return jsonResponse(clone(books.get(body.name) || { entries: {} }), {
+                    ok: books.has(body.name), status: books.has(body.name) ? 200 : 404,
+                });
+            }
+            if (url === '/api/worldinfo/list') return jsonResponse([...books.keys()].map((file_id) => ({ file_id })));
+            if (url === '/api/characters/get') {
+                if (holdNextCharacterRead) {
+                    holdNextCharacterRead = false;
+                    await new Promise((resolve) => { releaseCharacterRead = resolve; });
+                }
+                const avatar = body.avatar_url;
+                return jsonResponse({ avatar, name: '绑定角色', data: { extensions: { world: primaries.get(avatar) || '' } } });
+            }
+            if (url === '/api/characters/merge-attributes') {
+                const avatar = body.avatar;
+                const target = body.data.extensions.world;
+                mergeTargets.push(target);
+                primaries.set(avatar, target);
+                const character = characters.find((item) => item.avatar === avatar);
+                character.data.extensions.world = target;
+                return jsonResponse({});
+            }
+            if (url === '/api/worldinfo/delete') {
+                deleteCalls.push(body.name);
+                books.delete(body.name);
+                return jsonResponse({});
+            }
+            return jsonResponse({});
+        },
+    });
+
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+            .find((input) => input.value === 'Original');
+        source.checked = true;
+        source.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
+        const confirm = await waitFor(() => dom.doc.querySelector('[data-dedup-confirm-delete]'));
+        const rebindPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
+        const target = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
+        dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
+        rebindPlan.checked = true;
+        rebindPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        assert.deepEqual([...target.options].map((option) => option.value), ['Original (1)', 'Original (2)']);
+        target.value = 'Original (1)';
+
+        holdNextCharacterRead = true;
+        confirm.click();
+        await waitFor(() => typeof releaseCharacterRead === 'function');
+        assert.equal(rebindPlan.disabled, true, 'the plan controls lock as soon as confirmation is accepted');
+        assert.equal(target.disabled, true, 'the reviewed target control locks before the first await');
+        target.value = 'Original (2)';
+        dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="cards"]').checked = true;
+        releaseCharacterRead();
+        await waitFor(() => deleteCalls.length > 0);
+
+        assert.deepEqual(mergeTargets, ['Original (1)'], 'later control mutations cannot replace the reviewed rebind target');
+        assert.deepEqual(deleteCalls, ['Original']);
+        assert.equal(primaries.get('primary.png'), 'Original (1)');
+    } finally {
+        fixture.close();
+        dom.restore();
+    }
+});
+
+test('dedup freezes the chat deletion switch when confirmation starts', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
+    const characters = [{
+        avatar: 'primary.png', name: '绑定角色',
+        data: { name: '绑定角色', extensions: { world: 'Original' } },
+    }];
+    const primaries = new Map([['primary.png', 'Original']]);
+    let holdNextCharacterRead = false;
+    let releaseCharacterRead = null;
+    const cardDeletes = [];
+    const fixture = await openDedupFixture(dom, books, {}, characters, {
+        context: {
+            getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
+            getCharacters: async () => {},
+            saveSettingsDebounced: () => {},
+            extensionSettings: { worldbook_organizer: { cachedCharBindings: {
+                'primary.png': { name: '绑定角色', primary: 'Original', embedded: null, scanned: true },
+            } } },
+        },
+        fetch: async (url, init = {}) => {
+            const body = init.body ? JSON.parse(init.body) : {};
+            if (url === '/api/worldinfo/get') {
+                return jsonResponse(clone(books.get(body.name) || { entries: {} }), {
+                    ok: books.has(body.name), status: books.has(body.name) ? 200 : 404,
+                });
+            }
+            if (url === '/api/worldinfo/list') return jsonResponse([...books.keys()].map((file_id) => ({ file_id })));
+            if (url === '/api/characters/get') {
+                if (holdNextCharacterRead) {
+                    holdNextCharacterRead = false;
+                    await new Promise((resolve) => { releaseCharacterRead = resolve; });
+                }
+                const avatar = body.avatar_url;
+                return jsonResponse({ avatar, name: '绑定角色', data: { extensions: { world: primaries.get(avatar) || '' } } });
+            }
+            if (url === '/api/worldinfo/delete') {
+                books.delete(body.name);
+                return jsonResponse({});
+            }
+            if (url === '/api/characters/delete') {
+                cardDeletes.push(body);
+                return jsonResponse({});
+            }
+            return jsonResponse({});
+        },
+    });
+
+    try {
+        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
+            .find((input) => input.value === 'Original');
+        source.checked = true;
+        source.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
+        const confirm = await waitFor(() => dom.doc.querySelector('[data-dedup-confirm-delete]'));
+        const cardsPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="cards"]');
+        dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
+        cardsPlan.checked = true;
+        cardsPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        const chatSwitch = dom.doc.querySelector('#wbo-dedup-delete-card-chats');
+        assert.equal(chatSwitch.checked, false);
+        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup]').checked, true);
+
+        holdNextCharacterRead = true;
+        confirm.click();
+        await waitFor(() => typeof releaseCharacterRead === 'function');
+        assert.equal(chatSwitch.disabled, true, 'the chat switch locks before the first asynchronous host read');
+        chatSwitch.checked = true;
+        dom.doc.querySelector('[data-dedup-card-cleanup]').checked = false;
+        dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]').checked = true;
+        releaseCharacterRead();
+        await waitFor(() => cardDeletes.length > 0);
+
+        assert.deepEqual(cardDeletes, [{ avatar_url: 'primary.png', delete_chats: false }], 'both card selection and chat choice are frozen at confirmation');
+    } finally {
+        fixture.close();
+        dom.restore();
+    }
+});
+
 test('dedup rebind deletion rechecks every migrated card target before deleting the source', async () => {
     const scenarios = [
         { label: 'third book', mutateFirst: () => 'Third' },

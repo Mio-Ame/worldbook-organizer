@@ -514,6 +514,14 @@ export function summarizeCharacterWorldCoverage({
     const liveAvatarSet = new Set(
         (characters || []).map((c) => String(c?.avatar ?? '').trim()).filter(Boolean),
     );
+    const primaryWorldByAvatar = new Map();
+    for (const [worldName, owners] of bindingMap.entries()) {
+        for (const owner of owners) {
+            if (owner?.source === 'primary' && liveAvatarSet.has(owner.avatar)) {
+                primaryWorldByAvatar.set(owner.avatar, worldName);
+            }
+        }
+    }
     const orphanExtraBooks = [];
 
     for (const [worldName, owners] of bindingMap.entries()) {
@@ -523,6 +531,7 @@ export function summarizeCharacterWorldCoverage({
                     worldName,
                     charName: o.charName,
                     charKey: charaFileName(o.avatar) || o.charName,
+                    charLoreName: charaFileName(o.avatar),
                     source: o.source,
                 });
             } else if (o.source === 'embedded') {
@@ -545,7 +554,17 @@ export function summarizeCharacterWorldCoverage({
         const uniqueOwnerMap = new Map();
         for (const o of owners) {
             if (!uniqueOwnerMap.has(o.avatar)) {
-                uniqueOwnerMap.set(o.avatar, { avatar: o.avatar, charName: o.charName });
+                uniqueOwnerMap.set(o.avatar, {
+                    avatar: o.avatar,
+                    charName: o.charName,
+                    source: o.source,
+                    orphan: Boolean(o.orphan),
+                    primaryWorld: primaryWorldByAvatar.get(o.avatar) || '',
+                });
+            } else {
+                const existing = uniqueOwnerMap.get(o.avatar);
+                const rank = { primary: 3, extra: 2, embedded: 1 };
+                if ((rank[o.source] || 0) > (rank[existing.source] || 0)) existing.source = o.source;
             }
         }
         if (uniqueOwnerMap.size > 1) {

@@ -224,10 +224,16 @@ test('dedup confirmation defaults to books only, offers mutually exclusive clean
     assert.match(source, /value="cards"/);
     assert.doesNotMatch(source, /type="radio" class="wbo-stitch-checkbox"/);
     assert.match(source, /id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）/);
-    assert.match(source, /deleteChats: confirmModal\.querySelector\('#wbo-dedup-delete-card-chats'\)\?\.checked === true/);
+    assert.match(source, /const deleteChats = confirmModal\.querySelector\('#wbo-dedup-delete-card-chats'\)\?\.checked === true/);
+    assert.match(source, /await deleteCharacterCard\(candidate\.avatar,\s*\{\s*deleteChats,/);
+    assert.ok(
+        source.indexOf('const deleteChats = confirmModal.querySelector(\'#wbo-dedup-delete-card-chats\')?.checked === true')
+            < source.indexOf('sharedBindingSnapshot = await getPrimaryWorldbookBindingSnapshotForDedup'),
+        'the reviewed chat choice is captured before the first asynchronous host read',
+    );
     assert.match(safety, /binding\?\.source !== 'primary'/);
     assert.match(source, /inspectCharacterWorldbookBinding\(candidate\.avatar\)/);
-    assert.match(source, /await deleteCharacterCard\(candidate\.avatar,\s*\{\s*deleteChats:/);
+    assert.match(source, /await deleteCharacterCard\(candidate\.avatar,\s*\{\s*deleteChats,/);
     assert.match(source, /await refreshCharacterList\(\)/);
     assert.match(source, /await refreshDedupAfterDelete\(bookResult\.deleted \|\| \[\]\)/);
     assert.match(source, /rebindPrimaryWorldbookForDedup\(candidate\.avatar, targetName, name, getSettings\(\)\)/);
