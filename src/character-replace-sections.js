@@ -3,6 +3,7 @@ import {
     parseReplacementGreetingReferences, normalizeLineEndings,
 } from './character-replace-card.js';
 import { computeDetailedLineDiff } from './core/stitch-diff.js';
+import { createRenderedDiff, renderDiffBackdrop } from './stitch-diff-render.js';
 import { esc } from './panel-window.js';
 
 const statusLabels = { modified: '有修改', oldOnly: '仅旧卡', newOnly: '新增' };
@@ -159,6 +160,40 @@ function compactReaderHtml(reader, key) {
     </div>`;
 }
 
+function plainReadingText(text) {
+    return `<div class="wbo-greeting-reading-text">${esc(normalizeLineEndings(text || '')) || ' '}</div>`;
+}
+
+function diffReadingText(side, text, diff, highlight) {
+    if (!highlight || !diff) return plainReadingText(text);
+    return `<div class="wbo-greeting-reading-text wbo-greeting-difftext">${renderDiffBackdrop(side, diff) || ' '}</div>`;
+}
+
+function comparisonControls(id, mode, highlight) {
+    return `<div class="wbo-replace-compare-tools">
+        <label class="wbo-replace-highlight-toggle"><input type="checkbox" data-compare-highlight="${esc(id)}"${highlight ? ' checked' : ''}>高亮差异</label>
+        <div class="wbo-replace-view-switch" role="group" aria-label="对照视图">
+            <button type="button" data-compare-mode="${esc(id)}" data-mode="compare" aria-pressed="${mode === 'compare'}">对比</button>
+            <button type="button" data-compare-mode="${esc(id)}" data-mode="new" aria-pressed="${mode === 'new'}">仅看新版</button>
+        </div>
+    </div>`;
+}
+
+function comparisonMarkup(id, data, options = {}) {
+    const mode = options.mode === 'new' ? 'new' : 'compare';
+    const highlight = options.highlight !== false;
+    const diff = mode === 'compare' && highlight
+        ? createRenderedDiff(normalizeLineEndings(data.oldText || ''), normalizeLineEndings(data.newText || ''))
+        : null;
+    const content = mode === 'new'
+        ? `<div class="wbo-replace-reading-pane is-new-only"><div class="wbo-replace-reading-label">新版</div>${plainReadingText(data.newText)}</div>`
+        : `<div class="wbo-replace-reading-panes">
+            <section class="wbo-replace-reading-pane"><div class="wbo-replace-reading-label">旧版</div>${diffReadingText('left', data.oldText, diff, highlight)}</section>
+            <section class="wbo-replace-reading-pane"><div class="wbo-replace-reading-label">新版</div>${diffReadingText('right', data.newText, diff, highlight)}</section>
+        </div>`;
+    return `<div class="wbo-replace-comparison-box" data-compare-box="${esc(id)}">${comparisonControls(id, mode, highlight)}${content}</div>`;
+}
+
 function greetingFiltersHtml(rows, active) {
     const counts = { all: rows.length, modified: 0, oldOnly: 0, newOnly: 0 };
     for (const row of rows) counts[row.status]++;
@@ -172,7 +207,7 @@ function greetingTitle(row) {
     return row.title || `备选开场白 ${Math.max(row.newIndex, row.oldIndex)}`;
 }
 
-function renderGreetingCard(row, uidMap, targetEntries, readers) {
+function renderGreetingCard(row, uidMap, targetEntries, readers, renderComparison) {
     const title = greetingTitle(row);
     const references = [
         row.oldText != null ? greetingReferenceHtml(row.oldText, 'old', uidMap, targetEntries) : '',
@@ -182,12 +217,14 @@ function renderGreetingCard(row, uidMap, targetEntries, readers) {
         && normalizeLineEndings(row.oldText) === normalizeLineEndings(row.newText);
     const key = `greeting:${row.key}`;
     let compare = '';
-    if (!referencesOnly) {
+    if (referencesOnly) {
+        compare = `<div class="wbo-greeting-association-note"><strong>关联条目变化</strong>${plainReadingText(row.newText)}</div>`;
+    } else if (row.oldText != null && row.newText != null) {
+        compare = renderComparison(key);
+    } else {
         let reader = readers.get(key);
         if (!reader) {
-            reader = row.oldText == null || row.newText == null
-                ? createCompactReader(null, null, row.oldText ?? row.newText)
-                : createCompactReader(row.oldText, row.newText);
+            reader = createCompactReader(null, null, row.oldText ?? row.newText);
             readers.set(key, reader);
         }
         compare = compactReaderHtml(reader, key);
@@ -200,16 +237,22 @@ function renderGreetingCard(row, uidMap, targetEntries, readers) {
     </article>`;
 }
 
-function renderFieldRow(field, selected, readers) {
+function renderFieldRow(field, selected, readers, registerComparison, renderComparison) {
     const key = `setting:${field.field}`;
     let reader = readers.get(key);
     if (!reader) {
         reader = createCompactReader(field.oldValue, field.newValue);
         readers.set(key, reader);
     }
+    registerComparison(key, field.oldValue, field.newValue);
     return `<article class="wbo-replace-setting-card">
-        <header class="wbo-replace-detail-head"><strong>${esc(field.label)}</strong><span class="wbo-replace-section-status" data-status="modified">有修改</span>${choiceButtons('settings', field.field, selected || 'new')}</header>
-        ${compactReaderHtml(reader, key)}
+        <header class="wbo-replace-detail-head">
+            <strong>${esc(field.label)}</strong><span class="wbo-replace-section-status" data-status="modified">有修改</span>
+            <span class="wbo-replace-change-summary">+${reader.added} / -${reader.deleted} 行</span>
+            ${choiceButtons('settings', field.field, selected || 'new')}
+            <button type="button" class="wbo-replace-expand-card" data-setting-expand="${esc(field.field)}" aria-expanded="false">展开差异 ⌄</button>
+        </header>
+        <div class="wbo-replace-setting-expanded" data-setting-body="${esc(field.field)}" hidden>${renderComparison(key)}</div>
     </article>`;
 }
 
@@ -257,14 +300,39 @@ function changedScriptFields(row) {
     }));
 }
 
-function renderScriptRow(row, section, selected, index, readers) {
+const COMPACT_SCRIPT_KEYS = new Set(['enabled', 'disabled', 'markdownOnly', 'promptOnly', 'runOnEdit', 'placement']);
+
+function compactScriptChange(field) {
+    const rawKey = field.key.split('.').at(-1);
+    if (!COMPACT_SCRIPT_KEYS.has(rawKey)) return '';
+    const asBoolean = (value) => value === 'true' ? true : value === 'false' ? false : null;
+    if (rawKey === 'disabled' || rawKey === 'enabled' || rawKey === 'markdownOnly' || rawKey === 'promptOnly' || rawKey === 'runOnEdit') {
+        const oldBool = asBoolean(field.oldValue);
+        const newBool = asBoolean(field.newValue);
+        const activeLabel = rawKey === 'markdownOnly' ? '仅 Markdown' : rawKey === 'promptOnly' ? '仅 Prompt' : '启用';
+        const inactiveLabel = rawKey === 'markdownOnly' || rawKey === 'promptOnly' ? '不限' : '停用';
+        const label = rawKey === 'disabled' || rawKey === 'enabled' ? '启用状态'
+            : rawKey === 'runOnEdit' ? '编辑时运行'
+                : rawKey === 'markdownOnly' ? 'Markdown 范围' : 'Prompt 范围';
+        const oldValue = oldBool == null ? '未设置' : ((rawKey === 'disabled' ? !oldBool : oldBool) ? activeLabel : inactiveLabel);
+        const newValue = newBool == null ? '未设置' : ((rawKey === 'disabled' ? !newBool : newBool) ? activeLabel : inactiveLabel);
+        return `${label}：${oldValue} → ${newValue}`;
+    }
+    return `作用范围：${field.oldValue || '未设置'} → ${field.newValue || '未设置'}`;
+}
+
+function renderScriptRow(row, section, selected, index, readers, registerComparison, renderComparison) {
     const oldOnly = row.status === 'oldOnly';
     const choice = selected || (row.new ? 'new' : 'skip');
     const selection = oldOnly
         ? choiceButtons(section, row.key, choice, { oldOnly: true })
         : row.status === 'modified' ? choiceButtons(section, row.key, choice)
             : '<span class="wbo-replace-section-note">将随新卡保留</span>';
-    const fields = changedScriptFields(row).map((field) => {
+    const changedFields = changedScriptFields(row);
+    const compactFields = changedFields.map((field) => ({ field, line: compactScriptChange(field) })).filter((item) => item.line);
+    const longFields = changedFields.filter((field) => !compactScriptChange(field));
+    let added = 0, deleted = 0;
+    const fields = longFields.map((field) => {
         const key = `${section}:${row.key}:${field.key}`;
         let reader = readers.get(key);
         if (!reader) {
@@ -272,11 +340,17 @@ function renderScriptRow(row, section, selected, index, readers) {
                 : createCompactReader(null, null, field.oldValue || field.newValue);
             readers.set(key, reader);
         }
-        return `<div class="wbo-replace-detail-field"><strong>${esc(field.label)}</strong>${compactReaderHtml(reader, key)}</div>`;
+        added += reader.added || 0;
+        deleted += reader.deleted || 0;
+        registerComparison(key, field.oldValue, field.newValue);
+        const body = row.status === 'modified' ? renderComparison(key) : plainReadingText(row.old ? field.oldValue : field.newValue);
+        return `<div class="wbo-replace-detail-field"><strong>${esc(field.label)}</strong>${body}</div>`;
     }).join('');
     return `<article class="wbo-replace-script-card${oldOnly ? ' is-old-only' : row.status === 'newOnly' ? ' is-new-only' : ''}">
-        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${selection}</header>
-        <div class="wbo-replace-script-fields">${fields || '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>'}</div>
+        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${row.status === 'modified' && longFields.length ? `<span class="wbo-replace-change-summary">+${added} / -${deleted} 行</span>` : ''}${selection}${longFields.length ? `<button type="button" class="wbo-replace-expand-card" data-script-expand="${esc(section)}:${esc(row.key)}" aria-expanded="false">展开差异 ⌄</button>` : ''}</header>
+        ${compactFields.length ? `<div class="wbo-replace-script-compact-fields">${compactFields.map(({ line }) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+        ${fields ? `<div class="wbo-replace-script-fields" data-script-body="${esc(section)}:${esc(row.key)}" hidden>${fields}</div>` : ''}
+        ${compactFields.length === 0 && !fields ? '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>' : ''}
     </article>`;
 }
 
@@ -292,7 +366,25 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
     let greetingFilter = 'all';
     let greetingQuery = '';
     let currentGreetingKey = '';
+    let greetingDropdownOpen = false;
+    let settingsFilter = 'all';
     let activeView = 'greetings';
+    const comparisons = new Map();
+    const comparisonOptions = new Map();
+
+    function registerComparison(id, oldText, newText) {
+        comparisons.set(id, { oldText: normalizeLineEndings(oldText || ''), newText: normalizeLineEndings(newText || '') });
+    }
+
+    function renderComparison(id) {
+        return comparisonMarkup(id, comparisons.get(id) || { oldText: '', newText: '' }, comparisonOptions.get(id));
+    }
+
+    function greetingStatus(row) {
+        return row.oldText != null && row.newText != null && normalizeLineEndings(row.oldText) === normalizeLineEndings(row.newText)
+            ? '关联条目变化'
+            : ({ modified: '有修改', oldOnly: '仅旧卡', newOnly: '新增' }[row.status] || '相同');
+    }
 
     function filteredGreetings() {
         const query = normalizeLineEndings(greetingQuery).trim().toLocaleLowerCase();
@@ -317,7 +409,7 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (!section) {
             if (typeof root.querySelector !== 'function') {
                 const entries = new Map(entryList(targetBook).map(({ key, entry }) => [entryUid(entry, key), entry]));
-                root.innerHTML += model.greetings.map(row => renderGreetingCard(row, uidMap, entries, readers)
+                root.innerHTML += model.greetings.map(row => renderGreetingCard(row, uidMap, entries, readers, renderComparison)
                     + renderGreetingDecision(row)).join('');
             }
             return;
@@ -329,24 +421,49 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         }
         const select = section.querySelector('[data-greeting-select]');
         if (select) {
-            select.innerHTML = rows.map(row => `<option value="${esc(row.key)}">${esc(greetingTitle(row))} · ${esc(row.status === 'modified' ? '有修改' : row.status === 'oldOnly' ? '仅旧卡' : '新增')}</option>`).join('');
+            select.innerHTML = rows.map(row => `<option value="${esc(row.key)}">${esc(greetingTitle(row))} · ${esc(greetingStatus(row))}</option>`).join('');
             select.value = currentGreetingKey;
             select.disabled = rows.length === 0;
         }
         const index = rows.findIndex(row => row.key === currentGreetingKey);
         const count = section.querySelector('[data-greeting-count]');
         if (count) count.textContent = rows.length ? `${index + 1} / ${rows.length}` : `0 / ${model.greetings.length}`;
+        const visibleIndex = section.querySelector('[data-greeting-index]');
+        if (visibleIndex) visibleIndex.textContent = rows.length ? `${index + 1}/${rows.length}` : `0/${model.greetings.length}`;
+        const current = rows[index] || null;
+        const title = section.querySelector('[data-greeting-current-title]');
+        if (title) title.textContent = current ? greetingTitle(current) : '没有开场白';
+        const status = section.querySelector('[data-greeting-current-status]');
+        if (status) status.textContent = current ? greetingStatus(current) : '无匹配项';
+        const selector = section.querySelector('[data-greeting-selector]');
+        if (selector) selector.setAttribute('aria-expanded', String(greetingDropdownOpen));
+        const dropdown = section.querySelector('[data-greeting-dropdown]');
+        if (dropdown) dropdown.hidden = !greetingDropdownOpen;
+        const search = section.querySelector('[data-greeting-search]');
+        if (search && search.value !== greetingQuery) search.value = greetingQuery;
+        const options = section.querySelector('[data-greeting-options]');
+        if (options) options.innerHTML = rows.map((row, optionIndex) => `<button type="button" role="option" class="wbo-greeting-option${row.key === currentGreetingKey ? ' is-current' : ''}" data-greeting-option="${esc(row.key)}" aria-selected="${row.key === currentGreetingKey}"><span>${esc(greetingTitle(row))}</span><small>${esc(greetingStatus(row))} · ${optionIndex + 1}/${rows.length}</small></button>`).join('') || '<span class="wbo-replace-section-empty">没有符合条件的开场白。</span>';
         const previous = section.querySelector('[data-greeting-step="prev"]');
         const next = section.querySelector('[data-greeting-step="next"]');
         if (previous) previous.disabled = index <= 0;
         if (next) next.disabled = index < 0 || index >= rows.length - 1;
-        const current = rows[index] || null;
         const content = section.querySelector('[data-greeting-focus]');
         if (content) content.innerHTML = current
-            ? renderGreetingCard(current, uidMap, new Map(entryList(targetBook).map(({ key, entry }) => [entryUid(entry, key), entry])), readers)
+            ? renderGreetingCard(current, uidMap, new Map(entryList(targetBook).map(({ key, entry }) => [entryUid(entry, key), entry])), readers, renderComparison)
             : '<p class="wbo-replace-section-empty">没有符合条件的开场白。</p>';
         const decision = section.querySelector('[data-greeting-decision]');
         if (decision) decision.innerHTML = renderGreetingDecision(current);
+    }
+
+    function applySettingsFilter() {
+        const section = root.querySelector?.('[data-replace-section-body="settings"]');
+        if (!section) return;
+        for (const button of section.querySelectorAll('[data-settings-filter]')) {
+            button.setAttribute('aria-pressed', String(button.dataset.settingsFilter === settingsFilter));
+        }
+        for (const group of section.querySelectorAll('[data-settings-group]')) {
+            group.hidden = settingsFilter !== 'all' && group.dataset.settingsGroup !== settingsFilter;
+        }
     }
 
     function update(next = {}) {
@@ -371,35 +488,49 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             uidMap, targetBook,
         };
         readers.clear();
+        comparisons.clear();
+        for (const row of model.greetings) {
+            if (row.oldText != null && row.newText != null && normalizeLineEndings(row.oldText) !== normalizeLineEndings(row.newText)) {
+                registerComparison(`greeting:${row.key}`, row.oldText, row.newText);
+            }
+        }
         if (greetingFilter !== 'all' && !model.greetings.some(row => row.status === greetingFilter)) greetingFilter = 'all';
-        const settingsContent = model.settings.map((field) => renderFieldRow(field, choices.settings[field.field], readers)).join('')
+        const settingsContent = model.settings.map((field) => renderFieldRow(field, choices.settings[field.field], readers, registerComparison, renderComparison)).join('')
             || '<p class="wbo-replace-section-empty">角色设定没有差异。</p>';
-        const regexContent = nonSame(model.scripts.regex).map((row, index) => renderScriptRow(row, 'regex', choices.scripts.regex[row.key], index, readers)).join('')
+        const regexContent = nonSame(model.scripts.regex).map((row, index) => renderScriptRow(row, 'regex', choices.scripts.regex[row.key], index, readers, registerComparison, renderComparison)).join('')
             || '<p class="wbo-replace-section-empty">正则脚本没有差异。</p>';
-        const tavernContent = nonSame(model.scripts.tavern).map((row, index) => renderScriptRow(row, 'tavern', choices.scripts.tavern[row.key], index, readers)).join('')
+        const tavernContent = nonSame(model.scripts.tavern).map((row, index) => renderScriptRow(row, 'tavern', choices.scripts.tavern[row.key], index, readers, registerComparison, renderComparison)).join('')
             || '<p class="wbo-replace-section-empty">脚本扩展没有差异。</p>';
         const regexCount = nonSame(model.scripts.regex).length;
         const tavernCount = nonSame(model.scripts.tavern).length;
+        const settingsFilters = [
+            ['all', '全部', model.settings.length + regexCount + tavernCount],
+            ['settings', '角色设定', model.settings.length],
+            ['regex', '正则脚本', regexCount],
+            ['tavern', '内置脚本', tavernCount],
+        ].map(([key, label, count]) => `<button type="button" class="wbo-settings-filter" data-settings-filter="${key}" aria-pressed="${settingsFilter === key}" ${count ? '' : 'disabled'}>${label} (${count})</button>`).join('');
         root.innerHTML = `<section class="wbo-replace-section-stack wbo-greeting-view" data-replace-section-body="greetings" aria-label="开场白对比">
                 <div class="wbo-greeting-toolbar">
                     ${greetingFiltersHtml(model.greetings, greetingFilter)}
                     <div class="wbo-greeting-navigation">
-                        <button type="button" class="wbo-greeting-step" data-greeting-step="prev" disabled>‹ 上一条</button>
-                        <select data-greeting-select aria-label="选择开场白"></select>
-                        <input type="search" data-greeting-search aria-label="检索开场白" placeholder="检索标题或正文" value="${esc(greetingQuery)}">
-                        <button type="button" class="wbo-greeting-step" data-greeting-step="next" disabled>下一条 ›</button>
-                        <span data-greeting-count></span>
+                        <button type="button" class="wbo-greeting-step" data-greeting-step="prev" aria-label="上一条" disabled>‹</button>
+                        <button type="button" class="wbo-greeting-selector" data-greeting-selector aria-haspopup="listbox" aria-expanded="false"><span class="wbo-greeting-selector-copy"><strong data-greeting-current-title>开场白</strong><small data-greeting-current-status></small></span><span class="wbo-greeting-index" data-greeting-index>0/0</span><span aria-hidden="true">⌄</span></button>
+                        <button type="button" class="wbo-greeting-step" data-greeting-step="next" aria-label="下一条" disabled>›</button>
                     </div>
+                    <div class="wbo-greeting-jump" data-greeting-dropdown hidden><input type="search" data-greeting-search aria-label="检索开场白" placeholder="检索标题或正文" value="${esc(greetingQuery)}"><div class="wbo-greeting-options" data-greeting-options role="listbox"></div></div>
+                    <select data-greeting-select aria-label="选择开场白" hidden></select><span data-greeting-count hidden></span>
                 </div>
                 <div class="wbo-greeting-focus-scroll" data-greeting-focus></div>
                 <footer class="wbo-greeting-decision" data-greeting-decision></footer>
             </section>
             <section class="wbo-replace-section-stack" data-replace-section-body="settings" aria-label="设定与扩展对比">
-                <details class="wbo-replace-section-group" ${model.settings.length ? 'open' : ''}><summary class="${model.settings.length ? '' : 'is-empty'}">角色设定差异 <span>${model.settings.length} 项</span></summary><div class="wbo-replace-section-items">${settingsContent}</div></details>
-                <details class="wbo-replace-section-group" ${regexCount ? 'open' : ''}><summary class="${regexCount ? '' : 'is-empty'}">正则脚本 <span>${regexCount} 项</span></summary><div class="wbo-replace-section-items">${regexContent}</div></details>
-                <details class="wbo-replace-section-group" ${tavernCount ? 'open' : ''}><summary class="${tavernCount ? '' : 'is-empty'}">内置脚本 <span>${tavernCount} 项</span></summary><div class="wbo-replace-section-items">${tavernContent}</div></details>
+                <div class="wbo-settings-filters" role="group" aria-label="筛选设定与脚本">${settingsFilters}</div>
+                <details class="wbo-replace-section-group" data-settings-group="settings" ${model.settings.length ? 'open' : ''} ${model.settings.length ? '' : 'hidden'}><summary class="${model.settings.length ? '' : 'is-empty'}">角色设定差异 <span>${model.settings.length} 项</span></summary><div class="wbo-replace-section-items">${settingsContent}</div></details>
+                <details class="wbo-replace-section-group" data-settings-group="regex" ${regexCount ? 'open' : ''} ${regexCount ? '' : 'hidden'}><summary class="${regexCount ? '' : 'is-empty'}">正则脚本 <span>${regexCount} 项</span></summary><div class="wbo-replace-section-items">${regexContent}</div></details>
+                <details class="wbo-replace-section-group" data-settings-group="tavern" ${tavernCount ? 'open' : ''} ${tavernCount ? '' : 'hidden'}><summary class="${tavernCount ? '' : 'is-empty'}">内置脚本 <span>${tavernCount} 项</span></summary><div class="wbo-replace-section-items">${tavernContent}</div></details>
             </section>`;
         setView(activeView);
+        applySettingsFilter();
         syncGreetingPane();
     }
 
@@ -414,15 +545,71 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         const filter = event.target.closest('[data-greeting-filter]');
         if (filter && root.contains(filter) && !filter.disabled) {
             greetingFilter = filter.dataset.greetingFilter;
+            greetingDropdownOpen = false;
+            syncGreetingPane();
+            return;
+        }
+        const settingsCategory = event.target.closest('[data-settings-filter]');
+        if (settingsCategory && root.contains(settingsCategory) && !settingsCategory.disabled) {
+            settingsFilter = settingsCategory.dataset.settingsFilter;
+            applySettingsFilter();
+            return;
+        }
+        const selector = event.target.closest('[data-greeting-selector]');
+        if (selector && root.contains(selector)) {
+            greetingDropdownOpen = !greetingDropdownOpen;
+            syncGreetingPane();
+            if (greetingDropdownOpen) root.querySelector('[data-greeting-search]')?.focus?.({ preventScroll: true });
+            return;
+        }
+        const option = event.target.closest('[data-greeting-option]');
+        if (option && root.contains(option)) {
+            currentGreetingKey = option.dataset.greetingOption;
+            greetingDropdownOpen = false;
             syncGreetingPane();
             return;
         }
         const step = event.target.closest('[data-greeting-step]');
         if (step && root.contains(step) && !step.disabled) {
+            greetingDropdownOpen = false;
             const rows = filteredGreetings();
             const index = rows.findIndex(row => row.key === currentGreetingKey);
             currentGreetingKey = rows[index + Number(step.dataset.greetingStep === 'next' ? 1 : -1)]?.key || currentGreetingKey;
             syncGreetingPane();
+            return;
+        }
+        const settingExpand = event.target.closest('[data-setting-expand]');
+        if (settingExpand && root.contains(settingExpand)) {
+            const body = [...root.querySelectorAll('[data-setting-body]')].find(item => item.dataset.settingBody === settingExpand.dataset.settingExpand);
+            if (body) {
+                body.hidden = !body.hidden;
+                settingExpand.setAttribute('aria-expanded', String(!body.hidden));
+                settingExpand.textContent = body.hidden ? '展开差异 ⌄' : '收起差异 ⌃';
+            }
+            return;
+        }
+        const scriptExpand = event.target.closest('[data-script-expand]');
+        if (scriptExpand && root.contains(scriptExpand)) {
+            const body = [...root.querySelectorAll('[data-script-body]')].find(item => item.dataset.scriptBody === scriptExpand.dataset.scriptExpand);
+            if (body) {
+                body.hidden = !body.hidden;
+                scriptExpand.setAttribute('aria-expanded', String(!body.hidden));
+                scriptExpand.textContent = body.hidden ? '展开差异 ⌄' : '收起差异 ⌃';
+            }
+            return;
+        }
+        const modeButton = event.target.closest('[data-compare-mode]');
+        if (modeButton && root.contains(modeButton)) {
+            const id = modeButton.dataset.compareMode;
+            const current = comparisonOptions.get(id) || { mode: 'compare', highlight: true };
+            comparisonOptions.set(id, { ...current, mode: modeButton.dataset.mode === 'new' ? 'new' : 'compare' });
+            const box = modeButton.closest('[data-compare-box]');
+            if (box) {
+                box.outerHTML = renderComparison(id);
+                root.querySelectorAll('[data-compare-mode]').forEach(button => {
+                    if (button.dataset.compareMode === id && button.dataset.mode === (comparisonOptions.get(id)?.mode || 'compare')) button.focus?.({ preventScroll: true });
+                });
+            }
             return;
         }
         const control = event.target.closest('[data-reader-action]');
@@ -476,9 +663,24 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         syncGreetingPane();
     }, { signal: lifecycle.signal });
     root.addEventListener('change', (event) => {
-        if (!event.target.matches?.('[data-greeting-select]')) return;
-        currentGreetingKey = event.target.value;
-        syncGreetingPane();
+        if (event.target.matches?.('[data-greeting-select]')) {
+            currentGreetingKey = event.target.value;
+            greetingDropdownOpen = false;
+            syncGreetingPane();
+            return;
+        }
+        if (event.target.matches?.('[data-compare-highlight]')) {
+            const id = event.target.dataset.compareHighlight;
+            const current = comparisonOptions.get(id) || { mode: 'compare', highlight: true };
+            comparisonOptions.set(id, { ...current, highlight: event.target.checked });
+            const box = event.target.closest('[data-compare-box]');
+            if (box) {
+                box.outerHTML = renderComparison(id);
+                root.querySelectorAll('[data-compare-highlight]').forEach(input => {
+                    if (input.dataset.compareHighlight === id) input.focus?.({ preventScroll: true });
+                });
+            }
+        }
     }, { signal: lifecycle.signal });
 
     update();
