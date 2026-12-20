@@ -131,6 +131,69 @@ test('failed fresh reads block whole-book writes while ordinary reads keep the c
     }
 });
 
+test('entry-group fresh writes reject duplicate target UIDs and allow unrelated targets', async () => {
+    const previousFetch = globalThis.fetch;
+    const previousST = globalThis.SillyTavern;
+    let worldbook = { entries: {
+        a: { uid: 7, comment: 'A', content: 'A body', disable: false },
+        b: { uid: 7, comment: 'B', content: 'B body', disable: false },
+        c: { uid: 8, comment: 'C', content: 'C body', disable: false },
+    } };
+    const edits = [];
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            extensionSettings: { worldbook_entry_groups: { books: {} } },
+            getRequestHeaders: () => ({}),
+        }),
+    };
+    globalThis.fetch = async (url, init = {}) => {
+        if (String(url) === '/api/worldinfo/get') {
+            return { ok: true, json: async () => structuredClone(worldbook) };
+        }
+        if (String(url) === '/api/worldinfo/edit') {
+            const request = JSON.parse(init.body);
+            edits.push(request);
+            worldbook = structuredClone(request.data);
+            return { ok: true, json: async () => ({}) };
+        }
+        return { ok: false, status: 404 };
+    };
+
+    try {
+        const host = await import('../src/entry-groups/host.js');
+        const duplicateEdit = await host.saveWorldbookEntryEdit('DuplicateTargetBook', '7', { content: 'EDIT' });
+        assert.equal(duplicateEdit.ok, false);
+        assert.match(duplicateEdit.error, /UID 重复/);
+
+        const duplicateToggle = await host.applyWorldbookTogglePlan('DuplicateTargetBook', new Map([['7', true]]));
+        assert.equal(duplicateToggle.ok, false);
+        assert.match(duplicateToggle.error, /UID 重复/);
+        assert.equal(edits.length, 0, 'ambiguous edit and toggle targets issue no POST edit');
+        assert.equal(worldbook.entries.a.content, 'A body');
+        assert.equal(worldbook.entries.b.content, 'B body');
+        assert.equal(worldbook.entries.a.disable, false);
+        assert.equal(worldbook.entries.b.disable, false);
+
+        const unrelatedToggle = await host.applyWorldbookTogglePlan('DuplicateTargetBook', new Map([['8', true]]));
+        assert.equal(unrelatedToggle.ok, true);
+        assert.equal(unrelatedToggle.changedCount, 1);
+        assert.equal(edits.length, 1, 'an unrelated unique toggle still writes');
+        assert.equal(worldbook.entries.a.disable, false);
+        assert.equal(worldbook.entries.b.disable, false);
+        assert.equal(worldbook.entries.c.disable, true);
+
+        const unrelatedEdit = await host.saveWorldbookEntryEdit('DuplicateTargetBook', '8', { content: 'C edited' });
+        assert.equal(unrelatedEdit.ok, true);
+        assert.equal(edits.length, 2, 'an unrelated unique edit still writes');
+        assert.equal(worldbook.entries.a.content, 'A body');
+        assert.equal(worldbook.entries.b.content, 'B body');
+        assert.equal(worldbook.entries.c.content, 'C edited');
+    } finally {
+        if (previousFetch === undefined) delete globalThis.fetch; else globalThis.fetch = previousFetch;
+        if (previousST === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = previousST;
+    }
+});
+
 test('upserting an existing favorite refreshes its complete entry snapshot and preserves its group', () => {
     const settings = { favoriteEntries: [], favoriteEntryGroups: [{ id: 'g1', name: '设定' }] };
     const first = upsertFavoriteEntrySnapshot(settings, {

@@ -52,6 +52,26 @@ const _sceneCooldownByChat = new Map();
 const _knownEntryDisabledByBook = new Map();
 const _bannersByDisabledSnapshot = new WeakMap();
 
+function findDuplicateTargetEntryUid(entriesObj, targetUids) {
+    if (!entriesObj || typeof entriesObj !== 'object') return '';
+    const targets = new Set([...targetUids].map((uid) => String(uid ?? '').trim()).filter(Boolean));
+    if (targets.size === 0) return '';
+
+    const counts = new Map();
+    const pairs = Array.isArray(entriesObj)
+        ? entriesObj.map((entry, index) => [String(index), entry])
+        : Object.entries(entriesObj);
+    for (const [fallbackKey, entry] of pairs) {
+        if (!entry || typeof entry !== 'object') continue;
+        const uid = String(entry.uid ?? entry.id ?? fallbackKey).trim();
+        if (!targets.has(uid)) continue;
+        const count = (counts.get(uid) || 0) + 1;
+        if (count > 1) return uid;
+        counts.set(uid, count);
+    }
+    return '';
+}
+
 export function getHostContext() {
     try {
         return globalThis.SillyTavern?.getContext?.() || null;
@@ -768,6 +788,13 @@ async function _applyWorldbookTogglePlanUnlocked(clean, togglePlan, preserveNati
     const plan = databaseEnabled
         ? databaseGuard.module.filterDatabaseTogglePlan(requestedPlan, summaries, currentBookConfig?.assignments, { enabled: true })
         : requestedPlan;
+    const duplicateUid = plan instanceof Map
+        ? findDuplicateTargetEntryUid(payload.entries, plan.keys())
+        : '';
+    if (duplicateUid) {
+        payload = null;
+        return { ok: false, changedCount: 0, appliedChanges: [], summaries, error: '目标条目 UID 重复，未写入世界书' };
+    }
     const { changedCount, appliedChanges } = applyTogglePlanToPayload(payload, plan);
     if (changedCount === 0) {
         payload = null;
@@ -849,6 +876,10 @@ async function _saveWorldbookEntryEditUnlocked(clean, targetUid, editPatch = {})
     if (!payload || typeof payload !== 'object' || !('entries' in payload)) {
         payload = null;
         return { ok: false, error: `无法读取世界书「${clean}」` };
+    }
+    if (findDuplicateTargetEntryUid(payload.entries, [targetUid])) {
+        payload = null;
+        return { ok: false, error: '目标条目 UID 重复，旧编辑草稿未保存' };
     }
 
     const latestSettings = getSettings();
