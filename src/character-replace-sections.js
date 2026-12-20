@@ -7,18 +7,17 @@ import { createRenderedDiff, renderDiffBackdrop } from './stitch-diff-render.js'
 import { esc } from './panel-window.js';
 
 const statusLabels = { modified: '有修改', oldOnly: '仅旧卡', newOnly: '新增' };
-const choiceLabels = { old: '保留旧版', new: '使用新版' };
-
-function choiceButtons(section, key, selected, { old = true, newer = true, oldOnly = false } = {}) {
-    if (oldOnly) {
-        const retained = selected === 'old';
-        return `<button type="button" class="wbo-replace-choice${retained ? ' is-selected' : ''}"
-            data-section-choice="${esc(section)}" data-choice-key="${esc(key)}" data-choice-value="${retained ? 'skip' : 'old'}"
-            aria-pressed="${retained ? 'true' : 'false'}">${retained ? '已追加旧版' : '追加保留旧版'}</button>`;
+function choiceButtons(section, key, selected, { status = 'modified', firstGreeting = false } = {}) {
+    if (status === 'newOnly' && firstGreeting) {
+        return `<div class="wbo-replace-choice-pair" role="group" aria-label="首条开场白始终保留"><button type="button" class="wbo-replace-choice is-selected" disabled aria-pressed="true">首条始终保留</button></div>`;
     }
+    const options = status === 'oldOnly'
+        ? [['skip', '不保留'], ['old', '迁入新版']]
+        : status === 'newOnly'
+            ? [['skip', '不引入'], ['new', '保留此条']]
+            : [['old', '保留旧版'], ['new', '使用新版']];
     return `<div class="wbo-replace-choice-pair" role="group" aria-label="选择保留版本">
-        ${old ? `<button type="button" class="wbo-replace-choice${selected === 'old' ? ' is-selected' : ''}" data-section-choice="${esc(section)}" data-choice-key="${esc(key)}" data-choice-value="old" aria-pressed="${selected === 'old' ? 'true' : 'false'}">${choiceLabels.old}</button>` : ''}
-        ${newer ? `<button type="button" class="wbo-replace-choice${selected !== 'old' ? ' is-selected' : ''}" data-section-choice="${esc(section)}" data-choice-key="${esc(key)}" data-choice-value="new" aria-pressed="${selected !== 'old' ? 'true' : 'false'}">${choiceLabels.new}</button>` : ''}
+        ${options.map(([value, label]) => `<button type="button" class="wbo-replace-choice${selected === value ? ' is-selected' : ''}" data-section-choice="${esc(section)}" data-choice-key="${esc(key)}" data-choice-value="${value}" aria-pressed="${selected === value}">${label}</button>`).join('')}
     </div>`;
 }
 
@@ -169,29 +168,59 @@ function diffReadingText(side, text, diff, highlight) {
     return `<div class="wbo-greeting-reading-text wbo-greeting-difftext">${renderDiffBackdrop(side, diff) || ' '}</div>`;
 }
 
-function comparisonControls(id, mode, highlight) {
-    return `<div class="wbo-replace-compare-tools">
-        <label class="wbo-replace-highlight-toggle"><input type="checkbox" data-compare-highlight="${esc(id)}"${highlight ? ' checked' : ''}>高亮差异</label>
-        <div class="wbo-replace-view-switch" role="group" aria-label="对照视图">
-            <button type="button" data-compare-mode="${esc(id)}" data-mode="compare" aria-pressed="${mode === 'compare'}">对比</button>
-            <button type="button" data-compare-mode="${esc(id)}" data-mode="new" aria-pressed="${mode === 'new'}">仅看新版</button>
-        </div>
+function comparisonControls(id, mode, highlight, { includeDual = true } = {}) {
+    const modes = [['diff', '仅看差异'], ['old', '旧版'], ['new', '新版']];
+    if (includeDual) modes.push(['dual', '双栏']);
+    return `<div class="wbo-replace-compare-tools" data-compare-tools="${esc(id)}">
+        <div class="wbo-replace-view-switch" role="group" aria-label="开场白阅读视图">${modes.map(([value, label]) =>
+            `<button type="button" data-compare-mode="${esc(id)}" data-mode="${value}" aria-pressed="${mode === value}">${label}</button>`
+        ).join('')}</div>
+        ${mode === 'diff' ? '' : `<label class="wbo-replace-highlight-toggle"><input type="checkbox" data-compare-highlight="${esc(id)}"${highlight ? ' checked' : ''}>高亮差异</label>`}
     </div>`;
 }
 
-function comparisonMarkup(id, data, options = {}) {
-    const mode = options.mode === 'new' ? 'new' : 'compare';
+function comparisonMarkup(id, data, options = {}, readers = new Map(), includeControls = true) {
+    let mode = ['diff', 'old', 'new', 'dual'].includes(options.mode) ? options.mode : 'diff';
+    const desktop = typeof globalThis.matchMedia !== 'function' || globalThis.matchMedia('(min-width: 768px)').matches;
+    if (mode === 'dual' && !desktop) mode = 'diff';
     const highlight = options.highlight !== false;
-    const diff = mode === 'compare' && highlight
-        ? createRenderedDiff(normalizeLineEndings(data.oldText || ''), normalizeLineEndings(data.newText || ''))
+    const normalizedOld = normalizeLineEndings(data.oldText || '');
+    const normalizedNew = normalizeLineEndings(data.newText || '');
+    const diff = mode !== 'diff' && highlight
+        ? createRenderedDiff(normalizedOld, normalizedNew)
         : null;
-    const content = mode === 'new'
-        ? `<div class="wbo-replace-reading-pane is-new-only"><div class="wbo-replace-reading-label">新版</div>${plainReadingText(data.newText)}</div>`
-        : `<div class="wbo-replace-reading-panes">
-            <section class="wbo-replace-reading-pane"><div class="wbo-replace-reading-label">旧版</div>${diffReadingText('left', data.oldText, diff, highlight)}</section>
-            <section class="wbo-replace-reading-pane"><div class="wbo-replace-reading-label">新版</div>${diffReadingText('right', data.newText, diff, highlight)}</section>
-        </div>`;
-    return `<div class="wbo-replace-comparison-box" data-compare-box="${esc(id)}">${comparisonControls(id, mode, highlight)}${content}</div>`;
+    let reader = readers.get(id);
+    if (!reader) {
+        reader = createCompactReader(normalizedOld, normalizedNew);
+        readers.set(id, reader);
+    }
+    const pane = (side, text, label) => `<section class="wbo-replace-reading-pane is-${side}"><div class="wbo-replace-reading-label">${label}</div>${diffReadingText(side === 'old' ? 'left' : 'right', text, diff, highlight)}</section>`;
+    let content = '';
+    if (mode === 'diff') {
+        content = `<div class="wbo-replace-diff-focus">${compactReaderHtml(reader, id)}</div>`;
+    } else if (mode === 'dual') {
+        content = `<div class="wbo-replace-reading-panes is-dual">${pane('old', normalizedOld, '旧版')}${pane('new', normalizedNew, '新版')}</div>`;
+    } else if (mode === 'old') {
+        content = `<div class="wbo-replace-reading-panes is-single">${pane('old', normalizedOld, '旧版')}</div>`;
+    } else {
+        content = `<div class="wbo-replace-reading-panes is-single">${pane('new', normalizedNew, '新版')}</div>`;
+    }
+    return `<div class="wbo-replace-comparison-box" data-compare-box="${esc(id)}">${includeControls ? comparisonControls(id, mode, highlight) : ''}${content}</div>`;
+}
+
+function expandCardButton(expandAttr, key, expanded = false) {
+    return `<button type="button" class="wbo-replace-expand-card" ${expandAttr}="${esc(key)}" aria-expanded="${expanded}">${expanded ? '收起差异' : '展开差异'}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+}
+
+function replaceElementWithHtml(element, html) {
+    const documentRef = element?.ownerDocument || globalThis.document;
+    if (!documentRef || typeof element.replaceWith !== 'function') return false;
+    const wrapper = documentRef.createElement('div');
+    wrapper.innerHTML = html;
+    const replacement = wrapper.children?.[0];
+    if (!replacement) return false;
+    element.replaceWith(replacement);
+    return true;
 }
 
 function greetingFiltersHtml(rows, active) {
@@ -208,7 +237,6 @@ function greetingTitle(row) {
 }
 
 function renderGreetingCard(row, uidMap, targetEntries, readers, renderComparison) {
-    const title = greetingTitle(row);
     const references = [
         row.oldText != null ? greetingReferenceHtml(row.oldText, 'old', uidMap, targetEntries) : '',
         row.newText != null ? greetingReferenceHtml(row.newText, 'new', uidMap, targetEntries) : '',
@@ -224,9 +252,7 @@ function renderGreetingCard(row, uidMap, targetEntries, readers, renderCompariso
     } else {
         compare = plainReadingText(row.oldText ?? row.newText);
     }
-    const status = referencesOnly ? '关联条目变化' : ({ modified: '有修改', oldOnly: '仅旧卡', newOnly: '新增' }[row.status] || '相同');
     return `<article class="wbo-replace-content-card${row.status === 'oldOnly' ? ' is-old-only' : row.status === 'newOnly' ? ' is-new-only' : ''}" data-replace-greeting-card="${esc(row.key)}">
-        <header class="wbo-replace-content-head"><strong>${esc(title)}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${status}</span></header>
         ${references}
         ${compare}
     </article>`;
@@ -245,15 +271,16 @@ function renderFieldRow(field, selected, readers, registerComparison, renderComp
             <strong>${esc(field.label)}</strong><span class="wbo-replace-section-status" data-status="modified">有修改</span>
             <span class="wbo-replace-change-summary">+${reader.added} / -${reader.deleted} 行</span>
             ${choiceButtons('settings', field.field, selected || 'new')}
-            <button type="button" class="wbo-replace-expand-card" data-setting-expand="${esc(field.field)}" aria-expanded="false">展开差异 ⌄</button>
+            ${expandCardButton('data-setting-expand', field.field)}
         </header>
         <div class="wbo-replace-setting-expanded" data-setting-body="${esc(field.field)}" hidden>${renderComparison(key)}</div>
     </article>`;
 }
 
 const SCRIPT_FIELD_LABELS = {
-    scriptName: '脚本名', name: '脚本名', enabled: '启用', findRegex: '匹配正则', replaceString: '替换正文',
-    placement: '作用范围', runOnEdit: '编辑时运行', content: '脚本正文', button: '按钮设置', data: '脚本数据',
+    scriptName: '脚本名', name: '脚本名', title: '标题', enabled: '启用', disabled: '启用状态', findRegex: '匹配正则', replaceString: '替换正文',
+    placement: '作用范围', runOnEdit: '编辑时运行', markdownOnly: 'Markdown 范围', promptOnly: 'Prompt 范围',
+    minDepth: '最小深度', maxDepth: '最大深度', content: '脚本正文', button: '按钮设置', data: '脚本数据',
 };
 
 function flattenScriptFields(value, prefix = '', depth = 0) {
@@ -287,19 +314,31 @@ function changedScriptFields(row) {
     const oldFields = flattenScriptFields(row.old || {});
     const newFields = flattenScriptFields(row.new || {});
     const keys = [...new Set([...oldFields.keys(), ...newFields.keys()])];
-    return keys.filter(key => oldFields.get(key) !== newFields.get(key)).map(key => ({
+    let changed = keys.filter(key => oldFields.get(key) !== newFields.get(key)).map(key => ({
         key,
         label: (SCRIPT_FIELD_LABELS[key] || key.split('.').map(part => SCRIPT_FIELD_LABELS[part] || part).join(' · ')),
         oldValue: oldFields.get(key) ?? '',
         newValue: newFields.get(key) ?? '',
     }));
+    const idFields = changed.filter(field => field.key.split('.').at(-1) === 'id');
+    const contentFields = changed.filter(field => !idFields.includes(field));
+    if (contentFields.length) return contentFields;
+    if (idFields.length && idFields.every(field => /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(field.oldValue) || /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(field.newValue))) {
+        return [{ key: '__internal_id_only__', label: '内部编号', oldValue: '', newValue: '', internalIdOnly: true }];
+    }
+    return changed;
 }
 
 const COMPACT_SCRIPT_KEYS = new Set(['enabled', 'disabled', 'markdownOnly', 'promptOnly', 'runOnEdit', 'placement']);
 
 function compactScriptChange(field) {
     const rawKey = field.key.split('.').at(-1);
-    if (!COMPACT_SCRIPT_KEYS.has(rawKey)) return '';
+    if (!COMPACT_SCRIPT_KEYS.has(rawKey)) {
+        if (['replaceString', 'content', 'html', 'scriptBody'].includes(rawKey)) return '';
+        return field.oldValue.length <= 90 && field.newValue.length <= 90
+            && !/[\r\n]/.test(field.oldValue + field.newValue)
+            ? `${field.label}：${field.oldValue || '未设置'} → ${field.newValue || '未设置'}` : '';
+    }
     const asBoolean = (value) => value === 'true' ? true : value === 'false' ? false : null;
     if (rawKey === 'disabled' || rawKey === 'enabled' || rawKey === 'markdownOnly' || rawKey === 'promptOnly' || rawKey === 'runOnEdit') {
         const oldBool = asBoolean(field.oldValue);
@@ -316,16 +355,16 @@ function compactScriptChange(field) {
     return `作用范围：${field.oldValue || '未设置'} → ${field.newValue || '未设置'}`;
 }
 
-function renderScriptRow(row, section, selected, index, readers, registerComparison, renderComparison) {
+function renderScriptRow(row, section, selected, index, readers, registerComparison, renderComparison, registerGroup, groupControls) {
     const oldOnly = row.status === 'oldOnly';
     const choice = selected || (row.new ? 'new' : 'skip');
-    const selection = oldOnly
-        ? choiceButtons(section, row.key, choice, { oldOnly: true })
-        : row.status === 'modified' ? choiceButtons(section, row.key, choice)
-            : '<span class="wbo-replace-section-note">将随新卡保留</span>';
+    const selection = choiceButtons(section, row.key, choice, { status: row.status });
     const changedFields = changedScriptFields(row);
-    const compactFields = changedFields.map((field) => ({ field, line: compactScriptChange(field) })).filter((item) => item.line);
-    const longFields = changedFields.filter((field) => !compactScriptChange(field));
+    const internalIdOnly = changedFields.length === 1 && changedFields[0].internalIdOnly;
+    const compactFields = changedFields.filter(field => !field.internalIdOnly).map((field) => ({ field, line: compactScriptChange(field) })).filter((item) => item.line);
+    const longFields = changedFields.filter((field) => !field.internalIdOnly && !compactScriptChange(field));
+    const groupId = `script-group:${section}:${row.key}`;
+    const comparisonIds = [];
     let added = 0, deleted = 0;
     const fields = longFields.map((field) => {
         const key = `${section}:${row.key}:${field.key}`;
@@ -338,14 +377,16 @@ function renderScriptRow(row, section, selected, index, readers, registerCompari
         added += reader.added || 0;
         deleted += reader.deleted || 0;
         registerComparison(key, field.oldValue, field.newValue);
-        const body = row.status === 'modified' ? renderComparison(key) : plainReadingText(row.old ? field.oldValue : field.newValue);
+        comparisonIds.push(key);
+        const body = row.status === 'modified' ? renderComparison(key, false) : plainReadingText(row.old ? field.oldValue : field.newValue);
         return `<div class="wbo-replace-detail-field"><strong>${esc(field.label)}</strong>${body}</div>`;
     }).join('');
+    if (comparisonIds.length) registerGroup(groupId, comparisonIds);
     return `<article class="wbo-replace-script-card${oldOnly ? ' is-old-only' : row.status === 'newOnly' ? ' is-new-only' : ''}">
-        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${row.status === 'modified' && longFields.length ? `<span class="wbo-replace-change-summary">+${added} / -${deleted} 行</span>` : ''}${selection}${longFields.length ? `<button type="button" class="wbo-replace-expand-card" data-script-expand="${esc(section)}:${esc(row.key)}" aria-expanded="false">展开差异 ⌄</button>` : ''}</header>
+        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${row.status === 'modified' && longFields.length ? `<span class="wbo-replace-change-summary">+${added} / -${deleted} 行</span>` : ''}${selection}${longFields.length ? expandCardButton('data-script-expand', `${section}:${row.key}`) : ''}</header>
         ${compactFields.length ? `<div class="wbo-replace-script-compact-fields">${compactFields.map(({ line }) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
-        ${fields ? `<div class="wbo-replace-script-fields" data-script-body="${esc(section)}:${esc(row.key)}" hidden>${fields}</div>` : ''}
-        ${compactFields.length === 0 && !fields ? '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>' : ''}
+        ${fields ? `<div class="wbo-replace-script-fields" data-script-body="${esc(section)}:${esc(row.key)}" hidden>${row.status === 'modified' ? groupControls(groupId) : ''}${fields}</div>` : ''}
+        ${internalIdOnly ? '<span class="wbo-replace-section-note">仅内部编号变化，规则内容未变</span>' : compactFields.length === 0 && !fields ? '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>' : ''}
     </article>`;
 }
 
@@ -366,13 +407,23 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
     let activeView = 'greetings';
     const comparisons = new Map();
     const comparisonOptions = new Map();
+    const comparisonGroups = new Map();
 
     function registerComparison(id, oldText, newText) {
         comparisons.set(id, { oldText: normalizeLineEndings(oldText || ''), newText: normalizeLineEndings(newText || '') });
     }
 
-    function renderComparison(id) {
-        return comparisonMarkup(id, comparisons.get(id) || { oldText: '', newText: '' }, comparisonOptions.get(id));
+    function renderComparison(id, includeControls = true) {
+        return comparisonMarkup(id, comparisons.get(id) || { oldText: '', newText: '' }, comparisonOptions.get(id), readers, includeControls);
+    }
+
+    function registerComparisonGroup(id, members) {
+        comparisonGroups.set(id, members);
+    }
+
+    function renderGroupControls(id) {
+        const options = comparisonOptions.get(id) || { mode: 'diff', highlight: true };
+        return comparisonControls(id, options.mode, options.highlight, { includeDual: false });
     }
 
     function greetingStatus(row) {
@@ -393,10 +444,30 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
     function renderGreetingDecision(row) {
         if (!row) return '';
         const selected = choices.greetings[row.key] || (row.status === 'oldOnly' ? 'skip' : 'new');
-        const action = row.status === 'oldOnly' ? choiceButtons('greetings', row.key, selected, { oldOnly: true })
-            : row.status === 'newOnly' ? '<span class="wbo-replace-section-note">将随新卡保留</span>'
-                : choiceButtons('greetings', row.key, selected);
+        const action = choiceButtons('greetings', row.key, selected, { status: row.status, firstGreeting: row.newIndex === 0 });
         return `<div class="wbo-greeting-decision-label">当前开场白的保留方式</div><div class="wbo-replace-content-actions">${action}</div>`;
+    }
+
+    function greetingPresetHtml(rows) {
+        const switchable = rows.filter(row => !(row.status === 'newOnly' && row.newIndex === 0));
+        if (switchable.length < 2) return '';
+        return `<div class="wbo-replace-batch-presets" role="group" aria-label="批量设置开场白策略">
+            <button type="button" data-batch-preset="greetings-old">全留旧版</button>
+            <button type="button" data-batch-preset="greetings-new">全用新版</button>
+        </div>`;
+    }
+
+    function settingsPresetHtml() {
+        const rows = [
+            ...model.settings.map(row => ({ kind: 'setting', row })),
+            ...nonSame(model.scripts.regex).map(row => ({ kind: 'regex', row })),
+            ...nonSame(model.scripts.tavern).map(row => ({ kind: 'tavern', row })),
+        ];
+        if (rows.length < 2) return '';
+        return `<div class="wbo-replace-batch-presets" role="group" aria-label="批量设置设定与脚本策略">
+            <button type="button" data-batch-preset="settings-old">全留旧版</button>
+            <button type="button" data-batch-preset="settings-new">全用新版</button>
+        </div>`;
     }
 
     function syncGreetingPane() {
@@ -429,7 +500,10 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         const title = section.querySelector('[data-greeting-current-title]');
         if (title) title.textContent = current ? greetingTitle(current) : '没有开场白';
         const status = section.querySelector('[data-greeting-current-status]');
-        if (status) status.textContent = current ? greetingStatus(current) : '无匹配项';
+        if (status) {
+            status.textContent = current ? greetingStatus(current) : '无匹配项';
+            status.dataset.status = current?.status || 'same';
+        }
         const selector = section.querySelector('[data-greeting-selector]');
         if (selector) selector.setAttribute('aria-expanded', String(greetingDropdownOpen));
         const dropdown = section.querySelector('[data-greeting-dropdown]');
@@ -457,7 +531,8 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             button.setAttribute('aria-pressed', String(button.dataset.settingsFilter === settingsFilter));
         }
         for (const group of section.querySelectorAll('[data-settings-group]')) {
-            group.hidden = settingsFilter !== 'all' && group.dataset.settingsGroup !== settingsFilter;
+            group.hidden = Number(group.dataset.settingsCount || 0) === 0
+                || (settingsFilter !== 'all' && group.dataset.settingsGroup !== settingsFilter);
         }
     }
 
@@ -468,6 +543,7 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (next.uidMap instanceof Map) uidMap = next.uidMap;
         if (next.targetBook) targetBook = next.targetBook;
         const entries = new Map(entryList(targetBook).map(({ key, entry }) => [entryUid(entry, key), entry]));
+        comparisonGroups.clear();
         model = {
             greetings: nonSame(alignReplacementGreetings(oldCard, newCard, parseTags).map((row) => {
                 if (row.status !== 'same') return row;
@@ -492,9 +568,9 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (greetingFilter !== 'all' && !model.greetings.some(row => row.status === greetingFilter)) greetingFilter = 'all';
         const settingsContent = model.settings.map((field) => renderFieldRow(field, choices.settings[field.field], readers, registerComparison, renderComparison)).join('')
             || '<p class="wbo-replace-section-empty">角色设定没有差异。</p>';
-        const regexContent = nonSame(model.scripts.regex).map((row, index) => renderScriptRow(row, 'regex', choices.scripts.regex[row.key], index, readers, registerComparison, renderComparison)).join('')
+        const regexContent = nonSame(model.scripts.regex).map((row, index) => renderScriptRow(row, 'regex', choices.scripts.regex[row.key], index, readers, registerComparison, renderComparison, registerComparisonGroup, renderGroupControls)).join('')
             || '<p class="wbo-replace-section-empty">正则脚本没有差异。</p>';
-        const tavernContent = nonSame(model.scripts.tavern).map((row, index) => renderScriptRow(row, 'tavern', choices.scripts.tavern[row.key], index, readers, registerComparison, renderComparison)).join('')
+        const tavernContent = nonSame(model.scripts.tavern).map((row, index) => renderScriptRow(row, 'tavern', choices.scripts.tavern[row.key], index, readers, registerComparison, renderComparison, registerComparisonGroup, renderGroupControls)).join('')
             || '<p class="wbo-replace-section-empty">脚本扩展没有差异。</p>';
         const regexCount = nonSame(model.scripts.regex).length;
         const tavernCount = nonSame(model.scripts.tavern).length;
@@ -506,11 +582,11 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         ].map(([key, label, count]) => `<button type="button" class="wbo-settings-filter" data-settings-filter="${key}" aria-pressed="${settingsFilter === key}" ${count ? '' : 'disabled'}>${label} (${count})</button>`).join('');
         root.innerHTML = `<section class="wbo-replace-section-stack wbo-greeting-view" data-replace-section-body="greetings" aria-label="开场白对比">
                 <div class="wbo-greeting-toolbar">
-                    ${greetingFiltersHtml(model.greetings, greetingFilter)}
+                    <div class="wbo-greeting-filter-row">${greetingFiltersHtml(model.greetings, greetingFilter)}${greetingPresetHtml(model.greetings)}</div>
                     <div class="wbo-greeting-navigation">
-                        <button type="button" class="wbo-greeting-step" data-greeting-step="prev" aria-label="上一条" disabled>‹</button>
-                        <button type="button" class="wbo-greeting-selector" data-greeting-selector aria-haspopup="listbox" aria-expanded="false"><span class="wbo-greeting-selector-copy"><strong data-greeting-current-title>开场白</strong><small data-greeting-current-status></small></span><span class="wbo-greeting-index" data-greeting-index>0/0</span><span aria-hidden="true">⌄</span></button>
-                        <button type="button" class="wbo-greeting-step" data-greeting-step="next" aria-label="下一条" disabled>›</button>
+                        <button type="button" class="wbo-greeting-step" data-greeting-step="prev" aria-label="上一条" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+                        <button type="button" class="wbo-greeting-selector" data-greeting-selector aria-haspopup="listbox" aria-expanded="false"><strong data-greeting-current-title>开场白</strong><span class="wbo-replace-section-status" data-greeting-current-status data-status="same"></span><span class="wbo-greeting-index" data-greeting-index>0/0</span><svg class="wbo-greeting-selector-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                        <button type="button" class="wbo-greeting-step" data-greeting-step="next" aria-label="下一条" disabled><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
                     </div>
                     <div class="wbo-greeting-jump" data-greeting-dropdown hidden><input type="search" data-greeting-search aria-label="检索开场白" placeholder="检索标题或正文" value="${esc(greetingQuery)}"><div class="wbo-greeting-options" data-greeting-options role="listbox"></div></div>
                     <select data-greeting-select aria-label="选择开场白" hidden></select><span data-greeting-count hidden></span>
@@ -519,10 +595,10 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
                 <footer class="wbo-greeting-decision" data-greeting-decision></footer>
             </section>
             <section class="wbo-replace-section-stack" data-replace-section-body="settings" aria-label="设定与扩展对比">
-                <div class="wbo-settings-filters" role="group" aria-label="筛选设定与脚本">${settingsFilters}</div>
-                <details class="wbo-replace-section-group" data-settings-group="settings" ${model.settings.length ? 'open' : ''} ${model.settings.length ? '' : 'hidden'}><summary class="${model.settings.length ? '' : 'is-empty'}">角色设定差异 <span>${model.settings.length} 项</span></summary><div class="wbo-replace-section-items">${settingsContent}</div></details>
-                <details class="wbo-replace-section-group" data-settings-group="regex" ${regexCount ? 'open' : ''} ${regexCount ? '' : 'hidden'}><summary class="${regexCount ? '' : 'is-empty'}">正则脚本 <span>${regexCount} 项</span></summary><div class="wbo-replace-section-items">${regexContent}</div></details>
-                <details class="wbo-replace-section-group" data-settings-group="tavern" ${tavernCount ? 'open' : ''} ${tavernCount ? '' : 'hidden'}><summary class="${tavernCount ? '' : 'is-empty'}">内置脚本 <span>${tavernCount} 项</span></summary><div class="wbo-replace-section-items">${tavernContent}</div></details>
+                <div class="wbo-settings-filter-row"><div class="wbo-settings-filters" role="group" aria-label="筛选设定与脚本">${settingsFilters}</div>${settingsPresetHtml()}</div>
+                <details class="wbo-replace-section-group" data-settings-group="settings" data-settings-count="${model.settings.length}" ${model.settings.length ? 'open' : ''} ${model.settings.length ? '' : 'hidden'}><summary class="${model.settings.length ? '' : 'is-empty'}">角色设定差异 <span>${model.settings.length} 项</span></summary><div class="wbo-replace-section-items">${settingsContent}</div></details>
+                <details class="wbo-replace-section-group" data-settings-group="regex" data-settings-count="${regexCount}" ${regexCount ? 'open' : ''} ${regexCount ? '' : 'hidden'}><summary class="${regexCount ? '' : 'is-empty'}">正则脚本 <span>${regexCount} 项</span></summary><div class="wbo-replace-section-items">${regexContent}</div></details>
+                <details class="wbo-replace-section-group" data-settings-group="tavern" data-settings-count="${tavernCount}" ${tavernCount ? 'open' : ''} ${tavernCount ? '' : 'hidden'}><summary class="${tavernCount ? '' : 'is-empty'}">内置脚本 <span>${tavernCount} 项</span></summary><div class="wbo-replace-section-items">${tavernContent}</div></details>
             </section>`;
         setView(activeView);
         applySettingsFilter();
@@ -537,6 +613,10 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
     }
 
     root.addEventListener('click', (event) => {
+        if (greetingDropdownOpen && !event.target.closest?.('[data-greeting-selector], [data-greeting-dropdown]')) {
+            greetingDropdownOpen = false;
+            syncGreetingPane();
+        }
         const filter = event.target.closest('[data-greeting-filter]');
         if (filter && root.contains(filter) && !filter.disabled) {
             greetingFilter = filter.dataset.greetingFilter;
@@ -554,7 +634,6 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         if (selector && root.contains(selector)) {
             greetingDropdownOpen = !greetingDropdownOpen;
             syncGreetingPane();
-            if (greetingDropdownOpen) root.querySelector('[data-greeting-search]')?.focus?.({ preventScroll: true });
             return;
         }
         const option = event.target.closest('[data-greeting-option]');
@@ -579,7 +658,7 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             if (body) {
                 body.hidden = !body.hidden;
                 settingExpand.setAttribute('aria-expanded', String(!body.hidden));
-                settingExpand.textContent = body.hidden ? '展开差异 ⌄' : '收起差异 ⌃';
+                settingExpand.firstChild.textContent = body.hidden ? '展开差异' : '收起差异';
             }
             return;
         }
@@ -589,21 +668,49 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             if (body) {
                 body.hidden = !body.hidden;
                 scriptExpand.setAttribute('aria-expanded', String(!body.hidden));
-                scriptExpand.textContent = body.hidden ? '展开差异 ⌄' : '收起差异 ⌃';
+                scriptExpand.firstChild.textContent = body.hidden ? '展开差异' : '收起差异';
+            }
+            return;
+        }
+        const batchPreset = event.target.closest('[data-batch-preset]');
+        if (batchPreset && root.contains(batchPreset)) {
+            const presetOld = batchPreset.dataset.batchPreset.endsWith('-old');
+            if (batchPreset.dataset.batchPreset.startsWith('greetings-')) {
+                for (const row of model.greetings) {
+                    if (row.status === 'newOnly' && row.newIndex === 0) continue;
+                    choices.greetings[row.key] = row.status === 'oldOnly' ? (presetOld ? 'old' : 'skip')
+                        : row.status === 'newOnly' ? (presetOld ? 'skip' : 'new')
+                            : (presetOld ? 'old' : 'new');
+                }
+                syncGreetingPane();
+            } else {
+                for (const field of model.settings) choices.settings[field.field] = presetOld ? 'old' : 'new';
+                for (const row of nonSame(model.scripts.regex)) choices.scripts.regex[row.key] = row.status === 'oldOnly' ? (presetOld ? 'old' : 'skip') : row.status === 'newOnly' ? (presetOld ? 'skip' : 'new') : (presetOld ? 'old' : 'new');
+                for (const row of nonSame(model.scripts.tavern)) choices.scripts.tavern[row.key] = row.status === 'oldOnly' ? (presetOld ? 'old' : 'skip') : row.status === 'newOnly' ? (presetOld ? 'skip' : 'new') : (presetOld ? 'old' : 'new');
+                update();
             }
             return;
         }
         const modeButton = event.target.closest('[data-compare-mode]');
         if (modeButton && root.contains(modeButton)) {
             const id = modeButton.dataset.compareMode;
-            const current = comparisonOptions.get(id) || { mode: 'compare', highlight: true };
-            comparisonOptions.set(id, { ...current, mode: modeButton.dataset.mode === 'new' ? 'new' : 'compare' });
+            const current = comparisonOptions.get(id) || { mode: 'diff', highlight: true };
+            comparisonOptions.set(id, { ...current, mode: modeButton.dataset.mode });
+            const members = comparisonGroups.get(id) || [id];
+            for (const member of members) {
+                const childOptions = comparisonOptions.get(member) || { mode: 'diff', highlight: true };
+                comparisonOptions.set(member, { ...childOptions, mode: modeButton.dataset.mode });
+            }
             const box = modeButton.closest('[data-compare-box]');
             if (box) {
-                box.outerHTML = renderComparison(id);
-                root.querySelectorAll('[data-compare-mode]').forEach(button => {
-                    if (button.dataset.compareMode === id && button.dataset.mode === (comparisonOptions.get(id)?.mode || 'compare')) button.focus?.({ preventScroll: true });
-                });
+                replaceElementWithHtml(box, renderComparison(id));
+            } else if (comparisonGroups.has(id)) {
+                const controls = modeButton.closest('.wbo-replace-compare-tools');
+                if (controls) replaceElementWithHtml(controls, renderGroupControls(id));
+                for (const member of members) {
+                    const memberBox = [...root.querySelectorAll('[data-compare-box]')].find(item => item.dataset.compareBox === member);
+                    if (memberBox) replaceElementWithHtml(memberBox, renderComparison(member, false));
+                }
             }
             return;
         }
@@ -631,22 +738,11 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
                     : choices.greetings;
             const key = choiceKey;
             target[key] = choiceValue;
-            const row = sectionChoice === 'greetings' ? model.greetings.find((item) => item.key === key)
-                : sectionChoice === 'regex' ? model.scripts.regex.find((item) => item.key === key)
-                    : sectionChoice === 'tavern' ? model.scripts.tavern.find((item) => item.key === key)
-                        : null;
-            const oldOnly = row?.status === 'oldOnly';
-            const selectedValue = oldOnly ? (choiceValue === 'old' ? 'old' : 'skip') : choiceValue;
             for (const button of root.querySelectorAll('[data-section-choice]')) {
                 if (button.dataset.sectionChoice !== sectionChoice || button.dataset.choiceKey !== key) continue;
-                const isSelected = oldOnly ? selectedValue === 'old' : button.dataset.choiceValue === selectedValue;
+                const isSelected = button.dataset.choiceValue === choiceValue;
                 button.classList?.toggle('is-selected', isSelected);
                 button.setAttribute?.('aria-pressed', isSelected ? 'true' : 'false');
-                if (oldOnly) {
-                    button.dataset.choiceValue = isSelected ? 'skip' : 'old';
-                    button.textContent = isSelected ? '已追加旧版' : '追加保留旧版';
-                }
-                if (button === choice) button.focus?.({ preventScroll: true });
             }
             return;
         }
@@ -666,16 +762,31 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         }
         if (event.target.matches?.('[data-compare-highlight]')) {
             const id = event.target.dataset.compareHighlight;
-            const current = comparisonOptions.get(id) || { mode: 'compare', highlight: true };
+            const current = comparisonOptions.get(id) || { mode: 'diff', highlight: true };
             comparisonOptions.set(id, { ...current, highlight: event.target.checked });
+            const members = comparisonGroups.get(id) || [id];
+            for (const member of members) {
+                const childOptions = comparisonOptions.get(member) || { mode: current.mode, highlight: true };
+                comparisonOptions.set(member, { ...childOptions, highlight: event.target.checked });
+            }
             const box = event.target.closest('[data-compare-box]');
             if (box) {
-                box.outerHTML = renderComparison(id);
-                root.querySelectorAll('[data-compare-highlight]').forEach(input => {
-                    if (input.dataset.compareHighlight === id) input.focus?.({ preventScroll: true });
-                });
+                replaceElementWithHtml(box, renderComparison(id));
+            } else if (comparisonGroups.has(id)) {
+                const controls = event.target.closest('.wbo-replace-compare-tools');
+                if (controls) replaceElementWithHtml(controls, renderGroupControls(id));
+                for (const member of members) {
+                    const memberBox = [...root.querySelectorAll('[data-compare-box]')].find(item => item.dataset.compareBox === member);
+                    if (memberBox) replaceElementWithHtml(memberBox, renderComparison(member, false));
+                }
             }
         }
+    }, { signal: lifecycle.signal });
+
+    root.ownerDocument?.addEventListener('click', (event) => {
+        if (!greetingDropdownOpen || root.contains?.(event.target)) return;
+        greetingDropdownOpen = false;
+        syncGreetingPane();
     }, { signal: lifecycle.signal });
 
     update();
@@ -683,10 +794,14 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
         update,
         setView,
         getChoices: () => JSON.parse(JSON.stringify(choices)),
-        hasChanges: () => Object.values(choices.greetings).includes('old')
-            || Object.values(choices.settings).includes('old')
-            || Object.values(choices.scripts.regex).includes('old')
-            || Object.values(choices.scripts.tavern).includes('old'),
+        hasChanges: () => model.greetings.some(row => {
+            const choice = choices.greetings[row.key];
+            return choice != null && choice !== (row.status === 'oldOnly' ? 'skip' : 'new');
+        }) || Object.values(choices.settings).includes('old')
+            || ['regex', 'tavern'].some(section => nonSame(model.scripts[section]).some(row => {
+                const choice = choices.scripts[section][row.key];
+                return choice != null && choice !== (row.status === 'oldOnly' ? 'skip' : 'new');
+            })),
         destroy() {
             lifecycle.abort();
             readers.clear();

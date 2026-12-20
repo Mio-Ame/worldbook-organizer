@@ -122,6 +122,7 @@ test('B1/B2/B3/B4/B5/B6 structural CSS & source invariants hold', () => {
     const panelWindow = read('src/panel-window.js');
     const panelSettings = read('src/panel-settings.js');
     const panelStitch = read('src/panel-stitch.js');
+    const pickerSearch = read('src/native-filter/picker-search.js');
     const panelDiff = read('src/panel-stitch-diff.js');
     const panelDedup = read('src/panel-dedup.js');
 
@@ -131,6 +132,8 @@ test('B1/B2/B3/B4/B5/B6 structural CSS & source invariants hold', () => {
     assert.match(mediaCss, /\.wbo-modal:not\(\.wbo-mp-popover\):not\(\.wbo-vis-popover\):not\(\.wbo-prompt-modal\):not\(\.wbo-es-window\):not\(\.is-resized\):not\(\.is-auto-height\)/);
     assert.match(egCss, /@media\s*\(max-width:\s*767px\)\s*\{\s*\.weg-modal:not\(\.weg-floating-menu\):not\(\.is-positioned\)\s*\{[^}]*height:\s*100vh\s*!important;\s*height:\s*100dvh\s*!important;/);
     assert.match(panelWindow, /VIEWPORT_PIN_PROPS\s*=\s*\[[^\]]*'min-height'/);
+    assert.match(panelStitch, /if \(input && isDesktopAutoFocusAllowed\(\)\)\s*\{\s*input\.focus\(\{ preventScroll: true \}\)/);
+    assert.match(pickerSearch, /if \(isDesktopAutoFocusAllowed\(\)\) input\.focus\(\{ preventScroll: true \}\)/);
 
     // B3 overlay z-index band for prompts, onCleanup for diag menu
     assert.match(panelWindow, /panel\.classList\.contains\('wbo-prompt-overlay'\)[\s\S]*?10300\s*\+/);

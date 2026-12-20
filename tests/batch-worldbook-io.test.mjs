@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
     buildStoredZip,
     crc32,
+    collectBatchOverwriteConflicts,
     cleanupBatchWorldbookExportUrls,
     exportWorldbooksSequentially,
     getBatchIoLimits,
@@ -97,6 +98,39 @@ test('batch import supports skip, confirmed overwrite, and rejected overwrite', 
         yieldBetween: false,
     });
     assert.equal(skipped.results[0].status, 'skipped');
+});
+
+test('batch overwrite preview confirms once for all name collisions and cancellation writes nothing', async () => {
+    const files = [file('One.json', book('Shared')), file('Two.json', book('Shared')), file('Other.json', book('Other'))];
+    const conflicts = await collectBatchOverwriteConflicts(files, ['Shared']);
+    assert.deepEqual(conflicts, [
+        { targetName: 'Shared', filename: 'One.json', incomingName: 'Shared' },
+        { targetName: 'Shared', filename: 'Two.json', incomingName: 'Shared' },
+    ]);
+
+    let confirmationCalls = 0;
+    const writes = [];
+    const accepted = await importWorldbooksSequentially(files, {
+        policy: 'overwrite', existingNames: ['Shared'],
+        confirmBatchOverwrite: async (items) => { confirmationCalls += 1; assert.equal(items.length, 2); return true; },
+        saveWorldbook: async (name) => { writes.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(confirmationCalls, 1, 'the aggregate callback runs once before the serial write loop');
+    assert.deepEqual(writes, ['Shared', 'Shared', 'Other']);
+    assert.deepEqual(accepted.results.map(item => item.status), ['overwritten', 'overwritten', 'imported']);
+
+    confirmationCalls = 0;
+    writes.length = 0;
+    const cancelled = await importWorldbooksSequentially(files, {
+        policy: 'overwrite', existingNames: ['Shared'],
+        confirmBatchOverwrite: async (items) => { confirmationCalls += 1; assert.equal(items.length, 2); return false; },
+        saveWorldbook: async (name) => { writes.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(cancelled.cancelled, true);
+    assert.equal(confirmationCalls, 1);
+    assert.deepEqual(writes, [], 'declining the summary aborts the entire batch before any file is written');
 });
 
 test('batch import checks a concurrent conflict before writing and keeps confirmed overwrite scoped', async () => {

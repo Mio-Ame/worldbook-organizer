@@ -81,6 +81,32 @@ export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
     return { items, totalBytes };
 }
 
+/** Read candidate names without retaining parsed books, so overwrite can be confirmed once before writes. */
+export async function collectBatchOverwriteConflicts(files, existingNames, { limits = getBatchIoLimits(), readPayload = async (file) => JSON.parse(await file.text()) } = {}) {
+    const preflight = validateBatchImportFiles(files, limits);
+    const lookup = new Map(Array.from(existingNames || [], (name) => String(name ?? '').trim()).filter(Boolean).map(name => [lowerName(name), name]));
+    const conflicts = [];
+    for (const item of preflight.items) {
+        if (item.status !== 'ready') continue;
+        try {
+            const payload = await readPayload(item.file);
+            if (!isValidWorldbookJson(payload)) continue;
+            const valid = validateWorldbookFileName(importBaseName(payload, item.file.name));
+            if (!valid.ok) continue;
+            const normalized = lowerName(valid.clean);
+            const matched = lookup.get(normalized);
+            if (matched) {
+                conflicts.push({ targetName: matched, filename: String(item.file?.name || ''), incomingName: valid.clean });
+            } else {
+                lookup.set(normalized, valid.clean);
+            }
+        } catch {
+            // Parsing errors are reported by the serial import pass; they are not overwrite candidates.
+        }
+    }
+    return conflicts;
+}
+
 export function formatBytes(bytes) {
     const value = Number(bytes) || 0;
     if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`;
@@ -382,6 +408,7 @@ export async function importWorldbooksSequentially(files, {
     readPayload = async (file) => JSON.parse(await file.text()),
     saveWorldbook = saveWorldbookFromImport,
     confirmOverwrite = async () => false,
+    confirmBatchOverwrite = null,
     assignGroup = () => {},
     onProgress = () => {},
     yieldBetween = true,
@@ -392,6 +419,30 @@ export async function importWorldbooksSequentially(files, {
     const results = preflight.items.map(({ file, status, reason }) => ({
         filename: String(file?.name || ''), status: status === 'ready' ? 'pending' : 'skipped', reason,
     }));
+    let approvedBatchOverwriteKeys = null;
+    if (policy === 'overwrite' && typeof confirmBatchOverwrite === 'function') {
+        const conflicts = await collectBatchOverwriteConflicts(files, [...reserved], { limits, readPayload });
+        if (conflicts.length) {
+            const approved = await confirmBatchOverwrite(conflicts);
+            if (!approved) {
+                for (const result of results) {
+                    if (result.status === 'pending') {
+                        result.status = 'skipped';
+                        result.reason = '用户取消批量覆盖';
+                    }
+                }
+                const summary = results.reduce((count, item) => {
+                    if (item.status === 'skipped') count.skipped += 1;
+                    else if (item.status === 'failed') count.failed += 1;
+                    return count;
+                }, { success: 0, skipped: 0, renamed: 0, failed: 0 });
+                return { results, summary, cancelled: true, overwriteConflicts: conflicts };
+            }
+            approvedBatchOverwriteKeys = new Set(conflicts.map(item => `${lowerName(item.targetName)}\u0000${item.filename}`));
+        } else {
+            approvedBatchOverwriteKeys = new Set();
+        }
+    }
     let done = 0;
     const total = results.length;
     for (let index = 0; index < preflight.items.length; index += 1) {
@@ -415,7 +466,9 @@ export async function importWorldbooksSequentially(files, {
                 result.status = 'skipped';
                 result.reason = `同名世界书「${matchedName}」已存在`;
             } else if (matchedName && policy === 'overwrite') {
-                const allowed = await confirmOverwrite({ targetName: matchedName, filename: item.file.name });
+                const allowed = approvedBatchOverwriteKeys
+                    ? approvedBatchOverwriteKeys.has(`${lowerName(matchedName)}\u0000${String(item.file?.name || '')}`)
+                    : await confirmOverwrite({ targetName: matchedName, filename: item.file.name });
                 if (!allowed) {
                     result.status = 'skipped';
                     result.reason = '未确认覆盖';
@@ -588,7 +641,7 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 <select class="wbo-select" data-batch-import-policy>
                     <option value="rename" selected>自动编号重命名（默认）</option>
                     <option value="skip">跳过重名</option>
-                    <option value="overwrite">覆盖（逐本再次确认）</option>
+                    <option value="overwrite">覆盖重名（导入前汇总确认）</option>
                 </select>
             </label>
             <label class="wbo-label">导入后分组
@@ -629,15 +682,16 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
         close.disabled = true;
         progress.hidden = false;
         resultsEl.hidden = false;
+        progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
         try {
-            const { results, summary } = await importWorldbooksSequentially(selected, {
+            const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits,
                 existingNames: await fetchLatestWorldbookNamesForConflict() || getWorldNames(),
                 groupId,
-                confirmOverwrite: async ({ targetName, filename }) => openConfirmDialog({
-                    title: '确认覆盖世界书',
-                    message: `文件「${filename}」将覆盖现有世界书「${targetName}」。此操作无法撤销，确认继续吗？`,
+                confirmBatchOverwrite: async (conflicts) => openConfirmDialog({
+                    title: '确认批量覆盖世界书',
+                    message: `以下文件将覆盖同名世界书：\n${conflicts.slice(0, 8).map(item => `• ${item.filename} → ${item.targetName}`).join('\n')}${conflicts.length > 8 ? `\n等共 ${conflicts.length} 本` : ''}\n此操作无法撤销，确认覆盖并开始导入吗？`,
                     confirmText: '确认覆盖',
                     danger: true,
                 }),
@@ -654,6 +708,17 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 },
                 yieldBetween: true,
             });
+            if (importResult.cancelled) {
+                running = false;
+                start.disabled = false;
+                close.disabled = false;
+                progress.hidden = true;
+                resultsEl.hidden = true;
+                return;
+            }
+            const { results, summary } = importResult;
+            progress.hidden = false;
+            resultsEl.hidden = false;
             completedSummary = summary;
             completedResults = results;
             const successful = summary.success > 0;
@@ -674,11 +739,16 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 : `批量导入失败：${String(error?.message || error)}`;
             if (completedResults.length > 0) resultsEl.innerHTML = completedResults.map(resultRowHtml).join('');
             showToast('warning', progress.textContent);
+            running = false;
+            close.disabled = false;
+            start.disabled = false;
         } finally {
+            if (!progress.hidden) {
             running = false;
             close.disabled = false;
             start.disabled = false;
             start.hidden = true;
+            }
         }
     });
     return { overlay, modal };

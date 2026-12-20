@@ -671,7 +671,7 @@ test('greeting focus navigation, search and filters preserve decisions for every
         ] });
     const picker = tab.querySelector('[data-greeting-select]');
     assert.equal(picker.options.length, 4);
-    assert.match(tab.querySelector('[data-greeting-focus]').textContent, /首条开场白/);
+    assert.match(tab.querySelector('[data-greeting-current-title]').textContent, /首条开场白/);
     const search = tab.querySelector('[data-greeting-search]');
     const choose = key => {
         picker.value = key;
@@ -683,9 +683,9 @@ test('greeting focus navigation, search and filters preserve decisions for every
     const oldOnlyOption = picker.options.find(option => option.textContent.includes('旧卡独有'));
     assert.ok(oldOnlyOption);
     choose(oldOnlyOption.value);
-    tab.querySelector('[data-greeting-decision] [data-section-choice]').click();
+    tab.querySelector('[data-greeting-decision] [data-choice-value="old"]').click();
     assert.equal(view.getChoices().greetings[oldOnlyOption.value], 'old');
-    assert.match(tab.querySelector('[data-greeting-focus]').textContent, /仅旧卡/);
+    assert.equal(tab.querySelector('[data-greeting-current-status]').textContent, '仅旧卡');
     tab.querySelector('[data-greeting-filter="newOnly"]').click();
     assert.equal(picker.options.length, 1);
     assert.match(tab.querySelector('[data-greeting-focus]').textContent, /新卡新增/);
@@ -734,6 +734,112 @@ test('replacement settings and regex scripts show changed fields and literal mul
     const script = settings.querySelector('.wbo-replace-script-card');
     assert.ok(script.querySelector('[data-section-choice="regex"]'));
     assert.ok(script.querySelector('[data-compare-mode]'), 'expanded long script fields use the clean compare/new view controls');
+    assert.equal(script.querySelectorAll('[data-compare-mode]').length, 3, 'long script fields share one three-mode toolbar');
+    script.querySelector('[data-compare-mode][data-mode="new"]').click();
+    assert.equal(script.querySelectorAll('[data-compare-highlight]').length, 1, 'long script fields share one highlight toggle');
+});
+
+test('greeting comparison defaults to compact differences and switches to clean full versions', t => {
+    const shared = Array.from({ length: 8 }, (_, index) => `共有上下文第${index + 1}行`);
+    const oldText = [...shared.slice(0, 3), '旧版本中段', ...shared.slice(3)].join('\n');
+    const newText = [...shared.slice(0, 3), '新版中段', ...shared.slice(3)].join('\n');
+    const { root, tab } = mountGreetingDom(t, { first_mes: oldText }, { first_mes: newText });
+    const focus = tab.querySelector('[data-greeting-focus]');
+    const compare = focus.querySelector('[data-compare-box]');
+    assert.ok(compare.querySelector('[data-compare-mode][data-mode="diff"][aria-pressed="true"]'));
+    assert.ok(compare.querySelector('[data-reader-action="gap"]'), 'matching runs collapse between the changed line and one-line context');
+    assert.doesNotMatch(focus.textContent, /开场白/ , 'the card does not repeat the current selector title');
+    assert.equal(focus.querySelectorAll('.wbo-replace-reading-pane').length, 0, 'diff-first view does not stack two full-text panes');
+    compare.querySelector('[data-compare-mode][data-mode="old"]').click();
+    assert.match(focus.textContent, /旧版本中段/);
+    const highlight = focus.querySelector('[data-compare-highlight]');
+    assert.ok(highlight?.checked);
+    highlight.click();
+    highlight.checked = false;
+    highlight.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(focus.querySelectorAll('mark.wbo-diff-tok-add, mark.wbo-diff-tok-del').length, 0, 'disabling highlights yields plain reading');
+    focus.querySelector('[data-compare-mode][data-mode="new"]').click();
+    assert.match(focus.textContent, /新版中段/);
+    assert.equal(focus.querySelector('[data-compare-highlight]').checked, false, 'highlight choice survives switching versions');
+    assert.ok(tab.querySelector('.wbo-greeting-selector-chevron'));
+    const sectionSource = readFileSync(new URL('../src/character-replace-sections.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(sectionSource, /<small data-greeting-current-status/);
+    const css = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    assert.match(css, /\.wbo-greeting-navigation\s*\{[^}]*grid-template-columns:\s*36px minmax\(0, 1fr\) 36px/s);
+    assert.match(css, /\.wbo-replace-compare-tools\s*\{[^}]*position:\s*sticky/s);
+});
+
+test('new-only greeting and script skip choices compose symmetrically and batch presets persist', t => {
+    const { root, tab, view } = mountGreetingDom(t,
+        { first_mes: '旧首条', alternate_greetings: ['旧版共同开场白'], mes_example: '旧示例' },
+        { first_mes: '新版首条', alternate_greetings: ['新版共同开场白', '新卡独有开场白'], mes_example: '新示例',
+            extensions: { regex_scripts: [{ id: 'new-rx', scriptName: '新增规则', findRegex: '^x$' }] } });
+    const select = tab.querySelector('[data-greeting-select]');
+    const addedOption = [...select.options].find(option => option.textContent.includes('新增'));
+    assert.ok(addedOption);
+    select.value = addedOption.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const skip = tab.querySelector('[data-greeting-decision] [data-choice-value="skip"]');
+    assert.ok(skip, 'new-only greetings offer an explicit skip choice');
+    skip.click();
+    assert.equal(view.getChoices().greetings[addedOption.value], 'skip');
+    const script = root.querySelector('.wbo-replace-script-card');
+    assert.ok(script.querySelector('[data-choice-value="skip"]'), 'new-only scripts offer the same skip choice');
+    script.querySelector('[data-choice-value="skip"]').click();
+    tab.querySelector('[data-batch-preset="greetings-old"]').click();
+    assert.equal(view.getChoices().greetings['g-o0-n0'], 'old');
+    assert.equal(view.getChoices().greetings[addedOption.value], 'skip');
+    tab.querySelector('[data-greeting-filter="newOnly"]').click();
+    tab.querySelector('[data-greeting-filter="all"]').click();
+    assert.equal(view.getChoices().greetings['g-o0-n0'], 'old', 'changing greeting filters does not clear batch decisions');
+    root.querySelector('[data-batch-preset="settings-old"]').click();
+    assert.equal(view.getChoices().settings.mes_example, 'old');
+    const result = composeReplacementCharacterCard({ oldCard: { data: {
+        first_mes: '旧首条', alternate_greetings: ['旧版共同开场白'], mes_example: '旧示例', extensions: { regex_scripts: [] },
+    } }, newCard: { data: {
+        first_mes: '新版首条', alternate_greetings: ['新版共同开场白', '新卡独有开场白'], mes_example: '新示例',
+        extensions: { regex_scripts: [{ id: 'new-rx', scriptName: '新增规则', findRegex: '^x$' }] },
+    } }, choices: view.getChoices() });
+    assert.deepEqual(result.card.data.alternate_greetings, ['旧版共同开场白'], 'the batch old-version preset is reflected in the composed card');
+    assert.deepEqual(result.card.data.extensions.regex_scripts, []);
+});
+
+test('greeting search dropdown opens without auto-focus and remains dismissible', t => {
+    const { root, tab } = mountGreetingDom(t,
+        { first_mes: '旧稿', alternate_greetings: ['旧备选'] },
+        { first_mes: '新稿', alternate_greetings: ['新备选'] });
+    const selector = tab.querySelector('[data-greeting-selector]');
+    const dropdown = tab.querySelector('[data-greeting-dropdown]');
+    const search = tab.querySelector('[data-greeting-search]');
+    selector.click();
+    assert.equal(dropdown.hidden, false);
+    assert.notEqual(globalThis.document.activeElement, search, 'opening the dropdown does not summon the mobile keyboard');
+    selector.click();
+    assert.equal(dropdown.hidden, true, 'tapping the selector again closes the dropdown');
+    selector.click();
+    root.click();
+    assert.equal(dropdown.hidden, true, 'a blank area click closes the dropdown');
+    const css = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    assert.match(css, /\.wbo-greeting-options\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/s);
+    assert.match(css, /\.wbo-greeting-jump\s*\{[^}]*max-height:\s*min\(50dvh, 300px\)/s);
+});
+
+test('script UUID ids stay out of real field diffs and id-only updates get a light note', t => {
+    const uuid1 = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    const uuid2 = '2c1d79f0-5a4b-4f8e-9e0c-1a2b3c4d5e6f';
+    const oldCard = { data: { first_mes: 'same', extensions: { regex_scripts: [
+        { id: uuid1, scriptName: 'Matcher', findRegex: '^old$', replaceString: 'same output' },
+        { id: '8bfa5f6c-7d3c-4b2a-9d1e-0f1a2b3c4d5e', scriptName: 'Stable', findRegex: '^same$', replaceString: 'same' },
+    ] } } };
+    const newCard = { data: { first_mes: 'same', extensions: { regex_scripts: [
+        { id: uuid2, scriptName: 'Matcher', findRegex: '^new$', replaceString: 'same output' },
+        { id: '9c0e6a1d-8f4b-4c3d-a2e1-1b2c3d4e5f60', scriptName: 'Stable', findRegex: '^same$', replaceString: 'same' },
+    ] } } };
+    const { root } = mountGreetingDom(t, oldCard.data, newCard.data);
+    const settings = root.querySelector('[data-replace-section-body="settings"]');
+    assert.doesNotMatch(settings.textContent, new RegExp(`${uuid1}|${uuid2}`));
+    assert.match(settings.textContent, /匹配正则：\^old\$ → \^new\$/);
+    assert.match(settings.textContent, /仅内部编号变化，规则内容未变/);
 });
 
 test('dense one-sided greeting is fully visible by default without an expand control', t => {
@@ -754,4 +860,5 @@ test('dense one-sided greeting is fully visible by default without an expand con
     const emptySummary = summaries.find(summary => summary.textContent.includes('内置脚本'));
     assert.ok(emptySummary.classList.contains('is-empty'));
     assert.equal(emptySummary.parentElement.hasAttribute('open'), false);
+    assert.equal(emptySummary.parentElement.hidden, true, 'zero-count groups stay hidden in the all filter');
 });

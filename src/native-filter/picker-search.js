@@ -1,3 +1,5 @@
+import { isDesktopAutoFocusAllowed } from '../panel-window.js';
+
 export function pickerSearchHtml(id, placeholder, label) {
     return `
         <div class="wbo-search-wrap wbo-mp-search-wrap wbo-picker-search">
@@ -7,7 +9,6 @@ export function pickerSearchHtml(id, placeholder, label) {
         </div>
     `;
 }
-
 export function bindPickerSearch(input, update) {
     const clear = input.parentElement.querySelector('.wbo-mp-search-clear');
     let composing = false;
@@ -28,6 +29,6 @@ export function bindPickerSearch(input, update) {
         if (composing) return;
         input.value = '';
         sync(true);
-        input.focus({ preventScroll: true });
+        if (isDesktopAutoFocusAllowed()) input.focus({ preventScroll: true });
     });
 }

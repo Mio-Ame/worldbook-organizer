@@ -316,11 +316,11 @@ export function summarizeReplacementEntries(pairs) {
 }
 
 const REPLACEMENT_SETTING_FIELDS = Object.freeze([
-    'description', 'personality', 'scenario', 'system_prompt', 'post_history_instructions',
+    'description', 'personality', 'scenario', 'system_prompt', 'post_history_instructions', 'mes_example',
 ]);
 const REPLACEMENT_SETTING_LABELS = Object.freeze({
     description: '角色描述', personality: '性格', scenario: '场景',
-    system_prompt: '系统提示', post_history_instructions: '历史后指令',
+    system_prompt: '系统提示', post_history_instructions: '历史后指令', mes_example: '示例对话',
 });
 
 function replacementCardData(card) {
@@ -791,11 +791,16 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
     const newGreetings = cardGreetingSource(result);
     const greetingPairs = alignReplacementGreetings(oldCard, newCard, parseTags);
     let firstMes = newGreetings[0] ?? '';
-    const alts = newGreetings.slice(1);
+    let alts = newGreetings.slice(1);
     const appended = [];
+    const skippedNewGreetingIndexes = new Set();
     const invalidGreetingUids = [];
     for (const pair of greetingPairs) {
         const choice = choices.greetings?.[pair.key] || (pair.newIndex >= 0 ? 'new' : 'skip');
+        if (pair.newIndex > 0 && pair.oldIndex < 0 && choice === 'skip') {
+            skippedNewGreetingIndexes.add(pair.newIndex - 1);
+            continue;
+        }
         if (choice !== 'old' || pair.oldIndex < 0) continue;
         const rewritten = replaceGreetingUidTags(oldGreetings[pair.oldIndex], uidMap, targetUids);
         for (const item of rewritten.invalidUids) invalidGreetingUids.push({ greetingKey: pair.key, ...item });
@@ -803,6 +808,7 @@ export function composeReplacementCharacterCard({ oldCard, newCard, choices = {}
         else if (pair.newIndex > 0) alts[pair.newIndex - 1] = rewritten.text;
         else appended.push({ oldIndex: pair.oldIndex, text: rewritten.text });
     }
+    if (skippedNewGreetingIndexes.size) alts = alts.filter((_, index) => !skippedNewGreetingIndexes.has(index));
     appended.sort((a, b) => a.oldIndex - b.oldIndex).forEach((item) => alts.push(item.text));
     if ('first_mes' in newData || !('first_mes' in result)) newData.first_mes = firstMes;
     else result.first_mes = firstMes;

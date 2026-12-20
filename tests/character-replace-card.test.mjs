@@ -146,3 +146,39 @@ test('CRLF and LF are equivalent inside regex and embedded-script fields', () =>
     assert.equal(sections.regex[0].status, 'same');
     assert.equal(sections.tavern[0].status, 'same');
 });
+
+test('new-only greetings and scripts can be skipped and mes_example can retain the old value', () => {
+    const oldCard = { data: {
+        first_mes: '旧首条', mes_example: '旧示例对话', extensions: { regex_scripts: [], tavern_helper: { scripts: [] } },
+    } };
+    const newCard = { data: {
+        first_mes: '新首条', mes_example: '新版示例对话',
+        alternate_greetings: ['新增备选开场白'],
+        extensions: {
+            regex_scripts: [{ id: 'new-rx', scriptName: '新增正则', findRegex: 'a' }],
+            tavern_helper: { scripts: [{ type: 'script', id: 'new-th', name: '新增内置脚本', content: 'script' }] },
+        },
+    } };
+    const greetings = alignReplacementGreetings(oldCard, newCard);
+    const addedGreeting = greetings.find(row => row.status === 'newOnly');
+    const sections = getReplacementScriptSections(oldCard, newCard);
+    const composed = composeReplacementCharacterCard({
+        oldCard, newCard,
+        choices: {
+            greetings: { [addedGreeting.key]: 'skip' },
+            settings: { mes_example: 'old' },
+            scripts: { regex: { [sections.regex[0].key]: 'skip' }, tavern: { [sections.tavern[0].key]: 'skip' } },
+        },
+    });
+    assert.deepEqual(composed.card.data.alternate_greetings, [], 'a skipped added alternate is removed from the new card');
+    assert.equal(composed.card.data.mes_example, '旧示例对话');
+    assert.deepEqual(composed.card.data.extensions.regex_scripts, []);
+    assert.deepEqual(composed.card.data.extensions.tavern_helper.scripts, []);
+
+    const firstGreeting = composeReplacementCharacterCard({
+        oldCard: { data: {} }, newCard: { data: { first_mes: 'first', alternate_greetings: ['alt'] } },
+        choices: { greetings: { 'g-o-1-n0': 'skip', 'g-o-1-n1': 'skip' } },
+    });
+    assert.equal(firstGreeting.card.data.first_mes, 'first', 'the first greeting cannot be skipped');
+    assert.deepEqual(firstGreeting.card.data.alternate_greetings, []);
+});
