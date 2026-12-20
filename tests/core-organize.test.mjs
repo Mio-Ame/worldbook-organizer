@@ -558,7 +558,9 @@ test('manifest version strictly matches STYLE_ASSET_VERSION and host memory/brid
             return true;
         },
     };
-    globalThis.fetch = async (url) => {
+    const diskNames = new Set(['OldBook']);
+    globalThis.fetch = async (url, opts = {}) => {
+        const body = opts?.body ? JSON.parse(opts.body) : {};
         if (url === '/api/characters/get') {
             return {
                 ok: true,
@@ -579,7 +581,15 @@ test('manifest version strictly matches STYLE_ASSET_VERSION and host memory/brid
                 }),
             };
         }
-        if (url === '/api/worldinfo/edit' || url === '/api/worldinfo/delete') {
+        if (url === '/api/worldinfo/list') {
+            return { ok: true, json: async () => [...diskNames].map((file_id) => ({ file_id })) };
+        }
+        if (url === '/api/worldinfo/edit') {
+            diskNames.add(body.name);
+            return { ok: true, json: async () => ({}) };
+        }
+        if (url === '/api/worldinfo/delete') {
+            diskNames.delete(body.name);
             return { ok: true, json: async () => ({}) };
         }
         return { ok: false, status: 404, json: async () => ({}) };
@@ -887,6 +897,9 @@ test('mid-batch realRenameWorldbook rollback succeeds with stale world_names, re
     };
     globalThis.fetch = async (url, opts) => {
         const body = opts?.body ? JSON.parse(opts.body) : {};
+        if (url === '/api/worldinfo/list') {
+            return { ok: true, json: async () => [...diskBooks.keys()].map((file_id) => ({ file_id })) };
+        }
         if (url === '/api/worldinfo/get') {
             const payload = diskBooks.get(body.name);
             return payload ? { ok: true, json: async () => deepClone(payload) } : { ok: false, status: 404, json: async () => ({}) };

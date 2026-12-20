@@ -11,6 +11,7 @@ import {
     scheduleBatchWorldbookExportUrlCleanup,
     validateBatchImportFiles,
 } from '../src/batch-worldbook-io.js';
+import { validateWorldbookFileName } from '../src/core/worldbook-name.js';
 import * as host from '../src/host.js';
 
 const book = (name, extra = {}) => ({ name, entries: { 0: { uid: 0, comment: name, content: 'body' } }, ...extra });
@@ -170,6 +171,108 @@ test('host batch saver rechecks disk conflicts under the worldbook write lock', 
     assert.equal(stale.ok, false);
     assert.match(stale.error, /状态发生变化/);
     assert.equal(writes.length, 1);
+});
+
+test('host import and create writes stop when both fresh directory sources fail', async (t) => {
+    const writes = [];
+    const context = {
+        extensionSettings: { worldbook_organizer: {} },
+        getWorldInfoNames: () => ['Stale', 'Embedded'],
+        convertCharacterBook: (value) => value,
+        saveWorldInfo: async (name, payload) => writes.push([name, payload]),
+        updateWorldInfoList: async () => {},
+    };
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => {
+        if (previousTavern === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = previousTavern;
+    });
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        if (url !== '/api/worldinfo/list' && url !== '/api/settings/get') throw new Error(`Unexpected endpoint: ${url}`);
+        return new Response('', { status: 503 });
+    });
+
+    const imported = await host.saveWorldbookFromImport('Stale', book('Stale'), { deferRefresh: true });
+    assert.equal(imported.ok, false);
+    assert.match(imported.error, /无法核对最新世界书目录/);
+    const created = await host.createEmptyWorldbookDirect('New Book');
+    assert.equal(created.ok, false);
+    assert.match(created.error, /无法核对最新世界书目录/);
+    const embedded = await host.ensureEmbeddedWorldbookSaved('Embedded', { entries: { 0: { uid: 0 } } });
+    assert.equal(embedded.status, 'failed');
+    assert.match(embedded.error, /无法核对最新世界书目录/);
+    assert.deepEqual(writes, [], 'stale host memory never authorizes a worldbook write');
+});
+
+test('overwrite requires an exact unique target and export preserves real empty books', async (t) => {
+    const writes = [];
+    const context = {
+        extensionSettings: { worldbook_organizer: {} },
+        getWorldInfoNames: () => ['Book', 'book'],
+        saveWorldInfo: async (name) => writes.push(name),
+        updateWorldInfoList: async () => {},
+    };
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => {
+        if (previousTavern === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = previousTavern;
+    });
+    t.mock.method(globalThis, 'fetch', async (url) => {
+        if (url !== '/api/worldinfo/list') throw new Error(`Unexpected endpoint: ${url}`);
+        return Response.json([{ file_id: 'Book' }, { file_id: 'book' }]);
+    });
+    const ambiguous = await host.saveWorldbookFromImport('Book', book('replacement'), {
+        deferRefresh: true, batchConflictCheck: true, expectedExistingName: 'Book',
+    });
+    assert.equal(ambiguous.ok, false);
+    assert.match(ambiguous.error, /状态发生变化/);
+    assert.deepEqual(writes, []);
+
+    let loads = 0;
+    const rejected = await exportWorldbooksSequentially(['Book'], {
+        existingNames: ['Book', 'book'],
+        loadWorldbook: async () => { loads += 1; return { entries: {} }; },
+        yieldBetween: false,
+    });
+    assert.equal(loads, 0, 'an ambiguous case-folded identifier is rejected before loading');
+    assert.match(rejected.failed[0].error, /标识已变化、不唯一/);
+
+    const empty = await exportWorldbooksSequentially(['Empty'], {
+        existingNames: ['Empty'],
+        loadWorldbook: async () => ({ entries: {} }),
+        yieldBetween: false,
+    });
+    assert.equal(empty.blob.type, 'application/json');
+    assert.deepEqual(JSON.parse(await empty.blob.text()).entries, {}, 'a genuinely empty book remains exportable');
+});
+
+test('reserved device names are rejected on import and sanitized on export', () => {
+    for (const name of ['CON', 'nul.txt', 'COM1', 'LPT³']) {
+        assert.equal(validateWorldbookFileName(name).ok, false, `${name} is reserved on Windows`);
+    }
+    for (const name of ['CON', 'nul.txt', 'COM1', 'LPT³']) {
+        assert.doesNotMatch(sanitizeExportFilename(name), /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i);
+    }
+});
+
+test('oversized export is rejected before JSON.stringify creates the output string', async (t) => {
+    const originalStringify = JSON.stringify;
+    let stringifyCalls = 0;
+    JSON.stringify = function countedStringify(...args) {
+        stringifyCalls += 1;
+        return originalStringify.apply(this, args);
+    };
+    t.after(() => { JSON.stringify = originalStringify; });
+    const result = await exportWorldbooksSequentially(['Large'], {
+        loadWorldbook: async () => book('Large', { 0: { uid: 0, content: 'x'.repeat(4096) } }),
+        limits: { maxFiles: 1, maxFileBytes: 256, maxTotalBytes: 256, maxZipBytes: 512 },
+        yieldBetween: false,
+    });
+    assert.equal(result.blob, null);
+    assert.match(result.failed[0].error, /导出文件超过上限/);
+    assert.equal(stringifyCalls, 0, 'the bounded estimator rejects before allocating the serialized JSON');
 });
 
 test('batch import assigns groups and reports independent parse/save failures', async () => {

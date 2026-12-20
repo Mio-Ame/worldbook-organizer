@@ -35,6 +35,7 @@ import { pushCrumb } from './core/crumbs.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
+import { validateWorldbookFileName } from './core/worldbook-name.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 
@@ -1401,7 +1402,7 @@ export async function scanShallowCharactersInBatches(targets, { onProgress, onCh
  *
  * @param {string} avatar
  * @param {{ worldNamesSet?: Set<string>, deferRefresh?: boolean, renameOnConflict?: boolean, onlyWhenMissing?: boolean, customTargetName?: string, settings?: Record<string, any> | null }} [opts]
- * @returns {Promise<{ status: 'imported' | 'exists' | 'nobook' | 'failed', name?: string, originalName?: string, renamed?: boolean, error?: string }>}
+ * @returns {Promise<{ status: 'imported' | 'exists' | 'nobook' | 'failed', name?: string, originalName?: string, renamed?: boolean, saved?: boolean, error?: string }>}
  */
 export async function importEmbeddedWorldbookForCharacter(avatar, {
     worldNamesSet,
@@ -1449,10 +1450,6 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
             : '';
         if (matchedEmbedded) return { status: 'exists', name: matchedEmbedded };
     }
-    if (!renameOnConflict) {
-        const matchedBase = findCaseInsensitiveName(baseName, existingNames);
-        if (matchedBase) return { status: 'exists', name: matchedBase };
-    }
 
     const cleanCustomName = String(customTargetName ?? '').trim();
     const suffixOpts = normalizeSuffixOptionsFromSettings(settings || getSettings());
@@ -1473,16 +1470,20 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
     for (let attempt = 0; attempt < 3; attempt += 1) {
         let retryName = '';
         const lockedResult = await withWorldbookWriteLock(targetName, async () => {
+            let worldbookSaved = false;
             try {
-                const diskNames = await fetchLatestWorldbookNamesForConflict();
+                const directoryNames = await fetchWorldbookDirectoryNames();
+                if (!Array.isArray(directoryNames)) {
+                    return { status: 'failed', name: targetName, error: '无法核对最新世界书目录，已阻止内嵌导入写入' };
+                }
                 const latestNames = new Set([
                     ...(worldNamesSet || []),
                     ...getWorldNames(),
-                    ...(Array.isArray(diskNames) ? diskNames : []),
+                    ...directoryNames,
                 ]);
                 const liveListPre = Array.isArray(ctx?.characters) ? ctx.characters : [];
                 const liveCharPre = liveListPre.find((c) => c?.avatar === avatar) || charObj;
-                const liveBoundPre = String(liveCharPre?.data?.extensions?.world || boundName || '').trim();
+                const liveBoundPre = String(liveCharPre?.data?.extensions?.world ?? '').trim();
 
                 if (onlyWhenMissing) {
                     const matchedBound = liveBoundPre ? findCaseInsensitiveName(liveBoundPre, latestNames) : '';
@@ -1508,24 +1509,35 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
                     return { status: 'failed', name: targetName, error: `目标世界书「${targetConflict}」已存在` };
                 }
 
+                const targetCheck = validateWorldbookFileName(targetName);
+                if (!targetCheck.ok) return { status: 'failed', name: targetName, error: targetCheck.error };
+
                 const clonedBook = typeof structuredClone === 'function'
                     ? structuredClone(book)
                     : JSON.parse(JSON.stringify(book));
                 const converted = convertFn(clonedBook);
                 await saveFn(targetName, converted, true);
+                worldbookSaved = true;
                 if (!deferRefresh && typeof updateListFn === 'function') {
                     await updateListFn();
                 }
 
                 const liveBoundBeforeWrite = String(
                     ((Array.isArray(ctx?.characters) ? ctx.characters.find((c) => c?.avatar === avatar) : null) || charObj)
-                        ?.data?.extensions?.world || boundName || '',
+                        ?.data?.extensions?.world ?? '',
                 ).trim();
                 if (liveBoundBeforeWrite !== targetName) {
                     const bindOutcome = await withCharacterWorldbookBindingLock(avatar, async () => {
                         const liveList = Array.isArray(ctx?.characters) ? ctx.characters : [];
                         const liveChid = liveList.findIndex((c) => c?.avatar === avatar);
                         if (liveChid >= 0 && typeof ctx?.writeExtensionField === 'function') {
+                            const livePrimary = String(liveList[liveChid]?.data?.extensions?.world ?? '').trim();
+                            if (livePrimary !== boundName) {
+                                return {
+                                    status: 'failed', saved: true, name: targetName,
+                                    error: '世界书已保存，但角色绑定已变化；保留当前绑定，未改绑。',
+                                };
+                            }
                             await ctx.writeExtensionField(liveChid, 'world', targetName);
                             const currentList = Array.isArray(ctx?.characters) ? ctx.characters : liveList;
                             const updatedIdx = currentList[liveChid]?.avatar === avatar
@@ -1555,12 +1567,15 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
                             }
                             const bindRes = await bindWorldbookToCharacter(avatar, targetName, {
                                 kind: 'primary',
-                                expectedPrimary: liveBoundBeforeWrite,
+                                expectedPrimary: boundName,
                                 settings: settings || getSettings(),
                                 _bypassPendingLock: true,
                             });
                             if (!bindRes.ok) {
-                                return { status: 'failed', name: targetName, error: bindRes.error || '世界书已保存，但绑定角色失败' };
+                                return {
+                                    status: 'failed', saved: true, name: targetName,
+                                    error: `世界书已保存，但绑定角色失败：${bindRes.error || '请重新核对角色绑定后重试'}`,
+                                };
                             }
                         }
                         return null;
@@ -1575,7 +1590,13 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
                     renamed: targetName !== baseName,
                 };
             } catch (err) {
-                return { status: 'failed', name: targetName, error: String(err?.message || err) };
+                const detail = String(err?.message || err);
+                return {
+                    status: 'failed',
+                    ...(worldbookSaved ? { saved: true } : {}),
+                    name: targetName,
+                    error: worldbookSaved ? `世界书已保存，但后续刷新或绑定失败：${detail}` : detail,
+                };
             }
         });
         if (lockedResult) return lockedResult;
@@ -1596,11 +1617,12 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
  */
 export async function saveWorldbookFromImport(worldName, payload, {
     deferRefresh = false,
-    batchConflictCheck = false,
+    batchConflictCheck = true,
     expectedExistingName = '',
 } = {}) {
     const clean = String(worldName ?? '').trim();
-    if (!clean) return { ok: false, error: '世界书名称为空' };
+    const nameCheck = validateWorldbookFileName(clean);
+    if (!nameCheck.ok) return { ok: false, error: nameCheck.error };
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || !payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
         return { ok: false, error: '世界书 JSON 缺少有效的 entries 字段' };
@@ -1624,11 +1646,14 @@ export async function saveWorldbookFromImport(worldName, payload, {
                 const liveName = directoryNames.find((name) => String(name).trim().toLocaleLowerCase() === clean.toLocaleLowerCase()) || '';
                 const expected = String(expectedExistingName ?? '').trim();
                 if (expected) {
-                    if (!liveName || liveName.toLocaleLowerCase() !== expected.toLocaleLowerCase()) {
+                    if (clean !== expected || !hasUniqueExactWorldbookName(directoryNames, expected)) {
                         return { ok: false, name: clean, error: '已确认覆盖的世界书状态发生变化，已阻止写入' };
                     }
                 } else if (liveName) {
-                    return { ok: false, name: clean, conflict: true, conflictName: liveName, error: '导入期间出现同名世界书，已阻止覆盖；请重试' };
+                    return {
+                        ok: false, name: clean, conflict: true, conflictName: liveName, directoryNames,
+                        error: '导入期间出现同名世界书，已阻止覆盖；请重试',
+                    };
                 }
             }
             const copy = deepClone(payload);
@@ -1654,7 +1679,8 @@ export async function saveWorldbookFromImport(worldName, payload, {
  */
 export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
     const clean = String(worldName ?? '').trim();
-    if (!clean || !characterBook || typeof characterBook !== 'object') {
+    const nameCheck = validateWorldbookFileName(clean);
+    if (!nameCheck.ok || !characterBook || typeof characterBook !== 'object') {
         return { status: 'invalid' };
     }
     const entries = characterBook.entries;
@@ -1668,10 +1694,6 @@ export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
     const ctx = getHostContext();
     await ensureWorldInfoModule();
     const lowerClean = clean.toLowerCase();
-    const quickExisting = getWorldNames().find((name) => String(name ?? '').trim().toLowerCase() === lowerClean);
-    if (quickExisting) {
-        return { status: 'exists', name: quickExisting };
-    }
 
     const convertFn = _worldInfoModule?.convertCharacterBook || ctx?.convertCharacterBook;
     const saveFn = ctx?.saveWorldInfo || _worldInfoModule?.saveWorldInfo;
@@ -1681,7 +1703,10 @@ export async function ensureEmbeddedWorldbookSaved(worldName, characterBook) {
     }
 
     return withWorldbookWriteLock(clean, async () => {
-        const names = (await fetchLatestWorldbookNamesForConflict()) || getWorldNames();
+        const names = await fetchWorldbookDirectoryNames();
+        if (!Array.isArray(names)) {
+            return { status: 'failed', error: '无法核对最新世界书目录，已阻止内嵌导入写入' };
+        }
         const existing = names.find((name) => String(name ?? '').trim().toLowerCase() === lowerClean);
         if (existing) {
             return { status: 'exists', name: existing };
@@ -2110,21 +2135,24 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         return { ok: false, error: '暂不支持仅修改大小写重命名，避免大小写不敏感文件系统误删原文件' };
     }
 
-    // Sanitize illegal filename chars conservatively
-    if (/[\\/:*?"<>|]/.test(cleanNew)) {
-        return { ok: false, error: '文件名不能包含 \\ / : * ? " < > |' };
-    }
+    const newNameCheck = validateWorldbookFileName(cleanNew);
+    if (!newNameCheck.ok) return { ok: false, error: newNameCheck.error };
 
     const ctx = getHostContext();
     await ensureWorldInfoModule();
     await ensurePowerUserModule();
 
-    const existingNames = existingNamesSet || new Set(getWorldNames());
-    const localConflict = findCaseInsensitiveName(cleanNew, existingNames);
+    const localConflict = existingNamesSet ? findCaseInsensitiveName(cleanNew, existingNamesSet) : '';
     if (localConflict) {
         return { ok: false, error: `已存在同名世界书「${localConflict}」（不区分大小写）` };
     }
-    const diskNames = await fetchLatestWorldbookNamesForConflict();
+    const diskNames = await fetchWorldbookDirectoryNames();
+    if (!Array.isArray(diskNames)) {
+        return { ok: false, error: '无法核对最新世界书目录，已阻止重命名写入' };
+    }
+    if (!hasUniqueExactWorldbookName(diskNames, cleanOld)) {
+        return { ok: false, error: `原世界书「${cleanOld}」已不存在或标识不唯一，已阻止重命名` };
+    }
     const diskConflict = findCaseInsensitiveName(cleanNew, diskNames);
     if (diskConflict) {
         return { ok: false, error: `已存在同名世界书「${diskConflict}」（不区分大小写）` };
@@ -2149,6 +2177,19 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
         if (!saveRes.ok) throw new Error(`HTTP ${saveRes.status}`);
     } catch (err) {
         return { ok: false, error: `写入新世界书失败：${err?.message || err}` };
+    }
+    const afterCreateNames = await fetchWorldbookDirectoryNames();
+    if (!Array.isArray(afterCreateNames)
+        || !hasUniqueExactWorldbookName(afterCreateNames, cleanOld)
+        || !hasUniqueExactWorldbookName(afterCreateNames, cleanNew)) {
+        if (existingNamesSet && Array.isArray(afterCreateNames)
+            && hasUniqueExactWorldbookName(afterCreateNames, cleanNew)) existingNamesSet.add(cleanNew);
+        return {
+            ok: false,
+            migratedToNew: Array.isArray(afterCreateNames) && hasUniqueExactWorldbookName(afterCreateNames, cleanNew),
+            error: '无法重新核对重命名后的世界书目录，已保留原世界书并阻止后续改绑与删除',
+            migrated: { chars: 0, extras: 0, personas: 0, currentChat: false, globalActive: false },
+        };
     }
     // Release potentially large worldbook payload immediately for mobile GC before list refresh
     data = null;
@@ -2276,6 +2317,17 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
     }
 
     // Delete the old file and refresh the host list (deferred in batch mode).
+    const beforeDeleteNames = await fetchWorldbookDirectoryNames();
+    if (!Array.isArray(beforeDeleteNames)
+        || !hasUniqueExactWorldbookName(beforeDeleteNames, cleanOld)
+        || !hasUniqueExactWorldbookName(beforeDeleteNames, cleanNew)) {
+        return {
+            ok: false,
+            migratedToNew: true,
+            error: '无法重新核对重命名后的世界书目录，已阻止删除原世界书',
+            migrated,
+        };
+    }
     try {
         const delRes = await fetch('/api/worldinfo/delete', {
             method: 'POST',
@@ -3379,19 +3431,14 @@ export async function undoWorldbookStitchDirect(undoRecord) {
  */
 export async function createEmptyWorldbookDirect(worldName) {
     const clean = String(worldName ?? '').trim();
-    if (!clean) return { ok: false, error: '世界书名称不能为空' };
-    if (/[\\/:*?"<>|]/.test(clean)) {
-        return { ok: false, error: '世界书名称不能包含 \\ / : * ? " < > |' };
-    }
-    const existing = getWorldNames();
-    const conflict = existing.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
-    if (conflict) {
-        return { ok: false, error: `已存在同名世界书「${conflict}」` };
-    }
+    const nameCheck = validateWorldbookFileName(clean);
+    if (!nameCheck.ok) return { ok: false, error: nameCheck.error };
 
     return withWorldbookWriteLock(clean, async () => {
-        const freshNames = await fetchLatestWorldbookNamesForConflict();
-        const namesForConflict = freshNames || getWorldNames();
+        const namesForConflict = await fetchWorldbookDirectoryNames();
+        if (!Array.isArray(namesForConflict)) {
+            return { ok: false, error: '无法核对最新世界书目录，已阻止新建写入' };
+        }
         const conflictInside = namesForConflict.find((n) => String(n ?? '').trim().toLowerCase() === clean.toLowerCase());
         if (conflictInside) {
             return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
