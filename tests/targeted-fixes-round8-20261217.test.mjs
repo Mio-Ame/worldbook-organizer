@@ -5,6 +5,15 @@ import { installMockNativeFilterDom } from './core-prelude.mjs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
 test('gallery replacement reader accepts only original PNG cards with character metadata', async () => {
     const { readReplacementCardFile } = await import('../src/character-replace-card.js');
     const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Hero', extensions: {}, character_book: { entries: [] } } };
@@ -14,6 +23,7 @@ test('gallery replacement reader accepts only original PNG cards with character 
         new DataView(blob.buffer).setUint32(0, data.length);
         blob.set(Buffer.from(type), 4);
         blob.set(data, 8);
+        new DataView(blob.buffer).setUint32(blob.length - 4, crc32(blob.subarray(4, blob.length - 4)));
         return blob;
     };
     const data = Buffer.from('chara\0' + Buffer.from(JSON.stringify(card)).toString('base64'));

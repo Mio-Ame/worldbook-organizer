@@ -49,6 +49,21 @@ function tEXt(key, value) {
     return chunk('tEXt', encoder.encode(`${key}\0${value}`));
 }
 
+function iTXt(key, value) {
+    const keyword = encoder.encode(key);
+    const text = encoder.encode(value);
+    const data = new Uint8Array(keyword.length + 5 + text.length);
+    let offset = 0;
+    data.set(keyword, offset); offset += keyword.length;
+    data[offset++] = 0;
+    data[offset++] = 0;
+    data[offset++] = 0;
+    data[offset++] = 0;
+    data[offset++] = 0;
+    data.set(text, offset);
+    return chunk('iTXt', data);
+}
+
 function cardText(card) {
     return Buffer.from(JSON.stringify(card), 'utf8').toString('base64');
 }
@@ -154,6 +169,17 @@ test('PNG reads prefer V3 metadata independent of chunk order and preserve ancil
     assert.deepEqual(cards.map(metadataFromChunk), [outputPreview.card, outputPreview.card]);
 });
 
+test('iTXt-only cards keep readable metadata and valid CRCs when the binding is rewritten', async () => {
+    const source = { spec: 'chara_card_v3', data: { name: 'iTXt source', extensions: { marker: true } } };
+    const incoming = await readReplacementCard(png(iTXt('ccv3', cardText(source))));
+    const prepared = prepareReplacementFile(incoming, 'iTXt merged book');
+    const reread = await readReplacementCard(prepared);
+    assert.equal(reread.card.data.extensions.world, 'iTXt merged book');
+    assert.equal(reread.card.data.extensions.marker, true);
+    assert.deepEqual(reread.chunks.filter((item) => item.key === 'ccv3').map((item) => item.type), ['iTXt']);
+    assert.ok(reread.chunks.every((item) => item.crcValid), 'every written PNG chunk must retain a valid CRC');
+});
+
 test('damaged text metadata is skipped while a later sound tEXt card remains readable', async () => {
     const damagedCard = tEXt('ccv3', '%%not-valid-base64%%');
     const noSeparator = chunk('tEXt', encoder.encode('broken card metadata without NUL'));
@@ -191,7 +217,7 @@ test('UID mapping uses exact content matches and explicit left-to-right migratio
     assert.deepEqual([...map], [['4', '14'], ['8', '777'], ['99', '19']]);
     assert.deepEqual([...getReplacementUidTargetSet({ entries: {
         a: { uid: 14 }, b: { uid: 18 }, c: { comment: 'implicit key UID' },
-    } })].sort(), ['14', '18', '2']);
+    } })].sort(), ['14', '18', 'c']);
 });
 
 test('fullwidth UID labels, multiple and nested comments rewrite mappings and same-number collisions safely', () => {

@@ -19,6 +19,43 @@ function worldNameOf(card) {
     return String(card?.data?.extensions?.world || '').trim();
 }
 
+function sameReplacementSnapshot(left, right) {
+    if (Object.is(left, right)) return true;
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+    const leftArray = Array.isArray(left);
+    if (leftArray !== Array.isArray(right)) return false;
+    if (leftArray) {
+        if (left.length !== right.length) return false;
+        for (let index = 0; index < left.length; index++) {
+            if (!sameReplacementSnapshot(left[index], right[index])) return false;
+        }
+        return true;
+    }
+    const leftKeys = Object.keys(left);
+    const rightKeys = Object.keys(right);
+    if (leftKeys.length !== rightKeys.length) return false;
+    for (const key of leftKeys) {
+        if (!Object.hasOwn(right, key) || !sameReplacementSnapshot(left[key], right[key])) return false;
+    }
+    return true;
+}
+
+function replacementUidIdentity(value) {
+    const raw = String(value ?? '').trim();
+    const numeric = Number(raw);
+    return raw && Number.isSafeInteger(numeric) && numeric >= 0 ? `n:${numeric}` : `s:${raw}`;
+}
+
+function replacementCardSnapshot(card) {
+    return {
+        spec: card?.spec ?? null,
+        spec_version: card?.spec_version ?? null,
+        name: card?.name ?? null,
+        character_book: card?.character_book ?? null,
+        data: card?.data ?? null,
+    };
+}
+
 function hasUsableEmbeddedEntries(book) {
     const entries = book?.entries;
     return Array.isArray(entries)
@@ -87,10 +124,11 @@ function splitReplacementOldBook(oldBook) {
     const skippedEntries = [];
     const isSkipped = (entry) => Boolean(entry) && typeof entry === 'object' && isReplacementDatabaseProjection(entry);
     if (Array.isArray(entries)) {
-        const keptEntries = entries.filter((entry, index) => {
-            if (!isSkipped(entry)) return true;
-            skippedEntries.push({ key: String(entry.uid ?? index), entry: deepClone(entry) });
-            return false;
+        const keptEntries = entries.slice();
+        entries.forEach((entry, index) => {
+            if (!isSkipped(entry)) return;
+            skippedEntries.push({ key: String(index), entry: deepClone(entry) });
+            delete keptEntries[index];
         });
         return {
             compareBook: { ...oldBook, entries: keptEntries },
@@ -117,23 +155,39 @@ function preserveSkippedReplacementEntries(oldDraft, skippedEntries) {
     if (!Array.isArray(skippedEntries) || skippedEntries.length === 0) return oldDraft;
     const draft = deepClone(oldDraft && typeof oldDraft === 'object' ? oldDraft : { entries: {} });
     const entries = draft.entries && typeof draft.entries === 'object' ? draft.entries : {};
-    const existingUids = new Set(Object.entries(entries).map(([key, entry]) => String(entry?.uid ?? key)));
+    const existingUids = new Set();
+    for (const [key, entry] of Object.entries(entries)) {
+        existingUids.add(replacementUidIdentity(entry?.uid ?? key));
+    }
+    const skippedUids = new Set();
+    for (const { key, entry } of skippedEntries) {
+        const uid = String(entry?.uid ?? key);
+        const identity = replacementUidIdentity(uid);
+        if (existingUids.has(identity) || skippedUids.has(identity)) {
+            throw new Error(`隐藏的数据库动态条目 UID ${uid} 与草稿条目冲突，已阻止保存以免丢失动态数据。请撤销冲突迁入后重试。`);
+        }
+        skippedUids.add(identity);
+    }
     if (Array.isArray(entries)) {
         for (const { key, entry } of skippedEntries) {
-            const uid = String(entry?.uid ?? key);
-            if (existingUids.has(uid)) continue;
-            entries.push(deepClone(entry));
-            existingUids.add(uid);
+            const index = Number(key);
+            const copy = deepClone(entry);
+            if (Number.isSafeInteger(index) && index >= 0 && !Object.hasOwn(entries, String(index))) {
+                entries[index] = copy;
+            } else {
+                if (copy.uid == null) copy.uid = key;
+                entries.push(copy);
+            }
         }
     } else {
         for (const { key, entry } of skippedEntries) {
             const uid = String(entry?.uid ?? key);
-            if (existingUids.has(uid)) continue;
-            let targetKey = key;
+            let targetKey = String(key);
             let suffix = 1;
             while (Object.hasOwn(entries, targetKey)) targetKey = `__preserved_${uid}_${suffix++}`;
-            entries[targetKey] = deepClone(entry);
-            existingUids.add(uid);
+            const copy = deepClone(entry);
+            if (targetKey !== String(key) && copy.uid == null) copy.uid = key;
+            entries[targetKey] = copy;
         }
     }
     draft.entries = entries;
@@ -168,9 +222,12 @@ async function verifyOldReplacementSource(source) {
     ensureSameTarget(source.avatar);
     const card = await readOldReplacementCard(source.avatar);
     if (worldNameOf(card) !== source.boundName) throw new Error('旧卡绑定已变化，请重新对比。');
+    if (!source.oldCard?.data || !sameReplacementSnapshot(replacementCardSnapshot(card), replacementCardSnapshot(source.oldCard))) {
+        throw new Error('旧角色卡设定、开场白或脚本已变化，请重新对比后再保存，避免覆盖新修改。');
+    }
     const current = await readOldReplacementBook(card, await replacementBookConverter());
     const expectedOldBook = source.rawOldBook ?? source.oldBook;
-    if (current.oldBookFromBinding !== source.oldBookFromBinding || JSON.stringify(current.oldBook) !== JSON.stringify(expectedOldBook)) {
+    if (current.oldBookFromBinding !== source.oldBookFromBinding || !sameReplacementSnapshot(current.oldBook, expectedOldBook)) {
         throw new Error('旧书已变化，请重新对比。');
     }
     return card;
@@ -203,27 +260,34 @@ export async function commitReplacementOldBook(source, oldDraft) {
     if (!source.oldBookFromBinding) {
         const card = await readOldReplacementCard(source.avatar);
         const base = (card.data?.name || card.name || '旧卡') + '世界书';
-        const lockName = reserveReplacementBookName(base);
-        return withWorldbookWriteLock(lockName, async () => {
-            const latestNames = await fetchLatestWorldbookNamesForConflict();
-            const name = reserveReplacementBookName(base, latestNames);
-            await ensureNewReplacementBook(name);
-            await verifyOldReplacementSource(source);
-            await writeBook(name, draftToWrite);
-            const ctx = getHostContext();
-            const world = await ensureWorldInfoModule();
-            await (ctx?.updateWorldInfoList || world?.updateWorldInfoList)?.();
-            const result = await bindWorldbookToCharacter(source.avatar, name, {
-                kind: 'primary', expectedPrimary: source.boundName, settings: getSettings(),
+        let lockName = reserveReplacementBookName(base);
+        for (let attempt = 0; attempt < 12; attempt++) {
+            const outcome = await withWorldbookWriteLock(lockName, async () => {
+                const latestNames = await fetchLatestWorldbookNamesForConflict();
+                const name = reserveReplacementBookName(base, latestNames);
+                if (name !== lockName) return { retryWith: name };
+                await ensureNewReplacementBook(name);
+                await verifyOldReplacementSource(source);
+                await writeBook(name, draftToWrite);
+                const ctx = getHostContext();
+                const world = await ensureWorldInfoModule();
+                await (ctx?.updateWorldInfoList || world?.updateWorldInfoList)?.();
+                const result = await bindWorldbookToCharacter(source.avatar, name, {
+                    kind: 'primary', expectedPrimary: source.boundName, settings: getSettings(),
+                });
+                if (!result.ok) throw new Error('草稿已另存为「' + name + '」，绑定失败。' + (result.error || ''));
+                return { result: { name, rawBook: deepClone(draftToWrite) } };
             });
-            if (!result.ok) throw new Error('草稿已另存为「' + name + '」，绑定失败。' + (result.error || ''));
-            return { name };
-        });
+            if (outcome?.result) return outcome.result;
+            if (!outcome?.retryWith) throw new Error('世界书名称刚发生变化，请重新对比后重试。');
+            lockName = outcome.retryWith;
+        }
+        throw new Error('世界书名称持续发生变化，请重新对比后重试。');
     }
     return withWorldbookWriteLock(source.boundName, async () => {
         await verifyOldReplacementSource(source);
         await writeBook(source.boundName, draftToWrite);
-        return { name: source.boundName };
+        return { name: source.boundName, rawBook: deepClone(draftToWrite) };
     });
 }
 
@@ -318,13 +382,16 @@ export async function commitReplacementCard(source, incoming, newDraft, { card =
     const prepared = prepareReplacementFile(incoming, name, { card, avatarPreview });
     const replacementInput = { ...incoming, file: prepared, format: keepAvatar ? 'png' : incoming.format };
     return withWorldbookWriteLock(name, async () => {
+        let writeAttempted = false;
         let wroteBook = false;
         let importAttempted = false;
         await ensureNewReplacementBook(name);
         await verifyOldReplacementSource(source);
-        await writeBook(name, newDraft);
-        wroteBook = true;
         try {
+            writeAttempted = true;
+            await writeBook(name, newDraft);
+            wroteBook = true;
+            await verifyOldReplacementSource(source);
             importAttempted = true;
             const importResult = await importReplacementFile(ctx, source.avatar, prepared, replacementInput.format);
             if (importResult?.replaced === true) {
@@ -346,9 +413,11 @@ export async function commitReplacementCard(source, incoming, newDraft, { card =
             const chatRestored = await openCharacterChatFile(source.avatar, chat);
             return { name, chatRestored };
         } catch (err) {
-            const wrapped = new Error(err?.lorebookFailed
-                ? '合并世界书「' + name + '」已保存。' + err.message
-                : '合并世界书「' + name + '」已保存。' + (err?.message || '替换结果未确认。') + ' 请核对当前角色后再操作。');
+            const state = wroteBook
+                ? importAttempted ? `合并世界书「${name}」已保存。` : `合并世界书「${name}」已保存，但角色导入尚未开始。`
+                : `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。`;
+            const wrapped = new Error(state + (err?.message || '替换结果未确认。') + ' 请核对当前角色和世界书后再操作。');
+            wrapped.writeAttempted = writeAttempted;
             wrapped.wroteBook = wroteBook;
             wrapped.importAttempted = importAttempted;
             wrapped.lorebookFailed = Boolean(err?.lorebookFailed);

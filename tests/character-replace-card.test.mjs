@@ -7,6 +7,15 @@ const card = {
     data: { name: '测试角色', extensions: { other: true }, character_book: { entries: [] } },
 };
 
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+
 test('JSON preparation preserves card data and sets only the merged worldbook binding', async () => {
     const preview = await readReplacementCard(new File([JSON.stringify(card)], '角色.json'));
     const next = await prepareReplacementFile(preview, '合并书').text().then(JSON.parse);
@@ -23,6 +32,7 @@ test('PNG selects supported character metadata and can re-encode the binding', a
         new DataView(blob.buffer).setUint32(0, data.length);
         blob.set(Buffer.from(type), 4);
         blob.set(data, 8);
+        new DataView(blob.buffer).setUint32(blob.length - 4, crc32(blob.subarray(4, blob.length - 4)));
         return blob;
     };
     const data = Buffer.from('chara\0' + Buffer.from(JSON.stringify(card)).toString('base64'));
@@ -50,6 +60,18 @@ test('draft transfer preserves raw flags, allocates a new uid, and leaves the ba
     assert.equal(left.draft.entries[1].content, '新稿迁移');
     assert.equal(old.entries[1], undefined);
     assert.equal(incoming.entries[1], undefined);
+});
+
+test('replacement drafts reject duplicate effective UIDs before entries can target the wrong row', () => {
+    const payload = { entries: {
+        a: { uid: 7, comment: 'A', content: 'apple' },
+        b: { uid: 7, comment: 'B', content: 'melon' },
+    } };
+    assert.throws(() => createReplacementDraft(payload), (error) => {
+        assert.match(error.message, /重复的条目 UID 7/);
+        assert.match(error.message, /键「a」和「b」/);
+        return true;
+    });
 });
 
 test('stitch overview separates only-old, only-new and changed entries from identical entries', () => {
