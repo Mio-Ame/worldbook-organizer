@@ -43,6 +43,71 @@ import {
 } from './core.js';
 
 export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroupManager }) {
+    function openInlineGroupCreateRow(container) {
+        if (!(container instanceof HTMLElement) || !_callbacks) return;
+        const existing = container.querySelector('.wbo-inline-group-create');
+        if (existing instanceof HTMLElement) {
+            if (isDesktopAutoFocusAllowed()) existing.querySelector('input')?.focus({ preventScroll: true });
+            return;
+        }
+        const { settings } = _callbacks.getState();
+        let chosenColor = GROUP_COLOR_PALETTE[(settings.groups || []).length % GROUP_COLOR_PALETTE.length];
+        const row = document.createElement('form');
+        row.className = 'wbo-inline-group-create';
+        row.setAttribute('aria-label', '新建分组');
+        row.innerHTML = `
+            <input type="text" class="wbo-input" data-inline-group-name placeholder="分组名称" aria-label="分组名称" spellcheck="false">
+            <button type="button" class="wbo-inline-group-color" data-inline-group-color aria-label="切换分组颜色" title="切换分组颜色"><span aria-hidden="true"></span></button>
+            <button type="submit" class="wbo-btn wbo-btn-primary">创建</button>
+            <button type="button" class="wbo-btn" data-inline-group-cancel>取消</button>
+        `;
+        const groupBar = container.querySelector('.wbo-mgr-groupbar, .wbo-gm-toolbar');
+        if (groupBar?.parentElement === container) groupBar.insertAdjacentElement('afterend', row);
+        else container.appendChild(row);
+
+        const nameInput = row.querySelector('[data-inline-group-name]');
+        const colorButton = row.querySelector('[data-inline-group-color]');
+        const paintColor = () => {
+            if (!(colorButton instanceof HTMLElement)) return;
+            colorButton.style.setProperty('--wbo-inline-group-color', chosenColor);
+        };
+        paintColor();
+        colorButton?.addEventListener('click', () => {
+            const currentIndex = GROUP_COLOR_PALETTE.indexOf(chosenColor);
+            chosenColor = GROUP_COLOR_PALETTE[(currentIndex + 1) % GROUP_COLOR_PALETTE.length];
+            paintColor();
+        });
+        row.querySelector('[data-inline-group-cancel]')?.addEventListener('click', () => row.remove());
+        row.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (!_callbacks || !row.isConnected) return;
+            const name = String(nameInput?.value || '').trim();
+            if (!name) {
+                showToast('warning', '请输入分组名称');
+                if (isDesktopAutoFocusAllowed()) nameInput?.focus({ preventScroll: true });
+                return;
+            }
+            const current = _callbacks.getState().settings;
+            const duplicate = (current.groups || []).some((group) => group.name.trim().toLowerCase() === name.toLowerCase());
+            if (duplicate) {
+                showToast('warning', `已存在同名分组「${name}」，请换一个名称`);
+                if (isDesktopAutoFocusAllowed()) nameInput?.focus({ preventScroll: true });
+                return;
+            }
+            const created = addCustomGroup(current, { name, color: chosenColor });
+            if (current.activeFilterGroupId !== SPECIAL_GROUPS.DEFAULT && current.activeFilterGroupId !== SPECIAL_GROUPS.ALL) {
+                current.activeFilterGroupId = created.id;
+            }
+            row.remove();
+            await _callbacks.onMutation({ save: true });
+            panel.syncFloatingGroupManager?.();
+            showToast('success', `已新建分组「${name}」`);
+        });
+        if (nameInput instanceof HTMLInputElement && isDesktopAutoFocusAllowed()) {
+            nameInput.focus({ preventScroll: true });
+        }
+    }
+
     /**
      * Assign a worldbook to a target group (`customId`, `UNGROUPED`, or `CHARACTER`).
      */
@@ -147,11 +212,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         modal.innerHTML = `
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
-                <span class="wbo-modal-title">管理分组</span>
+                <span class="wbo-modal-title"><i class="fa-solid fa-layer-group wbo-modal-title-icon" aria-hidden="true"></i>管理分组</span>
                 <div class="wbo-modal-header-actions">
-                    <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="group-manager" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
-                        <i class="fa-solid fa-compress" aria-hidden="true"></i>
-                    </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-close" aria-label="关闭" title="关闭">
                         ${CLOSE_SVG}
                     </button>
@@ -423,7 +485,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
     });
 
         delSelBtn?.addEventListener('click', () => deleteGroupsByIds([...selectedGroupIds]));
-        modal.querySelector('#wbo-gm-new-btn')?.addEventListener('click', () => openCreateOrRenameGroupModal(null));
+        modal.querySelector('#wbo-gm-new-btn')?.addEventListener('click', () => openInlineGroupCreateRow(modal.querySelector('.wbo-pinned-top')));
         modal.querySelector('#wbo-gm-close-btn')?.addEventListener('click', (ev) => {
             ev.stopPropagation();
             closeFloatingGroupManager();
@@ -1379,6 +1441,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         openAliasNoteModal,
         openBatchMoveModal,
         openCreateOrRenameGroupModal,
+        openInlineGroupCreateRow,
         openManageGroupsModal,
         openMoveGroupModal,
     };

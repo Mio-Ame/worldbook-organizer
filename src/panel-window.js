@@ -1862,10 +1862,19 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         modal.style.setProperty('--wbo-stable-h', `${stableH}px`);
     }
 
+    const titleText = String(title || '');
+    const titleIcon = /分组/.test(titleText) ? 'fa-layer-group'
+        : /设置|选项/.test(titleText) ? 'fa-sliders'
+            : /搜索|查找/.test(titleText) ? 'fa-magnifying-glass'
+                : /删除|清理/.test(titleText) ? 'fa-trash-can'
+                    : /角色|卡片/.test(titleText) ? 'fa-user'
+                        : /导入|导出/.test(titleText) ? 'fa-arrow-right-arrow-left'
+                            : 'fa-book-open';
+
     modal.innerHTML = `
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
-                <span class="wbo-modal-title">${esc(title)}</span>
+                <span class="wbo-modal-title"><i class="fa-solid ${titleIcon} wbo-modal-title-icon" aria-hidden="true"></i>${esc(title)}</span>
                 <div class="wbo-modal-header-actions">
                     ${floating && !prompt ? `<button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="submodal:${esc(title || desktopWindowId || 'dialog')}" aria-label="还原窗口" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>

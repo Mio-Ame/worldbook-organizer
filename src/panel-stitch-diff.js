@@ -902,10 +902,15 @@ export function mountEntryCompareDiffView(root, {
         });
     }
 
-    function renderSideEditorColHtml(side, label, draft, canPersist, diff, differences) {
+    function renderSideEditorColHtml(side, label, draft, canPersist, diff, differences, pairedHeader = false, titleMismatch = false) {
         const sideEntries = side === 'left' ? leftEntries : rightEntries;
         const curUid = String((side === 'left' ? state.leftEntry : state.rightEntry)?.uid ?? '');
-        const pickHtml = renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
+        const pickHtml = pairedHeader
+            ? ''
+            : renderDiffEntryPicker({ side, entries: sideEntries, currentUid: curUid, label }, esc);
+        const pairedTitle = pairedHeader && titleMismatch && draft?.title
+            ? ` · ${draft.title}`
+            : '';
         const pendingDraft = !draft ? resolvePendingCreateDraft(side) : null;
 
         if (!draft) {
@@ -954,7 +959,7 @@ export function mountEntryCompareDiffView(root, {
         return `
             <div class="wbo-diffview-col" data-diff-col="${side}">
                 <div class="wbo-diffview-col-head">
-                    <span class="wbo-diffview-col-title" title="${esc(label)}">${middleNameHtml(label, esc)}</span>
+                    <span class="wbo-diffview-col-title${pairedHeader ? ' is-paired-role' : ''}" title="${esc(label + pairedTitle)}">${middleNameHtml(pairedHeader ? `${label}${pairedTitle}` : label, esc)}</span>
                     <div class="wbo-diffview-col-head-right">
                         ${pickHtml}
                         <button type="button" class="wbo-diffview-meta-toggle${metaOpen ? ' is-open' : ''}" data-diff-meta-toggle="${side}" aria-expanded="${metaOpen ? 'true' : 'false'}">
@@ -1031,14 +1036,18 @@ export function mountEntryCompareDiffView(root, {
 
         // Single-body side-by-side inline editor with direct overlay diff highlight (zero duplicate bottom pane)
         const emptyClass = `${state.leftDraft ? '' : ' is-left-empty'}${state.rightDraft ? '' : ' is-right-empty'}`;
+        const leftTitle = String(state.leftDraft?.title || '').trim();
+        const rightTitle = String(state.rightDraft?.title || '').trim();
+        const titleMismatch = Boolean(leftTitle && rightTitle && leftTitle !== rightTitle);
+        const pairedHeader = Boolean(state.leftDraft && state.rightDraft && (fixedNavigationSet || !titleMismatch));
         return `
             <div class="wbo-diffview-sbs" data-diffview-sbs>
                 <div class="wbo-diffview-edit-grid${emptyClass}" data-diff-grid style="--wbo-diff-top:${state.diffSplit}%">
-                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, canPersistLeft, diff, differences)}
+                    ${renderSideEditorColHtml('left', leftLabel, state.leftDraft, canPersistLeft, diff, differences, pairedHeader, titleMismatch)}
                     <div class="wbo-diffview-mobile-divider" data-diff-split title="拖动调整上下比例" aria-label="调整上下比例">
                         <span class="wbo-diffview-split-bar"></span>
                     </div>
-                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, canPersistRight, diff, differences)}
+                    ${renderSideEditorColHtml('right', rightLabel, state.rightDraft, canPersistRight, diff, differences, pairedHeader, titleMismatch)}
                 </div>
             </div>
         `;
@@ -1410,7 +1419,8 @@ export function mountEntryCompareDiffView(root, {
             holder.innerHTML = renderJumpPopoverHtml();
             const pop = holder.querySelector('[data-diff-jump-popover]');
             if (!pop) return;
-            root.appendChild(pop);
+            const stage = root.querySelector('.wbo-diffview-stage');
+            stage ? root.insertBefore(pop, stage) : root.appendChild(pop);
             toggleBtn.classList.add('is-open');
             toggleBtn.setAttribute('aria-expanded', 'true');
             const chev = toggleBtn.querySelector('.wbo-diffview-title-chev');

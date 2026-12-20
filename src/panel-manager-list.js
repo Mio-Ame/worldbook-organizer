@@ -773,7 +773,8 @@ export function createManagerList(panel, {
                 || (settings?.activeFilterGroupId || SPECIAL_GROUPS.DEFAULT) !== SPECIAL_GROUPS.DEFAULT;
             toggleAllBtn.textContent = allVisibleSelected
                 ? '取消全选'
-                : `${isFiltered ? '全选筛选' : '全选全部'} (${allVisibleNames.size})`;
+                : `全选 (${allVisibleNames.size})`;
+            toggleAllBtn.title = isFiltered ? '全选当前筛选结果' : '全选当前列表';
         }
         if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = count === 0;
         if (ungroupBtn instanceof HTMLButtonElement) ungroupBtn.disabled = count === 0;

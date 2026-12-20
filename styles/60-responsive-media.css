@@ -106,6 +106,7 @@
     .wbo-modal-header .wbo-modal-close,
     .wbo-modal-header .wbo-modal-minimize-btn,
     .wbo-modal-header .wbo-modal-settings-btn,
+    .wbo-modal-header .wbo-mgr-batch-import-btn,
     .wbo-modal-header .wbo-modal-fullscreen-btn,
     .wbo-modal-header .wbo-mgr-floating-tools-btn {
         width: 30px !important;
@@ -156,6 +157,13 @@
     .wbo-mgr-group-actions > .wbo-tool-btn {
         flex: 1 1 0;
         min-width: 0 !important;
+    }
+    .wbo-inline-group-create {
+        padding-inline: 6px;
+        gap: 5px;
+    }
+    .wbo-inline-group-create > .wbo-btn {
+        padding-inline: 7px !important;
     }
     .wbo-mgr-listbar {
         flex-direction: column;
@@ -439,7 +447,7 @@
     }
     .wbo-batch-bar-actions {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 6px;
         width: 100%;
     }

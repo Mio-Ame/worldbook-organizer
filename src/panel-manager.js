@@ -183,6 +183,7 @@ const {
     openAliasNoteModal,
     openBatchMoveModal,
     openCreateOrRenameGroupModal,
+    openInlineGroupCreateRow,
     openManageGroupsModal,
     openMoveGroupModal,
 } = createManagerDialogs(panel, { _batchSelected, closeFloatingGroupManager });
@@ -579,9 +580,12 @@ function openManagerModal() {
     modal.innerHTML = `<div class="wbo-mgr-window-scroll">
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
-                <span class="wbo-modal-title">世界书分组管理</span>
+                <span class="wbo-modal-title"><span class="wbo-manager-title-mark" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>世界书分组管理</span>
                 <div class="wbo-modal-header-actions">
                     <span class="wbo-mgr-header-divider" aria-hidden="true"></span>
+                    <button type="button" class="wbo-icon-btn wbo-mgr-batch-import-btn" data-action="batch-import" title="批量导入世界书" aria-label="批量导入世界书">
+                        ${wboIcon('arrow-down-to-line', 14)}
+                    </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-settings-btn" data-action="open-settings-modal" title="显示与行为设置" aria-label="设置">
                         <i class="fa-solid fa-gear"></i>
                     </button>
@@ -667,10 +671,6 @@ function openManagerModal() {
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
                     </button>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-action="batch-import" title="一次导入多本 JSON 世界书">
-                        ${wboIcon('arrow-down-to-line', 14)}
-                        <span>批量导入</span>
-                    </button>
                 </div>
             </div>
             <div class="wbo-es-history-row wbo-mgr-hist-row" id="wbo-mgr-hist-row" hidden></div>
@@ -681,17 +681,18 @@ function openManagerModal() {
         <div class="wbo-batch-bar" id="wbo-batch-bar" hidden>
             <div class="wbo-batch-bar-top">
                 <span class="wbo-batch-count" id="wbo-batch-count">已选 0 本</span>
-                <button type="button" class="wbo-link-btn" id="wbo-batch-toggle-all" data-action="batch-toggle-visible">全选当前</button>
+                <div class="wbo-batch-top-actions">
+                    <button type="button" class="wbo-link-btn" id="wbo-batch-toggle-all" data-action="batch-toggle-visible">全选 (0)</button>
+                    <button type="button" class="wbo-link-btn" data-action="toggle-batch-mode">完成</button>
+                </div>
             </div>
-            <span class="wbo-spacer"></span>
             <div class="wbo-batch-bar-actions">
-                <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
-                <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
                 <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-move-btn" data-action="batch-move" disabled>移入分组</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-ungroup-btn" data-action="batch-ungroup" disabled title="解除选中世界书的自定义分组，恢复到未分组">解除分组</button>
-                <button type="button" class="wbo-btn" id="wbo-batch-export-btn" data-action="batch-export" disabled>${wboIcon('arrow-up-right', 14)} 导出选中</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
+                <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-export-btn" data-action="batch-export" disabled>导出选中</button>
                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
-                <button type="button" class="wbo-btn" data-action="toggle-batch-mode">完成</button>
             </div>
         </div>
         <input type="file" id="wbo-batch-import-input" multiple accept=".json,application/json" hidden>
@@ -1407,7 +1408,7 @@ function openManagerModal() {
                 break;
             }
             case 'create-group': {
-                openCreateOrRenameGroupModal(null);
+                openInlineGroupCreateRow(modal.querySelector('.wbo-mgr-subbar'));
                 break;
             }
             case 'open-group-visibility': {

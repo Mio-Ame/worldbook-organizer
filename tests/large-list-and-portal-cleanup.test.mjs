@@ -53,8 +53,8 @@ test('manager batch selection paints visible rows first and cancels stale frame 
     assert.match(sync, /gen !== batchSelectionSyncGen/);
     assert.match(manager, /syncBatchSelectionDom\(names\)/);
     assert.match(manager, /syncBatchSelectionDom\(allNames\)/);
-    assert.match(list, /全选筛选/);
-    assert.match(list, /全选全部/);
+    assert.match(list, /`全选 \(\$\{allVisibleNames\.size\}\)`/);
+    assert.match(list, /toggleAllBtn\.title = isFiltered \? '全选当前筛选结果'/);
 });
 
 test('combo batch selection keeps dirty checkbox rows synchronized across pill and row changes', () => {

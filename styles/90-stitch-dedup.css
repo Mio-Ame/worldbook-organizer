@@ -2907,10 +2907,16 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-diffview-field > .wbo-stitch-filter-input,
-.wbo-diffview-field > .wbo-input {
+.wbo-diffview-field > .wbo-input:not(.wbo-stitch-num-input) {
     flex: 1 1 80px !important;
     width: auto !important;
     min-width: 72px !important;
+}
+
+.wbo-diffview-meta-editor .wbo-diffview-field.is-num > .wbo-stitch-num-input {
+    flex: 0 0 64px !important;
+    width: 64px !important;
+    min-width: 56px !important;
 }
 
 .wbo-diffview-field-row > .wbo-diffview-field.is-grow,

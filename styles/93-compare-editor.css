@@ -44,6 +44,30 @@
     color: var(--wbo-st-fg) !important;
     -webkit-text-fill-color: var(--wbo-st-fg) !important;
 }
+.wbo-diffview-col .wbo-diffview-meta-editor input::placeholder {
+    color: var(--wbo-st-fg-muted) !important;
+    -webkit-text-fill-color: var(--wbo-st-fg-muted) !important;
+    opacity: 0.65 !important;
+    font-weight: 400 !important;
+}
+.wbo-diffview-col-head:has(.wbo-diffview-col-title.is-paired-role) {
+    flex-wrap: nowrap;
+    gap: 6px;
+}
+.wbo-diffview-col-title.is-paired-role {
+    flex: 1 1 0;
+    min-width: 0;
+}
+.wbo-diffview-col-head:has(.wbo-diffview-col-title.is-paired-role) .wbo-diffview-col-head-right {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    gap: 5px;
+}
+.wbo-diffview-col-head:has(.wbo-diffview-col-title.is-paired-role) .wbo-diffview-meta-toggle {
+    padding-inline: 5px !important;
+    font-size: 10.5px !important;
+}
 .wbo-diffview-col .wbo-diffview-field.is-meta-diff > :is(input, select) {
     background: var(--wbo-st-amber-bg) !important;
     border-color: var(--wbo-st-amber) !important;
