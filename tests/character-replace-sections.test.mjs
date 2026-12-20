@@ -767,6 +767,7 @@ test('greeting comparison defaults to compact differences and switches to clean 
     const css = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
     assert.match(css, /\.wbo-greeting-navigation\s*\{[^}]*grid-template-columns:\s*36px minmax\(0, 1fr\) 36px/s);
     assert.match(css, /\.wbo-replace-compare-tools\s*\{[^}]*position:\s*sticky/s);
+    assert.match(css, /\.wbo-replace-reading-panes\.is-single\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/s);
 });
 
 test('new-only greeting and script skip choices compose symmetrically and batch presets persist', t => {

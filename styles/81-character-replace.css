@@ -2012,6 +2012,8 @@
 .wbo-replace-comparison-box,
 .wbo-replace-reading-pane { min-width: 0; }
 
+.wbo-replace-reading-panes.is-single { grid-template-columns: minmax(0, 1fr); }
+
 .wbo-replace-reading-panes.is-dual {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0;
