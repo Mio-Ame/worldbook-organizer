@@ -4,9 +4,11 @@ import { deleteWorldbooksFromHost, realRenameWorldbook, withWorldbookWriteLock }
 import {
     captureTargetNativeSnapshot,
     createEmptyPresetDirect,
+    deletePresetEntriesDirect,
     fetchPresetPayloadUncached,
     restoreTargetNativeSnapshotDirect,
     savePresetEntryPatch,
+    validateImportedBookJson,
 } from '../src/host-preset.js';
 
 const ok = (payload) => ({ ok: true, json: async () => structuredClone(payload) });
@@ -252,7 +254,7 @@ test('dedup delete guard sees writes ahead of it under the same worldbook lock',
     assert.equal(deletes, 0);
 });
 
-test('guarded preset save syncs currently active preset via PresetManager even with case or whitespace variance', async (t) => {
+test('guarded preset save syncs the exactly named active preset through PresetManager', async (t) => {
     const disk = preset('v1');
     const saveCalls = [];
     let diskWrites = 0;
@@ -275,7 +277,7 @@ test('guarded preset save syncs currently active preset via PresetManager even w
     });
 
     const next = preset('v2');
-    const res = await restoreTargetNativeSnapshotDirect('preset', '  liveactive  ', next, {
+    const res = await restoreTargetNativeSnapshotDirect('preset', '  LiveActive  ', next, {
         expectedBase: preset('v1'),
     });
     assert.equal(res.ok, true);
@@ -284,6 +286,63 @@ test('guarded preset save syncs currently active preset via PresetManager even w
     assert.deepEqual(saveCalls[0].data, next);
     assert.equal(settingsWrites, 1);
     assert.equal(diskWrites, 0);
+});
+
+test('preset save refuses case-only identity mismatches and case-colliding names', async (t) => {
+    const files = new Map([
+        ['Case', preset('upper baseline')],
+        ['case', preset('lower baseline')],
+    ]);
+    const saveCalls = [];
+    let diskWrites = 0;
+    setHost(t, {
+        getPresetManager: () => ({
+            getSelectedPresetName: () => 'Case',
+            getAllPresets: () => [...files.keys()],
+            savePreset: (name, data) => { saveCalls.push({ name, data }); },
+        }),
+    }, (url, body) => {
+        if (url === '/api/presets/get') return ok({ preset: files.get(body.name) });
+        if (url === '/api/presets/save') {
+            diskWrites += 1;
+            files.set(body.name, body.preset);
+            return ok({});
+        }
+        if (url === '/api/settings/get') return ok({ openai_setting_names: [...files.keys()], openai_settings: [] });
+        assert.fail(`unexpected request: ${url}`);
+    });
+
+    const mismatched = await restoreTargetNativeSnapshotDirect('preset', 'case', preset('unsafe'), {
+        expectedBase: preset('lower baseline'),
+    });
+    assert.equal(mismatched.ok, false);
+    assert.match(mismatched.error, /大小写重名|大小写不同/);
+    assert.deepEqual(files.get('Case'), preset('upper baseline'));
+    assert.deepEqual(files.get('case'), preset('lower baseline'));
+    assert.equal(saveCalls.length, 0);
+    assert.equal(diskWrites, 0);
+});
+
+test('ambiguous duplicate preset identifiers block direct delete and imported files', async (t) => {
+    const file = {
+        prompts: [{ identifier: 'dup', content: 'one' }, { identifier: 'dup', content: 'two' }],
+        prompt_order: [{ order: [{ identifier: 'dup' }] }],
+    };
+    let writes = 0;
+    setHost(t, { getPresetManager: () => ({ getAllPresets: () => ['Book'] }) }, (url, body) => {
+        if (url === '/api/presets/get') return ok({ preset: file });
+        if (url === '/api/presets/save') { writes += 1; return ok({}); }
+        if (url === '/api/settings/get') return ok({ openai_setting_names: ['Book'], openai_settings: [] });
+        assert.fail(`unexpected request: ${url}`);
+    });
+
+    const deleted = await deletePresetEntriesDirect('Book', ['dup']);
+    assert.equal(deleted.ok, false);
+    assert.match(deleted.error, /重复条目标识/);
+    const imported = validateImportedBookJson(file, 'preset');
+    assert.equal(imported.ok, false);
+    assert.match(imported.error, /重复条目标识/);
+    assert.equal(writes, 0);
 });
 
 test('guarded save of an inactive preset keeps the active preset selected and refreshes PresetManager cache', async (t) => {

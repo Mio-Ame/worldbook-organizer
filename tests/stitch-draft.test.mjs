@@ -68,6 +68,26 @@ test('workbench mutations use draft paths, with native writes behind explicit sa
     assert.equal((source.match(/\brestoreTargetNativeSnapshotDirect\(/g) || []).length, 1);
 });
 
+test('inline edits commit before snapshot release, project save, host save, and close', () => {
+    const source = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+    const visibility = source.slice(source.indexOf('const onVisibilityChange ='), source.indexOf("document.addEventListener('visibilitychange'"));
+    assert.ok(visibility.indexOf('commitOpenInlineEditsToDrafts()') >= 0);
+    assert.ok(visibility.indexOf('commitOpenInlineEditsToDrafts()') < visibility.indexOf('releaseCleanStitchSnapshots(session)'));
+    assert.match(visibility, /if \(!committed\.ok\)[\s\S]*?return;/);
+
+    const targetSwitch = source.slice(source.indexOf('async function loadSide('), source.indexOf('function handlePostSideLoadHooks('));
+    assert.ok(targetSwitch.indexOf('commitOpenInlineEditsToDrafts()') < targetSwitch.indexOf('clearDraftsForSide(side)'));
+    assert.ok(targetSwitch.indexOf('commitOpenInlineEditsToDrafts()') < targetSwitch.indexOf('releaseCleanStitchSnapshots(session)'));
+
+    const commitFn = source.slice(source.indexOf('function commitOpenInlineEditsToDrafts('), source.indexOf('function markActiveProjectDirty('));
+    assert.match(commitFn, /if \(!res\?\.ok\)[\s\S]*?return \{ ok: false/);
+    assert.ok(commitFn.indexOf('if (!res?.ok)') < commitFn.indexOf('state.draftEdits.delete(k)'));
+
+    const projectSave = source.slice(source.indexOf('const performSave = async (overwriteCurrent)'), source.indexOf('body.querySelector(\'[data-proj-save-overwrite]'));
+    assert.match(projectSave, /if \(!committed\.ok\)[\s\S]*?return;/);
+    assert.ok(projectSave.indexOf('if (!committed.ok)') < projectSave.indexOf('saveStitchProject(snapshot'));
+});
+
 test('deleting a preset group uses effective assignments, and dissolving preserves every prompt', async () => {
     const { applyDraftDeletePresetGroupWithEntries, applyDraftDissolvePresetGroup, extractEntriesFromDraftPayload } = await import('../src/stitch-draft.js');
     const payload = {

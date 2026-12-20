@@ -23,6 +23,7 @@ import {
     createNewPresetPrompt,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
+    findDuplicatePresetIdentifiers,
     findAuthoritativePresetGroupHolders,
     hashText64,
     mapPresetPromptToWorldbookEntry,
@@ -114,27 +115,17 @@ const PRESET_GROUP_MEMBER_KEYS = ['promptIds', 'identifiers', 'prompts', 'entrie
 
 function clonePresetPromptGroupObject(group) {
     if (!group || typeof group !== 'object' || Array.isArray(group)) return group;
-    const copy = { ...group };
+    const copy = deepClone(group);
     for (const key of PRESET_GROUP_MEMBER_KEYS) {
-        if (Array.isArray(group[key])) copy[key] = group[key].slice();
+        if (Array.isArray(group[key]) && !Array.isArray(copy[key])) copy[key] = deepClone(group[key]);
     }
     return copy;
 }
 
 function clonePresetPromptGroups(ppg) {
-    if (!ppg || typeof ppg !== 'object' || Array.isArray(ppg)) return ppg;
-    const copy = { ...ppg };
-    if (Array.isArray(ppg.groups)) copy.groups = ppg.groups.map(clonePresetPromptGroupObject);
-    for (const key of ['prompts', 'assignments']) {
-        const map = ppg[key];
-        if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
-        const nextMap = { ...map };
-        for (const [pid, value] of Object.entries(nextMap)) {
-            if (value && typeof value === 'object' && !Array.isArray(value)) nextMap[pid] = { ...value };
-        }
-        copy[key] = nextMap;
-    }
-    return copy;
+    if (!ppg || typeof ppg !== 'object') return ppg;
+    if (Array.isArray(ppg)) return ppg.map(clonePresetPromptGroupObject);
+    return deepClone(ppg);
 }
 
 /** Copy-on-write shell for a preset payload; untouched prompts/extension buckets keep their references. */
@@ -159,7 +150,7 @@ function clonePresetForStructuralMutation(payload) {
     if (Array.isArray(payload.entries)) next.entries = payload.entries.slice();
     else if (payload.entries && typeof payload.entries === 'object') next.entries = { ...payload.entries };
     for (const key of ['presetPromptGroups', 'prompt_groups', 'promptGroups']) {
-        if (payload[key] && typeof payload[key] === 'object' && !Array.isArray(payload[key])) {
+        if (payload[key] && typeof payload[key] === 'object') {
             next[key] = clonePresetPromptGroups(payload[key]);
         }
     }
@@ -167,6 +158,10 @@ function clonePresetForStructuralMutation(payload) {
     const ext = { ...payload.extensions };
     next.extensions = ext;
     for (const [key, bucket] of Object.entries(ext)) {
+        if (['presetPromptGroups', 'prompt_groups', 'promptGroups'].includes(key) && bucket && typeof bucket === 'object') {
+            ext[key] = clonePresetPromptGroups(bucket);
+            continue;
+        }
         if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue;
         if (key === 'presetPromptGroups' || key === 'prompt_groups' || key === 'promptGroups') {
             ext[key] = clonePresetPromptGroups(bucket);
@@ -175,17 +170,17 @@ function clonePresetForStructuralMutation(payload) {
         if (key === 'worldbook_organizer') {
             const ownBucket = { ...bucket };
             ext[key] = ownBucket;
-            if (ownBucket.presetPromptGroups && typeof ownBucket.presetPromptGroups === 'object' && !Array.isArray(ownBucket.presetPromptGroups)) {
+            if (ownBucket.presetPromptGroups && typeof ownBucket.presetPromptGroups === 'object') {
                 ownBucket.presetPromptGroups = clonePresetPromptGroups(ownBucket.presetPromptGroups);
             }
             continue;
         }
-        if (bucket.presetPromptGroups && typeof bucket.presetPromptGroups === 'object' && !Array.isArray(bucket.presetPromptGroups)) {
+        if (bucket.presetPromptGroups && typeof bucket.presetPromptGroups === 'object') {
             ext[key] = { ...bucket, presetPromptGroups: clonePresetPromptGroups(bucket.presetPromptGroups) };
         }
     }
     if (Array.isArray(ext.entryGrouping)) {
-        ext.entryGrouping = ext.entryGrouping.map((group) => (group && typeof group === 'object' ? { ...group } : group));
+        ext.entryGrouping = deepClone(ext.entryGrouping);
     }
     return next;
 }
@@ -324,6 +319,38 @@ function findWorldEntryRef(entriesContainer, uidStr) {
     return null;
 }
 
+function findDuplicateWorldbookUids(payload, identifiers = null) {
+    const wanted = identifiers == null
+        ? null
+        : new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).map((x) => String(x ?? '').trim()).filter(Boolean));
+    const counts = new Map();
+    const entries = payload?.entries;
+    if (Array.isArray(entries)) {
+        entries.forEach((entry, index) => {
+            if (!entry || typeof entry !== 'object') return;
+            const id = String(entry.uid ?? index).trim();
+            if (wanted && !wanted.has(id)) return;
+            counts.set(id, (counts.get(id) || 0) + 1);
+        });
+    } else if (entries && typeof entries === 'object') {
+        for (const [key, entry] of Object.entries(entries)) {
+            if (!entry || typeof entry !== 'object') continue;
+            const id = String(entry.uid ?? key).trim();
+            if (wanted && !wanted.has(id)) continue;
+            counts.set(id, (counts.get(id) || 0) + 1);
+        }
+    }
+    return [...counts.entries()].filter(([, count]) => count > 1).map(([id]) => id);
+}
+
+function ambiguousDraftIdentifierError(kind, payload, identifiers = null) {
+    const duplicates = kind === 'preset'
+        ? findDuplicatePresetIdentifiers(payload, identifiers)
+        : findDuplicateWorldbookUids(payload, identifiers);
+    if (!duplicates.length) return '';
+    return `存在重复条目标识「${duplicates.join('、')}」，无法确认唯一条目，已阻止写入。`;
+}
+
 function buildWorldEntriesKeyMap(payload) {
     const map = {};
     const container = payload?.entries;
@@ -355,6 +382,8 @@ export function applyDraftToggleEntry(kind, payload, uid, nextEnabled) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const cleanUid = String(uid ?? '').trim();
     if (!cleanUid) return { ok: false, error: '条目标识无效' };
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, [cleanUid]);
+    if (ambiguous) return { ok: false, error: ambiguous };
     if (kind === 'preset') {
         const res = applyPresetPromptPatch(payload, cleanUid, { enabled: Boolean(nextEnabled) });
         if (!res.ok) return res;
@@ -393,6 +422,8 @@ export function applyDraftToggleEntries(kind, payload, uids, nextEnabled) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const cleanUids = [...new Set((uids || []).map((uid) => String(uid ?? '').trim()).filter(Boolean))];
     if (cleanUids.length === 0) return { ok: false, error: '未选择条目' };
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, cleanUids);
+    if (ambiguous) return { ok: false, error: ambiguous };
     const nextOn = Boolean(nextEnabled);
     const changedUids = [];
     const beforeStates = [];
@@ -502,6 +533,8 @@ export function applyDraftPatchEntry(kind, payload, uid, patch = {}) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const cleanUid = String(uid ?? '').trim();
     if (!cleanUid) return { ok: false, error: '条目标识无效' };
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, [cleanUid]);
+    if (ambiguous) return { ok: false, error: ambiguous };
     if (kind === 'preset') {
         const res = applyPresetPromptPatch(payload, cleanUid, patch);
         if (!res.ok) return res;
@@ -572,6 +605,8 @@ export function applyDraftDeleteEntries(kind, payload, uids = []) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const idSet = new Set((Array.isArray(uids) ? uids : []).map((u) => String(u ?? '').trim()).filter(Boolean));
     if (idSet.size === 0) return { ok: false, error: '未选择要删除的条目' };
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, [...idSet]);
+    if (ambiguous) return { ok: false, error: ambiguous };
 
     if (kind === 'preset') {
         const next = clonePresetForStructuralMutation(payload);
@@ -652,6 +687,9 @@ export function applyDraftBatchReplace(kind, payload, patches = []) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
     const list = Array.isArray(patches) ? patches : [];
     const preset = kind === 'preset';
+    const patchUids = list.map((patch) => String(patch?.uid ?? '').trim()).filter(Boolean);
+    const ambiguous = ambiguousDraftIdentifierError(preset ? 'preset' : 'worldbook', payload, patchUids);
+    if (ambiguous) return { ok: false, error: ambiguous };
     const next = cloneDraftPayloadShell(payload);
     if (preset) {
         next.prompts = Array.isArray(payload.prompts) ? payload.prompts.slice() : [];
@@ -851,6 +889,10 @@ export function applyDraftStitchEntries({
     if (!dstPayload || typeof dstPayload !== 'object') return { ok: false, error: '目标数据无效' };
     const cleanUids = [...new Set((sourceUids || []).map((u) => String(u ?? '').trim()).filter(Boolean))];
     if (cleanUids.length === 0) return { ok: false, error: '未选择源条目' };
+    if (srcKind === 'preset' || srcKind === 'worldbook') {
+        const ambiguousSource = ambiguousDraftIdentifierError(srcKind, srcPayload, cleanUids);
+        if (ambiguousSource) return { ok: false, error: ambiguousSource };
+    }
 
     const resolvedRawList = resolveSourceRawListForStitch(srcKind, srcPayload, srcItems, cleanUids);
     if (resolvedRawList.length === 0) return { ok: false, error: '未找到所选来源条目' };
@@ -865,6 +907,8 @@ export function applyDraftStitchEntries({
 
     const nextDst = cloneDraftPayloadShell(dstPayload);
     if (dstKind === 'worldbook') {
+        const ambiguousTarget = ambiguousDraftIdentifierError('worldbook', dstPayload);
+        if (ambiguousTarget) return { ok: false, error: ambiguousTarget };
         let wbInputs = rawList.map((src) => {
             if (srcKind === 'worldbook' || src.comment !== undefined) return src;
             if (srcKind === 'favorites' && src.sourceKind !== 'preset') {
@@ -920,6 +964,8 @@ export function applyDraftStitchEntries({
         const m = mapWorldbookEntryToPresetPrompt(src, {});
         return { ...m.prompt, enabled: m.enabled };
     });
+    const ambiguousTarget = ambiguousDraftIdentifierError('preset', dstPayload);
+    if (ambiguousTarget) return { ok: false, error: ambiguousTarget };
     if (enableSingleFavorite) {
         presetInputs = presetInputs.map((input) => (input && typeof input === 'object' ? { ...input, enabled: true } : input));
     }
@@ -991,6 +1037,12 @@ export function applyDraftMigrateEntries({
     if (!srcPayload || !dstPayload) return { ok: false, error: '来源或目标数据无效' };
     const cleanPlans = (Array.isArray(plans) ? plans : []).filter((p) => p && String(p.sourceUid ?? '').trim());
     if (cleanPlans.length === 0) return { ok: false, error: '请先选择要迁移的条目' };
+    if (srcKind === 'preset' || srcKind === 'worldbook') {
+        const ambiguousSource = ambiguousDraftIdentifierError(srcKind, srcPayload, cleanPlans.map((p) => String(p.sourceUid)));
+        if (ambiguousSource) return { ok: false, error: ambiguousSource };
+    }
+    const ambiguousTarget = ambiguousDraftIdentifierError(dstKind === 'preset' ? 'preset' : 'worldbook', dstPayload);
+    if (ambiguousTarget) return { ok: false, error: ambiguousTarget };
 
     const rawList = resolveSourceRawListForStitch(srcKind, srcPayload, [], cleanPlans.map((p) => String(p.sourceUid)));
     if (rawList.length === 0) return { ok: false, error: '未找到所选来源条目' };
@@ -1145,6 +1197,10 @@ function removePresetGroup(payload, groupId, { presetName = '', confirmedIds, de
     if (!group) return { ok: false, error: '未找到目标预设分组' };
     // WHY: Only effective displayed membership is safe to delete. Legacy fields may describe a different group.
     const idSet = new Set(getPresetGroupMemberIds(groupConfig, gid));
+    if (deleteEntries) {
+        const ambiguous = ambiguousDraftIdentifierError('preset', payload, [...idSet]);
+        if (ambiguous) return { ok: false, error: ambiguous };
+    }
     if (confirmedIds && (confirmedIds.length !== idSet.size || confirmedIds.some((id) => !idSet.has(id)))) {
         return { ok: false, error: '组内条目已变化，请重新确认' };
     }
@@ -1322,6 +1378,12 @@ function editableStitchPresetGroups(payload, groupConfig) {
 }
 
 export function applyDraftReorderEntries(kind, name, payload, sourceUids, drop, pending = []) {
+    const touchedIds = [...new Set([
+        ...(Array.isArray(sourceUids) ? sourceUids : []),
+        ...(drop?.targetUid == null ? [] : [drop.targetUid]),
+    ].map((uid) => String(uid ?? '').trim()).filter(Boolean))];
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, touchedIds);
+    if (ambiguous) return { ok: false, error: ambiguous };
     const { entries, groupConfig } = extractEntriesFromDraftPayload(kind, name, payload, pending);
     const plan = planStitchEntryReorder(entries, groupConfig, sourceUids, drop);
     if (!plan) return { ok: true, changedCount: 0 };
@@ -1384,6 +1446,8 @@ export function applyDraftReorderEntries(kind, name, payload, sourceUids, drop, 
 
 export function applyDraftDuplicateEntry(kind, name, payload, uid, pending = [], patch) {
     if (!payload || typeof payload !== 'object') return { ok: false, error: '草稿数据无效' };
+    const ambiguous = ambiguousDraftIdentifierError(kind, payload, [uid]);
+    if (ambiguous) return { ok: false, error: ambiguous };
     const { entries, groupConfig } = extractEntriesFromDraftPayload(kind, name, payload, pending);
     const index = entries.findIndex((entry) => String(entry.uid) === uid);
     if (index < 0) return { ok: false, error: '未找到要复制的条目' };

@@ -1,5 +1,6 @@
 import {
     computeReorderedEntries,
+    deepClone,
 } from './core.js';
 import {
     extractPresetEntriesForStitch,
@@ -129,9 +130,26 @@ export function reorderPresetDraftEntries(payload, { orderedUids, moved, before 
     }
     if (payload.extensions && typeof payload.extensions === 'object' && !Array.isArray(payload.extensions)) {
         next.extensions = { ...payload.extensions };
-        if (next.extensions.worldbook_organizer && typeof next.extensions.worldbook_organizer === 'object' && !Array.isArray(next.extensions.worldbook_organizer)) {
-            next.extensions.worldbook_organizer = { ...next.extensions.worldbook_organizer };
+        for (const [key, bucket] of Object.entries(payload.extensions)) {
+            if (['presetPromptGroups', 'prompt_groups', 'promptGroups'].includes(key) && bucket && typeof bucket === 'object') {
+                next.extensions[key] = deepClone(bucket);
+                continue;
+            }
+            if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue;
+            if (key === 'worldbook_organizer') {
+                const ownBucket = { ...bucket };
+                if (ownBucket.presetPromptGroups && typeof ownBucket.presetPromptGroups === 'object') {
+                    ownBucket.presetPromptGroups = deepClone(ownBucket.presetPromptGroups);
+                }
+                next.extensions[key] = ownBucket;
+            } else if (bucket.presetPromptGroups && typeof bucket.presetPromptGroups === 'object') {
+                next.extensions[key] = { ...bucket, presetPromptGroups: deepClone(bucket.presetPromptGroups) };
+            }
         }
+        if (Array.isArray(payload.extensions.entryGrouping)) next.extensions.entryGrouping = deepClone(payload.extensions.entryGrouping);
+    }
+    for (const key of ['presetPromptGroups', 'prompt_groups', 'promptGroups']) {
+        if (payload[key] && typeof payload[key] === 'object') next[key] = deepClone(payload[key]);
     }
     const uidOf = (item) => String(item?.identifier ?? '');
     next.prompts = moveBefore(Array.isArray(next.prompts) ? next.prompts : [], moved, before, uidOf);

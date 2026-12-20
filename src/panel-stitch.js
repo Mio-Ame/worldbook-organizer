@@ -21,6 +21,7 @@ import { createChunkedDomSync } from './chunked-dom-sync.js';
 import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } from './stitch-undo.js';
 import { isLowMemMobile } from './core/env.js';
 import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
+import { triggerBlobDownload } from './download-url.js';
 
 import {
     _callbacks,
@@ -443,6 +444,12 @@ export function openWorldbookStitchModal({
         state.leftCache = { worldbook: null, preset: null };
         state.rightCache = { worldbook: null, preset: null };
         if (![...document.querySelectorAll('.wbo-stitch-modal:not(.wbo-dedup-modal)')].some((other) => other !== modal)) {
+            const committed = commitOpenInlineEditsToDrafts();
+            if (!committed.ok) {
+                showToast('warning', committed.error || '行内编辑尚未进入草稿，已保留待编辑内容。');
+                return;
+            }
+            if (isLowMemMobile()) trimStitchUndoStack(session, 3);
             releaseCleanStitchSnapshots(session);
         }
     };
@@ -488,9 +495,13 @@ export function openWorldbookStitchModal({
 
     const disposeStitchModal = () => {
         if (disposed) return;
+        const committed = commitOpenInlineEditsToDrafts();
+        if (!committed.ok) {
+            showToast('error', committed.error || '行内编辑无法进入草稿，已保留工作台。');
+            return false;
+        }
         disposed = true;
         try {
-            commitOpenInlineEditsToDrafts();
             const form = captureNewEntryForm();
             if (form) session.newEntryForm = form;
             savePaneScroll('left');
@@ -554,6 +565,7 @@ export function openWorldbookStitchModal({
         state.leftCache = { worldbook: null, preset: null };
         state.rightCache = { worldbook: null, preset: null };
         if (root) root.innerHTML = '';
+        return true;
     };
 
     const bodyHtml = `<div class="wbo-stitch-root" data-stitch-root></div>`;
@@ -812,16 +824,24 @@ export function openWorldbookStitchModal({
             const kind = d?.kind ?? parts[1];
             const targetName = d?.targetName ?? parts[2];
             const uid = d?.uid ?? (parts.length >= 4 ? parts.slice(3).join(DRAFT_SEP) : '');
-            if (!kind || !targetName || !uid) continue;
+            if (!kind || !targetName || !uid) {
+                return { ok: false, error: '有一条行内编辑缺少目标信息，已保留待编辑内容。' };
+            }
             const rec = getDraftRecord(kind, targetName);
-            if (!rec?.draftPayload) continue;
+            if (!rec?.draftPayload) {
+                return { ok: false, error: `无法找到「${targetName}」的草稿基线，已保留待编辑内容。` };
+            }
             const patch = buildInlineDraftPatch(kind, d);
             const items = entrySide === 'left' ? state.leftItems : state.rightItems;
             const title = d.title?.trim() || items.find((entry) => String(entry.uid) === uid)?.title || uid;
             const label = d.content !== undefined ? `修改「${title}」正文` : `编辑「${title}」`;
             const res = mutateLoadedDraft(rec, kind, targetName, label, (payload) => applyDraftPatchEntry(kind, payload, uid, patch));
-            if (res.ok) state.draftEdits.delete(k);
+            if (!res?.ok) {
+                return { ok: false, error: res?.error || `保存「${title}」的行内编辑失败，已保留待编辑内容。` };
+            }
+            state.draftEdits.delete(k);
         }
+        return { ok: true };
     }
 
     function markActiveProjectDirty() {
@@ -892,16 +912,20 @@ export function openWorldbookStitchModal({
             void openThreeChoiceCloseDialog().then(async (choice) => {
                 if (disposed || choice === 'cancel') return;
                 if (choice === 'keep') {
-                    commitOpenInlineEditsToDrafts();
+                    const committed = commitOpenInlineEditsToDrafts();
+                    if (!committed.ok) {
+                        showToast('error', committed.error || '行内编辑无法进入草稿，已保留工作台。');
+                        return;
+                    }
                     syncStateToSession();
-                    disposeStitchModal();
+                    if (!disposeStitchModal()) return;
                     closeSubModal({ overlay });
                     return;
                 }
                 if (choice === 'discard') {
                     discardAllDirtyDrafts();
                     syncStateToSession();
-                    disposeStitchModal();
+                    if (!disposeStitchModal()) return;
                     closeSubModal({ overlay });
                     return;
                 }
@@ -910,7 +934,11 @@ export function openWorldbookStitchModal({
                         const form = captureNewEntryForm();
                         if (form && !(await createEntryFromFields(form.side, form.fields))) return;
                         if (disposed) return;
-                        commitOpenInlineEditsToDrafts();
+                        const committed = commitOpenInlineEditsToDrafts();
+                        if (!committed.ok) {
+                            showToast('error', committed.error || '行内编辑无法进入草稿，已保留工作台。');
+                            return;
+                        }
                         const dirtyList = [...session.drafts.values()].filter((r) => r?.dirty);
                         let saved = 0;
                         for (const rec of dirtyList) {
@@ -925,7 +953,7 @@ export function openWorldbookStitchModal({
                         }
                         syncStateToSession();
                         if (saved > 0) showToast('success', `已保存 ${saved} 本修改到酒馆并关闭`);
-                        disposeStitchModal();
+                        if (!disposeStitchModal()) return;
                         closeSubModal({ overlay });
                     });
                 }
@@ -935,7 +963,7 @@ export function openWorldbookStitchModal({
             return;
         }
         syncStateToSession();
-        disposeStitchModal();
+        if (!disposeStitchModal()) return;
         closeSubModal({ overlay });
     };
 
@@ -1237,6 +1265,11 @@ function scheduleDeferredSyntaxScan() {
             return;
         }
         if (disposed) return;
+        const committed = commitOpenInlineEditsToDrafts();
+        if (!committed.ok) {
+            showToast('error', committed.error || '行内编辑无法进入草稿，已保留当前栏。');
+            return;
+        }
         cancelDeferredSyntaxScan();
         const request = ++paneLoads[side];
         paneRead[side]?.abort();
@@ -1435,6 +1468,11 @@ function scheduleDeferredSyntaxScan() {
         if (kind === curBrowse && kind === curLoadedKind) return;
         if (hasUnsavedDrafts(side) && !(await confirmDiscardDirty(side, '切换来源类型'))) return;
         if (disposed) return;
+        const committed = commitOpenInlineEditsToDrafts();
+        if (!committed.ok) {
+            showToast('error', committed.error || '行内编辑无法进入草稿，已保留当前栏。');
+            return;
+        }
         const switchRequest = ++paneLoads[side];
         paneRead[side]?.abort();
         paneRead[side] = null;
@@ -2132,7 +2170,11 @@ function showFavUndoToast(message, record, index) {
         const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
         if ((kind !== 'worldbook' && kind !== 'preset') || !targetName) return;
         await runBusy(async () => {
-            commitOpenInlineEditsToDrafts(side);
+            const committed = commitOpenInlineEditsToDrafts(side);
+            if (!committed.ok) {
+                showToast('error', committed.error || '行内编辑无法进入草稿，已保留待编辑内容。');
+                return;
+            }
             const res = await saveSingleDraftToHost(kind, targetName);
             if (disposed) return;
             if (!res.ok) {
@@ -2773,7 +2815,11 @@ function showFavUndoToast(message, record, index) {
                 busy = true;
                 renderDialog();
                 try {
-                    commitOpenInlineEditsToDrafts();
+                    const committed = commitOpenInlineEditsToDrafts();
+                    if (!committed.ok) {
+                        showToast('error', committed.error || '行内编辑无法进入草稿，项目未保存。');
+                        return;
+                    }
                     savePaneScroll('left');
                     savePaneScroll('right');
                     const snapshot = captureStitchProjectSnapshot({
@@ -2791,7 +2837,7 @@ function showFavUndoToast(message, record, index) {
                     session.activeProjectId = saved.project.id;
                     session.activeProjectName = saved.project.name;
                     session.activeProjectSavedAt = saved.project.updatedAt;
-                    session.activeProjectDirty = false;
+                    session.activeProjectDirty = Boolean(saved.storageFallback);
                     draftName = saved.project.name;
                     projects = await listStitchProjectSummaries();
                     syncProjectsChromeButton();
@@ -3846,7 +3892,11 @@ function showFavUndoToast(message, record, index) {
         const clean = String(next ?? '').trim();
         if (!clean) return;
         const virtual = state.virtualTargets.get(`${kind}::${name}`);
-        commitOpenInlineEditsToDrafts(side);
+        const committed = commitOpenInlineEditsToDrafts(side);
+        if (!committed.ok) {
+            showToast('error', committed.error || '行内编辑无法进入草稿，另存已取消。');
+            return;
+        }
         const draftRec = getDraftRecord(kind, name);
         await runBusy(async () => {
             const payloadToSave = virtual?.rawPayload || draftRec?.draftPayload || null;
@@ -3878,7 +3928,11 @@ function showFavUndoToast(message, record, index) {
         if (virtual) {
             payload = virtual.rawPayload || null;
         } else if (draftRec?.draftPayload) {
-            commitOpenInlineEditsToDrafts(side);
+            const committed = commitOpenInlineEditsToDrafts(side);
+            if (!committed.ok) {
+                showToast('error', committed.error || '行内编辑无法进入草稿，导出已取消。');
+                return;
+            }
             payload = draftRec.draftPayload;
         } else if (kind === 'preset') {
             payload = await fetchPresetPayloadUncached(name);
@@ -3892,14 +3946,7 @@ function showFavUndoToast(message, record, index) {
         }
         try {
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${name.replace(/[\\/:*?"<>|]/g, '_')}.json`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1200);
+            triggerBlobDownload(blob, `${name.replace(/[\\/:*?"<>|]/g, '_')}.json`);
             showToast('success', `已导出「${name}」`);
         } catch (err) {
             showToast('error', `导出失败：${err?.message || err}`);
@@ -4059,6 +4106,12 @@ function showFavUndoToast(message, record, index) {
             });
         });
     cleanupBodyPortals();
+    const committed = commitOpenInlineEditsToDrafts();
+    if (!committed.ok) {
+        showToast('error', committed.error || '行内编辑无法进入草稿，导入已取消。');
+        cleanupFileInput();
+        return;
+    }
     releaseCleanStitchSnapshots(session);
     fileInput.click();
 }
@@ -4307,7 +4360,12 @@ function showFavUndoToast(message, record, index) {
             setStatus('正在改名并同步绑定...');
             for (const s of ['left', 'right']) {
                 if (state[s + 'Kind'] === 'worldbook' && state[s + 'Target'] === realName) {
-                    commitOpenInlineEditsToDrafts(s);
+                    const committed = commitOpenInlineEditsToDrafts(s);
+                    if (!committed.ok) {
+                        setStatus(committed.error || '行内编辑未保存，已取消改名。', true);
+                        showToast('error', committed.error || '行内编辑未保存，已取消改名。');
+                        return;
+                    }
                 }
             }
         const res = await realRenameWorldbook(realName, value, settings);
@@ -4404,6 +4462,11 @@ function showFavUndoToast(message, record, index) {
             confirmText: '创建并载入',
         });
         if (disposed || !name || !String(name).trim()) return;
+        const committed = commitOpenInlineEditsToDrafts(side);
+        if (!committed.ok) {
+            showToast('error', committed.error || '行内编辑无法进入草稿，新建已取消。');
+            return;
+        }
         await runBusy(async () => {
             const res = isPreset
                 ? await createEmptyPresetDirect(name)
@@ -4420,7 +4483,6 @@ function showFavUndoToast(message, record, index) {
             } else if (typeof _callbacks.onRefresh === 'function') {
                 _callbacks.onRefresh();
             }
-            commitOpenInlineEditsToDrafts(side);
             await loadSide(side, createdName, { explicitKind: isPreset ? 'preset' : 'worldbook', skipDirtyCheck: true });
         });
     }

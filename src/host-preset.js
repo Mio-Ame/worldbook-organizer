@@ -14,6 +14,7 @@ import {
     createNewPresetPrompt,
     discoverPresetPromptGroups,
     extractPresetEntriesForStitch,
+    findDuplicatePresetIdentifiers,
     findAuthoritativePresetGroupHolders,
     mapPresetPromptToWorldbookEntry,
     mapWorldbookEntryToPresetPrompt,
@@ -28,7 +29,7 @@ import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { verifyNativeDraftBase } from './host-native-write-safety.js';
 import {
     emitBridgeEvent,
-    fetchLatestWorldbookNamesForConflict,
+    fetchWorldbookDirectoryNames,
     fetchWorldInfoUncached,
     flushWorldInfoListRefresh,
     getHostContext,
@@ -228,6 +229,12 @@ export async function fetchPresetPayloadUncached(presetName, { preferFile = fals
 
     const pm = await ensurePresetManager();
     if (signal?.aborted) return null;
+    const identity = inspectPresetNameIdentity(clean, extractNamesFromPresetManager(pm));
+    if (!identity.ok && identity.ambiguous) return null;
+    if (!identity.ok) {
+        // A differently cased manager entry is not proof that it is this exact file.
+        return await readPresetPayloadFromDisk(clean, { signal });
+    }
     if (pm) {
         try {
             if (typeof pm.getCompletionPresetByName === 'function') {
@@ -280,21 +287,73 @@ function normalizePresetNameKey(name) {
     return String(name ?? '').trim().toLowerCase();
 }
 
-function hasBackgroundPresetName(name) {
-    const key = normalizePresetNameKey(name);
-    if (!key) return false;
-    for (const item of backgroundPresetNames) {
-        if (normalizePresetNameKey(item) === key) return true;
+function inspectPresetNameIdentity(name, names) {
+    const clean = String(name ?? '').trim();
+    if (!clean || !Array.isArray(names)) return { ok: true, known: false, exact: false, ambiguous: false };
+    const folded = normalizePresetNameKey(clean);
+    const matches = names.map((raw) => String(raw ?? '').trim()).filter((item) => normalizePresetNameKey(item) === folded);
+    const exactMatches = matches.filter((item) => item === clean);
+    if (matches.length > 1) {
+        return {
+            ok: false,
+            known: true,
+            exact: exactMatches.length === 1,
+            ambiguous: true,
+            error: `预设名称「${clean}」存在大小写重名，无法确认唯一目标，已阻止写入。`,
+        };
     }
-    return false;
+    if (exactMatches.length === 1) return { ok: true, known: true, exact: true, ambiguous: false };
+    if (matches.length === 1) {
+        return {
+            ok: false,
+            known: true,
+            exact: false,
+            ambiguous: false,
+            error: `预设「${clean}」与已存在名称「${matches[0]}」大小写不同，无法确认目标，已阻止写入。`,
+        };
+    }
+    return { ok: true, known: false, exact: false, ambiguous: false };
+}
+
+function duplicatePresetIdentifierError(presetData, identifiers) {
+    const duplicates = findDuplicatePresetIdentifiers(presetData, identifiers);
+    if (!duplicates.length) return '';
+    return `预设中存在重复条目标识「${duplicates.join('、')}」，无法确认唯一条目，已阻止写入。`;
+}
+
+function findDuplicateWorldbookUids(worldbook, identifiers = null) {
+    const wanted = identifiers == null
+        ? null
+        : new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).map((x) => String(x ?? '').trim()).filter(Boolean));
+    const counts = new Map();
+    const entries = worldbook?.entries;
+    const visit = (entry, key) => {
+        if (!entry || typeof entry !== 'object') return;
+        const uid = String(entry.uid ?? key).trim();
+        if (wanted && !wanted.has(uid)) return;
+        counts.set(uid, (counts.get(uid) || 0) + 1);
+    };
+    if (Array.isArray(entries)) entries.forEach((entry, index) => visit(entry, index));
+    else if (entries && typeof entries === 'object') {
+        for (const [key, entry] of Object.entries(entries)) visit(entry, key);
+    }
+    return [...counts.entries()].filter(([, count]) => count > 1).map(([uid]) => uid);
+}
+
+function duplicateWorldbookUidError(worldbook, identifiers) {
+    const duplicates = findDuplicateWorldbookUids(worldbook, identifiers);
+    if (!duplicates.length) return '';
+    return `世界书中存在重复条目标识「${duplicates.join('、')}」，无法确认唯一条目，已阻止写入。`;
+}
+
+function hasBackgroundPresetName(name) {
+    const clean = String(name ?? '').trim();
+    return Boolean(clean && backgroundPresetNames.has(clean));
 }
 
 function removeFromBackgroundPresetNames(name) {
-    const key = normalizePresetNameKey(name);
-    if (!key) return;
-    for (const item of [...backgroundPresetNames]) {
-        if (normalizePresetNameKey(item) === key) backgroundPresetNames.delete(item);
-    }
+    const clean = String(name ?? '').trim();
+    if (clean) backgroundPresetNames.delete(clean);
 }
 
 function getActivePresetName(pm, ctx = getHostContext()) {
@@ -317,8 +376,12 @@ function getActivePresetName(pm, ctx = getHostContext()) {
                             const byIdx = String(pn[Number(sel)] ?? '').trim();
                             if (byIdx) return byIdx;
                         } else if (typeof sel === 'string') {
-                            const match = pn.find((n) => normalizePresetNameKey(n) === normalizePresetNameKey(sel));
-                            if (match) return String(match).trim();
+                            const cleanSel = String(sel).trim();
+                            const exact = pn.filter((n) => String(n ?? '').trim() === cleanSel);
+                            if (exact.length === 1) return cleanSel;
+                            const folded = pn.filter((n) => normalizePresetNameKey(n) === normalizePresetNameKey(cleanSel));
+                            if (folded.length === 1) return String(folded[0]).trim();
+                            if (folded.length > 1) return '';
                         }
                     } else if (pn && typeof pn === 'object') {
                         const hit = Object.entries(pn).find(([, val]) => val === sel || String(val) === String(sel));
@@ -346,20 +409,24 @@ function syncPresetManagerCacheEntry(pm, presetName, presetData) {
         const info = (typeof pm?.getPresetList === 'function' ? pm.getPresetList() : null)
             || (pm?.presetList && typeof pm.presetList === 'object' ? pm.presetList : null);
         if (!info || !info.presets) return false;
-        const normClean = normalizePresetNameKey(presetName);
-        if (!normClean) return false;
+        const clean = String(presetName ?? '').trim();
+        if (!clean) return false;
         if (Array.isArray(info.presets)) {
             let idx = -1;
             if (Array.isArray(info.preset_names)) {
-                idx = info.preset_names.findIndex((n) => normalizePresetNameKey(n) === normClean);
+                const exact = info.preset_names.map((n, i) => String(n ?? '').trim() === clean ? i : -1).filter((i) => i >= 0);
+                if (exact.length !== 1) return false;
+                [idx] = exact;
             } else if (info.preset_names && typeof info.preset_names === 'object') {
-                const matchedKey = Object.keys(info.preset_names).find((k) => normalizePresetNameKey(k) === normClean);
-                if (matchedKey !== undefined) {
-                    const rawIdx = Number(info.preset_names[matchedKey]);
-                    if (Number.isInteger(rawIdx)) idx = rawIdx;
-                }
+                const exactKeys = Object.keys(info.preset_names).filter((k) => String(k).trim() === clean);
+                if (exactKeys.length !== 1) return false;
+                const rawIdx = Number(info.preset_names[exactKeys[0]]);
+                if (Number.isInteger(rawIdx)) idx = rawIdx;
             }
-            if (idx < 0 && typeof pm?.findPreset === 'function') {
+            const hasFoldedCollision = extractNamesFromPresetManager(pm)?.filter((n) => (
+                normalizePresetNameKey(n) === normalizePresetNameKey(clean)
+            )).length > 1;
+            if (idx < 0 && typeof pm?.findPreset === 'function' && !hasFoldedCollision) {
                 const found = pm.findPreset(presetName);
                 if (typeof found === 'number' && Number.isInteger(found)) idx = found;
             }
@@ -372,8 +439,9 @@ function syncPresetManagerCacheEntry(pm, presetName, presetData) {
             return false;
         }
         if (typeof info.presets === 'object') {
-            const matchedKey = Object.keys(info.presets).find((k) => normalizePresetNameKey(k) === normClean);
-            if (matchedKey !== undefined) {
+            const exactKeys = Object.keys(info.presets).filter((k) => String(k).trim() === clean);
+            if (exactKeys.length === 1) {
+                const matchedKey = exactKeys[0];
                 info.presets[matchedKey] = typeof info.presets[matchedKey] === 'string'
                     ? JSON.stringify(presetData)
                     : deepClone(presetData);
@@ -386,15 +454,21 @@ function syncPresetManagerCacheEntry(pm, presetName, presetData) {
 
 async function persistPresetPayload(presetName, presetData, { background = false, preferBackgroundWhenUnknown = false } = {}) {
     const clean = String(presetName ?? '').trim();
-    const normClean = normalizePresetNameKey(clean);
     const pm = await ensurePresetManager();
     const ctx = getHostContext();
     const activeName = getActivePresetName(pm, ctx);
-    const normActive = normalizePresetNameKey(activeName);
-    const isActivePreset = Boolean(normActive && normActive === normClean);
-    const isKnownInactivePreset = Boolean(normActive && normActive !== normClean);
+    if (activeName && activeName !== clean && normalizePresetNameKey(activeName) === normalizePresetNameKey(clean)) {
+        return {
+            ok: false,
+            error: `预设「${clean}」与当前激活名称「${activeName}」大小写不同，无法确认目标，已阻止写入。`,
+        };
+    }
     const registeredNames = extractNamesFromPresetManager(pm);
-    const isRegistered = Array.isArray(registeredNames) && registeredNames.some((n) => normalizePresetNameKey(n) === normClean);
+    const identity = inspectPresetNameIdentity(clean, registeredNames);
+    if (!identity.ok) return { ok: false, error: identity.error };
+    const isActivePreset = Boolean(activeName && activeName === clean);
+    const isKnownInactivePreset = Boolean(activeName && activeName !== clean && identity.exact);
+    const isRegistered = Boolean(identity.exact);
 
     // WHY: pm.savePreset syncs live oai_settings & UI, but it also selects the saved preset.
     // Use pm.savePreset when saving the currently active preset (so changes apply immediately),
@@ -412,8 +486,7 @@ async function persistPresetPayload(presetName, presetData, { background = false
 
     if (usePresetManager) {
         try {
-            const targetSaveName = isActivePreset && activeName && activeName !== clean ? activeName : clean;
-            await pm.savePreset(targetSaveName, presetData);
+            await pm.savePreset(clean, presetData);
             removeFromBackgroundPresetNames(clean);
             if (typeof ctx?.saveSettingsDebounced === 'function') {
                 ctx.saveSettingsDebounced();
@@ -520,6 +593,8 @@ export async function savePresetEntryPatch(presetName, identifier, patch = {}) {
         if (!payload || typeof payload !== 'object') {
             return { ok: false, error: `无法读取预设「${clean}」` };
         }
+        const ambiguous = duplicatePresetIdentifierError(payload, [id]);
+        if (ambiguous) return { ok: false, error: ambiguous };
         const applied = applyPresetPromptPatch(payload, id, patch);
         if (!applied.ok) return applied;
         const saved = await persistPresetPayload(clean, applied.nextPresetData);
@@ -893,6 +968,11 @@ export async function deletePresetPromptGroupWithEntriesDirect(presetName, group
             }
         }
 
+        const duplicateIds = findDuplicatePresetIdentifiers(payload, [...idSet]);
+        if (duplicateIds.length) {
+            return { ok: false, error: `预设分组包含重复条目标识「${duplicateIds.join('、')}」，无法确认唯一条目，已阻止删除。` };
+        }
+
         // Remove the group + clean references
         ppg.groups.splice(idx, 1);
         removeIdsFromPresetGroupNode(ppg, idSet);
@@ -946,6 +1026,10 @@ export async function reorderPresetEntryDirect(presetName, sourceUid, { targetUi
         const payload = await fetchPresetPayloadUncached(clean);
         if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
             return { ok: false, error: `无法读取预设「${clean}」` };
+        }
+        const duplicateIds = findDuplicatePresetIdentifiers(payload, [srcId, dstId]);
+        if (duplicateIds.length) {
+            return { ok: false, error: `预设中存在重复条目标识「${duplicateIds.join('、')}」，无法确认唯一条目，已阻止移动。` };
         }
         const prevSnapshot = deepClone(payload);
 
@@ -1695,6 +1779,8 @@ export async function batchReplaceEntriesDirect({ kind = 'worldbook', name = '',
             if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
                 return { ok: false, error: `无法读取世界书「${clean}」` };
             }
+            const ambiguous = duplicateWorldbookUidError(data, changes.map((patch) => String(patch.uid ?? '').trim()));
+            if (ambiguous) return { ok: false, error: ambiguous };
             const previousFullPayload = deepClone(data);
             const entryByUid = new Map();
             for (const [k, e] of Object.entries(data.entries)) {
@@ -1766,6 +1852,8 @@ export async function batchReplaceEntriesDirect({ kind = 'worldbook', name = '',
         if (!payload || typeof payload !== 'object' || !Array.isArray(payload.prompts)) {
             return { ok: false, error: `无法读取预设「${clean}」` };
         }
+        const ambiguous = duplicatePresetIdentifierError(payload, changes.map((patch) => String(patch.uid ?? '').trim()));
+        if (ambiguous) return { ok: false, error: ambiguous };
         const previousFullPayload = deepClone(payload);
         const byId = new Map(payload.prompts.map((p) => [String(p?.identifier ?? ''), p]));
         let changed = 0;
@@ -1815,8 +1903,9 @@ export async function saveBookAsCopyDirect(kind, sourceName, newName) {
         const data = await fetchWorldInfoUncached(cleanSrc);
         if (!data || typeof data !== 'object') return { ok: false, error: `无法读取世界书「${cleanSrc}」` };
         return withWorldbookWriteLock(cleanNew, async () => {
-            const freshNames = await fetchLatestWorldbookNamesForConflict();
-            const conflictInside = (freshNames || getWorldNames()).find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
+            const directoryNames = await fetchWorldbookDirectoryNames();
+            if (!Array.isArray(directoryNames)) return { ok: false, error: '无法核对最新世界书目录，已阻止另存写入。' };
+            const conflictInside = directoryNames.find((n) => String(n ?? '').trim().toLowerCase() === lowerNew);
             if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {
@@ -1868,7 +1957,11 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
         : 0;
 
     if (expectedKind === 'worldbook') {
-        if (isWorldbook) return { ok: true, kind: 'worldbook', data, count: wbCount };
+        if (isWorldbook) {
+            const ambiguous = duplicateWorldbookUidError(data);
+            if (ambiguous) return { ok: false, error: ambiguous };
+            return { ok: true, kind: 'worldbook', data, count: wbCount };
+        }
         if (isPreset) {
             return {
                 ok: false,
@@ -1884,7 +1977,11 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
     }
 
     if (expectedKind === 'preset') {
-        if (isPreset) return { ok: true, kind: 'preset', data, count: presetCount };
+        if (isPreset) {
+            const ambiguous = duplicatePresetIdentifierError(data);
+            if (ambiguous) return { ok: false, error: ambiguous };
+            return { ok: true, kind: 'preset', data, count: presetCount };
+        }
         if (isWorldbook) {
             return {
                 ok: false,
@@ -1901,6 +1998,10 @@ export function validateImportedBookJson(raw, expectedKind = 'worldbook') {
 
     if (!isWorldbook && !isPreset) return { ok: false, error: '无法识别的酒馆文件结构' };
     const resolvedKind = isPreset ? 'preset' : 'worldbook';
+    const ambiguous = resolvedKind === 'preset'
+        ? duplicatePresetIdentifierError(data)
+        : duplicateWorldbookUidError(data);
+    if (ambiguous) return { ok: false, error: ambiguous };
     return {
         ok: true,
         kind: resolvedKind,
@@ -1924,8 +2025,9 @@ export async function saveImportedBookDirect(kind, name, payload, { background =
         const conflict = getWorldNames().find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
         if (conflict) return { ok: false, error: `已存在同名世界书「${conflict}」` };
         return withWorldbookWriteLock(clean, async () => {
-            const freshNames = await fetchLatestWorldbookNamesForConflict();
-            const conflictInside = (freshNames || getWorldNames()).find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
+            const directoryNames = await fetchWorldbookDirectoryNames();
+            if (!Array.isArray(directoryNames)) return { ok: false, error: '无法核对最新世界书目录，已阻止导入写入。' };
+            const conflictInside = directoryNames.find((n) => String(n ?? '').trim().toLowerCase() === lowerClean);
             if (conflictInside) return { ok: false, error: `已存在同名世界书「${conflictInside}」` };
             try {
                 const res = await fetch('/api/worldinfo/edit', {
@@ -2039,6 +2141,8 @@ export async function deleteWorldbookEntriesDirect(worldName, uids) {
         if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
             return { ok: false, error: `无法读取世界书「${clean}」` };
         }
+        const ambiguous = duplicateWorldbookUidError(data, [...uidSet]);
+        if (ambiguous) return { ok: false, error: ambiguous };
         const previousFullPayload = deepClone(data);
         let deletedCount = 0;
         if (Array.isArray(data.entries)) {
@@ -2114,6 +2218,8 @@ export async function deletePresetEntriesDirect(presetName, identifiers) {
         if (!presetData || typeof presetData !== 'object') {
             return { ok: false, error: `无法读取预设「${clean}」` };
         }
+        const ambiguous = duplicatePresetIdentifierError(presetData, [...idSet]);
+        if (ambiguous) return { ok: false, error: ambiguous };
         const previousFullPayload = deepClone(presetData);
         const origPrompts = Array.isArray(presetData.prompts) ? presetData.prompts : [];
         let deletedCount = 0;

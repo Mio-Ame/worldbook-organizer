@@ -522,7 +522,15 @@ test('Batch 1 Item 5: host-preset enforces disk conflict check in write lock, ba
         assert.equal(pmSaveCalls.length, 0, 'non-active preset with registeredNames === null bypasses pm.savePreset');
         assert.equal(httpSaveCount, 2);
 
-        const active = await restoreTargetNativeSnapshotDirect('preset', ' activepreset ', createEmptyPresetData(), {
+        const activeCaseMismatch = await restoreTargetNativeSnapshotDirect('preset', ' activepreset ', createEmptyPresetData(), {
+            expectedBase: diskPresets.ActivePreset,
+        });
+        assert.equal(activeCaseMismatch.ok, false);
+        assert.match(activeCaseMismatch.error, /大小写不同/);
+        assert.equal(pmSaveCalls.length, 0, 'case-only active preset mismatch must not update the active preset');
+        assert.equal(httpSaveCount, 2, 'case-only active preset mismatch must not be written under another name');
+
+        const active = await restoreTargetNativeSnapshotDirect('preset', ' ActivePreset ', createEmptyPresetData(), {
             expectedBase: diskPresets.ActivePreset,
         });
         assert.equal(active.ok, true);

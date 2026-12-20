@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 import {
+    extractPresetEntriesForStitch,
+    findDuplicatePresetIdentifiers,
     planEntryMigrationIntoTarget,
     planEntryStitchIntoTarget,
     planPresetPromptStitchIntoTarget,
@@ -13,6 +15,7 @@ import {
     applyDraftDuplicateEntry,
     applyDraftPatchEntry,
     applyDraftRenamePresetGroup,
+    applyDraftReorderEntries,
     applyDraftReorderPresetGroups,
     applyDraftToggleEntry,
     applyDraftTogglePresetGroupEnabled,
@@ -130,6 +133,97 @@ test('C1/C3: preset group draft mutators & structural shallow-copy leave input p
     assert.equal(reordered.nextPayload.extensions.worldbook_organizer.presetPromptGroups.groups[0].id, gId);
 
     assert.equal(JSON.stringify(original), frozenSnapshot, 'original payload must remain untouched');
+});
+
+test('preset group reorder and deletion copy nested own, third-party, range, and array metadata', () => {
+    const makePreset = (extensions) => ({
+        prompts: [
+            { identifier: 'p1', name: '一', content: 'one' },
+            { identifier: 'p2', name: '二', content: 'two' },
+        ],
+        prompt_order: [{ character_id: 100001, order: [{ identifier: 'p1' }, { identifier: 'p2' }] }],
+        extensions,
+    });
+    const own = makePreset({ worldbook_organizer: { presetPromptGroups: {
+        stitchLayout: true,
+        groups: [
+            { id: 'g1', name: '一组', promptIds: [{ identifier: 'p1', meta: { nested: { flag: 1 } } }] },
+            { id: 'g2', name: '二组', promptIds: ['p2'], meta: { nested: { flag: 2 } } },
+        ],
+        prompts: { p1: 'g1', p2: 'g2' },
+    } } });
+    const ownBefore = JSON.stringify(own);
+    const movedOwn = applyDraftReorderEntries('preset', '自身布局测试', own, ['p1'], { targetUid: 'p2', targetGroupId: 'g2' });
+    assert.equal(movedOwn.ok, true, movedOwn.error);
+    assert.equal(JSON.stringify(own), ownBefore, 'own layout reordering must leave the undo baseline untouched');
+    const ownNextGroups = movedOwn.nextPayload.extensions.worldbook_organizer.presetPromptGroups.groups;
+    assert.notEqual(ownNextGroups[1], own.extensions.worldbook_organizer.presetPromptGroups.groups[1]);
+    assert.notEqual(ownNextGroups[1].meta.nested, own.extensions.worldbook_organizer.presetPromptGroups.groups[1].meta.nested);
+    assert.equal(movedOwn.nextPayload.extensions.worldbook_organizer.presetPromptGroups.prompts.p1, 'g2');
+
+    const thirdParty = makePreset({ organizer: { presetPromptGroups: {
+        groups: [
+            { id: 'g1', name: '一组', promptIds: [{ identifier: 'p1', meta: { nested: { flag: 3 } } }] },
+            { id: 'g2', name: '二组', promptIds: ['p2'], meta: { nested: { flag: 4 } } },
+        ],
+        prompts: { p1: 'g1', p2: 'g2' },
+    } } });
+    const thirdPartyBefore = JSON.stringify(thirdParty);
+    const movedThirdParty = applyDraftReorderEntries('preset', '外部分组测试', thirdParty, ['p1'], { targetUid: 'p2', targetGroupId: 'g2' });
+    assert.equal(movedThirdParty.ok, true, movedThirdParty.error);
+    assert.equal(JSON.stringify(thirdParty), thirdPartyBefore, 'third-party group assignments must not change the undo baseline');
+    const thirdPartyGroups = movedThirdParty.nextPayload.extensions.organizer.presetPromptGroups.groups;
+    assert.notEqual(thirdPartyGroups[1].meta.nested, thirdParty.extensions.organizer.presetPromptGroups.groups[1].meta.nested);
+    assert.equal(movedThirdParty.nextPayload.extensions.organizer.presetPromptGroups.prompts.p1, 'g2');
+
+    const ranges = makePreset({ entryGrouping: [
+        { id: 'g1', name: '一组', startIdentifier: 'p1', endIdentifier: 'p1', meta: { nested: { flag: 5 } } },
+        { id: 'g2', name: '二组', startIdentifier: 'p2', endIdentifier: 'p2', meta: { nested: { flag: 6 } } },
+    ] });
+    const rangesBefore = JSON.stringify(ranges);
+    const movedRanges = applyDraftReorderEntries('preset', '区间分组测试', ranges, ['p1'], { targetUid: 'p2', targetGroupId: 'g2' });
+    assert.equal(movedRanges.ok, true, movedRanges.error);
+    assert.equal(JSON.stringify(ranges), rangesBefore, 'range group bound edits must not change the undo baseline');
+    assert.notEqual(movedRanges.nextPayload.extensions.entryGrouping[0].meta.nested, ranges.extensions.entryGrouping[0].meta.nested);
+    assert.equal(movedRanges.nextPayload.extensions.entryGrouping[0].startIdentifier, '');
+    assert.equal(movedRanges.nextPayload.extensions.entryGrouping[1].startIdentifier, 'p1');
+
+    const arrayGroups = {
+        prompts: [{ identifier: 'p1' }, { identifier: 'p2' }],
+        prompt_order: [{ order: [{ identifier: 'p1' }, { identifier: 'p2' }] }],
+        prompt_groups: [
+            { id: 'g1', promptIds: [{ identifier: 'p1', meta: { nested: { flag: 7 } } }] },
+            { id: 'g2', promptIds: [{ identifier: 'p2', meta: { nested: { flag: 8 } } }] },
+        ],
+    };
+    const arrayBefore = JSON.stringify(arrayGroups);
+    const deletedArrayMember = applyDraftDeleteEntries('preset', arrayGroups, ['p1']);
+    assert.equal(deletedArrayMember.ok, true, deletedArrayMember.error);
+    assert.equal(JSON.stringify(arrayGroups), arrayBefore, 'array-shaped prompt_groups must remain available to undo');
+    assert.notEqual(deletedArrayMember.nextPayload.prompt_groups[1].promptIds[0].meta.nested, arrayGroups.prompt_groups[1].promptIds[0].meta.nested);
+    assert.deepEqual(deletedArrayMember.nextPayload.prompt_groups[0].promptIds, []);
+});
+
+test('duplicate preset identifiers remain one visible row and block ambiguous writes', () => {
+    const payload = {
+        prompts: [
+            { identifier: 'dup', name: 'first', content: 'one' },
+            { identifier: 'dup', name: 'second', content: 'two' },
+        ],
+        prompt_order: [{ order: [{ identifier: 'dup' }] }],
+    };
+    assert.deepEqual(findDuplicatePresetIdentifiers(payload), ['dup']);
+    assert.equal(extractPresetEntriesForStitch(payload).length, 1);
+    assert.equal(applyDraftDeleteEntries('preset', payload, ['dup']).ok, false);
+    assert.equal(applyDraftPatchEntry('preset', payload, 'dup', { content: 'ambiguous' }).ok, false);
+    assert.equal(applyDraftDuplicateEntry('preset', 'Duplicate test', payload, 'dup').ok, false);
+
+    const worldbook = { entries: [
+        { uid: 'same', comment: 'first', content: 'one' },
+        { uid: 'same', comment: 'second', content: 'two' },
+    ] };
+    assert.equal(applyDraftDeleteEntries('worldbook', worldbook, ['same']).ok, false);
+    assert.equal(applyDraftPatchEntry('worldbook', worldbook, 'same', { content: 'ambiguous' }).ok, false);
 });
 
 test('C3: scoreDuplicateWorldbooks collapses exact copies, emits subset kind, and supports AbortSignal', async () => {
