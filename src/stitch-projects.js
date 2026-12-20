@@ -394,7 +394,7 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         memoryMap.clear();
         for (const item of normalized) memoryMap.set(item.id, normalizeProjectRecord(item, { clone: true }));
         lastBackend = 'memory';
-        return { ok: true, backend: 'memory' };
+        return { ok: true, backend: 'memory', warning: 'browser storage unavailable' };
     }
 
     async function idbGetAllRecords(db) {
@@ -548,8 +548,8 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 ok: true,
                 project: record,
                 backend: written.backend,
-                storageFallback: written.backend === 'memory' && Boolean(written.warning),
-                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+                storageFallback: written.backend === 'memory',
+                persistenceWarning: written.backend === 'memory' ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
             };
         });
     }
@@ -599,8 +599,8 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 ok: true,
                 project: updated,
                 backend: written.backend,
-                storageFallback: written.backend === 'memory' && Boolean(written.warning),
-                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+                storageFallback: written.backend === 'memory',
+                persistenceWarning: written.backend === 'memory' ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
             };
         });
     }
@@ -630,8 +630,8 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
                 ok: true,
                 deletedId: cleanId,
                 backend: written.backend,
-                storageFallback: written.backend === 'memory' && Boolean(written.warning),
-                persistenceWarning: written.warning ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
+                storageFallback: written.backend === 'memory',
+                persistenceWarning: written.backend === 'memory' ? '项目仅保存在当前页面内存中，关闭或刷新后会丢失。' : '',
             };
         });
     }

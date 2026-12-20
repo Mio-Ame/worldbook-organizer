@@ -459,7 +459,8 @@ export function extractPresetEntriesForStitch(presetData) {
         if (!p || typeof p !== 'object') continue;
         const id = String(p.identifier ?? '').trim();
         if (!id) continue;
-        byId.set(id, p);
+        // Keep the first visible row stable. Mutation paths reject duplicate identifiers explicitly.
+        if (!byId.has(id)) byId.set(id, p);
     }
 
     const bucket = resolvePresetPromptOrderBucket(presetData, { createIfMissing: false });
@@ -713,6 +714,19 @@ export function applyPresetPromptPatch(presetData, identifier, patch = {}) {
 }
 
 const PRESET_MEMBER_ARRAY_KEYS = ['promptIds', 'identifiers', 'prompts', 'entries', 'members', 'items', 'ids', 'uids'];
+
+export function findDuplicatePresetIdentifiers(presetData, identifiers = null) {
+    const wanted = identifiers == null
+        ? null
+        : new Set((Array.isArray(identifiers) ? identifiers : [identifiers]).map((x) => String(x ?? '').trim()).filter(Boolean));
+    const counts = new Map();
+    for (const prompt of Array.isArray(presetData?.prompts) ? presetData.prompts : []) {
+        const id = String(prompt?.identifier ?? '').trim();
+        if (!id || (wanted && !wanted.has(id))) continue;
+        counts.set(id, (counts.get(id) || 0) + 1);
+    }
+    return [...counts.entries()].filter(([, count]) => count > 1).map(([id]) => id);
+}
 
 function readAssignedPresetGroupId(rawVal) {
     return String(

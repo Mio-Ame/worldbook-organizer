@@ -284,6 +284,8 @@ test('createStitchProjectStore supports CRUD across IndexedDB, localStorage, and
     const memSaved = await memStore.save({ name: '内存项目', leftKind: 'favorites', leftTarget: '__all__' });
     assert.equal(memSaved.ok, true);
     assert.equal(memSaved.backend, 'memory');
+    assert.equal(memSaved.storageFallback, true);
+    assert.match(memSaved.persistenceWarning, /内存/);
     assert.equal((await memStore.list()).length, 1);
     await memStore.remove(memSaved.project.id);
     assert.equal((await memStore.list()).length, 0);
@@ -307,6 +309,7 @@ test('createStitchProjectStore supports CRUD across IndexedDB, localStorage, and
     const stitchPanelSource = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
     assert.match(stitchPanelSource, /if \(saved\.storageFallback\) notifyProjectStorageFallback\(saved\)/);
     assert.match(stitchPanelSource, /浏览器存储空间不足，缝合项目仅保存在当前页面内存中/);
+    assert.match(stitchPanelSource, /session\.activeProjectDirty = Boolean\(saved\.storageFallback\)/);
 });
 
 test('captureStitchProjectSnapshot and planStitchProjectRestore restore full workspace and handle missing host targets gracefully', () => {
@@ -498,7 +501,10 @@ test('Stitch Workbench top chrome manages saving, overwriting, renaming, loading
         const projModal2 = dom.doc.querySelector('.wbo-stitch-projects-modal');
         projModal2.querySelector('[data-proj-save-overwrite]').click();
         await new Promise((r) => setTimeout(r, 30));
-        assert.equal(handle.modal.querySelector('[data-stitch-tools-toggle] .wbo-stitch-chrome-dot.is-proj-dirty'), null);
+        assert.ok(
+            handle.modal.querySelector('[data-stitch-tools-toggle] .wbo-stitch-chrome-dot.is-proj-dirty'),
+            'memory-only project saves must retain the dirty indicator because they will be lost when the page closes',
+        );
 
         projModal2.querySelector(`[data-proj-rename="${projId}"]`).click();
         await new Promise((r) => setTimeout(r, 15));

@@ -266,6 +266,37 @@ test('saveBookAsCopyDirect and saveImportedBookDirect reject illegal characters 
     }
 });
 
+test('worldbook copy and import block writes when the latest directory cannot be confirmed', async () => {
+    const { saveBookAsCopyDirect, saveImportedBookDirect } = await import('../src/host-preset.js');
+    const prevST = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    let editCalls = 0;
+    globalThis.SillyTavern = {
+        getContext: () => ({ getWorldInfoNames: () => [] }),
+    };
+    globalThis.fetch = async (url) => {
+        if (String(url).includes('/api/worldinfo/get')) {
+            return { ok: true, json: async () => ({ entries: { 0: { uid: 0, comment: 'A', content: 'Body' } } }) };
+        }
+        if (String(url).includes('/api/worldinfo/list')) return { ok: false, status: 500 };
+        if (String(url).includes('/api/settings/get')) return { ok: true, json: async () => ({}) };
+        if (String(url).includes('/api/worldinfo/edit')) editCalls += 1;
+        return { ok: true, json: async () => ({}) };
+    };
+    try {
+        const copy = await saveBookAsCopyDirect('worldbook', 'Source', 'Fresh copy');
+        const imported = await saveImportedBookDirect('worldbook', 'Fresh import', { entries: {} });
+        assert.equal(copy.ok, false);
+        assert.match(copy.error, /无法核对最新世界书目录/);
+        assert.equal(imported.ok, false);
+        assert.match(imported.error, /无法核对最新世界书目录/);
+        assert.equal(editCalls, 0, 'missing directory truth must prevent both writes');
+    } finally {
+        globalThis.SillyTavern = prevST;
+        globalThis.fetch = prevFetch;
+    }
+});
+
 test('deleteWorldbookEntriesDirect skips mismatched UIDs, compacts Array entries, and batchReplaceEntriesDirect ignores __proto__ and updates comment', async () => {
     const { deleteWorldbookEntriesDirect, batchReplaceEntriesDirect } = await import('../src/host-preset.js');
     const prevST = globalThis.SillyTavern;
