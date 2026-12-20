@@ -177,6 +177,11 @@ test('manager book menu only offers unbind for real character bindings and unbin
             mergeCalls.push(JSON.parse(init.body || '{}'));
             return jsonResponse({ ok: true });
         }
+        if (String(url).includes('/api/characters/get')) {
+            const { avatar_url: avatar } = JSON.parse(init.body || '{}');
+            const card = characters.find((item) => item.avatar === avatar);
+            return jsonResponse(card ? clone(card) : {}, { ok: Boolean(card), status: card ? 200 : 404 });
+        }
         return jsonResponse({});
     };
     let mutations = 0;
@@ -252,6 +257,11 @@ test('manager unbind with multiple bound characters uses a lightweight picker an
         if (String(url).includes('/api/characters/merge-attributes')) {
             mergeCalls.push(JSON.parse(init.body || '{}'));
             return jsonResponse({ ok: true });
+        }
+        if (String(url).includes('/api/characters/get')) {
+            const { avatar_url: avatar } = JSON.parse(init.body || '{}');
+            const card = [alice, bob].find((item) => item.avatar === avatar);
+            return jsonResponse(card ? clone(card) : {}, { ok: Boolean(card), status: card ? 200 : 404 });
         }
         return jsonResponse({});
     };

@@ -256,8 +256,10 @@ export function createBookActions({
         const failures = [];
         for (const owner of picked) {
             const res = owner.source === 'primary'
-                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings)
-                : await unbindExtraWorldbookFromChar(owner.avatar, bookMeta.realName);
+                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings, { expectedPrimary: bookMeta.realName })
+                : await unbindExtraWorldbookFromChar(owner.avatar, bookMeta.realName, {
+                    exactCharLoreName: charaFileName(owner.avatar),
+                });
             if (res?.ok) unbound += 1;
             else failures.push(`${owner.charName}：${res?.error || '未知错误'}`);
         }

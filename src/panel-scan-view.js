@@ -62,8 +62,10 @@ import { openWorldInNativeEditor } from './native-filter.js';
 export function planSharedCardCleanup(sharedBooks, characters, counts, current) {
     const byAvatar = new Map(characters.map(ch => [ch?.avatar, ch]));
     const cards = new Map();
+    const rowCache = new Map();
     const groups = sharedBooks.map(({ worldName, owners }) => {
-        const rows = owners.map(({ avatar, charName }) => {
+        const rows = owners.map((owner) => {
+            const { avatar, charName } = owner;
             if (!cards.has(avatar)) {
                 const ch = byAvatar.get(avatar);
                 const count = counts.get(avatar);
@@ -73,20 +75,60 @@ export function planSharedCardCleanup(sharedBooks, characters, counts, current) 
                     timestamp: parseCharacterImportTimestamp(ch),
                     time: formatCharacterImportTime(ch) || '导入时间未知',
                     checked: !disabled && count === 0,
+                    sharedBooks: [],
                 });
             }
-            return cards.get(avatar);
+            const card = cards.get(avatar);
+            const source = owner.source || 'unknown';
+            const primaryWorld = owner.primaryWorld || '';
+            card.sharedBooks.push({ worldName, source, primaryWorld });
+            let rowsBySource = rowCache.get(avatar);
+            if (!rowsBySource) {
+                rowsBySource = new Map();
+                rowCache.set(avatar, rowsBySource);
+            }
+            const rowKey = `${source}\u0000${primaryWorld}`;
+            if (!rowsBySource.has(rowKey)) {
+                const row = { ...card, source, primaryWorld };
+                Object.defineProperty(row, 'checked', {
+                    enumerable: true,
+                    get: () => card.checked,
+                    set: (value) => { card.checked = value; },
+                });
+                rowsBySource.set(rowKey, row);
+            }
+            return rowsBySource.get(rowKey);
         });
+        const sharedName = String(rows[0]?.charName ?? '').trim();
+        const sameNamedPrimaryOwners = rows.length > 1
+            && Boolean(sharedName)
+            && rows.every((row) => row.source === 'primary' && String(row.charName ?? '').trim() === sharedName);
+        if (!sameNamedPrimaryOwners) {
+            for (const row of rows) {
+                const card = cards.get(row.avatar);
+                if (card) card.checked = false;
+                row.checked = false;
+            }
+        }
         const newest = Math.max(...rows.map(row => row.timestamp || 0));
         const incomplete = rows.some(row => row.timestamp === null);
         for (const row of rows) {
             if (row.timestamp === null || row.timestamp === newest || (incomplete && row === rows[0])) {
+                const card = cards.get(row.avatar);
+                if (card) card.checked = false;
                 row.checked = false;
             }
         }
-        return { worldName, rows };
+        return { worldName, rows, requiresManualReview: !sameNamedPrimaryOwners };
     });
     return { groups, cards };
+}
+
+function cleanupBindingSourceLabel(source) {
+    if (source === 'primary') return '主绑定';
+    if (source === 'extra') return '附加绑定';
+    if (source === 'embedded') return '卡内同名';
+    return '来源未确认';
 }
 
 export async function loadSharedChatCounts(avatars, signal, progress) {
@@ -151,18 +193,18 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
     });
     if (signal.aborted || !modal.isConnected) return;
     const { groups, cards } = planSharedCardCleanup(sharedBooks, getCharactersInMemory(), counts, currentChatAvatars());
-    status.textContent = '已预选没有聊天记录的较早版本。共用世界书的角色不一定重复，请逐张核对。';
-    list.innerHTML = groups.map(({ worldName, rows }) => `
+    status.textContent = '仅对同名角色共用的主绑定，预选无聊天记录的较早导入卡；附加、卡内同名及异名角色需手动核对。';
+    list.innerHTML = groups.map(({ worldName, rows, requiresManualReview }) => `
         <section class="wbo-card">
             <div class="wbo-ai-section-head">
                 <b>${esc(worldName)}</b>
-                <span data-cleanup-review hidden>需手动核对</span>
+                <span data-cleanup-review ${requiresManualReview ? '' : 'hidden'}>需手动核对</span>
             </div>
             ${rows.map(card => `
                 <label class="wbo-ai-pick-row">
                     <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}"${card.disabled ? ' disabled' : ''}${card.checked ? ' checked' : ''}>
                     <span class="wbo-ai-pick-name">
-                        <b>${esc(card.charName)}</b> · ${card.count == null ? '聊天记录查询失败' : card.count + ' 条聊天'}
+                        <b>${esc(card.charName)}</b> · ${esc(cleanupBindingSourceLabel(card.source))}${card.primaryWorld && card.source !== 'primary' ? `；主绑定：${esc(card.primaryWorld)}` : ''} · ${card.count == null ? '聊天记录查询失败' : card.count + ' 条聊天'}
                         ${card.current ? '<strong>当前对话中</strong>' : card.disabled ? '角色卡已不在列表中' : ''}
                         <br><span class="wbo-cov-owner-meta"><span>${esc(card.time)}</span><span>文件：${esc(card.avatar)}</span></span>
                     </span>
@@ -171,7 +213,6 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
         </section>
     `).join('');
     const inputs = [...list.querySelectorAll('[data-cleanup-avatar]')];
-    const reviewHints = list.querySelectorAll('[data-cleanup-review]');
     const selected = () => [...cards.values()].filter(card => card.checked && !card.disabled);
     const sync = () => {
         for (const input of inputs) {
@@ -179,9 +220,6 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
             input.checked = card.checked;
             input.disabled = deleting || card.disabled;
         }
-        reviewHints.forEach((hint, index) => {
-            hint.hidden = groups[index].rows.some(card => card.checked);
-        });
         const count = selected().length;
         remove.disabled = deleting || count === 0;
         remove.textContent = `删除所选（${count} 张）`;
@@ -207,9 +245,18 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
                 `将删除 ${targets.length} 张角色卡，此操作无法撤销。`,
                 withChats ? `其中 ${withChats} 张有聊天记录。` : '未发现已知聊天记录。',
                 unknown ? `${unknown} 张查询失败，可能仍有聊天记录。` : '',
+                '删除明细：',
+                ...targets.map((card) => {
+                    const refs = card.sharedBooks.map((binding) => {
+                        const source = cleanupBindingSourceLabel(binding.source);
+                        const primary = binding.primaryWorld && binding.source !== 'primary' ? `；主绑定「${binding.primaryWorld}」` : '';
+                        return `「${binding.worldName}」${source}${primary}`;
+                    });
+                    return `· ${card.charName}（文件 ${card.avatar}；${refs.join('、')}）`;
+                }),
                 deleteChats ? '将同时永久删除所选角色卡关联的聊天记录。' : '将保留所有聊天记录文件。',
                 '共用的世界书不会被删除。',
-            ].join(''),
+            ].filter(Boolean).join('\n'),
             confirmText: deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡',
             danger: true,
         });
@@ -431,15 +478,17 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         const worldChipHtml = (worldName, {
             suffix = '',
             unbindExtraKey = '',
+            unbindExtraExactKey = '',
+            isOrphanExtra = false,
             unbindExtraLabel = '',
             roleText = '',
             unbindKind = '',
             unbindTarget = '',
         } = {}) => `
             <span class="wbo-cov-chip-group">
-                <button type="button" class="wbo-jump-link is-world" data-jump-world="${esc(worldName)}" data-cov-role-text="${esc(roleText)}" data-cov-unbind-kind="${esc(unbindKind)}" data-cov-unbind-target="${esc(unbindTarget)}" title="点击查看此世界书的操作选项">${esc(worldName)}${suffix ? `<small>${esc(suffix)}</small>` : ''}</button>
+                <button type="button" class="wbo-jump-link is-world" data-jump-world="${esc(worldName)}" data-cov-role-text="${esc(roleText)}" data-cov-unbind-kind="${esc(unbindKind)}" data-cov-unbind-target="${esc(unbindTarget)}" data-cov-unbind-extra-key="${esc(unbindExtraExactKey)}" data-cov-unbind-require-orphan="${isOrphanExtra ? 'true' : 'false'}" title="点击查看此世界书的操作选项">${esc(worldName)}${suffix ? `<small>${esc(suffix)}</small>` : ''}</button>
                 <button type="button" class="wbo-cov-mini-btn" data-cov-preview="${esc(worldName)}" title="原地预览此世界书条目"><i class="fa-regular fa-eye"></i></button>
-                ${unbindExtraKey ? `<button type="button" class="wbo-cov-mini-btn is-danger" data-cov-unbind-extra="${esc(unbindExtraKey)}" data-cov-world="${esc(worldName)}" title="${esc(unbindExtraLabel || '解除此附加世界书绑定')}"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                ${unbindExtraKey ? `<button type="button" class="wbo-cov-mini-btn is-danger" data-cov-unbind-extra="${esc(unbindExtraKey)}" data-cov-extra-key="${esc(unbindExtraExactKey)}" data-cov-orphan-extra="${isOrphanExtra ? 'true' : 'false'}" data-cov-world="${esc(worldName)}" title="${esc(unbindExtraLabel || '解除此附加世界书绑定')}"><i class="fa-solid fa-xmark"></i></button>` : ''}
             </span>
         `;
 
@@ -544,6 +593,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                                         return worldChipHtml(b.worldName, {
                                             suffix: sourceLabel(b.source),
                                             unbindExtraKey: b.source === 'extra' ? c.avatar : '',
+                                            unbindExtraExactKey: b.source === 'extra' ? charaFileName(c.avatar) : '',
                                             unbindExtraLabel: `解除「${c.charName}」的附加世界书「${b.worldName}」`,
                                             roleText,
                                             unbindKind: b.source === 'extra' ? 'extra' : '',
@@ -707,7 +757,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         <div class="wbo-cov-targets">
                             <span class="wbo-cov-missing">缺失：${esc(c.missingWorld)}</span>
                             <span class="wbo-cov-reason">请回角色的发布处找，导入后再绑定。</span>
-                            <button type="button" class="wbo-cov-action-pill is-danger" data-cov-clear-missing="${esc(c.avatar)}" data-cov-char-name="${esc(c.charName)}" title="清除角色卡上已失效的主世界书引用">清除失效绑定</button>
+                            <button type="button" class="wbo-cov-action-pill is-danger" data-cov-clear-missing="${esc(c.avatar)}" data-cov-char-name="${esc(c.charName)}" data-cov-missing-world="${esc(c.missingWorld)}" title="清除角色卡上已失效的主世界书引用">清除失效绑定</button>
                         </div>
                     </div>
                 `).join(''), '角色名'),
@@ -733,6 +783,8 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                                     ${worldChipHtml(o.worldName, {
                                         suffix: '额外附加（旧版残留）',
                                         unbindExtraKey: o.charKey || o.charName,
+                                        unbindExtraExactKey: o.charLoreName || o.charKey,
+                                        isOrphanExtra: true,
                                         unbindExtraLabel: `清理已删角色「${o.charName}」对「${o.worldName}」的残留绑定`,
                                         roleText: `此书为已删除角色「${o.charName}」的残留附加绑定，可安全解除`,
                                         unbindKind: 'extra',
@@ -1225,6 +1277,8 @@ const bindHandlers = () => {
         modal.querySelectorAll('[data-cov-unbind-extra]').forEach((btn) => {
             btn.addEventListener('click', async () => {
                 const charKey = btn.getAttribute('data-cov-unbind-extra') || '';
+                const exactCharLoreName = btn.getAttribute('data-cov-extra-key') || '';
+                const requireOrphan = btn.getAttribute('data-cov-orphan-extra') === 'true';
                 const worldName = btn.getAttribute('data-cov-world') || '';
                 if (!charKey || !worldName) return;
                 if (!(await openConfirmDialog({
@@ -1234,7 +1288,7 @@ const bindHandlers = () => {
                     danger: true,
                 }))) return;
                 const tabKey = getActiveCovTabKey();
-                const res = await unbindExtraWorldbookFromChar(charKey, worldName);
+                const res = await unbindExtraWorldbookFromChar(charKey, worldName, { exactCharLoreName, requireOrphan });
                 if (!res.ok) {
                     setStatus(`解除失败：${res.error || '未知错误'}`, 'error');
                     return;
@@ -1262,8 +1316,13 @@ const bindHandlers = () => {
                 for (const b of buttons) {
                     if (!modal.isConnected) return;
                     const charKey = b.getAttribute('data-cov-unbind-extra') || '';
+                    const exactCharLoreName = b.getAttribute('data-cov-extra-key') || '';
                     const worldName = b.getAttribute('data-cov-world') || '';
-                    const res = await unbindExtraWorldbookFromChar(charKey, worldName, { deferSave: true });
+                    const res = await unbindExtraWorldbookFromChar(charKey, worldName, {
+                        deferSave: true,
+                        exactCharLoreName,
+                        requireOrphan: true,
+                    });
                     if (res.ok) cleared += 1;
                 }
                 if (!modal.isConnected) return;
@@ -1284,6 +1343,7 @@ const bindHandlers = () => {
             btn.addEventListener('click', async () => {
                 const avatar = btn.getAttribute('data-cov-clear-missing') || '';
                 const charName = btn.getAttribute('data-cov-char-name') || avatar;
+                const expectedPrimary = btn.getAttribute('data-cov-missing-world') || '';
                 if (!avatar) return;
                 if (!(await openConfirmDialog({
                     title: '清除失效绑定',
@@ -1293,7 +1353,10 @@ const bindHandlers = () => {
                 }))) return;
                 const tabKey = getActiveCovTabKey();
                 const { settings } = _callbacks.getState();
-                const res = await unbindPrimaryWorldbookFromChar(avatar, settings);
+                const res = await unbindPrimaryWorldbookFromChar(avatar, settings, {
+                    expectedPrimary,
+                    requireMissingWorldbook: true,
+                });
                 if (!res.ok) {
                     setStatus(`清除失败：${res.error || '未知错误'}`, 'error');
                     return;
@@ -1476,7 +1539,7 @@ const bindHandlers = () => {
                                 <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳去原生编辑器
                             </button>
                             ${canUnbind ? `
-                                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-world="${esc(worldName)}">
+                                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-strip-extra-key="${esc(btn.getAttribute('data-cov-unbind-extra-key') || '')}" data-cov-strip-require-orphan="${btn.getAttribute('data-cov-unbind-require-orphan') === 'true' ? 'true' : 'false'}" data-cov-world="${esc(worldName)}">
                                     <i class="fa-solid fa-link-slash"></i> 直接解除此绑定
                                 </button>
                             ` : ''}
@@ -1505,6 +1568,8 @@ const bindHandlers = () => {
                     const stripBtn = ev.currentTarget;
                     const kind = stripBtn?.getAttribute?.('data-cov-strip-unbind') || '';
                     const targetKey = stripBtn?.getAttribute?.('data-cov-strip-target') || '';
+                    const exactCharLoreName = stripBtn?.getAttribute?.('data-cov-strip-extra-key') || '';
+                    const requireOrphan = stripBtn?.getAttribute?.('data-cov-strip-require-orphan') === 'true';
                     if (!kind || !targetKey) return;
                     const label = kind === 'persona' ? 'User 人设世界书绑定' : '附加世界书绑定';
                     if (!(await openConfirmDialog({
@@ -1516,7 +1581,7 @@ const bindHandlers = () => {
                     const tabKey = getActiveCovTabKey();
                     const res = kind === 'persona'
                         ? await unbindWorldbookFromPersona(targetKey, worldName)
-                        : await unbindExtraWorldbookFromChar(targetKey, worldName);
+                        : await unbindExtraWorldbookFromChar(targetKey, worldName, { exactCharLoreName, requireOrphan });
                     if (!res.ok) {
                         setStatus(`解除失败：${res.error || '未知错误'}`, 'error');
                         return;

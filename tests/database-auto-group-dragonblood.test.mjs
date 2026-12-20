@@ -9,6 +9,7 @@ import {
     renderDatabaseSectionHtml,
 } from '../src/entry-groups/database-auto-group.js';
 import { applyEntryEditPatchToRawEntry, applyEntryEditToPayload } from '../src/entry-groups/core.js';
+import { filterDedupComparableEntries } from '../src/core/stitch-dedup.js';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 
 const entry = (uid, rawComment, extra = {}) => ({
@@ -158,10 +159,11 @@ test('dedup scan and exact-delete verification ignore database projections and c
         const ordinary = { uid: 1, comment: '普通设定', content: 'same ordinary body', key: ['设定'] };
         const dbA = { uid: 2, comment: 'ACU-[scope]-总结条目1', content: 'dynamic projection A', key: [] };
         const dbConfig = { uid: 3, comment: 'TavernDB-ACU-AgentWorldbookConfig: enabled', content: '{"state":"a"}', key: [] };
-        const dbB = { uid: 4, comment: 'TavernDB-ACU-AgentWorldbookConfig: enabled', content: '{"state":"b"}', key: [] };
+        const imported = { uid: 4, comment: '外部导入-资料手册', content: 'imported body survives dedup', key: [] };
+        const dbB = { uid: 5, comment: 'TavernDB-ACU-AgentWorldbookConfig: enabled', content: '{"state":"b"}', key: [] };
         const books = new Map([
-            ['CopyA', { entries: { 0: ordinary, 1: dbA, 2: dbConfig } }],
-            ['CopyB', { entries: { 0: ordinary, 1: { ...dbA, content: 'dynamic projection B' }, 2: dbB } }],
+            ['CopyA', { entries: { 0: ordinary, 1: dbA, 2: dbConfig, 3: imported } }],
+            ['CopyB', { entries: { 0: ordinary, 1: { ...dbA, content: 'dynamic projection B' }, 2: dbB, 3: { ...imported } } }],
         ]);
         globalThis.SillyTavern = {
             getContext: () => ({
@@ -184,9 +186,14 @@ test('dedup scan and exact-delete verification ignore database projections and c
         assert.equal(scanned.cancelled, false);
         assert.equal(scanned.fingerprints.length, 2);
         for (const fp of scanned.fingerprints) {
-            assert.equal(fp.entryCount, 1);
-            assert.equal(fp.nonEmptyCount, 1);
+            assert.equal(fp.entryCount, 2);
+            assert.equal(fp.nonEmptyCount, 2);
         }
+        assert.deepEqual(
+            filterDedupComparableEntries([dbA, dbConfig, imported], classifyDatabaseEntry),
+            [imported],
+            'only regenerated projections and control metadata are skipped; imported text remains comparable',
+        );
         const [fpA, fpB] = scanned.fingerprints;
         assert.equal(fpA.bookHash, fpB.bookHash);
         assert.deepEqual([...fpA.entryHashes], [...fpB.entryHashes]);
@@ -199,6 +206,12 @@ test('dedup scan and exact-delete verification ignore database projections and c
             load: async (name) => books.get(name),
             isProtected: () => false,
         }));
+        books.get('CopyB').entries[3] = { ...imported, content: 'unique imported user content' };
+        await assert.rejects(verifySuggestedDuplicateDelete('CopyB', { keep: 'CopyA', bookHash: fpA.bookHash }, {
+            load: async (name) => books.get(name),
+            isProtected: () => false,
+            skipEntry: classifyDatabaseEntry,
+        }), /建议删除的世界书已更改/);
     } finally {
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;

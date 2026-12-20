@@ -51,6 +51,7 @@ import { alignWorldbookEntriesForStitch } from './core/stitch.js';
 import {
     buildWorldbookFingerprint,
     chooseRecommendedKeepBook,
+    filterDedupComparableEntries,
     scoreDuplicateWorldbooks,
     verifySuggestedDuplicateDelete,
 } from './core/stitch-dedup.js';
@@ -81,7 +82,7 @@ let dedupDatabaseSkipEntryPromise = null;
 function getDedupDatabaseSkipEntry() {
     if (!dedupDatabaseSkipEntryPromise) {
         dedupDatabaseSkipEntryPromise = import('./database-entry-detect.js')
-            .then(({ classifyDatabaseEntry }) => (entry) => Boolean(classifyDatabaseEntry(entry)))
+            .then(({ classifyDatabaseEntry }) => classifyDatabaseEntry)
             .catch(() => () => false);
     }
     return dedupDatabaseSkipEntryPromise;
@@ -346,8 +347,8 @@ export function openWorldbookDedupModal({
             const skipEntry = await getDedupDatabaseSkipEntry();
             if (read.signal.aborted || !modal.isConnected) return;
             const aligned = alignWorldbookEntriesForStitch(
-                resA.entries.filter((entry) => !skipEntry(entry)),
-                resB.entries.filter((entry) => !skipEntry(entry)),
+                filterDedupComparableEntries(resA.entries, skipEntry),
+                filterDedupComparableEntries(resB.entries, skipEntry),
             );
             const rightByUid = new Map(aligned.rightItems.map((e) => [e.uid, e]));
             const matchedRight = new Set();
@@ -850,6 +851,14 @@ export function openWorldbookDedupModal({
                     .map((input) => candidatesWithWarnings.find((candidate) => candidate.avatar === input.value))
                     .filter(Boolean)
                 : [];
+            const selectedRebindTargets = new Map(
+                [...confirmModal.querySelectorAll('[data-dedup-rebind-target]')]
+                    .map((input) => [input.getAttribute('data-dedup-rebind-target'), String(input.value || '').trim()]),
+            );
+            const deleteChats = confirmModal.querySelector('#wbo-dedup-delete-card-chats')?.checked === true;
+            // Freeze every choice before the first await. Confirmation grants permission
+            // for this reviewed plan, so later UI changes cannot alter its effects.
+            confirmModal.querySelectorAll('input, select').forEach((input) => { input.disabled = true; });
             const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], refreshError: '' };
             try {
                 let sharedBindingSnapshot = null;
@@ -903,9 +912,7 @@ export function openWorldbookDedupModal({
                                 const expectedRebindings = new Map();
                                 if (deletePlan === 'rebind') {
                                     for (const candidate of planned) {
-                                        const targetPicker = [...confirmModal.querySelectorAll('[data-dedup-rebind-target]')]
-                                            .find((input) => input.getAttribute('data-dedup-rebind-target') === candidate.avatar);
-                                        const targetName = String(targetPicker?.value || '').trim();
+                                        const targetName = selectedRebindTargets.get(candidate.avatar) || '';
                                         if (!targetName || targetSet.has(targetName) || !candidate.rebindBooks.includes(targetName)) {
                                             throw new Error(`${candidate.charName}：没有有效的同组保留书，已阻止删除原世界书`);
                                         }
@@ -997,7 +1004,7 @@ export function openWorldbookDedupModal({
                                     throw new Error('角色卡主绑定已变化，已跳过删除');
                                 }
                                 await deleteCharacterCard(candidate.avatar, {
-                                    deleteChats: confirmModal.querySelector('#wbo-dedup-delete-card-chats')?.checked === true,
+                                    deleteChats,
                                 });
                                 cleanupResult.deleted.push(candidate);
                                 const settings = getSettings();
