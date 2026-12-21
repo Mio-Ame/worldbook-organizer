@@ -261,3 +261,23 @@ test('dedup confirmation defaults to books only, offers mutually exclusive clean
     assert.match(dialogs, /await afterDelete\?\.\(res\)/);
     assert.match(source, /已删除 \$\{bookResult\.deleted\?\.length \|\| 0\} 本世界书、改绑成功 \$\{cleanupResult\.rebound\.length\} 张角色卡.*清理 \$\{cleanupResult\.deleted\.length\} 张角色卡/);
 });
+
+test('dedup delete confirmation keeps mobile lists aligned, warning compact and actions ordered safely', () => {
+    const source = read('src/panel-dedup.js');
+    const styles = read('styles/90-stitch-dedup.css');
+
+    assert.match(source, /const visibleLines = lines\.slice\(0, 4\)/);
+    assert.match(source, /等共 \$\{lines\.length\} 本已绑定角色卡/);
+    assert.match(source, /仅删除世界书<\/strong>：保留角色卡，不改动其世界书绑定/);
+    assert.match(source, /改绑到保留书后删除<\/strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书/);
+    assert.match(source, /同时清理主绑定角色卡<\/strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）/);
+    assert.match(source, /<button type="button" class="wbo-btn" data-dedup-cancel-delete>取消<\/button>\s*<button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除<\/button>/);
+    assert.match(source, /windowClass: 'wbo-dedup-delete-confirm-modal'/);
+
+    assert.match(styles, /\.wbo-dedup-rebind-list\s*\{[^}]*padding-left:\s*0;[^}]*margin-inline:\s*0;/s);
+    assert.match(styles, /\[data-dedup-card-cleanup-list\]\s*\{[^}]*padding-left:\s*0;[^}]*margin-inline:\s*0;/s);
+    assert.doesNotMatch(styles, /\.wbo-dedup-rebind-list\s*\{[^}]*max-height:\s*24vh/s);
+    assert.match(styles, /\.wbo-dedup-rebind-row\s*\{[^}]*width:\s*100%;[^}]*text-align:\s*left;/s);
+    assert.match(styles, /\.wbo-dedup-rebind-row\s*\{[^}]*justify-items:\s*start;/s);
+    assert.match(styles, /\.wbo-dedup-delete-confirm-modal \.wbo-modal-footer\.wbo-footer-pair\s*\{[^}]*width:\s*100%;[^}]*box-sizing:\s*border-box;[^}]*margin-inline:\s*0;/s);
+});

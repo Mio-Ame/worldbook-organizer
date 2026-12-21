@@ -704,7 +704,9 @@ export function openWorldbookDedupModal({
             }
         }
         if (lines.length === 0) return '';
-        return `<div class="wbo-refusal-box"><strong>待删书存在绑定：</strong>${esc(lines.slice(0, 5).join('；'))}${lines.length > 5 ? ' 等' : ''}</div>`;
+        const visibleLines = lines.slice(0, 4);
+        const overflowLabel = lines.length > 4 ? `；…等共 ${lines.length} 本已绑定角色卡` : '';
+        return `<div class="wbo-refusal-box"><strong>待删书存在绑定：</strong>${esc(visibleLines.join('；'))}${overflowLabel}</div>`;
     }
 
     function refreshDedupAfterDelete(deletedBooks) {
@@ -762,19 +764,19 @@ export function openWorldbookDedupModal({
         `).join('');
         const rebindRows = candidatesWithWarnings.map((candidate) => `
             <label class="wbo-ai-pick-row wbo-dedup-rebind-row">
-                <span><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
+                <span class="wbo-dedup-rebind-info"><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
                 ${candidate.rebindBooks.length > 0
-                    ? `<select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`
-                    : '<small>同组没有保留书，选择改绑时将保留对应原书</small>'}
+                    ? `<span class="wbo-dedup-rebind-choice"><small>改绑为：</small><select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></span>`
+                    : '<span class="wbo-dedup-rebind-empty"><small>同组没有保留书，选择改绑时将保留对应原书</small></span>'}
             </label>
         `).join('');
         const hasRebindChoices = candidatesWithWarnings.some((candidate) => candidate.rebindBooks.length > 0);
         const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
             <fieldset class="wbo-dedup-delete-plan" data-dedup-delete-plan>
                 <legend>角色主绑定处理（默认仅删除世界书）</legend>
-                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>，保留角色卡，不改主绑定</span></label>
-                ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑后删除</strong>：先把主绑定改到同组保留书，逐张回读成功后再删原书</span></label>' : ''}
-                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>（默认保留聊天记录）</span></label>
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>：保留角色卡，不改动其世界书绑定</span></label>
+                ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑到保留书后删除</strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书</span></label>' : ''}
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）</span></label>
             </fieldset>
             ${hasRebindChoices ? `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options hidden>${rebindRows}</div>` : ''}
             <div data-dedup-card-cleanup-options hidden>
@@ -797,12 +799,13 @@ export function openWorldbookDedupModal({
                 ${cardOptionsHtml}
                 <div class="wbo-ai-status" data-dedup-delete-status></div>
                 <div class="wbo-modal-footer wbo-footer-pair">
-                    <button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除</button>
                     <button type="button" class="wbo-btn" data-dedup-cancel-delete>取消</button>
+                    <button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除</button>
                 </div>
             `,
             {
                 stack: true,
+                windowClass: 'wbo-dedup-delete-confirm-modal',
                 closeProtection: {
                     isProtected: () => deleting,
                     requestClose: () => {
