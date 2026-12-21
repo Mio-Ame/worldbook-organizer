@@ -31,7 +31,7 @@ export function renderDedupToolbar(state, thresholds) {
                                 <span>跳过已绑</span>
                             </label>
                             <button type="button" class="wbo-stitch-chip-btn ${state.scanning ? 'is-danger' : 'is-primary'}" data-dedup-start>
-                                ${state.scanning ? '停止扫描' : (state.thresholdDirty || res ? '重新扫描' : '开始扫描')}
+                                ${state.scanning ? '停止扫描' : (state.thresholdDirty || res || state.fingerprints ? '重新扫描' : '开始扫描')}
                             </button>
                         </div>
                     </div>

@@ -77,7 +77,25 @@ import { wboIcon } from './icons.js';
 await loadWorkbenchStyles();
 
 const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
+const DEDUP_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+let dedupSessionCache = null;
 let dedupDatabaseSkipEntryPromise = null;
+
+function cloneCompactFingerprint(fingerprint) {
+    if (!fingerprint || typeof fingerprint !== 'object') return null;
+    return {
+        worldName: String(fingerprint.worldName || ''),
+        normalizedName: String(fingerprint.normalizedName || ''),
+        entryCount: Number(fingerprint.entryCount) || 0,
+        nonEmptyCount: Number(fingerprint.nonEmptyCount) || 0,
+        totalChars: Number(fingerprint.totalChars) || 0,
+        bookHash: String(fingerprint.bookHash || ''),
+        entryHashes: new Set(fingerprint.entryHashes instanceof Set ? fingerprint.entryHashes : []),
+        entryHashCounts: fingerprint.entryHashCounts instanceof Map
+            ? new Map(fingerprint.entryHashCounts)
+            : null,
+    };
+}
 
 function getDedupDatabaseSkipEntry() {
     if (!dedupDatabaseSkipEntryPromise) {
@@ -203,6 +221,7 @@ export function openWorldbookDedupModal({
         signal: null,
         scoreAbort: null,
         progress: { done: 0, total: 0, currentName: '' },
+        scanTargetSignature: '',
         threshold: 0.6,
         skipBoundBooks: false,
         result: null,
@@ -215,6 +234,7 @@ export function openWorldbookDedupModal({
         expandedBindingBooks: new Set(),
         bindingAvatarConflictsByBook: new Map(),
         metaMap: new Map(),
+        reusedSession: false,
         compareRead: null,
         similarDelta: null,
         deltaTimer: null,
@@ -229,8 +249,10 @@ export function openWorldbookDedupModal({
     };
 
     const onDedupVisibilityChange = () => {
+        if (document.hidden && state.scanning && isLowMemMobile()) dedupSessionCache = null;
         if (!document.hidden || state.scanning) return;
         state.scoredResults = null;
+        if (isLowMemMobile()) dedupSessionCache = null;
     };
     document.addEventListener('visibilitychange', onDedupVisibilityChange);
 
@@ -251,6 +273,7 @@ export function openWorldbookDedupModal({
         state.deleteRecheck?.abort();
         state.deleteRecheck = null;
         state.fingerprints = null;
+        state.scanTargetSignature = '';
         state.scoredResults = null;
         state.result = null;
         state.thresholdDirty = false;
@@ -286,6 +309,40 @@ export function openWorldbookDedupModal({
 
     const root = modal.querySelector('[data-dedup-root]');
 
+    const getScanTargetNames = (skipBoundBooks, names = allWorldNames(), metaMap = null) => {
+        const sourceMeta = metaMap || buildBookSafetyMetaMap(names);
+        return skipBoundBooks
+            ? names.filter((name) => (sourceMeta.get(name)?.boundCount || 0) === 0)
+            : names;
+    };
+
+    const storeSessionCache = (fingerprints, targetNames) => {
+        if (!Array.isArray(fingerprints)) return;
+        dedupSessionCache = {
+            fingerprints: fingerprints.map(cloneCompactFingerprint).filter(Boolean),
+            targetSignature: JSON.stringify(targetNames),
+            skipBoundBooks: Boolean(state.skipBoundBooks),
+            activeCategory: state.activeCategory,
+            threshold: state.threshold,
+            scannedAt: Date.now(),
+        };
+    };
+
+    const updateSessionCachePreferences = () => {
+        if (!dedupSessionCache || !state.fingerprints) return;
+        dedupSessionCache.activeCategory = state.activeCategory;
+        dedupSessionCache.threshold = state.threshold;
+    };
+
+    const replaceCachedFingerprint = (fingerprint) => {
+        if (!dedupSessionCache || !fingerprint) return false;
+        const idx = dedupSessionCache.fingerprints.findIndex((item) => item.worldName === fingerprint.worldName);
+        if (idx < 0) return false;
+        dedupSessionCache.fingerprints[idx] = cloneCompactFingerprint(fingerprint);
+        dedupSessionCache.scannedAt = Date.now();
+        return true;
+    };
+
     const closeModal = () => {
         cleanupModalState();
         closeSubModal({ overlay });
@@ -312,7 +369,10 @@ export function openWorldbookDedupModal({
                     const idx = state.fingerprints.findIndex((item) => item.worldName === name);
                     if (idx >= 0) {
                         state.fingerprints[idx] = fp;
+                        if (!replaceCachedFingerprint(fp)) dedupSessionCache = null;
                         updated = true;
+                    } else if (dedupSessionCache) {
+                        dedupSessionCache = null;
                     }
                     const meta = state.metaMap.get(name) || {};
                     meta.entryCount = fp.entryCount;
@@ -403,25 +463,28 @@ export function openWorldbookDedupModal({
         if (state.scanning) {
             cancelScan();
             state.fingerprints = null;
+            state.scanTargetSignature = '';
             render();
             return;
         }
         const names = allWorldNames();
         const metaMap = buildBookSafetyMetaMap(names);
         state.metaMap = metaMap;
-        const targets = state.skipBoundBooks
-            ? names.filter((n) => (metaMap.get(n)?.boundCount || 0) === 0)
-            : names;
+        const targets = getScanTargetNames(state.skipBoundBooks, names, metaMap);
         if (targets.length < 2) {
             showToast('info', '可扫描的世界书少于 2 本');
             return;
         }
+
+        dedupSessionCache = null;
+        state.reusedSession = false;
 
         // WHY: abort the in-flight response as well as preventing the next book from loading.
         const signal = new AbortController();
         state.signal = signal;
         state.scanning = true;
         state.fingerprints = null;
+        state.scanTargetSignature = '';
         state.scoredResults = null;
         state.result = null;
         state.selectedDelete.clear();
@@ -432,14 +495,19 @@ export function openWorldbookDedupModal({
         render();
 
         const lowMem = isLowMemMobile();
+        let lastProgressPaintAt = 0;
+        let lastProgressPaintDone = 0;
         let scanRes = await scanWorldbookFingerprintsStream({
             worldNames: targets,
-            concurrency: lowMem ? 1 : 2,
-            yieldMs: lowMem ? 32 : 12,
+            concurrency: lowMem ? 2 : 4,
             signal: signal.signal,
             onProgress: ({ done, total, currentName }) => {
                 if (state.signal !== signal || !modal.isConnected) return;
                 state.progress = { done, total, currentName };
+                const now = Date.now();
+                if (done !== total && done - lastProgressPaintDone < 4 && now - lastProgressPaintAt < 80) return;
+                lastProgressPaintDone = done;
+                lastProgressPaintAt = now;
                 const fill = root.querySelector('[data-dedup-progress-fill]');
                 const txt = root.querySelector('[data-dedup-progress-text]');
                 if (fill) {
@@ -470,6 +538,8 @@ export function openWorldbookDedupModal({
         }
 
         state.fingerprints = scanRes.fingerprints;
+        state.scanTargetSignature = JSON.stringify(targets);
+        storeSessionCache(state.fingerprints, targets);
         // Drop the wrapper before scoring so no stale references to the full scan batch survive.
         scanRes = null;
         await scoreScan();
@@ -704,7 +774,9 @@ export function openWorldbookDedupModal({
             }
         }
         if (lines.length === 0) return '';
-        return `<div class="wbo-refusal-box"><strong>待删书存在绑定：</strong>${esc(lines.slice(0, 5).join('；'))}${lines.length > 5 ? ' 等' : ''}</div>`;
+        const visibleLines = lines.slice(0, 4);
+        const overflowLabel = lines.length > 4 ? `；…等共 ${lines.length} 本已绑定角色卡` : '';
+        return `<div class="wbo-refusal-box"><strong>待删书存在绑定：</strong>${esc(visibleLines.join('；'))}${overflowLabel}</div>`;
     }
 
     function refreshDedupAfterDelete(deletedBooks) {
@@ -718,16 +790,41 @@ export function openWorldbookDedupModal({
         for (const name of state.autoDeleteKeeps.keys()) {
             if (state.rejectedSuggestions.has(name)) state.selectedDelete.delete(name);
         }
+        if (dedupSessionCache) {
+            let cachedTargets = [];
+            try { cachedTargets = JSON.parse(dedupSessionCache.targetSignature) || []; } catch { /* discard malformed session data */ }
+            const expectedTargets = cachedTargets.filter((name) => !deleted.has(name));
+            const names = allWorldNames();
+            const currentMeta = buildBookSafetyMetaMap(names);
+            const currentTargets = getScanTargetNames(dedupSessionCache.skipBoundBooks, names, currentMeta);
+            if (JSON.stringify(currentTargets) !== JSON.stringify(expectedTargets)) dedupSessionCache = null;
+            else {
+                dedupSessionCache.fingerprints = dedupSessionCache.fingerprints.filter((fp) => !deleted.has(fp.worldName));
+                dedupSessionCache.targetSignature = JSON.stringify(currentTargets);
+                dedupSessionCache.scannedAt = Date.now();
+            }
+        }
         if (Array.isArray(state.fingerprints)) {
             state.fingerprints = state.fingerprints.filter((fingerprint) => !deleted.has(fingerprint.worldName));
             const previousMeta = state.metaMap;
-            const nextMeta = buildBookSafetyMetaMap(allWorldNames());
+            const names = allWorldNames();
+            const nextMeta = buildBookSafetyMetaMap(names);
             for (const [name, meta] of nextMeta) {
                 const previous = previousMeta.get(name) || {};
                 meta.entryCount = previous.entryCount;
                 meta.totalChars = previous.totalChars;
             }
             state.metaMap = nextMeta;
+            const stateTargets = getScanTargetNames(state.skipBoundBooks, names, nextMeta);
+            let previousStateTargets = [];
+            try { previousStateTargets = JSON.parse(state.scanTargetSignature) || []; } catch { /* no completed scan to reuse */ }
+            const expectedStateTargets = previousStateTargets.filter((name) => !deleted.has(name));
+            if (JSON.stringify(stateTargets) === JSON.stringify(expectedStateTargets)) {
+                state.scanTargetSignature = JSON.stringify(stateTargets);
+                storeSessionCache(state.fingerprints, stateTargets);
+            } else if (dedupSessionCache) {
+                dedupSessionCache = null;
+            }
             state.scoredResults = null;
             state.result = null;
             if (state.fingerprints.length > 0) return scoreScan({ preserveScroll: true });
@@ -762,19 +859,19 @@ export function openWorldbookDedupModal({
         `).join('');
         const rebindRows = candidatesWithWarnings.map((candidate) => `
             <label class="wbo-ai-pick-row wbo-dedup-rebind-row">
-                <span><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
+                <span class="wbo-dedup-rebind-info"><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
                 ${candidate.rebindBooks.length > 0
-                    ? `<select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select>`
-                    : '<small>同组没有保留书，选择改绑时将保留对应原书</small>'}
+                    ? `<span class="wbo-dedup-rebind-choice"><small>改绑为：</small><select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></span>`
+                    : '<span class="wbo-dedup-rebind-empty"><small>同组没有保留书，选择改绑时将保留对应原书</small></span>'}
             </label>
         `).join('');
         const hasRebindChoices = candidatesWithWarnings.some((candidate) => candidate.rebindBooks.length > 0);
         const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
             <fieldset class="wbo-dedup-delete-plan" data-dedup-delete-plan>
                 <legend>角色主绑定处理（默认仅删除世界书）</legend>
-                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>，保留角色卡，不改主绑定</span></label>
-                ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑后删除</strong>：先把主绑定改到同组保留书，逐张回读成功后再删原书</span></label>' : ''}
-                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>（默认保留聊天记录）</span></label>
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>：保留角色卡，不改动其世界书绑定</span></label>
+                ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑到保留书后删除</strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书</span></label>' : ''}
+                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）</span></label>
             </fieldset>
             ${hasRebindChoices ? `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options hidden>${rebindRows}</div>` : ''}
             <div data-dedup-card-cleanup-options hidden>
@@ -797,12 +894,13 @@ export function openWorldbookDedupModal({
                 ${cardOptionsHtml}
                 <div class="wbo-ai-status" data-dedup-delete-status></div>
                 <div class="wbo-modal-footer wbo-footer-pair">
-                    <button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除</button>
                     <button type="button" class="wbo-btn" data-dedup-cancel-delete>取消</button>
+                    <button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除</button>
                 </div>
             `,
             {
                 stack: true,
+                windowClass: 'wbo-dedup-delete-confirm-modal',
                 closeProtection: {
                     isProtected: () => deleting,
                     requestClose: () => {
@@ -1150,6 +1248,7 @@ export function openWorldbookDedupModal({
                                         <button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
                                     </div>
                                 </div>
+                                ${p.kind === 'similar' && Math.round(p.jaccard * 100) === 100 ? '<div class="wbo-dedup-card-subnote">正文一致，但条目开关、参数、顺序或内嵌元数据有差异（可点「对比」查看）</div>' : ''}
                                 <div class="wbo-dedup-book-list">
                                     ${books.map((name) => renderBookRowItemHtml(name, false)).join('')}
                                 </div>
@@ -1256,6 +1355,7 @@ export function openWorldbookDedupModal({
 
         root.innerHTML = `
             ${renderDedupToolbar(state, SIMILARITY_THRESHOLDS)}
+            ${state.reusedSession ? '<div class="wbo-dedup-session-note" data-dedup-session-reuse>已复用上次扫描结果 · 可随时重新扫描</div>' : ''}
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
                     <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${pct}%"></div></div>
@@ -1282,6 +1382,7 @@ export function openWorldbookDedupModal({
                 const next = btn.getAttribute('data-dedup-cat');
                 if (!next || next === state.activeCategory) return;
                 state.activeCategory = next;
+                updateSessionCachePreferences();
                 render();
             });
         });
@@ -1316,6 +1417,7 @@ export function openWorldbookDedupModal({
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
                 const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
+                updateSessionCachePreferences();
                 const lowMem = isLowMemMobile();
                 const paintActiveThreshold = () => {
                     root.querySelectorAll('[data-dedup-threshold-val]').forEach((pill) => {
@@ -1368,7 +1470,10 @@ export function openWorldbookDedupModal({
             });
         });
         root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
-            state.skipBoundBooks = Boolean(e.target.checked);
+            const next = Boolean(e.target.checked);
+            if (next === state.skipBoundBooks) return;
+            state.skipBoundBooks = next;
+            if (state.fingerprints) void startScan();
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
@@ -1482,6 +1587,41 @@ export function openWorldbookDedupModal({
 
     }
 
+    let reuseSession = false;
+    let rescanStaleSession = false;
+    if (dedupSessionCache) {
+        if (Date.now() - Number(dedupSessionCache.scannedAt || 0) > DEDUP_SESSION_CACHE_TTL_MS) {
+            dedupSessionCache = null;
+        } else {
+            const cachedSkipBoundBooks = Boolean(dedupSessionCache.skipBoundBooks);
+            const names = allWorldNames();
+            const metaMap = buildBookSafetyMetaMap(names);
+            const targets = getScanTargetNames(cachedSkipBoundBooks, names, metaMap);
+            if (JSON.stringify(targets) === dedupSessionCache.targetSignature) {
+                state.skipBoundBooks = cachedSkipBoundBooks;
+                state.metaMap = metaMap;
+                state.fingerprints = dedupSessionCache.fingerprints.map(cloneCompactFingerprint).filter(Boolean);
+                state.scanTargetSignature = dedupSessionCache.targetSignature;
+                state.activeCategory = ['exact', 'similar', 'variant'].includes(dedupSessionCache.activeCategory)
+                    ? dedupSessionCache.activeCategory
+                    : 'exact';
+                const cachedThreshold = Number(dedupSessionCache.threshold);
+                state.threshold = SIMILARITY_THRESHOLDS.includes(cachedThreshold) ? cachedThreshold : 0.6;
+                for (const fp of state.fingerprints) {
+                    const meta = metaMap.get(fp.worldName) || {};
+                    meta.entryCount = fp.entryCount;
+                    meta.totalChars = fp.totalChars;
+                    metaMap.set(fp.worldName, meta);
+                }
+                state.reusedSession = true;
+                reuseSession = true;
+            } else {
+                // The saved scan belongs to a different target set. Keep this modal's normal option default.
+                rescanStaleSession = true;
+            }
+        }
+    }
+
     render();
 
     handle = {
@@ -1490,5 +1630,7 @@ export function openWorldbookDedupModal({
         close: closeModal,
     };
     _activeDedupHandle = handle;
+    if (reuseSession) void scoreScan({ preserveScroll: true });
+    else if (rescanStaleSession) void startScan();
     return handle;
 }
