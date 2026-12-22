@@ -115,7 +115,7 @@ export function createBookActions({
             const tb = parseCharacterImportTimestamp(charByAvatar.get(b.avatar)) ?? Number.MAX_SAFE_INTEGER;
             return ta - tb || String(a.avatar).localeCompare(String(b.avatar));
         });
-        const { modal } = createSubModal(
+        const { modal, overlay } = createSubModal(
             '另存为新世界书并绑定此卡',
             `
             <p class="wbo-subtle-tip">选择要独立保存卡内世界书并重新绑定的角色卡（将自动顺延生成如「${esc(suggested)}」，不覆盖原有「${esc(bookMeta.realName)}」）：</p>
@@ -145,7 +145,7 @@ export function createBookActions({
                 const avatar = btn.getAttribute('data-split-avatar') || '';
                 const owner = owners.find((o) => o.avatar === avatar);
                 if (!owner) return;
-                closeSubModal();
+                closeSubModal({ overlay });
                 await saveEmbeddedAsNewForOwner(owner);
             });
         });

@@ -12,7 +12,8 @@ import { createReplacementMigrationManager } from './character-replace-migration
 import { mountReplacementStitchOverview } from './character-replace-stitch.js';
 import { mountReplacementSections } from './character-replace-sections.js';
 import {
-    bindReplacementChild, keepReplaceDialogOpenOnFileCancel, matchReplacementButtonStyle, watchCharacterReplaceDialogs,
+    bindReplacementChild, createReplacementConfirmController, keepReplaceDialogOpenOnFileCancel,
+    matchReplacementButtonStyle, watchCharacterReplaceDialogs,
 } from './character-replace-dialog.js';
 
 function replacementPickerMarkup(text, mode = 'reselect') {
@@ -44,6 +45,12 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let activeSection = 'worldbook';
     let sectionsView = null;
     const lifecycle = new AbortController();
+    const pluginConfirm = createReplacementConfirmController({
+        nativeDialog,
+        createSubModal,
+        closeSubModal,
+        escapeHtml: esc,
+    });
     const { overlay, modal } = createSubModal('角色替换前对比', `
         <div class="wbo-replace-segment-tabs" data-wbo-replace-segments role="tablist" aria-label="新旧角色卡差异">
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="worldbook" role="tab" aria-selected="true">世界书</button>
@@ -62,7 +69,15 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         </div>
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
-        onCleanup: () => { closed = true; view?.destroy(); sectionsView?.destroy?.(); lifecycle.abort(); },
+        onCleanup: () => {
+            closed = true;
+            const activeConfirmOverlay = pluginConfirm.activeOverlay;
+            if (activeConfirmOverlay?.isConnected) closeSubModal({ overlay: activeConfirmOverlay });
+            pluginConfirm.dispose();
+            view?.destroy();
+            sectionsView?.destroy?.();
+            lifecycle.abort();
+        },
         closeProtection: {
             isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes
                 || sectionsView?.hasChanges?.() || keepAvatar?.checked || view?.isCloseProtected())),
@@ -84,39 +99,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     let source, incoming, left, right, mountEntryCompareDiffView, parseGreetingCommentTags;
     let migrations = createReplacementMigrationManager();
 
-    const openInPluginConfirm = (message, { confirmText = '确定', danger = false, choices = null } = {}) => new Promise((resolve) => {
-        let settled = false;
-        const finish = (accepted, overlayToClose = null, selectedChoice = null) => {
-            if (settled) return;
-            settled = true;
-            if (overlayToClose?.isConnected) closeSubModal({ overlay: overlayToClose });
-            resolve(accepted && choices ? selectedChoice : accepted);
-        };
-        const choiceMarkup = Array.isArray(choices) && choices.length
-            ? `<fieldset class="wbo-replace-confirm-choices"><legend>世界书保存方式</legend>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${esc(choice.value)}"${choice.checked ? ' checked' : ''}><span>${esc(choice.label)}</span></label>`).join('')}</fieldset>`
-            : '';
-        const { overlay: cOverlay, modal: cModal } = createSubModal('请确认', `
-                <div class="wbo-step-scroll wbo-replace-scroll-slim">
-                    <p class="wbo-replace-message">${esc(message)}</p>
-                    ${choiceMarkup}
-            </div>
-            <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" data-replace-cf-cancel>取消</button>
-                <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-replace-cf-ok>${esc(confirmText)}</button>
-            </div>
-        `, {
-            stack: true,
-            prompt: true,
-            small: true,
-            autoHeight: true,
-            onCleanup: () => finish(false),
-        });
-        cModal?.querySelector('[data-replace-cf-cancel]')?.addEventListener('click', () => finish(false, cOverlay));
-        cModal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => {
-            const selectedChoice = cModal.querySelector('[name="wbo-replace-book-mode"]:checked')?.value || null;
-            finish(true, cOverlay, selectedChoice);
-        });
-    });
+    const openInPluginConfirm = pluginConfirm.open;
 
     const mayDiscardDraft = async () => finished || !(left?.changes || right?.changes
         || sectionsView?.hasChanges?.() || keepAvatar.checked)
@@ -394,6 +377,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 ? '旧角色的世界书绑定无法确认，本次将另存新书。'
                 : '旧角色原本未绑定外部世界书，本次将另存新书。';
         }
+        if (closed || !nativeDialog.open) return;
         let composition = null;
         if (replacing) {
             const uidState = getUidMapping();

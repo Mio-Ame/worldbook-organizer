@@ -77,7 +77,25 @@ import { wboIcon } from './icons.js';
 await loadWorkbenchStyles();
 
 const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
+const DEDUP_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
+let dedupSessionCache = null;
 let dedupDatabaseSkipEntryPromise = null;
+
+function cloneCompactFingerprint(fingerprint) {
+    if (!fingerprint || typeof fingerprint !== 'object') return null;
+    return {
+        worldName: String(fingerprint.worldName || ''),
+        normalizedName: String(fingerprint.normalizedName || ''),
+        entryCount: Number(fingerprint.entryCount) || 0,
+        nonEmptyCount: Number(fingerprint.nonEmptyCount) || 0,
+        totalChars: Number(fingerprint.totalChars) || 0,
+        bookHash: String(fingerprint.bookHash || ''),
+        entryHashes: new Set(fingerprint.entryHashes instanceof Set ? fingerprint.entryHashes : []),
+        entryHashCounts: fingerprint.entryHashCounts instanceof Map
+            ? new Map(fingerprint.entryHashCounts)
+            : null,
+    };
+}
 
 function getDedupDatabaseSkipEntry() {
     if (!dedupDatabaseSkipEntryPromise) {
@@ -203,6 +221,7 @@ export function openWorldbookDedupModal({
         signal: null,
         scoreAbort: null,
         progress: { done: 0, total: 0, currentName: '' },
+        scanTargetSignature: '',
         threshold: 0.6,
         skipBoundBooks: false,
         result: null,
@@ -215,6 +234,7 @@ export function openWorldbookDedupModal({
         expandedBindingBooks: new Set(),
         bindingAvatarConflictsByBook: new Map(),
         metaMap: new Map(),
+        reusedSession: false,
         compareRead: null,
         similarDelta: null,
         deltaTimer: null,
@@ -229,8 +249,10 @@ export function openWorldbookDedupModal({
     };
 
     const onDedupVisibilityChange = () => {
+        if (document.hidden && state.scanning && isLowMemMobile()) dedupSessionCache = null;
         if (!document.hidden || state.scanning) return;
         state.scoredResults = null;
+        if (isLowMemMobile()) dedupSessionCache = null;
     };
     document.addEventListener('visibilitychange', onDedupVisibilityChange);
 
@@ -251,6 +273,7 @@ export function openWorldbookDedupModal({
         state.deleteRecheck?.abort();
         state.deleteRecheck = null;
         state.fingerprints = null;
+        state.scanTargetSignature = '';
         state.scoredResults = null;
         state.result = null;
         state.thresholdDirty = false;
@@ -286,6 +309,40 @@ export function openWorldbookDedupModal({
 
     const root = modal.querySelector('[data-dedup-root]');
 
+    const getScanTargetNames = (skipBoundBooks, names = allWorldNames(), metaMap = null) => {
+        const sourceMeta = metaMap || buildBookSafetyMetaMap(names);
+        return skipBoundBooks
+            ? names.filter((name) => (sourceMeta.get(name)?.boundCount || 0) === 0)
+            : names;
+    };
+
+    const storeSessionCache = (fingerprints, targetNames) => {
+        if (!Array.isArray(fingerprints)) return;
+        dedupSessionCache = {
+            fingerprints: fingerprints.map(cloneCompactFingerprint).filter(Boolean),
+            targetSignature: JSON.stringify(targetNames),
+            skipBoundBooks: Boolean(state.skipBoundBooks),
+            activeCategory: state.activeCategory,
+            threshold: state.threshold,
+            scannedAt: Date.now(),
+        };
+    };
+
+    const updateSessionCachePreferences = () => {
+        if (!dedupSessionCache || !state.fingerprints) return;
+        dedupSessionCache.activeCategory = state.activeCategory;
+        dedupSessionCache.threshold = state.threshold;
+    };
+
+    const replaceCachedFingerprint = (fingerprint) => {
+        if (!dedupSessionCache || !fingerprint) return false;
+        const idx = dedupSessionCache.fingerprints.findIndex((item) => item.worldName === fingerprint.worldName);
+        if (idx < 0) return false;
+        dedupSessionCache.fingerprints[idx] = cloneCompactFingerprint(fingerprint);
+        dedupSessionCache.scannedAt = Date.now();
+        return true;
+    };
+
     const closeModal = () => {
         cleanupModalState();
         closeSubModal({ overlay });
@@ -312,7 +369,10 @@ export function openWorldbookDedupModal({
                     const idx = state.fingerprints.findIndex((item) => item.worldName === name);
                     if (idx >= 0) {
                         state.fingerprints[idx] = fp;
+                        if (!replaceCachedFingerprint(fp)) dedupSessionCache = null;
                         updated = true;
+                    } else if (dedupSessionCache) {
+                        dedupSessionCache = null;
                     }
                     const meta = state.metaMap.get(name) || {};
                     meta.entryCount = fp.entryCount;
@@ -403,25 +463,28 @@ export function openWorldbookDedupModal({
         if (state.scanning) {
             cancelScan();
             state.fingerprints = null;
+            state.scanTargetSignature = '';
             render();
             return;
         }
         const names = allWorldNames();
         const metaMap = buildBookSafetyMetaMap(names);
         state.metaMap = metaMap;
-        const targets = state.skipBoundBooks
-            ? names.filter((n) => (metaMap.get(n)?.boundCount || 0) === 0)
-            : names;
+        const targets = getScanTargetNames(state.skipBoundBooks, names, metaMap);
         if (targets.length < 2) {
             showToast('info', '可扫描的世界书少于 2 本');
             return;
         }
+
+        dedupSessionCache = null;
+        state.reusedSession = false;
 
         // WHY: abort the in-flight response as well as preventing the next book from loading.
         const signal = new AbortController();
         state.signal = signal;
         state.scanning = true;
         state.fingerprints = null;
+        state.scanTargetSignature = '';
         state.scoredResults = null;
         state.result = null;
         state.selectedDelete.clear();
@@ -432,14 +495,19 @@ export function openWorldbookDedupModal({
         render();
 
         const lowMem = isLowMemMobile();
+        let lastProgressPaintAt = 0;
+        let lastProgressPaintDone = 0;
         let scanRes = await scanWorldbookFingerprintsStream({
             worldNames: targets,
-            concurrency: lowMem ? 1 : 2,
-            yieldMs: lowMem ? 32 : 12,
+            concurrency: lowMem ? 2 : 4,
             signal: signal.signal,
             onProgress: ({ done, total, currentName }) => {
                 if (state.signal !== signal || !modal.isConnected) return;
                 state.progress = { done, total, currentName };
+                const now = Date.now();
+                if (done !== total && done - lastProgressPaintDone < 4 && now - lastProgressPaintAt < 80) return;
+                lastProgressPaintDone = done;
+                lastProgressPaintAt = now;
                 const fill = root.querySelector('[data-dedup-progress-fill]');
                 const txt = root.querySelector('[data-dedup-progress-text]');
                 if (fill) {
@@ -470,6 +538,8 @@ export function openWorldbookDedupModal({
         }
 
         state.fingerprints = scanRes.fingerprints;
+        state.scanTargetSignature = JSON.stringify(targets);
+        storeSessionCache(state.fingerprints, targets);
         // Drop the wrapper before scoring so no stale references to the full scan batch survive.
         scanRes = null;
         await scoreScan();
@@ -720,16 +790,41 @@ export function openWorldbookDedupModal({
         for (const name of state.autoDeleteKeeps.keys()) {
             if (state.rejectedSuggestions.has(name)) state.selectedDelete.delete(name);
         }
+        if (dedupSessionCache) {
+            let cachedTargets = [];
+            try { cachedTargets = JSON.parse(dedupSessionCache.targetSignature) || []; } catch { /* discard malformed session data */ }
+            const expectedTargets = cachedTargets.filter((name) => !deleted.has(name));
+            const names = allWorldNames();
+            const currentMeta = buildBookSafetyMetaMap(names);
+            const currentTargets = getScanTargetNames(dedupSessionCache.skipBoundBooks, names, currentMeta);
+            if (JSON.stringify(currentTargets) !== JSON.stringify(expectedTargets)) dedupSessionCache = null;
+            else {
+                dedupSessionCache.fingerprints = dedupSessionCache.fingerprints.filter((fp) => !deleted.has(fp.worldName));
+                dedupSessionCache.targetSignature = JSON.stringify(currentTargets);
+                dedupSessionCache.scannedAt = Date.now();
+            }
+        }
         if (Array.isArray(state.fingerprints)) {
             state.fingerprints = state.fingerprints.filter((fingerprint) => !deleted.has(fingerprint.worldName));
             const previousMeta = state.metaMap;
-            const nextMeta = buildBookSafetyMetaMap(allWorldNames());
+            const names = allWorldNames();
+            const nextMeta = buildBookSafetyMetaMap(names);
             for (const [name, meta] of nextMeta) {
                 const previous = previousMeta.get(name) || {};
                 meta.entryCount = previous.entryCount;
                 meta.totalChars = previous.totalChars;
             }
             state.metaMap = nextMeta;
+            const stateTargets = getScanTargetNames(state.skipBoundBooks, names, nextMeta);
+            let previousStateTargets = [];
+            try { previousStateTargets = JSON.parse(state.scanTargetSignature) || []; } catch { /* no completed scan to reuse */ }
+            const expectedStateTargets = previousStateTargets.filter((name) => !deleted.has(name));
+            if (JSON.stringify(stateTargets) === JSON.stringify(expectedStateTargets)) {
+                state.scanTargetSignature = JSON.stringify(stateTargets);
+                storeSessionCache(state.fingerprints, stateTargets);
+            } else if (dedupSessionCache) {
+                dedupSessionCache = null;
+            }
             state.scoredResults = null;
             state.result = null;
             if (state.fingerprints.length > 0) return scoreScan({ preserveScroll: true });
@@ -1029,7 +1124,7 @@ export function openWorldbookDedupModal({
                     },
                     onComplete: async (bookResult) => {
                         if (state.deleteRecheck === recheck) state.deleteRecheck = null;
-                        if (confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay });
+                        if (confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay, force: true });
                         if (rejected.size > 0) {
                             for (const name of rejected.keys()) state.rejectedSuggestions.add(name);
                         }
@@ -1153,6 +1248,7 @@ export function openWorldbookDedupModal({
                                         <button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
                                     </div>
                                 </div>
+                                ${p.kind === 'similar' && Math.round(p.jaccard * 100) === 100 ? '<div class="wbo-dedup-card-subnote">正文一致，但条目开关、参数、顺序或内嵌元数据有差异（可点「对比」查看）</div>' : ''}
                                 <div class="wbo-dedup-book-list">
                                     ${books.map((name) => renderBookRowItemHtml(name, false)).join('')}
                                 </div>
@@ -1259,6 +1355,7 @@ export function openWorldbookDedupModal({
 
         root.innerHTML = `
             ${renderDedupToolbar(state, SIMILARITY_THRESHOLDS)}
+            ${state.reusedSession ? '<div class="wbo-dedup-session-note" data-dedup-session-reuse>已复用上次扫描结果 · 可随时重新扫描</div>' : ''}
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
                     <div class="wbo-dedup-progress-track"><div class="wbo-dedup-progress-fill" data-dedup-progress-fill style="width:${pct}%"></div></div>
@@ -1285,6 +1382,7 @@ export function openWorldbookDedupModal({
                 const next = btn.getAttribute('data-dedup-cat');
                 if (!next || next === state.activeCategory) return;
                 state.activeCategory = next;
+                updateSessionCachePreferences();
                 render();
             });
         });
@@ -1319,6 +1417,7 @@ export function openWorldbookDedupModal({
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
                 const prevSimCnt = state.result ? state.result.similarPairs.length : null;
                 state.threshold = val;
+                updateSessionCachePreferences();
                 const lowMem = isLowMemMobile();
                 const paintActiveThreshold = () => {
                     root.querySelectorAll('[data-dedup-threshold-val]').forEach((pill) => {
@@ -1371,7 +1470,10 @@ export function openWorldbookDedupModal({
             });
         });
         root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
-            state.skipBoundBooks = Boolean(e.target.checked);
+            const next = Boolean(e.target.checked);
+            if (next === state.skipBoundBooks) return;
+            state.skipBoundBooks = next;
+            if (state.fingerprints) void startScan();
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
@@ -1485,6 +1587,41 @@ export function openWorldbookDedupModal({
 
     }
 
+    let reuseSession = false;
+    let rescanStaleSession = false;
+    if (dedupSessionCache) {
+        if (Date.now() - Number(dedupSessionCache.scannedAt || 0) > DEDUP_SESSION_CACHE_TTL_MS) {
+            dedupSessionCache = null;
+        } else {
+            const cachedSkipBoundBooks = Boolean(dedupSessionCache.skipBoundBooks);
+            const names = allWorldNames();
+            const metaMap = buildBookSafetyMetaMap(names);
+            const targets = getScanTargetNames(cachedSkipBoundBooks, names, metaMap);
+            if (JSON.stringify(targets) === dedupSessionCache.targetSignature) {
+                state.skipBoundBooks = cachedSkipBoundBooks;
+                state.metaMap = metaMap;
+                state.fingerprints = dedupSessionCache.fingerprints.map(cloneCompactFingerprint).filter(Boolean);
+                state.scanTargetSignature = dedupSessionCache.targetSignature;
+                state.activeCategory = ['exact', 'similar', 'variant'].includes(dedupSessionCache.activeCategory)
+                    ? dedupSessionCache.activeCategory
+                    : 'exact';
+                const cachedThreshold = Number(dedupSessionCache.threshold);
+                state.threshold = SIMILARITY_THRESHOLDS.includes(cachedThreshold) ? cachedThreshold : 0.6;
+                for (const fp of state.fingerprints) {
+                    const meta = metaMap.get(fp.worldName) || {};
+                    meta.entryCount = fp.entryCount;
+                    meta.totalChars = fp.totalChars;
+                    metaMap.set(fp.worldName, meta);
+                }
+                state.reusedSession = true;
+                reuseSession = true;
+            } else {
+                // The saved scan belongs to a different target set. Keep this modal's normal option default.
+                rescanStaleSession = true;
+            }
+        }
+    }
+
     render();
 
     handle = {
@@ -1493,5 +1630,7 @@ export function openWorldbookDedupModal({
         close: closeModal,
     };
     _activeDedupHandle = handle;
+    if (reuseSession) void scoreScan({ preserveScroll: true });
+    else if (rescanStaleSession) void startScan();
     return handle;
 }

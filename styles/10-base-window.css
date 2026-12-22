@@ -2122,7 +2122,50 @@
     align-items: center;
     justify-content: center;
     padding: 12px;
+    top: var(--wbo-prompt-viewport-top, 0px);
+    bottom: auto;
+    height: var(--wbo-prompt-viewport-height, 100dvh);
 }
+
+dialog.wbo-submodal-host {
+    overflow: visible !important;
+    transform: none !important;
+    filter: none !important;
+    contain: none !important;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    dialog.wbo-submodal-host {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+}
+
+.wbo-top-layer-toast {
+    position: fixed;
+    z-index: 2147483000;
+    inset-block-start: max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)));
+    inset-inline: 12px;
+    width: fit-content;
+    max-width: min(560px, calc(100% - 24px));
+    margin-inline: auto;
+    padding: 9px 13px;
+    border: 1px solid var(--wbo-border-strong);
+    border-inline-start: 3px solid var(--wbo-info);
+    border-radius: 8px;
+    background: var(--wbo-bg-elevated);
+    color: var(--wbo-fg);
+    box-shadow: 0 8px 26px color-mix(in srgb, var(--wbo-fg) 18%, transparent);
+    font-size: 12.5px;
+    line-height: 1.45;
+    pointer-events: none;
+    overflow-wrap: anywhere;
+}
+
+.wbo-top-layer-toast.is-success { border-inline-start-color: var(--wbo-success); }
+.wbo-top-layer-toast.is-info { border-inline-start-color: var(--wbo-info); }
+.wbo-top-layer-toast.is-warning { border-inline-start-color: var(--wbo-warning); }
+.wbo-top-layer-toast.is-error { border-inline-start-color: var(--wbo-danger); }
 
 .wbo-prompt-modal {
     width: min(420px, 100%);

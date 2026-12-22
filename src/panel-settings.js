@@ -316,7 +316,7 @@ function openSettingsModal() {
     `).join('');
 
     let closeDiagMenu = () => {};
-    const { modal } = createSubModal(
+    const { modal, overlay } = createSubModal(
         '设置',
         `
             <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
@@ -1433,7 +1433,7 @@ function openSettingsModal() {
     modal.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
         setTimeout(renderEnhancedScriptStatus, 0);
     });
-    modal.querySelector('#wbo-settings-close-btn')?.addEventListener('click', closeSubModal);
+    modal.querySelector('#wbo-settings-close-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
 }
 
 export { openSettingsModal };

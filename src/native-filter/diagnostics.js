@@ -1134,7 +1134,7 @@ export function pushDiagTrace(label) {
     _diag.traceTotal += 1;
     // Key events must survive the ring buffer: a user may click a native action first and only then
     // open the panel to export, and ordinary breadcrumbs would have pushed it out.
-    if (/^(native-(?:entry|gesture)|drawer|ball|enh-sync):/.test(text)) {
+    if (/^(native-(?:entry|gesture)|drawer|enh-sync):/.test(text)) {
         _diag.highlights.push(text);
         if (_diag.highlights.length > 18) _diag.highlights.shift();
     }

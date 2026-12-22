@@ -417,7 +417,7 @@
         min-width: 0 !important;
         height: auto !important;
         min-height: 0 !important;
-        max-height: calc(100dvh - 24px) !important;
+        max-height: calc(var(--wbo-prompt-viewport-height, 100dvh) - 24px) !important;
         border-radius: 14px !important;
         border: 1px solid var(--wbo-border-strong) !important;
         box-shadow: 0 16px 48px rgba(15, 23, 42, 0.28), 0 4px 14px rgba(15, 23, 42, 0.14) !important;
@@ -859,7 +859,9 @@
         inset: 0 !important;
         width: 100% !important;
         height: 100vh !important;
-        height: 100dvh !important;
+        height: var(--wbo-prompt-viewport-height, 100dvh) !important;
+        top: var(--wbo-prompt-viewport-top, 0px) !important;
+        bottom: auto !important;
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;

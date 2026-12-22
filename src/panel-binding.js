@@ -282,26 +282,31 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         const kind = modal.querySelector('[name="wbo-bind-kind"]:checked')?.value;
         if (!selected || !kind || busy || selected.avatar !== select.value) return;
         busy = true;
-        syncConfirm();
-        showStatus('正在保存…');
         const { avatar, name, primary } = selected;
-        const result = await bindWorldbookToCharacter(avatar, worldName, {
-            kind, expectedPrimary: primary, settings: _callbacks.getState().settings,
-        });
-        busy = false;
-        if (!result.ok) {
-            if (!overlay.isConnected) return;
-            if (result.stale) await selectCard();
-            showStatus(result.error);
+        try {
             syncConfirm();
-            return;
+            showStatus('正在保存…');
+            const result = await bindWorldbookToCharacter(avatar, worldName, {
+                kind, expectedPrimary: primary, settings: _callbacks.getState().settings,
+            });
+            if (!result.ok) {
+                if (!overlay.isConnected) return;
+                if (result.stale) await selectCard();
+                showStatus(result.error);
+                return;
+            }
+            if (overlay.isConnected) close();
+            await _callbacks.onMutation({ save: kind === 'primary' && !result.already });
+            onBound?.();
+            showToast('success', result.already
+                ? `「${name}」已绑定这本世界书`
+                : `已为「${name}」${kind === 'primary' ? '设置主世界书' : '添加附加世界书'}`);
+        } catch (error) {
+            if (overlay.isConnected) showStatus(`绑定失败：${String(error?.message || error || '未知错误')}`);
+        } finally {
+            busy = false;
+            if (overlay.isConnected) syncConfirm();
         }
-        if (overlay.isConnected) close();
-        await _callbacks.onMutation({ save: kind === 'primary' && !result.already });
-        onBound?.();
-        showToast('success', result.already
-            ? `「${name}」已绑定这本世界书`
-            : `已为「${name}」${kind === 'primary' ? '设置主世界书' : '添加附加世界书'}`);
     });
 
     renderPicker();

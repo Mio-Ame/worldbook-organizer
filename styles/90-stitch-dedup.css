@@ -4852,6 +4852,22 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 12.5px;
 }
 
+.wbo-dedup-card-subnote {
+    min-width: 0;
+    color: var(--wbo-fg-muted, var(--wbo-muted));
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.wbo-dedup-session-note {
+    margin: 2px 0 6px;
+    color: var(--wbo-fg-muted, var(--wbo-muted));
+    font-size: 11px;
+    line-height: 1.4;
+}
+
 .wbo-dedup-card-title,
 .wbo-dedup-card-head > span:first-child {
     display: block;
@@ -5398,7 +5414,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         width: 100% !important;
         max-width: none !important;
         max-height: 70vh;
-        padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
+        padding: 8px 12px max(12px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
         border-radius: 16px 16px 0 0;
         border-left: 0;
         border-right: 0;
@@ -6331,7 +6347,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 @media (max-width: 430px) {
     .wbo-stai-footer {
         gap: 6px;
-        padding: 9px 10px calc(9px + env(safe-area-inset-bottom, 0px));
+        padding: 9px 10px calc(9px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
 
     .wbo-stai-footer-sec,
@@ -6678,7 +6694,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 12px calc(10px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     border-top: 1px solid var(--wbo-st-border);
     background: transparent;
 }

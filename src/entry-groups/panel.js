@@ -1124,6 +1124,7 @@ function ensureModalShell() {
     backdrop.id = MODAL_BACKDROP_ID;
     backdrop.className = 'weg-modal-backdrop';
     applyTauriSurface(backdrop, 'backdrop');
+    backdrop.addEventListener('wbo:popover-close', closeEntryGroupsModal);
 
     backdrop.addEventListener('click', (ev) => {
         if (ev.target === backdrop) {

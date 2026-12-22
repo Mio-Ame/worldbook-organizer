@@ -1011,6 +1011,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 title: '更新全局组合',
                 message: `确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局世界书？`,
                 confirmText: '更新',
+                mountRoot,
             }))) return;
             upsertGlobalPreset(settings, { id: preset.id, name: preset.name, books: activeGlobals });
             await _callbacks.onMutation({ save: true, uiOnly: true });
@@ -1025,6 +1026,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                 message: `确认删除全局组合「${preset.name}」？\n（仅删除保存的组合方案，不会关闭或删除世界书本身）`,
                 confirmText: '删除',
                 danger: true,
+                mountRoot,
             }))) return;
             if (deleteGlobalPreset(settings, preset.id)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true });
@@ -1046,7 +1048,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     modal.querySelector('#wbo-cmb-back-list-btn')?.addEventListener('click', showListView);
     modal.querySelector('#wbo-cmb-cancel-edit-btn')?.addEventListener('click', () => {
         if ((settings.globalPresets || []).length === 0 && startInEdit) {
-            closeSubModal();
+            closeSubModal({ overlay });
         } else {
             showListView();
         }
@@ -1160,7 +1162,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     bindImeSafeEnter(nameInput, () => {
         void saveEditedCombo({ applyAfterSave: false });
     });
-    modal.querySelector('#wbo-cmb-close-btn')?.addEventListener('click', closeSubModal);
+    modal.querySelector('#wbo-cmb-close-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
 
     if (startInEdit) {
         const targetPreset = editPresetId

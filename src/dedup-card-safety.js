@@ -6,6 +6,7 @@ export function avatarFileLabel(avatar) {
 }
 
 export function formatVariantSimilarityText(keepLabel, similarity) {
+    if (similarity == null || similarity === '') return '';
     const value = Number(similarity);
     if (!Number.isFinite(value)) return '';
     const prefix = keepLabel === '较新版' ? '与较新版相似' : '与推荐项相似';

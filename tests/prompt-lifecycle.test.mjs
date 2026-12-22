@@ -6,8 +6,8 @@ import test from 'node:test';
 
 const source = readFileSync(new URL('../src/panel-window.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 // Execute the real prompt, close path and window-cleanup ownership without a browser.
-const lifecycle = source.slice(source.indexOf('function cleanupOverlayWindowControls('),
-    source.indexOf('\n/**\n * Create a sub-modal', source.indexOf('function openInlineTextPrompt(')));
+const lifecycle = source.slice(source.indexOf('const _subModalStack = [];'),
+    source.indexOf('\n/**\n * Shared themed asynchronous confirmation', source.indexOf('function openInlineTextPrompt(')));
 
 class Surface extends EventTarget {
     constructor() {
@@ -16,6 +16,7 @@ class Surface extends EventTarget {
         this.listeners = new Map();
         this.id = '';
         this.value = '';
+        this.style = { setProperty() {} };
         Object.defineProperty(this, 'parentElement', { value: null, writable: true });
     }
     [inspect.custom]() { return `Surface(${this.id})`; }
@@ -64,9 +65,13 @@ function host() {
     const viewport = new Surface();
     const context = vm.createContext({
         document: doc, HTMLElement: Surface, HTMLInputElement: Surface,
-        PROMPT_OVERLAY_ID: 'prompt', SUBMODAL_OVERLAY_ID: 'submodal', _subModalStack: [],
+        PROMPT_OVERLAY_ID: 'prompt', SUBMODAL_OVERLAY_ID: 'submodal', MANAGER_OVERLAY_ID: 'manager',
+        _previewCache: new Map(),
         _modalWindowCleanupMap: new WeakMap(),
         subModalCloseProtection: new WeakMap(),
+        AbortController,
+        visualViewport: viewport,
+        innerHeight: 844,
         flushHostScrollGuard() {},
         applyThemeClass() {}, applyTauriSurface() {}, placeOverlayAboveOpenPanels() {},
         bindDrawerSafeBubbleGuard() {}, prunePreviewCacheAfterSubModal() {},
@@ -92,7 +97,8 @@ for (const all of [false, true]) {
         let result = 'pending';
         const promise = h.open().then((value) => { result = value; settled = true; });
         assert.equal(h.count(h.doc, 'keydown'), 1);
-        assert.equal(h.count(h.viewport, 'resize'), 1);
+        assert.equal(h.count(h.viewport, 'resize'), 2);
+        assert.equal(h.count(h.viewport, 'scroll'), 1);
         h.close(all ? { all: true } : null);
         await flush();
         assert.equal(settled, true, 'removing the window must cancel the waiting caller, without requiring another Escape');
@@ -100,6 +106,7 @@ for (const all of [false, true]) {
         assert.equal(h.doc.body.children.length, 0);
         assert.equal(h.count(h.doc, 'keydown'), 0);
         assert.equal(h.count(h.viewport, 'resize'), 0);
+        assert.equal(h.count(h.viewport, 'scroll'), 0);
         await promise;
         h.close({ all: true });
         assert.equal(h.count(h.doc, 'keydown'), 0, 'closing twice is harmless');
@@ -116,7 +123,8 @@ test('replacing a prompt cancels the old caller and leaves only the new prompt l
     await flush();
     assert.equal(oldResult, null);
     assert.equal(h.count(h.doc, 'keydown'), 1);
-    assert.equal(h.count(h.viewport, 'resize'), 1);
+    assert.equal(h.count(h.viewport, 'resize'), 2);
+    assert.equal(h.count(h.viewport, 'scroll'), 1);
     assert.equal(h.doc.body.children.length, 1);
     staleConfirm.dispatchEvent(new Event('click'));
     assert.equal(h.doc.body.children.length, 1, 'stale handlers must not close the replacement');
@@ -126,6 +134,7 @@ test('replacing a prompt cancels the old caller and leaves only the new prompt l
     await old;
     assert.equal(h.count(h.doc, 'keydown'), 0);
     assert.equal(h.count(h.viewport, 'resize'), 0);
+    assert.equal(h.count(h.viewport, 'scroll'), 0);
 });
 
 test('teardown still cancels and cleans up a prompt whose root was already removed', async () => {
@@ -140,6 +149,7 @@ test('teardown still cancels and cleans up a prompt whose root was already remov
     assert.equal(result, null);
     assert.equal(h.count(h.doc, 'keydown'), 0);
     assert.equal(h.count(h.viewport, 'resize'), 0);
+    assert.equal(h.count(h.viewport, 'scroll'), 0);
     await promise;
 });
 
@@ -167,5 +177,6 @@ test('confirm, cancel, close and Escape all settle once and release prompt owner
         assert.equal(h.doc.body.children.length, 0);
         assert.equal(h.count(h.doc, 'keydown'), 0);
         assert.equal(h.count(h.viewport, 'resize'), 0);
+        assert.equal(h.count(h.viewport, 'scroll'), 0);
     }
 });

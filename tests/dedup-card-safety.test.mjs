@@ -25,8 +25,19 @@ test('same-name variant similarity follows the keep badge wording', () => {
     const safety = read('src/dedup-card-safety.js');
     assert.equal(formatVariantSimilarityText('较新版', 84), '与较新版相似 84%');
     assert.equal(formatVariantSimilarityText('推荐保留', 84), '与推荐项相似 84%');
+    assert.equal(formatVariantSimilarityText('较新版', null), '');
+    assert.equal(formatVariantSimilarityText('较新版', undefined), '');
     assert.match(safety, /const prefix = keepLabel === '较新版' \? '与较新版相似' : '与推荐项相似'/);
     assert.match(source, /formatVariantSimilarityText\(keepLabel, similarity\)/);
+});
+
+test('dedup session fingerprints are refreshed from editor saves and pruned after deletion', () => {
+    const source = read('src/panel-dedup.js');
+    assert.match(source, /onSaved: \(\{ side \}\) => scheduleRefreshBookFingerprint/);
+    assert.match(source, /onCreated: \(\{ side \}\) => scheduleRefreshBookFingerprint/);
+    assert.match(source, /replaceCachedFingerprint\(fp\)/);
+    assert.match(source, /state\.fingerprints = state\.fingerprints\.filter\(\(fingerprint\) => !deleted\.has\(fingerprint\.worldName\)\)/);
+    assert.match(source, /storeSessionCache\(state\.fingerprints, stateTargets\)/);
 });
 
 test('same-day imports show time only when timestamps differ within the group', () => {

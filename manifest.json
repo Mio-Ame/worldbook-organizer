@@ -1,10 +1,10 @@
 {
-  "display_name": "世界书分组管理 (Worldbook Organizer)",
+  "display_name": "世界书使用优化",
   "loading_order": 500,
   "js": "index.js",
   "css": "style.css",
   "author": "Mio-Ame",
-  "version": "2.35.497",
+  "version": "2.36.4",
   "homePage": "https://github.com/Mio-Ame/worldbook-organizer",
   "auto_update": true
 }

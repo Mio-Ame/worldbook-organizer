@@ -114,6 +114,24 @@ function sampleDedupBook() {
     };
 }
 
+async function scanDedupFixture(fixture) {
+    const modal = fixture.handle.modal;
+    const waitForScanEnd = async () => {
+        const deadline = Date.now() + 2500;
+        while (modal.querySelector('[data-dedup-progress-text]') && Date.now() < deadline) await flush(5);
+    };
+    await waitForScanEnd();
+    const skipBound = modal.querySelector('[data-dedup-skip-bound]');
+    if (skipBound?.checked) {
+        skipBound.checked = false;
+        skipBound.dispatchEvent(new Event('change', { bubbles: true }));
+        await waitForScanEnd();
+    }
+    const scanButton = modal.querySelector('[data-dedup-start]');
+    if (!scanButton?.textContent.includes('停止扫描')) scanButton?.click();
+    await waitFor(() => modal.querySelector('[data-dedup-auto-select]'));
+}
+
 async function openDedupFixture(dom, books, settings = {}, characters = [], overrides = {}) {
     const prevST = globalThis.SillyTavern;
     const prevFetch = globalThis.fetch;
@@ -158,7 +176,7 @@ test('dedup auto-select button text and aria-pressed stay in sync after each tog
     const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
     const fixture = await openDedupFixture(dom, books);
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        await scanDedupFixture(fixture);
         const auto = await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
         assert.equal(auto.getAttribute('aria-pressed'), 'false');
         assert.equal(auto.textContent.trim(), '勾选建议删除项');
@@ -193,8 +211,7 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
     }];
     const fixture = await openDedupFixture(dom, books, {}, characters);
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const deleteCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
             .find((checkbox) => checkbox.value === 'Original');
         deleteCheck.checked = true;
@@ -291,8 +308,7 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
     });
 
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
             .find((input) => input.value === 'Original');
         source.checked = true;
@@ -375,8 +391,7 @@ test('dedup freezes the chat deletion switch when confirmation starts', async ()
     });
 
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
             .find((input) => input.value === 'Original');
         source.checked = true;
@@ -495,8 +510,7 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
         });
 
         try {
-            fixture.handle.modal.querySelector('[data-dedup-start]').click();
-            await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+            await scanDedupFixture(fixture);
             const sourceCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
                 .find((checkbox) => checkbox.value === 'Original');
             sourceCheck.checked = true;
@@ -608,8 +622,7 @@ test('dedup blocks a replaced exact target after a prior source already committe
     });
 
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         for (const name of ['Original', 'Source B']) {
             const checkbox = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
                 .find((item) => item.value === name);
@@ -686,7 +699,9 @@ test('dedup desktop threshold cache miss recomputes instead of leaving stale res
     const fixture = await openDedupFixture(dom, new Map([['A', bookA], ['B', bookB]]));
     globalThis.__TAURITAVERN__ = true;
     try {
-        fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        if (!fixture.handle.modal.querySelector('[data-dedup-progress-text]')) {
+            fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        }
         await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-cat="similar"]')?.textContent.includes('(0)')
             && !fixture.handle.modal.querySelector('[data-dedup-progress-text]'));
 
