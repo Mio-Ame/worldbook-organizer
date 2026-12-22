@@ -83,7 +83,7 @@ export function cleanupOpenEditorDropdown() {
         try { _openDropdownCleanup(); } catch { /* ignore */ }
         setOpenDropdownCleanup(null);
     }
-    document.querySelectorAll('.wbo-dd-filter-bar').forEach((el) => el.remove());
+    document.querySelectorAll('.wbo-dd-filter-bar, .wbo-ext-sticky-slot').forEach((el) => el.remove());
 }
 
 /**
@@ -221,6 +221,7 @@ export function enhanceOpenEditorDropdown() {
     const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
         titleSelector: '.select2-results__group.wbo-dd-group-head, .wbo-global-group-heading',
         rowSelector: 'li.select2-results__option:not(.select2-results__option--group, .select2-results__message)',
+        externalStickySlot: true,
         onUpdate: (titleOcclusion) => updateDropdownInstance('editor', { titleOcclusion }),
     });
     resultsList._wboHostSeq = nextDropdownHostSeq();

@@ -134,6 +134,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
     const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
+        externalStickySlot: true,
         onUpdate: (titleOcclusion) => updateDropdownInstance(instance, { titleOcclusion }),
     });
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')

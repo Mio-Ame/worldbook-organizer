@@ -320,6 +320,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
             const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
                 titleSelector: '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading',
                 rowSelector: 'li.select2-results__option:not(.select2-results__option--group, .select2-results__message)',
+                externalStickySlot: true,
             });
             cleanups.push(() => scrollOcclusion.dispose());
             if (pillSections.length < 2) {

@@ -657,6 +657,11 @@
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
+    .wbo-ext-sticky-slot,
+    .wbo-ext-sticky-head {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
 }
 
 .select2-results__group.wbo-dd-group-head,
@@ -1881,4 +1886,71 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
+}
+
+/* External fixed current-group heading slot: keeps the list strictly below the header so
+   GPU compositor scrolling can never bleed rows behind a translucent frosted group head. */
+.select2-dropdown[data-wbo-ext-sticky="1"] .select2-results__group.wbo-dd-group-head,
+.select2-dropdown[data-wbo-ext-sticky="1"] .wbo-global-group-head,
+.select2-dropdown[data-wbo-ext-sticky="1"] li.wbo-global-heading-slot {
+    position: static !important;
+    top: auto !important;
+}
+
+.wbo-ext-sticky-slot {
+    flex: 0 0 auto;
+    background: transparent !important;
+}
+
+.wbo-ext-sticky-slot[hidden] {
+    display: none !important;
+}
+
+.wbo-ext-sticky-head {
+    width: 100%;
+    border: 0;
+    margin: 0;
+    padding: 5px 10px !important;
+    box-sizing: border-box;
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px;
+    text-align: left;
+    cursor: pointer !important;
+    user-select: none;
+    font: inherit;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1.3 !important;
+    border-radius: 0;
+    background: transparent !important;
+    color: var(--wbo-dropdown-ink, currentColor) !important;
+    -webkit-text-fill-color: var(--wbo-dropdown-ink, currentColor) !important;
+    box-shadow: inset 0 -1px color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 16%, transparent);
+    transition: none !important;
+}
+
+.wbo-ext-sticky-head.is-global {
+    font-weight: 600 !important;
+}
+
+.wbo-ext-sticky-head::before {
+    content: '' !important;
+    display: inline-block;
+    flex: 0 0 7px;
+    width: 7px;
+    height: 7px;
+    box-sizing: border-box;
+    margin-inline: 2px 4px;
+    border: 0;
+    border-right: 2px solid var(--wbo-dropdown-ink, currentColor);
+    border-bottom: 2px solid var(--wbo-dropdown-ink, currentColor);
+    background: none;
+    border-radius: 0 0 2px;
+    transform: rotate(45deg);
+    opacity: 0.72;
+}
+
+.wbo-ext-sticky-head.is-collapsed::before {
+    transform: rotate(-45deg);
 }
