@@ -3248,8 +3248,7 @@ export async function fetchWorldbookEntriesForStitch(worldName, options) {
  */
 export async function scanWorldbookFingerprintsStream({
     worldNames = [],
-    concurrency = 2,
-    yieldMs = 12,
+    concurrency = 4,
     signal,
     onProgress,
 } = {}) {
@@ -3264,9 +3263,28 @@ export async function scanWorldbookFingerprintsStream({
     const fingerprints = [];
     let done = 0;
     let cursor = 0;
-    const workers = isLowMemMobile() ? 1 : Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const lowMem = isLowMemMobile();
+    const workers = lowMem
+        ? Math.max(1, Math.min(2, Number(concurrency) || 2))
+        : Math.max(1, Math.min(4, Number(concurrency) || 4));
     const isCancelled = () => Boolean(signal?.aborted || signal?.cancelled);
     const releaseFingerprints = () => { fingerprints.length = 0; };
+    let lastYieldDone = 0;
+    let lastYieldAt = Date.now();
+    let yieldPending = null;
+
+    const yieldIfNeeded = async () => {
+        const now = Date.now();
+        if (done - lastYieldDone < 8 && now - lastYieldAt < 12) return;
+        if (!yieldPending) {
+            lastYieldDone = done;
+            lastYieldAt = now;
+            yieldPending = new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        const pending = yieldPending;
+        await pending;
+        if (yieldPending === pending) yieldPending = null;
+    };
 
     const runWorker = async () => {
         while (cursor < total && !isCancelled()) {
@@ -3288,9 +3306,7 @@ export async function scanWorldbookFingerprintsStream({
                     onProgress({ done, total, currentName: worldName });
                 } catch { /* ignore */ }
             }
-            if (yieldMs > 0) {
-                await new Promise((resolve) => setTimeout(resolve, yieldMs));
-            }
+            await yieldIfNeeded();
         }
     };
 
