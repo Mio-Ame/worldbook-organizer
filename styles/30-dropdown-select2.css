@@ -1653,6 +1653,11 @@ li.wbo-dd-dupe-hidden {
     -webkit-text-fill-color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, inherit)) !important;
 }
 
+[data-wbo-foreign-surface="host"] .wbo-foreign-option {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
 [data-wbo-foreign-surface="host"] .wbo-foreign-option:hover {
     background-color: color-mix(in srgb, var(--wbo-dropdown-shell-ink, currentColor) 10%, transparent) !important;
 }

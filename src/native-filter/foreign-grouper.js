@@ -14,6 +14,7 @@
  */
 
 import {
+    _enhancedSearchKeyboardIntent,
     _latestClassification,
     _latestSettings,
     _diag,
@@ -256,6 +257,44 @@ function findThirdPartyCandidates(options) {
     return filtered.slice(0, FOREIGN_MAX_CANDIDATES);
 }
 
+export function bindForeignSearchAutoFocusGuard(search, signal, { onInput } = {}) {
+    if (!search || !signal || signal.aborted) return;
+    if (search.dataset) search.dataset.wboExplicitSearch = '1';
+    let deliberate = false;
+    let keyboardIntent = false;
+    const activateSearch = () => { deliberate = true; };
+    if (typeof onInput === 'function') {
+        search.addEventListener('input', onInput, { signal });
+    }
+    search.addEventListener('pointerdown', activateSearch, { capture: true, signal });
+    search.addEventListener('touchstart', activateSearch, { capture: true, passive: true, signal });
+    globalThis.document?.addEventListener('keydown', (event) => {
+        if (event?.key !== 'Tab') return;
+        keyboardIntent = true;
+        Promise.resolve().then(() => { keyboardIntent = false; });
+    }, { capture: true, signal });
+    search.addEventListener('focus', () => {
+        if (!deliberate && !keyboardIntent && !_enhancedSearchKeyboardIntent) {
+            search.blur?.();
+        }
+    }, { signal });
+    search.addEventListener('blur', () => {
+        deliberate = false;
+        keyboardIntent = false;
+    }, { signal });
+    if (globalThis.document?.activeElement === search && !search.value?.trim() && !_enhancedSearchKeyboardIntent) {
+        search.blur?.();
+    }
+}
+
+function detachForeignSearch(state) {
+    if (!state) return;
+    state.searchAbort?.abort();
+    state.searchAbort = null;
+    if (state.search?.dataset) delete state.search.dataset.wboExplicitSearch;
+    state.search = null;
+}
+
 function disposeForeignState(state) {
     if (!state) return;
     // R11: the vendor removes its list on close; keep one valid open-frame reading first.
@@ -263,7 +302,7 @@ function disposeForeignState(state) {
     delete state.root._wboRefreshSurface;
     state.observer.disconnect();
     state.handlers.abort();
-    state.search?.removeEventListener('input', state.onSearch);
+    detachForeignSearch(state);
     state.disposeBar?.();
     state.bar?.remove();
     state.scrollOcclusion?.dispose();
@@ -807,9 +846,12 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.onSearch = () => scheduleForeignGrouping('foreign-search');
     }
     if (search !== state.search) {
-        state.search?.removeEventListener('input', state.onSearch);
+        detachForeignSearch(state);
         state.search = search;
-        search?.addEventListener('input', state.onSearch);
+        if (search) {
+            state.searchAbort = new AbortController();
+            bindForeignSearchAutoFocusGuard(search, state.searchAbort.signal, { onInput: state.onSearch });
+        }
     }
     const rows = [...list.children].filter(isForeignRow);
     state.candidate = candidate;
