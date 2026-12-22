@@ -106,6 +106,17 @@ export function syncNativeEntryPoint(actions) {
         controls?.remove();
         return;
     }
+    const size = pagination?.querySelector('select');
+    const sizeShell = size?.closest('.paginationjs-size-changer')
+        || (size && pagination?.contains(size) ? size.parentElement : null);
+    // WHY: Keep grouping controls beside the native per-page selector. If the host is still rendering that
+    // control, wait for the observed pagination mutation instead of inserting a new toolbar row.
+    if (pagination && !sizeShell) {
+        setPageSizeShell(null);
+        setPageHeight(null);
+        controls?.remove();
+        return;
+    }
     if (!controls?.querySelector('#weg-native-group-manager > .weg-native-entry-label')
         || controls.querySelector('#weg-native-group-manager > .weg-native-entry-label')?.textContent !== '管理分组'
         || !controls.querySelector('#weg-native-group-enabled > .weg-native-entry-track > span')) {
@@ -138,7 +149,6 @@ export function syncNativeEntryPoint(actions) {
     const label = toggle.querySelector('.weg-native-visibility-label');
     if (label.textContent !== '分组') label.textContent = '分组';
     toggle.title = !enabled ? '请先在条目分组设置中允许原生分组显示' : `分组视图：${active ? '开启' : '关闭'}`;
-    const size = pagination?.querySelector('select');
     if (size?.offsetHeight) {
         const height = `${size.getBoundingClientRect().height}px`;
         setPageHeight(pagination, height);
@@ -148,12 +158,9 @@ export function syncNativeEntryPoint(actions) {
         setPageHeight(null);
         controls.style.removeProperty('--weg-native-page-height');
     }
-    const sizeShell = size?.closest('.paginationjs-size-changer') || (size?.parentElement === pagination ? pagination : null);
     setPageSizeShell(sizeShell);
     if (sizeShell) {
         if (controls.parentElement !== sizeShell) sizeShell.append(controls);
-    } else if (pagination) {
-        if (pagination.nextElementSibling !== controls) pagination.after(controls);
     } else {
         const pinned = document.getElementById('weg-native-pinned-entries');
         const before = pinned?.nextElementSibling === list ? pinned : list;

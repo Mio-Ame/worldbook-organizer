@@ -679,10 +679,25 @@ test('native entry preserves the real host toolbar rows and page-size hit target
             '.paginationjs-first', '.paginationjs-prev', '.paginationjs-next', '.paginationjs-last']) {
             assert.equal((await cdp.clickSelector(selector)).hit, true, `native toolbar click missed ${selector}`);
         }
-        assert.equal((await cdp.clickSelector('#weg-native-group-enabled')).hit, true);
-        await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'true');
-        assert.equal((await cdp.clickSelector('#weg-native-group-enabled')).hit, true);
-        await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'false');
+        for (const viewport of widths) {
+            await cdp.setViewport(viewport);
+            const inactiveLayout = await readLayout();
+            assert.equal((await cdp.clickSelector('#weg-native-group-enabled')).hit, true);
+            await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'true');
+            const activeLayout = await readLayout();
+            assert.equal(activeLayout.controlsParent, inactiveLayout.controlsParent, `${viewport.name}: active grouping keeps controls beside the native page-size selector`);
+            assert.equal(activeLayout.toolbar.rows, inactiveLayout.toolbar.rows, `${viewport.name}: active grouping adds no toolbar row`);
+            assert.equal(activeLayout.toolbar.overflow, false, `${viewport.name}: active grouping does not overflow the host toolbar`);
+            assert.ok(Math.abs(activeLayout.manager.centerY - activeLayout.select.centerY) <= 1
+                && Math.abs(activeLayout.toggle.centerY - activeLayout.select.centerY) <= 1,
+            `${viewport.name}: active grouping controls remain vertically aligned with the page-size selector`);
+
+            assert.equal((await cdp.clickSelector('#weg-native-group-enabled')).hit, true);
+            await waitForCondition(cdp, () => document.getElementById('weg-native-group-enabled')?.getAttribute('aria-checked') === 'false');
+            const restoredLayout = await readLayout();
+            assert.equal(restoredLayout.toolbar.rows, inactiveLayout.toolbar.rows, `${viewport.name}: turning grouping off keeps the native toolbar row count`);
+            assert.equal(restoredLayout.toolbar.overflow, false, `${viewport.name}: turning grouping off leaves no toolbar overflow`);
+        }
         assert.equal((await cdp.clickSelector('#weg-native-group-manager')).hit, true);
         await waitForCondition(cdp, () => document.querySelector('.weg-modal-backdrop:not([hidden])'));
         await cdp.clickSelector('#weg-btn-close');

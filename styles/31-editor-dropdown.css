@@ -20,7 +20,41 @@
 }
 
 /* Keep a single clean chevron on the native editor Select2 trigger without overlapping theme triangles. */
+#world_editor_select + .select2-container .select2-selection--single {
+    position: relative;
+}
+
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__rendered {
+    padding-right: 28px;
+}
+
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__rendered:has(.select2-selection__clear) {
+    padding-right: 62px;
+}
+
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__clear {
+    position: absolute !important;
+    top: 50% !important;
+    right: 34px !important;
+    transform: translateY(-50%) !important;
+    float: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 20px !important;
+    height: 20px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+}
+
 #world_editor_select + .select2-container .select2-selection--single .select2-selection__arrow {
+    position: absolute !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    right: 6px !important;
+    width: 20px !important;
+    height: auto !important;
     background-image: none !important;
     display: inline-flex !important;
     align-items: center !important;

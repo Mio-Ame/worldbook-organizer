@@ -327,14 +327,14 @@ test('desktop global dropdown always mounts its own search and isolates the inli
     }
 });
 
-test('dropdown CSS unifies group-head weight and hides the pill rail scrollbar', () => {
+test('dropdown CSS keeps global group heads emphasized and hides the pill rail scrollbar', () => {
     const css = read('styles/30-dropdown-select2.css');
     const generic = css.match(/\.select2-results__group\.wbo-dd-group-head,\s*\.gr-group-label\.wbo-dd-group-head \{([\s\S]*?)\n\}/);
     assert.ok(generic);
     assert.match(generic[1], /font-weight:\s*500 !important;/);
     const globalRule = css.match(/\.select2-results__group\.wbo-dd-group-head:is\(\.wbo-global-group-head, \.wbo-global-group-heading\),\s*\.wbo-foreign-group-head \{([\s\S]*?)\n\}/);
     assert.ok(globalRule);
-    assert.match(globalRule[1], /font-weight:\s*500 !important;/);
+    assert.match(globalRule[1], /font-weight:\s*600 !important;/);
     const rail = css.match(/\.wbo-dd-pill-scroll \{([\s\S]*?)\n\}/);
     assert.ok(rail);
     assert.match(rail[1], /scrollbar-width:\s*none;/);
