@@ -16,6 +16,71 @@ function findReplaceControls(dialog) {
         ? { controls, nativeFileButton, nativeUrlButton, nativeCancelButton } : null;
 }
 
+/**
+ * Keep replacement confirmations inside the native character dialog's top layer and make sure
+ * closing the comparison parent also settles and removes any confirmation it owns.
+ */
+export function createReplacementConfirmController({ nativeDialog, createSubModal, closeSubModal, escapeHtml = String }) {
+    let disposed = false;
+    let pendingCancel = null;
+
+    const open = (message, { confirmText = '确定', danger = false, choices = null } = {}) => new Promise((resolve) => {
+        if (disposed) {
+            resolve(false);
+            return;
+        }
+
+        let settled = false;
+        let overlay = null;
+        const finish = (accepted, shouldClose = false, selectedChoice = null) => {
+            if (settled) return;
+            settled = true;
+            if (pendingCancel === cancel) pendingCancel = null;
+            if (shouldClose && overlay?.isConnected) closeSubModal({ overlay });
+            resolve(accepted && choices ? selectedChoice : accepted);
+        };
+        const cancel = (shouldClose = false) => finish(false, shouldClose);
+        pendingCancel = cancel;
+
+        const choiceMarkup = Array.isArray(choices) && choices.length
+            ? `<fieldset class="wbo-replace-confirm-choices"><legend>世界书保存方式</legend>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${escapeHtml(choice.value)}"${choice.checked ? ' checked' : ''}><span>${escapeHtml(choice.label)}</span></label>`).join('')}</fieldset>`
+            : '';
+        const opened = createSubModal('请确认', `
+                <div class="wbo-step-scroll wbo-replace-scroll-slim">
+                    <p class="wbo-replace-message">${escapeHtml(message)}</p>
+                    ${choiceMarkup}
+            </div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" data-replace-cf-cancel>取消</button>
+                <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-replace-cf-ok>${escapeHtml(confirmText)}</button>
+            </div>
+        `, {
+            stack: true,
+            prompt: true,
+            small: true,
+            autoHeight: true,
+            mountRoot: nativeDialog?.isConnected ? nativeDialog : document.body,
+            onCleanup: () => cancel(false),
+        });
+        overlay = opened?.overlay || null;
+        const modal = opened?.modal;
+        modal?.querySelector('[data-replace-cf-cancel]')?.addEventListener('click', () => finish(false, true));
+        modal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => {
+            const selectedChoice = modal.querySelector('[name="wbo-replace-book-mode"]:checked')?.value || null;
+            finish(true, true, selectedChoice);
+        });
+        if (!modal || !overlay) finish(false, true);
+    });
+
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        pendingCancel?.(true);
+    };
+
+    return { open, dispose };
+}
+
 function resetReplaceMenu() {
     const menu = document.getElementById('char-management-dropdown');
     const placeholder = menu?.options?.[0];
