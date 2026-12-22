@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 
 test('modal mount resolution prefers explicit roots, inherits a custom parent, then uses the last visible open dialog', async () => {
@@ -61,5 +64,134 @@ test('modal mount resolution prefers explicit roots, inherits a custom parent, t
     } finally {
         globalThis.getComputedStyle = previousGetComputedStyle;
         dom.restore();
+    }
+});
+
+test('raising a submodal updates stack order and the top z-index together', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        panelWindow.closeSubModal({ all: true, force: true });
+        const rootA = dom.doc.createElement('section');
+        const rootB = dom.doc.createElement('section');
+        dom.doc.body.append(rootA, rootB);
+        const first = panelWindow.createSubModal('第一窗', '', { stack: true, mountRoot: rootA });
+        const second = panelWindow.createSubModal('第二窗', '', { stack: true, mountRoot: rootB });
+
+        panelWindow.bringOverlayToFront(first.overlay);
+
+        assert.ok(Number(first.overlay.style.getPropertyValue('z-index')) > Number(second.overlay.style.getPropertyValue('z-index')));
+        panelWindow.closeSubModal();
+        assert.equal(first.overlay.isConnected, false);
+        assert.equal(second.overlay.isConnected, true);
+        panelWindow.closeSubModal({ all: true, force: true });
+    } finally {
+        dom.restore();
+    }
+});
+
+test('closing a parent cascades to children, while close-all retains protected child ancestors', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        panelWindow.closeSubModal({ all: true, force: true });
+        const root = dom.doc.createElement('section');
+        dom.doc.body.append(root);
+        let parentCleanup = 0;
+        let childCleanup = 0;
+        const parent = panelWindow.createSubModal('父窗', '', {
+            stack: true,
+            mountRoot: root,
+            onCleanup: () => { parentCleanup += 1; },
+        });
+        const child = panelWindow.createSubModal('子窗', '', {
+            stack: true,
+            mountRoot: root,
+            onCleanup: () => { childCleanup += 1; },
+        });
+
+        panelWindow.closeSubModal({ overlay: parent.overlay });
+        assert.equal(child.overlay.isConnected, false);
+        assert.equal(parent.overlay.isConnected, false);
+        assert.equal(childCleanup, 1);
+        assert.equal(parentCleanup, 1);
+
+        const protectedParent = panelWindow.createSubModal('受保护父窗', '', { stack: true, mountRoot: root });
+        const protectedChild = panelWindow.createSubModal('受保护子窗', '', {
+            stack: true,
+            mountRoot: root,
+            closeProtection: { isProtected: () => true, requestClose() {} },
+        });
+        panelWindow.closeSubModal({ all: true });
+        assert.equal(protectedParent.overlay.isConnected, true);
+        assert.equal(protectedChild.overlay.isConnected, true);
+        panelWindow.closeSubModal({ all: true, force: true });
+        assert.equal(protectedParent.overlay.isConnected, false);
+        assert.equal(protectedChild.overlay.isConnected, false);
+    } finally {
+        dom.restore();
+    }
+});
+
+test('closing an unrelated overlay does not settle another overlay owner inline prompt', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        panelWindow.closeSubModal({ all: true, force: true });
+        const ownerRoot = dom.doc.createElement('section');
+        const otherRoot = dom.doc.createElement('section');
+        dom.doc.body.append(ownerRoot, otherRoot);
+        const owner = panelWindow.createSubModal('拥有者', '', { stack: true, mountRoot: ownerRoot });
+        const prompt = panelWindow.openInlineTextPrompt({ title: '仍应可见', mountRoot: ownerRoot });
+        const other = panelWindow.createSubModal('无关窗', '', { stack: true, mountRoot: otherRoot });
+
+        panelWindow.closeSubModal({ overlay: other.overlay });
+        assert.ok(ownerRoot.querySelector('.wbo-prompt-overlay'));
+        panelWindow.closeSubModal({ overlay: owner.overlay });
+        assert.equal(await prompt, null);
+        assert.equal(owner.overlay.isConnected, false);
+    } finally {
+        dom.restore();
+    }
+});
+
+test('sweeping a detached stacked overlay runs its cleanup before later dialogs open', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        panelWindow.closeSubModal({ all: true, force: true });
+        const root = dom.doc.createElement('section');
+        dom.doc.body.append(root);
+        let cleanupCount = 0;
+        const stale = panelWindow.createSubModal('稍后脱离', '', {
+            stack: true,
+            mountRoot: root,
+            onCleanup: () => { cleanupCount += 1; },
+        });
+        stale.overlay.remove();
+
+        const next = panelWindow.createSubModal('下一窗', '', { stack: true, mountRoot: root });
+
+        assert.equal(cleanupCount, 1);
+        assert.equal(stale.overlay.isConnected, false);
+        assert.equal(next.overlay.isConnected, true);
+        panelWindow.closeSubModal({ all: true, force: true });
+    } finally {
+        dom.restore();
+    }
+});
+
+test('source never passes closeSubModal directly as a click handler or calls it without options', () => {
+    const srcRoot = fileURLToPath(new URL('../src/', import.meta.url));
+    const collectJs = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) return collectJs(path);
+        return entry.isFile() && entry.name.endsWith('.js') ? [path] : [];
+    });
+    for (const path of collectJs(srcRoot)) {
+        if (path.endsWith(`${join('src', 'panel-window.js')}`)) continue;
+        const source = readFileSync(path, 'utf8');
+        assert.doesNotMatch(source, /addEventListener\(\s*(['"])click\1\s*,\s*closeSubModal\s*\)/, path);
+        assert.doesNotMatch(source, /\bcloseSubModal\s*\(\s*\)/, path);
     }
 });
