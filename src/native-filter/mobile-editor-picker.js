@@ -239,12 +239,19 @@ export function openMobileEditorPickerSheet() {
     `;
 
     overlay.appendChild(popover);
-    document.body.appendChild(overlay);
+    const hostDialog = triggerEl.closest('dialog[open]') || selectEl.closest('dialog[open]');
+    if (hostDialog instanceof HTMLElement) {
+        hostDialog.classList.add('wbo-submodal-host');
+        hostDialog.appendChild(overlay);
+    } else {
+        document.body.appendChild(overlay);
+    }
     triggerEl.classList.add('is-open');
 
     const scrollRestoreTimers = [];
     let restoringScroll = true;
     let pickerClosed = false;
+    const hostDialogLifecycle = new AbortController();
     let rows = null;
     let restoreAnchor = null;
     let searchTimer = null;
@@ -424,6 +431,7 @@ export function openMobileEditorPickerSheet() {
         globalThis.removeEventListener('orientationchange', onViewportChange);
         globalThis.visualViewport?.removeEventListener('resize', onViewportChange);
         globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
+        hostDialogLifecycle.abort();
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
         // R11: capture material and the current sticky clipping before cleanup clears them.
@@ -452,12 +460,17 @@ export function openMobileEditorPickerSheet() {
             runPickerCloseCleanup();
         } finally {
             overlay.remove();
+            if (hostDialog instanceof HTMLElement && hostDialog.classList.contains('wbo-submodal-host')
+                && ![...hostDialog.children].some((child) => child.classList?.contains('wbo-submodal-overlay') || child.classList?.contains('wbo-mp-backdrop'))) {
+                hostDialog.classList.remove('wbo-submodal-host');
+            }
             try {
                 triggerEl.classList.remove('is-open');
                 flushPinDirtyOnClose();
             } catch { /* ignore */ }
         }
     };
+    hostDialog?.addEventListener('close', closePicker, { once: true, signal: hostDialogLifecycle.signal });
     setCloseMobileEditorPicker(closePicker);
     const pickerCloserEntry = ({ except } = {}) => {
         if (except !== 'editor') closePicker();
