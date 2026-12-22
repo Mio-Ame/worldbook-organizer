@@ -875,3 +875,87 @@ test('mobile transform-positioned native dialog preserves position and allows cl
     assert.equal(await cdp.evalFn(() => window.mobileReplacement?.format), 'png');
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });
+
+test('mobile replace dialog disables transitions, measures unscaled native button height before prepend, and has zero layout drift', { timeout: 45000 }, async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    await resetAndBoot(cdp, base, { viewport: VIEWPORTS.mobile, seed: createDefaultSeed({
+        characters: [
+            { avatar: 'old.png', name: '旧卡', chat: '原聊天', data: { name: '旧卡', extensions: { world: '旧书' } } },
+        ],
+        characterId: 0, selected_world_info: [],
+        worldbooks: {
+            旧书: { entries: { 0: { uid: 0, comment: '旧稿', content: '旧正文', key: ['旧触发'] } } },
+        },
+    }) });
+
+    await cdp.evalFn(() => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'popup wbo-replace-transition-fixture';
+        dialog.style.cssText = 'position:fixed; top:50%; left:50%; width:320px; margin:0; padding:12px; transform:translate(-50%, -50%) scale(0.82); border:1px solid #ccc; background:#fff;';
+        const style = document.createElement('style');
+        style.textContent = `
+            .wbo-replace-transition-fixture .menu_button {
+                display: inline-flex; align-items: center; justify-content: center;
+                box-sizing: border-box; min-height: 38px; line-height: 20px;
+                padding: 8px 10px; border: 1px solid #444; border-radius: 6px;
+                background: #666; color: #fff; font: 400 14px/20px sans-serif;
+                transition: all 300ms ease;
+            }
+            .wbo-replace-transition-fixture .popup-controls {
+                display: flex; align-items: stretch; gap: 6px; width: 100%;
+                transition: all 300ms ease;
+            }
+        `;
+        dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">替换为 URL</div><div class="menu_button">替换为文件</div><div class="menu_button popup-button-cancel">否</div></div>';
+        dialog.append(style);
+        document.body.append(dialog);
+        dialog.showModal();
+    });
+
+    await waitForCondition(cdp, () => !!document.querySelector('.wbo-replace-transition-fixture [data-wbo-replace-compare]'));
+    const result = await cdp.evalFn(async () => {
+        const dialog = document.querySelector('.wbo-replace-transition-fixture');
+        const controls = dialog.querySelector('.popup-controls');
+        const nativeFileBtn = [...controls.children].find(el => el.textContent.trim() === '替换为文件');
+        const capture = () => {
+            const buttons = [...controls.children].map(el => {
+                const r = el.getBoundingClientRect();
+                return { left: r.left, top: r.top, width: r.width, height: r.height };
+            });
+            return {
+                buttons,
+                transitionDuration: getComputedStyle(nativeFileBtn).transitionDuration,
+                controlsTransitionDuration: getComputedStyle(controls).transitionDuration,
+                secondaryHeightVar: controls.style.getPropertyValue('--wbo-replace-secondary-height').trim(),
+                offsetHeight: nativeFileBtn.offsetHeight,
+            };
+        };
+        const frame1 = capture();
+        await new Promise(resolve => setTimeout(resolve, 360));
+        const frame2 = capture();
+        let maxDrift = 0;
+        for (let i = 0; i < frame1.buttons.length; i++) {
+            for (const key of ['left', 'top', 'width', 'height']) {
+                maxDrift = Math.max(maxDrift, Math.abs(frame1.buttons[i][key] - frame2.buttons[i][key]));
+            }
+        }
+        return {
+            frame1Duration: frame1.transitionDuration,
+            controlsDuration: frame1.controlsTransitionDuration,
+            secondaryHeightPx: Number.parseFloat(frame1.secondaryHeightVar),
+            offsetHeight: frame1.offsetHeight,
+            maxDrift,
+        };
+    });
+
+    assert.equal(result.frame1Duration, '0s', JSON.stringify(result));
+    assert.equal(result.controlsDuration, '0s', JSON.stringify(result));
+    assert.ok(result.secondaryHeightPx >= 37 && result.secondaryHeightPx <= 40, JSON.stringify(result));
+    assert.ok(Math.abs(result.secondaryHeightPx - result.offsetHeight) <= 1, JSON.stringify(result));
+    assert.ok(result.maxDrift <= 0.5, JSON.stringify(result));
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+});

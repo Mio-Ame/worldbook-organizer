@@ -56,6 +56,7 @@
     grid-template-columns: max-content repeat(3, minmax(0, 1fr));
     align-items: stretch !important;
     gap: 8px !important;
+    transition: none !important;
 }
 
 .wbo-replace-host-controls:has([data-wbo-replace-image]) {
@@ -108,6 +109,7 @@
     width: 100% !important;
     box-sizing: border-box !important;
     margin: 0 !important;
+    transition: none !important;
 }
 
 .wbo-replace-native-picker .wbo-replace-file-face {

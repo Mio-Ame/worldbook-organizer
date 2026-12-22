@@ -497,10 +497,14 @@ export function installReplaceCharacterComparison(signal) {
         pickerTemplate.innerHTML = `${replacementPickerMarkup('导入新卡并对比', 'import')}${isPhoneLike() ? replacementPickerMarkup('从相册选卡', 'image') : ''}`;
         const primaryLabel = pickerTemplate.content.querySelector('[data-wbo-replace-compare]');
         const photoLabel = pickerTemplate.content.querySelector('.wbo-replace-file.is-secondary');
-        controls.prepend(primaryLabel, ...(photoLabel ? [photoLabel] : []));
-        const importInput = controls.querySelector('[data-wbo-replace-import]');
+        const importInput = primaryLabel?.querySelector('[data-wbo-replace-import]');
         const status = row.querySelector('[data-wbo-replace-import-status]');
-        const imageInputInControls = controls.querySelector('[data-wbo-replace-image]');
+        const imageInputInControls = photoLabel?.querySelector('[data-wbo-replace-image]');
+        // WHY: Measure the untouched native buttons before prepending our pickers can wrap them inside the host flex row.
+        matchReplacementButtonStyle(row,
+            [nativeButtons.nativeUrlButton, nativeButtons.nativeFileButton, nativeButtons.nativeCancelButton],
+            dialogSignal, { pickers: [photoLabel].filter(Boolean), primary: primaryLabel, controls });
+        controls.prepend(primaryLabel, ...(photoLabel ? [photoLabel] : []));
         const setPickerBusy = (busy) => {
             importInput.disabled = busy;
             if (imageInputInControls) imageInputInControls.disabled = busy;
@@ -544,10 +548,6 @@ export function installReplaceCharacterComparison(signal) {
                 setPickerBusy(false);
             }
         }, { signal: dialogSignal });
-        // WHY: Sharing the host flex row shrinks and wraps its original three buttons on phones.
-        matchReplacementButtonStyle(row,
-            [nativeButtons.nativeUrlButton, nativeButtons.nativeFileButton, nativeButtons.nativeCancelButton],
-            dialogSignal, { pickers: [photoLabel].filter(Boolean), primary: primaryLabel, controls });
         controls.before(row);
         dialogSignal.addEventListener('abort', () => {
             primaryLabel?.remove();

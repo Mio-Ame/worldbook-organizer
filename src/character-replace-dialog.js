@@ -143,7 +143,10 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         if (document.hidden) return;
         for (const [dialog, entry] of mounted) {
             if (!dialog.isConnected || !entry.row.isConnected || (entry.wasOpen && !dialog.open)) detach(dialog, entry);
-            else if (dialog.open) entry.wasOpen = true;
+            else if (!entry.wasOpen && dialog.open) {
+                entry.wasOpen = true;
+                resetReplaceMenu();
+            }
         }
         const candidates = new Set();
         for (const record of records) {
@@ -178,7 +181,8 @@ export function matchReplacementButtonStyle(row, nativeButtons, signal, { picker
     // Closed dialogs are not laid out yet; CSS fallbacks keep the first open frame stable without forcing layout.
     const canMeasure = Boolean(controls?.closest('dialog')?.open);
     const fileStyle = canMeasure && nativeFileButton ? getComputedStyle(nativeFileButton) : null;
-    const height = canMeasure ? nativeFileButton?.getBoundingClientRect().height || 0 : 0;
+    // WHY: Use offsetHeight so entrance scale(...) animations on dialog.popup never shrink the measured button height.
+    const height = canMeasure ? (nativeFileButton?.offsetHeight || nativeFileButton?.getBoundingClientRect().height || 0) : 0;
     for (const button of buttons) button.classList.add('wbo-replace-native-secondary');
     controls?.classList.add('wbo-replace-host-controls');
     if (height > 0 && controls) controls.style.setProperty('--wbo-replace-secondary-height', `${height}px`);
