@@ -69,7 +69,15 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         </div>
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
-        onCleanup: () => { closed = true; pluginConfirm.dispose(); view?.destroy(); sectionsView?.destroy?.(); lifecycle.abort(); },
+        onCleanup: () => {
+            closed = true;
+            const activeConfirmOverlay = pluginConfirm.activeOverlay;
+            if (activeConfirmOverlay?.isConnected) closeSubModal({ overlay: activeConfirmOverlay });
+            pluginConfirm.dispose();
+            view?.destroy();
+            sectionsView?.destroy?.();
+            lifecycle.abort();
+        },
         closeProtection: {
             isProtected: () => busy || (!finished && Boolean(left?.changes || right?.changes
                 || sectionsView?.hasChanges?.() || keepAvatar?.checked || view?.isCloseProtected())),
@@ -369,6 +377,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 ? '旧角色的世界书绑定无法确认，本次将另存新书。'
                 : '旧角色原本未绑定外部世界书，本次将另存新书。';
         }
+        if (closed || !nativeDialog.open) return;
         let composition = null;
         if (replacing) {
             const uidState = getUidMapping();
