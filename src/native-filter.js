@@ -753,7 +753,7 @@ function syncOpenEditingBadges() {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.36.1';
+export const PLUGIN_VERSION = '2.36.2';
 
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
