@@ -195,27 +195,33 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
                 target: Math.round(Number(entry?.target) || 0),
                 actual: Math.round(Number(entry?.actual) || 0),
             }));
-        const bookRowsWithBox = rows.filter(isVisible).length;
-        const liveRow = rows.find(isVisible);
-        const liveRowH = Math.max(18, Math.round(liveRow?.getBoundingClientRect().height || 0));
         const resolvedN = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
-        // 诊断的 cap 必须是"当下就能核对的数字"：fit 记录缺失时用现场测量补一份（不再输出 0 对象）。
-        const capBase = (cap && Number(cap.px) > 0) ? cap : {
-            mobile: false,
-            mode: 'live',
-            rowH: liveRowH,
-            N: resolvedN,
-            capGroups: resolvedN,
-            minPx: liveRowH * resolvedN + 3,
-            px: listEl.clientHeight,
-            pxEffective: listEl.clientHeight,
-            maxPx: listEl.clientHeight,
-            contentH: listEl.scrollHeight,
-            rowsVisible: bookRowsWithBox,
-            blankRows: 0,
-            pxFloorApplied: listEl.clientHeight >= liveRowH * resolvedN + 3 - 4,
-            clampedByContainer: false,
-        };
+        // 诊断的 cap 必须是"当下就能核对的数字"：fit 记录缺失时才回退现场测量，避免 200+ 行全量 getClientRects。
+        let capBase;
+        let liveRowH = Math.max(18, Math.round(Number(cap?.rowH) || 0));
+        if (cap && Number(cap.px) > 0) {
+            capBase = cap;
+        } else {
+            const bookRowsWithBox = rows.filter(isVisible).length;
+            const liveRow = rows.find(isVisible);
+            liveRowH = Math.max(18, Math.round(liveRow?.getBoundingClientRect().height || 0));
+            capBase = {
+                mobile: false,
+                mode: 'live',
+                rowH: liveRowH,
+                N: resolvedN,
+                capGroups: resolvedN,
+                minPx: liveRowH * resolvedN + 3,
+                px: listEl.clientHeight,
+                pxEffective: listEl.clientHeight,
+                maxPx: listEl.clientHeight,
+                contentH: listEl.scrollHeight,
+                rowsVisible: bookRowsWithBox,
+                blankRows: 0,
+                pxFloorApplied: listEl.clientHeight >= liveRowH * resolvedN + 3 - 4,
+                clampedByContainer: false,
+            };
+        }
         if (!capBase.fitInputs) {            capBase.fitInputs = {
                 formulaPx: Number(capBase.minPx) || liveRowH * resolvedN + 3,
                 minPx: Number(capBase.minPx) || liveRowH * resolvedN + 3,
@@ -351,11 +357,6 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         const dropdown = resultsList.closest('.select2-dropdown');
         if (!(results instanceof HTMLElement)) return null;
         const visible = (el) => el instanceof HTMLElement && el.getClientRects().length > 0;
-        const units = [...resultsList.children].flatMap((child) => child.matches('li.select2-results__option--group')
-            ? [...child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option')]
-            : [child]).filter(visible);
-        const unitHeights = units.map((unit) => unit.getBoundingClientRect().height);
-        const contentH = Math.ceil(unitHeights.reduce((sum, height) => sum + height, 0));
         const firstRow = resultsList.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
         const firstHead = resultsList.querySelector('li.select2-results__group');
         let rowH = Math.max(28, Math.round((firstRow || firstHead)?.getBoundingClientRect().height || 33));
@@ -363,11 +364,36 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         else resultsList._wboRowHCache = rowH;
         const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-        const firstPage = units.slice(0, capGroups);
+        const rawUnits = [...resultsList.children].flatMap((child) => child.matches('li.select2-results__option--group')
+            ? [...child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option')]
+            : [child]);
+        const units = [];
+        const unitHeights = [];
+        let contentHSum = 0;
+        let firstPageTop = null;
+        let firstPageBottom = null;
+        let stoppedEarly = false;
+        for (const unit of rawUnits) {
+            if (!visible(unit)) continue;
+            const rect = unit.getBoundingClientRect();
+            const height = rect.height;
+            if (units.length === 0) firstPageTop = rect.top;
+            if (units.length < capGroups) firstPageBottom = rect.bottom;
+            units.push(unit);
+            unitHeights.push(height);
+            contentHSum += height;
+            if (contentHSum >= capPx + rowH && unitHeights.length >= capGroups) {
+                stoppedEarly = true;
+                break;
+            }
+        }
+        const contentH = Math.ceil(contentHSum);
         const rowSumExact = unitHeights.slice(0, capGroups).reduce((sum, height) => sum + height, 0);
-        const verticalPadding = (Number.parseFloat(getComputedStyle(resultsList).paddingTop) || 0)
-            + (Number.parseFloat(getComputedStyle(resultsList).paddingBottom) || 0);
-        const occupied = firstPage.length ? firstPage.at(-1).getBoundingClientRect().bottom - firstPage[0].getBoundingClientRect().top : 0;
+        const listStyle = getComputedStyle(resultsList);
+        const listPadTop = Number.parseFloat(listStyle.paddingTop) || 0;
+        const listPadBottom = Number.parseFloat(listStyle.paddingBottom) || 0;
+        const verticalPadding = listPadTop + listPadBottom;
+        const occupied = firstPageTop !== null && firstPageBottom !== null ? firstPageBottom - firstPageTop : 0;
         const extra = Math.ceil(verticalPadding + Math.max(0, occupied - rowSumExact));
         const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter(visible);
         const expandedHead = heads.find((head) => {
@@ -442,19 +468,26 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         const actualH = resultsList.clientHeight;
         if (heightAction !== 'collapse') ensureDesktopActiveHeadVisible(resultsList);
         const listRect = resultsList.getBoundingClientRect();
-        const unitRects = units.map((el) => el.getBoundingClientRect());
-        const visibleRects = unitRects.filter((rect) => rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1);
-        const recentPx = resultsList._wboOpenPxHistory.slice(-5);
-        {
-            const cs = getComputedStyle(resultsList);
-            var desktopExact = {
-                rowHExact: Number((rowH || 0).toFixed(2)),
-                listBottom: Math.round(listRect.bottom),
-                lastVisibleRowBottom: visibleRects.length ? Math.round(Math.max(...visibleRects.map((r) => r.bottom))) : null,
-                paddingTop: Math.round(parseFloat(cs.paddingTop) || 0),
-                paddingBottom: Math.round(parseFloat(cs.paddingBottom) || 0),
-            };
+        const visibleRects = [];
+        let lastMeasuredBottom = listRect.top;
+        let reachedListBottom = stoppedEarly;
+        for (const el of units) {
+            const rect = el.getBoundingClientRect();
+            lastMeasuredBottom = Math.max(lastMeasuredBottom, rect.bottom);
+            if (rect.top >= listRect.bottom) {
+                reachedListBottom = true;
+                break;
+            }
+            if (rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1) visibleRects.push(rect);
         }
+        const recentPx = resultsList._wboOpenPxHistory.slice(-5);
+        const desktopExact = {
+            rowHExact: Number((rowH || 0).toFixed(2)),
+            listBottom: Math.round(listRect.bottom),
+            lastVisibleRowBottom: visibleRects.length ? Math.round(Math.max(...visibleRects.map((r) => r.bottom))) : null,
+            paddingTop: Math.round(listPadTop),
+            paddingBottom: Math.round(listPadBottom),
+        };
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, N: capGroups, view: viewKind,
             minPx, pxFloorApplied, rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
             rowSum: decided.rowSum, maxPx: decided.maxPx + extra, grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
@@ -462,7 +495,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
             clampedByContainer: decided.clamped || Math.abs(actualH - px) > 2,
             heightReapplied: heightWriteList.reapplied,
             rowsVisible: visibleRects.length,
-            blankRows: Math.floor(Math.max(0, listRect.bottom - (unitRects.at(-1)?.bottom ?? listRect.bottom)) / rowH),
+            blankRows: reachedListBottom ? 0 : Math.floor(Math.max(0, listRect.bottom - (units.length ? lastMeasuredBottom : listRect.bottom)) / rowH),
             firstBookRowClass,
             ...desktopExact,
             fitInputs: {
@@ -499,7 +532,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         });
         // 248 / ①: one shared recorder for both desktop dropdowns; never null, never missing keys.
         recordDesktopDropdownDiagnostics(_diag.lastRenderPath, heightAction, resultsList);
-        onVisibleUnits?.(units);
+        onVisibleUnits?.(stoppedEarly ? null : units);
         return resultsList._wboDesktopFit;
     } catch { return null; }
 }

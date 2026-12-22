@@ -343,9 +343,16 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     groupHeading.hidden = true;
     resultsList.parentElement.insertBefore(groupHeading, resultsList);
 
-    const rowWorldName = (row) => row.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world')
-        || row.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world')
-        || (row.textContent || '').trim();
+    const rowWorldName = (row) => {
+        if (row._wboWorldName) return row._wboWorldName;
+        const fromAttr = row.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world')
+            || row.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world');
+        if (fromAttr) {
+            row._wboWorldName = fromAttr;
+            return fromAttr;
+        }
+        return (row.textContent || '').trim();
+    };
 
     /**
      * Build foldable group headings above the rows while the "all" pill is active, matching the

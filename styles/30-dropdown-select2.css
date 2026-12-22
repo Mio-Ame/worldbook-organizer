@@ -773,6 +773,7 @@ button.wbo-global-group-heading {
 
 .select2-dropdown[data-wbo-instance-role] {
     contain: layout style;
+    transition: none !important;
     color: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, currentColor)) !important;
     background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, transparent)) !important;
     background-image: var(--wbo-dropdown-shell-image, none) !important;
@@ -821,7 +822,11 @@ button.wbo-global-group-heading {
     }
 }
 
+.select2-dropdown[data-wbo-instance-role] li.select2-results__option {
+    transition: none !important;
+}
 .select2-dropdown[data-wbo-instance-role] .select2-results__options {
+    contain: layout style;
     background-image: var(--wbo-dropdown-list-image, none) !important;
     background-size: var(--wbo-dropdown-list-image-size, auto) !important;
     background-repeat: var(--wbo-dropdown-list-image-repeat, repeat) !important;

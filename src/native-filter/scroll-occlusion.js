@@ -32,6 +32,8 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     let headings = [];
     let bookRows = [];
     let topBands = [];
+    let indexDirty = false;
+    let pendingVisibleUnits = null;
 
     const applyClips = (previous, next, property) => {
         for (const node of previous.keys()) {
@@ -62,10 +64,41 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         }
         return start;
     };
+    const rebuildIndex = (visibleUnits) => {
+        headings = [...(list?.querySelectorAll(titleSelector) || [])]
+            .filter((heading) => heading?.isConnected !== false && typeof heading.getBoundingClientRect === 'function')
+            .map((heading) => {
+                let order = 0;
+                try {
+                    const parsed = Number.parseFloat(getComputedStyle(heading).order);
+                    if (Number.isFinite(parsed)) order = parsed;
+                } catch { /* keep DOM order fallback */ }
+                return { heading, rect: heading.getBoundingClientRect(), order };
+            })
+            .filter(({ rect }) => rect.height > 0)
+            .sort((a, b) => a.order - b.order || a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
+            .map(({ heading }) => heading);
+        topBands = topBandSelector ? [...(list?.querySelectorAll(topBandSelector) || [])] : [];
+        const candidates = Array.isArray(visibleUnits)
+            ? visibleUnits.filter((row) => row.parentElement === list && row.matches?.(rowSelector))
+            : [...(list?.querySelectorAll(rowSelector) || [])];
+        bookRows = candidates
+            .filter((row) => row?.isConnected !== false && typeof row.getBoundingClientRect === 'function')
+            .map((row) => ({ row, rect: row.getBoundingClientRect() }))
+            .filter(({ rect }) => rect.height > 0)
+            .sort((a, b) => a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
+            .map(({ row }) => row);
+    };
     const sync = () => {
         if (list.scrollTop <= 0 || !list.isConnected) {
             clear();
             return;
+        }
+        if (indexDirty) {
+            indexDirty = false;
+            const units = pendingVisibleUnits;
+            pendingVisibleUnits = null;
+            rebuildIndex(units);
         }
         const scale = globalThis.devicePixelRatio || 1;
         const roundClip = (px) => Math.ceil(px * scale) / scale;
@@ -168,32 +201,22 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     list.addEventListener('scroll', scheduleScrollSync, { passive: true });
     return {
         refresh(visibleUnits) {
-            headings = [...(list?.querySelectorAll(titleSelector) || [])]
-                .filter((heading) => heading?.isConnected !== false && typeof heading.getBoundingClientRect === 'function')
-                .map((heading) => {
-                    let order = 0;
-                    try {
-                        const parsed = Number.parseFloat(getComputedStyle(heading).order);
-                        if (Number.isFinite(parsed)) order = parsed;
-                    } catch { /* keep DOM order fallback */ }
-                    return { heading, rect: heading.getBoundingClientRect(), order };
-                })
-                .filter(({ rect }) => rect.height > 0)
-                .sort((a, b) => a.order - b.order || a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
-                .map(({ heading }) => heading);
-            topBands = topBandSelector ? [...(list?.querySelectorAll(topBandSelector) || [])] : [];
-            const candidates = Array.isArray(visibleUnits)
-                ? visibleUnits.filter((row) => row.parentElement === list && row.matches?.(rowSelector))
-                : [...(list?.querySelectorAll(rowSelector) || [])];
-            bookRows = candidates
-                .filter((row) => row?.isConnected !== false && typeof row.getBoundingClientRect === 'function')
-                .map((row) => ({ row, rect: row.getBoundingClientRect() }))
-                .filter(({ rect }) => rect.height > 0)
-                .sort((a, b) => a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
-                .map(({ row }) => row);
+            // Defer full-list geometry indexing until the list actually scrolls; at scrollTop 0
+            // nothing can be occluded behind a sticky heading, so measuring 200+ rows on open is pure waste.
+            if (!list || list.scrollTop <= 0 || !list.isConnected) {
+                indexDirty = true;
+                pendingVisibleUnits = Array.isArray(visibleUnits) ? visibleUnits : null;
+                clear();
+                return;
+            }
+            indexDirty = false;
+            pendingVisibleUnits = null;
+            rebuildIndex(visibleUnits);
             sync();
         },
         dispose() {
+            indexDirty = false;
+            pendingVisibleUnits = null;
             list.removeEventListener('scroll', scheduleScrollSync);
             if (scrollRaf) {
                 globalThis.cancelAnimationFrame?.(scrollRaf);

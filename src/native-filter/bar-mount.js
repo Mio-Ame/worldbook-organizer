@@ -414,11 +414,14 @@ export function paintDropdownToolbarSurface(root, toolbar) {
 /** The surface a reader actually sees behind the rows (R16/T2 headings follow it, not an ancestor). */
 function visiblePaintProbe(list) {
     const ACCENT = '[aria-selected="true"], [aria-current], .is-selected, .is-highlighted, .select2-results__option--highlighted, [class*="selected"], [class*="highlight"]';
-    const rows = [...list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row')];
-    const visible = rows.filter((row) => row.getClientRects().length && row.clientHeight > 0);
+    const rows = list.querySelectorAll('li[role="option"]:not(.select2-results__option--group), .wbo-foreign-option, [class*="-wi-global-selector-option"]:not([class*="-options"]), .wbo-s2-item, .wbo-mp-row');
     // T2-G: a selected/hovered/global-highlighted row must never become the shared heading
-    // surface. Prefer a normal row; with none, fall back to the list's own theme surface.
-    return visible.find((row) => !row.matches(ACCENT) && !row.closest(ACCENT)) || list;
+    // surface. Return the first visible normal row without scanning all 200+ rows.
+    for (const row of rows) {
+        if (row.matches(ACCENT) || row.closest(ACCENT)) continue;
+        if (row.getClientRects().length && row.clientHeight > 0) return row;
+    }
+    return list;
 }
 
 /** Copy the theme's own image/texture layer (gradient, dots) onto the sticky heading band. */
@@ -1112,10 +1115,17 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
             if (backdrop) {
                 root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
-                // G2: search and pill bar need the same material as the list, not a flat alpha layer.
+                // Keep frosted glass single-layer: when the outer dropdown shell already carries a
+                // backdrop-filter, do not stack a second nested blur pass on inner search/filter bars.
+                const applyInnerBackdrop = !capDropdownBackdrop(shellBackdrop);
                 backdropEls.forEach((el) => {
-                    el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
-                    el.style.setProperty('backdrop-filter', backdrop, 'important');
+                    if (applyInnerBackdrop) {
+                        el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
+                        el.style.setProperty('backdrop-filter', backdrop, 'important');
+                    } else {
+                        el.style.removeProperty('-webkit-backdrop-filter');
+                        el.style.removeProperty('backdrop-filter');
+                    }
                 });
             } else {
                 root.style.removeProperty('--wbo-dropdown-backdrop');

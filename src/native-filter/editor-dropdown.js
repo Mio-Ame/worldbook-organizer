@@ -133,7 +133,7 @@ function cssLuminance(channels) {
 
 function readEditorNativeShellMaterial(dropdownEl) {
     const previousRole = dropdownEl.getAttribute('data-wbo-instance-role');
-    dropdownEl.removeAttribute('data-wbo-instance-role');
+    if (previousRole !== null) dropdownEl.removeAttribute('data-wbo-instance-role');
     try {
         const style = getComputedStyle(dropdownEl);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
@@ -193,16 +193,17 @@ export function enhanceOpenEditorDropdown() {
     const inst = $(selectEl).data('select2');
     const dropdownEl = resolveDropdownNode(inst?.$dropdown?.[0]);
     if (!(dropdownEl instanceof HTMLElement)) return;
+    const resultsList = dropdownEl.querySelector('.select2-results__options');
+    if (!(resultsList instanceof HTMLElement)) return;
+    // Sample host dropdown shell material BEFORE tagging data-wbo-instance-role so we do not
+    // force a redundant attribute toggle + full-subtree style recalc on every open.
+    const ownEditorShell = readEditorNativeShellMaterial(dropdownEl);
     dropdownEl.dataset.wboInstanceRole = 'editor';
     ensureDropdownInstanceId(dropdownEl);
     bindDrawerSafeBubbleGuard(dropdownEl);
-
-    const resultsList = dropdownEl.querySelector('.select2-results__options');
-    if (!(resultsList instanceof HTMLElement)) return;
     const surfaceContext = selectEl.closest?.('.drawer-content')
         || selectEl.closest?.('#WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
-    const ownEditorShell = readEditorNativeShellMaterial(dropdownEl);
     const shouldUseHostReference = getOutsideDropdownPalette() === 'host'
         && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage
         && ((!ownEditorShell.opaque && hasHostGlassBackdrop(surfaceContext))
@@ -225,13 +226,16 @@ export function enhanceOpenEditorDropdown() {
     resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
-    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: resultsList.clientHeight, rowsVisible: 0, blankRows: 0, listH: resultsList.clientHeight, scrollH: resultsList.scrollHeight, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
-    _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometrySafe(collectRowGeometry().desktop) };
+    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: 0, rowsVisible: 0, blankRows: 0, listH: 0, scrollH: 0, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
 
     const getDropdownOptionWorldName = (li) => {
+        if (li._wboWorldName) return li._wboWorldName;
         const s2Item = li.querySelector('.wbo-s2-item');
         const fromAttr = s2Item?.getAttribute('data-wbo-world') || li.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world');
-        if (fromAttr) return fromAttr;
+        if (fromAttr) {
+            li._wboWorldName = fromAttr;
+            return fromAttr;
+        }
         // Host-rendered rows: Select2 keeps the source option/data on the row itself.
         const $jq = globalThis.jQuery;
         const data = $jq ? $jq(li).data?.('data') : null;
@@ -364,9 +368,14 @@ export function enhanceOpenEditorDropdown() {
         existing?.remove();
         const allRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
             .filter((row) => !row.closest(`li[data-wbo-dd-group="${gid}"]`));
+        const rowByName = new Map();
+        for (const row of allRows) {
+            const rowName = getDropdownOptionWorldName(row);
+            if (rowName && !rowByName.has(rowName)) rowByName.set(rowName, row);
+        }
         const mirrors = [];
         for (const name of names) {
-            const source = allRows.find((row) => getDropdownOptionWorldName(row) === name);
+            const source = rowByName.get(name);
             if (!source) continue;
             const clone = source.cloneNode(true);
             clone.classList.add('wbo-dd-global-mirror');
@@ -708,6 +717,7 @@ export function enhanceOpenEditorDropdown() {
                 right.className = 'wbo-s2-right';
                 right.setAttribute('data-wbo-ui', '1');
                 item.append(main, right);
+                row._wboWorldName = meta.realName;
                 row.appendChild(item);
             });
     };
@@ -717,6 +727,10 @@ export function enhanceOpenEditorDropdown() {
      * non-interactive badge on each row, alongside the interactive block heading.
      */
     const syncOriginBadges = (enabled) => {
+        if (!enabled) {
+            resultsList.querySelectorAll('.wbo-origin-badge').forEach((el) => el.remove());
+            return;
+        }
         resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
             .forEach((row) => {
                 if (!(row instanceof HTMLElement)) return;
@@ -899,7 +913,12 @@ export function enhanceOpenEditorDropdown() {
         });
     };
 
-    const getScrollHost = () => findScrollableListEl(resultsList, dropdownEl);
+    let cachedScrollHost = null;
+    const getScrollHost = () => {
+        if (cachedScrollHost?.isConnected && cachedScrollHost.clientHeight > 0) return cachedScrollHost;
+        cachedScrollHost = findScrollableListEl(resultsList, dropdownEl);
+        return cachedScrollHost;
+    };
 
     /**
      * Searching inside a concrete group must not dump other groups' books into it.
@@ -1216,17 +1235,26 @@ export function enhanceOpenEditorDropdown() {
             resultsList.querySelector(`[data-wbo-world="${CSS.escape(name)}"]`)?.closest('.select2-results__option'));
     };
 
-    restoreTimers.push(
-        setTimeout(applySavedScrollPositions, 25),
-        setTimeout(applySavedScrollPositions, 90),
-        setTimeout(() => {
-            applySavedScrollPositions();
-            isRestoringScroll = false;
-        }, 180),
-        // Late pass: Select2 sometimes rebuilds the pill row after the first frames, which would
-        // otherwise leave the bar scrolled back to the far left.
-        setTimeout(restorePillScroll, 320),
-    );
+    const hasSavedListScroll = (_dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0) > 0
+        || Boolean(_dropdownMemory.editorAnchor?.groupId === activePillGroupId && _dropdownMemory.editorAnchor?.name);
+    const hasSavedPillScroll = (_dropdownMemory.pillBarScrollLeft ?? 0) > 0;
+    if (hasSavedListScroll || hasSavedPillScroll) {
+        restoreTimers.push(
+            setTimeout(applySavedScrollPositions, 25),
+            setTimeout(applySavedScrollPositions, 90),
+            setTimeout(() => {
+                applySavedScrollPositions();
+                isRestoringScroll = false;
+            }, 180),
+        );
+        if (hasSavedPillScroll) {
+            // Late pass: Select2 sometimes rebuilds the pill row after the first frames, which would
+            // otherwise leave the bar scrolled back to the far left.
+            restoreTimers.push(setTimeout(restorePillScroll, 320));
+        }
+    } else {
+        isRestoringScroll = false;
+    }
 
     const cleanup = () => {
         delete dropdownEl._wboRefreshSurface;
@@ -1267,6 +1295,8 @@ export function enhanceOpenEditorDropdown() {
     setOpenDropdownCleanup(cleanup);
 
     decorateGroupItems();
-    requestAnimationFrame(applySavedScrollPositions);
-    applySavedScrollPositions();
+    if (hasSavedListScroll || hasSavedPillScroll) {
+        requestAnimationFrame(applySavedScrollPositions);
+        applySavedScrollPositions();
+    }
 }

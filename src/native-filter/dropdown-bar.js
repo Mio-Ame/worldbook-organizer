@@ -604,9 +604,12 @@ function dropdownStructure(dropdownEl) {
     const rows = [...dropdownEl.querySelectorAll(
         'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)',
     )];
-    const visibleRows = rows.filter((row) => row.getBoundingClientRect().height > 0
-        && !row.classList.contains('wbo-dd-pin-hidden')
-        && !row.classList.contains('wbo-global-group-collapsed')).length;
+    const visibleRows = rows.filter((row) => !row.classList.contains('wbo-dd-pin-hidden')
+        && !row.classList.contains('wbo-global-group-collapsed')
+        && !row.classList.contains('wbo-dd-dupe-hidden')
+        && !row.classList.contains('wbo-dd-forced-hidden')
+        && row.style.display !== 'none'
+        && !row.closest('.wbo-dd-collapsed, .wbo-dd-group-hidden')).length;
     const heads = new Set(dropdownEl.querySelectorAll(
         '.wbo-dd-group-head, .wbo-global-group-head, .wbo-global-group-heading, .select2-results__group',
     ));
@@ -753,7 +756,12 @@ function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, ent
                 heading: fontOf(head), book: fontOf(list.querySelector('.wbo-s2-title')) } }),
             background: readDropdownBackground(root, list, hostTheme),
             rowsVisible: [...list.querySelectorAll('li[role="option"], [class*="-wi-global-selector-option"]')]
-                .filter((el) => el.getClientRects().length).length,
+                .filter((el) => !el.classList.contains('wbo-dd-pin-hidden')
+                    && !el.classList.contains('wbo-global-group-collapsed')
+                    && !el.classList.contains('wbo-dd-dupe-hidden')
+                    && !el.classList.contains('wbo-dd-forced-hidden')
+                    && el.style.display !== 'none'
+                    && !el.closest('.wbo-dd-collapsed, .wbo-dd-group-hidden')).length,
         };
         (_diag.lastOpenSnapshots ??= {})[role] = snapshot;
         return snapshot;
@@ -962,20 +970,44 @@ function collectRowGeometry(results = null) {
         }
         const dropdown = results || document.querySelector('.select2-dropdown .select2-results__options');
         if (dropdown) {
-            const rows = [...dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
-                .filter((row) => row.getClientRects().length);
+            const allRows = dropdown.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
             // W3：块折叠时没有行 → 直接量该块标题（li 本身），别再回落到外层行。
-    const headOf = (gid) => {
-        const escapedGid = CSS.escape(String(gid));
-        return dropdown.querySelector(`li[data-wbo-dd-group="${escapedGid}"], .wbo-dd-group-head[data-wbo-dd-group="${escapedGid}"]`);
-    };
-            const globalsRow = rows.find((row) => row.dataset.wboFoldRowGroup === ACTIVE_GLOBAL_SECTION_ID
-                || row.closest('li[data-wbo-dd-group="__globals__"]') || row.querySelector('.wbo-s2-badge.is-global'))
-                || headOf(ACTIVE_GLOBAL_SECTION_ID) || rows[0];
-            const favoritesRow = rows.find((row) => row !== globalsRow && row.querySelector('.wbo-s2-pin-btn.is-pinned')
-                && row.dataset.wboFoldRowGroup !== ACTIVE_GLOBAL_SECTION_ID)
-                || headOf(SPECIAL_GROUPS.PINNED) || rows[1] || rows[0];
-            const normalRow = rows.find((row) => !row.querySelector('.wbo-s2-badge.is-global')) || rows[0];
+            const headOf = (gid) => {
+                const escapedGid = CSS.escape(String(gid));
+                return dropdown.querySelector(`li[data-wbo-dd-group="${escapedGid}"], .wbo-dd-group-head[data-wbo-dd-group="${escapedGid}"]`);
+            };
+            let firstVisible = null;
+            let secondVisible = null;
+            let globalsMatch = null;
+            let favoritesMatch = null;
+            let normalMatch = null;
+            for (const row of allRows) {
+                if (row.classList.contains('wbo-dd-pin-hidden')
+                    || row.classList.contains('wbo-global-group-collapsed')
+                    || row.classList.contains('wbo-dd-dupe-hidden')
+                    || row.classList.contains('wbo-dd-forced-hidden')
+                    || row.style.display === 'none') continue;
+                const isGlobal = (!globalsMatch || !normalMatch) && (row.dataset.wboFoldRowGroup === ACTIVE_GLOBAL_SECTION_ID
+                    || Boolean(row.closest('li[data-wbo-dd-group="__globals__"]'))
+                    || Boolean(row.querySelector('.wbo-s2-badge.is-global')));
+                const isFav = !favoritesMatch && !isGlobal && row.dataset.wboFoldRowGroup !== ACTIVE_GLOBAL_SECTION_ID
+                    && Boolean(row.querySelector('.wbo-s2-pin-btn.is-pinned'));
+                const wantsRow = !firstVisible || !secondVisible
+                    || (!globalsMatch && isGlobal)
+                    || isFav
+                    || (!normalMatch && !isGlobal);
+                if (!wantsRow) continue;
+                if (!row.getClientRects().length) continue;
+                if (!firstVisible) firstVisible = row;
+                else if (!secondVisible) secondVisible = row;
+                if (!globalsMatch && isGlobal) globalsMatch = row;
+                if (isFav && row !== globalsMatch) favoritesMatch = row;
+                if (!normalMatch && !isGlobal) normalMatch = row;
+                if (globalsMatch && favoritesMatch && normalMatch) break;
+            }
+            const globalsRow = globalsMatch || headOf(ACTIVE_GLOBAL_SECTION_ID) || firstVisible;
+            const favoritesRow = favoritesMatch || headOf(SPECIAL_GROUPS.PINNED) || secondVisible || firstVisible;
+            const normalRow = normalMatch || firstVisible;
             for (const [key, row] of [['globals', globalsRow], ['favorites', favoritesRow], ['normal', normalRow]]) {
                 const geometry = measureRowGeometry(dropdown, row, key);
                 if (geometry) out.desktop[key] = geometry;
