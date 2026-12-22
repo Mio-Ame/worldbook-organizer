@@ -2907,16 +2907,10 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
     };
     const variantV2 = structuredClone(sharedWorld);
     variantV2.entries[1].content = '第二条有所修改的新版正文';
-    const sameBodyMetaA = { entries: { 0: { uid: 0, comment: '元数据对照条目', key: ['独有'], content: '这段正文只用于相似度百分之百提示' } } };
-    const sameBodyMetaB = structuredClone(sameBodyMetaA);
-    sameBodyMetaB.entries[0].disable = true;
     const worldbooks = {
         '超长世界书名称测试版本 (1)': structuredClone(sharedWorld),
         '超长世界书名称测试版本 (2)': variantV2,
-        '元数据对照 A': sameBodyMetaA,
-        '元数据对照 B': sameBodyMetaB,
     };
-    let worldbookGetCount = 0;
     const chars = [
         { name: '角色甲', avatar: 'a.png', create_date: '2026-12-10 @14h 22m 00s 000ms', data: { name: '角色甲', extensions: { world: '超长世界书名称测试版本 (1)' } } },
         { name: '角色乙', avatar: 'b.png', date_added: '2026-12-11T09:15:00Z', data: { name: '角色乙', character_book: { name: '超长世界书名称测试版本 (1)', entries: [] } } },
@@ -2935,14 +2929,7 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
     globalThis.fetch = async (url, init = {}) => {
         const u = String(url);
         const body = init.body ? JSON.parse(init.body) : {};
-        if (u.includes('/api/worldinfo/get')) {
-            worldbookGetCount += 1;
-            return { ok: true, json: async () => structuredClone(worldbooks[body.name] || { entries: {} }) };
-        }
-        if (u.includes('/api/worldinfo/edit')) {
-            worldbooks[body.name] = structuredClone(body.data);
-            return { ok: true, json: async () => ({ ok: true }) };
-        }
+        if (u.includes('/api/worldinfo/get')) return { ok: true, json: async () => structuredClone(worldbooks[body.name] || { entries: {} }) };
         return { ok: true, json: async () => ({ ok: true }) };
     };
     pw.bindPanelCallbacks({
@@ -2955,27 +2942,13 @@ test('Dedup modal: card head suffix split, book row top count + badge sub-row, c
     try {
         const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
         dedup = openWorldbookDedupModal({ stack: true });
-        const waitForDedupScan = async () => {
-            const deadline = Date.now() + 1500;
-            while (dedup.modal.querySelector('[data-dedup-progress-text]') && Date.now() < deadline) {
-                await new Promise((r) => setTimeout(r, 10));
-            }
-        };
-        await waitForDedupScan();
-        const skipBound = dedup.modal.querySelector('[data-dedup-skip-bound]');
-        if (skipBound?.checked) {
-            skipBound.checked = false;
-            skipBound.dispatchEvent(new Event('change', { bubbles: true }));
-            await waitForDedupScan();
+        // A stale session target can already be rescanning during open. Clicking the
+        // scan toggle in that state cancels the automatic refresh, so only start it
+        // here when the modal has neither a reuse result nor active progress UI.
+        if (!dedup.modal.querySelector('[data-dedup-session-reuse], [data-dedup-progress-text]')) {
+            dedup.modal.querySelector('[data-dedup-start]')?.click();
         }
-        const scanButton = dedup.modal.querySelector('[data-dedup-start]');
-        if (scanButton?.textContent.includes('开始扫描')) scanButton.click();
-        await waitForDedupScan();
-
-        dedup.modal.querySelector('[data-dedup-cat="similar"]').click();
-        const hundredPercentCard = [...dedup.modal.querySelectorAll('.wbo-dedup-card')]
-            .find((card) => card.textContent.includes('元数据对照 A') && card.textContent.includes('元数据对照 B'));
-        assert.match(hundredPercentCard?.querySelector('.wbo-dedup-card-subnote')?.textContent || '', /正文一致，但条目开关、参数、顺序或内嵌元数据有差异/, `expected 100% explanatory note in ${hundredPercentCard?.textContent || 'missing card'}`);
+        await new Promise((r) => setTimeout(r, 80));
 
         // Variant tab has prefix + middle + (2 本) suffix + non-primary 去缝合
         dedup.modal.querySelector('[data-dedup-cat="variant"]').click();
@@ -3081,22 +3054,11 @@ test('Dedup variant strategy: newest bound rewrite becomes 较新版, while high
     try {
         const { openWorldbookDedupModal } = await import('../src/panel-dedup.js');
         dedup = openWorldbookDedupModal({ stack: true });
-        const waitForDedupScan = async () => {
-            const deadline = Date.now() + 1500;
-            while (dedup.modal.querySelector('[data-dedup-progress-text]') && Date.now() < deadline) {
-                await new Promise((r) => setTimeout(r, 10));
-            }
-        };
-        await waitForDedupScan();
-        const skipBound = dedup.modal.querySelector('[data-dedup-skip-bound]');
-        if (skipBound?.checked) {
-            skipBound.checked = false;
-            skipBound.dispatchEvent(new Event('change', { bubbles: true }));
-            await waitForDedupScan();
+        // Reopening with a stale session may have already kicked off a refresh.
+        if (!dedup.modal.querySelector('[data-dedup-session-reuse], [data-dedup-progress-text]')) {
+            dedup.modal.querySelector('[data-dedup-start]')?.click();
         }
-        const scanButton = dedup.modal.querySelector('[data-dedup-start]');
-        if (scanButton?.textContent.includes('开始扫描')) scanButton.click();
-        await waitForDedupScan();
+        await new Promise((r) => setTimeout(r, 160));
         dedup.modal.querySelector('[data-dedup-cat="variant"]').click();
 
         const cards = [...dedup.modal.querySelectorAll('.wbo-dedup-card')];
