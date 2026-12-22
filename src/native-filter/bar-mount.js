@@ -252,6 +252,16 @@ function contrastRatioFor(foreground, background) {
     return (Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05);
 }
 
+function resolveHighContrastInk(candidates, bgSurface, floor = 3) {
+    const bgLight = luminance(bgSurface) > 0.45;
+    for (const candidate of candidates) {
+        if (!candidate || candidate[3] <= 0) continue;
+        if (bgLight && luminance(candidate) > 0.45) continue;
+        if (contrastRatioFor(candidate, bgSurface) >= floor) return cssInkColor(candidate);
+    }
+    return luminance(bgSurface) > 0.179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
+}
+
 function splitBackgroundImageColors(image) {
     if (!image || image === 'none') return [];
     if (image.length > 4096 || !image.includes('gradient(') || (image.match(/gradient\(/g) || []).length !== 1
@@ -605,8 +615,12 @@ const DROPDOWN_MATERIAL_ATTRS = [
 export function dropdownMaterialCacheKey(themeName = '', context = '') {
     let hostStyle = '';
     try {
-        hostStyle = [document.documentElement, document.body, document.getElementById('WorldInfo')]
-            .filter(Boolean)
+        const worldInfo = document.getElementById('WorldInfo');
+        const drawer = worldInfo?.matches?.('.drawer-content')
+            ? worldInfo
+            : worldInfo?.closest?.('.drawer-content') || worldInfo?.querySelector?.('.drawer-content') || null;
+        const nodes = [document.documentElement, document.body, worldInfo, drawer !== worldInfo ? drawer : null].filter(Boolean);
+        hostStyle = nodes
             .map((node) => {
                 const style = getComputedStyle(node);
                 return [
@@ -928,10 +942,40 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
             const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage
                 : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
-            const shellForeground = colorChannels(shellImageFromContext && referenceContextStyle
-                ? referenceContextStyle.color : shellStyle.color);
+            const rootBodyToken = referenceContextStyle
+                ? colorChannels(referenceContextStyle.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '')
+                : [0, 0, 0, 0];
+            const docBodyToken = globalThis.document?.documentElement
+                ? colorChannels(getComputedStyle(document.documentElement).getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '')
+                : [0, 0, 0, 0];
+            const contextColorChannels = referenceContextStyle ? colorChannels(referenceContextStyle.color) : [0, 0, 0, 0];
+            const hostDarkBodyInk = [rootBodyToken, docBodyToken, contextColorChannels]
+                .find((c) => c && c[3] > 0 && luminance(c) < 0.35) || null;
+            const ownBackdropOnSample = Boolean((nativeEditorShell ? nativeEditorShell.backdrop : backdropFilterOf(sampleRoot)) || targetRootBackdrop);
+            const ownImageOnSample = Boolean((nativeEditorShell ? nativeEditorShell.image?.image : surfaceImage(sampleRoot, sampleRoot).image) !== 'none');
+            const daytimeFrostedOverride = Boolean(
+                referenceContextStyle
+                && referenceContextBackdrop
+                && referenceContextPaint[3] > 0
+                && luminance(referenceContextPaint) > 0.45
+                && hostDarkBodyInk
+                && !ownBackdropOnSample
+                && !ownImageOnSample
+                && (sampledShellPaint[3] === 0 || luminance(sampledShellPaint) < 0.2),
+            );
             let surface = paint;
             let readableSurface = surface;
+            if (daytimeFrostedOverride) {
+                shellPaint = referenceContextPaint;
+                shellBackdrop = referenceContextBackdrop;
+                surface = referenceContextPaint;
+                readableSurface = opaqueShellPaint(referenceContextPaint, referenceContextStyle);
+                if (!backdrop) backdrop = referenceContextBackdrop;
+            }
+            const shellForeground = daytimeFrostedOverride
+                ? hostDarkBodyInk
+                : colorChannels(shellImageFromContext && referenceContextStyle
+                    ? referenceContextStyle.color : shellStyle.color);
             const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot, shellBackdrop);
             if (referenceUsable) {
                 // Keep host shell, list, and row layers distinct. Use a composite only for ink
@@ -1010,6 +1054,21 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 shellPaint = opaqueShellPaint(shellPaint, shellStyle);
                 if (surface[3] < 0.55) surface = opaqueShellPaint(surface, getComputedStyle(probe));
             }
+            const finalShellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
+            root.dataset.wboSampledTone = luminance(finalShellEffectivePaint) < 0.179 ? 'dark' : 'light';
+            const finalVisibleSurface = surface[3] >= 0.99
+                ? surface
+                : surface[3] > 0
+                    ? composite(surface, finalShellEffectivePaint)
+                    : finalShellEffectivePaint;
+            if (daytimeFrostedOverride || !referenceUsable) {
+                readableSurface = finalVisibleSurface;
+            }
+            const finalShellInk = resolveHighContrastInk(
+                daytimeFrostedOverride ? [hostDarkBodyInk, shellForeground, docBodyToken] : [shellForeground],
+                finalShellEffectivePaint,
+                Math.max(3, inkContrastFloor),
+            );
             root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
             // Exclusion editors can request the sampled shell composited to an opaque RGB paint.
@@ -1047,7 +1106,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             root.style.setProperty('--wbo-dropdown-head-image-attachment', headImage?.attachment || 'scroll');
             const rowBackdrop = probe !== sampleList ? backdropFilterOf(probe) : '';
             root.style.setProperty('--wbo-dropdown-head-backdrop', listBackdrop || rowBackdrop || 'none');
-            root.style.setProperty('--wbo-dropdown-shell-ink', shellInk);
+            root.style.setProperty('--wbo-dropdown-shell-ink', finalShellInk);
             root.style.setProperty('--wbo-dropdown-shell-backdrop', capDropdownBackdrop(shellBackdrop) || 'none');
             root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
             const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
@@ -1126,9 +1185,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 root.style.removeProperty('--wbo-dropdown-contrast-backing');
             }
             const backingContrast = backingPlan?.minimumContrast ?? contrast;
+            const finalInkCandidates = daytimeFrostedOverride
+                ? [hostDarkBodyInk, foreground, contextColorChannels, docBodyToken]
+                : [foreground];
             const ink = canApplyGlassBacking || (backingPlan && backingPlan.minimumContrast >= inkContrastFloor)
-                || contrast >= inkContrastFloor ? cssInkColor(foreground)
-                : luminance(readableSurface) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
+                ? cssInkColor(foreground)
+                : resolveHighContrastInk(finalInkCandidates, daytimeFrostedOverride ? finalVisibleSurface : readableSurface, inkContrastFloor);
             root.style.setProperty('--wbo-dropdown-ink', ink);
             const comparisonBaseEstimated = surface[3] < 1 || Boolean(backdrop) || image?.image !== 'none';
             root._wboDropdownContrastReference = {
@@ -1192,7 +1254,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 }
                 cacheDropdownMaterial(referenceSurface.cacheKey, snapshot);
             }
-            onChange?.({ root, list, probe, surface, image, shellPaint, sampledShellPaint: sampledShellPaintForCallback, shellImage, shellBackdrop, listBackdrop, shellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
+            onChange?.({ root, list, probe, surface, image, shellPaint, sampledShellPaint: sampledShellPaintForCallback, shellImage, shellBackdrop, listBackdrop, shellInk: finalShellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
                 hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
             root._wboRefreshToolbarSurface?.();

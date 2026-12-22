@@ -50,6 +50,59 @@
     background: transparent !important;
 }
 
+.wbo-qhub-popover {
+    overflow: hidden !important;
+}
+
+.wbo-qhub-popover .wbo-qe-foot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--wbo-border) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    flex-shrink: 0;
+}
+
+.wbo-qhub-popover .wbo-qe-foot > .wbo-btn.wbo-qe-foot-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    width: 100% !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 8px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+}
+
+.wbo-qhub-popover .wbo-qe-foot > .wbo-btn.wbo-qe-foot-btn + .wbo-btn.wbo-qe-foot-btn {
+    border-inline-start: 1px solid var(--wbo-border) !important;
+}
+
+.wbo-qhub-popover .wbo-qe-foot > .wbo-btn.wbo-qe-foot-btn:hover {
+    background: color-mix(in srgb, var(--wbo-fg) 6%, transparent) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-qhub-popover .wbo-qe-foot > .wbo-btn.wbo-qe-foot-btn > i {
+    font-size: 11px;
+    opacity: 0.82;
+}
+
 .wbo-qhub-head {
     padding: 7px 10px !important;
 }

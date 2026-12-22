@@ -864,7 +864,7 @@
     background: transparent !important;
     color: var(--wbo-fg-muted) !important;
     box-shadow: none !important;
-    font-size: 11.5px !important;
+    font-size: 12px !important;
     font-weight: 500 !important;
 }
 
@@ -3082,6 +3082,10 @@ dialog.wbo-submodal-host {
     box-sizing: border-box;
 }
 
+.wbo-db-cleanup-body {
+    gap: 9px;
+}
+
 .wbo-db-cleanup-body > *,
 .wbo-db-grouping-body > *,
 .wbo-db-memory-created > * {
@@ -3252,12 +3256,19 @@ dialog.wbo-submodal-host {
 
 .wbo-db-subcheck {
     margin: 0 !important;
-    margin-top: 4px !important;
-    padding-block-start: 7px;
+    margin-top: 10px !important;
+    padding-block-start: 10px;
     border-top: 1px dashed color-mix(in srgb, var(--wbo-border) 88%, transparent);
-    align-items: flex-start !important;
+    align-items: center !important;
+    gap: 8px !important;
     color: var(--wbo-fg-muted);
     font-size: 12px !important;
+}
+
+.wbo-db-subcheck > input,
+.wbo-db-agent-toggle > input {
+    flex: 0 0 auto;
+    margin: 0 !important;
 }
 
 .wbo-db-subcheck > span {
@@ -3267,7 +3278,8 @@ dialog.wbo-submodal-host {
 
 .wbo-db-agent-toggle {
     margin: 0 !important;
-    align-items: flex-start !important;
+    align-items: center !important;
+    gap: 8px !important;
     color: var(--wbo-fg);
     font-weight: 500;
 }
@@ -3295,7 +3307,7 @@ dialog.wbo-submodal-host {
     align-items: center;
     gap: 8px;
     margin: 0;
-    padding: 6px 10px;
+    padding: 6px 6px 6px 3px;
     border-radius: 7px;
     color: var(--wbo-fg-muted);
     font-size: 12px;
@@ -3359,7 +3371,8 @@ dialog.wbo-submodal-host {
     gap: 2px;
     max-height: 180px;
     margin: 6px 0 0;
-    padding: 4px;
+    padding: 6px 6px 10px;
+    scroll-padding-bottom: 10px;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -3372,6 +3385,7 @@ dialog.wbo-submodal-host {
 
 .wbo-db-cleanup-preview > li {
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -3447,6 +3461,36 @@ dialog.wbo-submodal-host {
     color: var(--wbo-fg-muted);
 }
 
+.wbo-modal.wbo-db-cleanup-modal .wbo-modal-footer.wbo-db-cleanup-footer {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 10px 14px 12px !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+}
+
+.wbo-db-cleanup-footer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-start: auto;
+    max-width: 100%;
+}
+
+.wbo-modal.wbo-db-cleanup-modal .wbo-modal-footer.wbo-db-cleanup-footer .wbo-btn {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
 .wbo-modal-footer.wbo-db-memory-footer {
     display: flex !important;
     flex-wrap: wrap !important;
@@ -3513,11 +3557,33 @@ dialog.wbo-submodal-host {
     }
 
     .wbo-db-preview > summary {
-        padding: 6px 8px;
+        padding: 6px 4px 6px 3px;
     }
 
     .wbo-db-cleanup-preview {
-        max-height: 140px;
+        max-height: 150px;
+    }
+
+    .wbo-modal.wbo-db-cleanup-modal .wbo-modal-footer.wbo-db-cleanup-footer {
+        padding: 9px 12px 11px !important;
+    }
+
+    .wbo-modal.wbo-db-cleanup-modal .wbo-db-cleanup-rescan {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    .wbo-db-cleanup-footer-actions {
+        width: 100%;
+        margin-inline-start: 0;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .wbo-modal.wbo-db-cleanup-modal .wbo-db-cleanup-footer-actions > .wbo-btn {
+        width: 100% !important;
+        min-width: 0 !important;
     }
 
     .wbo-db-memory-book-name {

@@ -553,17 +553,23 @@ export function mountEntryAccordion(
                         <i class="fa-solid fa-chevron-down wbo-acc-meta-chev" aria-hidden="true"></i>
                     </summary>
                     <div class="wbo-acc-meta-body">
-                        <div class="wbo-field">
-                            <label class="wbo-label">状态与触发灯</label>
-                            <div class="wbo-ee-inline-flags">
-                                <label class="wbo-check-line">
+                        <div class="wbo-field wbo-acc-status-field">
+                            <label class="wbo-label wbo-acc-status-label">状态与触发灯</label>
+                            <div class="wbo-ee-inline-flags wbo-acc-status-controls">
+                                <label class="wbo-tool-switch wbo-acc-status-switch" title="切换该条目是否启用">
                                     <input type="checkbox" data-acc-field="enabled"${entry.disable ? '' : ' checked'}>
-                                    <span>启用</span>
+                                    <span class="wbo-switch-track" aria-hidden="true"></span>
+                                    <span class="wbo-acc-status-switch-text">启用</span>
                                 </label>
-                                <select class="wbo-select wbo-ee-mode-select" data-acc-field="mode">
-                                    <option value="green"${!entry.constant ? ' selected' : ''}>绿灯 · 关键词触发</option>
-                                    <option value="blue"${entry.constant ? ' selected' : ''}>蓝灯 · 常驻激活</option>
-                                </select>
+                                <div class="wbo-acc-mode-seg" role="radiogroup" aria-label="触发灯模式">
+                                    <input type="hidden" data-acc-field="mode" value="${entry.constant ? 'blue' : 'green'}">
+                                    <button type="button" class="wbo-acc-mode-btn${entry.constant ? ' is-active' : ''}" data-acc-mode-opt="blue" role="radio" aria-checked="${entry.constant ? 'true' : 'false'}">
+                                        <span class="wbo-eb-dot is-const" aria-hidden="true"></span><span>蓝灯 · 常驻</span>
+                                    </button>
+                                    <button type="button" class="wbo-acc-mode-btn${!entry.constant ? ' is-active' : ''}" data-acc-mode-opt="green" role="radio" aria-checked="${!entry.constant ? 'true' : 'false'}">
+                                        <span class="wbo-eb-dot is-key" aria-hidden="true"></span><span>绿灯 · 关键词</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
                         <div class="wbo-ee-row-2col">
@@ -1002,7 +1008,9 @@ export function mountEntryAccordion(
         const readFormSnapshot = () => ({
             comment: commentInput instanceof HTMLInputElement ? commentInput.value : String(entry.comment ?? ''),
             enabled: enabledCb instanceof HTMLInputElement ? enabledCb.checked : !entry.disable,
-            mode: modeSelect instanceof HTMLSelectElement ? modeSelect.value : (entry.constant ? 'blue' : 'green'),
+            mode: (modeSelect instanceof HTMLSelectElement || modeSelect instanceof HTMLInputElement)
+                ? (modeSelect.value === 'blue' ? 'blue' : 'green')
+                : (entry.constant ? 'blue' : 'green'),
             key: keysInput instanceof HTMLInputElement ? keysInput.value : (entry.key || []).join(', '),
             keysecondary: keys2Input instanceof HTMLInputElement ? keys2Input.value : (entry.keysecondary || []).join(', '),
             position: posSelect instanceof HTMLSelectElement ? posSelect.value : String(entry.position ?? 0),
@@ -1027,6 +1035,27 @@ export function mountEntryAccordion(
             el?.addEventListener('input', syncSaveState);
             el?.addEventListener('change', syncSaveState);
         }
+        const modeOptBtns = [...slotEl.querySelectorAll('[data-acc-mode-opt]')];
+        const syncModeSegUi = (nextMode) => {
+            const resolved = nextMode === 'blue' ? 'blue' : 'green';
+            if (modeSelect instanceof HTMLInputElement || modeSelect instanceof HTMLSelectElement) {
+                modeSelect.value = resolved;
+            }
+            for (const btn of modeOptBtns) {
+                const active = btn.getAttribute('data-acc-mode-opt') === resolved;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-checked', active ? 'true' : 'false');
+            }
+        };
+        for (const btn of modeOptBtns) {
+            btn.addEventListener('click', () => {
+                const nextMode = btn.getAttribute('data-acc-mode-opt') === 'blue' ? 'blue' : 'green';
+                if ((modeSelect?.value || '') === nextMode) return;
+                syncModeSegUi(nextMode);
+                modeSelect?.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+        }
+        modeSelect?.addEventListener('change', () => syncModeSegUi(modeSelect.value));
 
         const syncMonoUi = (monoOn) => {
             if (contentArea instanceof HTMLTextAreaElement) {

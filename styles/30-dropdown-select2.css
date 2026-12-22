@@ -273,7 +273,7 @@
 }
 
 .wbo-dd-filter-bar .wbo-pill-expand-btn {
-    color: inherit !important;
+    color: var(--wbo-dropdown-ink, var(--wbo-dropdown-shell-ink, currentColor)) !important;
     background: transparent !important;
     opacity: 1 !important;
     visibility: visible !important;
@@ -653,8 +653,8 @@
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     :where(.wbo-dd-group-head) {
-        -webkit-backdrop-filter: var(--wbo-dropdown-backdrop, none);
-        backdrop-filter: var(--wbo-dropdown-backdrop, none);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 }
 

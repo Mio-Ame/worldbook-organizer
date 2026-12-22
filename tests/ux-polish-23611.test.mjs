@@ -125,8 +125,8 @@ test('quick exclusion editor removes select-all/dots, splits preset buttons clea
         });
         const globalLabels = [...root.querySelectorAll('[data-qe-actions="globalHiddenGroupIds"] button')].map((b) => b.textContent.trim());
         const editorLabels = [...root.querySelectorAll('[data-qe-actions="editorHiddenGroupIds"] button')].map((b) => b.textContent.trim());
-        assert.deepEqual(globalLabels, ['仅排角色书', '全部显示', '反选']);
-        assert.deepEqual(editorLabels, ['全部显示', '反选']);
+        assert.deepEqual(globalLabels, ['仅排角色书', '全显', '反选']);
+        assert.deepEqual(editorLabels, ['全显', '反选']);
         assert.equal(root.querySelectorAll('.wbo-qe-action-btn').length, 5);
     } finally {
         dom.restore();

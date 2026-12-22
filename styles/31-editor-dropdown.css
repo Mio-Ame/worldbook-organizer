@@ -18,3 +18,33 @@
     border-bottom: 1px solid color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 20%, transparent);
     pointer-events: none;
 }
+
+/* Keep a single clean chevron on the native editor Select2 trigger without overlapping theme triangles. */
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__arrow {
+    background-image: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__arrow > b,
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__arrow::before {
+    content: none !important;
+    display: none !important;
+}
+
+#world_editor_select + .select2-container .select2-selection--single .select2-selection__arrow::after {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    box-sizing: border-box;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-1px) rotate(45deg);
+    transition: transform 0.14s ease;
+}
+
+#world_editor_select + .select2-container.select2-container--open .select2-selection--single .select2-selection__arrow::after {
+    transform: translateY(2px) rotate(225deg);
+}

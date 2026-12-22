@@ -1319,3 +1319,104 @@
         opacity: 1;
     }
 }
+
+/* Accordion status & trigger-light compact row: pill toggle + blue/green segmented control. */
+.wbo-acc-status-field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+}
+
+.wbo-acc-status-label {
+    margin: 0;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-acc-status-controls {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    height: auto;
+    flex: 0 1 auto;
+}
+
+.wbo-acc-status-switch {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex: 0 0 auto;
+    cursor: pointer;
+    margin: 0 !important;
+}
+
+.wbo-acc-status-switch-text {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--wbo-fg);
+    line-height: 1.2;
+}
+
+.wbo-acc-mode-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 8px;
+    background: var(--wbo-bg-elevated);
+    flex: 0 0 auto;
+    max-width: 100%;
+}
+
+.wbo-acc-mode-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    margin: 0 !important;
+    padding: 0 9px !important;
+    border: 1px solid transparent !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    box-shadow: none !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.wbo-acc-mode-btn:hover:not(.is-active) {
+    color: var(--wbo-fg) !important;
+    background: var(--wbo-surface-hover) !important;
+}
+
+.wbo-acc-mode-btn:not(.is-active) > .wbo-eb-dot {
+    opacity: 0.65;
+}
+
+.wbo-acc-mode-btn.is-active {
+    color: var(--wbo-fg) !important;
+    font-weight: 600 !important;
+    background: var(--wbo-surface) !important;
+    border-color: var(--wbo-border-strong) !important;
+}
+
+.wbo-acc-mode-btn[data-acc-mode-opt="blue"].is-active {
+    background: color-mix(in srgb, var(--wbo-info-solid) 14%, var(--wbo-surface)) !important;
+    border-color: color-mix(in srgb, var(--wbo-info-solid) 42%, var(--wbo-border)) !important;
+}
+
+.wbo-acc-mode-btn[data-acc-mode-opt="green"].is-active {
+    background: color-mix(in srgb, var(--wbo-success-solid) 14%, var(--wbo-surface)) !important;
+    border-color: color-mix(in srgb, var(--wbo-success-solid) 42%, var(--wbo-border)) !important;
+}

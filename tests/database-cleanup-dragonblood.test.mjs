@@ -408,12 +408,12 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.equal(runtimeHint?.parentElement, body, 'runtime hint sits inside the scroll body');
         assert.equal(body?.children?.[0], runtimeHint, 'runtime hint is the first element in the scroll body');
         assert.equal(runtimeHint?.textContent.trim(), '数据库插件当前处于启用状态，清理后下次同步可能会重新生成当前对话的条目。');
-        assert.match(modal.querySelector('[data-db-cleanup-intro]')?.textContent || '', /默认仅清理数据库条目，外部导入资料与角色原条目默认保留。/);
+        assert.match(modal.querySelector('[data-db-cleanup-intro]')?.textContent || '', /默认只删除数据库插件自动生成的条目，角色原有条目与外部导入资料都会保留。/);
         assert.equal(modal.querySelector('[data-db-cleanup-progress]')?.tagName, 'DIV');
         const bookCard = modal.querySelector('[data-db-cleanup-book]');
-        assert.match(bookCard?.querySelector('[data-db-cleanup-default-count]')?.textContent || '', /^待清理 1$/);
-        assert.match(bookCard?.textContent || '', /外部导入 1（默认保留）/);
-        assert.match(bookCard?.querySelector('[data-db-cleanup-meta-count]')?.textContent || '', /^Agent 注释 1$/);
+        assert.match(bookCard?.querySelector('[data-db-cleanup-default-count]')?.textContent || '', /^待删 1 条$/);
+        assert.match(bookCard?.textContent || '', /保留导入 1 条/);
+        assert.match(bookCard?.querySelector('[data-db-cleanup-meta-count]')?.textContent || '', /^保留注释 1 条$/);
         assert.equal(bookCard?.querySelectorAll('details.wbo-db-preview').length, 2);
         assert.equal(bookCard?.querySelectorAll('.wbo-db-preview-tag').length, 2);
         assert.doesNotMatch(bookCard?.textContent || '', /数据库动态投影 \/ 控制项 \/ 默认纪要条目/);
@@ -423,8 +423,10 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.equal(modal.querySelector('[data-db-cleanup-strip-meta]')?.closest('label')?.textContent.trim(), '同时清除角色条目中的 Agent / Skill 注释块');
         assert.match(modal.querySelector('[data-db-cleanup-meta-card]')?.textContent || '', /仅移除注释标记，绝不删除角色条目本身（默认不勾选）。/);
         assert.equal(modal.querySelector('[data-db-cleanup-apply]')?.disabled, false);
-        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.textContent.trim(), '另存纯净副本');
-        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.getAttribute('title'), '另存为纯净副本（不含数据库条目，不改动原世界书）');
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.textContent.trim(), '另存纯净新书');
+        assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.getAttribute('title'), '不动原书，新建干净副本');
+        assert.equal(modal.querySelector('[data-db-cleanup-apply]')?.textContent.trim(), '直接清理原书');
+        assert.equal(modal.querySelector('[data-db-cleanup-apply]')?.getAttribute('title'), '在原世界书中删除所选条目');
         assert.equal(modal.querySelector('[data-db-cleanup-save-copy]')?.disabled, false);
         modal.querySelector('.wbo-modal-close')?.click();
     } finally {
@@ -546,7 +548,7 @@ test('cleanup preview arrows point down when open and external-import toggle kee
     assert.match(openArrow[1], /transform:\s*rotate\(45deg\);/);
     const subcheck = css.match(/\.wbo-db-subcheck \{([\s\S]*?)\n\}/);
     assert.ok(subcheck);
-    assert.match(subcheck[1], /margin-top:\s*4px !important;/);
+    assert.match(subcheck[1], /margin-top:\s*10px !important;/);
 });
 
 test('database maintenance settings use player copy and advanced cards follow the authorized order', () => {

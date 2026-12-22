@@ -106,6 +106,31 @@ function parseCssColorAlpha(value) {
     return 1;
 }
 
+function parseCssColorChannels(value) {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (!raw || raw === 'transparent') return [0, 0, 0, 0];
+    const srgb = raw.match(/^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/);
+    if (srgb) return [Number(srgb[1]) * 255, Number(srgb[2]) * 255, Number(srgb[3]) * 255, srgb[4] === undefined ? 1 : Number(srgb[4])];
+    if (/^rgba?\(/.test(raw)) {
+        const parts = raw.match(/[\d.]+/g)?.map(Number) || [];
+        if (parts.length >= 3) return [parts[0], parts[1], parts[2], parts.length >= 4 ? parts[3] : 1];
+    }
+    const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i)?.[1];
+    if (hex) {
+        const bytes = hex.length <= 4 ? [...hex].map((char) => char.repeat(2)) : hex.match(/../g);
+        return [...bytes.slice(0, 3).map((byte) => parseInt(byte, 16)), bytes[3] ? parseInt(bytes[3], 16) / 255 : 1];
+    }
+    return [0, 0, 0, 0];
+}
+
+function cssLuminance(channels) {
+    const weights = [0.2126, 0.7152, 0.0722];
+    return weights.reduce((sum, weight, index) => {
+        const v = (channels[index] || 0) / 255;
+        return sum + weight * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    }, 0);
+}
+
 function readEditorNativeShellMaterial(dropdownEl) {
     const previousRole = dropdownEl.getAttribute('data-wbo-instance-role');
     dropdownEl.removeAttribute('data-wbo-instance-role');
@@ -113,10 +138,14 @@ function readEditorNativeShellMaterial(dropdownEl) {
         const style = getComputedStyle(dropdownEl);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
         const image = String(style.backgroundImage || 'none').trim();
+        const bgColor = parseCssColorChannels(style.backgroundColor);
+        const isDarkFallback = bgColor[3] === 0 || cssLuminance(bgColor) < 0.2;
         return {
             hasBackdrop: Boolean(backdrop && backdrop !== 'none'),
             hasImage: Boolean(image && image !== 'none'),
-            opaque: parseCssColorAlpha(style.backgroundColor) >= 0.999,
+            opaque: bgColor[3] >= 0.999,
+            bgColor,
+            isDarkFallback,
         };
     } finally {
         if (previousRole !== null) dropdownEl.setAttribute('data-wbo-instance-role', previousRole);
@@ -129,6 +158,24 @@ function hasHostGlassBackdrop(startEl) {
         const style = getComputedStyle(node);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
         if (backdrop && backdrop !== 'none') return true;
+    }
+    return false;
+}
+
+function isLightFrostedHostContext(startEl) {
+    let node = startEl;
+    const rootStyle = globalThis.document?.documentElement ? getComputedStyle(document.documentElement) : null;
+    const rootBodyColor = parseCssColorChannels(rootStyle?.getPropertyValue?.('--SmartThemeBodyColor') || '');
+    for (let depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
+        const style = getComputedStyle(node);
+        const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
+        const bg = parseCssColorChannels(style.backgroundColor);
+        const fg = parseCssColorChannels(style.color);
+        const localBodyVar = parseCssColorChannels(style.getPropertyValue?.('--SmartThemeBodyColor') || '');
+        const ink = localBodyVar[3] > 0 ? localBodyVar : (fg[3] > 0 ? fg : rootBodyColor);
+        if (backdrop && backdrop !== 'none' && bg[3] > 0 && cssLuminance(bg) > 0.45 && ink[3] > 0 && cssLuminance(ink) < 0.35) {
+            return true;
+        }
     }
     return false;
 }
@@ -156,14 +203,16 @@ export function enhanceOpenEditorDropdown() {
         || selectEl.closest?.('#WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
     const ownEditorShell = readEditorNativeShellMaterial(dropdownEl);
+    const shouldUseHostReference = getOutsideDropdownPalette() === 'host'
+        && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage
+        && ((!ownEditorShell.opaque && hasHostGlassBackdrop(surfaceContext))
+            || (ownEditorShell.isDarkFallback && isLightFrostedHostContext(surfaceContext)));
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         syncWorldbookPickerFont(dropdownEl, selectEl);
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, {
         fontSource: selectEl,
-        reference: () => getOutsideDropdownPalette() === 'host'
-            && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage && !ownEditorShell.opaque
-            && hasHostGlassBackdrop(surfaceContext)
+        reference: () => shouldUseHostReference
             ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
             : null,
     });

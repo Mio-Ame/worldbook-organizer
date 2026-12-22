@@ -532,9 +532,9 @@ function renderCleanupBookHtml(book) {
     const preview = (entries) => `<ul class="wbo-db-cleanup-preview">${entries.slice(0, 30).map((entry) =>
         `<li><span class="wbo-db-preview-title">${esc(entry.title)}</span><small class="wbo-db-preview-tag">${esc(categoryLabels[entry.category] || entry.category || '数据库条目')}</small></li>`).join('')}</ul>`;
     const badges = [
-        def.length ? `<span class="wbo-db-badge is-clean" data-db-cleanup-default-count="${def.length}">待清理 ${def.length}</span>` : '',
-        imported.length ? `<span class="wbo-db-badge is-imported">外部导入 ${imported.length}（默认保留）</span>` : '',
-        meta.length ? `<span class="wbo-db-badge is-agent" data-db-cleanup-meta-count="${meta.length}">Agent 注释 ${meta.length}</span>` : '',
+        def.length ? `<span class="wbo-db-badge is-clean" data-db-cleanup-default-count="${def.length}">待删 ${def.length} 条</span>` : '',
+        imported.length ? `<span class="wbo-db-badge is-imported">保留导入 ${imported.length} 条</span>` : '',
+        meta.length ? `<span class="wbo-db-badge is-agent" data-db-cleanup-meta-count="${meta.length}">保留注释 ${meta.length} 条</span>` : '',
     ].join('');
     const details = (kind, label, entries) => `<details class="wbo-db-preview" data-db-preview="${kind}">
         <summary><span class="wbo-db-preview-label">${esc(label)}</span><span class="wbo-db-preview-count">${entries.length}</span></summary>
@@ -548,11 +548,11 @@ function renderCleanupBookHtml(book) {
             </label>
             <div class="wbo-db-badges">${badges}</div>
         </div>
-        ${def.length ? details('default', '预览待清理条目', def) : ''}
+        ${def.length ? details('default', `查看待清理的 ${def.length} 条`, def) : ''}
         ${imported.length ? `<label class="wbo-check-line wbo-db-subcheck">
                 <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}">
-                <span>同时清理外部导入资料（${imported.length} 条）</span>
-            </label>${details('imported', '预览外部导入条目', imported)}` : ''}
+                <span>连同外部导入资料一起清理（${imported.length} 条）</span>
+            </label>${details('imported', `查看外部导入的 ${imported.length} 条`, imported)}` : ''}
     </section>`;
 }
 
@@ -570,7 +570,7 @@ export async function openDatabaseCleanupModal(options = {}) {
     const { modal } = createSubModal('清理数据库残留条目', `
         <div class="wbo-step-scroll wbo-db-cleanup-body">
             ${runtimeHintHtml}
-            <p class="wbo-db-subtitle" data-db-cleanup-intro>默认仅清理数据库条目，外部导入资料与角色原条目默认保留。</p>
+            <p class="wbo-db-subtitle" data-db-cleanup-intro>默认只删除数据库插件自动生成的条目，角色原有条目与外部导入资料都会保留。</p>
             <div class="wbo-db-status" data-db-cleanup-progress role="status">准备扫描全部世界书…</div>
             <div class="wbo-db-list" data-db-cleanup-results></div>
             <div class="wbo-card wbo-db-option-card" data-db-cleanup-meta-card>
@@ -582,10 +582,12 @@ export async function openDatabaseCleanupModal(options = {}) {
             </div>
             <div class="wbo-db-status wbo-db-result" data-db-cleanup-result role="status"></div>
         </div>
-        <div class="wbo-modal-footer wbo-footer-pair">
-            <button type="button" class="wbo-btn" data-db-cleanup-rescan>重新扫描</button>
-            <button type="button" class="wbo-btn" data-db-cleanup-save-copy title="另存为纯净副本（不含数据库条目，不改动原世界书）" disabled>另存纯净副本</button>
-            <button type="button" class="wbo-btn wbo-btn-primary" data-db-cleanup-apply disabled>清理所选条目</button>
+        <div class="wbo-modal-footer wbo-pinned-footer wbo-db-cleanup-footer">
+            <button type="button" class="wbo-btn wbo-db-cleanup-rescan" data-db-cleanup-rescan>重新扫描</button>
+            <div class="wbo-db-cleanup-footer-actions">
+                <button type="button" class="wbo-btn" data-db-cleanup-save-copy title="不动原书，新建干净副本" disabled>另存纯净新书</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-db-cleanup-apply title="在原世界书中删除所选条目" disabled>直接清理原书</button>
+            </div>
         </div>
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-cleanup-modal',
