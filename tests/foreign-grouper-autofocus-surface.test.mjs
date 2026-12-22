@@ -151,3 +151,24 @@ test('foreign-grouper wires autofocus guard cleanup and 30-dropdown-select2 clea
         /\[data-wbo-foreign-surface="host"\] \.wbo-foreign-option:hover \{\s*background-color:\s*color-mix\(in srgb, var\(--wbo-dropdown-shell-ink, currentColor\) 10%, transparent\) !important;/,
     );
 });
+
+test('30-dropdown-select2 softens outer borders and shadows without hardcoded colors', () => {
+    const css = read('styles/30-dropdown-select2.css');
+    const select2Shell = css.match(/\.select2-dropdown\[data-wbo-instance-role\] \{([^}]*)\}/);
+    const foreignShell = css.match(/\[data-wbo-foreign-surface="host"\] \{([^}]*)\}/);
+    assert.ok(select2Shell, 'expected .select2-dropdown[data-wbo-instance-role] rule');
+    assert.ok(foreignShell, 'expected [data-wbo-foreign-surface="host"] rule');
+
+    for (const block of [select2Shell[1], foreignShell[1]]) {
+        assert.match(block, /border-color:\s*color-mix\(in srgb, var\(--wbo-dropdown-shell-ink, var\(--wbo-dropdown-ink, currentColor\)\) 12%, transparent\) !important;/);
+        assert.match(block, /box-shadow:\s*var\(--wbo-dropdown-shadow, 0 6px 18px color-mix\(in srgb, var\(--wbo-dropdown-shell-ink, var\(--wbo-dropdown-ink, currentColor\)\) 10%, transparent\)\) !important;/);
+        assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+    }
+
+    const darkShadow = css.match(/--wbo-dropdown-shadow:\s*([^;]+);/);
+    assert.ok(darkShadow, 'expected dark-mode --wbo-dropdown-shadow override');
+    assert.doesNotMatch(darkShadow[1], /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+
+    assert.doesNotMatch(css, /0 10px 28px rgba\(0, 0, 0, 0\.4\)/);
+    assert.doesNotMatch(css, /0 8px 24px rgba\(0, 0, 0, 0\.35\)/);
+});
