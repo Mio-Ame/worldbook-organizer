@@ -908,7 +908,7 @@
     .wbo-diffview-root.is-mobile-editor-focus .wbo-diffview-topbar {
         flex: 0 0 auto;
         gap: 0;
-        padding: max(4px, env(safe-area-inset-top, 0px)) 7px 4px;
+        padding: max(4px, var(--tt-inset-top, env(safe-area-inset-top, 0px))) 7px 4px;
         border: 0;
         border-bottom: 1px solid var(--wbo-st-border);
         border-radius: 0;
@@ -1419,7 +1419,7 @@
     justify-content: space-between;
     gap: 8px;
     min-width: 0;
-    padding: 7px 10px max(7px, env(safe-area-inset-bottom));
+    padding: 7px 10px max(7px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     border-top: 1px solid var(--wbo-st-pane-border);
     background: var(--wbo-st-card-on);
 }
