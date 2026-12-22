@@ -885,22 +885,8 @@ async function copyDatabaseBookName(bookName) {
             await globalThis.navigator.clipboard.writeText(text);
             return true;
         }
-    } catch { /* fall through to legacy copy */ }
-    try {
-        if (typeof document === 'undefined' || typeof document.execCommand !== 'function') return false;
-        const area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.append(area);
-        area.select();
-        const ok = document.execCommand('copy');
-        area.remove();
-        return Boolean(ok);
-    } catch {
-        return false;
-    }
+    } catch { /* clipboard API unavailable or blocked */ }
+    return false;
 }
 
 /** Remove only this book's WBO assignment records; optionally drop the freshly created empty database group. */

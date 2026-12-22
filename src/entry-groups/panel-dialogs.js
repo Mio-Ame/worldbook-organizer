@@ -423,7 +423,7 @@ export function createPanelDialogs(panel, {
                     const tag = formatGreetingCommentTag([uid], 'lore');
                     if (!tag) return;
                     const ok = await copyTextToClipboard(tag);
-                    if (ok) showToast('success', `已复制：${tag}`);
+                    showToast(ok ? 'success' : 'warning', ok ? `已复制：${tag}` : `复制失败，请手动复制：${tag}`);
                 },
             },
         ]);

@@ -2326,7 +2326,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* 重命名小对话框（别名 / 原生文件名） */
-.wbo-stitch-rename-modal {
+.wbo-stitch-rename-modal:not(.is-resized) {
     width: min(440px, calc(100vw - 24px)) !important;
     max-height: 86vh !important;
 }
@@ -3219,11 +3219,14 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* 放大编辑 = 真·非模态浮窗（无全屏拦截层，可拖动/缩放/点击置顶，背后可继续操作） */
-.wbo-stitch-fs-modal {
+.wbo-stitch-fs-modal:not([data-wbo-desktop-window], .is-resized) {
     width: min(820px, 88vw) !important;
     max-width: min(820px, 88vw) !important;
     height: 78vh !important;
     max-height: 78vh !important;
+}
+
+.wbo-stitch-fs-modal {
     display: flex !important;
     flex-direction: column !important;
     padding: 0 !important;
@@ -5826,7 +5829,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-fg) !important;
 }
 
-.wbo-modal.wbo-stitch-ai-modal:not([data-wbo-desktop-window]) {
+.wbo-modal.wbo-stitch-ai-modal:not([data-wbo-desktop-window], .is-resized) {
     width: min(640px, 92vw) !important;
     max-width: min(640px, 92vw) !important;
     height: min(720px, 84vh) !important;
@@ -5887,7 +5890,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     /* Keep the config dialog symmetric on narrow screens (the controller pins it to left:0). */
-    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window], .is-resized) {
         left: 12px !important;
         right: 12px !important;
         width: auto !important;
@@ -5918,7 +5921,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 /* 「API 配置」 is a standalone dialog (same editor as the Organize page), never a card inside
    the AI window. */
-.wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+.wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window], .is-resized) {
     width: min(520px, 94vw) !important;
     max-width: min(520px, 94vw) !important;
     /* The window controller stretches small dialogs to the phone viewport; this one is a compact
@@ -6346,6 +6349,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 @media (max-width: 430px) {
     .wbo-stai-footer {
+        flex-wrap: wrap;
         gap: 6px;
         padding: 9px 10px calc(9px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
@@ -6354,6 +6358,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     .wbo-stai-footer-pri {
         height: 34px !important;
         min-height: 34px !important;
+        white-space: nowrap !important;
     }
 
     .wbo-stai-footer-sec {
@@ -6767,6 +6772,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stai-footer {
     flex-shrink: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 10px 12px calc(10px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
@@ -6785,6 +6791,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 0 12px !important;
     font-size: 12.5px !important;
     line-height: 1 !important;
+    white-space: nowrap !important;
 }
 
 .wbo-stai-footer-pri {
@@ -6798,6 +6805,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     min-height: 34px !important;
     padding: 0 14px !important;
     font-size: 12.5px !important;
+    white-space: nowrap !important;
     line-height: 1 !important;
     font-weight: 600 !important;
 }
@@ -7341,7 +7349,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 /* Desktop: keep the small editor above the optical centre so it doesn't sit in the bottom half. */
 @media (min-width: 768px) {
-    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window]) {
+    .wbo-modal.wbo-stitch-api-cfg-modal:not([data-wbo-desktop-window], .is-resized) {
         margin-bottom: clamp(32px, 12vh, 150px);
     }
 }

@@ -218,16 +218,16 @@
    and previously painted solid --wbo-bg (which can carry a yellow blur tint). Paint the host
    paper texture with a subtle neutral scrim so the top row matches the rest of the modal. */
 .wbo-modal[data-wbo-palette="host"].wbo-theme-light.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
-    background-color: #faf8f4;
-    background-image: linear-gradient(rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.42)), var(--wbo-dropdown-shell-image, none);
+    background-color: var(--wbo-bg);
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-bg) 42%, transparent), color-mix(in srgb, var(--wbo-bg) 42%, transparent)), var(--wbo-dropdown-shell-image, none);
     background-size: var(--wbo-dropdown-shell-image-size, auto);
     background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
     background-position: var(--wbo-dropdown-shell-image-position, 0 0);
 }
 
 .wbo-modal[data-wbo-palette="host"].wbo-theme-dark.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
-    background-color: #1c1f26;
-    background-image: linear-gradient(rgba(18, 20, 26, 0.48), rgba(18, 20, 26, 0.48)), var(--wbo-dropdown-shell-image, none);
+    background-color: var(--wbo-bg);
+    background-image: linear-gradient(color-mix(in srgb, var(--wbo-bg) 48%, transparent), color-mix(in srgb, var(--wbo-bg) 48%, transparent)), var(--wbo-dropdown-shell-image, none);
     background-size: var(--wbo-dropdown-shell-image-size, auto);
     background-repeat: var(--wbo-dropdown-shell-image-repeat, repeat);
     background-position: var(--wbo-dropdown-shell-image-position, 0 0);

@@ -929,21 +929,6 @@ export function mountEntryAccordion(
             } catch {
                 copied = false;
             }
-            if (!copied) {
-                try {
-                    const ta = document.createElement('textarea');
-                    ta.value = text;
-                    ta.setAttribute('readonly', 'true');
-                    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
-                    document.body.appendChild(ta);
-                    ta.focus?.({ preventScroll: true });
-                    ta.select();
-                    copied = Boolean(document.execCommand?.('copy'));
-                    ta.remove();
-                } catch {
-                    copied = false;
-                }
-            }
             if (statusEl) {
                 statusEl.textContent = copied ? '已复制正文' : '复制受限，请手动全选复制';
                 statusEl.className = `wbo-acc-save-status${copied ? ' is-success' : ' is-error'}`;

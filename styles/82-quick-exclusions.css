@@ -67,72 +67,64 @@
 .wbo-qhub-popover.is-exclusion-view [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .wbo-qhub-popover.is-exclusion-view * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
 
-/* iOS WKWebView / coarse-pointer GPU guard: no live backdrop blur on heavy modal surfaces
-   and heavy popovers; dropdown shells/list/group heads keep their sampled host material. */
+/* iOS WKWebView / coarse-pointer GPU guard: no live backdrop blur on heavy modal containers
+   and popovers; dropdown shells/list/group heads keep their sampled host material. */
 @supports (-webkit-touch-callout: none) {
-    html body .wbo-modal:not(.wbo-mp-popover),
-    html body .wbo-modal:not(.wbo-mp-popover)::before,
-    html body .wbo-modal:not(.wbo-mp-popover)::after,
-    html body .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
-    html body .wbo-modal:not(.wbo-mp-popover) *,
-    html body .wbo-stitch-portal-popover,
-    html body .wbo-stitch-portal-popover *,
-    html body .wbo-acc-fav-popover,
-    html body .wbo-acc-fav-popover *,
-    html body .wbo-qhub-popover,
-    html body .wbo-qhub-popover *,
-    html body .wbo-vis-popover,
-    html body .wbo-vis-popover *,
-    html body .wbo-book-more-popover,
-    html body .wbo-book-more-popover *,
-    html body .wbo-search-opts-popover,
-    html body .wbo-search-opts-popover * {
+    html body :is(
+        .wbo-modal:not(.wbo-mp-popover),
+        .wbo-modal:not(.wbo-mp-popover)::before,
+        .wbo-modal:not(.wbo-mp-popover)::after,
+        .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
+        .wbo-modal:not(.wbo-mp-popover) > :is(.wbo-modal-header, .wbo-modal-body, .wbo-modal-footer, .wbo-mgr-subbar, .wbo-pinned-top, .wbo-pinned-tabs-bar),
+        .wbo-stitch-portal-popover,
+        .wbo-acc-fav-popover,
+        .wbo-qhub-popover,
+        .wbo-vis-popover,
+        .wbo-book-more-popover,
+        .wbo-search-opts-popover
+    ) {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
     }
     html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
-        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg))) !important;
     }
     html body .wbo-qhub-popover.is-exclusion-view[data-wbo-palette="host"] {
-        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef))) !important;
-        --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef)));
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base))) !important;
+        --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base)));
     }
     html body .wbo-theme-dark:is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
-        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #1c1f26))) !important;
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg))) !important;
     }
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (pointer: coarse) {
-        html body .wbo-modal:not(.wbo-mp-popover),
-        html body .wbo-modal:not(.wbo-mp-popover)::before,
-        html body .wbo-modal:not(.wbo-mp-popover)::after,
-        html body .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
-        html body .wbo-modal:not(.wbo-mp-popover) *,
-        html body .wbo-stitch-portal-popover,
-        html body .wbo-stitch-portal-popover *,
-        html body .wbo-acc-fav-popover,
-        html body .wbo-acc-fav-popover *,
-        html body .wbo-qhub-popover,
-        html body .wbo-qhub-popover *,
-        html body .wbo-vis-popover,
-        html body .wbo-vis-popover *,
-        html body .wbo-book-more-popover,
-        html body .wbo-book-more-popover *,
-        html body .wbo-search-opts-popover,
-        html body .wbo-search-opts-popover * {
+        html body :is(
+            .wbo-modal:not(.wbo-mp-popover),
+            .wbo-modal:not(.wbo-mp-popover)::before,
+            .wbo-modal:not(.wbo-mp-popover)::after,
+            .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before,
+            .wbo-modal:not(.wbo-mp-popover) > :is(.wbo-modal-header, .wbo-modal-body, .wbo-modal-footer, .wbo-mgr-subbar, .wbo-pinned-top, .wbo-pinned-tabs-bar),
+            .wbo-stitch-portal-popover,
+            .wbo-acc-fav-popover,
+            .wbo-qhub-popover,
+            .wbo-vis-popover,
+            .wbo-book-more-popover,
+            .wbo-search-opts-popover
+        ) {
             -webkit-backdrop-filter: none !important;
             backdrop-filter: none !important;
         }
         html body :is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
-            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #faf8f4))) !important;
+            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg))) !important;
         }
         html body .wbo-qhub-popover.is-exclusion-view[data-wbo-palette="host"] {
-            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef))) !important;
-            --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef)));
+            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base))) !important;
+            --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base)));
         }
         html body .wbo-theme-dark:is(.wbo-qhub-popover, .wbo-vis-popover, .wbo-book-more-popover, .wbo-search-opts-popover) {
-            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg, #1c1f26))) !important;
+            background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-modal-host-bg, var(--wbo-bg))) !important;
         }
     }
 }

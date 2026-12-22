@@ -2372,21 +2372,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 await globalThis.navigator.clipboard.writeText(text);
                 return true;
             }
-        } catch { /* fallback below */ }
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', 'true');
-            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
-            document.body.appendChild(ta);
-            ta.focus?.({ preventScroll: true });
-            ta.select();
-            const ok = Boolean(document.execCommand?.('copy'));
-            ta.remove();
-            return ok;
-        } catch {
-            return false;
-        }
+        } catch { /* clipboard API unavailable or blocked */ }
+        return false;
     };
 
     redoCopyBtn?.addEventListener('click', async () => {

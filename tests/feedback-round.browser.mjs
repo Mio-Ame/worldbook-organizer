@@ -5873,7 +5873,7 @@ test('glass exclusion surface matches the combination page material and keeps ac
             const readSurface = () => cdp.evalFn(() => {
                 const pop = document.querySelector('.wbo-qhub-popover');
                 const style = getComputedStyle(pop);
-                const links = [...pop.querySelectorAll('.wbo-qe-actions .wbo-link-btn')].map((button) => {
+                const links = [...pop.querySelectorAll('.wbo-qe-actions .wbo-qe-action-btn')].map((button) => {
                     const buttonStyle = getComputedStyle(button);
                     return { background: buttonStyle.backgroundColor, shadow: buttonStyle.boxShadow };
                 });
@@ -5904,13 +5904,13 @@ test('glass exclusion surface matches the combination page material and keeps ac
                 assert.equal(link.shadow, 'none', 'action link has no persistent gray shadow: ' + JSON.stringify(link));
             }
             const linkPoint = await cdp.evalFn(() => {
-                const rect = document.querySelector('.wbo-qe-actions .wbo-link-btn').getBoundingClientRect();
+                const rect = document.querySelector('.wbo-qe-actions .wbo-qe-action-btn').getBoundingClientRect();
                 return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
             });
             await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: linkPoint.x, y: linkPoint.y });
             await pause(120);
             const hovered = await cdp.evalFn(() => {
-                const button = document.querySelector('.wbo-qe-actions .wbo-link-btn');
+                const button = document.querySelector('.wbo-qe-actions .wbo-qe-action-btn');
                 return { active: button.matches(':hover'), background: getComputedStyle(button).backgroundColor };
             });
             assert.equal(hovered.active, true, 'action link hover is reachable');

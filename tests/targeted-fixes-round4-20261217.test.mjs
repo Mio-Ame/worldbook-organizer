@@ -85,10 +85,11 @@ test('iOS/coarse GPU guard protects heavy modals only and leaves dropdown surfac
         css.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n    \}/)?.[1] || '',
     ]) {
         assert.ok(block);
-        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\),/);
-        assert.match(block, /html body \.wbo-modal:not\(\.wbo-mp-popover\) \*,/);
-        assert.match(block, /html body \.wbo-stitch-portal-popover,/);
-        assert.match(block, /html body \.wbo-acc-fav-popover,/);
+        assert.match(block, /\.wbo-modal:not\(\.wbo-mp-popover\),/);
+        assert.match(block, /\.wbo-modal:not\(\.wbo-mp-popover\) > :is\(\.wbo-modal-header, \.wbo-modal-body, \.wbo-modal-footer/);
+        assert.doesNotMatch(block, / \*[,{]/, 'must not use universal descendant wildcards');
+        assert.match(block, /\.wbo-stitch-portal-popover,/);
+        assert.match(block, /\.wbo-acc-fav-popover,/);
         assert.match(block, /backdrop-filter:\s*none !important;/);
         assert.match(block, /\.wbo-qhub-popover/);
         assert.doesNotMatch(block, /\.wbo-mp-popover\[|#wbo-mp-list|#wbo-pop-list|\.wbo-mp-sec-head|\.select2-dropdown|\.wbo-dd-group-head/,

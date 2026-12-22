@@ -730,7 +730,7 @@ export function openStitchAiModal({
                     <span class="wbo-stai-card-title">AI 查重与冲突审查</span>
                     <span class="wbo-stai-card-meta">需 API · 0 报错也能用</span>
                 </div>
-                <div class="wbo-stai-hint-text">只按当前实际生效条目（尊重分组总闸、prompt_order 与条目开关）排查跨条指令冲突、重复冗余与功能重叠；命中的建议可勾选后写入草稿。</div>
+                <div class="wbo-stai-hint-text">只按当前实际生效条目（尊重分组总闸、预设启用顺序与条目开关）排查跨条指令冲突、重复冗余与功能重叠；命中的建议可勾选后写入草稿。</div>
                 <div class="wbo-stai-card-actions">
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-conflict-run ${state.busy ? 'disabled' : ''}>${state.busy && state.auditIntent === 'conflict' ? '审查中...' : `AI 查重与冲突审查（${audit.activeCount} 条生效）`}</button>
                 </div>
@@ -904,7 +904,7 @@ export function openStitchAiModal({
             ${renderNoteCardHtml({
                 title: state.tab === 'cot' ? '适配要求' : '用途说明',
                 examples: state.tab === 'cot' ? NOTE_EXAMPLES.cot : NOTE_EXAMPLES.placement,
-                placeholder: state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立 Phase）...' : '可选：说明用途或期望放置分组...',
+                placeholder: state.tab === 'cot' ? '可选：说明适配要求（如合并到现有步骤或独立步骤）...' : '可选：说明用途或期望放置分组...',
             })}
         `;
     };

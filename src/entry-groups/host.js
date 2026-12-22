@@ -1658,26 +1658,9 @@ export async function copyTextToClipboard(text) {
             return true;
         }
     } catch {
-        // Fallback below
+        // Clipboard API unavailable or blocked
     }
-    try {
-        const ta = document.createElement('textarea');
-        ta.value = content;
-        ta.setAttribute('readonly', 'true');
-        ta.style.position = 'fixed';
-        ta.style.top = '0';
-        ta.style.left = '0';
-        ta.style.opacity = '0';
-        ta.style.pointerEvents = 'none';
-        document.body.appendChild(ta);
-        ta.focus?.({ preventScroll: true });
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        return Boolean(ok);
-    } catch {
-        return false;
-    }
+    return false;
 }
 
 export function detectHostColorScheme() {

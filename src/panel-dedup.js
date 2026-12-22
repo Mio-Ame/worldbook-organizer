@@ -82,6 +82,15 @@ const DEDUP_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
 let dedupSessionCache = null;
 let dedupDatabaseSkipEntryPromise = null;
 
+export function selectDefaultDedupPair(books, recommendedBook = '') {
+    const list = [...new Set((Array.isArray(books) ? books : []).map((n) => String(n ?? '').trim()).filter(Boolean))];
+    if (list.length < 2) return [];
+    const rec = String(recommendedBook ?? '').trim();
+    const first = rec && list.includes(rec) ? rec : list[0];
+    const second = list.find((name) => name !== first) || '';
+    return second ? [first, second] : [];
+}
+
 function cloneCompactFingerprint(fingerprint) {
     if (!fingerprint || typeof fingerprint !== 'object') return null;
     return {
@@ -389,7 +398,55 @@ export function openWorldbookDedupModal({
         }, 50);
     }
 
-    async function openPairCompareDiff(bookA, bookB) {
+    function openDedupBookPairPicker(books, { mode = 'compare', recommendedBook = '', onConfirm } = {}) {
+    const list = [...new Set((Array.isArray(books) ? books : []).map((n) => String(n ?? '').trim()).filter(Boolean))];
+    if (list.length < 2) return;
+    const [defaultA, defaultB] = selectDefaultDedupPair(list, recommendedBook);
+    const title = mode === 'stitch' ? '选择要缝合的两本世界书' : '选择要对比的两本世界书';
+    const confirmLabel = mode === 'stitch' ? '开始缝合' : '开始对比';
+    const optionHtml = (selected) => list.map((name) => {
+        const suffix = recommendedBook && name === recommendedBook ? '（推荐保留）' : '';
+        return `<option value="${esc(name)}"${name === selected ? ' selected' : ''}>${esc(name)}${suffix}</option>`;
+    }).join('');
+    const { overlay, modal } = createSubModal(title, `
+        <div class="wbo-dedup-pair-picker">
+            <p class="wbo-subtle-tip">该分组包含 ${list.length} 本世界书，请选择要${mode === 'stitch' ? '缝合' : '对比'}的两本：</p>
+            <label class="wbo-label">左侧世界书
+                <select class="wbo-select" data-dedup-pick-left>${optionHtml(defaultA)}</select>
+            </label>
+            <label class="wbo-label">右侧世界书
+                <select class="wbo-select" data-dedup-pick-right>${optionHtml(defaultB)}</select>
+            </label>
+            <p class="wbo-subtle-tip wbo-dedup-risk-warn" data-dedup-pick-error hidden>请选择两本不同的世界书。</p>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" data-dedup-pick-cancel>取消</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-dedup-pick-confirm>${confirmLabel}</button>
+            </div>
+        </div>
+    `, { small: true, autoHeight: true, stack: true, prompt: true });
+    const leftSel = modal.querySelector('[data-dedup-pick-left]');
+    const rightSel = modal.querySelector('[data-dedup-pick-right]');
+    const errEl = modal.querySelector('[data-dedup-pick-error]');
+    const syncError = () => {
+        const same = Boolean(leftSel && rightSel && leftSel.value === rightSel.value);
+        if (errEl) errEl.hidden = !same;
+    };
+    leftSel?.addEventListener('change', syncError);
+    rightSel?.addEventListener('change', syncError);
+    modal.querySelector('[data-dedup-pick-cancel]')?.addEventListener('click', () => closeSubModal({ overlay }));
+    modal.querySelector('[data-dedup-pick-confirm]')?.addEventListener('click', () => {
+        const bookA = leftSel?.value || '';
+        const bookB = rightSel?.value || '';
+        if (!bookA || !bookB || bookA === bookB) {
+            if (errEl) errEl.hidden = false;
+            return;
+        }
+        closeSubModal({ overlay });
+        onConfirm?.(bookA, bookB);
+    });
+}
+
+async function openPairCompareDiff(bookA, bookB) {
         if (state.compareRead || !bookA || !bookB) return;
         const read = new AbortController();
         state.compareRead = read;
@@ -1203,15 +1260,14 @@ export function openWorldbookDedupModal({
                 <div class="wbo-dedup-cards">
                     ${res.exactGroups.map((g) => {
                         const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
-                        const pairA = keep;
-                        const pairB = g.books.find((n) => n !== keep) || g.books[1] || '';
+                        const groupBooks = keep ? [keep, ...g.books.filter((n) => n !== keep)] : [...g.books];
                         return `
                     <div class="wbo-dedup-card" data-dedup-card="exact:${esc(g.books.join('|'))}">
                                 <div class="wbo-dedup-card-head">
                                     <span class="wbo-dedup-card-title"><strong>${g.books.length} 本完全相同</strong> · ${g.entryCount} 条</span>
                                     <div class="wbo-dedup-card-btns">
-                                        ${pairA && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([pairA, pairB]))}">对比</button>` : ''}
-                                        ${pairA && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([pairA, pairB]))}">去缝合</button>` : ''}
+                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">对比</button>` : ''}
+                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">去缝合</button>` : ''}
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
@@ -1262,15 +1318,15 @@ export function openWorldbookDedupModal({
                 ${res.nameVariantGroups.map((g) => {
                     const names = g.books.map((b) => b.worldName);
     const keep = chooseRecommendedKeepBook(names, state.metaMap, { preferLatest: true });
-                    const pairB = names.find((n) => n !== keep) || names[1] || '';
+                    const groupBooks = keep ? [keep, ...names.filter((n) => n !== keep)] : [...names];
     const keepLabel = shouldUseNewerVariantBadge(g, keep) ? '较新版' : '推荐保留';
                     return `
                     <div class="wbo-dedup-card" data-dedup-card="variant:${esc(g.baseName)}">
                             <div class="wbo-dedup-card-head">
                                 <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
                                 <div class="wbo-dedup-card-btns">
-                                    ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify([keep, pairB]))}">对比</button>` : ''}
-                                    ${keep && pairB ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify([keep, pairB]))}">去缝合</button>` : ''}
+                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">对比</button>` : ''}
+                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">去缝合</button>` : ''}
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">
@@ -1539,9 +1595,16 @@ export function openWorldbookDedupModal({
         root.querySelectorAll('[data-dedup-compare]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 try {
-                    const pair = JSON.parse(btn.getAttribute('data-dedup-compare') || '[]');
-                    if (Array.isArray(pair) && pair.length >= 2) {
-                        openPairCompareDiff(pair[0], pair[1]);
+                    const books = JSON.parse(btn.getAttribute('data-dedup-compare') || '[]');
+                    if (!Array.isArray(books) || books.length < 2) return;
+                    if (books.length >= 3) {
+                        openDedupBookPairPicker(books, {
+                            mode: 'compare',
+                            recommendedBook: books[0],
+                            onConfirm: (bookA, bookB) => openPairCompareDiff(bookA, bookB),
+                        });
+                    } else {
+                        openPairCompareDiff(books[0], books[1]);
                     }
                 } catch { /* ignore */ }
             });
@@ -1550,15 +1613,23 @@ export function openWorldbookDedupModal({
         root.querySelectorAll('[data-dedup-stitch]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 try {
-                    const pair = JSON.parse(btn.getAttribute('data-dedup-stitch') || '[]');
-                    if (Array.isArray(pair) && pair.length >= 2) {
-                        openWorldbookStitchModal({
-                            leftKind: 'worldbook',
-                            rightKind: 'worldbook',
-                            leftBook: pair[0],
-                            rightBook: pair[1],
-                            stack: true,
-                        }, { source: modal });
+                    const books = JSON.parse(btn.getAttribute('data-dedup-stitch') || '[]');
+                    if (!Array.isArray(books) || books.length < 2) return;
+                    const launch = (leftBook, rightBook) => openWorldbookStitchModal({
+                        leftKind: 'worldbook',
+                        rightKind: 'worldbook',
+                        leftBook,
+                        rightBook,
+                        stack: true,
+                    }, { source: modal });
+                    if (books.length >= 3) {
+                        openDedupBookPairPicker(books, {
+                            mode: 'stitch',
+                            recommendedBook: books[0],
+                            onConfirm: launch,
+                        });
+                    } else {
+                        launch(books[0], books[1]);
                     }
                 } catch { /* ignore */ }
             });

@@ -880,7 +880,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /\.wbo-stitch-head-row1\s*\{[^}]*flex-wrap:\s*nowrap;/);
             assert.match(stitchCss, /\.wbo-stitch-book-wrap\s*\{[^}]*min-width:\s*96px;/);
             assert.match(stitchCss, /\.wbo-stitch-entry-name\s*\{[^}]*font-weight:\s*400;/);
-            assert.match(stitchCss, /\.wbo-stitch-fs-modal\s*{[^}]*width:\s*min\(820px,\s*88vw\)/);
+            assert.match(stitchCss, /\.wbo-stitch-fs-modal:not\(\[data-wbo-desktop-window\], \.is-resized\)\s*{[^}]*width:\s*min\(820px,\s*88vw\)/);
             assert.match(stitchCss, /\.wbo-diffview-backdrop\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-diffview-textarea\s*\{[^}]*font-size:\s*13px;[^}]*line-height:\s*1\.6;/);
             assert.match(stitchCss, /\.wbo-stitch-panes\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\);[^}]*gap:\s*8px;/);

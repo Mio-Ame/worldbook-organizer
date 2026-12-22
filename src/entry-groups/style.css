@@ -1694,15 +1694,15 @@
     height: 7px;
     border-radius: 50%;
     flex-shrink: 0;
-    background: #6ea87f;
+    background: var(--wbo-success-solid, var(--weg-if-accent));
 }
 
 .weg-strategy-dot.is-constant {
-    background: #6798c0;
+    background: var(--wbo-info-solid, var(--weg-accent));
 }
 
 .weg-strategy-dot.is-vector {
-    background: #a486c2;
+    background: var(--wbo-purple-solid, var(--weg-pin));
 }
 
 .weg-entry-row.is-disabled .weg-strategy-dot {
@@ -2923,12 +2923,14 @@
     .weg-footer-buttons {
         width: 100%;
         display: flex;
+        flex-wrap: wrap;
         gap: 6px;
     }
 
     .weg-footer-buttons .weg-btn {
         flex: 1;
         min-width: 0;
+        white-space: nowrap;
     }
 
     .weg-submodal-host {
@@ -2937,11 +2939,13 @@
 
     .weg-submodal-footer {
         display: flex;
+        flex-wrap: wrap;
         gap: 8px;
     }
 
     .weg-submodal-footer .weg-btn {
         flex: 1;
+        white-space: nowrap;
     }
 
     .weg-inline-new-group {

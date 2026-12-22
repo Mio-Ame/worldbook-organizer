@@ -139,8 +139,9 @@ test('iOS/mobile hardening guardrails stay wired in runtime sources and CSS', ()
     const coarseGuard = baseCss.match(/@media \(pointer: coarse\) \{([\s\S]*?)\n    \}/)?.[1] || '';
     for (const guard of [iosGuard, coarseGuard]) {
         assert.ok(guard, 'iOS/coarse GPU guard block must exist');
-        assert.match(guard, /html body \.wbo-modal:not\(\.wbo-mp-popover\),/);
-        assert.match(guard, /html body \.wbo-modal:not\(\.wbo-mp-popover\) \*,/);
+        assert.match(guard, /\.wbo-modal:not\(\.wbo-mp-popover\),/);
+        assert.match(guard, /\.wbo-modal:not\(\.wbo-mp-popover\) > :is\(\.wbo-modal-header, \.wbo-modal-body, \.wbo-modal-footer/);
+        assert.doesNotMatch(guard, / \*[,{]/, 'no universal descendant wildcard inside GPU guard');
         assert.match(guard, /-webkit-backdrop-filter:\s*none !important;/);
         assert.match(guard, /backdrop-filter:\s*none !important;/);
         assert.doesNotMatch(guard, /\.wbo-mp-popover\[|#wbo-mp-list|#wbo-pop-list|\.wbo-mp-sec-head|\.select2-dropdown|\.wbo-dd-group-head/,

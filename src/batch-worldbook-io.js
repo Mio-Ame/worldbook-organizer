@@ -636,7 +636,7 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     let running = false;
     const { overlay, modal } = createSubModal('批量导入世界书', `
         <div class="wbo-batch-io-config">
-            <p class="wbo-subtle-tip">串行导入 ${selected.length} 个文件。上限：每批 ${limits.maxFiles} 个、单文件 ${formatBytes(limits.maxFileBytes)}、总计 ${formatBytes(limits.maxTotalBytes)}。超限文件会跳过并记录。</p>
+            <p class="wbo-subtle-tip">依次导入 ${selected.length} 个文件。上限：每批 ${limits.maxFiles} 个、单文件 ${formatBytes(limits.maxFileBytes)}、总计 ${formatBytes(limits.maxTotalBytes)}。超限文件会跳过并记录。</p>
             <label class="wbo-label">重名处理
                 <select class="wbo-select" data-batch-import-policy>
                     <option value="rename" selected>自动编号重命名（默认）</option>
@@ -651,8 +651,8 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             <div class="wbo-batch-io-progress" data-batch-import-progress hidden></div>
             <ol class="wbo-batch-io-results" data-batch-import-results hidden></ol>
             <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start>开始导入</button>
                 <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start>开始导入</button>
             </div>
         </div>
     `, {

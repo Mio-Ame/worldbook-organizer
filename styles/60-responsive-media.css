@@ -395,7 +395,7 @@
     }
     .wbo-modal-footer:not(.wbo-ai-footer) {
         display: flex;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         justify-content: stretch;
         gap: 8px;
     }
@@ -406,6 +406,7 @@
         flex: 1 1 0;
         min-width: 0 !important;
         width: 100% !important;
+        white-space: nowrap !important;
     }
     .wbo-modal-overlay.wbo-prompt-overlay {
         align-items: center;
@@ -581,7 +582,7 @@
 
 [data-wbo-enhanced-style] .wbo-pop-filter-bar {
     padding-inline: 8px;
-    border-color: rgba(120, 144, 156, 0.22);
+    border-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 
 [data-wbo-enhanced-style] .gr-options > .wbo-enhanced-sticky {
@@ -595,7 +596,7 @@
     top: 0;
     z-index: 6;
     background: inherit;
-    color: #2c3e50;
+    color: var(--wbo-fg);
 }
 
 [data-wbo-enhanced-style] .wbo-enhanced-sticky > .gr-search-box {
@@ -610,7 +611,7 @@
 }
 
 :is(body.dark-mode, .wbo-theme-dark) .gr-options > .wbo-enhanced-sticky {
-    color: #f0eaf2;
+    color: var(--wbo-fg);
 }
 
 .wbo-preset-group-hidden {
@@ -619,14 +620,14 @@
 
 :is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill {
     border-radius: 6px !important;
-    background: rgba(120, 144, 156, 0.08) !important;
-    border-color: rgba(120, 144, 156, 0.24) !important;
+    background: color-mix(in srgb, currentColor 8%, transparent) !important;
+    border-color: color-mix(in srgb, currentColor 24%, transparent) !important;
 }
 
 :is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill.is-active {
-    color: #1565c0 !important;
-    background: #e3f2fd !important;
-    border-color: #90caf9 !important;
+    color: var(--wbo-accent) !important;
+    background: var(--wbo-accent-soft) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 45%, transparent) !important;
 }
 
 [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
@@ -634,8 +635,8 @@
     margin: 3px 5px;
     padding: 7px 8px;
     border-radius: 6px;
-    background: #f3f6f8 !important;
-    color: #546e7a;
+    background: var(--wbo-bg-elevated) !important;
+    color: var(--wbo-fg-muted);
     box-shadow: none;
     letter-spacing: normal;
     min-height: 44px;
@@ -663,14 +664,14 @@
 }
 
 :is(body.dark-mode, .wbo-theme-dark) :is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill.is-active {
-    color: #e1bee7 !important;
-    background: rgba(216, 168, 231, 0.18) !important;
-    border-color: rgba(216, 168, 231, 0.44) !important;
+    color: var(--wbo-accent) !important;
+    background: var(--wbo-accent-soft) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 45%, transparent) !important;
 }
 
 :is(body.dark-mode, .wbo-theme-dark) [data-wbo-enhanced-style] .gr-group-label.wbo-dd-group-head {
-    background: #2a2a2d !important;
-    color: #cfd8dc;
+    background: var(--wbo-bg-elevated) !important;
+    color: var(--wbo-fg-muted);
 }
 
 /* The enhanced selector owns its colors unless its separate override is explicitly enabled. */
