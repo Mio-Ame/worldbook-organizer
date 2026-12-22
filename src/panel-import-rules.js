@@ -201,11 +201,20 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
             rules,
         }, current.groups);
         saving = true;
-        save.disabled = true;
-        await _callbacks.onMutation({ save: true });
-        close();
-        onResolved?.();
-        showToast('success', moved ? `已保存规则，并归类 ${moved} 本世界书` : '已保存导入归类规则');
+        try {
+            save.disabled = true;
+            await _callbacks.onMutation({ save: true });
+            close();
+            onResolved?.();
+            showToast('success', moved ? `已保存规则，并归类 ${moved} 本世界书` : '已保存导入归类规则');
+        } catch (error) {
+            const message = `保存导入归类规则失败：${String(error?.message || error || '未知错误')}`;
+            if (modal.isConnected) reportError(message);
+            showToast('error', message);
+        } finally {
+            saving = false;
+            if (modal.isConnected) save.disabled = false;
+        }
     });
 
     modal.querySelector('[data-import-open-scan]')?.addEventListener('click', async () => {
