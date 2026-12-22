@@ -23,6 +23,7 @@ function findReplaceControls(dialog) {
 export function createReplacementConfirmController({ nativeDialog, createSubModal, closeSubModal, escapeHtml = String }) {
     let disposed = false;
     let pendingCancel = null;
+    let activeOverlay = null;
 
     const open = (message, { confirmText = '确定', danger = false, choices = null } = {}) => new Promise((resolve) => {
         if (disposed) {
@@ -36,6 +37,7 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
             if (settled) return;
             settled = true;
             if (pendingCancel === cancel) pendingCancel = null;
+            if (activeOverlay === overlay) activeOverlay = null;
             if (shouldClose && overlay?.isConnected) closeSubModal({ overlay });
             resolve(accepted && choices ? selectedChoice : accepted);
         };
@@ -63,6 +65,7 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
             onCleanup: () => cancel(false),
         });
         overlay = opened?.overlay || null;
+        activeOverlay = overlay;
         const modal = opened?.modal;
         modal?.querySelector('[data-replace-cf-cancel]')?.addEventListener('click', () => finish(false, true));
         modal?.querySelector('[data-replace-cf-ok]')?.addEventListener('click', () => {
@@ -78,7 +81,7 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
         pendingCancel?.(true);
     };
 
-    return { open, dispose };
+    return { open, dispose, get activeOverlay() { return activeOverlay; } };
 }
 
 function resetReplaceMenu() {
