@@ -50,7 +50,7 @@ test('replacement confirmation mounts inside the native dialog and parent cleanu
         assert.equal(openedOptions.mountRoot, nativeDialog);
 
         const panelSource = readFileSync(new URL('../src/panel-character-replace.js', import.meta.url), 'utf8');
-        assert.match(panelSource, /onCleanup:\s*\(\)\s*=>\s*\{\s*closed = true;\s*pluginConfirm\.dispose\(\);/);
+        assert.match(panelSource, /onCleanup:\s*\(\)\s*=>\s*\{[\s\S]*?const activeConfirmOverlay = pluginConfirm\.activeOverlay;[\s\S]*?closeSubModal\(\{ overlay: activeConfirmOverlay \}\);[\s\S]*?pluginConfirm\.dispose\(\);/);
     } finally {
         dom.restore();
     }
