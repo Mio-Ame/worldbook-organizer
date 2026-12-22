@@ -989,7 +989,7 @@ function openEntrySearchModal(initialQuery = '') {
     });
     modal.querySelector('#wbo-es-close-btn')?.addEventListener('click', () => {
         if (activeSignal) activeSignal.cancelled = true;
-        closeSubModal();
+        closeSubModal({ overlay });
     });
     bindImeSafeEnter(queryInput, () => { void runSearch(); });
     resultsEl?.addEventListener('toggle', (ev) => {
