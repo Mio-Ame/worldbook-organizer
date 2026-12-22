@@ -163,15 +163,25 @@ export function createEntryView(panel, {
             collapsed = grp.collapsed;
         }
         if (!filtering) saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
-        // P2-5: toggle the existing card in place; keep the mounted rows/editors and scroll untouched.
+        // P2-5: toggle the existing card in place when its body is already mounted;
+        // when expanding a card that was initially rendered collapsed (no mounted list/empty body),
+        // render so its entries and any incremental slice/dirty editors are mounted.
         const card = heading?.closest('.weg-group-card');
         if (card instanceof HTMLElement) {
+            const bodies = card.querySelectorAll('.weg-entry-list, .weg-group-empty');
+            if (!collapsed && bodies.length === 0) {
+                panel.navigationGroupId = groupId;
+                renderBodyAndFooterOnly();
+                return;
+            }
             card.classList.toggle('is-collapsed', collapsed);
-            card.querySelectorAll('.weg-entry-list, .weg-group-empty').forEach((list) => {
+            bodies.forEach((list) => {
                 if (list instanceof HTMLElement) list.hidden = collapsed;
             });
             const chev = card.querySelector('[data-weg-group-header] .weg-chevron');
             if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
+        } else {
+            renderBodyAndFooterOnly();
         }
     }
 
@@ -793,7 +803,7 @@ export function createEntryView(panel, {
                     data-weg-group-batch="${esc(sec.id)}" aria-label="${allSelected ? '取消全选' : '全选'} ${esc(sec.name)}的${isFiltering ? '可见' : '全部'}条目"
                     ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${batchScopeCount === 0 ? 'disabled' : ''}>` : '';
                     sectionsHtml.push(`
-                    <section class="weg-group-card${sec.mode === GROUP_MODES.IF_LINE && sec.enabledCount > 0 ? ' is-active-if' : ''}${sec.pinned ? ' is-pinned' : ''}" data-weg-group-card="${esc(sec.id)}">
+                    <section class="weg-group-card${sec.mode === GROUP_MODES.IF_LINE && sec.enabledCount > 0 ? ' is-active-if' : ''}${sec.pinned ? ' is-pinned' : ''}${sec.effectiveCollapsed ? ' is-collapsed' : ''}" data-weg-group-card="${esc(sec.id)}">
                         <div class="weg-group-header"${sec.canCollapse ? ` data-weg-group-header="${esc(sec.id)}"` : ''}>
                             <div class="weg-group-header-main">
                                 ${batchCheckHtml}
