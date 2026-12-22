@@ -233,6 +233,17 @@ details[open] > summary .wbo-details-chev {
     color: var(--wbo-fg-muted);
 }
 
+.wbo-cov-multi-tip {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--wbo-fg-muted);
+}
+
 .wbo-book-row.is-preview-open .wbo-book-chev {
     transform: rotate(90deg);
     color: var(--wbo-accent);

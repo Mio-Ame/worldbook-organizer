@@ -1212,6 +1212,16 @@
     mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 14px), transparent 100%);
 }
 
+.wbo-mp-pills-row .wbo-pills-rail:not(.is-expanded):has(> .wbo-pill-expand-btn:not([hidden])) > #wbo-pop-pills {
+    padding-inline-end: 14px;
+    -webkit-mask-image: linear-gradient(to right, currentColor 0, currentColor calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to right, currentColor 0, currentColor calc(100% - 14px), transparent 100%);
+}
+
+.wbo-pills-rail:not(.is-expanded) .wbo-pills-gutter {
+    display: none;
+}
+
 .wbo-mp-list {
     flex: 1 1 auto;
     min-height: 0;

@@ -892,6 +892,15 @@
     min-width: 0;
 }
 
+/* Tighten desktop expanded worldbook accordion left indent without touching mobile/narrow rules. */
+@media (min-width: 681px) {
+    .wbo-modal:not([data-wbo-phone]) .wbo-book-preview {
+        margin: 0 6px 6px 6px;
+        padding: 8px 10px 10px 8px;
+        border-left: 2px solid var(--wbo-border-strong);
+    }
+}
+
 /* Container Queries (`@container plugin-win`) so desktop narrowed/resized windows adapt cleanly */
 @container plugin-win (max-width: 600px) {
     .wbo-modal-header {

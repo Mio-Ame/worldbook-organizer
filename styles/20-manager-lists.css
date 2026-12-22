@@ -1395,13 +1395,13 @@
 }
 .wbo-pills-rail.is-expanded .wbo-pills-gutter {
     float: right;
-    width: 34px;
-    height: 1px;
+    width: 36px;
+    height: 28px;
 }
 .wbo-pills-rail.is-expanded .wbo-pill {
     display: inline-flex;
     vertical-align: top;
-    margin: 0 6px 6px 0;
+    margin: 0 6px 6px 0 !important;
 }
 
 /* 手机端：手柄已由上面的 `display:none` 彻底隐藏（AGENTS §24 修订版），

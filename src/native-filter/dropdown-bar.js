@@ -406,6 +406,10 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         if (expandedEl.classList.contains('is-expanded') !== expanded) {
             expandedEl.classList.toggle('is-expanded', expanded);
         }
+        const railEl = button.closest?.('.wbo-pills-rail');
+        if (railEl && railEl !== expandedEl && railEl.classList.contains('is-expanded') !== expanded) {
+            railEl.classList.toggle('is-expanded', expanded);
+        }
         // 运行期不再移动 DOM、也不再切 rail 的类：那会造成 ResizeObserver 自激（展开按钮无限闪动）。
         if (expanded && pills.scrollTop !== scrollTop) pills.scrollTop = scrollTop;
         else if (!expanded && pills.scrollLeft !== scrollLeft) pills.scrollLeft = scrollLeft;

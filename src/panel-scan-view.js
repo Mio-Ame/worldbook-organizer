@@ -591,7 +591,9 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 key: 'multi',
                 label: '多本书角色',
                 count: coverage.multiBookChars.length,
-                rowsHtml: renderCovTable(coverage.multiBookChars.map((c) => {
+                rowsHtml: `
+                    <p class="wbo-cov-multi-tip">额外附加可能是扩展/记忆书、通用书，也可能是换卡或重复导入留下的旧版残留，不需要的可点右侧 × 解除绑定。</p>
+                    ${renderCovTable(coverage.multiBookChars.map((c) => {
                     const bookNamesJson = JSON.stringify(c.books.map((b) => b.worldName));
                     const bookSourcesJson = JSON.stringify(c.books.map((b) => b.source));
                     const primaryBook = c.books.find((b) => b.source === 'primary')?.worldName || '';
@@ -622,7 +624,8 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                             <div class="wbo-cov-drawer" hidden></div>
                         </div>
                     `;
-                }).join(''), '角色名'),
+                }).join(''), '角色名')}
+                `,
             });
         }
         if (coverage.sharedBooks.length > 0) {

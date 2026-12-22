@@ -636,14 +636,55 @@
     min-width: 0;
 }
 
-.weg-search-wrap > .weg-search-input {
-    flex: 1;
+.weg-modal #weg-book-select,
+.weg-modal .weg-book-select {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background-image: linear-gradient(var(--weg-surface), var(--weg-surface)) !important;
+}
+
+.weg-modal .weg-book-bar > .wbo-popup-select-trigger,
+.weg-modal #weg-book-select + .wbo-popup-select-trigger {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    background-image: none !important;
+}
+
+.weg-modal .weg-book-bar > .wbo-popup-select-trigger::before,
+.weg-modal .weg-book-bar > .wbo-popup-select-trigger::after,
+.weg-modal #weg-book-select + .wbo-popup-select-trigger::before,
+.weg-modal #weg-book-select + .wbo-popup-select-trigger::after {
+    content: none !important;
+    display: none !important;
+}
+
+.weg-modal .weg-filter-bar .weg-search-wrap > input[type="search"].weg-search-input,
+.weg-modal .weg-search-wrap > .weg-search-input {
+    flex: 1 1 auto;
     width: 0;
     min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
+    height: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    line-height: normal !important;
+}
+
+.weg-modal .weg-filter-bar .weg-search-wrap > input[type="search"].weg-search-input:focus,
+.weg-modal .weg-filter-bar .weg-search-wrap > input[type="search"].weg-search-input:focus-visible,
+.weg-modal .weg-search-wrap > .weg-search-input:focus,
+.weg-modal .weg-search-wrap > .weg-search-input:focus-visible {
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
 }
 
 .weg-search-input::-webkit-search-cancel-button {

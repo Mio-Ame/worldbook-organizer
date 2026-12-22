@@ -201,6 +201,50 @@ function applyMirroredAppearance(triggerEl, entries) {
     }
 }
 
+function sanitizeMirroredSelectBackground(selectEl, cs) {
+    const raw = String(cs?.backgroundImage || '').trim();
+    if (!raw || raw === 'none') return 'none';
+    const inEntryGroups = selectEl?.id === 'weg-book-select' || Boolean(selectEl?.closest?.('.weg-modal-backdrop'));
+    if (inEntryGroups && /url\(/i.test(raw)) return 'none';
+    if (!/data:image\/svg\+xml/i.test(raw)) return raw;
+    const layers = [];
+    let buf = '';
+    let depth = 0;
+    let quote = '';
+    for (let i = 0; i < raw.length; i += 1) {
+        const ch = raw[i];
+        if (quote) {
+            buf += ch;
+            if (ch === '\\' && i + 1 < raw.length) {
+                buf += raw[i + 1];
+                i += 1;
+            } else if (ch === quote) {
+                quote = '';
+            }
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            buf += ch;
+        } else if (ch === '(') {
+            depth += 1;
+            buf += ch;
+        } else if (ch === ')') {
+            depth = Math.max(0, depth - 1);
+            buf += ch;
+        } else if (ch === ',' && depth === 0) {
+            const part = buf.trim();
+            if (part && !(part.toLowerCase().startsWith('url(') && /data:image\/svg\+xml/i.test(part))) layers.push(part);
+            buf = '';
+        } else {
+            buf += ch;
+        }
+    }
+    const tail = buf.trim();
+    if (tail && !(tail.toLowerCase().startsWith('url(') && /data:image\/svg\+xml/i.test(tail))) layers.push(tail);
+    return layers.length > 0 ? layers.join(', ') : 'none';
+}
+
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
     if (!selectEl || !triggerEl) return;
     const vw = globalThis.innerWidth || 0;
@@ -224,10 +268,11 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
             const backdrop = cs.backdropFilter && cs.backdropFilter !== 'none'
                 ? cs.backdropFilter
                 : (webkitBackdrop || 'none');
+            const safeBackgroundImage = sanitizeMirroredSelectBackground(selectEl, cs);
             // T3: the cache must follow the active theme, not only viewport width. A closed trigger
             // kept the previous theme's paint because the cached metrics were reused verbatim.
             const signature = [
-                cs.backgroundColor, cs.backgroundImage, cs.backgroundSize, cs.backgroundRepeat,
+                cs.backgroundColor, safeBackgroundImage, cs.backgroundSize, cs.backgroundRepeat,
                 cs.backgroundPosition, cs.backgroundAttachment,
                 cs.borderTopColor, cs.borderTopWidth, cs.borderTopStyle,
                 cs.borderRightColor, cs.borderRightWidth, cs.borderRightStyle,
@@ -259,7 +304,7 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
                 ['border-left', borderOf('Left'), 'important'],
                 ['border-radius', cs.borderRadius || '0', 'important'],
                 ['background-color', cs.backgroundColor || 'transparent', 'important'],
-                ['background-image', cs.backgroundImage || 'none', 'important'],
+                ['background-image', safeBackgroundImage, 'important'],
                 ['background-size', cs.backgroundSize || 'auto', 'important'],
                 ['background-repeat', cs.backgroundRepeat || 'repeat', 'important'],
                 ['background-position', cs.backgroundPosition || '0% 0%', 'important'],
@@ -415,6 +460,7 @@ export {
     hasPaintedDropdownBox,
     mirrorNativeSelectAppearance,
     mountDesktopBindingTheme,
+    sanitizeMirroredSelectBackground,
     syncEnhancedHostTheme,
     syncPickerFontFollow,
     syncWorldbookPickerFont,
