@@ -302,8 +302,9 @@
 }
 
 .wbo-s2-sub {
-    font-size: 0.8em;
-    opacity: 0.56;
+    font-size: 0.84em;
+    opacity: 0.68;
+    line-height: 1.35;
 }
 
 .wbo-group-pick-filter {
@@ -749,7 +750,8 @@ button.wbo-global-group-heading {
 .select2-results__group.wbo-dd-group-head:is(.wbo-global-group-head, .wbo-global-group-heading),
 .wbo-foreign-group-head {
     font-size: var(--wbo-dropdown-book-size, inherit) !important;
-    font-weight: 500 !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
     color: var(--wbo-dropdown-ink, inherit) !important;
     -webkit-text-fill-color: var(--wbo-dropdown-ink, inherit) !important;
     background-color: var(--wbo-dropdown-head-base, transparent) !important;
@@ -1540,21 +1542,29 @@ li.wbo-dd-dupe-hidden {
     flex: 0 1 auto;
 }
 
-/* WHY: host Select2 options add tall top/bottom padding; combined with title+sub rows it created huge vertical gaps between rows. */
-.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group):has(.wbo-s2-sub) {
-    padding-top: 3px !important;
-    padding-bottom: 3px !important;
+/* Unify vertical padding, minimum height, and line rhythm across rows with or without .wbo-s2-sub. */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group) {
+    box-sizing: border-box !important;
+    min-height: 32px !important;
+    padding-block: 5px !important;
+    line-height: 1.35 !important;
+    align-items: center;
 }
-.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) {
-    row-gap: 1px !important;
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-item {
+    display: flex;
+    align-items: center;
+    min-height: 22px;
+    width: 100%;
+    min-width: 0;
 }
-.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-title {
-    line-height: 1.25 !important;
-    margin: 0 !important;
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main {
+    display: inline-flex;
+    align-items: baseline;
+    line-height: 1.35;
 }
-.select2-dropdown[data-wbo-instance-role] .wbo-s2-main:has(> .wbo-s2-sub) > .wbo-s2-sub {
-    line-height: 1.15 !important;
-    margin: 0 !important;
+.select2-dropdown[data-wbo-instance-role] .wbo-s2-main > :is(.wbo-s2-title, .wbo-s2-sub) {
+    line-height: 1.35;
+    margin: 0;
 }
 
 .wbo-s2-right .wbo-s2-badge {

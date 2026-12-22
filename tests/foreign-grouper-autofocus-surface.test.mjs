@@ -172,3 +172,28 @@ test('30-dropdown-select2 softens outer borders and shadows without hardcoded co
     assert.doesNotMatch(css, /0 10px 28px rgba\(0, 0, 0, 0\.4\)/);
     assert.doesNotMatch(css, /0 8px 24px rgba\(0, 0, 0, 0\.35\)/);
 });
+
+test('30-dropdown-select2 unifies row rhythm, subtitle legibility, and group header weight', () => {
+    const css = read('styles/30-dropdown-select2.css');
+    assert.doesNotMatch(css, /\.select2-results__option:not\(\.select2-results__option--group\):has\(\.wbo-s2-sub\)/);
+    assert.doesNotMatch(css, /\.wbo-s2-main:has\(> \.wbo-s2-sub\) > \.wbo-s2-title\s*\{\s*line-height:\s*1\.25/);
+    assert.doesNotMatch(css, /\.wbo-s2-main:has\(> \.wbo-s2-sub\) > \.wbo-s2-sub\s*\{\s*line-height:\s*1\.15/);
+
+    const unifiedRow = css.match(/\/\* Unify vertical padding[\s\S]*?\.select2-dropdown\[data-wbo-instance-role\] \.select2-results__option:not\(\.select2-results__option--group\) \{([^}]*)\}/);
+    assert.ok(unifiedRow, 'expected unified Select2 option geometry rule');
+    assert.match(unifiedRow[1], /min-height:\s*32px !important;/);
+    assert.match(unifiedRow[1], /padding-block:\s*5px !important;/);
+    assert.match(unifiedRow[1], /line-height:\s*1\.35 !important;/);
+    assert.match(unifiedRow[1], /align-items:\s*center;/);
+    assert.doesNotMatch(unifiedRow[1], /display:\s*flex\s*!important/);
+
+    const subRule = css.match(/^\.wbo-s2-sub \{([^}]*)\}/m);
+    assert.ok(subRule, 'expected .wbo-s2-sub rule');
+    assert.match(subRule[1], /font-size:\s*0\.84em;/);
+    assert.match(subRule[1], /opacity:\s*0\.68;/);
+
+    const headRule = css.match(/\.select2-results__group\.wbo-dd-group-head:is\(\.wbo-global-group-head, \.wbo-global-group-heading\),\s*\.wbo-foreign-group-head \{([^}]*)\}/);
+    assert.ok(headRule, 'expected group heading rule');
+    assert.match(headRule[1], /font-weight:\s*600 !important;/);
+    assert.match(headRule[1], /line-height:\s*1\.35 !important;/);
+});
