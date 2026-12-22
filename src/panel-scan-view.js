@@ -263,37 +263,49 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
         if (signal.aborted || !modal.isConnected) return;
         if (!confirmed) { sync(); return; }
         deleting = true;
-        cancel.disabled = chatOption.disabled = true;
-        sync();
         const removed = [];
         let failed = 0;
-        for (const card of targets) {
-            if (signal.aborted) break;
-            remove.textContent = `正在删除 ${removed.length + failed + 1}/${targets.length}…`;
-            try {
-                const live = getCharactersInMemory().find(ch => ch?.avatar === card.avatar);
-                if (!live || parseCharacterImportTimestamp(live) !== card.timestamp) throw new Error('角色卡已变更');
-                await deleteCharacterCard(card.avatar, { deleteChats });
-                removed.push(card.avatar);
-            } catch {
-                failed++;
-            }
-        }
-        let message = `已删除 ${removed.length} 张角色卡。`;
-        if (failed) message += `${failed} 张未删除，请核对当前对话、角色卡变化或宿主状态。`;
+        let message = '';
         let refreshFailed = false;
-        if (removed.length) {
-            try {
-                await refreshCharacterList();
-                const { settings } = _callbacks.getState();
-                for (const avatar of removed) delete settings.cachedCharBindings[avatar];
-                await _callbacks.onRescan();
-            } catch {
-                refreshFailed = true;
-                message += '角色列表刷新失败，请刷新页面核对结果。';
+        try {
+            cancel.disabled = chatOption.disabled = true;
+            sync();
+            for (const card of targets) {
+                if (signal.aborted) break;
+                remove.textContent = `正在删除 ${removed.length + failed + 1}/${targets.length}…`;
+                try {
+                    const live = getCharactersInMemory().find(ch => ch?.avatar === card.avatar);
+                    if (!live || parseCharacterImportTimestamp(live) !== card.timestamp) throw new Error('角色卡已变更');
+                    await deleteCharacterCard(card.avatar, { deleteChats });
+                    removed.push(card.avatar);
+                } catch {
+                    failed++;
+                }
+            }
+            message = `已删除 ${removed.length} 张角色卡。`;
+            if (failed) message += `${failed} 张未删除，请核对当前对话、角色卡变化或宿主状态。`;
+            if (removed.length) {
+                try {
+                    await refreshCharacterList();
+                    const { settings } = _callbacks.getState();
+                    for (const avatar of removed) delete settings.cachedCharBindings[avatar];
+                    await _callbacks.onRescan();
+                } catch {
+                    refreshFailed = true;
+                    message += '角色列表刷新失败，请刷新页面核对结果。';
+                }
+            }
+        } catch (error) {
+            failed++;
+            message = `删除流程中断：${String(error?.message || error || '未知错误')}`;
+        } finally {
+            deleting = false;
+            if (modal.isConnected) {
+                cancel.disabled = false;
+                chatOption.disabled = false;
+                sync();
             }
         }
-        deleting = false;
         if (!signal.aborted) close();
         rerenderScanBody('shared', message, failed || refreshFailed ? 'error' : 'success');
     });
