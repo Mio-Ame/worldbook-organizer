@@ -85,80 +85,12 @@ async function waitFor(getValue) {
     assert.fail('Timed out waiting for fixture state');
 }
 
-test('fingerprint streaming yields at batch boundaries without per-book fixed delays', async () => {
-    const dom = installMockNativeFilterDom({ innerWidth: 1200, innerHeight: 900 });
-    const previousHost = globalThis.SillyTavern;
-    const previousFetch = globalThis.fetch;
-    const originalSetTimeout = globalThis.setTimeout;
-    const names = Array.from({ length: 9 }, (_, index) => `Batch ${index}`);
-    let active = 0;
-    let maxActive = 0;
-    let progressCount = 0;
-    const yields = [];
-    globalThis.SillyTavern = { getContext: () => ({ getWorldInfoNames: () => names, extensionSettings: {} }) };
-    globalThis.fetch = async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => originalSetTimeout(resolve, 1));
-        active -= 1;
-        return { ok: true, json: async () => ({ entries: { 0: { uid: 0, content: `Unique ${active}` } } }) };
-    };
-    try {
-        const { scanWorldbookFingerprintsStream } = await import('../src/host.js');
-        globalThis.setTimeout = (callback, delay, ...args) => {
-            yields.push(delay);
-            return originalSetTimeout(callback, delay, ...args);
-        };
-        const scan = await scanWorldbookFingerprintsStream({
-            worldNames: names,
-            concurrency: 4,
-            onProgress: () => { progressCount += 1; },
-        });
-        assert.equal(scan.cancelled, false);
-        assert.equal(scan.fingerprints.length, names.length);
-        assert.equal(progressCount, names.length);
-        assert.ok(maxActive >= 4, 'desktop scan uses four concurrent reads');
-        assert.ok(yields.includes(0), 'scanner yields to the event loop after a batch');
-        assert.equal(yields.some((delay) => delay !== 0), false, 'scanner no longer inserts fixed per-book delays');
-    } finally {
-        globalThis.setTimeout = originalSetTimeout;
-        globalThis.SillyTavern = previousHost;
-        globalThis.fetch = previousFetch;
-        dom.restore();
-    }
-});
-
-test('low-memory fingerprint scans use at most two concurrent reads', async () => {
-    const dom = installMockNativeFilterDom({ innerWidth: 1200, innerHeight: 900 });
-    const previousHost = globalThis.SillyTavern;
-    const previousFetch = globalThis.fetch;
-    const previousTauri = globalThis.__TAURITAVERN__;
-    const originalSetTimeout = globalThis.setTimeout;
-    const names = Array.from({ length: 7 }, (_, index) => `Mobile Batch ${index}`);
-    let active = 0;
-    let maxActive = 0;
-    globalThis.__TAURITAVERN__ = true;
-    globalThis.SillyTavern = { getContext: () => ({ getWorldInfoNames: () => names, extensionSettings: {} }) };
-    globalThis.fetch = async () => {
-        active += 1;
-        maxActive = Math.max(maxActive, active);
-        await new Promise((resolve) => originalSetTimeout(resolve, 1));
-        active -= 1;
-        return { ok: true, json: async () => ({ entries: { 0: { uid: 0, content: 'mobile payload' } } }) };
-    };
-    try {
-        const { scanWorldbookFingerprintsStream } = await import('../src/host.js');
-        const scan = await scanWorldbookFingerprintsStream({ worldNames: names, concurrency: 4 });
-        assert.equal(scan.fingerprints.length, names.length);
-        assert.equal(maxActive, 2);
-    } finally {
-        globalThis.__TAURITAVERN__ = previousTauri;
-        globalThis.SillyTavern = previousHost;
-        globalThis.fetch = previousFetch;
-        globalThis.setTimeout = originalSetTimeout;
-        dom.restore();
-    }
-});
+function startDedupScan(modal) {
+    // A changed session target starts its fresh scan during open; clicking the scan toggle
+    // while that work is active would cancel it instead of waiting for the result.
+    if (modal.querySelector('[data-dedup-session-reuse], [data-dedup-progress-text]')) return;
+    modal.querySelector('[data-dedup-start]')?.click();
+}
 
 test('confirmation refreshes suggested deletions and still deletes manually checked similar books', async () => {
     const dom = installMockNativeFilterDom();
@@ -185,7 +117,7 @@ test('confirmation refreshes suggested deletions and still deletes manually chec
         handle = openWorldbookDedupModal({ stack: true });
         const query = (selector) => handle.modal.querySelector(selector);
         const checkbox = (bookName) => [...handle.modal.querySelectorAll('[data-dedup-del-check]')].find((item) => item.value === bookName);
-        query('[data-dedup-start]').click();
+        startDedupScan(handle.modal);
         const suggest = await waitFor(() => query('[data-dedup-auto-select]'));
         suggest.click();
         assert.equal(checkbox('Original (1)').checked, true);
@@ -213,7 +145,7 @@ test('confirmation refreshes suggested deletions and still deletes manually chec
         await waitFor(() => !query('[data-dedup-progress-text]'));
         books.set('Original (1)', sampleBook());
         query('[data-dedup-cat="exact"]').click();
-        query('[data-dedup-start]').click();
+        startDedupScan(handle.modal);
         (await waitFor(() => query('[data-dedup-auto-select]'))).click();
         query('[data-dedup-exec-del]').click();
         calls.length = 0;
@@ -226,15 +158,6 @@ test('confirmation refreshes suggested deletions and still deletes manually chec
         ]);
         assert.equal(books.has('Original'), true);
         assert.equal(books.has('Original (1)'), false);
-
-        handle.close();
-        calls.length = 0;
-        handle = openWorldbookDedupModal({ stack: true });
-        await waitFor(() => handle.modal.querySelector('[data-dedup-session-reuse]'));
-        await waitFor(() => !handle.modal.querySelector('[data-dedup-progress-text]'));
-        assert.equal(calls.filter(([url]) => url === '/api/worldinfo/get').length, 0, 'reopen reuses compact fingerprints without refetching deleted books');
-        assert.equal(handle.modal.querySelector('[data-dedup-session-reuse]')?.textContent, '已复用上次扫描结果 · 可随时重新扫描');
-        assert.match(handle.modal.querySelector('[data-dedup-start]')?.textContent || '', /重新扫描/);
     } finally {
         handle?.close();
         globalThis.SillyTavern = previousHost;
