@@ -2712,7 +2712,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             await _callbacks.onRescan();
 
             if (failedItems.length === 0) {
-                closeSubModal({ overlay });
+                closeSubModal({ overlay, force: true });
                 showToast('success', `真实改名完成：成功 ${completedRenames.length} 本`);
                 return;
             }
@@ -2782,7 +2782,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
             chosen,
             (name) => Boolean(classification.byName.get(name)?.isCharBound),
         );
-        closeSubModal({ overlay });
+        closeSubModal({ overlay, force: true });
         await _callbacks.onMutation({ save: true });
         const extra = createdGroups.length > 0 ? `，新建分组：${createdGroups.join('、')}` : '';
         showToast('success', `已应用 ${appliedCount} 本世界书的显示名与分组${extra}`);

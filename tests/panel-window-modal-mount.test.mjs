@@ -267,3 +267,19 @@ test('source never passes closeSubModal directly as a click handler or calls it 
         assert.doesNotMatch(source, /\bcloseSubModal\s*\(\s*\)/, path);
     }
 });
+
+test('protected modals pass force:true when closing after confirmation or completion', () => {
+    const organizeSrc = readFileSync(new URL('../src/panel-organize.js', import.meta.url), 'utf8');
+    assert.match(organizeSrc, /if \(failedItems\.length === 0\) \{\s*closeSubModal\(\{ overlay, force: true \}\);/);
+    assert.match(organizeSrc, /closeSubModal\(\{ overlay, force: true \}\);\s*await _callbacks\.onMutation\(\{ save: true \}\);/);
+
+    const replaceSrc = readFileSync(new URL('../src/panel-character-replace.js', import.meta.url), 'utf8');
+    assert.match(replaceSrc, /if \(await mayDiscardDraft\(\)\) closeSubModal\(\{ overlay, force: true \}\);/);
+    assert.match(replaceSrc, /finished = true;\s*closeSubModal\(\{ overlay, force: true \}\);/);
+
+    const stitchSrc = readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+    assert.match(stitchSrc, /discardAllDirtyDrafts\(\);[\s\S]*?closeSubModal\(\{ overlay, force: true \}\);/);
+
+    const dialogsSrc = readFileSync(new URL('../src/panel-manager-dialogs.js', import.meta.url), 'utf8');
+    assert.match(dialogsSrc, /if \(overlay\.isConnected\) closeSubModal\(\{ overlay, force: true \}\);/);
+});
