@@ -71,6 +71,7 @@ export function createReplacementConfirmController({
                 prompt: true,
                 small: true,
                 autoHeight: true,
+                windowClass: 'wbo-replace-confirm-modal',
                 mountRoot: nativeDialog?.isConnected ? nativeDialog : document.body,
                 parentOverlay: currentParentOverlay?.isConnected ? currentParentOverlay : null,
                 onCleanup: () => cancel(false),

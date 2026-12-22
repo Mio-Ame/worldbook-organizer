@@ -283,3 +283,15 @@ test('protected modals pass force:true when closing after confirmation or comple
     const dialogsSrc = readFileSync(new URL('../src/panel-manager-dialogs.js', import.meta.url), 'utf8');
     assert.match(dialogsSrc, /if \(overlay\.isConnected\) closeSubModal\(\{ overlay, force: true \}\);/);
 });
+
+test('diffview modal desktop CSS excludes .is-resized and west/north resize keeps right/bottom anchor math', () => {
+    const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+    assert.match(
+        stitchCss,
+        /\.wbo-modal\.wbo-diffview-modal:not\(\.wbo-dedup-modal,\s*\[data-wbo-desktop-window\],\s*\.is-resized\)\s*\{[^}]*width:\s*min\(1040px,\s*92vw\) !important;[^}]*height:\s*82vh !important;/s,
+    );
+    const panelWindowSrc = readFileSync(new URL('../src/panel-window.js', import.meta.url), 'utf8');
+    assert.match(panelWindowSrc, /modal\.classList\.add\('is-resized'\);\s*modal\.style\.width = `\$\{nextW\}px`;\s*modal\.style\.height = `\$\{nextH\}px`;/);
+    assert.match(panelWindowSrc, /nextLeft = startRect\.right - nextW;/);
+    assert.match(panelWindowSrc, /nextTop = startRect\.bottom - nextH;/);
+});

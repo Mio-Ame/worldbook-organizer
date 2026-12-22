@@ -147,7 +147,7 @@ function compactBlockHtml(block, index, reader) {
 
 function compactReaderHtml(reader, key) {
     const { blocks, full } = reader;
-    const toggle = `<button type="button" class="wbo-compact-toggle" data-reader-action="full" aria-expanded="${full}">${full ? (blocks ? '仅看差异' : '收起') : '展开全文'}</button>`;
+    const toggle = `<button type="button" class="wbo-compact-toggle" data-reader-action="full" aria-expanded="${full}">${full ? (blocks ? '只看改动行' : '收起') : '展开完整正文'}</button>`;
     if (!blocks) {
         const preview = full ? reader.text : String(reader.text || '').split('\n').slice(0, 3).join('\n');
         return `<div class="wbo-compact-reader" data-compact-reader="${esc(key)}"><div class="wbo-compact-preview${full ? '' : ' is-preview'}">${esc(preview)}</div>${toggle}</div>`;
@@ -209,7 +209,16 @@ function comparisonMarkup(id, data, options = {}, readers = new Map(), includeCo
 }
 
 function expandCardButton(expandAttr, key, expanded = false) {
-    return `<button type="button" class="wbo-replace-expand-card" ${expandAttr}="${esc(key)}" aria-expanded="${expanded}">${expanded ? '收起差异' : '展开差异'}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+    return `<button type="button" class="wbo-replace-expand-card" ${expandAttr}="${esc(key)}" aria-expanded="${expanded}">${expanded ? '收起' : '展开'}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`;
+}
+
+function isLongSettingField(field, reader) {
+    const oldText = normalizeLineEndings(field.oldValue || '');
+    const newText = normalizeLineEndings(field.newValue || '');
+    const maxChars = Math.max(oldText.length, newText.length);
+    const maxLines = Math.max(oldText.split('\n').length, newText.split('\n').length);
+    const diffBlocks = Array.isArray(reader?.blocks) ? reader.blocks.length : 0;
+    return maxChars >= 240 || maxLines >= 6 || diffBlocks >= 6;
 }
 
 function replaceElementWithHtml(element, html) {
@@ -266,6 +275,9 @@ function renderFieldRow(field, selected, readers, registerComparison, renderComp
         readers.set(key, reader);
     }
     registerComparison(key, field.oldValue, field.newValue);
+    const bottomCollapse = isLongSettingField(field, reader)
+        ? `<div class="wbo-replace-setting-collapse-bar"><button type="button" class="wbo-replace-expand-card is-bottom-collapse" data-setting-collapse="${esc(field.field)}" aria-expanded="true">收起<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>`
+        : '';
     return `<article class="wbo-replace-setting-card">
         <header class="wbo-replace-detail-head">
             <strong>${esc(field.label)}</strong><span class="wbo-replace-section-status" data-status="modified">有修改</span>
@@ -273,7 +285,7 @@ function renderFieldRow(field, selected, readers, registerComparison, renderComp
             ${choiceButtons('settings', field.field, selected || 'new')}
             ${expandCardButton('data-setting-expand', field.field)}
         </header>
-        <div class="wbo-replace-setting-expanded" data-setting-body="${esc(field.field)}" hidden>${renderComparison(key)}</div>
+        <div class="wbo-replace-setting-expanded" data-setting-body="${esc(field.field)}" hidden>${renderComparison(key)}${bottomCollapse}</div>
     </article>`;
 }
 
@@ -658,7 +670,19 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             if (body) {
                 body.hidden = !body.hidden;
                 settingExpand.setAttribute('aria-expanded', String(!body.hidden));
-                settingExpand.firstChild.textContent = body.hidden ? '展开差异' : '收起差异';
+                settingExpand.firstChild.textContent = body.hidden ? '展开' : '收起';
+            }
+            return;
+        }
+        const settingCollapse = event.target.closest('[data-setting-collapse]');
+        if (settingCollapse && root.contains(settingCollapse)) {
+            const key = settingCollapse.dataset.settingCollapse;
+            const body = [...root.querySelectorAll('[data-setting-body]')].find(item => item.dataset.settingBody === key);
+            const toggle = [...root.querySelectorAll('[data-setting-expand]')].find(item => item.dataset.settingExpand === key);
+            if (body) body.hidden = true;
+            if (toggle) {
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.firstChild.textContent = '展开';
             }
             return;
         }
@@ -668,7 +692,7 @@ export function mountReplacementSections(root, { oldCard, newCard, parseTags, ui
             if (body) {
                 body.hidden = !body.hidden;
                 scriptExpand.setAttribute('aria-expanded', String(!body.hidden));
-                scriptExpand.firstChild.textContent = body.hidden ? '展开差异' : '收起差异';
+                scriptExpand.firstChild.textContent = body.hidden ? '展开' : '收起';
             }
             return;
         }

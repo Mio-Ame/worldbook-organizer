@@ -39,6 +39,7 @@ test('replacement confirmation mounts inside the native dialog and parent cleanu
         const pending = controller.open('确认替换角色？');
 
         assert.equal(openedOptions.mountRoot, nativeDialog);
+        assert.equal(openedOptions.windowClass, 'wbo-replace-confirm-modal');
         assert.equal(nativeDialog.children[0], openedOverlay);
         assert.equal(document.body.children.includes(openedOverlay), false);
 

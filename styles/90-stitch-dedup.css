@@ -4,8 +4,8 @@
    WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
 
 /* Workbench windows (stitch / diff): spacious desktop canvas, near-full mobile */
-.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]),
-.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window]) {
+.wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window], .is-resized),
+.wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window], .is-resized) {
     width: min(1040px, 92vw) !important;
     height: 82vh !important;
     max-height: calc(100svh - 24px);

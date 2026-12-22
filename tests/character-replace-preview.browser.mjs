@@ -959,3 +959,235 @@ test('mobile replace dialog disables transitions, measures unscaled native butto
     assert.ok(result.maxDrift <= 0.5, JSON.stringify(result));
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });
+
+test('desktop replace comparison resizes accurately without drift and fixes settings/view/footer/confirm styles', { timeout: 45000 }, async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    await resetAndBoot(cdp, base, { viewport: VIEWPORTS.desktop, seed: createDefaultSeed({
+        characters: [
+            {
+                avatar: 'old.png',
+                name: '旧卡',
+                chat: '原聊天',
+                data: {
+                    name: '旧卡',
+                    description: Array.from({ length: 8 }, (_, i) => `旧角色描述第${i + 1}行，足够长以触发底部收起按钮。`).join('\n'),
+                    first_mes: '旧版开场白第一行\n共同行\n旧版末尾',
+                    extensions: { world: '旧书' },
+                },
+            },
+        ],
+        characterId: 0,
+        selected_world_info: [],
+        worldbooks: {
+            旧书: { entries: { 0: { uid: 0, comment: '旧稿', content: '旧正文', key: ['旧触发'] } } },
+        },
+    }) });
+
+    await cdp.evalFn(() => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'popup wbo-replace-desktop-fixture';
+        dialog.style.cssText = 'position:fixed; inset:0; width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:16px; text-align:center; font-size:20px; border:0; background:transparent;';
+        dialog.innerHTML = '<h3>替换角色</h3><div class="popup-controls"><div class="menu_button">从 URL 替换</div><div class="menu_button">从文件替换</div><div class="menu_button popup-button-cancel">否</div></div>';
+        document.body.append(dialog);
+        dialog.showModal();
+        window.pickDesktopFixtureCard = () => {
+            const incoming = {
+                spec: 'chara_card_v2',
+                spec_version: '2.0',
+                data: {
+                    name: '新卡',
+                    description: Array.from({ length: 8 }, (_, i) => `新角色描述第${i + 1}行，足够长以触发底部收起按钮。`).join('\n'),
+                    first_mes: '新版开场白第一行\n共同行\n新版末尾',
+                    personality: '新性格',
+                    character_book: { entries: [{ uid: 0, comment: '旧稿', content: '新正文', key: ['旧触发'] }] },
+                    extensions: {
+                        regex_scripts: [{ id: 'rx-1', scriptName: '脚本一', findRegex: 'a', replaceString: 'b' }],
+                    },
+                },
+            };
+            const input = dialog.querySelector('[data-wbo-replace-import]');
+            const dt = new DataTransfer();
+            dt.items.add(new File([JSON.stringify(incoming)], 'new.json', { type: 'application/json' }));
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+    });
+
+    await waitForCondition(cdp, () => !!document.querySelector('.wbo-replace-desktop-fixture [data-wbo-replace-import]'));
+    await cdp.evalFn(() => window.pickDesktopFixtureCard());
+    await waitForCondition(cdp, () => !!document.querySelector('.wbo-replace-comparison [data-replace-section-tab="settings"]'));
+
+    // 1. Desktop resize checks (west, east, north, south) — width/height must track pointer and keep opposite edge anchored
+    const resizeCheck = await cdp.evalFn(async () => {
+        const modal = document.querySelector('.wbo-replace-comparison');
+        const dispatchDrag = async (dir, dx, dy) => {
+            const edge = modal.querySelector(`.wbo-resize-edge[data-resize-dir="${dir}"]`);
+            const r = edge.getBoundingClientRect();
+            const before = modal.getBoundingClientRect();
+            const x0 = Math.round(r.left + r.width / 2);
+            const y0 = Math.round(r.top + r.height / 2);
+            edge.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x0, clientY: y0, bubbles: true, cancelable: true }));
+            edge.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x0 + dx, clientY: y0 + dy, bubbles: true, cancelable: true }));
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const after = modal.getBoundingClientRect();
+            edge.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x0 + dx, clientY: y0 + dy, bubbles: true, cancelable: true }));
+            return { before, after, resized: modal.classList.contains('is-resized') };
+        };
+        const west = await dispatchDrag('w', 90, 0);
+        const east = await dispatchDrag('e', -60, 0);
+        const north = await dispatchDrag('n', 0, 70);
+        const south = await dispatchDrag('s', 0, -50);
+        return {
+            west: { dw: Math.round(west.after.width - west.before.width), rightDrift: Math.abs(west.after.right - west.before.right), resized: west.resized },
+            east: { dw: Math.round(east.after.width - east.before.width), leftDrift: Math.abs(east.after.left - east.before.left) },
+            north: { dh: Math.round(north.after.height - north.before.height), bottomDrift: Math.abs(north.after.bottom - north.before.bottom) },
+            south: { dh: Math.round(south.after.height - south.before.height), topDrift: Math.abs(south.after.top - south.before.top) },
+        };
+    });
+    assert.equal(resizeCheck.west.resized, true, JSON.stringify(resizeCheck));
+    assert.ok(Math.abs(resizeCheck.west.dw - (-90)) <= 2, JSON.stringify(resizeCheck));
+    assert.ok(resizeCheck.west.rightDrift <= 1.5, JSON.stringify(resizeCheck));
+    assert.ok(Math.abs(resizeCheck.east.dw - (-60)) <= 2, JSON.stringify(resizeCheck));
+    assert.ok(resizeCheck.east.leftDrift <= 1.5, JSON.stringify(resizeCheck));
+    assert.ok(Math.abs(resizeCheck.north.dh - (-70)) <= 2, JSON.stringify(resizeCheck));
+    assert.ok(resizeCheck.north.bottomDrift <= 1.5, JSON.stringify(resizeCheck));
+    assert.ok(Math.abs(resizeCheck.south.dh - (-50)) <= 2, JSON.stringify(resizeCheck));
+    assert.ok(resizeCheck.south.topDrift <= 1.5, JSON.stringify(resizeCheck));
+
+    // 2 & 5. Footer natural button widths & keep-avatar aligned left
+    const footerCheck = await cdp.evalFn(() => {
+        const footer = document.querySelector('.wbo-replace-comparison .wbo-modal-footer');
+        const keep = footer.querySelector('.wbo-replace-keep-avatar');
+        const merge = footer.querySelector('[data-wbo-replace-merge]');
+        const confirm = footer.querySelector('[data-wbo-replace-confirm]');
+        const fr = footer.getBoundingClientRect();
+        const kr = keep.getBoundingClientRect();
+        const mr = merge.getBoundingClientRect();
+        const cr = confirm.getBoundingClientRect();
+        return {
+            display: getComputedStyle(footer).display,
+            keepLeft: kr.left - fr.left,
+            mergeWidthRatio: mr.width / fr.width,
+            confirmWidthRatio: cr.width / fr.width,
+            rightGap: fr.right - cr.right,
+            noOverlap: kr.right < mr.left && mr.right < cr.left,
+        };
+    });
+    assert.equal(footerCheck.display, 'flex', JSON.stringify(footerCheck));
+    assert.ok(footerCheck.noOverlap, JSON.stringify(footerCheck));
+    assert.ok(footerCheck.mergeWidthRatio < 0.35 && footerCheck.confirmWidthRatio < 0.35, JSON.stringify(footerCheck));
+
+    // 3 & 5. Greetings view: view-switch 4 buttons aligned & decision right-aligned
+    await cdp.clickSelector('[data-replace-section-tab="greetings"]');
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-section-body="greetings"]:not([hidden]) .wbo-replace-view-switch'));
+    const greetingCheck = await cdp.evalFn(() => {
+        const btns = [...document.querySelectorAll('[data-replace-section-body="greetings"] .wbo-replace-view-switch > button')];
+        const rects = btns.map(b => {
+            const r = b.getBoundingClientRect();
+            return { text: b.textContent.trim(), left: r.left, right: r.right, top: r.top, height: r.height, midY: r.top + r.height / 2 };
+        });
+        const decision = document.querySelector('.wbo-greeting-decision');
+        const decisionLabel = decision.querySelector('.wbo-greeting-decision-label');
+        const decisionActions = decision.querySelector('.wbo-replace-content-actions');
+        const dr = decision.getBoundingClientRect();
+        const lr = decisionLabel.getBoundingClientRect();
+        const ar = decisionActions.getBoundingClientRect();
+        const heights = rects.map(r => r.height);
+        const midYs = rects.map(r => r.midY);
+        const overlaps = rects.some((r, i) => i > 0 && r.left < rects[i - 1].right - 0.5);
+        return {
+            count: rects.length,
+            heightSpread: Math.max(...heights) - Math.min(...heights),
+            midYSpread: Math.max(...midYs) - Math.min(...midYs),
+            overlaps,
+            decisionJustify: getComputedStyle(decision).justifyContent,
+            decisionGap: Math.round(ar.left - lr.right),
+            decisionRightGap: Math.round(dr.right - ar.right),
+        };
+    });
+    assert.equal(greetingCheck.count, 4, JSON.stringify(greetingCheck));
+    assert.ok(greetingCheck.heightSpread <= 1, JSON.stringify(greetingCheck));
+    assert.ok(greetingCheck.midYSpread <= 1, JSON.stringify(greetingCheck));
+    assert.equal(greetingCheck.overlaps, false, JSON.stringify(greetingCheck));
+    assert.ok(['flex-end', 'flow-end'].includes(greetingCheck.decisionJustify), JSON.stringify(greetingCheck));
+    assert.ok(greetingCheck.decisionGap >= 10 && greetingCheck.decisionGap <= 14, JSON.stringify(greetingCheck));
+    assert.ok(greetingCheck.decisionRightGap <= 16, JSON.stringify(greetingCheck));
+
+    // 2 & 4. Settings view: transparent non-sticky .wbo-settings-filters, batch preset unobstructed, tiered labels & bottom collapse
+    await cdp.clickSelector('[data-replace-section-tab="settings"]');
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-section-body="settings"]:not([hidden]) .wbo-settings-filter-row'));
+    const settingsCheck = await cdp.evalFn(() => {
+        const row = document.querySelector('.wbo-settings-filter-row');
+        const filters = row.querySelector('.wbo-settings-filters');
+        const batchOld = row.querySelector('[data-batch-preset="settings-old"]');
+        const fr = filters.getBoundingClientRect();
+        const br = batchOld.getBoundingClientRect();
+        const expandBtn = document.querySelector('[data-setting-expand="description"]');
+        expandBtn.click();
+        const body = document.querySelector('[data-setting-body="description"]');
+        const readerToggle = body.querySelector('[data-reader-action="full"]');
+        const collapseBtn = body.querySelector('[data-setting-collapse="description"]');
+        const beforeCollapse = {
+            expandText: expandBtn.firstChild.textContent,
+            readerText: readerToggle.textContent,
+            hasCollapse: Boolean(collapseBtn),
+            expandBorderWidth: getComputedStyle(expandBtn).borderTopWidth,
+            readerBorderWidth: getComputedStyle(readerToggle).borderTopWidth,
+        };
+        collapseBtn.click();
+        return {
+            filtersBg: getComputedStyle(filters).backgroundColor,
+            filtersPosition: getComputedStyle(filters).position,
+            rowPosition: getComputedStyle(row).position,
+            batchUnobstructed: br.left >= fr.right - 0.5 || br.top >= fr.bottom - 0.5,
+            beforeCollapse,
+            afterHidden: body.hidden,
+            afterExpandText: expandBtn.firstChild.textContent,
+        };
+    });
+    assert.equal(settingsCheck.filtersPosition, 'static', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.filtersBg, 'rgba(0, 0, 0, 0)', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.rowPosition, 'sticky', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.batchUnobstructed, true, JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.beforeCollapse.expandText, '收起', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.beforeCollapse.readerText, '展开完整正文', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.beforeCollapse.hasCollapse, true, JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.beforeCollapse.expandBorderWidth, '1px', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.beforeCollapse.readerBorderWidth, '1px', JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.afterHidden, true, JSON.stringify(settingsCheck));
+    assert.equal(settingsCheck.afterExpandText, '展开', JSON.stringify(settingsCheck));
+
+    // 6. Confirm modal isolation inside centered oversized native <dialog>
+    await cdp.clickSelector('[data-replace-section-tab="settings"]');
+    await cdp.clickSelector('[data-batch-preset="settings-old"]');
+    await cdp.clickSelector('.wbo-replace-comparison .wbo-modal-close');
+    await waitForCondition(cdp, () => !!document.querySelector('.wbo-replace-confirm-modal'));
+    const confirmCheck = await cdp.evalFn(() => {
+        const modal = document.querySelector('.wbo-replace-confirm-modal');
+        const msg = modal.querySelector('.wbo-replace-message');
+        const footer = modal.querySelector('.wbo-modal-footer');
+        const body = modal.querySelector('.wbo-modal-body');
+        const fr = footer.getBoundingClientRect();
+        const mr = msg.getBoundingClientRect();
+        return {
+            modalTextAlign: getComputedStyle(modal).textAlign,
+            msgTextAlign: getComputedStyle(msg).textAlign,
+            msgFontSize: getComputedStyle(msg).fontSize,
+            footerTopBorder: getComputedStyle(footer).borderTopWidth,
+            alignedLeft: Math.abs(fr.left - mr.left) <= 1,
+            alignedRight: Math.abs(fr.right - mr.right) <= 1,
+            bodyPaddingLeft: getComputedStyle(body).paddingLeft,
+        };
+    });
+    assert.equal(confirmCheck.modalTextAlign, 'left', JSON.stringify(confirmCheck));
+    assert.equal(confirmCheck.msgTextAlign, 'left', JSON.stringify(confirmCheck));
+    assert.equal(confirmCheck.msgFontSize, '13px', JSON.stringify(confirmCheck));
+    assert.equal(confirmCheck.footerTopBorder, '1px', JSON.stringify(confirmCheck));
+    assert.ok(confirmCheck.alignedLeft && confirmCheck.alignedRight, JSON.stringify(confirmCheck));
+    await cdp.clickSelector('[data-replace-cf-cancel]');
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+});

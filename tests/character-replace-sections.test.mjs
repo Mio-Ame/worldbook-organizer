@@ -648,7 +648,7 @@ test('CRLF-only greeting changes and association comparisons stay unchanged', t 
         targetBook: { entries: { 7: { comment: '条目' } } },
     });
     assert.equal(view.getCounts().greetings, 0);
-    assert.doesNotMatch(root.textContent, /关联条目变化|展开全文/);
+    assert.doesNotMatch(root.textContent, /关联条目变化|展开完整正文|展开全文/);
 });
 
 test('pure deletion keeps a soft diff row without a full-row mark', t => {
@@ -862,4 +862,61 @@ test('dense one-sided greeting is fully visible by default without an expand con
     assert.ok(emptySummary.classList.contains('is-empty'));
     assert.equal(emptySummary.parentElement.hasAttribute('open'), false);
     assert.equal(emptySummary.parentElement.hidden, true, 'zero-count groups stay hidden in the all filter');
+});
+
+test('replace section labels use tiered copy and long setting fields render a bottom collapse button', t => {
+    const longOld = Array.from({ length: 8 }, (_, index) => `旧角色描述第${index + 1}行：这是一段用于测试长文底部收起入口的描述内容。`).join('\n');
+    const longNew = Array.from({ length: 8 }, (_, index) => `新角色描述第${index + 1}行：这是一段用于测试长文底部收起入口的更新内容。`).join('\n');
+    const { root } = mountGreetingDom(t,
+        { first_mes: 'same', description: longOld, personality: '旧性格' },
+        { first_mes: 'same', description: longNew, personality: '新性格' });
+    const settings = root.querySelector('[data-replace-section-body="settings"]');
+    const descExpand = settings.querySelector('[data-setting-expand="description"]');
+    const descBody = settings.querySelector('[data-setting-body="description"]');
+    const descCollapse = settings.querySelector('[data-setting-collapse="description"]');
+    const shortCollapse = settings.querySelector('[data-setting-collapse="personality"]');
+    const readerToggle = descBody.querySelector('[data-reader-action="full"]');
+
+    assert.equal(descExpand.firstChild.textContent, '展开');
+    assert.equal(readerToggle.textContent, '展开完整正文');
+    assert.ok(descCollapse, 'long setting fields must provide a bottom collapse button');
+    assert.equal(shortCollapse, null, 'short setting fields should not add a redundant bottom collapse button');
+
+    descExpand.click();
+    assert.equal(descBody.hidden, false);
+    assert.equal(descExpand.getAttribute('aria-expanded'), 'true');
+    assert.equal(descExpand.firstChild.textContent, '收起');
+
+    readerToggle.click();
+    const expandedToggle = descBody.querySelector('[data-reader-action="full"]');
+    assert.equal(expandedToggle.textContent, '只看改动行');
+    assert.equal(expandedToggle.getAttribute('aria-expanded'), 'true');
+
+    descCollapse.click();
+    assert.equal(descBody.hidden, true);
+    assert.equal(descExpand.getAttribute('aria-expanded'), 'false');
+    assert.equal(descExpand.firstChild.textContent, '展开');
+});
+
+test('character replace CSS keeps resize unlock, transparent sticky filter row, aligned toggles, footer layout and confirm isolation', () => {
+    const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+    assert.match(stitchCss, /\.wbo-modal\.wbo-diffview-modal:not\(\.wbo-dedup-modal,\s*\[data-wbo-desktop-window\],\s*\.is-resized\)/);
+
+    const css = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    const settingsFiltersBlock = css.match(/\.wbo-settings-filters\s*\{[^}]*\}/s)?.[0] || '';
+    assert.match(settingsFiltersBlock, /background:\s*transparent/);
+    assert.doesNotMatch(settingsFiltersBlock, /position:\s*sticky/);
+    assert.match(css, /\.wbo-settings-filter-row\s*\{[^}]*position:\s*sticky[^}]*justify-content:\s*space-between/s);
+    assert.match(css, /\.wbo-replace-comparison \.wbo-settings-filter,\s*\.wbo-replace-comparison \.wbo-replace-batch-presets > button\s*\{[^}]*appearance:\s*none/s);
+    assert.match(css, /\.wbo-replace-view-switch\s*\{[^}]*align-items:\s*center[^}]*flex-wrap:\s*nowrap/s);
+    assert.match(css, /\.wbo-replace-comparison \.wbo-replace-view-switch > button\s*\{[^}]*min-height:\s*25px[^}]*padding:\s*2px 8px[^}]*appearance:\s*none/s);
+    assert.match(css, /\.wbo-replace-comparison \.wbo-replace-expand-card,\s*\.wbo-replace-comparison \.wbo-compact-toggle\s*\{[^}]*border-radius:\s*999px/s);
+    assert.match(css, /\.wbo-replace-comparison\.wbo-modal \.wbo-modal-footer\s*\{[^}]*display:\s*flex !important[^}]*justify-content:\s*flex-end/s);
+    assert.match(css, /\.wbo-replace-comparison \.wbo-replace-choice\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--wbo-st-active\)[^}]*color:\s*var\(--wbo-st-active-fg\)/s);
+    assert.match(css, /@media \(min-width: 768px\)\s*\{\s*\.wbo-replace-comparison \.wbo-replace-view-switch > button\[data-mode="dual"\]\s*\{\s*display:\s*inline-flex;\s*\}\s*\.wbo-greeting-decision\s*\{[^}]*justify-content:\s*flex-end/s);
+    assert.match(css, /\.wbo-modal\.wbo-replace-confirm-modal\s*\{[^}]*text-align:\s*left !important/s);
+    assert.match(css, /\.wbo-modal\.wbo-replace-confirm-modal \.wbo-modal-footer\.wbo-footer-pair\s*\{[^}]*border-top:\s*1px solid var\(--wbo-border\)/s);
+
+    const confirmBlock = css.slice(css.indexOf('.wbo-modal.wbo-replace-confirm-modal'));
+    assert.doesNotMatch(confirmBlock, /#[\da-f]{3,8}\b|rgba?\(|hsla?\(/i, 'confirm modal isolation rules must use CSS variables only');
 });
