@@ -44,6 +44,9 @@ function placeOverlayAboveOpenPanels(overlay) {
     panels.sort((a, b) => {
         if (a === overlay) return 1;
         if (b === overlay) return -1;
+        const stackA = _subModalStack.indexOf(a);
+        const stackB = _subModalStack.indexOf(b);
+        if (stackA >= 0 && stackB >= 0 && stackA !== stackB) return stackA - stackB;
         const za = Number.parseInt(a.style.zIndex || getComputedStyle(a).zIndex, 10) || 10010;
         const zb = Number.parseInt(b.style.zIndex || getComputedStyle(b).zIndex, 10) || 10010;
         return za - zb;
@@ -95,6 +98,11 @@ function placeOverlayAboveOpenPanels(overlay) {
 }
 
 function bringOverlayToFront(overlay) {
+    const stackIndex = _subModalStack.indexOf(overlay);
+    if (stackIndex >= 0 && stackIndex < _subModalStack.length - 1) {
+        _subModalStack.splice(stackIndex, 1);
+        _subModalStack.push(overlay);
+    }
     placeOverlayAboveOpenPanels(overlay);
 }
 
@@ -615,14 +623,10 @@ function isLivePopup(el) {
 function removeStaleSubModalOverlay(overlay) {
     if (!(overlay instanceof HTMLElement)) return;
     if (overlay.classList.contains('wbo-prompt-overlay') || overlay.id === PROMPT_OVERLAY_ID) {
-        closeInlinePrompt();
+        closeInlinePromptForOverlay(overlay);
         if (!overlay.isConnected) return;
     }
-    const idx = _subModalStack.indexOf(overlay);
-    if (idx >= 0) _subModalStack.splice(idx, 1);
-    cleanupOverlayWindowControls(overlay);
-    overlay.remove();
-    syncHeavyModalLayers();
+    closeSubModal({ overlay, force: true });
 }
 
 function healTapBlockerAt(target) {
@@ -635,9 +639,9 @@ function healTapBlockerAt(target) {
         }
         return;
     }
-    const backdrop = element.closest('.wbo-vis-backdrop, .wbo-mp-backdrop');
+    const backdrop = element.closest('.wbo-vis-backdrop, .wbo-mp-backdrop, .weg-modal-backdrop');
     if (!backdrop) return;
-    const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
+    const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover, .weg-modal');
     if (isLivePopup(popover)) return;
     try { backdrop.dispatchEvent(new Event('wbo:popover-close')); } catch { /* ignore */ }
     backdrop.remove();
@@ -1487,6 +1491,93 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
 /** @type {HTMLElement[]} */
 const _subModalStack = [];
+const _subModalParents = new WeakMap();
+const _subModalChildren = new WeakMap();
+
+function linkSubModalParent(parentOverlay, childOverlay) {
+    if (!(parentOverlay instanceof HTMLElement) || !(childOverlay instanceof HTMLElement) || parentOverlay === childOverlay) return;
+    _subModalParents.set(childOverlay, parentOverlay);
+    let children = _subModalChildren.get(parentOverlay);
+    if (!children) {
+        children = new Set();
+        _subModalChildren.set(parentOverlay, children);
+    }
+    children.add(childOverlay);
+}
+
+function isOverlayWithin(overlay, ancestor) {
+    let current = overlay;
+    const seen = new Set();
+    while (current instanceof HTMLElement && !seen.has(current)) {
+        if (current === ancestor) return true;
+        seen.add(current);
+        current = _subModalParents.get(current);
+    }
+    return false;
+}
+
+function subModalDepth(overlay) {
+    let depth = 0;
+    let current = overlay;
+    const seen = new Set();
+    while ((current = _subModalParents.get(current)) && !seen.has(current)) {
+        seen.add(current);
+        depth += 1;
+    }
+    return depth;
+}
+
+function unlinkSubModal(overlay) {
+    const parent = _subModalParents.get(overlay);
+    if (parent instanceof HTMLElement) {
+        const children = _subModalChildren.get(parent);
+        children?.delete(overlay);
+        if (children?.size === 0) _subModalChildren.delete(parent);
+    }
+    _subModalParents.delete(overlay);
+    const children = _subModalChildren.get(overlay);
+    if (children) {
+        for (const child of children) _subModalParents.delete(child);
+        _subModalChildren.delete(overlay);
+    }
+}
+
+function clearSubModalHostMarker(dialog) {
+    if (!(dialog instanceof HTMLElement) || dialog.tagName !== 'DIALOG' || !dialog.classList.contains('wbo-submodal-host')) return;
+    if (![...dialog.children].some((child) => child.classList?.contains('wbo-submodal-overlay') || child.classList?.contains('wbo-mp-backdrop'))) {
+        dialog.classList.remove('wbo-submodal-host');
+    }
+}
+
+function removeSubModalOverlay(overlay) {
+    if (!(overlay instanceof HTMLElement)) return;
+    const hostDialog = overlay.closest?.('dialog') || null;
+    const index = _subModalStack.indexOf(overlay);
+    if (index >= 0) _subModalStack.splice(index, 1);
+    cleanupOverlayWindowControls(overlay);
+    unlinkSubModal(overlay);
+    overlay.remove();
+    clearSubModalHostMarker(hostDialog);
+}
+
+function bindPromptViewportHeight(overlay) {
+    const viewport = globalThis.visualViewport;
+    const syncHeight = () => {
+        const height = Number(viewport?.height) || Number(globalThis.innerHeight) || 0;
+        const top = Number(viewport?.offsetTop) || 0;
+        overlay.style.setProperty('--wbo-prompt-viewport-height', `${height}px`);
+        overlay.style.setProperty('--wbo-prompt-viewport-top', `${top}px`);
+    };
+    syncHeight();
+    viewport?.addEventListener?.('resize', syncHeight, { passive: true });
+    viewport?.addEventListener?.('scroll', syncHeight, { passive: true });
+    globalThis.addEventListener?.('resize', syncHeight, { passive: true });
+    return () => {
+        viewport?.removeEventListener?.('resize', syncHeight);
+        viewport?.removeEventListener?.('scroll', syncHeight);
+        globalThis.removeEventListener?.('resize', syncHeight);
+    };
+}
 
 /** Resolve the best mounted surface for a modal, preserving nested and native top-layer dialogs. */
 function resolveModalMountRoot(explicitMountRoot) {
@@ -1589,6 +1680,8 @@ function syncHeavyModalLayers() {
 }
 
 let _finishInlinePrompt = null;
+let _inlinePromptOverlay = null;
+let _inlinePromptOwnerOverlay = null;
 
 function closeInlinePrompt() {
     if (_finishInlinePrompt) {
@@ -1597,9 +1690,30 @@ function closeInlinePrompt() {
     }
     const promptOverlay = document.getElementById(PROMPT_OVERLAY_ID);
     if (promptOverlay) {
+        const hostDialog = promptOverlay.closest?.('dialog') || null;
         cleanupOverlayWindowControls(promptOverlay);
         promptOverlay.remove();
+        clearSubModalHostMarker(hostDialog);
     }
+    _inlinePromptOverlay = null;
+    _inlinePromptOwnerOverlay = null;
+}
+
+function closeInlinePromptForOverlay(overlay) {
+    if (!_inlinePromptOverlay) return;
+    if (_inlinePromptOverlay === overlay || (_inlinePromptOwnerOverlay && isOverlayWithin(_inlinePromptOwnerOverlay, overlay))) {
+        closeInlinePrompt();
+    }
+}
+
+function collectSubModalDescendants(overlay, result = [], seen = new Set()) {
+    if (!(overlay instanceof HTMLElement) || seen.has(overlay)) return result;
+    seen.add(overlay);
+    for (const child of _subModalChildren.get(overlay) || []) {
+        collectSubModalDescendants(child, result, seen);
+        result.push(child);
+    }
+    return result;
 }
 
 function closeSubModal(opts = null) {
@@ -1610,13 +1724,24 @@ function closeSubModal(opts = null) {
         // WHY: Replacing tools or closing the manager must never destroy an unanswered draft decision.
         const protectedOverlays = opts.force ? [] : [...candidates].filter((el) => subModalCloseProtection.get(el)?.isProtected());
         const retained = new Set(protectedOverlays);
-        if (protectedOverlays.length === 0) closeInlinePrompt();
-        for (const el of candidates) {
-            if (retained.has(el) || (retained.size && el.classList.contains('wbo-prompt-overlay'))) continue;
-            const index = _subModalStack.indexOf(el);
-            if (index >= 0) _subModalStack.splice(index, 1);
-            cleanupOverlayWindowControls(el);
-            el.remove();
+        for (const protectedOverlay of protectedOverlays) {
+            let parent = _subModalParents.get(protectedOverlay);
+            while (parent instanceof HTMLElement && !retained.has(parent)) {
+                retained.add(parent);
+                parent = _subModalParents.get(parent);
+            }
+        }
+        const promptOwnerRetained = _inlinePromptOwnerOverlay
+            && [...retained].some((ancestor) => isOverlayWithin(_inlinePromptOwnerOverlay, ancestor));
+        if (!promptOwnerRetained) closeInlinePrompt();
+        const removalOrder = [...candidates].sort((a, b) => (
+            subModalDepth(b) - subModalDepth(a)
+            || _subModalStack.indexOf(b) - _subModalStack.indexOf(a)
+        ));
+        const retainedPromptOverlay = promptOwnerRetained ? _inlinePromptOverlay : null;
+        for (const overlay of removalOrder) {
+            if (retained.has(overlay) || overlay === retainedPromptOverlay) continue;
+            removeSubModalOverlay(overlay);
         }
         prunePreviewCacheAfterSubModal();
         if (opts.requestProtected) subModalCloseProtection.get(protectedOverlays.at(-1))?.requestClose();
@@ -1632,20 +1757,43 @@ function closeSubModal(opts = null) {
             return;
         }
     }
-    closeInlinePrompt();
     if (specific) {
-        const idx = _subModalStack.lastIndexOf(specific);
-        if (idx >= 0) _subModalStack.splice(idx, 1);
-        cleanupOverlayWindowControls(specific);
-        specific.remove();
+        const ownProtection = subModalCloseProtection.get(specific);
+        if (ownProtection?.isProtected() && !opts?.force) {
+            ownProtection.requestClose();
+            return;
+        }
+        const descendants = collectSubModalDescendants(specific);
+        if (!opts?.force) {
+            const protectedChild = descendants.find((child) => subModalCloseProtection.get(child)?.isProtected());
+            if (protectedChild) {
+                subModalCloseProtection.get(protectedChild)?.requestClose();
+                return;
+            }
+        }
+        closeInlinePromptForOverlay(specific);
+        for (const child of descendants) removeSubModalOverlay(child);
+        removeSubModalOverlay(specific);
     } else if (_subModalStack.length > 0) {
         const top = _subModalStack.pop();
-        cleanupOverlayWindowControls(top);
-        top?.remove();
+        if (top) {
+            const descendants = collectSubModalDescendants(top);
+            if (!opts?.force) {
+                const protectedChild = descendants.find((child) => subModalCloseProtection.get(child)?.isProtected());
+                if (protectedChild) {
+                    subModalCloseProtection.get(protectedChild)?.requestClose();
+                    _subModalStack.push(top);
+                    return;
+                }
+            }
+            closeInlinePromptForOverlay(top);
+            for (const child of descendants) removeSubModalOverlay(child);
+            removeSubModalOverlay(top);
+        }
     } else {
+        closeInlinePrompt();
         const el = document.getElementById(SUBMODAL_OVERLAY_ID);
-        cleanupOverlayWindowControls(el);
-        el?.remove();
+        if (el) removeSubModalOverlay(el);
     }
     if (_subModalStack.length === 0) {
         prunePreviewCacheAfterSubModal();
@@ -1662,8 +1810,11 @@ function closeSubModal(opts = null) {
  * with no interactive child (or no visible box) are touched, so open dialogs are never closed.
  */
 function sweepStaleTapLayers() {
-    for (const backdrop of document.querySelectorAll('.wbo-vis-backdrop, .wbo-mp-backdrop')) {
-        const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover');
+    for (const overlay of [..._subModalStack].reverse()) {
+        if (!overlay?.isConnected) closeSubModal({ overlay, force: true });
+    }
+    for (const backdrop of document.querySelectorAll('.wbo-vis-backdrop, .wbo-mp-backdrop, .weg-modal-backdrop')) {
+        const popover = backdrop.querySelector('.wbo-modal, .wbo-mp-popover, .wbo-vis-popover, .wbo-book-more-popover, .weg-modal');
         if (isLivePopup(popover)) continue;
         try { backdrop.dispatchEvent(new Event('wbo:popover-close')); } catch { /* ignore */ }
         backdrop.remove();
@@ -1697,10 +1848,14 @@ function openInlineTextPrompt({
             if (settled) return;
             settled = true;
             _finishInlinePrompt = null;
+            _inlinePromptOverlay = null;
+            _inlinePromptOwnerOverlay = null;
             promptLifecycle.abort();
             document.removeEventListener('keydown', onEsc, true);
+            const hostDialog = overlay.closest?.('dialog') || null;
             cleanupOverlayWindowControls(overlay);
             overlay.remove();
+            clearSubModalHostMarker(hostDialog);
             resolve(val);
         };
 
@@ -1740,13 +1895,24 @@ function openInlineTextPrompt({
 
         overlay.appendChild(modal);
         const resolvedMountRoot = resolveModalMountRoot(mountRoot);
+        const currentParent = _subModalStack.at(-1);
+        _inlinePromptOwnerOverlay = currentParent?.isConnected && currentParent.parentElement === resolvedMountRoot
+            ? currentParent
+            : null;
+        _inlinePromptOverlay = overlay;
         resolvedMountRoot.appendChild(overlay);
+        const hostDialog = overlay.closest?.('dialog') || null;
+        hostDialog?.classList.add('wbo-submodal-host');
         placeOverlayAboveOpenPanels(overlay);
 
         bindDrawerSafeBubbleGuard(overlay);
         bindDrawerSafeBubbleGuard(modal);
         const promptWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { ensureVisibleOnMount: true });
-        _modalWindowCleanupMap.set(modal, promptWinCleanup);
+        const cleanupPromptViewport = bindPromptViewportHeight(overlay);
+        _modalWindowCleanupMap.set(modal, () => {
+            cleanupPromptViewport?.();
+            promptWinCleanup?.();
+        });
 
         const input = modal.querySelector('#wbo-inline-prompt-input');
         const clearBtn = modal.querySelector('#wbo-inline-prompt-clear');
@@ -1774,9 +1940,9 @@ function openInlineTextPrompt({
             }
         };
         _finishInlinePrompt = finish;
-        const hostDialog = resolvedMountRoot === document.body ? null : overlay.closest?.('dialog');
-        hostDialog?.addEventListener('close', () => {
-            if (overlay.isConnected) closeSubModal({ overlay });
+        const promptHostDialog = resolvedMountRoot === document.body ? null : overlay.closest?.('dialog');
+        promptHostDialog?.addEventListener('close', () => {
+            if (overlay.isConnected) closeSubModal({ overlay, force: true });
             else finish(null);
         }, { once: true, signal: promptLifecycle.signal });
         document.addEventListener('keydown', onEsc, true);
@@ -1872,9 +2038,13 @@ function openConfirmDialog({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
     const resolvedMountRoot = resolveModalMountRoot(mountRoot);
-    if (!stack) {
+    const stackParent = _subModalStack.at(-1);
+    const resolvedParent = parentOverlay instanceof HTMLElement && parentOverlay.isConnected
+        ? parentOverlay
+        : (stack && stackParent?.isConnected && stackParent.parentElement === resolvedMountRoot ? stackParent : null);
+    if (!stack && !resolvedParent) {
         closeSubModal({ all: true });
     }
     sweepStaleTapLayers();
@@ -1929,8 +2099,11 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     let idSuffix = stackIdx;
     while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
     resolvedMountRoot.appendChild(overlay);
+    const hostDialog = overlay.closest?.('dialog') || null;
+    hostDialog?.classList.add('wbo-submodal-host');
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
+    if (resolvedParent) linkSubModalParent(resolvedParent, overlay);
     if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);
 
     // Isolate events from SillyTavern and close ONLY via the `×` / action buttons (never backdrop click!)
@@ -1943,15 +2116,17 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
+    const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
     syncHeavyModalLayers();
     const modalLifecycle = new AbortController();
-    const hostDialog = resolvedMountRoot === document.body ? null : overlay.closest?.('dialog');
-    hostDialog?.addEventListener('close', () => closeSubModal({ overlay }), { once: true, signal: modalLifecycle.signal });
+    const promptHostDialog = resolvedMountRoot === document.body ? null : hostDialog;
+    promptHostDialog?.addEventListener('close', () => closeSubModal({ overlay, force: true }), { once: true, signal: modalLifecycle.signal });
     let cleaned = false;
     const fullCleanup = () => {
         if (cleaned) return;
         cleaned = true;
         modalLifecycle.abort();
+        cleanupPromptViewport?.();
         try { subWinCleanup?.(); } catch { /* ignore */ }
         if (typeof onCleanup === 'function') {
             try { onCleanup(); } catch { /* ignore */ }
