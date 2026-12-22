@@ -1841,7 +1841,7 @@ export function openEntryCompareDiffModal(opts = {}) {
 
     const root = modal.querySelector('[data-diffview-root]');
     const closeModal = () => {
-        closeSubModal({ overlay });
+        closeSubModal({ overlay, force: true });
     };
 
     view = mountEntryCompareDiffView(root, {

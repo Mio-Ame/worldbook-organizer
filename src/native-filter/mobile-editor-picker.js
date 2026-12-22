@@ -21,6 +21,7 @@ import {
 } from '../host.js';
 import { scrollContentToItem } from '../content-scroll.js';
 import { syncChevronIcon } from '../group-chevron-icon.js';
+import { clearSubModalHostMarker, markSubModalHostDialog } from '../panel-window.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     ensureDropdownSurface,
@@ -241,7 +242,7 @@ export function openMobileEditorPickerSheet() {
     overlay.appendChild(popover);
     const hostDialog = triggerEl.closest('dialog[open]') || selectEl.closest('dialog[open]');
     if (hostDialog instanceof HTMLElement) {
-        hostDialog.classList.add('wbo-submodal-host');
+        markSubModalHostDialog(hostDialog);
         hostDialog.appendChild(overlay);
     } else {
         document.body.appendChild(overlay);
@@ -460,10 +461,7 @@ export function openMobileEditorPickerSheet() {
             runPickerCloseCleanup();
         } finally {
             overlay.remove();
-            if (hostDialog instanceof HTMLElement && hostDialog.classList.contains('wbo-submodal-host')
-                && ![...hostDialog.children].some((child) => child.classList?.contains('wbo-submodal-overlay') || child.classList?.contains('wbo-mp-backdrop'))) {
-                hostDialog.classList.remove('wbo-submodal-host');
-            }
+            if (hostDialog instanceof HTMLElement) clearSubModalHostMarker(hostDialog);
             try {
                 triggerEl.classList.remove('is-open');
                 flushPinDirtyOnClose();

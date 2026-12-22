@@ -51,6 +51,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         closeSubModal,
         escapeHtml: esc,
     });
+    let closing = false;
     const { overlay, modal } = createSubModal('角色替换前对比', `
         <div class="wbo-replace-segment-tabs" data-wbo-replace-segments role="tablist" aria-label="新旧角色卡差异">
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="worldbook" role="tab" aria-selected="true">世界书</button>
@@ -72,7 +73,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         onCleanup: () => {
             closed = true;
             const activeConfirmOverlay = pluginConfirm.activeOverlay;
-            if (activeConfirmOverlay?.isConnected) closeSubModal({ overlay: activeConfirmOverlay });
+            if (activeConfirmOverlay?.isConnected) closeSubModal({ overlay: activeConfirmOverlay, force: true });
             pluginConfirm.dispose();
             view?.destroy();
             sectionsView?.destroy?.();
@@ -84,6 +85,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             requestClose: () => diffRoot?.hidden === false && view ? view.close() : close(),
         },
     });
+    pluginConfirm.setParentOverlay(overlay);
     modal.querySelector('.wbo-modal-title').insertAdjacentHTML('afterend', replacementPickerMarkup('⇄ 重选角色卡'));
     const reselectControl = modal.querySelector('[data-wbo-replace-choose]');
     const input = modal.querySelector('[data-wbo-replace-file]');
@@ -105,13 +107,19 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         || sectionsView?.hasChanges?.() || keepAvatar.checked)
         || await openInPluginConfirm('放弃此次迁移草稿？', { confirmText: '放弃' });
     const leaveDraft = async () => {
-        if (await mayDiscardDraft()) closeSubModal({ overlay });
+        if (closing) return;
+        closing = true;
+        try {
+            if (await mayDiscardDraft()) closeSubModal({ overlay, force: true });
+        } finally {
+            closing = false;
+        }
     };
     const close = () => {
-        if (busy) return;
+        if (busy || closing) return;
         void guard(leaveDraft);
     };
-    bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay }), close);
+    bindReplacementChild(nativeDialog, signal, lifecycle.signal, () => closeSubModal({ overlay, force: true }), close);
     keepReplaceDialogOpenOnFileCancel(input, lifecycle.signal);
     const updateActions = () => {
         input.disabled = busy || finished;
@@ -357,8 +365,15 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
         let bookModeChoices = null;
         let bookModeReason = '';
         if (replacing && source.oldBookFromBinding && source.boundName) {
+            status.textContent = '正在核对旧世界书绑定…';
             try {
-                const ownership = await inspectReplacementWorldbookOwnership(source, { refreshCharacters: true });
+                let timeoutId;
+                const ownership = await Promise.race([
+                    inspectReplacementWorldbookOwnership(source, { refreshCharacters: true }),
+                    new Promise((_, reject) => {
+                        timeoutId = setTimeout(() => reject(new Error('校验超时')), 6000);
+                    }),
+                ]).finally(() => clearTimeout(timeoutId));
                 if (ownership.boundBookCanOverwrite) {
                     bookModeChoices = [
                         { value: 'overwrite', label: '覆盖更新当前世界书（不产生副本）', checked: true },
@@ -370,34 +385,53 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                     bookModeReason = '无法确认旧世界书由当前角色独占，本次将另存新书以免影响其他角色。';
                 }
             } catch (err) {
-                bookModeReason = `无法完成旧书独占校验（${err?.message || '读取失败'}），本次将另存新书。`;
+                bookModeReason = err?.message === '校验超时'
+                    ? '旧书独占校验超时，本次将另存新书。'
+                    : `无法完成旧书独占校验（${err?.message || '读取失败'}），本次将另存新书。`;
             }
         } else if (replacing) {
+            status.textContent = '';
             bookModeReason = source.oldBookFromBinding
                 ? '旧角色的世界书绑定无法确认，本次将另存新书。'
                 : '旧角色原本未绑定外部世界书，本次将另存新书。';
         }
-        if (closed || !nativeDialog.open) return;
-        let composition = null;
-        if (replacing) {
-            const uidState = getUidMapping();
-            composition = composeReplacementCharacterCard({
-                oldCard: source.oldCard, newCard: incoming.card, choices: sectionsView?.getChoices?.() || {},
-                parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
-            });
+        if (closed) return;
+        if (!nativeDialog.open) {
+            status.textContent = '原生替换窗口已关闭，请重新打开替换角色。';
+            showToast('warning', '原生替换窗口已关闭，请重新打开替换角色。');
+            return;
         }
-        const invalidCount = composition?.invalidGreetingUids.length || 0;
-        const collisionCount = composition?.invalidGreetingUids.filter((item) => item.reason === 'collision').length || 0;
-        const missingCount = invalidCount - collisionCount;
-        const confirmed = await openInPluginConfirm(
-            replacing
-                ? `用「${cardName}」替换当前角色，并${bookModeChoices ? `更新当前绑定世界书「${source.boundName}」或另存新书` : '绑定对比中的新卡世界书'}？原聊天会保留，原角色卡上的本地修改会被覆盖。${bookModeReason ? ` ${bookModeReason}` : ''}${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白有 ${invalidCount} 个 UID 无法映射：${collisionCount} 个与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目；${missingCount} 个在目标书中不存在，会原样保留（当前不会触发条目）。` : ''}`
-                : source.oldBookFromBinding
-                    ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
-                    : '为当前旧角色创建并绑定一本新的世界书？',
-            { confirmText: replacing ? '确认替换' : '确认保存', choices: bookModeChoices },
-        );
-        if (!confirmed || closed || busy || finished || !source || !right) return;
+        let composition = null;
+        let confirmed = false;
+        try {
+            if (replacing) {
+                const uidState = getUidMapping();
+                composition = composeReplacementCharacterCard({
+                    oldCard: source.oldCard, newCard: incoming.card, choices: sectionsView?.getChoices?.() || {},
+                    parseTags: parseGreetingCommentTags, uidMap: uidState.uidMap, targetUids: uidState.targetUids,
+                });
+            }
+            const invalidCount = composition?.invalidGreetingUids.length || 0;
+            const collisionCount = composition?.invalidGreetingUids.filter((item) => item.reason === 'collision').length || 0;
+            const missingCount = invalidCount - collisionCount;
+            confirmed = await openInPluginConfirm(
+                replacing
+                    ? `用「${cardName}」替换当前角色，并${bookModeChoices ? `更新当前绑定世界书「${source.boundName}」或另存新书` : '绑定对比中的新卡世界书'}？原聊天会保留，原角色卡上的本地修改会被覆盖。${bookModeReason ? ` ${bookModeReason}` : ''}${keepOldAvatar ? '将保留旧角色头像。' : ''}${invalidCount ? `所选旧开场白有 ${invalidCount} 个 UID 无法映射：${collisionCount} 个与目标书现有 UID 同号，替换时会从注释中清除，避免误触发无关条目；${missingCount} 个在目标书中不存在，会原样保留（当前不会触发条目）。` : ''}`
+                    : source.oldBookFromBinding
+                        ? '将草稿写回旧世界书？使用这本书的其他角色也会看到更新。'
+                        : '为当前旧角色创建并绑定一本新的世界书？',
+                { confirmText: replacing ? '确认替换' : '确认保存', choices: bookModeChoices },
+            );
+        } catch (err) {
+            const msg = err?.message || '无法打开替换确认弹窗。';
+            status.textContent = msg;
+            showToast('error', msg);
+            return;
+        }
+        if (!confirmed || closed || busy || finished || !source || !right) {
+            if (!confirmed && !closed && !busy && !finished) status.textContent = '';
+            return;
+        }
         overwriteChoice = confirmed === 'overwrite';
         busy = true;
         updateActions();
@@ -409,7 +443,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
                 });
                 showToast('success', '角色已替换并绑定「' + result.name + '」。' + (result.chatRestored ? '' : '请手动重开原聊天。'));
                 finished = true;
-                closeSubModal({ overlay });
+                closeSubModal({ overlay, force: true });
                 nativeDialog.querySelector('.popup-button-cancel')?.click();
             } else {
                 const committed = await commitReplacementOldBook(source, left.draft);

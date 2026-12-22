@@ -1542,10 +1542,60 @@ function unlinkSubModal(overlay) {
     }
 }
 
+const _subModalHostDialogState = new WeakMap();
+const HOST_DIALOG_POS_PROPS = ['left', 'top', 'right', 'bottom', 'margin'];
+
+function isActiveTransformValue(value) {
+    return Boolean(value && value !== 'none');
+}
+
+function markSubModalHostDialog(dialog) {
+    if (!(dialog instanceof HTMLElement) || dialog.tagName !== 'DIALOG' || !dialog.isConnected) return;
+    if (_subModalHostDialogState.has(dialog)) {
+        dialog.classList.add('wbo-submodal-host');
+        return;
+    }
+    const cs = globalThis.getComputedStyle?.(dialog);
+    const hasTransform = Boolean(cs && (
+        isActiveTransformValue(cs.transform)
+        || isActiveTransformValue(cs.translate)
+        || isActiveTransformValue(cs.scale)
+        || isActiveTransformValue(cs.rotate)
+    ));
+    const saved = {};
+    for (const prop of HOST_DIALOG_POS_PROPS) {
+        saved[prop] = [
+            dialog.style.getPropertyValue(prop),
+            dialog.style.getPropertyPriority(prop),
+        ];
+    }
+    let rect = null;
+    if (hasTransform) {
+        try { rect = dialog.getBoundingClientRect(); } catch { rect = null; }
+    }
+    _subModalHostDialogState.set(dialog, { saved, pinned: Boolean(rect && rect.width > 0 && rect.height > 0) });
+    if (rect && rect.width > 0 && rect.height > 0) {
+        dialog.style.setProperty('left', `${Math.round(rect.left)}px`, 'important');
+        dialog.style.setProperty('top', `${Math.round(rect.top)}px`, 'important');
+        dialog.style.setProperty('right', 'auto', 'important');
+        dialog.style.setProperty('bottom', 'auto', 'important');
+        dialog.style.setProperty('margin', '0', 'important');
+    }
+    dialog.classList.add('wbo-submodal-host');
+}
+
 function clearSubModalHostMarker(dialog) {
     if (!(dialog instanceof HTMLElement) || dialog.tagName !== 'DIALOG' || !dialog.classList.contains('wbo-submodal-host')) return;
-    if (![...dialog.children].some((child) => child.classList?.contains('wbo-submodal-overlay') || child.classList?.contains('wbo-mp-backdrop'))) {
-        dialog.classList.remove('wbo-submodal-host');
+    if ([...dialog.children].some((child) => child.classList?.contains('wbo-submodal-overlay') || child.classList?.contains('wbo-mp-backdrop'))) return;
+    dialog.classList.remove('wbo-submodal-host');
+    const state = _subModalHostDialogState.get(dialog);
+    if (!state) return;
+    _subModalHostDialogState.delete(dialog);
+    if (!state.pinned) return;
+    for (const prop of HOST_DIALOG_POS_PROPS) {
+        const [value, priority] = state.saved[prop] || ['', ''];
+        if (value) dialog.style.setProperty(prop, value, priority);
+        else dialog.style.removeProperty(prop);
     }
 }
 
@@ -1902,7 +1952,7 @@ function openInlineTextPrompt({
         _inlinePromptOverlay = overlay;
         resolvedMountRoot.appendChild(overlay);
         const hostDialog = overlay.closest?.('dialog') || null;
-        hostDialog?.classList.add('wbo-submodal-host');
+        if (hostDialog) markSubModalHostDialog(hostDialog);
         placeOverlayAboveOpenPanels(overlay);
 
         bindDrawerSafeBubbleGuard(overlay);
@@ -2100,7 +2150,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
     resolvedMountRoot.appendChild(overlay);
     const hostDialog = overlay.closest?.('dialog') || null;
-    hostDialog?.classList.add('wbo-submodal-host');
+    if (hostDialog) markSubModalHostDialog(hostDialog);
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
     if (resolvedParent) linkSubModalParent(resolvedParent, overlay);
@@ -2175,6 +2225,8 @@ function syncExcludeChip(btn, sec, hidden) {
 }
 
 export {
+    markSubModalHostDialog,
+    clearSubModalHostMarker,
     resolveModalMountRoot,
     stableWindowHeight,
     excludeChipAttrs,

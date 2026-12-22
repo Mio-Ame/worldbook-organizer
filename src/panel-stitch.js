@@ -919,14 +919,14 @@ export function openWorldbookStitchModal({
                     }
                     syncStateToSession();
                     if (!disposeStitchModal()) return;
-                    closeSubModal({ overlay });
+                    closeSubModal({ overlay, force: true });
                     return;
                 }
                 if (choice === 'discard') {
                     discardAllDirtyDrafts();
                     syncStateToSession();
                     if (!disposeStitchModal()) return;
-                    closeSubModal({ overlay });
+                    closeSubModal({ overlay, force: true });
                     return;
                 }
                 if (choice === 'save') {
@@ -954,7 +954,7 @@ export function openWorldbookStitchModal({
                         syncStateToSession();
                         if (saved > 0) showToast('success', `已保存 ${saved} 本修改到酒馆并关闭`);
                         if (!disposeStitchModal()) return;
-                        closeSubModal({ overlay });
+                        closeSubModal({ overlay, force: true });
                     });
                 }
             }).catch(() => {
@@ -964,7 +964,7 @@ export function openWorldbookStitchModal({
         }
         syncStateToSession();
         if (!disposeStitchModal()) return;
-        closeSubModal({ overlay });
+        closeSubModal({ overlay, force: true });
     };
 
     const bridge = {

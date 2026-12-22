@@ -20,16 +20,24 @@ function findReplaceControls(dialog) {
  * Keep replacement confirmations inside the native character dialog's top layer and make sure
  * closing the comparison parent also settles and removes any confirmation it owns.
  */
-export function createReplacementConfirmController({ nativeDialog, createSubModal, closeSubModal, escapeHtml = String }) {
+export function createReplacementConfirmController({
+    nativeDialog,
+    createSubModal,
+    closeSubModal,
+    escapeHtml = String,
+    parentOverlay = null,
+}) {
     let disposed = false;
     let pendingCancel = null;
     let activeOverlay = null;
+    let currentParentOverlay = parentOverlay;
 
     const open = (message, { confirmText = '确定', danger = false, choices = null } = {}) => new Promise((resolve) => {
         if (disposed) {
             resolve(false);
             return;
         }
+        if (pendingCancel) pendingCancel(true);
 
         let settled = false;
         let overlay = null;
@@ -38,7 +46,7 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
             settled = true;
             if (pendingCancel === cancel) pendingCancel = null;
             if (activeOverlay === overlay) activeOverlay = null;
-            if (shouldClose && overlay?.isConnected) closeSubModal({ overlay });
+            if (shouldClose && overlay?.isConnected) closeSubModal({ overlay, force: true });
             resolve(accepted && choices ? selectedChoice : accepted);
         };
         const cancel = (shouldClose = false) => finish(false, shouldClose);
@@ -47,7 +55,9 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
         const choiceMarkup = Array.isArray(choices) && choices.length
             ? `<fieldset class="wbo-replace-confirm-choices"><legend>世界书保存方式</legend>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${escapeHtml(choice.value)}"${choice.checked ? ' checked' : ''}><span>${escapeHtml(choice.label)}</span></label>`).join('')}</fieldset>`
             : '';
-        const opened = createSubModal('请确认', `
+        let opened = null;
+        try {
+            opened = createSubModal('请确认', `
                 <div class="wbo-step-scroll wbo-replace-scroll-slim">
                     <p class="wbo-replace-message">${escapeHtml(message)}</p>
                     ${choiceMarkup}
@@ -57,13 +67,18 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
                 <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger' : 'wbo-btn-primary'}" data-replace-cf-ok>${escapeHtml(confirmText)}</button>
             </div>
         `, {
-            stack: true,
-            prompt: true,
-            small: true,
-            autoHeight: true,
-            mountRoot: nativeDialog?.isConnected ? nativeDialog : document.body,
-            onCleanup: () => cancel(false),
-        });
+                stack: true,
+                prompt: true,
+                small: true,
+                autoHeight: true,
+                mountRoot: nativeDialog?.isConnected ? nativeDialog : document.body,
+                parentOverlay: currentParentOverlay?.isConnected ? currentParentOverlay : null,
+                onCleanup: () => cancel(false),
+            });
+        } catch {
+            finish(false, true);
+            return;
+        }
         overlay = opened?.overlay || null;
         activeOverlay = overlay;
         const modal = opened?.modal;
@@ -81,7 +96,11 @@ export function createReplacementConfirmController({ nativeDialog, createSubModa
         pendingCancel?.(true);
     };
 
-    return { open, dispose, get activeOverlay() { return activeOverlay; } };
+    const setParentOverlay = (nextParent) => {
+        currentParentOverlay = nextParent || null;
+    };
+
+    return { open, dispose, setParentOverlay, get activeOverlay() { return activeOverlay; } };
 }
 
 function resetReplaceMenu() {

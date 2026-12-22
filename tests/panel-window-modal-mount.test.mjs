@@ -181,6 +181,78 @@ test('sweeping a detached stacked overlay runs its cleanup before later dialogs 
     }
 });
 
+test('closeSubModal respects closeProtection unless force: true is passed', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        panelWindow.closeSubModal({ all: true, force: true });
+        const root = dom.doc.createElement('section');
+        dom.doc.body.append(root);
+        let requestCloseCount = 0;
+        const win = panelWindow.createSubModal('受保护窗口', '', {
+            stack: true,
+            mountRoot: root,
+            closeProtection: {
+                isProtected: () => true,
+                requestClose: () => { requestCloseCount += 1; },
+            },
+        });
+
+        panelWindow.closeSubModal({ overlay: win.overlay });
+        assert.equal(win.overlay.isConnected, true);
+        assert.equal(requestCloseCount, 1);
+
+        panelWindow.closeSubModal({ overlay: win.overlay, force: true });
+        assert.equal(win.overlay.isConnected, false);
+        assert.equal(requestCloseCount, 1);
+    } finally {
+        dom.restore();
+    }
+});
+
+test('markSubModalHostDialog pins transform-positioned dialog coordinates and clearSubModalHostMarker restores them', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const previousGetComputedStyle = globalThis.getComputedStyle;
+    try {
+        const panelWindow = await import('../src/panel-window.js');
+        const dialog = dom.doc.createElement('dialog');
+        dialog.setAttribute('open', '');
+        dialog.open = true;
+        dialog.style.setProperty('top', '100%');
+        dialog.style.setProperty('left', '50%');
+        dialog.style.setProperty('margin', 'auto');
+        dialog._rect = { left: 25, top: 320, right: 365, bottom: 520, width: 340, height: 200 };
+        dom.doc.body.append(dialog);
+        globalThis.getComputedStyle = () => ({
+            display: 'block',
+            transform: 'matrix(1, 0, 0, 1, -170, -200)',
+            translate: 'none',
+            scale: 'none',
+            rotate: 'none',
+        });
+
+        panelWindow.markSubModalHostDialog(dialog);
+        assert.equal(dialog.classList.contains('wbo-submodal-host'), true);
+        assert.equal(dialog.style.getPropertyValue('left'), '25px');
+        assert.equal(dialog.style.getPropertyValue('top'), '320px');
+        assert.equal(dialog.style.getPropertyValue('right'), 'auto');
+        assert.equal(dialog.style.getPropertyValue('bottom'), 'auto');
+        assert.equal(dialog.style.getPropertyValue('margin'), '0');
+        assert.equal(dialog.style.getPropertyPriority('top'), 'important');
+
+        panelWindow.clearSubModalHostMarker(dialog);
+        assert.equal(dialog.classList.contains('wbo-submodal-host'), false);
+        assert.equal(dialog.style.getPropertyValue('top'), '100%');
+        assert.equal(dialog.style.getPropertyValue('left'), '50%');
+        assert.equal(dialog.style.getPropertyValue('margin'), 'auto');
+        assert.equal(dialog.style.getPropertyValue('right'), '');
+        assert.equal(dialog.style.getPropertyValue('bottom'), '');
+    } finally {
+        globalThis.getComputedStyle = previousGetComputedStyle;
+        dom.restore();
+    }
+});
+
 test('source never passes closeSubModal directly as a click handler or calls it without options', () => {
     const srcRoot = fileURLToPath(new URL('../src/', import.meta.url));
     const collectJs = (directory) => readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

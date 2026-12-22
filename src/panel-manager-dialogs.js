@@ -724,7 +724,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                         _previewCache.delete(name);
                     }
                 }
-                if (overlay.isConnected) closeSubModal({ overlay });
+                if (overlay.isConnected) closeSubModal({ overlay, force: true });
                 await afterDelete?.(res);
                 await _callbacks.onMutation({ save: true });
                 await onComplete?.(res);

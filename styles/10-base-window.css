@@ -2130,6 +2130,13 @@
 dialog.wbo-submodal-host {
     overflow: visible !important;
     transform: none !important;
+    translate: none !important;
+    scale: none !important;
+    rotate: none !important;
+    perspective: none !important;
+    will-change: auto !important;
+    clip-path: none !important;
+    animation: none !important;
     filter: none !important;
     contain: none !important;
 }
