@@ -402,7 +402,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     <span class="wbo-move-label">${esc(og.name)}</span>
                 </button>
             `).join('');
-                const { modal: mergeModal } = createSubModal(
+                const { modal: mergeModal, overlay: mergeOverlay } = createSubModal(
                     `将「${srcGrp.name}」整组归入`,
                     `
                     <div class="wbo-step-scroll">
@@ -455,13 +455,13 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                         if (settings.activeFilterGroupId === gid) {
                             settings.activeFilterGroupId = targetId;
                         }
-                        closeSubModal();
+                        closeSubModal({ overlay: mergeOverlay });
                         await _callbacks.onMutation({ save: true });
                         showToast('success', `已将「${srcGrp.name}」的 ${moved} 本世界书归入「${targetGrp.name}」`);
                         renderList();
                     });
                 });
-                mergeModal.querySelector('#wbo-merge-cancel-btn')?.addEventListener('click', () => closeSubModal());
+                mergeModal.querySelector('#wbo-merge-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay: mergeOverlay }));
                 return;
             }
             if (act === 'delete') {
@@ -570,7 +570,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     }
                 }
                 _batchSelected.clear();
-                closeSubModal();
+                closeSubModal({ overlay });
                 await _callbacks.onMutation({ save: true });
                 showToast('success', `已将 ${moved} 本世界书移入目标分组`);
             });
@@ -593,14 +593,14 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 if (meta) assignBookToGroup(settings, meta, targetGroup.id);
             }
             _batchSelected.clear();
-            closeSubModal();
+            closeSubModal({ overlay });
             await _callbacks.onMutation({ save: true });
             showToast('success', existing
                 ? `已移入已有分组「${targetGroup.name}」（共 ${bookNames.length} 本）`
                 : `已新建「${name}」并移入 ${bookNames.length} 本世界书`);
         });
 
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
     }
 
     /**
@@ -887,7 +887,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         `
             : '';
 
-        const { modal } = createSubModal(
+        const { modal, overlay } = createSubModal(
             isEdit ? '编辑分组' : '新建分组',
             `
             <div class="wbo-step-scroll wbo-group-edit-scroll">
@@ -1177,12 +1177,12 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     settings.activeFilterGroupId = created.id;
                 }
             }
-            closeSubModal();
+            closeSubModal({ overlay });
             await _callbacks.onMutation({ save: true });
             showToast('success', isEdit ? `已更新分组「${name}」` : `已新建分组「${name}」`);
         };
 
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
         modal.querySelector('#wbo-save-group-btn')?.addEventListener('click', () => submit());
         bindImeSafeEnter(input, () => submit());
     }
@@ -1197,7 +1197,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const initialDisplayValue = bookMeta.alias || bookMeta.primaryTitle;
         const initialRealValue = bookMeta.alias || bookMeta.realName;
 
-        const { modal } = createSubModal(
+        const { modal, overlay: aliasOverlay } = createSubModal(
             '编辑名称与备注',
             `
             <div class="wbo-field">
@@ -1303,7 +1303,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 else delete settings.notes[inputName];
                 delete settings.aliases[inputName];
 
-                closeSubModal({ overlay });
+                closeSubModal({ overlay: aliasOverlay });
                 // Avoid full `onRescan()` (`/api/settings/get` + double save) which can trigger iOS WebView OOM;
                 // `realRenameWorldbook` already refreshed the host world list & migrated bindings in memory.
                 await _callbacks.onMutation({ save: true });
@@ -1331,7 +1331,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             if (note) settings.notes[bookMeta.realName] = note;
             else delete settings.notes[bookMeta.realName];
 
-            closeSubModal({ overlay });
+            closeSubModal({ overlay: aliasOverlay });
             await _callbacks.onMutation({ save: true });
         };
 
@@ -1361,7 +1361,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 userEditedName = true;
             }
         });
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay: aliasOverlay }));
         modal.querySelector('#wbo-save-alias-btn')?.addEventListener('click', save);
         bindImeSafeEnter(aliasInput, save);
         bindImeSafeEnter(noteInput, save);
@@ -1409,7 +1409,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             )
             .join('');
 
-        const { modal } = createSubModal(
+        const { modal, overlay: moveOverlay } = createSubModal(
             `移动到分组：${bookMeta.primaryTitle}`,
             `
             <div class="wbo-move-list">${listHtml}</div>
@@ -1427,7 +1427,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
                 assignBookToGroup(settings, bookMeta, targetId);
 
-                closeSubModal();
+                closeSubModal({ overlay: moveOverlay });
                 await _callbacks.onMutation({ save: true });
             });
         });
@@ -1435,7 +1435,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         modal.querySelector('#wbo-move-new-group')?.addEventListener('click', () => {
             openCreateOrRenameGroupModal(null, { initialBookName: bookMeta.realName });
         });
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', closeSubModal);
+        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay: moveOverlay }));
     }
 
     return {
