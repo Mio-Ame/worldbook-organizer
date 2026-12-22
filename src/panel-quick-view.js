@@ -1048,7 +1048,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     modal.querySelector('#wbo-cmb-back-list-btn')?.addEventListener('click', showListView);
     modal.querySelector('#wbo-cmb-cancel-edit-btn')?.addEventListener('click', () => {
         if ((settings.globalPresets || []).length === 0 && startInEdit) {
-            closeSubModal();
+            closeSubModal({ overlay });
         } else {
             showListView();
         }
@@ -1162,7 +1162,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     bindImeSafeEnter(nameInput, () => {
         void saveEditedCombo({ applyAfterSave: false });
     });
-    modal.querySelector('#wbo-cmb-close-btn')?.addEventListener('click', closeSubModal);
+    modal.querySelector('#wbo-cmb-close-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
 
     if (startInEdit) {
         const targetPreset = editPresetId
