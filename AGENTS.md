@@ -361,7 +361,7 @@
 ## 1. 发布与协作红线（dev → main 零悬浮球）
 
 - **默认只推 `dev`，绝不私自推 `main` 或触碰用户本机 SillyTavern/TauriTavern 安装目录**；涉及用户账号/面板操作前先征询确认。
-- **同步升版本号**：每次发布同步更新四处版本号（`manifest.json`、`index.js` 的 `STYLE_ASSET_VERSION`、`src/native-filter.js` 的 `PLUGIN_VERSION`、`style.css` 注释）。
+- **同步升版本号**：每次发布同步更新四处版本号（`manifest.json`、`src/style-manifest.js` 的 `STYLE_ASSET_VERSION`、`src/native-filter.js` 的 `PLUGIN_VERSION`、`style.css` 注释）。
 - **`main` 零悬浮球清单**：发布分支合并前必须确认无 `dev-diag-ball.js` / `quick-hub-ball.js` 引用、无悬浮球 DOM/样式/设置项/诊断字段，且通过零球扫描。
 - **脱敏红线**：代码、注释、文档、诊断中绝不出现第三方脚本名、作者名、用户书名/角色名/分组名。
 - **无证据不修**：先读真机诊断或源码定位根因再改，改完必须报实测数字并指明对应 §0 哪一条。

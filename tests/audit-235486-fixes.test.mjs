@@ -85,8 +85,8 @@ test('audit 2.35.486 P1-15/P2-9: card actions use soft/ghost hierarchy and dark 
     assert.match(manager, /class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn"/);
 
     const responsive = read('styles/60-responsive-media.css');
-    assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) \.gr-options > \.wbo-enhanced-sticky/);
+    assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) \.wbo-enhanced-sticky/);
     assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) :is\(\[data-wbo-enhanced-style\], \.wbo-enhanced-sticky\) \.wbo-dd-pill\.is-active/);
-    assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) \[data-wbo-enhanced-style\] \.gr-group-label\.wbo-dd-group-head/);
-    assert.doesNotMatch(responsive, /^body\.dark-mode (?:\.gr-options|:is\(\[data-wbo-enhanced-style\]|\[data-wbo-enhanced-style\])/m);
+    assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) \[data-wbo-enhanced-style\] \.wbo-dd-group-head/);
+    assert.doesNotMatch(responsive, /^body\.dark-mode (?:\.wbo-enhanced-sticky|:is\(\[data-wbo-enhanced-style\]|\[data-wbo-enhanced-style\])/m);
 });

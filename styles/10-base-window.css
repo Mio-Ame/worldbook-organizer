@@ -480,11 +480,6 @@
     }
 
     .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-sec-head {
-        -webkit-backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
-        backdrop-filter: var(--wbo-dropdown-head-backdrop, var(--wbo-dropdown-backdrop, none)) !important;
-    }
-
-    .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
     }

@@ -609,10 +609,13 @@ export function createWorldbookImportProtector({
             ...plan.passthrough.map((item) => item.file),
         ];
 
+        const overwriteFiles = new WeakSet();
         plan.conflicts.forEach((conflict, index) => {
             const policy = policies[index] || 'rename';
-            if (policy === 'overwrite') toForward.push(conflict.file);
-            else if (policy === 'rename') toRename.push({ item: conflict, customName: customNames[index] || '' });
+            if (policy === 'overwrite') {
+                overwriteFiles.add(conflict.file);
+                toForward.push(conflict.file);
+            } else if (policy === 'rename') toRename.push({ item: conflict, customName: customNames[index] || '' });
         });
 
         const saved = [];
@@ -724,7 +727,10 @@ export function createWorldbookImportProtector({
                             errors.push(`「${file.name}」缺少有效的 entries 字段`);
                             continue;
                         }
-                        const res = await saveWorldbook(baseName, parsed, { deferRefresh: true });
+                        const saveOptions = overwriteFiles.has(file)
+                            ? { deferRefresh: true, expectedExistingName: baseName }
+                            : { deferRefresh: true };
+                        const res = await saveWorldbook(baseName, parsed, saveOptions);
                         if (res?.ok) {
                             fallbackSaved += 1;
                             forwardedCount += 1;

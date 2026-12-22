@@ -334,6 +334,7 @@ test('host-preset adapter reads/writes presets, stitches WB<->Preset, and undoes
     globalThis.SillyTavern = {
         getContext: () => ({
             getPresetManager: () => ({
+                getSelectedPresetName: () => '默认预设',
                 getAllPresets: () => Object.keys(store.presets),
                 getCompletionPresetByName: (name) => store.presets[name] || null,
                 savePreset: async (name, data) => { store.presets[name] = data; },
@@ -603,6 +604,7 @@ test('entry favorites, custom favorite groups CRUD, and silent favorites -> WB/P
         getContext: () => ({
             extensionSettings: { worldbook_organizer: settings },
             getPresetManager: () => ({
+                getSelectedPresetName: () => '目标预设',
                 getAllPresets: () => Object.keys(store.presets),
                 getCompletionPresetByName: (name) => store.presets[name] || null,
                 savePreset: async (name, data) => { store.presets[name] = data; },
@@ -2221,9 +2223,11 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
     const pw = await import('../src/panel-window.js');
     const { normalizeSettings } = await import('../src/core/settings.js');
     const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { __resetPresetCacheForTest } = await import('../src/host-preset.js');
     const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
     const prevCallbacks = pw._callbacks;
     resetStitchSessionStore();
+    __resetPresetCacheForTest();
 
     const preset = createEmptyPresetData();
     preset.prompts.push({ identifier: 'sys1', name: '系统规范', role: 'system', content: '正文内容' });
@@ -2321,9 +2325,11 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
     const pw = await import('../src/panel-window.js');
     const { normalizeSettings } = await import('../src/core/settings.js');
     const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { __resetPresetCacheForTest } = await import('../src/host-preset.js');
     const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
     const prevCallbacks = pw._callbacks;
     resetStitchSessionStore();
+    __resetPresetCacheForTest();
 
     const longPresetA = '超长第三方预设名称测试必须保留末尾版本号_v0.2.2_正式版';
     const longPresetB = '超长第三方预设名称测试必须保留末尾版本号_v0.1.9_旧版';
@@ -2527,9 +2533,11 @@ test('P0-4/P1-7 local refresh: favorite picker creation and single-side switches
     const prevFetch = globalThis.fetch;
     const pw = await import('../src/panel-window.js');
     const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { __resetPresetCacheForTest } = await import('../src/host-preset.js');
     const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
     const prevCallbacks = pw._callbacks;
     resetStitchSessionStore();
+    __resetPresetCacheForTest();
     const wbA = {
         entries: {
             0: { uid: 0, comment: '甲条目', key: ['甲'], content: '甲正文', disable: false, order: 100, depth: 4, constant: true },
@@ -2719,9 +2727,11 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
     const prevToastr = globalThis.toastr;
     const pw = await import('../src/panel-window.js');
     const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
+    const { __resetPresetCacheForTest } = await import('../src/host-preset.js');
     const { openWorldbookStitchModal } = await import('../src/panel-stitch.js');
     const prevCallbacks = pw._callbacks;
     resetStitchSessionStore();
+    __resetPresetCacheForTest();
 
     const toasts = [];
     globalThis.toastr = {

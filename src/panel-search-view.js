@@ -9,6 +9,7 @@ import {
     _callbacks,
     _modalWindowCleanupMap,
     _previewCache,
+    applyPanelFontToElement,
     applyThemeClass,
     bindDrawerSafeBubbleGuard,
     bindImeSafeEnter,
@@ -178,6 +179,7 @@ function openManagerSearchOptionsPopover(anchorBtn) {
     const pop = document.createElement('div');
     pop.className = 'wbo-modal wbo-vis-popover wbo-search-opts-popover';
     applyThemeClass(pop);
+    applyPanelFontToElement(pop);
     pop.innerHTML = `
         <div class="wbo-vis-title">搜索范围与方式</div>
         <label class="wbo-check-line">

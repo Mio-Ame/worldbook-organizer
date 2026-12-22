@@ -1007,7 +1007,13 @@ async function openPairCompareDiff(bookA, bookB) {
             const deleteChats = confirmModal.querySelector('#wbo-dedup-delete-card-chats')?.checked === true;
             // Freeze every choice before the first await. Confirmation grants permission
             // for this reviewed plan, so later UI changes cannot alter its effects.
-            confirmModal.querySelectorAll('input, select').forEach((input) => { input.disabled = true; });
+            const frozenControls = [];
+            confirmModal.querySelectorAll('input, select').forEach((input) => {
+                if (!input.disabled) {
+                    input.disabled = true;
+                    frozenControls.push(input);
+                }
+            });
             const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], refreshError: '' };
             try {
                 let sharedBindingSnapshot = null;
@@ -1204,6 +1210,7 @@ async function openPairCompareDiff(bookA, bookB) {
                     deleting = false;
                     if (button instanceof HTMLButtonElement) button.disabled = false;
                     if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = false;
+                    frozenControls.forEach((input) => { input.disabled = false; });
                 }
             }
         });

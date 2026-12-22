@@ -56,6 +56,13 @@ function invalidatePresetNamesCache() {
     _cachedPresetNamesAt = 0;
 }
 
+export function __resetPresetCacheForTest() {
+    backgroundPresetNames.clear();
+    _cachedPresetNames = null;
+    _cachedPresetNamesAt = 0;
+    _inFlightPresetNamesFetch = null;
+}
+
 function recordPresetNameInCache(clean) {
     if (!clean) return;
     if (!Array.isArray(_cachedPresetNames)) {
@@ -452,7 +459,7 @@ function syncPresetManagerCacheEntry(pm, presetName, presetData) {
     return false;
 }
 
-async function persistPresetPayload(presetName, presetData, { background = false, preferBackgroundWhenUnknown = false } = {}) {
+async function persistPresetPayload(presetName, presetData, { background = false, preferBackgroundWhenUnknown = true } = {}) {
     const clean = String(presetName ?? '').trim();
     const pm = await ensurePresetManager();
     const ctx = getHostContext();

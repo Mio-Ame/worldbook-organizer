@@ -1,9 +1,9 @@
 import {
-    bindWorldbookToCharacter, ensureWorldInfoModule, fetchFullCharacterOnDemand, getHostContext, getSettings,
+    bindWorldbookToCharacter, ensureWorldInfoModule, fetchFullCharacterOnDemand, getActiveGlobalWorldSet, getHostContext, getPowerUserSettings, getSettings,
     fetchLatestWorldbookNamesForConflict, getWorldNames, openCharacterChatFile, withWorldbookWriteLock,
     getCharactersInMemory, getCharLoreEntries,
 } from './host.js';
-import { buildCharacterBindingIndex, deepClone } from './core.js';
+import { buildCharacterBindingIndex, buildPersonaBindingIndex, deepClone, findUnscannedShallowCharacters } from './core.js';
 import { prepareReplacementFile, readReplacementCard } from './character-replace-card.js';
 import { isReplacementDatabaseProjection } from './database-entry-detect.js';
 
@@ -20,17 +20,19 @@ function worldNameOf(card) {
     return String(card?.data?.extensions?.world || '').trim();
 }
 
-function replacementBookBindingState(avatar, boundName, oldBookFromBinding, freshCard = null) {
+export function replacementBookBindingState(avatar, boundName, oldBookFromBinding, freshCard = null) {
     if (!oldBookFromBinding || !boundName) {
         return { boundBookCanOverwrite: false, boundBookSharedOwnerCount: 0 };
     }
     const currentAvatar = String(avatar || '').trim();
     const currentBook = String(boundName).trim().toLocaleLowerCase();
-    const characters = getCharactersInMemory().filter(card => String(card?.avatar || '').trim() !== currentAvatar);
-    if (freshCard) characters.push(freshCard);
+    const cachedCharBindings = getSettings()?.cachedCharBindings || {};
+    const otherCharacters = getCharactersInMemory().filter(card => String(card?.avatar || '').trim() !== currentAvatar);
+    const characters = freshCard ? [...otherCharacters, freshCard] : otherCharacters;
     const index = buildCharacterBindingIndex({
         characters,
         charLore: getCharLoreEntries(),
+        cachedCharBindings,
         includeEmbeddedNameMatch: false,
     });
     const ownersByAvatar = new Map();
@@ -43,10 +45,31 @@ function replacementBookBindingState(avatar, boundName, oldBookFromBinding, fres
             if (!previous || precedence[owner.source] > precedence[previous.source]) ownersByAvatar.set(owner.avatar, owner);
         }
     }
+    let boundByPersona = false;
+    for (const [name, personas] of buildPersonaBindingIndex(getPowerUserSettings())) {
+        if (String(name).trim().toLocaleLowerCase() === currentBook && Array.isArray(personas) && personas.length > 0) {
+            boundByPersona = true;
+            break;
+        }
+    }
+    let boundByGlobal = false;
+    for (const name of getActiveGlobalWorldSet()) {
+        if (String(name).trim().toLocaleLowerCase() === currentBook) {
+            boundByGlobal = true;
+            break;
+        }
+    }
+    const hasUnscannedShallow = findUnscannedShallowCharacters(otherCharacters, cachedCharBindings).length > 0;
     const activePrimary = ownersByAvatar.get(currentAvatar)?.source === 'primary';
     const sharedOwners = [...ownersByAvatar.values()].filter(owner => owner.avatar !== currentAvatar);
     return {
-        boundBookCanOverwrite: Boolean(activePrimary && sharedOwners.length === 0),
+        boundBookCanOverwrite: Boolean(
+            activePrimary
+            && sharedOwners.length === 0
+            && !boundByPersona
+            && !boundByGlobal
+            && !hasUnscannedShallow
+        ),
         boundBookSharedOwnerCount: sharedOwners.length,
     };
 }
@@ -502,14 +525,26 @@ export async function commitReplacementCard(source, incoming, newDraft, {
             const chatRestored = await openCharacterChatFile(source.avatar, chat);
             return { name, chatRestored };
         } catch (err) {
-            const state = wroteBook
+            let rolledBack = false;
+            let rollbackState = '';
+            if (wroteBook && overwriteBoundBook && source?.rawOldBook) {
+                try {
+                    await writeBook(name, source.rawOldBook);
+                    rolledBack = true;
+                    rollbackState = `已自动恢复原世界书「${name}」。`;
+                } catch (rollbackErr) {
+                    rollbackState = `合并世界书「${name}」已保存，但自动回滚失败，请手动核对（${rollbackErr?.message || rollbackErr}）。`;
+                }
+            }
+            const state = rollbackState || (wroteBook
                 ? importAttempted ? `合并世界书「${name}」已保存。` : `合并世界书「${name}」已保存，但角色导入尚未开始。`
-                : writeAttempted ? `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。` : '';
+                : writeAttempted ? `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。` : '');
             const wrapped = new Error(state + (err?.message || '替换结果未确认。') + ' 请核对当前角色和世界书后再操作。');
             wrapped.writeAttempted = writeAttempted;
             wrapped.wroteBook = wroteBook;
             wrapped.importAttempted = importAttempted;
             wrapped.lorebookFailed = Boolean(err?.lorebookFailed);
+            wrapped.rolledBack = rolledBack;
             throw wrapped;
         }
     });

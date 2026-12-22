@@ -934,7 +934,8 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
     const name = String(bookName ?? '').trim();
     let copyFeedbackTimer = null;
     let actionInFlight = false;
-    const { overlay, modal } = createSubModal('数据库记忆世界书已创建', `
+    let overlay = null;
+    const created = createSubModal('数据库记忆世界书已创建', `
         <div class="wbo-step-scroll wbo-db-memory-created">
             <p class="wbo-db-subtitle">已创建并作为当前角色的附加世界书挂载：</p>
             <div class="wbo-db-memory-book-name" data-db-memory-book-name>${esc(name)}</div>
@@ -947,6 +948,12 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
         </div>
     `, {
         stack: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal',
+        closeProtection: {
+            isProtected: () => actionInFlight,
+            requestClose: () => {
+                if (!actionInFlight && overlay?.isConnected) closeSubModal({ overlay });
+            },
+        },
         onCleanup: () => {
             if (copyFeedbackTimer) {
                 clearTimeout(copyFeedbackTimer);
@@ -954,6 +961,8 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
             }
         },
     });
+    const modal = created?.modal;
+    overlay = created?.overlay;
     const undoBtn = modal.querySelector('[data-db-memory-undo]');
     const copyBtn = modal.querySelector('[data-db-memory-copy-name]');
     const doneBtn = modal.querySelector('[data-db-memory-done]');
@@ -1013,7 +1022,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
             }
             await saveAppSettings();
             toast('success', '已撤销创建并解除挂载');
-            closeSubModal({ overlay });
+            closeSubModal({ overlay, force: true });
         } catch (err) {
             toast('error', `撤销失败：${err?.message || err}`);
         } finally {
