@@ -2568,7 +2568,7 @@ body.no-blur :is(
     margin-left: auto !important;
 }
 
-.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]) {
+.wbo-modal.wbo-settings-font-surface .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]) {
     width: 32px !important;
     min-width: 32px !important;
     height: 18px !important;
@@ -2579,7 +2579,7 @@ body.no-blur :is(
     transition: background-color 0.16s ease, border-color 0.16s ease !important;
 }
 
-.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden])::after {
+.wbo-modal.wbo-settings-font-surface .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden])::after {
     top: 50% !important;
     left: 2px !important;
     width: 14px !important;
@@ -2593,34 +2593,34 @@ body.no-blur :is(
     transition: transform 0.16s ease, background-color 0.16s ease !important;
 }
 
-.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked {
+.wbo-modal.wbo-settings-font-surface .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked {
     background: var(--wbo-track-on) !important;
     border-color: var(--wbo-track-on) !important;
 }
 
-.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked::after {
+.wbo-modal.wbo-settings-font-surface .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked::after {
     background: var(--wbo-accent-fg) !important;
-    transform: translate(14px, -50%) scale(1) !important;
+    transform: translate(12px, -50%) scale(1) !important;
 }
 
 .wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line {
     gap: 6px !important;
 }
 
-.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden]) {
+.wbo-modal.wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line input[type="checkbox"][data-header-tool-toggle]:not([hidden]) {
     width: 28px !important;
     min-width: 28px !important;
     height: 16px !important;
     min-height: 16px !important;
 }
 
-.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden])::after {
+.wbo-modal.wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line input[type="checkbox"][data-header-tool-toggle]:not([hidden])::after {
     width: 12px !important;
     height: 12px !important;
 }
 
-.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden]):checked::after {
-    transform: translate(12px, -50%) scale(1) !important;
+.wbo-modal.wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line input[type="checkbox"][data-header-tool-toggle]:not([hidden]):checked::after {
+    transform: translate(10px, -50%) scale(1) !important;
 }
 .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
     flex: 1 1 auto;
