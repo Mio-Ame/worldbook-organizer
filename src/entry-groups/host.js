@@ -677,15 +677,28 @@ export function syncNativeEditorDomFallback(listEl, appliedChanges) {
         if (!row) continue;
         const nextDisabled = Boolean(disabled);
         row.classList.toggle('disabledWIEntry', nextDisabled);
-        const killSwitch = row.querySelector('.killSwitch');
+        const killSwitch = row.querySelector('.killSwitch, [name="entryKillSwitch"]');
         if (killSwitch) {
             killSwitch.classList.toggle('fa-toggle-off', nextDisabled);
             killSwitch.classList.toggle('fa-toggle-on', !nextDisabled);
-            killSwitch.classList.remove('disabled');
+            killSwitch.classList?.remove('disabled');
         }
         updated += 1;
     }
     return updated;
+}
+
+function syncCurrentNativePageAfterGroupToggle(listEl, appliedChanges) {
+    if (!listEl?.isConnected || !Array.isArray(appliedChanges) || appliedChanges.length === 0) return false;
+    const rows = [...listEl.querySelectorAll('.world_entry[uid]')];
+    if (rows.length === 0) return false;
+
+    const changedUids = new Set(appliedChanges.map((change) => String(change?.uid ?? '')));
+    const pageTargets = rows.filter((row) => changedUids.has(String(row.getAttribute('uid') ?? '')));
+    const hasEveryTargetSwitch = pageTargets.every((row) => row.querySelector('.killSwitch, [name="entryKillSwitch"]'));
+    const updated = syncNativeEditorDomFallback(listEl, appliedChanges);
+    // WHY: The cache is synced before this call. Off-page UIDs have no current row to redraw, so rebuild only for an empty page or an incomplete rendered target.
+    return hasEveryTargetSwitch && updated === pageTargets.length;
 }
 
 function getNativePagination() {
@@ -695,35 +708,48 @@ function getNativePagination() {
 }
 
 async function refreshNativeEditorAfterGroupToggle(worldName, list, appliedChanges) {
+    if (!Array.isArray(appliedChanges) || appliedChanges.length === 0) return;
+    if (syncCurrentNativePageAfterGroupToggle(list, appliedChanges)) return;
     const first = list?.querySelector('.world_entry[uid]');
-    const scroller = findScrollableContent(first, document.getElementById('WorldInfo')?.parentElement);
+    const scroller = findScrollableContent(first || list, document.getElementById('WorldInfo')?.parentElement);
     const scrollTop = scroller?.scrollTop;
+    const minHeightBefore = list?.style?.getPropertyValue('min-height') || '';
+    const minHeightPriorityBefore = list?.style?.getPropertyPriority('min-height') || '';
+    const listHeight = list?.getBoundingClientRect?.().height || 0;
+    if (listHeight > 0) list.style.setProperty('min-height', `${listHeight}px`);
     let page = 1;
     try {
         page = Number(getNativePagination()?.pagination?.('getCurrentPageNum')) || 1;
     } catch {
         // Some hosts supply a different pager.
     }
-    if (typeof _worldInfoModule.showWorldEditor === 'function') await _worldInfoModule.showWorldEditor(worldName);
-    else await _worldInfoModule.reloadEditor(worldName);
-    if (!first || !list) return;
-    const stillEditing = () => list.isConnected && getCurrentEditorWorldName() === worldName;
-    const rendered = await waitForCondition(
-        () => !stillEditing() || (!first.isConnected && list.querySelector('.world_entry[uid]')),
-        { timeoutMs: 1500, intervalMs: 32 },
-    );
-    if (!stillEditing()) return;
-    if (rendered && page > 1) {
-        const pager = getNativePagination();
-        if (Number(pager?.pagination?.('getCurrentPageNum')) !== page) {
-            const selector = `.world_entry[uid="${escapeCssAttr(first.getAttribute('uid'))}"]`;
-            pager?.pagination?.('go', page);
-            await waitForCondition(() => !stillEditing() || list.querySelector(selector), { timeoutMs: 1500, intervalMs: 32 });
+    try {
+        if (typeof _worldInfoModule.showWorldEditor === 'function') await _worldInfoModule.showWorldEditor(worldName);
+        else await _worldInfoModule.reloadEditor(worldName);
+        if (!first || !list) return;
+        const stillEditing = () => list.isConnected && getCurrentEditorWorldName() === worldName;
+        const rendered = await waitForCondition(
+            () => !stillEditing() || (!first.isConnected && list.querySelector('.world_entry[uid]')),
+            { timeoutMs: 1500, intervalMs: 32 },
+        );
+        if (!stillEditing()) return;
+        if (rendered && page > 1) {
+            const pager = getNativePagination();
+            if (Number(pager?.pagination?.('getCurrentPageNum')) !== page) {
+                const selector = `.world_entry[uid="${escapeCssAttr(first.getAttribute('uid'))}"]`;
+                pager?.pagination?.('go', page);
+                await waitForCondition(() => !stillEditing() || list.querySelector(selector), { timeoutMs: 1500, intervalMs: 32 });
+            }
         }
+        if (!stillEditing()) return;
+        syncNativeEditorDomFallback(list, appliedChanges);
+    } finally {
+        if (list?.style) {
+            if (minHeightBefore) list.style.setProperty('min-height', minHeightBefore, minHeightPriorityBefore);
+            else list.style.removeProperty('min-height');
+        }
+        if (scroller?.isConnected && getCurrentEditorWorldName() === worldName && Number.isFinite(scrollTop)) scroller.scrollTop = scrollTop;
     }
-    if (!stillEditing()) return;
-    syncNativeEditorDomFallback(list, appliedChanges);
-    if (scroller?.isConnected) scroller.scrollTop = scrollTop;
 }
 
 async function syncHostCacheAndOpenEditorIfPresent(worldName, updatedPayload, appliedChanges, preserveNativePosition) {

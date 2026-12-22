@@ -728,3 +728,147 @@ test('native entry preserves the real host toolbar rows and page-size hit target
         t.diagnostic(`native host toolbar dimensions, alignment and hit targets: ${JSON.stringify(measurements)}`);
     });
 });
+
+test('native whole-group toggle keeps the scrolled entry list mounted and steady', async () => {
+    const world = '长列表滚动保持测试书';
+    const entries = Array.from({ length: 90 }, (_, uid) => makeEntry(uid, {
+        comment: `滚动保持条目 ${uid}`,
+        displayIndex: uid,
+        disable: false,
+    }));
+    const seed = createDefaultSeed({
+        characters: [], selected_world_info: [],
+        worldbooks: { [world]: makeBook(entries) },
+        pluginSettings: { autoScanNewCharacters: false },
+        extraPluginSettingsKey: { worldbook_entry_groups: { nativeEntryChoiceSeen: true, books: { [world]: {
+            groups: [{ id: 'scroll-prefix', name: '前段组' }, { id: 'scroll-test', name: '滚动保持组' }],
+            assignments: Object.fromEntries(entries.map((entry) => [entry.uid, entry.uid < 40 ? 'scroll-prefix' : 'scroll-test'])),
+        } } } },
+    });
+
+    await withHost(VIEWPORTS.desktop, async (cdp) => {
+        await changeSelection(cdp, 'native', true, world);
+        await cdp.clickSelector('#weg-native-group-enabled');
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="scroll-test"]'));
+
+        const before = await cdp.evalFn(async (worldName) => {
+            const list = document.getElementById('world_popup_entries_list');
+            const scroller = list;
+            scroller.style.height = '360px';
+            scroller.style.overflowY = 'auto';
+            const rows = [...list.querySelectorAll('.world_entry[uid]')];
+            for (const row of rows) {
+                const killSwitch = document.createElement('div');
+                killSwitch.setAttribute('name', 'entryKillSwitch');
+                killSwitch.classList.toggle('fa-toggle-off', row.classList.contains('disabledWIEntry'));
+                killSwitch.classList.toggle('fa-toggle-on', !row.classList.contains('disabledWIEntry'));
+                row.append(killSwitch);
+            }
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+            scroller.scrollTop = Math.floor(maxScroll * 0.45);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            const targetSwitch = document.querySelector('.weg-native-group-heading[data-group-id="scroll-test"] .weg-native-group-switch');
+            const targetRect = targetSwitch.getBoundingClientRect();
+
+            const worldInfo = await import('/scripts/world-info.js');
+            const cache = worldInfo.worldInfoCache;
+            const cachedEntries = Object.fromEntries(rows.map((row) => [row.getAttribute('uid'), {
+                uid: Number(row.getAttribute('uid')),
+                disable: false,
+            }]));
+            const cachedBook = { entries: cachedEntries };
+            if (cache instanceof Map) cache.set(worldName, cachedBook);
+            else if (cache && typeof cache === 'object') cache[worldName] = cachedBook;
+            const samples = [];
+            const snapshots = [];
+            let active = true;
+            const record = () => {
+                samples.push(scroller.scrollTop);
+                snapshots.push({ top: scroller.scrollTop, connected: list.isConnected,
+                    currentList: document.getElementById('world_popup_entries_list') === list,
+                    height: scroller.scrollHeight, rows: list.querySelectorAll('.world_entry[uid]').length });
+            };
+            const sample = () => {
+                if (!active) return;
+                record();
+                requestAnimationFrame(sample);
+            };
+            const observer = new MutationObserver(record);
+            observer.observe(list, { childList: true, subtree: true });
+            scroller.addEventListener('scroll', record);
+            sample();
+            window.__groupToggleScrollAudit = { list, scroller, rows, samples, snapshots, observer, stop: () => { active = false; observer.disconnect(); } };
+            return { maxScroll, scrollTop: scroller.scrollTop, rowCount: rows.length,
+                cacheReady: cache instanceof Map ? cache.has(worldName) : Boolean(cache?.[worldName]),
+                targetTop: targetRect.top, targetBottom: targetRect.bottom, scrollerTop: scroller.getBoundingClientRect().top };
+        }, world);
+        assert.equal(before.cacheReady, true, 'the editor cache must be present to exercise its refresh path');
+        assert.ok(before.maxScroll > 100, `fixture needs a long scrollable page: ${JSON.stringify(before)}`);
+        assert.ok(before.scrollTop > 0, `the test must start below the top: ${JSON.stringify(before)}`);
+        assert.ok(before.rowCount >= 20, `the test must exercise a long current page: ${JSON.stringify(before)}`);
+        assert.ok(before.targetTop >= before.scrollerTop && before.targetBottom <= before.scrollerTop + 360,
+            `the toggled group switch must be visible before the test starts measuring: ${JSON.stringify(before)}`);
+
+        await cdp.clickSelector('.weg-native-group-heading[data-group-id="scroll-test"] .weg-native-group-switch', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="scroll-test"] .weg-native-group-count')?.textContent === '已开 0/50 条', 10000);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        const after = await cdp.evalFn(() => {
+            const audit = window.__groupToggleScrollAudit;
+            audit.stop();
+            const currentRows = [...audit.list.querySelectorAll('.world_entry[uid]')];
+            const liveList = document.getElementById('world_popup_entries_list');
+            const liveRows = [...(liveList?.querySelectorAll('.world_entry[uid]') || [])];
+            const switchMismatches = liveRows.filter((row) => {
+                const control = row.querySelector('.killSwitch, [name="entryKillSwitch"]');
+                if (!control) return true;
+                const enabled = control.classList.contains('fa-toggle-on');
+                return enabled !== (Number(row.getAttribute('uid')) < 40);
+            }).length;
+            return {
+                start: audit.samples[0],
+                end: audit.scroller.scrollTop,
+                min: Math.min(...audit.samples),
+                max: Math.max(...audit.samples),
+                sameRows: audit.rows.length === currentRows.length && audit.rows.every((row, index) => row === currentRows[index]),
+                enabled: liveRows.filter((row) => !row.classList.contains('disabledWIEntry')).length,
+                oldListConnected: audit.list.isConnected,
+                currentListIsSame: liveList === audit.list,
+                currentRows: liveRows.length,
+                switchMismatches,
+                zeroSamples: audit.snapshots.filter((item) => item.top === 0).slice(0, 5),
+            };
+        });
+        assert.equal(after.enabled, 40, 'the target group updates immediately while entries in the other group stay enabled');
+        assert.equal(after.switchMismatches, 0, 'native enable controls must match each row disabled state');
+        assert.equal(after.sameRows, true, `in-place synchronization must preserve the current entry nodes: ${JSON.stringify({ before, after })}`);
+        assert.equal(after.end, before.scrollTop, `scrollTop must return unchanged: ${JSON.stringify({ before, after })}`);
+        assert.equal(after.min, before.scrollTop, `scrollTop must not dip during the toggle: ${JSON.stringify({ before, after })}`);
+        assert.equal(after.max, before.scrollTop, `scrollTop must not rise during the toggle: ${JSON.stringify({ before, after })}`);
+
+        const fallbackBefore = await cdp.evalFn(() => {
+            const list = document.getElementById('world_popup_entries_list');
+            list.querySelector('.world_entry[uid="40"] [name="entryKillSwitch"]')?.remove();
+            const lockSamples = [];
+            const observer = new MutationObserver(() => lockSamples.push(list.style.getPropertyValue('min-height')));
+            observer.observe(list, { childList: true, subtree: true });
+            window.__groupToggleFallbackAudit = { list, lockSamples, observer };
+            return { scrollTop: list.scrollTop, minHeight: list.style.getPropertyValue('min-height') };
+        });
+        assert.equal(fallbackBefore.minHeight, '', 'the list starts without a temporary height lock');
+        await cdp.clickSelector('.weg-native-group-heading[data-group-id="scroll-test"] .weg-native-group-switch', { scroll: false });
+        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="scroll-test"] .weg-native-group-count')?.textContent === '已开 50/50 条', 10000);
+        const fallbackAfter = await cdp.evalFn(() => {
+            const audit = window.__groupToggleFallbackAudit;
+            audit.observer.disconnect();
+            const list = document.getElementById('world_popup_entries_list');
+            return { lockSeen: audit.lockSamples.some(Boolean), minHeight: list.style.getPropertyValue('min-height'),
+                scrollTop: list.scrollTop, sameList: audit.list === list };
+        });
+        assert.equal(fallbackAfter.lockSeen, true, 'a required editor rebuild temporarily locks the list height');
+        assert.equal(fallbackAfter.minHeight, '', 'the temporary height lock is removed after rendering');
+        assert.equal(fallbackAfter.scrollTop, fallbackBefore.scrollTop, `fallback restores the saved scroll position: ${JSON.stringify({ fallbackBefore, fallbackAfter })}`);
+        assert.equal(fallbackAfter.sameList, true, 'the host list container stays mounted during fallback');
+    }, seed);
+});

@@ -1033,7 +1033,7 @@ test('syncNativeEditorDomFallback toggles .disabledWIEntry, .killSwitch icons, a
         return {
             uid: String(uid),
             classList: createMockClassList(initialRowClasses),
-            querySelector: (sel) => (sel === '.killSwitch' ? killSwitch : null),
+            querySelector: (sel) => (sel.includes('.killSwitch') ? killSwitch : null),
             killSwitch,
         };
     };
@@ -1063,6 +1063,29 @@ test('syncNativeEditorDomFallback toggles .disabledWIEntry, .killSwitch icons, a
     assert.equal(row11.killSwitch.classList.contains('fa-toggle-on'), true);
     assert.equal(row11.killSwitch.classList.contains('fa-toggle-off'), false);
     assert.equal(row11.killSwitch.classList.contains('disabled'), false);
+});
+
+test('syncNativeEditorDomFallback updates the named native kill switch in place', () => {
+    const killSwitch = {
+        classList: createMockClassList(['fa-toggle-on', 'disabled']),
+    };
+    const row = {
+        getAttribute: (name) => name === 'uid' ? '42' : null,
+        classList: createMockClassList(),
+        querySelector: (selector) => selector.includes('entryKillSwitch') ? killSwitch : null,
+    };
+    const list = { querySelectorAll: () => [row] };
+
+    const updated = syncNativeEditorDomFallback(list, [
+        { uid: '42', disabled: true },
+        { uid: '43', disabled: false },
+    ]);
+
+    assert.equal(updated, 1);
+    assert.equal(row.classList.contains('disabledWIEntry'), true);
+    assert.equal(killSwitch.classList.contains('fa-toggle-off'), true);
+    assert.equal(killSwitch.classList.contains('fa-toggle-on'), false);
+    assert.equal(killSwitch.classList.contains('disabled'), false);
 });
 
 test('locateEntryInNativeEditor clears stale search before searching and clears unrelated search before page-2+ pagination', async () => {
