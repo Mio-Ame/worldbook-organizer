@@ -1488,6 +1488,31 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 /** @type {HTMLElement[]} */
 const _subModalStack = [];
 
+/** Resolve the best mounted surface for a modal, preserving nested and native top-layer dialogs. */
+function resolveModalMountRoot(explicitMountRoot) {
+    const isConnectedElement = (element) => (
+        typeof HTMLElement === 'function'
+        && element instanceof HTMLElement
+        && element.isConnected
+    );
+    if (isConnectedElement(explicitMountRoot)) return explicitMountRoot;
+
+    const parentOverlay = _subModalStack.at(-1);
+    const parentRoot = parentOverlay?.parentElement;
+    if (isConnectedElement(parentOverlay) && isConnectedElement(parentRoot)) {
+        const inOpenDialog = Boolean(parentRoot.closest?.('dialog[open]'));
+        if (inOpenDialog || parentRoot !== document.body) return parentRoot;
+    }
+
+    const openDialogs = [...document.querySelectorAll('dialog[open]')].filter((dialog) => {
+        const style = globalThis.getComputedStyle?.(dialog);
+        if (style?.display === 'none') return false;
+        const rect = dialog.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    });
+    return openDialogs.at(-1) || document.body;
+}
+
 function prunePreviewCacheAfterSubModal() {
     const expandedBooks = new Set();
     document.querySelectorAll(`#${MANAGER_OVERLAY_ID} .wbo-book-item[data-book]`).forEach((item) => {
@@ -1652,7 +1677,7 @@ function sweepStaleTapLayers() {
 /**
  * Lightweight in-plugin text prompt submodal (safe replacement for `window.prompt()`
  * in iOS WKWebView / TauriTavern).
- * @param {{ title?: string, label?: string, initialValue?: string, placeholder?: string, confirmText?: string, cancelText?: string }} [opts]
+ * @param {{ title?: string, label?: string, initialValue?: string, placeholder?: string, confirmText?: string, cancelText?: string, mountRoot?: HTMLElement }} [opts]
  * @returns {Promise<string | null>}
  */
 function openInlineTextPrompt({
@@ -1662,14 +1687,17 @@ function openInlineTextPrompt({
     placeholder = '请输入...',
     confirmText = '确定',
     cancelText = '取消',
+    mountRoot,
 } = {}) {
     closeInlinePrompt();
     return new Promise((resolve) => {
         let settled = false;
+        const promptLifecycle = new AbortController();
         const finish = (val) => {
             if (settled) return;
             settled = true;
             _finishInlinePrompt = null;
+            promptLifecycle.abort();
             document.removeEventListener('keydown', onEsc, true);
             cleanupOverlayWindowControls(overlay);
             overlay.remove();
@@ -1711,7 +1739,8 @@ function openInlineTextPrompt({
         `;
 
         overlay.appendChild(modal);
-        document.body.appendChild(overlay);
+        const resolvedMountRoot = resolveModalMountRoot(mountRoot);
+        resolvedMountRoot.appendChild(overlay);
         placeOverlayAboveOpenPanels(overlay);
 
         bindDrawerSafeBubbleGuard(overlay);
@@ -1745,6 +1774,11 @@ function openInlineTextPrompt({
             }
         };
         _finishInlinePrompt = finish;
+        const hostDialog = resolvedMountRoot === document.body ? null : overlay.closest?.('dialog');
+        hostDialog?.addEventListener('close', () => {
+            if (overlay.isConnected) closeSubModal({ overlay });
+            else finish(null);
+        }, { once: true, signal: promptLifecycle.signal });
         document.addEventListener('keydown', onEsc, true);
 
         closeBtn?.addEventListener('click', () => finish(null));
@@ -1769,7 +1803,7 @@ function openInlineTextPrompt({
 /**
  * Shared themed asynchronous confirmation dialog (safe replacement for `window.confirm()`
  * in iOS WKWebView / TauriTavern, compatible with all 5 themes light/dark and ESC/backdrop dismiss).
- * @param {{ title?: string, message?: string, confirmText?: string, cancelText?: string, danger?: boolean, dismissValue?: any }} [opts]
+ * @param {{ title?: string, message?: string, confirmText?: string, cancelText?: string, danger?: boolean, dismissValue?: any, mountRoot?: HTMLElement }} [opts]
  * @returns {Promise<boolean>}
  */
 function openConfirmDialog({
@@ -1779,6 +1813,7 @@ function openConfirmDialog({
     cancelText = '取消',
     danger = false,
     dismissValue = false,
+    mountRoot,
 } = {}) {
     return new Promise((resolve) => {
         let settled = false;
@@ -1810,6 +1845,7 @@ function openConfirmDialog({
             prompt: true,
             autoHeight: true,
             windowClass: 'wbo-confirm-modal',
+            mountRoot,
             onCleanup: () => {
                 document.removeEventListener('keydown', onEsc, true);
                 if (!settled) {
@@ -1836,7 +1872,8 @@ function openConfirmDialog({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot = document.body } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot } = {}) {
+    const resolvedMountRoot = resolveModalMountRoot(mountRoot);
     if (!stack) {
         closeSubModal({ all: true });
     }
@@ -1891,7 +1928,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     overlay.appendChild(modal);
     let idSuffix = stackIdx;
     while (document.getElementById(overlay.id)) overlay.id = SUBMODAL_OVERLAY_ID + '-' + (++idSuffix);
-    mountRoot.appendChild(overlay);
+    resolvedMountRoot.appendChild(overlay);
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
     if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);
@@ -1907,10 +1944,14 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
     syncHeavyModalLayers();
+    const modalLifecycle = new AbortController();
+    const hostDialog = resolvedMountRoot === document.body ? null : overlay.closest?.('dialog');
+    hostDialog?.addEventListener('close', () => closeSubModal({ overlay }), { once: true, signal: modalLifecycle.signal });
     let cleaned = false;
     const fullCleanup = () => {
         if (cleaned) return;
         cleaned = true;
+        modalLifecycle.abort();
         try { subWinCleanup?.(); } catch { /* ignore */ }
         if (typeof onCleanup === 'function') {
             try { onCleanup(); } catch { /* ignore */ }
@@ -1959,6 +2000,7 @@ function syncExcludeChip(btn, sec, hidden) {
 }
 
 export {
+    resolveModalMountRoot,
     stableWindowHeight,
     excludeChipAttrs,
     excludeChipInnerHtml,
