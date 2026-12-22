@@ -3023,10 +3023,40 @@ function escapeToastHtml(text) {
     ));
 }
 
+function topVisibleOpenDialog() {
+    if (typeof document === 'undefined') return null;
+    const visibleDialogs = [...document.querySelectorAll('dialog[open]')].filter((dialog) => {
+        const style = globalThis.getComputedStyle?.(dialog);
+        if (style?.display === 'none' || style?.visibility === 'hidden') return false;
+        const rect = dialog.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    });
+    return visibleDialogs.at(-1) || null;
+}
+
 export function showToast(type, message) {
     const toastr = globalThis.toastr;
+    const raw = String(message ?? '');
+    const topDialog = topVisibleOpenDialog();
+    if (topDialog) {
+        if (toastr && typeof toastr[type] === 'function' && shouldSuppressDuplicateToast(toastr, type, raw, '世界书分组管理')) return;
+        const toast = document.createElement('div');
+        toast.className = `wbo-top-layer-toast is-${['success', 'info', 'warning', 'error'].includes(type) ? type : 'info'} wbo-theme-scope`;
+        toast.setAttribute('role', 'status');
+        toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+        toast.textContent = raw;
+        const themeSource = topDialog.querySelector('.wbo-modal[data-wbo-palette], .wbo-theme-scope[data-wbo-palette]');
+        if (themeSource) {
+            const palette = themeSource.getAttribute('data-wbo-palette');
+            if (palette) toast.setAttribute('data-wbo-palette', palette);
+            toast.classList.toggle('wbo-theme-light', themeSource.classList.contains('wbo-theme-light'));
+            toast.classList.toggle('wbo-theme-dark', themeSource.classList.contains('wbo-theme-dark'));
+        }
+        topDialog.appendChild(toast);
+        setTimeout(() => toast.remove(), type === 'error' ? 4800 : 3600);
+        return;
+    }
     if (toastr && typeof toastr[type] === 'function') {
-        const raw = String(message ?? '');
         if (shouldSuppressDuplicateToast(toastr, type, raw, '世界书分组管理')) return;
         if (toastr.options?.escapeHtml === true) {
             toastr[type](raw, '世界书分组管理', { escapeHtml: true });
@@ -3218,7 +3248,8 @@ export async function fetchWorldbookEntriesForStitch(worldName, options) {
  */
 export async function scanWorldbookFingerprintsStream({
     worldNames = [],
-    concurrency = 4,
+    concurrency = 2,
+    yieldMs = 12,
     signal,
     onProgress,
 } = {}) {
@@ -3233,28 +3264,9 @@ export async function scanWorldbookFingerprintsStream({
     const fingerprints = [];
     let done = 0;
     let cursor = 0;
-    const lowMem = isLowMemMobile();
-    const workers = lowMem
-        ? Math.max(1, Math.min(2, Number(concurrency) || 2))
-        : Math.max(1, Math.min(4, Number(concurrency) || 4));
+    const workers = isLowMemMobile() ? 1 : Math.max(1, Math.min(4, Number(concurrency) || 2));
     const isCancelled = () => Boolean(signal?.aborted || signal?.cancelled);
     const releaseFingerprints = () => { fingerprints.length = 0; };
-    let lastYieldDone = 0;
-    let lastYieldAt = Date.now();
-    let yieldPending = null;
-
-    const yieldIfNeeded = async () => {
-        const now = Date.now();
-        if (done - lastYieldDone < 8 && now - lastYieldAt < 12) return;
-        if (!yieldPending) {
-            lastYieldDone = done;
-            lastYieldAt = now;
-            yieldPending = new Promise((resolve) => setTimeout(resolve, 0));
-        }
-        const pending = yieldPending;
-        await pending;
-        if (yieldPending === pending) yieldPending = null;
-    };
 
     const runWorker = async () => {
         while (cursor < total && !isCancelled()) {
@@ -3276,7 +3288,9 @@ export async function scanWorldbookFingerprintsStream({
                     onProgress({ done, total, currentName: worldName });
                 } catch { /* ignore */ }
             }
-            await yieldIfNeeded();
+            if (yieldMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, yieldMs));
+            }
         }
     };
 
