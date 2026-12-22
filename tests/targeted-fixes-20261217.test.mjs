@@ -16,13 +16,6 @@ async function waitFor(getValue, { timeout = 2500, interval = 5 } = {}) {
     assert.fail('Timed out waiting for fixture state');
 }
 
-function startDedupScan(modal) {
-    // Session-cache misses already trigger a background rescan; do not let the test click
-    // the same toggle and cancel that in-flight scan. Reused results also need no second click.
-    if (modal.querySelector('[data-dedup-session-reuse], [data-dedup-progress-text]')) return;
-    modal.querySelector('[data-dedup-start]')?.click();
-}
-
 const jsonResponse = (payload, { ok = true, status = 200 } = {}) => ({
     ok,
     status,
@@ -121,6 +114,24 @@ function sampleDedupBook() {
     };
 }
 
+async function scanDedupFixture(fixture) {
+    const modal = fixture.handle.modal;
+    const waitForScanEnd = async () => {
+        const deadline = Date.now() + 2500;
+        while (modal.querySelector('[data-dedup-progress-text]') && Date.now() < deadline) await flush(5);
+    };
+    await waitForScanEnd();
+    const skipBound = modal.querySelector('[data-dedup-skip-bound]');
+    if (skipBound?.checked) {
+        skipBound.checked = false;
+        skipBound.dispatchEvent(new Event('change', { bubbles: true }));
+        await waitForScanEnd();
+    }
+    const scanButton = modal.querySelector('[data-dedup-start]');
+    if (!scanButton?.textContent.includes('停止扫描')) scanButton?.click();
+    await waitFor(() => modal.querySelector('[data-dedup-auto-select]'));
+}
+
 async function openDedupFixture(dom, books, settings = {}, characters = [], overrides = {}) {
     const prevST = globalThis.SillyTavern;
     const prevFetch = globalThis.fetch;
@@ -165,7 +176,7 @@ test('dedup auto-select button text and aria-pressed stay in sync after each tog
     const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
     const fixture = await openDedupFixture(dom, books);
     try {
-        startDedupScan(fixture.handle.modal);
+        await scanDedupFixture(fixture);
         const auto = await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
         assert.equal(auto.getAttribute('aria-pressed'), 'false');
         assert.equal(auto.textContent.trim(), '勾选建议删除项');
@@ -191,19 +202,18 @@ test('dedup auto-select button text and aria-pressed stay in sync after each tog
 
 test('dedup delete confirmation defaults to books only and keeps card cleanup mutually exclusive with rebind', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
-    const books = new Map([['Plan Source', sampleDedupBook()], ['Plan Keep', sampleDedupBook()]]);
+    const books = new Map([['Original', sampleDedupBook()], ['Original (1)', sampleDedupBook()]]);
     const characters = [{
         avatar: 'primary.png',
         name: '绑定角色',
         date_added: '2025-11-10T14:32:00Z',
-        data: { name: '绑定角色', extensions: { world: 'Plan Source' } },
+        data: { name: '绑定角色', extensions: { world: 'Original' } },
     }];
     const fixture = await openDedupFixture(dom, books, {}, characters);
     try {
-        startDedupScan(fixture.handle.modal);
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const deleteCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
-            .find((checkbox) => checkbox.value === 'Plan Source');
+            .find((checkbox) => checkbox.value === 'Original');
         deleteCheck.checked = true;
         deleteCheck.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
         fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
@@ -214,7 +224,7 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
         assert.ok(rebindPlan);
         const rebindSelect = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
         assert.ok(rebindSelect);
-        assert.equal(rebindSelect.value, 'Plan Keep');
+        assert.equal(rebindSelect.value, 'Original (1)');
         assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats').checked, false);
         assert.deepEqual([...dom.doc.querySelectorAll('[data-dedup-card-cleanup]')].map((input) => input.value), ['primary.png']);
         assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, true);
@@ -240,15 +250,15 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
 test('dedup freezes rebind plan and target before its first asynchronous read', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
     const books = new Map([
-        ['Freeze Source', sampleDedupBook()],
-        ['Freeze Keep', sampleDedupBook()],
-        ['Freeze Other', sampleDedupBook()],
+        ['Original', sampleDedupBook()],
+        ['Original (1)', sampleDedupBook()],
+        ['Original (2)', sampleDedupBook()],
     ]);
     const characters = [{
         avatar: 'primary.png', name: '绑定角色',
-        data: { name: '绑定角色', extensions: { world: 'Freeze Source' } },
+        data: { name: '绑定角色', extensions: { world: 'Original' } },
     }];
-    const primaries = new Map([['primary.png', 'Freeze Source']]);
+    const primaries = new Map([['primary.png', 'Original']]);
     let holdNextCharacterRead = false;
     let releaseCharacterRead = null;
     const mergeTargets = [];
@@ -260,7 +270,7 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
             getCharacters: async () => {},
             saveSettingsDebounced: () => {},
             extensionSettings: { worldbook_organizer: { cachedCharBindings: {
-                'primary.png': { name: '绑定角色', primary: 'Freeze Source', embedded: null, scanned: true },
+                'primary.png': { name: '绑定角色', primary: 'Original', embedded: null, scanned: true },
             } } },
         },
         fetch: async (url, init = {}) => {
@@ -298,10 +308,9 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
     });
 
     try {
-        startDedupScan(fixture.handle.modal);
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
-            .find((input) => input.value === 'Freeze Source');
+            .find((input) => input.value === 'Original');
         source.checked = true;
         source.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
         fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
@@ -311,8 +320,8 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
         dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
         rebindPlan.checked = true;
         rebindPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
-        assert.deepEqual([...target.options].map((option) => option.value), ['Freeze Keep', 'Freeze Other']);
-        target.value = 'Freeze Keep';
+        assert.deepEqual([...target.options].map((option) => option.value), ['Original (1)', 'Original (2)']);
+        target.value = 'Original (1)';
 
         holdNextCharacterRead = true;
         confirm.click();
@@ -324,9 +333,9 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
         releaseCharacterRead();
         await waitFor(() => deleteCalls.length > 0);
 
-        assert.deepEqual(mergeTargets, ['Freeze Keep'], 'later control mutations cannot replace the reviewed rebind target');
-        assert.deepEqual(deleteCalls, ['Freeze Source']);
-        assert.equal(primaries.get('primary.png'), 'Freeze Keep');
+        assert.deepEqual(mergeTargets, ['Original (1)'], 'later control mutations cannot replace the reviewed rebind target');
+        assert.deepEqual(deleteCalls, ['Original']);
+        assert.equal(primaries.get('primary.png'), 'Original (1)');
     } finally {
         fixture.close();
         dom.restore();
@@ -382,8 +391,7 @@ test('dedup freezes the chat deletion switch when confirmation starts', async ()
     });
 
     try {
-        startDedupScan(fixture.handle.modal);
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         const source = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
             .find((input) => input.value === 'Original');
         source.checked = true;
@@ -417,7 +425,7 @@ test('dedup freezes the chat deletion switch when confirmation starts', async ()
 
 test('dedup rebind deletion rechecks every migrated card target before deleting the source', async () => {
     const scenarios = [
-        { label: 'third book', mutateFirst: () => 'Batch Third' },
+        { label: 'third book', mutateFirst: () => 'Third' },
         { label: 'cleared binding', mutateFirst: () => '' },
         { label: 'missing card', removeFirst: true },
         { label: 'late source binding', addLateSourceBinding: true },
@@ -427,18 +435,18 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
     for (const scenario of scenarios) {
         const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
         const books = new Map([
-            ['Batch Source', sampleDedupBook()],
-            ['Batch Keep', sampleDedupBook()],
-            ['Batch Third', { entries: { 0: { uid: 0, comment: 'Different', content: 'Other branch body' } } }],
+            ['Original', sampleDedupBook()],
+            ['Original (1)', sampleDedupBook()],
+            ['Third', { entries: { 0: { uid: 0, comment: 'Different', content: 'Other branch body' } } }],
         ]);
         const characters = [
-            { avatar: 'first.png', name: 'First', date_added: '2025-11-10T14:32:00Z', data: { name: 'First', extensions: { world: 'Batch Source' } } },
-            { avatar: 'second.png', name: 'Second', date_added: '2025-11-10T14:32:00Z', data: { name: 'Second', extensions: { world: 'Batch Source' } } },
+            { avatar: 'first.png', name: 'First', date_added: '2025-11-10T14:32:00Z', data: { name: 'First', extensions: { world: 'Original' } } },
+            { avatar: 'second.png', name: 'Second', date_added: '2025-11-10T14:32:00Z', data: { name: 'Second', extensions: { world: 'Original' } } },
         ];
-        const primaries = new Map([['first.png', 'Batch Source'], ['second.png', 'Batch Source']]);
+        const primaries = new Map([['first.png', 'Original'], ['second.png', 'Original']]);
         const pluginSettings = { cachedCharBindings: {
-            'first.png': { name: 'First', primary: 'Batch Source', embedded: null, scanned: true },
-            'second.png': { name: 'Second', primary: 'Batch Source', embedded: null, scanned: true },
+            'first.png': { name: 'First', primary: 'Original', embedded: null, scanned: true },
+            'second.png': { name: 'Second', primary: 'Original', embedded: null, scanned: true },
         } };
         const deleteCalls = [];
         const toasts = [];
@@ -482,12 +490,12 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
                         }
                     }
                     if (avatar === 'second.png' && scenario.addLateSourceBinding) {
-                            primaries.set('late.png', 'Batch Source');
+                        primaries.set('late.png', 'Original');
                         pluginSettings.cachedCharBindings['late.png'] = {
-                            name: 'Late', primary: 'Batch Source', embedded: null, scanned: true,
+                            name: 'Late', primary: 'Original', embedded: null, scanned: true,
                         };
                         characters.push({
-                            avatar: 'late.png', name: 'Late', data: { name: 'Late', extensions: { world: 'Batch Source' } },
+                            avatar: 'late.png', name: 'Late', data: { name: 'Late', extensions: { world: 'Original' } },
                         });
                     }
                     return jsonResponse({});
@@ -502,10 +510,9 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
         });
 
         try {
-            startDedupScan(fixture.handle.modal);
-            await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+            await scanDedupFixture(fixture);
             const sourceCheck = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
-                .find((checkbox) => checkbox.value === 'Batch Source');
+                .find((checkbox) => checkbox.value === 'Original');
             sourceCheck.checked = true;
             sourceCheck.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
             fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
@@ -516,8 +523,8 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
             dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
             plan.checked = true;
             plan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
-            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="first.png"]').value, 'Batch Keep');
-            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="second.png"]').value, 'Batch Keep');
+            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="first.png"]').value, 'Original (1)');
+            assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="second.png"]').value, 'Original (1)');
             toasts.length = 0;
             confirm.click();
             await waitFor(() => !dom.doc.querySelector('[data-dedup-confirm-delete]'));
@@ -525,12 +532,12 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
 
             assert.equal(mergeCount, 2, `${scenario.label}: both reviewed cards were migrated before final verification`);
             if (scenario.normal) {
-                assert.deepEqual(deleteCalls, ['Batch Source']);
-                assert.equal(books.has('Batch Source'), false);
+                assert.deepEqual(deleteCalls, ['Original']);
+                assert.equal(books.has('Original'), false);
                 assert.ok(toasts.some(([kind, message]) => kind === 'success' && message.includes('删除 1 本世界书')));
             } else {
                 assert.deepEqual(deleteCalls, [], `${scenario.label}: the changed target blocks source deletion`);
-                assert.equal(books.has('Batch Source'), true);
+                assert.equal(books.has('Original'), true);
                 assert.ok(toasts.some(([kind, message]) => kind === 'warning'
                     && message.includes('删除 0 本世界书')
                     && message.includes('改绑状态未确认')));
@@ -615,8 +622,7 @@ test('dedup blocks a replaced exact target after a prior source already committe
     });
 
     try {
-        startDedupScan(fixture.handle.modal);
-        await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-auto-select]'));
+        await scanDedupFixture(fixture);
         for (const name of ['Original', 'Source B']) {
             const checkbox = [...fixture.handle.modal.querySelectorAll('[data-dedup-del-check]')]
                 .find((item) => item.value === name);
@@ -693,7 +699,9 @@ test('dedup desktop threshold cache miss recomputes instead of leaving stale res
     const fixture = await openDedupFixture(dom, new Map([['A', bookA], ['B', bookB]]));
     globalThis.__TAURITAVERN__ = true;
     try {
-        startDedupScan(fixture.handle.modal);
+        if (!fixture.handle.modal.querySelector('[data-dedup-progress-text]')) {
+            fixture.handle.modal.querySelector('[data-dedup-start]').click();
+        }
         await waitFor(() => fixture.handle.modal.querySelector('[data-dedup-cat="similar"]')?.textContent.includes('(0)')
             && !fixture.handle.modal.querySelector('[data-dedup-progress-text]'));
 
