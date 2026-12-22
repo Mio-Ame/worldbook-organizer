@@ -838,22 +838,43 @@
 }
 
 .wbo-qe-foot {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-    padding: 5px 10px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
     border-top: 1px solid var(--wbo-border);
     background: var(--wbo-bg-elevated);
     flex-shrink: 0;
 }
 
 .wbo-qe-foot-btn {
-    height: 22px !important;
-    min-height: 22px !important;
-    max-height: 22px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 5px !important;
+    width: 100% !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    max-height: 34px !important;
+    margin: 0 !important;
     padding: 0 8px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    box-shadow: none !important;
     font-size: 11.5px !important;
+    font-weight: 500 !important;
+}
+
+.wbo-qe-foot-btn + .wbo-qe-foot-btn {
+    border-inline-start: 1px solid var(--wbo-border) !important;
+}
+
+.wbo-qe-foot-btn:hover {
+    color: var(--wbo-fg) !important;
+    background: var(--wbo-surface-hover) !important;
 }
 
 .wbo-es-jump-uid {

@@ -1242,10 +1242,12 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             <div class="wbo-qhub-pane" data-qhub-pane="presets"${activeHubTab === 'presets' ? '' : ' hidden'}>
                 <div class="wbo-qhub-top-bar">
                     <span class="wbo-qhub-status" id="wbo-qhub-status"></span>
-                    <span class="wbo-qhub-top-btns">
-                        <button type="button" class="wbo-link-btn" id="wbo-qhub-save-cur-toggle">+ 存当前</button>
-                        <button type="button" class="wbo-link-btn" id="wbo-qhub-free-new">自由新建</button>
-                    </span>
+                    <button type="button" class="wbo-qhub-clear-btn" id="wbo-qhub-clear-all">关闭所有全局</button>
+                </div>
+                <div class="wbo-qhub-action-bar">
+                    <button type="button" class="wbo-btn wbo-btn-soft-primary wbo-qhub-act-btn" id="wbo-qhub-save-cur-toggle">+ 存当前</button>
+                    <button type="button" class="wbo-btn wbo-qhub-act-btn" id="wbo-qhub-free-new">自由新建</button>
+                    <button type="button" class="wbo-btn wbo-qhub-act-btn is-subtle" id="wbo-qhub-open-combos">管理全部组合</button>
                 </div>
                 <div class="wbo-qhub-save-row" id="wbo-qhub-save-row" hidden>
                     <input type="text" class="wbo-input" id="wbo-qhub-save-input" placeholder="组合名称，如：现代通用套" spellcheck="false">
@@ -1257,10 +1259,6 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                     <button type="button" class="wbo-btn wbo-sens-undo-btn" id="wbo-qhub-undo-btn">${UNDO_SVG}<span>撤回</span></button>
                 </div>
                 <div class="wbo-qhub-combo-list" id="wbo-qhub-combo-list"></div>
-                <div class="wbo-qhub-sub-actions">
-                    <button type="button" class="wbo-link-btn" id="wbo-qhub-open-combos">管理全部组合</button>
-                    <button type="button" class="wbo-link-btn" id="wbo-qhub-clear-all">关闭所有全局</button>
-                </div>
             </div>
 
             ${forceTab === 'presets' ? '' : `

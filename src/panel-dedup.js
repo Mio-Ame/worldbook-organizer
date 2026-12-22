@@ -16,6 +16,7 @@ import {
     esc,
 } from './panel-window.js';
 import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
+import { sortPairsForCompare } from './stitch-entry-differences.js';
 import {
     fetchWorldbookEntriesForStitch,
     fetchWorldInfoUncached,
@@ -423,15 +424,8 @@ export function openWorldbookDedupModal({
                     pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
                 }
             }
-            // Prioritize modified / only entries first so user lands immediately on differences
-            pairs.sort((a, b) => {
-                const score = (p) => {
-                    if (p.left && p.right && p.left.stitchStatus === 'modified') return 0;
-                    if (!p.left || !p.right) return 1;
-                    return 2;
-                };
-                return score(a) - score(b);
-            });
+            // Evaluate both body and attribute differences and prioritize modified / unique entries first.
+            pairs = sortPairsForCompare(pairs, 'worldbook', 'worldbook');
             ({ openEntryCompareDiffModal } = await import('./panel-stitch-diff.js'));
         } catch (error) {
             if (modal.isConnected && !read.signal.aborted) {
@@ -442,7 +436,6 @@ export function openWorldbookDedupModal({
             if (state.compareRead === read) state.compareRead = null;
         }
         if (read.signal.aborted || !modal.isConnected || !pairs || !openEntryCompareDiffModal) return;
-        const hasDiff = pairs.some((p) => !p.left || !p.right || p.left.stitchStatus === 'modified');
         openEntryCompareDiffModal({
             pairs,
             initialIndex: 0,
@@ -452,7 +445,8 @@ export function openWorldbookDedupModal({
             rightKind: 'worldbook',
             leftName: bookA,
             rightName: bookB,
-            skipIdentical: hasDiff,
+            defaultFilter: 'modified',
+            notifyWhenAllIdentical: true,
             stack: true,
             onSaved: ({ side }) => scheduleRefreshBookFingerprint(side === 'left' ? bookA : bookB),
             onCreated: ({ side }) => scheduleRefreshBookFingerprint(side === 'left' ? bookA : bookB),

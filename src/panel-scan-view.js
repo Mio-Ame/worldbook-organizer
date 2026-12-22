@@ -3,6 +3,7 @@
 import { openCharacterBindingModal } from './panel-binding.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
 import { isLowMemMobile } from './core/env.js';
+import { sortPairsForCompare } from './stitch-entry-differences.js';
 
 import {
     _callbacks,
@@ -311,6 +312,17 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
     });
 }
 
+export function selectDefaultCompareBooks(entriesWithMeta = []) {
+    const list = Array.isArray(entriesWithMeta) ? entriesWithMeta.filter((item) => item && item.worldName) : [];
+    if (list.length < 2) return [list[0]?.worldName || '', list[1]?.worldName || ''];
+    const primary = list.find((item) => item.source === 'primary') || list[0];
+    const rest = list.filter((item) => item.worldName !== primary.worldName);
+    const nonEmptyExtra = rest.find((item) => item.source === 'extra' && Number(item.entryCount) > 0)
+        || rest.find((item) => Number(item.entryCount) > 0)
+        || rest[0];
+    return [primary.worldName, nonEmptyExtra?.worldName || ''];
+}
+
 async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
     const { alignWorldbookEntriesForStitch } = await import('./core/stitch.js');
     const aligned = alignWorldbookEntriesForStitch(leftEntries, rightEntries);
@@ -327,15 +339,7 @@ async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = 
             pairs.push({ left: null, right: r, title: r.title || '(无标题)' });
         }
     }
-    pairs.sort((a, b) => {
-        const score = (p) => {
-            if (p.left && p.right && p.left.stitchStatus === 'modified') return 0;
-            if (!p.left || !p.right) return 1;
-            return 2;
-        };
-        return score(a) - score(b);
-    });
-    return pairs;
+    return sortPairsForCompare(pairs, 'worldbook', 'worldbook');
 }
 
 function renderModifiedEntriesTable(rows, leftLabel, rightLabel) {
@@ -402,7 +406,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
     const sourceLabel = (s) => {
         if (s === 'primary') return '当前主绑';
-        if (s === 'extra') return '额外附加（可能为通用书或旧版残留）';
+        if (s === 'extra') return '额外附加';
         return '本地同名';
     };
 
@@ -589,13 +593,14 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                 count: coverage.multiBookChars.length,
                 rowsHtml: renderCovTable(coverage.multiBookChars.map((c) => {
                     const bookNamesJson = JSON.stringify(c.books.map((b) => b.worldName));
+                    const bookSourcesJson = JSON.stringify(c.books.map((b) => b.source));
                     const primaryBook = c.books.find((b) => b.source === 'primary')?.worldName || '';
                     return `
                         <div class="wbo-cov-row-wrap">
                             <div class="wbo-cov-row">
                                 <div class="wbo-cov-subject">
                                     ${charJumpBtn(c.avatar, c.charName)}
-                                    ${c.books.length >= 2 ? `<button type="button" class="wbo-cov-action-pill" data-cov-diff="${esc(bookNamesJson)}" title="对比这些世界书的条目差异">对比差异</button>` : ''}
+                                    ${c.books.length >= 2 ? `<button type="button" class="wbo-cov-action-pill" data-cov-diff="${esc(bookNamesJson)}" data-cov-diff-sources="${esc(bookSourcesJson)}" data-cov-diff-char="${esc(c.charName)}" title="对比这些世界书的条目差异">对比差异</button>` : ''}
                                 </div>
                                 <div class="wbo-cov-targets">
                                     ${c.books.map((b) => {
@@ -1166,44 +1171,121 @@ const bindHandlers = () => {
             });
         });
 
-        // On-demand 2-book entry diff -> opens unified full-width Entry Compare & Diff modal
+        // On-demand 2-book entry diff -> opens unified full-width Entry Compare & Diff modal.
+        // For characters bound to 3+ books, prompt a lightweight picker instead of silently slicing the first two.
         let openingDiffModal = false;
+        const launchPairCompare = async (bookA, bookB, entriesA, entriesB, sameNameComparison = false) => {
+            const pairs = await buildAlignedPairsForScanCompare(entriesA, entriesB);
+            if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
+            if (pairs.length === 0) {
+                showToast('info', `「${bookA}」与「${bookB}」均为空书，暂无条目可对比`);
+                return;
+            }
+            const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
+            if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
+            openEntryCompareDiffModal({
+                pairs,
+                initialIndex: 0,
+                leftLabel: sameNameComparison ? `角色卡绑定 · ${bookA}` : bookA,
+                rightLabel: sameNameComparison ? `同名未绑定 · ${bookB}` : bookB,
+                leftKind: 'worldbook',
+                rightKind: 'worldbook',
+                leftName: bookA,
+                rightName: bookB,
+                defaultFilter: 'modified',
+                notifyWhenAllIdentical: true,
+                stack: true,
+            });
+        };
+        const openMultiBookComparePicker = (charName, booksWithEntries) => {
+            const [defaultA, defaultB] = selectDefaultCompareBooks(booksWithEntries);
+            const optionHtml = (selectedName) => booksWithEntries.map((item) => {
+                const roleLabel = sourceLabel(item.source);
+                const selectedAttr = item.worldName === selectedName ? ' selected' : '';
+                return `<option value="${esc(item.worldName)}"${selectedAttr}>${esc(item.worldName)}（${esc(roleLabel)} · ${item.entryCount} 条）</option>`;
+            }).join('');
+            const created = createSubModal('选择要对比的两本世界书', `
+                <div class="wbo-cov-picker-body">
+                    <p class="wbo-subtle-tip">${charName ? `「${esc(charName)}」关联了 ${booksWithEntries.length} 本世界书，请选择其中两本进行对比：` : '请选择要对比的两本世界书：'}</p>
+                    <label class="wbo-field">
+                        <span class="wbo-label">左侧世界书</span>
+                        <select class="wbo-select" data-cov-pick-left>${optionHtml(defaultA)}</select>
+                    </label>
+                    <label class="wbo-field">
+                        <span class="wbo-label">右侧世界书</span>
+                        <select class="wbo-select" data-cov-pick-right>${optionHtml(defaultB)}</select>
+                    </label>
+                    <p class="wbo-subtle-tip" data-cov-pick-warn hidden>请选择两本不同的世界书</p>
+                </div>
+                <div class="wbo-modal-footer wbo-footer-pair">
+                    <button type="button" class="wbo-btn" data-cov-pick-cancel>取消</button>
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-cov-pick-ok>开始对比</button>
+                </div>
+            `, { small: true, autoHeight: true, stack: true });
+            const pickOverlay = created?.overlay;
+            const pickModal = created?.modal;
+            if (!pickModal) return;
+            const leftSel = pickModal.querySelector('[data-cov-pick-left]');
+            const rightSel = pickModal.querySelector('[data-cov-pick-right]');
+            const warnEl = pickModal.querySelector('[data-cov-pick-warn]');
+            const okBtn = pickModal.querySelector('[data-cov-pick-ok]');
+            const cancelBtn = pickModal.querySelector('[data-cov-pick-cancel]');
+            const syncSameGuard = () => {
+                const same = Boolean(leftSel?.value && leftSel.value === rightSel?.value);
+                if (warnEl) warnEl.hidden = !same;
+                if (okBtn) okBtn.disabled = same;
+            };
+            leftSel?.addEventListener('change', syncSameGuard);
+            rightSel?.addEventListener('change', syncSameGuard);
+            syncSameGuard();
+            cancelBtn?.addEventListener('click', () => {
+                if (pickOverlay?.isConnected) closeSubModal({ overlay: pickOverlay, force: true });
+            });
+            okBtn?.addEventListener('click', async () => {
+                const bookA = leftSel?.value || '';
+                const bookB = rightSel?.value || '';
+                if (!bookA || !bookB || bookA === bookB) return;
+                const itemA = booksWithEntries.find((item) => item.worldName === bookA);
+                const itemB = booksWithEntries.find((item) => item.worldName === bookB);
+                if (pickOverlay?.isConnected) closeSubModal({ overlay: pickOverlay, force: true });
+                await launchPairCompare(bookA, bookB, itemA?.entries || [], itemB?.entries || [], false);
+            });
+        };
         modal.querySelectorAll('[data-cov-diff]').forEach((btn) => {
             btn.addEventListener('click', async () => {
                 if (openingDiffModal) return;
                 const rawJson = btn.getAttribute('data-cov-diff');
                 if (!rawJson) return;
                 let names = [];
+                let sources = [];
                 try { names = JSON.parse(rawJson); } catch { return; }
+                try {
+                    const rawSources = btn.getAttribute('data-cov-diff-sources');
+                    if (rawSources) sources = JSON.parse(rawSources);
+                } catch { sources = []; }
                 if (!Array.isArray(names) || names.length < 2) return;
-                const [bookA, bookB] = names;
+                const charName = btn.getAttribute('data-cov-diff-char') || '';
                 const sameNameComparison = btn.hasAttribute('data-cov-same-compare');
                 openingDiffModal = true;
                 try {
-                    const [resA, resB] = await Promise.all([
-                        fetchWorldbookEntriesForStitch(bookA),
-                        fetchWorldbookEntriesForStitch(bookB),
-                    ]);
+                    const results = await Promise.all(names.map((name) => fetchWorldbookEntriesForStitch(name)));
                     if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
-                    if (!resA.ok || !resB.ok) {
-                        showToast('error', resA.error || resB.error || '读取对比世界书失败');
+                    const failed = results.find((res) => !res?.ok);
+                    if (failed) {
+                        showToast('error', failed.error || '读取对比世界书失败');
                         return;
                     }
-                    const pairs = await buildAlignedPairsForScanCompare(resA.entries, resB.entries);
-                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
-                    const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
-                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
-                    openEntryCompareDiffModal({
-                        pairs,
-                        initialIndex: 0,
-                        leftLabel: sameNameComparison ? `角色卡绑定 · ${bookA}` : bookA,
-                        rightLabel: sameNameComparison ? `同名未绑定 · ${bookB}` : bookB,
-                        leftKind: 'worldbook',
-                        rightKind: 'worldbook',
-                        leftName: bookA,
-                        rightName: bookB,
-                        stack: true,
-                    });
+                    if (names.length >= 3) {
+                        const booksWithEntries = names.map((worldName, idx) => ({
+                            worldName,
+                            source: Array.isArray(sources) ? (sources[idx] || 'extra') : 'extra',
+                            entries: results[idx]?.entries || [],
+                            entryCount: Array.isArray(results[idx]?.entries) ? results[idx].entries.length : 0,
+                        }));
+                        openMultiBookComparePicker(charName, booksWithEntries);
+                        return;
+                    }
+                    await launchPairCompare(names[0], names[1], results[0].entries, results[1].entries, sameNameComparison);
                 } catch (err) {
                     if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     showToast('error', `对比失败：${err?.message || err}`);
@@ -1238,6 +1320,10 @@ const bindHandlers = () => {
                     }
                     const pairs = await buildAlignedPairsForScanCompare(embPreview.entries, localRes.entries);
                     if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
+                    if (pairs.length === 0) {
+                        showToast('info', `内嵌世界书与「${embWorld}」均为空书，暂无条目可对比`);
+                        return;
+                    }
                     const { openEntryCompareDiffModal } = await import('./panel-stitch-diff.js');
                     if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     openEntryCompareDiffModal({
@@ -1249,6 +1335,8 @@ const bindHandlers = () => {
                         rightKind: 'worldbook',
                         leftName: '',
                         rightName: embWorld,
+                        defaultFilter: 'modified',
+                        notifyWhenAllIdentical: true,
                         stack: true,
                     });
                 } catch (err) {

@@ -125,6 +125,9 @@ export function openStitchAiModal({
         apiCfgError: false,
         showManualBox: false,
         manualJsonText: '',
+        cotExpandedGroups: new Set(),
+        cotDetailsOpen: false,
+        varDetailsOpen: false,
         candSearch: '',
         candCollapsed: new Map(),
         lastCodeMap: null,
@@ -599,7 +602,6 @@ export function openStitchAiModal({
             <div class="wbo-stai-card">
                 <div class="wbo-stai-card-head">
                     <span class="wbo-stai-card-title">本地体检概览</span>
-                    <span class="wbo-stai-card-meta">免 API · 仅统计生效条目</span>
                 </div>
                 <div class="wbo-stai-stat-grid">
                     <div class="wbo-stai-stat-tile">
@@ -648,44 +650,81 @@ export function openStitchAiModal({
                     </div>`}
             </div>
             ${audit.cotCoverage?.hasCot ? (() => {
-                const renderCovChips = (list = []) => {
-                    if (!Array.isArray(list) || list.length === 0) return '<span class="wbo-stai-muted-note">无</span>';
-                    const shown = list.slice(0, 60).map((item) => `<span class="wbo-stai-var-chip">${esc(item.title || '(无标题)')}</span>`).join('');
-                    return list.length > 60 ? `${shown}<span class="wbo-stai-muted-note">…等共 ${list.length} 条</span>` : shown;
+                const COT_COLLAPSE_LIMIT = 12;
+                const COT_HARD_LIMIT = 200;
+                const renderCovGroup = (groupKey, title, desc, list = []) => {
+                    const items = Array.isArray(list) ? list : [];
+                    const expanded = state.cotExpandedGroups.has(groupKey);
+                    const hasOverflow = items.length > COT_COLLAPSE_LIMIT;
+                    const visible = expanded ? items.slice(0, COT_HARD_LIMIT) : items.slice(0, COT_COLLAPSE_LIMIT);
+                    const chipsHtml = items.length === 0
+                        ? '<span class="wbo-stai-muted-note">暂无条目</span>'
+                        : `${visible.map((item) => `<span class="wbo-stai-var-chip">${esc(item.title || '(无标题)')}</span>`).join('')}${expanded && items.length > COT_HARD_LIMIT ? `<span class="wbo-stai-muted-note">…等共 ${items.length} 条</span>` : ''}`;
+                    const moreBtn = hasOverflow
+                        ? `<button type="button" class="wbo-stitch-chip-btn wbo-stai-more-btn" data-stai-cot-expand="${groupKey}">${expanded ? '收起' : `展开其余 ${items.length - COT_COLLAPSE_LIMIT} 条`}</button>`
+                        : '';
+                    return `
+                        <div class="wbo-stai-var-section">
+                            <div class="wbo-stai-var-head">${esc(title)}（${items.length}）</div>
+                            <div class="wbo-stai-var-desc">${esc(desc)}</div>
+                            <div class="wbo-stai-var-chips">${chipsHtml}${moreBtn}</div>
+                        </div>
+                    `;
                 };
                 return `
-                    <details class="wbo-stai-card wbo-stai-var-card">
-                        <summary>思维链关联度（变量注入 ${audit.cotCoverage.byVar.length} / 名称提及 ${audit.cotCoverage.byMention.length} / 未点名 ${audit.cotCoverage.unlinked.length}）</summary>
+                    <details class="wbo-stai-card wbo-stai-var-card wbo-stai-cot-card" data-stai-details="cot"${state.cotDetailsOpen ? ' open' : ''}>
+                        <summary>思维链关联检查（变量引入 ${audit.cotCoverage.byVar.length} / 正文提及 ${audit.cotCoverage.byMention.length} / 独立生效 ${audit.cotCoverage.unlinked.length}）</summary>
                         <div class="wbo-stai-var-grid">
-                            <div class="wbo-stai-var-group">
-                                <div class="wbo-stai-var-head">变量直接装配进思维链（${audit.cotCoverage.byVar.length}）</div>
-                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.byVar)}</div>
-                            </div>
-                            <div class="wbo-stai-var-group">
-                                <div class="wbo-stai-var-head">思维链正文提及（${audit.cotCoverage.byMention.length}）</div>
-                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.byMention)}</div>
-                            </div>
-                            <div class="wbo-stai-var-group">
-                                <div class="wbo-stai-var-head">全局常驻/未在思维链点名（${audit.cotCoverage.unlinked.length}）</div>
-                                <div class="wbo-stai-var-chips">${renderCovChips(audit.cotCoverage.unlinked)}</div>
-                            </div>
+                            ${renderCovGroup('byVar', '通过变量引入思维链', '这些条目通过变量自动拼进思维链中', audit.cotCoverage.byVar)}
+                            ${renderCovGroup('byMention', '思维链正文里提到过', '思维链文字里直接写到了这些条目的名称', audit.cotCoverage.byMention)}
+                            ${renderCovGroup('unlinked', '独立生效（未在思维链中提到）', '它们会随预设正常生效，只是未在思维链里单独点名，通常无需处理', audit.cotCoverage.unlinked)}
                         </div>
                     </details>
                 `;
             })() : ''}
-            <details class="wbo-stai-card wbo-stai-var-card">
-                <summary>查看变量读写清单（读 ${audit.variableAudit.reads.length} / 写 ${audit.variableAudit.writes.length} / 写了未读 ${audit.variableAudit.unusedWrites.length}）</summary>
-                <div class="wbo-stai-var-grid">
-                    <div class="wbo-stai-var-group">
-                        <div class="wbo-stai-var-head">写入变量（${audit.variableAudit.writes.length}）</div>
-                        <div class="wbo-stai-var-chips">${audit.variableAudit.writes.length > 0 ? audit.variableAudit.writes.map((w) => `<span class="wbo-stai-var-chip">${esc(w.name)}</span>`).join('') : '<span class="wbo-stai-muted-note">无</span>'}</div>
-                    </div>
-                    <div class="wbo-stai-var-group">
-                        <div class="wbo-stai-var-head">读取变量（${audit.variableAudit.reads.length}）</div>
-                        <div class="wbo-stai-var-chips">${audit.variableAudit.reads.length > 0 ? audit.variableAudit.reads.map((r) => `<span class="wbo-stai-var-chip">${esc(r.name)}</span>`).join('') : '<span class="wbo-stai-muted-note">无</span>'}</div>
-                    </div>
-                </div>
-            </details>
+            ${(() => {
+                const reads = audit.variableAudit.reads || [];
+                const writes = audit.variableAudit.writes || [];
+                const undefReads = audit.variableAudit.undefinedReads || [];
+                const unusedWrites = audit.variableAudit.unusedWrites || [];
+                const hasAnomaly = undefReads.length > 0 || unusedWrites.length > 0;
+                const formatVarEntry = (entry) => {
+                    const first = Array.isArray(entry?.entries) && entry.entries[0]?.title ? entry.entries[0].title : '';
+                    return first ? `${entry.name}（${first}）` : String(entry?.name || '');
+                };
+                const summaryHtml = hasAnomaly
+                    ? `变量使用检查${undefReads.length > 0 ? ` <span class="wbo-stai-var-alert-badge is-error">未定义读取 ${undefReads.length}</span>` : ''}${unusedWrites.length > 0 ? ` <span class="wbo-stai-var-alert-badge is-warn">写了未用 ${unusedWrites.length}</span>` : ''}`
+                    : `变量使用检查（读 ${reads.length} / 写 ${writes.length} · 无异常）`;
+                return `
+                    <details class="wbo-stai-card wbo-stai-var-card${hasAnomaly ? ' has-anomaly' : ' is-quiet'}" data-stai-details="var"${state.varDetailsOpen ? ' open' : ''}>
+                        <summary>${summaryHtml}</summary>
+                        <div class="wbo-stai-var-grid">
+                            ${undefReads.length > 0 ? `
+                                <div class="wbo-stai-var-section is-alert">
+                                    <div class="wbo-stai-var-head">读取了未定义的变量（${undefReads.length}）</div>
+                                    <div class="wbo-stai-var-desc">以下变量被读取，但在当前生效条目中找不到对应的写入，可能导致取值为空</div>
+                                    <div class="wbo-stai-var-chips">${undefReads.map((item) => `<span class="wbo-stai-var-chip is-warn">${esc(formatVarEntry(item))}</span>`).join('')}</div>
+                                </div>
+                            ` : ''}
+                            ${unusedWrites.length > 0 ? `
+                                <div class="wbo-stai-var-section is-alert">
+                                    <div class="wbo-stai-var-head">写入了但未被读取的变量（${unusedWrites.length}）</div>
+                                    <div class="wbo-stai-var-desc">以下变量已写入，但在当前生效条目里未见读取，可确认是否仍需保留</div>
+                                    <div class="wbo-stai-var-chips">${unusedWrites.map((item) => `<span class="wbo-stai-var-chip is-warn">${esc(formatVarEntry(item))}</span>`).join('')}</div>
+                                </div>
+                            ` : ''}
+                            <div class="wbo-stai-var-section">
+                                <div class="wbo-stai-var-head">写入变量（${writes.length}）</div>
+                                <div class="wbo-stai-var-chips">${writes.length > 0 ? writes.map((w) => `<span class="wbo-stai-var-chip">${esc(w.name)}</span>`).join('') : '<span class="wbo-stai-muted-note">无</span>'}</div>
+                            </div>
+                            <div class="wbo-stai-var-section">
+                                <div class="wbo-stai-var-head">读取变量（${reads.length}）</div>
+                                <div class="wbo-stai-var-chips">${reads.length > 0 ? reads.map((r) => `<span class="wbo-stai-var-chip">${esc(r.name)}</span>`).join('') : '<span class="wbo-stai-muted-note">无</span>'}</div>
+                            </div>
+                        </div>
+                    </details>
+                `;
+            })()}
             <div class="wbo-stai-card is-conflict">
                 <div class="wbo-stai-card-head">
                     <span class="wbo-stai-card-title">AI 查重与冲突审查</span>
@@ -1248,7 +1287,10 @@ export function openStitchAiModal({
                     <div class="wbo-stai-card is-manual">
                         <div class="wbo-stai-card-head">
                             <span class="wbo-stai-card-title">粘贴外部 AI 的回复</span>
-                            <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
+                            <div class="wbo-stai-card-head-actions">
+                                <button type="button" class="wbo-stitch-chip-btn is-primary" data-stai-parse-manual>解析并预览</button>
+                                <button type="button" class="wbo-stitch-chip-btn" data-stai-manual-close title="收起手动粘贴栏">收起</button>
+                            </div>
                         </div>
                         <textarea class="wbo-stitch-inline-textarea" data-stai-manual-json placeholder="把外部 AI 回复的 JSON 粘贴到这里：解析后只做预览，点「应用所选到草稿」才会进草稿。" spellcheck="false">${esc(state.manualJsonText)}</textarea>
                     </div>
@@ -1375,6 +1417,7 @@ export function openStitchAiModal({
                     state.selectedCandidateUids.clear();
                     state.selectedOptimizeUids.clear();
                     state.selectedAuditIssueIds.clear();
+                    state.cotExpandedGroups.clear();
                     state.candSearch = '';
                     state.optSearch = '';
                     state.auditIntent = 'repair';
@@ -1395,6 +1438,7 @@ export function openStitchAiModal({
                     }
                     state.busy = false;
                     state.tab = next;
+                    state.showManualBox = false;
                     state.auditIntent = 'repair';
                     state.result = null;
                     state.statusMsg = '';
@@ -1435,6 +1479,26 @@ export function openStitchAiModal({
             state.showManualBox = !state.showManualBox;
             render();
             if (state.showManualBox) revealInScroll('.wbo-stai-card.is-manual');
+        });
+        root.querySelector('[data-stai-manual-close]')?.addEventListener('click', () => {
+            state.showManualBox = false;
+            render();
+        });
+        root.querySelectorAll('[data-stai-cot-expand]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.getAttribute('data-stai-cot-expand');
+                if (!key) return;
+                if (state.cotExpandedGroups.has(key)) state.cotExpandedGroups.delete(key);
+                else state.cotExpandedGroups.add(key);
+                render({ preserveScroll: true });
+            });
+        });
+        root.querySelectorAll('[data-stai-details]').forEach((el) => {
+            el.addEventListener('toggle', () => {
+                const key = el.getAttribute('data-stai-details');
+                if (key === 'cot') state.cotDetailsOpen = el.open;
+                else if (key === 'var') state.varDetailsOpen = el.open;
+            });
         });
         root.querySelector('[data-stai-manual-json]')?.addEventListener('input', (ev) => {
             state.manualJsonText = ev.target.value;

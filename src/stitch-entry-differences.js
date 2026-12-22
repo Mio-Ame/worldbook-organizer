@@ -89,4 +89,28 @@ export function sortReplacementPairs(pairs = []) {
         .map(({ pair }) => pair);
 }
 
+/**
+ * Evaluate full entry differences (body + switches/keys/position/depth/order/role/title)
+ * and sort pairs so differences always surface first: body > attributes > unique > identical.
+ */
+export function sortPairsForCompare(pairs = [], leftKind = 'worldbook', rightKind = 'worldbook') {
+    const scored = (Array.isArray(pairs) ? pairs : []).map((pair, index) => {
+        if (!pair) return { pair, index, rank: 3 };
+        if (!pair.left || !pair.right) return { pair, index, rank: 2 };
+        const diff = compareEntryDrafts(
+            createDraftFromEntry(pair.left, leftKind),
+            createDraftFromEntry(pair.right, rightKind),
+        );
+        if (diff.status === 'modified') {
+            pair.left.stitchStatus = 'modified';
+            pair.right.stitchStatus = 'modified';
+            return { pair, index, rank: diff.body ? 0 : 1 };
+        }
+        pair.left.stitchStatus = 'same';
+        pair.right.stitchStatus = 'same';
+        return { pair, index, rank: 3 };
+    });
+    return scored.sort((a, b) => a.rank - b.rank || a.index - b.index).map(({ pair }) => pair);
+}
+
 export const entryDifferenceLabels = Object.freeze({ modified: '有差异', oldOnly: '仅旧卡', newOnly: '仅新卡', same: '相同' });

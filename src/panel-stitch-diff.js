@@ -158,6 +158,7 @@ export function mountEntryCompareDiffView(root, {
     rightReadOnly = false,
     skipIdentical = undefined,
     defaultFilter = undefined,
+    notifyWhenAllIdentical = false,
     saveLabel = '保存',
     preserveExplicitSameEntry = false,
     fixedNavigationSet = false,
@@ -293,14 +294,22 @@ export function mountEntryCompareDiffView(root, {
     const isDirty = () => Boolean(state.dirtyLeft || state.dirtyRight || state.pendingCreate);
 
     /** Prev/next and counter strictly follow the active filter; 全部 mode can also skip identical entries. */
+    // Default landing: prioritize differences (body or attribute changes), then unique entries.
     // WHY: An explicitly opened identical entry takes priority over the default navigation group.
     if (!(preserveExplicitSameEntry && classifyPairStatus(cleanPairs[state.index]) === 'same')) {
         if (resolvedDefaultFilter === 'skip-identical' && skipIdentical === true) {
             state.skipIdentical = cleanPairs.some((pair) => classifyPairStatus(pair) !== 'same');
         } else if (resolvedDefaultFilter !== 'all') {
-            if (cleanPairs.some((pair) => classifyPairStatus(pair) === 'modified')) state.jumpFilter = 'modified';
-            else if (cleanPairs.some((pair) => pair.left && !pair.right)) state.jumpFilter = 'only-left';
-            else if (cleanPairs.some((pair) => pair.right && !pair.left)) state.jumpFilter = 'only-right';
+            const hasModified = cleanPairs.some((pair) => classifyPairStatus(pair) === 'modified');
+            const hasOnlyLeft = cleanPairs.some((pair) => pair.left && !pair.right);
+            const hasOnlyRight = cleanPairs.some((pair) => pair.right && !pair.left);
+            if (hasModified) state.jumpFilter = 'modified';
+            else if (hasOnlyLeft && hasOnlyRight) state.skipIdentical = true;
+            else if (hasOnlyLeft) state.jumpFilter = 'only-left';
+            else if (hasOnlyRight) state.jumpFilter = 'only-right';
+            else if (notifyWhenAllIdentical) {
+                showToast('info', '两本书所有条目完全相同，当前展示全部条目');
+            }
         }
     }
 

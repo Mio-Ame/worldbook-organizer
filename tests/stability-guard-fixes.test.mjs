@@ -57,7 +57,7 @@ test('scan modal recovers its scan button and rejects stale diff completions', (
     assert.match(buttonHandler, /currentButton\.disabled = false/);
     assert.match(buttonHandler, /if \(scanFailed\) currentButton\.innerHTML = originalButtonHtml/);
 
-    const diffStart = scan.indexOf("modal.querySelectorAll('[data-cov-diff]')");
+    const diffStart = scan.indexOf('const launchPairCompare =');
     const embeddedStart = scan.indexOf("modal.querySelectorAll('[data-cov-emb-diff]')", diffStart);
     const personaStart = scan.indexOf("modal.querySelectorAll('[data-cov-clear-persona]')", embeddedStart);
     const diffHandler = scan.slice(diffStart, embeddedStart);

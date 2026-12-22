@@ -289,13 +289,14 @@ test('exclusion editor shares host glass material, keeps opaque device guards an
     assert.match(fallback[1], /--wbo-dropdown-shell-opaque-base/);
     assert.match(panelQuick, /syncOpaqueFallback/);
     assert.match(panelQuick, /data-wbo-qhub-opaque-fallback/);
-    const linkRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-actions \.wbo-link-btn\s*\{([\s\S]*?)\n\}/);
-    assert.ok(linkRule);
-    assert.match(linkRule[1], /background:\s*transparent !important;/);
-    assert.match(linkRule[1], /box-shadow:\s*none !important;/);
-    const hoverRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-actions \.wbo-link-btn:hover\s*\{([\s\S]*?)\n\}/);
+    const actionBtnRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-action-btn\s*\{([\s\S]*?)\n\}/);
+    assert.ok(actionBtnRule);
+    assert.match(actionBtnRule[1], /background:\s*var\(--wbo-surface\);/);
+    assert.match(actionBtnRule[1], /border:\s*1px solid var\(--wbo-border\);/);
+    assert.match(actionBtnRule[1], /box-shadow:\s*none;/);
+    const hoverRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view \.wbo-qe-action-btn:hover\s*\{([\s\S]*?)\n\}/);
     assert.ok(hoverRule);
-    assert.match(hoverRule[1], /background:\s*var\(--wbo-surface\) !important;/);
+    assert.match(hoverRule[1], /background:\s*var\(--wbo-surface-hover\);/);
     for (const guard of [
         css.match(/@supports \(-webkit-touch-callout: none\) \{([\s\S]*?)\n\}/)?.[1] || '',
         css.match(/@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{\s*@media \(pointer: coarse\) \{([\s\S]*?)\n    \}\s*\n\}/)?.[1] || '',
