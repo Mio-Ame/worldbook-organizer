@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { installMockNativeFilterDom } from './core-prelude.mjs';
 import {
     buildStoredZip,
     crc32,
     collectBatchOverwriteConflicts,
     cleanupBatchWorldbookExportUrls,
+    exportBatchWorldbooks,
     exportWorldbooksSequentially,
     getBatchIoLimits,
     importWorldbooksSequentially,
@@ -438,6 +440,57 @@ test('low-memory ZIP cap limits buffer amplification and page lifecycle revokes 
     await new Promise((resolve) => setTimeout(resolve, 35));
     assert.deepEqual(revoked, ['blob:wbo-test'], 'pagehide revokes once and cancels its delayed timer');
     assert.equal(handlers.size, 0, 'both lifecycle listeners are removed after cleanup');
+});
+
+test('batch export exception releases exporting lock and re-enables close', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const previousFetch = globalThis.fetch;
+    const previousTavern = globalThis.SillyTavern;
+    let releaseDirectory;
+    const directoryGate = new Promise((resolve) => { releaseDirectory = resolve; });
+    globalThis.SillyTavern = { getContext: () => ({ getRequestHeaders: () => ({}) }) };
+    globalThis.fetch = async (url) => {
+        const path = String(url);
+        if (path.includes('/api/worldinfo/list')) {
+            await directoryGate;
+            return { ok: true, json: async () => [{ file_id: 'Book' }] };
+        }
+        if (path.includes('/api/worldinfo/get')) return { ok: true, json: async () => book('Book') };
+        throw new Error(`Unexpected request: ${path}`);
+    };
+
+    try {
+        const pending = exportBatchWorldbooks(['Book'], { lowMemory: true });
+        const overlay = dom.doc.querySelector('.wbo-batch-io-modal')?.closest('.wbo-submodal-overlay');
+        const progress = overlay?.querySelector('[data-batch-export-progress]');
+        const close = overlay?.querySelector('[data-batch-export-close]');
+        assert.ok(overlay && progress && close);
+        let progressText = progress.textContent;
+        let injectOnce = true;
+        Object.defineProperty(progress, 'textContent', {
+            configurable: true,
+            get: () => progressText,
+            set: (value) => {
+                if (injectOnce) {
+                    injectOnce = false;
+                    throw new Error('injected progress update failure');
+                }
+                progressText = String(value ?? '');
+            },
+        });
+        releaseDirectory();
+
+        const result = await pending;
+        assert.match(result.error, /injected progress update failure/);
+        assert.equal(close.disabled, false);
+        close.click();
+        assert.equal(overlay.isConnected, false, 'the export modal is closable after an unexpected failure');
+    } finally {
+        releaseDirectory();
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousTavern;
+        dom.restore();
+    }
 });
 
 test('buildStoredZip handles empty and malformed input safely', () => {
