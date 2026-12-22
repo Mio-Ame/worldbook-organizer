@@ -676,14 +676,14 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     start?.addEventListener('click', async () => {
         if (running) return;
         running = true;
-        const policy = modal.querySelector('[data-batch-import-policy]')?.value || 'rename';
-        const groupId = modal.querySelector('[data-batch-import-group]')?.value || '';
-        start.disabled = true;
-        close.disabled = true;
-        progress.hidden = false;
-        resultsEl.hidden = false;
-        progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
         try {
+            const policy = modal.querySelector('[data-batch-import-policy]')?.value || 'rename';
+            const groupId = modal.querySelector('[data-batch-import-group]')?.value || '';
+            start.disabled = true;
+            close.disabled = true;
+            progress.hidden = false;
+            resultsEl.hidden = false;
+            progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits,
@@ -739,15 +739,12 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 : `批量导入失败：${String(error?.message || error)}`;
             if (completedResults.length > 0) resultsEl.innerHTML = completedResults.map(resultRowHtml).join('');
             showToast('warning', progress.textContent);
-            running = false;
-            close.disabled = false;
-            start.disabled = false;
         } finally {
-            if (!progress.hidden) {
             running = false;
             close.disabled = false;
             start.disabled = false;
-            start.hidden = true;
+            if (!progress.hidden) {
+                start.hidden = true;
             }
         }
     });
@@ -780,39 +777,55 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     const close = modal.querySelector('[data-batch-export-close]');
     let downloaded = false;
     close?.addEventListener('click', () => closeSubModal({ overlay }));
-    const directoryNames = await fetchWorldbookDirectoryNames();
-    const result = await exportWorldbooksSequentially(names, {
-        limits,
-        existingNames: directoryNames,
-        onProgress: ({ done, total, currentName }) => { progress.textContent = `正在导出 ${done}/${total} · ${currentName}`; },
-    });
-    if (result.blob) {
-        try {
-            triggerBlobDownload(result.blob, result.filename);
-            downloaded = true;
-            progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
-        } catch (error) {
-            result.error = String(error?.message || error || '下载失败');
-            progress.textContent = result.error;
+    let result = null;
+    try {
+        const directoryNames = await fetchWorldbookDirectoryNames();
+        result = await exportWorldbooksSequentially(names, {
+            limits,
+            existingNames: directoryNames,
+            onProgress: ({ done, total, currentName }) => { progress.textContent = `正在导出 ${done}/${total} · ${currentName}`; },
+        });
+        if (result.blob) {
+            try {
+                triggerBlobDownload(result.blob, result.filename);
+                downloaded = true;
+                progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
+            } catch (error) {
+                result.error = String(error?.message || error || '下载失败');
+                progress.textContent = result.error;
+            }
+        } else {
+            progress.textContent = result.error || '导出失败';
         }
-    } else {
-        progress.textContent = result.error || '导出失败';
+        const rows = [
+            ...result.exported.map((entry) => ({
+                filename: entry.filename,
+                status: downloaded ? 'imported' : 'failed',
+                reason: downloaded ? '' : (result.error || '未下载导出文件'),
+            })),
+            ...result.failed.map((entry) => ({ filename: entry.name, status: 'failed', reason: entry.error })),
+        ];
+        if (result.error && result.exported.length === 0 && result.failed.length === 0) {
+            rows.push({ filename: '', status: 'failed', reason: result.error });
+        }
+        list.innerHTML = rows.map(resultRowHtml).join('');
+        if (result.failed.length > 0 || result.error) showToast(downloaded && result.exported.length > 0 ? 'warning' : 'error', result.error || `导出 ${result.exported.length} 本，失败 ${result.failed.length} 本：${result.failed[0]?.error || ''}`);
+        else showToast('success', result.exported.length === 1 ? `已下载 ${result.filename}` : `已下载 ZIP，共 ${result.exported.length} 本`);
+        return result;
+    } catch (error) {
+        const message = `批量导出失败：${String(error?.message || error || '未知错误')}`;
+        result ||= { blob: null, filename: '', exported: [], failed: [], error: message };
+        result.error ||= message;
+        if (progress?.isConnected) progress.textContent = message;
+        if (list?.isConnected) {
+            const rows = result.failed.map((entry) => ({ filename: entry.name, status: 'failed', reason: entry.error }));
+            if (rows.length === 0) rows.push({ filename: '', status: 'failed', reason: message });
+            list.innerHTML = rows.map(resultRowHtml).join('');
+        }
+        showToast('error', message);
+        return result;
+    } finally {
+        exporting = false;
+        if (close) close.disabled = false;
     }
-    const rows = [
-        ...result.exported.map((entry) => ({
-            filename: entry.filename,
-            status: downloaded ? 'imported' : 'failed',
-            reason: downloaded ? '' : (result.error || '未下载导出文件'),
-        })),
-        ...result.failed.map((entry) => ({ filename: entry.name, status: 'failed', reason: entry.error })),
-    ];
-    if (result.error && result.exported.length === 0 && result.failed.length === 0) {
-        rows.push({ filename: '', status: 'failed', reason: result.error });
-    }
-    list.innerHTML = rows.map(resultRowHtml).join('');
-    exporting = false;
-    close.disabled = false;
-    if (result.failed.length > 0 || result.error) showToast(downloaded && result.exported.length > 0 ? 'warning' : 'error', result.error || `导出 ${result.exported.length} 本，失败 ${result.failed.length} 本：${result.failed[0]?.error || ''}`);
-    else showToast('success', result.exported.length === 1 ? `已下载 ${result.filename}` : `已下载 ZIP，共 ${result.exported.length} 本`);
-    return result;
 }
