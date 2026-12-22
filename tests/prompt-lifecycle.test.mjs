@@ -67,6 +67,8 @@ function host() {
         PROMPT_OVERLAY_ID: 'prompt', SUBMODAL_OVERLAY_ID: 'submodal', _subModalStack: [],
         _modalWindowCleanupMap: new WeakMap(),
         subModalCloseProtection: new WeakMap(),
+        AbortController,
+        resolveModalMountRoot: (root) => root || doc.body,
         flushHostScrollGuard() {},
         applyThemeClass() {}, applyTauriSurface() {}, placeOverlayAboveOpenPanels() {},
         bindDrawerSafeBubbleGuard() {}, prunePreviewCacheAfterSubModal() {},
