@@ -474,11 +474,11 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
             <div class="wbo-pinned-top">
                 <div class="wbo-eb-topbar">
                     <button type="button" class="wbo-btn" id="wbo-eb-back-btn">
-                        <i class="fa-solid fa-arrow-left"></i> ${esc(backLabel)}
+                        ${wboIcon('arrow-left', 13)} ${esc(backLabel)}
                     </button>
                     <span class="wbo-spacer"></span>
                     <button type="button" class="wbo-btn" id="wbo-eb-open-native-btn">
-                        <i class="fa-solid fa-arrow-up-right-from-square"></i> 在酒馆编辑器打开
+                        ${wboIcon('external-link', 13)} 在酒馆编辑器打开
                     </button>
                 </div>
             </div>
@@ -628,12 +628,12 @@ function openEntrySearchModal(initialQuery = '') {
             <div class="wbo-pinned-top wbo-es-pinned-top">
                 <div class="wbo-es-top">
                     <div class="wbo-search-wrap wbo-es-input-wrap">
-                        <i class="fa-solid fa-magnifying-glass"></i>
+                        ${wboIcon('search', 13)}
                         <input type="search" class="wbo-search-input" id="wbo-es-query" value="${esc(effectiveQuery)}" placeholder="输入关键词，如：第二人称、防抢话" autocomplete="off" spellcheck="false">
                     </div>
                     <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-es-run-btn">搜索</button>
                     <button type="button" class="wbo-btn" id="wbo-es-stop-btn" hidden>
-                        <i class="fa-solid fa-stop"></i> 停止
+                        ${wboIcon('stop', 12)} 停止
                     </button>
                 </div>
 

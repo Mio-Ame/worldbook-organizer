@@ -430,7 +430,7 @@ details[open] > summary .wbo-details-chev {
     align-items: center;
     gap: 6px;
     padding: 4px;
-    border-radius: 10px;
+    border-radius: var(--wbo-radius-lg);
     background: var(--wbo-bg-elevated);
     border: 1px solid var(--wbo-border);
 }
@@ -488,7 +488,7 @@ details[open] > summary .wbo-details-chev {
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--wbo-radius-lg);
     border: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
 }

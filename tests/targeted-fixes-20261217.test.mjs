@@ -530,17 +530,32 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
             await waitFor(() => !dom.doc.querySelector('[data-dedup-confirm-delete]'));
             await waitFor(() => toasts.length > 0);
 
-            assert.equal(mergeCount, 2, `${scenario.label}: both reviewed cards were migrated before final verification`);
+            const expectedMergeCalls = scenario.normal ? 2 : (scenario.addLateSourceBinding ? 4 : 3);
+            assert.equal(mergeCount, expectedMergeCalls, `${scenario.label}: both reviewed cards migrate, then only untouched cards roll back`);
             if (scenario.normal) {
                 assert.deepEqual(deleteCalls, ['Original']);
                 assert.equal(books.has('Original'), false);
                 assert.ok(toasts.some(([kind, message]) => kind === 'success' && message.includes('删除 1 本世界书')));
+            } else if (scenario.addLateSourceBinding) {
+                assert.deepEqual(deleteCalls, [], `${scenario.label}: the changed target blocks source deletion`);
+                assert.equal(books.has('Original'), true);
+                assert.ok(toasts.some(([kind, message]) => kind === 'warning'
+                    && message.includes('删除 0 本世界书')
+                    && message.includes('已自动回滚 2 张角色卡')));
+            } else if (scenario.removeFirst) {
+                assert.deepEqual(deleteCalls, [], `${scenario.label}: the changed target blocks source deletion`);
+                assert.equal(books.has('Original'), true);
+                assert.ok(toasts.some(([kind, message]) => kind === 'warning'
+                    && message.includes('删除 0 本世界书')
+                    && message.includes('改绑状态未确认 2 张')
+                    && message.includes('回滚失败 2 张')));
             } else {
                 assert.deepEqual(deleteCalls, [], `${scenario.label}: the changed target blocks source deletion`);
                 assert.equal(books.has('Original'), true);
                 assert.ok(toasts.some(([kind, message]) => kind === 'warning'
                     && message.includes('删除 0 本世界书')
-                    && message.includes('改绑状态未确认')));
+                    && message.includes('改绑状态未确认 1 张')
+                    && message.includes('已自动回滚 1 张角色卡')));
             }
         } finally {
             fixture.close();

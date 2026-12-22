@@ -2831,3 +2831,9 @@
         width: 100%;
     }
 }
+
+@media (min-width: 768px) {
+    .wbo-preview-entry-content {
+        font-size: var(--wbo-reading-font-size, clamp(13px, var(--mainFontSize, 14px), 18px));
+    }
+}

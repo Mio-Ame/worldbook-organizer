@@ -3,6 +3,7 @@ import { getCharactersInMemory, getCharLoreEntries, showToast } from './host.js'
 import { applyImportedWorldbookPlan, findSensitiveImportCandidates } from './import-organizer.js';
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
+import { wboIcon } from './icons.js';
 
 const createGroupChoice = '__create_group__';
 
@@ -103,7 +104,7 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
                     ${groupOptions}
                 </select>
                 <button type="button" class="wbo-icon-btn" data-import-delete-rule aria-label="移除规则" title="移除规则">
-                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    ${wboIcon('x', 12)}
                 </button>
             </div>
         `).join('');

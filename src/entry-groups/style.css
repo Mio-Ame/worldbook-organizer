@@ -3160,3 +3160,14 @@
         --weg-move-control-font: 13px;
     }
 }
+
+@media (min-width: 768px) {
+    .weg-modal .weg-textarea,
+    .weg-modal .weg-acc-textarea {
+        font-size: clamp(13px, var(--mainFontSize, 14px), 18px);
+    }
+
+    .weg-modal .weg-acc-textarea.is-monospace {
+        font-size: clamp(12.5px, calc(var(--mainFontSize, 14px) - 0.5px), 16.5px);
+    }
+}

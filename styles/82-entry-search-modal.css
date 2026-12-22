@@ -319,7 +319,7 @@
     overscroll-behavior-x: none;
     scrollbar-gutter: stable;
     padding: 10px 14px;
-    border-radius: 8px;
+    border-radius: var(--wbo-radius-md);
     border: 1px solid color-mix(in srgb, var(--wbo-border) 54%, var(--wbo-surface));
     background: color-mix(in srgb, var(--wbo-fg) 4%, var(--wbo-surface));
 }
@@ -395,4 +395,14 @@
     .wbo-es-overlay .wbo-es-entry-title { font-size: 13px; }
     .wbo-es-overlay .wbo-es-entry-actions { margin-left: 0; gap: 5px; }
     .wbo-es-overlay .wbo-es-entry-body-wrap { padding: 0 12px 12px 12px; }
+}
+
+@media (min-width: 768px) {
+    .wbo-es-overlay .wbo-es-entry-body {
+        font-size: var(--wbo-reading-font-size, clamp(13px, var(--mainFontSize, 14px), 18px));
+    }
+
+    .wbo-es-overlay .wbo-es-entry-preview {
+        font-size: clamp(12.5px, calc(var(--wbo-reading-font-size, 14px) * 0.92), 16px);
+    }
 }

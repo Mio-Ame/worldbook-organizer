@@ -1,5 +1,6 @@
 import { bindWorldbookToCharacter, getCharactersInMemory, getWorldNames, inspectCharacterWorldbookBinding, showToast } from './host.js';
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
+import { wboIcon } from './icons.js';
 let bindingPickerSerial = 0;
 
 export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound, stack = false } = {}) {
@@ -25,7 +26,7 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
                 <strong>${esc(worldName)}</strong>
                 <details class="wbo-bind-help">
                     <summary aria-label="查看绑定说明" title="查看绑定说明">ⓘ</summary>
-                    <p>这本书会跟着角色走。酒馆角色编辑页的 <i class="fa-solid fa-globe" aria-hidden="true"></i> 小地球也能查看绑定。</p>
+                    <p>这本书会跟着角色走。酒馆角色编辑页的 ${wboIcon('globe', 13)} 小地球也能查看绑定。</p>
                     <p>主世界书只能有一本，导出角色卡时会随卡带走。附加世界书可以有多本，导出角色卡时不会一同带走。</p>
                 </details>
             </div>
@@ -34,7 +35,7 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
                     <span class="wbo-bind-combo">
                         <input type="search" class="wbo-input" data-bind-character-search placeholder="选择角色卡或输入角色名搜索" autocomplete="off" spellcheck="false"
                             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}">
-                        <button type="button" class="wbo-icon-btn" data-bind-picker-toggle aria-label="展开角色卡列表" aria-controls="${listId}" aria-expanded="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+                        <button type="button" class="wbo-icon-btn" data-bind-picker-toggle aria-label="展开角色卡列表" aria-controls="${listId}" aria-expanded="false">${wboIcon('chevron-down', 12)}</button>
                     </span>
                 </label>
                 <div class="wbo-bind-choices" id="${listId}" role="listbox" aria-label="角色卡" data-bind-choices hidden></div>

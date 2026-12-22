@@ -162,15 +162,15 @@ export function mountEntryAccordion(
             ${showToolbar ? `
                 <div class="wbo-acc-toolbar">
                     <div class="wbo-search-wrap wbo-acc-search-wrap">
-                        <i class="fa-solid fa-magnifying-glass"></i>
+                        ${wboIcon('search', 13)}
                         <input type="search" class="wbo-search-input wbo-acc-search" placeholder="搜索条目标题、触发词或正文..." autocomplete="off" spellcheck="false">
                     </div>
                     <div class="wbo-acc-toolbar-actions">
                         ${onOpenEntryGroups ? `<button type="button" class="wbo-btn wbo-acc-group-btn" data-acc-extra="open-entry-groups">
-                            <i class="fa-solid fa-folder-tree" aria-hidden="true"></i> 条目分组
+                            ${wboIcon('folder-tree', 13)} 条目分组
                         </button>` : ''}
                         <button type="button" class="wbo-btn wbo-btn-primary wbo-acc-new-btn">
-                            <i class="fa-solid fa-plus" aria-hidden="true"></i> 新建条目
+                            ${wboIcon('plus', 13)} 新建条目
                         </button>
                     </div>
                 </div>
@@ -510,7 +510,7 @@ export function mountEntryAccordion(
                             <span class="wbo-label">条目正文</span>
                             <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialTall ? ' is-active' : ''}" data-acc-tall aria-pressed="${initialTall ? 'true' : 'false'}" title="${initialTall ? '恢复默认编辑区高度' : '加高编辑区以便阅读和修改长文本'}">
-                                <i class="fa-solid fa-up-down"></i><span>${initialTall ? '默认' : '加高'}</span>
+                                ${wboIcon('move-vertical', 12)}<span>${initialTall ? '默认' : '加高'}</span>
                             </button>
                         </div>
                         <div class="wbo-acc-toolbar-right">
@@ -523,13 +523,13 @@ export function mountEntryAccordion(
                                 </button>
                             </span>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-copy title="复制当前条目正文">
-                                <i class="fa-regular fa-copy"></i><span>复制正文</span>
+                                ${wboIcon('copy', 12)}<span>复制正文</span>
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-find-toggle aria-pressed="false" title="在正文中查找关键词">
-                                <i class="fa-solid fa-magnifying-glass"></i><span>查找</span>
+                                ${wboIcon('search', 12)}<span>查找</span>
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
-                                <i class="fa-solid fa-code"></i><span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
+                                ${wboIcon('code', 12)}<span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
                             </button>
                         </div>
                     </div>
@@ -601,12 +601,12 @@ export function mountEntryAccordion(
                 <div class="wbo-acc-editor-footer">
                     <div class="wbo-acc-footer-tools">
                         <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳原生定位
+                            ${wboIcon('external-link', 12)} 跳原生定位
                         </button>
                         <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
                         <span class="wbo-acc-save-status" data-acc-status></span>
                         <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
-                            <i class="fa-regular fa-trash-can"></i> 删除条目
+                            ${wboIcon('trash-2', 12)} 删除条目
                         </button>
                     </div>
                     <span class="wbo-btn-pair wbo-acc-footer-primary">
@@ -2045,7 +2045,7 @@ export function mountEntryAccordion(
             button.type = 'button';
             button.className = 'wbo-btn wbo-acc-group-btn';
             button.dataset.accExtra = 'open-entry-groups';
-            button.innerHTML = '<i class="fa-solid fa-folder-tree" aria-hidden="true"></i> 条目分组';
+            button.innerHTML = `${wboIcon('folder-tree', 13)} 条目分组`;
             toolbar.prepend(button);
         },
         hasDirtyEditors: () => {

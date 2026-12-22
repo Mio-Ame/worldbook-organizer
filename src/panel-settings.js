@@ -348,7 +348,7 @@ function openSettingsModal() {
                     </label>
                 </div>
                 <div class="wbo-card wbo-entry-settings-card">
-                    <div class="wbo-ai-section-head"><span><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 条目分组（测试）</span></div>
+                    <div class="wbo-ai-section-head"><span>${wboIcon('layers', 13)} 条目分组（测试）</span></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="entryGroupsEnabled">
                         <strong>启用条目分组</strong>
@@ -424,13 +424,13 @@ function openSettingsModal() {
                     <div class="wbo-setting-inline-row">
                         <span id="wbo-alias-count-label">当前已自定义 ${Object.keys(settings.aliases || {}).length} 个显示名</span>
                         <button type="button" class="wbo-btn" id="wbo-reset-all-aliases-btn"${Object.keys(settings.aliases || {}).length === 0 ? ' disabled' : ''}>
-                            <i class="fa-solid fa-rotate-left"></i> 全部恢复为文件名
+                            ${wboIcon('rotate-ccw', 13)} 全部恢复为文件名
                         </button>
                     </div>
                     <div class="wbo-setting-inline-row">
                         <span id="wbo-note-count-label">当前共有 ${Object.keys(settings.notes || {}).length} 条备注说明</span>
                         <button type="button" class="wbo-btn" id="wbo-clear-all-notes-btn"${Object.keys(settings.notes || {}).length === 0 ? ' disabled' : ''}>
-                            <i class="fa-regular fa-trash-can"></i> 清空全部说明
+                            ${wboIcon('trash-2', 13)} 清空全部说明
                         </button>
                     </div>
                 </div>
@@ -707,14 +707,14 @@ function openSettingsModal() {
 
             <div class="wbo-modal-footer wbo-pinned-footer">
                 <button type="button" class="wbo-btn" id="wbo-modal-export-btn">
-                    <i class="fa-solid fa-download"></i> 导出配置
+                    ${wboIcon('download', 13)} 导出配置
                 </button>
                 <button type="button" class="wbo-btn" id="wbo-modal-import-btn">
-                    <i class="fa-solid fa-upload"></i> 导入配置
+                    ${wboIcon('upload', 13)} 导入配置
                 </button>
                 <input type="file" id="wbo-modal-import-file" accept=".json" hidden>
                 <button type="button" class="wbo-btn" id="wbo-modal-diag-btn" title="生成问题诊断信息">
-                    <i class="fa-solid fa-clipboard-list"></i> 诊断
+                    ${wboIcon('clipboard-list', 13)} 诊断
                 </button>
             </div>
         `,
@@ -1144,15 +1144,15 @@ function openSettingsModal() {
 
     const openUploadDialog = () => {
         const pickTile = (action, icon, title, hint) => '<button type="button" class="wbo-up-tile" data-up-' + action + '>'
-            + '<i class="fa-solid ' + icon + '" aria-hidden="true"></i>'
+            + wboIcon(icon, 16)
             + '<span class="wbo-up-tile-text">'
             + '<span class="wbo-up-tile-title">' + title + '</span>'
             + '<span class="wbo-up-tile-hint">' + hint + '</span>'
             + '</span></button>';
         const body = '<div class="wbo-step-scroll wbo-up-scroll">'
             + '<textarea data-up-note rows="3" spellcheck="false" placeholder="现象描述（可选）：做了什么、看到什么、期望什么。"></textarea>'
-            + pickTile('pick-image', 'fa-image', '添加截图', '最多 3 张，会自动压缩')
-            + pickTile('pick-video', 'fa-video', '添加录屏', '1 个，≤1.2 MB，建议压缩短视频')
+            + pickTile('pick-image', 'image', '添加截图', '最多 3 张，会自动压缩')
+            + pickTile('pick-video', 'video', '添加录屏', '1 个，≤1.2 MB，建议压缩短视频')
             + '<input data-up-files type="file" accept="image/*" multiple hidden>'
             + '<input data-up-video type="file" accept="video/*" hidden>'
             + '<div data-up-previews class="wbo-up-previews"></div>'
@@ -1178,14 +1178,14 @@ function openSettingsModal() {
             const chips = [];
             shots.forEach((file, index) => {
                 chips.push('<span class="wbo-up-chip" data-up-shot="' + index + '">'
-                    + '<i class="fa-solid fa-image" aria-hidden="true"></i>'
+                    + wboIcon('image', 13)
                     + '<span class="wbo-up-chip-name">' + esc(file.name || 'image') + '</span>'
                     + '<button type="button" class="wbo-up-chip-remove" data-up-remove-shot="' + index + '" aria-label="移除" title="移除">'
                     + wboIcon('x', 12) + '</button></span>');
             });
             if (clip) {
                 chips.push('<span class="wbo-up-chip" data-up-clip="1">'
-                    + '<i class="fa-solid fa-video" aria-hidden="true"></i>'
+                    + wboIcon('video', 13)
                     + '<span class="wbo-up-chip-name">'
                     + esc(clip.name || 'clip') + ' · ' + Math.max(1, Math.round(clip.size / 1024)) + ' KB</span>'
                     + '<button type="button" class="wbo-up-chip-remove" data-up-remove-clip="1" aria-label="移除" title="移除">'
@@ -1313,9 +1313,9 @@ function openSettingsModal() {
         menu.className = 'wbo-diag-menu wbo-theme-scope';
         menu.setAttribute('role', 'menu');
         menu.innerHTML = `
-            <button type="button" role="menuitem" data-diag="upload" class="is-primary"><i class="fa-solid fa-cloud-arrow-up"></i> 上传详细诊断<span>可附现象描述与截图</span></button>
-            <button type="button" role="menuitem" data-diag="dev"><i class="fa-solid fa-file-arrow-down"></i> 下载详细诊断<span>生成 .txt，自己发送</span></button>
-            <button type="button" role="menuitem" data-diag="env"><i class="fa-solid fa-mobile-screen-button"></i> 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
+            <button type="button" role="menuitem" data-diag="upload" class="is-primary">${wboIcon('cloud-upload', 14)} 上传详细诊断<span>可附现象描述与截图</span></button>
+            <button type="button" role="menuitem" data-diag="dev">${wboIcon('file-down', 14)} 下载详细诊断<span>生成 .txt，自己发送</span></button>
+            <button type="button" role="menuitem" data-diag="env">${wboIcon('smartphone', 14)} 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
         // Lives on <body> outside the modal; give it the same theme scope so CSS variables

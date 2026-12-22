@@ -143,10 +143,94 @@ export function samePrimaryBindingSet(expectedAvatars, liveAvatars) {
 }
 
 /** Settle only one source-book's migrations after its binding and directory checks finish. */
-export function settleDedupBookRebindings(cleanupResult, bookRebound, { verified = false, partialRebound = [] } = {}) {
-    const destination = verified ? cleanupResult.rebound : cleanupResult.partialRebound;
-    destination.push(...bookRebound, ...partialRebound);
-    return destination;
+export function settleDedupBookRebindings(cleanupResult, bookRebound, { verified = false, partialRebound = [], rolledBack = [] } = {}) {
+    if (verified) {
+        cleanupResult.rebound.push(...bookRebound, ...partialRebound);
+        return cleanupResult.rebound;
+    }
+    const rolledBackAvatars = new Set(
+        Array.from(rolledBack || [], (item) => String(item?.candidate?.avatar ?? '').trim()).filter(Boolean),
+    );
+    const remaining = [...bookRebound, ...partialRebound].filter((item) => {
+        const avatar = String(item?.candidate?.avatar ?? '').trim();
+        return !avatar || !rolledBackAvatars.has(avatar);
+    });
+    cleanupResult.partialRebound.push(...remaining);
+    return cleanupResult.partialRebound;
+}
+
+/** Best-effort reverse rollback of already-rebound cards back to their original source worldbook. */
+export async function rollbackDedupBookRebindings(
+    reboundEntries,
+    originalBookName,
+    { rebindFn, settings = null, onProgress = null } = {},
+) {
+    const cleanOriginal = String(originalBookName ?? '').trim();
+    const rolledBack = [];
+    const rollbackFailed = [];
+    if (!cleanOriginal || typeof rebindFn !== 'function' || !Array.isArray(reboundEntries) || reboundEntries.length === 0) {
+        return { rolledBack, rollbackFailed };
+    }
+    const uniqueByAvatar = new Map();
+    for (const entry of reboundEntries) {
+        const avatar = String(entry?.candidate?.avatar ?? '').trim();
+        if (!avatar || entry?.missing === true || entry?.unread === true) continue;
+        // Never overwrite an external binding mutation detected during final verification.
+        if (Object.hasOwn(entry, 'actual')) {
+            const actualBook = String(entry.actual ?? '').trim();
+            const targetBook = String(entry.targetName ?? '').trim();
+            if (actualBook !== targetBook) continue;
+        }
+        uniqueByAvatar.set(avatar, entry);
+    }
+    const targets = [...uniqueByAvatar.values()].reverse();
+    let done = 0;
+    for (const item of targets) {
+        done += 1;
+        onProgress?.(done, targets.length, item);
+        const expectedCurrent = String(item?.targetName || '').trim();
+        try {
+            const moved = await rebindFn(item.candidate.avatar, cleanOriginal, expectedCurrent, settings);
+            if (moved?.ok) {
+                rolledBack.push({
+                    candidate: item.candidate,
+                    fromBook: expectedCurrent,
+                    restoredBook: cleanOriginal,
+                });
+            } else {
+                rollbackFailed.push({
+                    ...item,
+                    error: String(moved?.error || '回滚失败'),
+                });
+            }
+        } catch (err) {
+            rollbackFailed.push({
+                ...item,
+                error: String(err?.message || err || '回滚失败'),
+            });
+        }
+    }
+    return { rolledBack, rollbackFailed };
+}
+
+/** Format a concise Chinese rollback outcome summary for user-facing alerts and toasts. */
+export function formatDedupRollbackSummary({ rolledBack = [], rollbackFailed = [] } = {}, originalBookName = '') {
+    const cleanOriginal = String(originalBookName ?? '').trim();
+    const okCount = Array.isArray(rolledBack) ? rolledBack.length : 0;
+    const failCount = Array.isArray(rollbackFailed) ? rollbackFailed.length : 0;
+    if (okCount === 0 && failCount === 0) return '';
+    const failedNames = failCount > 0
+        ? rollbackFailed.slice(0, 2).map((item) => item?.candidate?.charName || item?.candidate?.avatar || '未知角色').join('、')
+        : '';
+    if (okCount > 0 && failCount === 0) {
+        return cleanOriginal
+            ? `已自动回滚 ${okCount} 张角色卡恢复绑定「${cleanOriginal}」`
+            : `已自动回滚 ${okCount} 张角色卡`;
+    }
+    if (okCount > 0 && failCount > 0) {
+        return `已自动回滚 ${okCount} 张角色卡；另有 ${failCount} 张回滚失败（${failedNames}），请手动核对`;
+    }
+    return `自动回滚 ${failCount} 张角色卡失败（${failedNames}），请手动核对`;
 }
 
 /** Match a user-confirmed file identifier exactly and reject case-folded collisions. */

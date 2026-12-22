@@ -64,10 +64,12 @@ import {
     buildDedupGroupDisplayInfo,
     collectPrimaryCardCleanupCandidates,
     formatDedupImportDate,
+    formatDedupRollbackSummary,
     formatVariantSimilarityText,
     getPrimaryCardCleanupWarnings,
     getPrimaryRebindTargets,
     hasUniqueExactWorldbookName,
+    rollbackDedupBookRebindings,
     samePrimaryBindingSet,
     settleDedupBookRebindings,
 } from './dedup-card-safety.js';
@@ -1014,7 +1016,7 @@ async function openPairCompareDiff(bookA, bookB) {
                     frozenControls.push(input);
                 }
             });
-            const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], refreshError: '' };
+            const cleanupResult = { deleted: [], failed: [], rebound: [], partialRebound: [], rolledBack: [], rollbackFailed: [], refreshError: '' };
             try {
                 let sharedBindingSnapshot = null;
                 if (deletePlan === 'rebind' || deletePlan === 'cards') {
@@ -1138,13 +1140,30 @@ async function openPairCompareDiff(bookA, bookB) {
                                 settleDedupBookRebindings(cleanupResult, bookRebound, { verified: true });
                             }
                         } catch (error) {
+                            let detailMessage = error?.message || '已阻止删除原世界书';
                             if (bookRebound.length > 0 || bookPartialRebound.length > 0) {
+                                const rollbackResult = await rollbackDedupBookRebindings(
+                                    [...bookRebound, ...bookPartialRebound],
+                                    name,
+                                    {
+                                        rebindFn: rebindPrimaryWorldbookForDedup,
+                                        settings: getSettings(),
+                                        onProgress: (done, total, item) => {
+                                            if (status) status.textContent = `正在回滚角色绑定 ${done}/${total}（${item?.candidate?.charName || ''}）...`;
+                                        },
+                                    },
+                                );
+                                cleanupResult.rolledBack.push(...rollbackResult.rolledBack);
+                                cleanupResult.rollbackFailed.push(...rollbackResult.rollbackFailed);
                                 settleDedupBookRebindings(cleanupResult, bookRebound, {
                                     partialRebound: bookPartialRebound,
+                                    rolledBack: rollbackResult.rolledBack,
                                 });
+                                const rollbackNote = formatDedupRollbackSummary(rollbackResult, name);
+                                if (rollbackNote) detailMessage = `${detailMessage}（${rollbackNote}）`;
                             }
-                            rejected.set(name, error.message);
-                            throw error;
+                            rejected.set(name, detailMessage);
+                            throw new Error(detailMessage);
                         }
                     },
                     afterDelete: async (bookResult) => {
@@ -1191,14 +1210,17 @@ async function openPairCompareDiff(bookA, bookB) {
                                 cleanupResult.refreshError ||= String(error?.message || error);
                             }
                         }
-                        const failures = (bookResult.failed || []).length + cleanupResult.failed.length + cleanupResult.partialRebound.length + (cleanupResult.refreshError ? 1 : 0);
+                        const failures = (bookResult.failed || []).length + cleanupResult.failed.length + cleanupResult.partialRebound.length + cleanupResult.rollbackFailed.length + (cleanupResult.refreshError ? 1 : 0);
                         const cardFailureText = cleanupResult.failed.slice(0, 2)
                             .map(({ candidate, error }) => `${candidate.charName}：${error}`).join('；');
                         const bookFailureText = (bookResult.failed || []).slice(0, 2)
                             .map(({ name, error }) => `${name}：${error}`).join('；');
-                        const message = `已删除 ${bookResult.deleted?.length || 0} 本世界书、改绑成功 ${cleanupResult.rebound.length} 张角色卡${cleanupResult.partialRebound.length ? `、改绑状态未确认 ${cleanupResult.partialRebound.length} 张` : ''}、清理 ${cleanupResult.deleted.length} 张角色卡`
+                        const rollbackFailureText = cleanupResult.rollbackFailed.slice(0, 2)
+                            .map((item) => `${item?.candidate?.charName || item?.candidate?.avatar || '未知角色'}：${item?.error || '回滚失败'}`).join('；');
+                        const message = `已删除 ${bookResult.deleted?.length || 0} 本世界书、改绑成功 ${cleanupResult.rebound.length} 张角色卡${cleanupResult.partialRebound.length ? `、改绑状态未确认 ${cleanupResult.partialRebound.length} 张` : ''}${cleanupResult.rolledBack.length ? `、已自动回滚 ${cleanupResult.rolledBack.length} 张角色卡` : ''}、清理 ${cleanupResult.deleted.length} 张角色卡`
                             + `${bookResult.failed?.length ? `；世界书失败 ${bookResult.failed.length} 本${bookFailureText ? `（${bookFailureText}）` : ''}` : ''}`
                             + `${cleanupResult.failed.length ? `；角色卡失败 ${cleanupResult.failed.length} 张${cardFailureText ? `（${cardFailureText}）` : ''}` : ''}`
+                            + `${cleanupResult.rollbackFailed.length ? `；回滚失败 ${cleanupResult.rollbackFailed.length} 张${rollbackFailureText ? `（${rollbackFailureText}）` : ''}` : ''}`
                             + `${cleanupResult.refreshError ? `；刷新角色列表失败：${cleanupResult.refreshError}` : ''}`;
                         showToast(failures > 0 ? 'warning' : 'success', message);
                     },

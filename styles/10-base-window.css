@@ -11,9 +11,15 @@
     --wbo-h-md: 30px;
     --wbo-h-sm: 26px;
     --wbo-h-xs: 22px;
-    --wbo-r-window: 12px;
-    --wbo-r-card: 8px;
-    --wbo-r-control: 6px;
+    --wbo-radius-xs: 4px;
+    --wbo-radius-sm: 6px;
+    --wbo-radius-md: 8px;
+    --wbo-radius-lg: 10px;
+    --wbo-radius-xl: 12px;
+    --wbo-radius-pill: 999px;
+    --wbo-r-window: var(--wbo-radius-xl);
+    --wbo-r-card: var(--wbo-radius-md);
+    --wbo-r-control: var(--wbo-radius-sm);
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
     --wbo-fs-xs: 11.5px;
@@ -2397,6 +2403,55 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
     }
 }
 
+/* Global SillyTavern no-blur fallback: drop all blur filters and keep opaque theme fills. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    body.no-blur :is(
+        .wbo-modal,
+        .wbo-modal::before,
+        .wbo-theme-scope,
+        .wbo-mp-popover,
+        .wbo-qhub-popover,
+        .wbo-vis-popover,
+        .wbo-stitch-portal-popover,
+        .wbo-acc-fav-popover,
+        .select2-dropdown[data-wbo-instance-role],
+        .select2-dropdown[data-wbo-instance-role] .wbo-dd-group-head,
+        .weg-modal,
+        .weg-floating-menu
+    ) {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+body.no-blur .wbo-modal.wbo-manager-modal[data-wbo-manager-glass],
+body.no-blur .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]::before {
+    background-color: var(--wbo-bg) !important;
+}
+
+body.no-blur :is(.wbo-mp-popover[data-wbo-palette="host"], .select2-dropdown[data-wbo-instance-role][data-wbo-palette="host"]) {
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
+}
+
+body.no-blur :is(
+    .wbo-modal,
+    .wbo-theme-scope,
+    .wbo-qhub-popover,
+    .wbo-vis-popover,
+    .wbo-stitch-portal-popover,
+    .wbo-acc-fav-popover
+)[data-wbo-palette="host"] {
+    background-color: var(--wbo-bg) !important;
+}
+
+/* Shared desktop reading/editing font-size tokens linked to SillyTavern's --mainFontSize. */
+@media (min-width: 768px) {
+    :root {
+        --wbo-reading-font-size: clamp(13px, var(--mainFontSize, 14px), 18px);
+        --wbo-reading-mono-size: clamp(12.5px, calc(var(--wbo-reading-font-size) - 0.5px), 16.5px);
+    }
+}
+
 [data-wbo-drag-handle] {
     touch-action: none;
 }
@@ -2475,6 +2530,97 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
     color: var(--wbo-fg-muted);
     font-size: 12px;
     font-weight: 600;
+}
+
+/* Settings page polish: widescreen width cap, consistent selects, and pure-CSS Toggle switches. */
+.wbo-settings-font-surface .wbo-settings-tab-pane {
+    width: 100%;
+    max-width: 680px;
+    margin-inline: auto;
+}
+
+.wbo-settings-font-surface .wbo-setting-inline-row {
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.wbo-settings-font-surface .wbo-setting-inline-row > .wbo-select {
+    width: 204px !important;
+    min-width: 184px !important;
+    min-height: var(--wbo-h-md);
+    border-radius: var(--wbo-radius-sm) !important;
+}
+
+.wbo-settings-font-surface .wbo-check-line:has(> input[type="checkbox"]:is([data-setting], [data-entry-native-button])) {
+    justify-content: space-between !important;
+    gap: 12px !important;
+    padding: 3px 0 !important;
+}
+
+.wbo-settings-font-surface .wbo-check-line:has(> input[type="checkbox"]:is([data-setting], [data-entry-native-button])) > :is(span, strong) {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.wbo-settings-font-surface .wbo-check-line:has(> input[type="checkbox"]:is([data-setting], [data-entry-native-button])) > input[type="checkbox"] {
+    order: 2;
+    margin-left: auto !important;
+}
+
+.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]) {
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 18px !important;
+    min-height: 18px !important;
+    border-radius: var(--wbo-radius-pill) !important;
+    border: 1px solid var(--wbo-border-strong) !important;
+    background: var(--wbo-track-off) !important;
+    transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+
+.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden])::after {
+    top: 50% !important;
+    left: 2px !important;
+    width: 14px !important;
+    height: 14px !important;
+    border-radius: 50% !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    background: var(--wbo-surface) !important;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
+    transform: translate(0, -50%) scale(1) !important;
+    transition: transform 0.16s ease, background-color 0.16s ease !important;
+}
+
+.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked {
+    background: var(--wbo-track-on) !important;
+    border-color: var(--wbo-track-on) !important;
+}
+
+.wbo-settings-font-surface input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]):not([hidden]):checked::after {
+    background: var(--wbo-accent-fg) !important;
+    transform: translate(14px, -50%) scale(1) !important;
+}
+
+.wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line {
+    gap: 6px !important;
+}
+
+.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden]) {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 16px !important;
+    min-height: 16px !important;
+}
+
+.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden])::after {
+    width: 12px !important;
+    height: 12px !important;
+}
+
+.wbo-settings-font-surface .wbo-header-tool-toggles input[type="checkbox"][data-header-tool-toggle]:not([hidden]):checked::after {
+    transform: translate(12px, -50%) scale(1) !important;
 }
 .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
     flex: 1 1 auto;

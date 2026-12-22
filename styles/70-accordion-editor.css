@@ -209,7 +209,7 @@
 .wbo-gp-other-details {
     margin-top: 8px;
     border: 1px solid var(--wbo-border);
-    border-radius: 8px;
+    border-radius: var(--wbo-radius-md);
     background: var(--wbo-bg);
 }
 
@@ -1368,7 +1368,7 @@
     gap: 2px;
     padding: 2px;
     border: 1px solid var(--wbo-border);
-    border-radius: 8px;
+    border-radius: var(--wbo-radius-md);
     background: var(--wbo-bg-elevated);
     flex: 0 0 auto;
     max-width: 100%;
@@ -1383,7 +1383,7 @@
     margin: 0 !important;
     padding: 0 9px !important;
     border: 1px solid transparent !important;
-    border-radius: 6px !important;
+    border-radius: var(--wbo-radius-sm) !important;
     background: transparent !important;
     color: var(--wbo-fg-muted) !important;
     box-shadow: none !important;
@@ -1419,4 +1419,16 @@
 .wbo-acc-mode-btn[data-acc-mode-opt="green"].is-active {
     background: color-mix(in srgb, var(--wbo-success-solid) 14%, var(--wbo-surface)) !important;
     border-color: color-mix(in srgb, var(--wbo-success-solid) 42%, var(--wbo-border)) !important;
+}
+
+@media (min-width: 768px) {
+    .wbo-acc-textarea,
+    .wbo-acc-ta-backdrop {
+        font-size: var(--wbo-reading-font-size, clamp(13px, var(--mainFontSize, 14px), 18px));
+    }
+
+    .wbo-acc-textarea.is-mono,
+    .wbo-acc-ta-backdrop.is-mono {
+        font-size: var(--wbo-reading-mono-size, clamp(12.5px, calc(var(--mainFontSize, 14px) - 0.5px), 16.5px));
+    }
 }
