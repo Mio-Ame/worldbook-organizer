@@ -428,10 +428,8 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             showToast('error', msg);
             return;
         }
-        if (!confirmed || closed || busy || finished || !source || !right) {
-            if (!confirmed && !closed && !busy && !finished) status.textContent = '';
-            return;
-        }
+        if (!confirmed && !closed && !busy && !finished) status.textContent = '';
+        if (!confirmed || closed || busy || finished || !source || !right) return;
         overwriteChoice = confirmed === 'overwrite';
         busy = true;
         updateActions();

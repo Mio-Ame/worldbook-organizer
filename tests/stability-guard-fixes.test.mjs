@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { migratePrimaryWorldbookBindings } from '../src/host-worldbook-rename.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -102,7 +103,7 @@ test('browser source avoids ES2023 array methods unsupported by older iOS WebKit
         const path = join(directory, entry.name);
         return entry.isDirectory() ? walk(path) : (/\.js$/.test(entry.name) ? [path] : []);
     });
-    const browserSources = [...walk(new URL('../src/', import.meta.url).pathname), new URL('../index.js', import.meta.url).pathname];
+    const browserSources = [...walk(fileURLToPath(new URL('../src/', import.meta.url))), fileURLToPath(new URL('../index.js', import.meta.url))];
     for (const path of browserSources) {
         const source = readFileSync(path, 'utf8');
         assert.doesNotMatch(source, /\.(?:findLast|toSorted|toReversed)\s*\(/, `${path} uses an unsupported array method`);
