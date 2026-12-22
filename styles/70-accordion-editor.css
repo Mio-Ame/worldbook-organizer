@@ -1274,3 +1274,39 @@
 .wbo-acc-star-btn {
     margin-right: 2px !important;
 }
+
+/* Desktop (fine pointer): hide persistent entry ⋮⋮ handle and fade in gently on row hover without shifting text. */
+@media (hover: hover) and (pointer: fine) {
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-row {
+        position: relative;
+        padding-left: 14px;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-drag-handle {
+        position: absolute;
+        left: 1px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 12px;
+        min-height: 22px;
+        margin: 0;
+        font-size: 10px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-row:hover > .wbo-acc-drag-handle,
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-item.is-dragging > .wbo-acc-row > .wbo-acc-drag-handle {
+        opacity: 0.72;
+        pointer-events: auto;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-row:hover > .wbo-acc-drag-handle.is-sort-locked {
+        opacity: 0.35;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-acc-drag-handle:hover {
+        opacity: 1;
+    }
+}

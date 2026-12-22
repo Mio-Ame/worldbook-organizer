@@ -1977,8 +1977,34 @@
 }
 
 .wbo-replace-detail-head .wbo-replace-choice-pair { margin-inline-start: auto; }
-.wbo-replace-script-compact-fields { display: grid; gap: 2px; color: var(--wbo-st-fg-muted); font-size: 11px; }
-.wbo-replace-script-fields { display: grid; gap: 6px; }
+.wbo-replace-script-compact-fields { display: grid; gap: 3px; color: var(--wbo-st-fg-muted); font-size: 11px; line-height: 1.45; }
+.wbo-replace-script-fields { display: grid; gap: 8px; padding-top: 6px; border-top: 1px solid var(--wbo-st-pane-border); }
+.wbo-replace-script-section { display: grid; gap: 5px; min-width: 0; }
+.wbo-replace-script-section-title {
+    color: var(--wbo-st-fg-muted);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+.wbo-replace-script-secondary-list {
+    display: grid;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--wbo-st-pane-border);
+    border-radius: 7px;
+    background: var(--wbo-st-tray);
+}
+.wbo-replace-script-kv {
+    display: grid;
+    grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 10px;
+    color: var(--wbo-st-fg);
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+.wbo-replace-script-kv > strong { color: var(--wbo-st-fg-muted); font-weight: 500; white-space: nowrap; }
+.wbo-replace-script-kv > span { min-width: 0; overflow-wrap: anywhere; }
 
 @media (min-width: 768px) {
     .wbo-replace-reading-panes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -2259,6 +2285,72 @@
     .wbo-greeting-decision {
         justify-content: flex-end;
         gap: 12px;
+    }
+
+    /* Desktop reading typography follows SillyTavern's --mainFontSize within a safe layout clamp. */
+    .wbo-modal.wbo-replace-comparison {
+        --wbo-replace-font-base: clamp(13px, var(--mainFontSize, 14px), 18px);
+        --wbo-replace-font-title: clamp(13px, calc(var(--wbo-replace-font-base) * 0.96), 16.5px);
+        --wbo-replace-font-ui: clamp(12px, calc(var(--wbo-replace-font-base) * 0.88), 14.5px);
+        --wbo-replace-font-meta: clamp(11.5px, calc(var(--wbo-replace-font-base) * 0.82), 13.5px);
+    }
+
+    .wbo-modal.wbo-replace-comparison .wbo-modal-title,
+    .wbo-modal.wbo-replace-comparison .wbo-replace-detail-head > strong,
+    .wbo-modal.wbo-replace-comparison .wbo-replace-content-head strong,
+    .wbo-modal.wbo-replace-comparison .wbo-replace-book-heading {
+        font-size: var(--wbo-replace-font-title);
+    }
+
+    .wbo-modal.wbo-replace-comparison :is(
+        .wbo-replace-segment-tab,
+        .wbo-modal-footer .wbo-btn,
+        .wbo-replace-overview button.wbo-replace-stitch-entry,
+        .wbo-greeting-selector > strong,
+        .wbo-replace-section-group > summary,
+        .wbo-replace-keep-avatar,
+        .wbo-replace-migration-action
+    ) {
+        font-size: var(--wbo-replace-font-ui);
+    }
+
+    .wbo-modal.wbo-replace-comparison :is(
+        .wbo-settings-filter,
+        .wbo-replace-batch-presets > button,
+        .wbo-replace-view-switch > button,
+        .wbo-replace-choice,
+        .wbo-replace-expand-card,
+        .wbo-compact-toggle,
+        .wbo-greeting-decision-label,
+        .wbo-replace-script-compact-fields,
+        .wbo-replace-script-kv,
+        .wbo-replace-stitch-summary > span,
+        .wbo-replace-stitch-filters button.wbo-replace-filter
+    ) {
+        font-size: var(--wbo-replace-font-meta);
+    }
+
+    .wbo-modal.wbo-replace-comparison :is(
+        .wbo-greeting-reading-text,
+        .wbo-greeting-diff,
+        .wbo-greeting-reader .wbo-replace-greeting-only,
+        .wbo-replace-greeting-only,
+        .wbo-replace-script-only,
+        .wbo-compact-diff,
+        .wbo-compact-preview,
+        .wbo-compact-line,
+        .wbo-replace-section-diff .wbo-diffview-line
+    ) {
+        font-size: var(--wbo-replace-font-base);
+    }
+
+    .wbo-modal.wbo-replace-comparison .wbo-diffview-root :is(
+        .wbo-diffview-textarea,
+        .wbo-diffview-backdrop,
+        .wbo-diffview-line,
+        .wbo-diffview-text
+    ) {
+        font-size: var(--wbo-replace-font-base);
     }
 }
 

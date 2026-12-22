@@ -6,7 +6,7 @@ import {
     getReplacementScriptSections, prepareReplacementFile, readReplacementCard,
 } from '../src/character-replace-card.js';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
-import { mountReplacementSections } from '../src/character-replace-sections.js';
+import { changedScriptFields, flattenScriptFields, mountReplacementSections } from '../src/character-replace-sections.js';
 import { computeDetailedLineDiff } from '../src/core/stitch-diff.js';
 import { parseGreetingCommentTags } from '../src/entry-groups/core.js';
 
@@ -919,4 +919,141 @@ test('character replace CSS keeps resize unlock, transparent sticky filter row, 
 
     const confirmBlock = css.slice(css.indexOf('.wbo-modal.wbo-replace-confirm-modal'));
     assert.doesNotMatch(confirmBlock, /#[\da-f]{3,8}\b|rgba?\(|hsla?\(/i, 'confirm modal isolation rules must use CSS variables only');
+});
+
+test('flattenScriptFields and changedScriptFields eliminate empty keys, normalize empties, filter metadata and map full paths', () => {
+    const flatEmpty = flattenScriptFields({
+        id: 'rx-1',
+        type: 'script',
+        info: '   ',
+        export_with: { data: true, button: false },
+        trimStrings: [],
+        emptyArr: [],
+        emptyObj: {},
+        nestedEmpty: { a: null, b: '' },
+        enabled: true,
+        button: { enabled: false, buttons: [] },
+        placement: [1, 2, 1],
+        substituteRegex: 2,
+    });
+    assert.equal(flatEmpty.has(''), false, 'empty objects/arrays must never emit an empty key');
+    assert.equal(flatEmpty.has('type'), false);
+    assert.equal(flatEmpty.has('info'), false);
+    assert.equal(flatEmpty.has('export_with.data'), false);
+    assert.equal(flatEmpty.has('trimStrings'), false);
+    assert.equal(flatEmpty.has('emptyArr'), false);
+    assert.equal(flatEmpty.has('emptyObj'), false);
+    assert.equal(flatEmpty.has('nestedEmpty.a'), false);
+    assert.equal(flatEmpty.has('button.buttons'), false);
+    assert.equal(flatEmpty.get('placement'), '用户输入、AI 输出');
+    assert.equal(flatEmpty.get('enabled'), 'true');
+    assert.equal(flatEmpty.get('button.enabled'), 'false');
+
+    const equivDiff = changedScriptFields({
+        status: 'modified',
+        old: { trimStrings: [], emptyObj: {}, info: '', type: 'a', export_with: { x: 1 }, note: null },
+        new: { trimStrings: null, emptyObj: undefined, info: '  ', type: 'b', export_with: { x: 2 }, note: '' },
+    });
+    assert.deepEqual(equivDiff, [], 'equivalent empties and internal metadata must not produce diffs');
+
+    const mapped = changedScriptFields({
+        status: 'modified',
+        old: { enabled: false, button: { enabled: true }, placement: [1], substituteRegex: 0, trimStrings: ['a'] },
+        new: { enabled: true, button: { enabled: false }, placement: [1, 2], substituteRegex: 2, trimStrings: ['a', 'b'] },
+    });
+    const byKey = new Map(mapped.map(item => [item.key, item]));
+    assert.equal(byKey.get('enabled')?.label, '脚本启用');
+    assert.equal(byKey.get('button.enabled')?.label, '按钮启用');
+    assert.equal(byKey.get('placement')?.label, '作用范围');
+    assert.equal(byKey.get('placement')?.newValue, '用户输入、AI 输出');
+    assert.equal(byKey.get('substituteRegex')?.label, '正则宏替换');
+    assert.equal(byKey.get('trimStrings')?.label, '裁剪文本');
+});
+
+test('new-only and old-only script cards omit arrows, show concise 2-4 line summaries and fold secondary config', t => {
+    const { root } = mountGreetingDom(t,
+        {
+            first_mes: 'same',
+            extensions: {
+                regex_scripts: [
+                    {
+                        id: 'old-only-rx',
+                        scriptName: '旧卡脚本',
+                        disabled: true,
+                        findRegex: '^legacy$',
+                        placement: [1],
+                        runOnEdit: true,
+                        minDepth: 1,
+                        maxDepth: 4,
+                        trimStrings: ['旧裁剪'],
+                        replaceString: '旧替换\n第二行',
+                    },
+                ],
+            },
+        },
+        {
+            first_mes: 'same',
+            extensions: {
+                regex_scripts: [
+                    {
+                        id: 'new-only-rx',
+                        scriptName: '新增脚本',
+                        type: 'regex',
+                        info: '',
+                        export_with: { extra: 1 },
+                        enabled: true,
+                        findRegex: '^new$',
+                        placement: [1, 2],
+                        substituteRegex: 1,
+                        runOnEdit: false,
+                        markdownOnly: true,
+                        promptOnly: false,
+                        minDepth: 0,
+                        maxDepth: 10,
+                        trimStrings: ['去头', '去尾'],
+                        replaceString: '新替换第一行\n新替换第二行',
+                    },
+                ],
+            },
+        });
+    const settings = root.querySelector('[data-replace-section-body="settings"]');
+    const cards = settings.querySelectorAll('.wbo-replace-script-card');
+    const newCard = cards.find(card => card.textContent.includes('新增脚本'));
+    const oldCard = cards.find(card => card.textContent.includes('旧卡脚本'));
+    assert.ok(newCard && oldCard);
+
+    assert.doesNotMatch(newCard.textContent, /未设置 →|→ 未设置|export_with|作用范围 · 1/);
+    assert.doesNotMatch(oldCard.textContent, /未设置 →|→ 未设置/);
+    assert.match(newCard.querySelector('.wbo-replace-script-compact-fields').textContent, /脚本启用：启用/);
+    assert.match(newCard.querySelector('.wbo-replace-script-compact-fields').textContent, /作用范围：用户输入、AI 输出/);
+    assert.match(oldCard.querySelector('.wbo-replace-script-compact-fields').textContent, /脚本启用：停用/);
+
+    const newSummaryLines = newCard.querySelectorAll('.wbo-replace-script-compact-fields > div');
+    assert.ok(newSummaryLines.length >= 2 && newSummaryLines.length <= 4, `expected 2-4 summary lines, got ${newSummaryLines.length}`);
+    const expanded = newCard.querySelector('[data-script-body]');
+    assert.equal(expanded.hidden, true);
+    assert.match(expanded.textContent, /其他配置/);
+    assert.match(expanded.textContent, /正则宏替换/);
+    assert.match(expanded.textContent, /原始替换/);
+    assert.match(expanded.textContent, /裁剪文本/);
+    assert.match(expanded.textContent, /去头、去尾/);
+    assert.ok(newCard.querySelector('[data-script-expand]'), 'cards with secondary config or long fields must have an expand toggle');
+});
+
+test('desktop font clamp token, fine-pointer drag handle hiding and clean drag hint are wired', () => {
+    const replaceCss = readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    assert.match(replaceCss, /--wbo-replace-font-base:\s*clamp\(13px,\s*var\(--mainFontSize,\s*14px\),\s*18px\);/);
+    assert.match(replaceCss, /\.wbo-modal\.wbo-replace-comparison \.wbo-diffview-root :is\([\s\S]*?\.wbo-diffview-textarea[\s\S]*?\.wbo-diffview-backdrop[\s\S]*?font-size:\s*var\(--wbo-replace-font-base\);/);
+
+    const listCss = readFileSync(new URL('../styles/20-manager-lists.css', import.meta.url), 'utf8');
+    assert.match(listCss, /@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]*?\.wbo-modal:not\(\[data-wbo-phone\]\) \.wbo-drag-handle,[\s\S]*?opacity:\s*0;\s*pointer-events:\s*none;/);
+    const fineGroupBlock = listCss.match(/\.wbo-modal:not\(\[data-wbo-phone\]\) \.wbo-group-header\s*\{[^}]*\}/s)?.[0] || '';
+    assert.doesNotMatch(fineGroupBlock, /position:\s*relative/, 'sticky group header positioning must remain intact');
+
+    const accCss = readFileSync(new URL('../styles/70-accordion-editor.css', import.meta.url), 'utf8');
+    assert.match(accCss, /@media \(hover: hover\) and \(pointer: fine\)\s*\{[\s\S]*?\.wbo-modal:not\(\[data-wbo-phone\]\) \.wbo-acc-drag-handle\s*\{[\s\S]*?opacity:\s*0;\s*pointer-events:\s*none;/);
+
+    const managerSrc = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(managerSrc, /拖动分组左侧 ⋮⋮/);
+    assert.match(managerSrc, /const groupHeader = target\.closest\('\.wbo-group-header\[data-drag-group-id\]'\);/);
 });

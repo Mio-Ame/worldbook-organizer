@@ -676,7 +676,7 @@ function openManagerModal() {
             </div>
             <div class="wbo-es-history-row wbo-mgr-hist-row" id="wbo-mgr-hist-row" hidden></div>
             <div class="wbo-mgr-scan-prompt" id="wbo-mgr-scan-prompt" hidden></div>
-            <div class="wbo-mgr-drag-hint" title="拖动分组左侧 ⋮⋮ 可排序；拖动世界书可调序或拖入上方分组">拖动分组左侧 ⋮⋮ 可排序；拖动世界书可调序或拖入上方分组</div>
+            <div class="wbo-mgr-drag-hint" title="拖动分组或世界书可调整顺序与归组">拖动分组或世界书可调整顺序与归组</div>
         </div>
         <div class="wbo-mgr-es-box" id="wbo-mgr-es-box" hidden></div>
         <div class="wbo-batch-bar" id="wbo-batch-bar" hidden>
@@ -1008,6 +1008,11 @@ function openManagerModal() {
         if (groupHandle) {
             const groupHeader = groupHandle.closest('.wbo-group-header[data-drag-group-id]');
             if (groupHeader) groupHeader.setAttribute('draggable', 'true');
+            return;
+        }
+        const groupHeader = target.closest('.wbo-group-header[data-drag-group-id]');
+        if (groupHeader && !target.closest('button, input, select, textarea, a, label, .wbo-group-actions')) {
+            groupHeader.setAttribute('draggable', 'true');
         }
     };
     modal.addEventListener('pointerdown', enableHandleDraggable, true);

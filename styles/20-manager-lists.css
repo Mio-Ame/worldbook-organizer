@@ -1670,3 +1670,45 @@
 .wbo-batch-io-result.is-skipped { color: var(--wbo-fg-muted); }
 .wbo-batch-io-result.is-renamed,
 .wbo-batch-io-result.is-overwritten { color: var(--wbo-accent); }
+
+/* Desktop (fine pointer): remove persistent ⋮⋮ grip icons so text starts cleanly without extra indent;
+   fade in subtly at the left edge on row hover without shifting layout. */
+@media (hover: hover) and (pointer: fine) {
+    .wbo-modal:not([data-wbo-phone]) .wbo-book-row {
+        position: relative;
+        padding-left: 14px;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-group-header {
+        /* Preserve position: sticky from base rule so group headers stay pinned while scrolling. */
+        padding-left: 14px;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-drag-handle,
+    .wbo-modal:not([data-wbo-phone]) .wbo-group-drag-handle {
+        position: absolute;
+        left: 1px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 12px;
+        height: 22px;
+        margin: 0;
+        font-size: 10px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.14s ease;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-book-row:hover .wbo-drag-handle,
+    .wbo-modal:not([data-wbo-phone]) .wbo-group-header:hover .wbo-group-drag-handle,
+    .wbo-modal:not([data-wbo-phone]) .wbo-book-row.is-dragging .wbo-drag-handle,
+    .wbo-modal:not([data-wbo-phone]) .wbo-group.is-dragging > .wbo-group-header .wbo-group-drag-handle {
+        opacity: 0.72;
+        pointer-events: auto;
+    }
+
+    .wbo-modal:not([data-wbo-phone]) .wbo-drag-handle:hover,
+    .wbo-modal:not([data-wbo-phone]) .wbo-group-drag-handle:hover {
+        opacity: 1;
+    }
+}

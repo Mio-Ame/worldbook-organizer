@@ -1005,7 +1005,17 @@ test('desktop replace comparison resizes accurately without drift and fixes sett
                     personality: '新性格',
                     character_book: { entries: [{ uid: 0, comment: '旧稿', content: '新正文', key: ['旧触发'] }] },
                     extensions: {
-                        regex_scripts: [{ id: 'rx-1', scriptName: '脚本一', findRegex: 'a', replaceString: 'b' }],
+                        regex_scripts: [{
+                            id: 'rx-1',
+                            scriptName: '脚本一',
+                            enabled: true,
+                            placement: [1, 2],
+                            findRegex: 'a',
+                            replaceString: 'b',
+                            trimStrings: [],
+                            emptyMeta: {},
+                            info: '   ',
+                        }],
                     },
                 },
             };
@@ -1189,5 +1199,36 @@ test('desktop replace comparison resizes accurately without drift and fixes sett
     assert.equal(confirmCheck.footerTopBorder, '1px', JSON.stringify(confirmCheck));
     assert.ok(confirmCheck.alignedLeft && confirmCheck.alignedRight, JSON.stringify(confirmCheck));
     await cdp.clickSelector('[data-replace-cf-cancel]');
+
+    // 7. Script card readability & desktop --mainFontSize clamp scaling
+    const scriptCheck = await cdp.evalFn(() => {
+        const card = document.querySelector('.wbo-replace-script-card');
+        const text = card?.textContent || '';
+        const summary = card?.querySelector('.wbo-replace-script-compact-fields')?.textContent || '';
+        return {
+            hasArrowEmpty: /未设置 →|→ 未设置/.test(text),
+            summary,
+        };
+    });
+    assert.equal(scriptCheck.hasArrowEmpty, false, JSON.stringify(scriptCheck));
+    assert.match(scriptCheck.summary, /脚本启用：启用/, JSON.stringify(scriptCheck));
+    assert.match(scriptCheck.summary, /用户输入、AI 输出/, JSON.stringify(scriptCheck));
+
+    await cdp.clickSelector('[data-replace-section-tab="greetings"]');
+    await waitForCondition(cdp, () => !!document.querySelector('[data-replace-section-body="greetings"]:not([hidden]) .wbo-compact-line'));
+    const fontClamp = await cdp.evalFn(() => {
+        const readSize = (val) => {
+            document.documentElement.style.setProperty('--mainFontSize', val);
+            const el = document.querySelector('[data-replace-section-body="greetings"] .wbo-compact-line');
+            return getComputedStyle(el).fontSize;
+        };
+        const at17 = readSize('17px');
+        const at26 = readSize('26px');
+        document.documentElement.style.removeProperty('--mainFontSize');
+        return { at17, at26 };
+    });
+    assert.equal(fontClamp.at17, '17px', JSON.stringify(fontClamp));
+    assert.equal(fontClamp.at26, '18px', JSON.stringify(fontClamp));
+
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
 });

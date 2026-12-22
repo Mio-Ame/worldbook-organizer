@@ -289,49 +289,182 @@ function renderFieldRow(field, selected, readers, registerComparison, renderComp
     </article>`;
 }
 
-const SCRIPT_FIELD_LABELS = {
-    scriptName: '脚本名', name: '脚本名', title: '标题', enabled: '启用', disabled: '启用状态', findRegex: '匹配正则', replaceString: '替换正文',
-    placement: '作用范围', runOnEdit: '编辑时运行', markdownOnly: 'Markdown 范围', promptOnly: 'Prompt 范围',
-    minDepth: '最小深度', maxDepth: '最大深度', content: '脚本正文', button: '按钮设置', data: '脚本数据',
+const SCRIPT_FULL_PATH_LABELS = {
+    scriptName: '脚本名',
+    name: '脚本名',
+    title: '标题',
+    info: '脚本说明',
+    enabled: '脚本启用',
+    disabled: '脚本启用',
+    findRegex: '匹配正则',
+    replaceString: '替换正文',
+    placement: '作用范围',
+    trimStrings: '裁剪文本',
+    substituteRegex: '正则宏替换',
+    runOnEdit: '编辑时运行',
+    markdownOnly: 'Markdown 范围',
+    promptOnly: 'Prompt 范围',
+    minDepth: '最小深度',
+    maxDepth: '最大深度',
+    content: '脚本正文',
+    button: '按钮设置',
+    'button.enabled': '按钮启用',
+    'button.buttons': '自定义按钮',
+    data: '脚本数据',
+    scope: '作用域',
 };
 
-function flattenScriptFields(value, prefix = '', depth = 0) {
+const SCRIPT_PART_LABELS = {
+    ...SCRIPT_FULL_PATH_LABELS,
+    enabled: '启用',
+    visible: '可见',
+    label: '标签',
+    buttons: '按钮列表',
+};
+
+const PLACEMENT_LABELS = {
+    0: 'MD 显示（旧）',
+    1: '用户输入',
+    2: 'AI 输出',
+    3: '斜杠命令',
+    5: '世界书',
+    6: '思考过程',
+    user_input: '用户输入',
+    ai_output: 'AI 输出',
+    slash_command: '斜杠命令',
+    world_info: '世界书',
+    reasoning: '思考过程',
+};
+
+const SUBSTITUTE_REGEX_LABELS = {
+    0: '不替换',
+    1: '原始替换',
+    2: '转义替换',
+};
+
+const CORE_SCRIPT_KEYS = ['enabled', 'disabled', 'findRegex', 'placement', 'button.enabled'];
+const LONG_SCRIPT_RAW_KEYS = new Set(['replaceString', 'content', 'html', 'scriptBody']);
+const BOOLEAN_SCRIPT_RAW_KEYS = new Set(['enabled', 'disabled', 'markdownOnly', 'promptOnly', 'runOnEdit']);
+
+function scriptFieldLabel(path) {
+    if (!path) return '';
+    if (Object.hasOwn(SCRIPT_FULL_PATH_LABELS, path)) return SCRIPT_FULL_PATH_LABELS[path];
+    return path.split('.').map(part => SCRIPT_PART_LABELS[part] || part).join(' · ');
+}
+
+function isEmptyScriptValue(value) {
+    if (value == null || value === '') return true;
+    if (Array.isArray(value)) return value.length === 0 || value.every(item => isEmptyScriptValue(item));
+    if (typeof value === 'object') {
+        const entries = Object.entries(value);
+        return entries.length === 0 || entries.every(([, item]) => isEmptyScriptValue(item));
+    }
+    return false;
+}
+
+function isIgnoredScriptPath(path, rawValue) {
+    if (!path) return true;
+    if (path === 'type' || path === 'export_with' || path.startsWith('export_with.')) return true;
+    if (path === 'info' && (rawValue == null || String(rawValue).trim() === '')) return true;
+    return false;
+}
+
+function formatPlacementValue(raw) {
+    const items = Array.isArray(raw) ? raw : [raw];
+    const labels = [];
+    for (const item of items) {
+        if (item == null || item === '') continue;
+        const key = String(item).trim();
+        const label = Object.hasOwn(PLACEMENT_LABELS, key) ? PLACEMENT_LABELS[key] : key;
+        if (label && !labels.includes(label)) labels.push(label);
+    }
+    return labels.join('、');
+}
+
+function formatTrimStringsValue(raw) {
+    if (!Array.isArray(raw)) return typeof raw === 'string' ? normalizeLineEndings(raw) : String(raw ?? '');
+    const items = raw
+        .filter(item => item != null && String(item) !== '')
+        .map(item => normalizeLineEndings(String(item)));
+    if (!items.length) return '';
+    const multiOrLong = items.some(item => /[\r\n]/.test(item) || item.length > 24);
+    return multiOrLong ? items.join('\n') : items.join('、');
+}
+
+export function flattenScriptFields(value, prefix = '', depth = 0) {
     const result = new Map();
     if (value == null || typeof value !== 'object') {
-        result.set(prefix, typeof value === 'string' ? normalizeLineEndings(value) : String(value ?? ''));
+        if (!prefix || isIgnoredScriptPath(prefix, value) || isEmptyScriptValue(value)) return result;
+        result.set(prefix, typeof value === 'string' ? normalizeLineEndings(value) : String(value));
         return result;
     }
     if (depth >= 3) {
+        if (!prefix || isIgnoredScriptPath(prefix, value) || isEmptyScriptValue(value)) return result;
         result.set(prefix, JSON.stringify(value, null, 2).replace(/\r\n?/g, '\n'));
         return result;
     }
-    const entries = Array.isArray(value) ? value.map((item, index) => [String(index + 1), item]) : Object.entries(value);
-    if (!entries.length) result.set(prefix, '');
+    const entries = Array.isArray(value)
+        ? value.map((item, index) => [String(index + 1), item])
+        : Object.entries(value);
+    if (!entries.length) return result;
     for (const [name, item] of entries) {
         const path = prefix ? `${prefix}.${name}` : name;
+        if (isIgnoredScriptPath(path, item) || isEmptyScriptValue(item)) continue;
+        if (path === 'placement') {
+            const text = formatPlacementValue(item);
+            if (text) result.set(path, text);
+            continue;
+        }
+        if (path === 'trimStrings' && Array.isArray(item)) {
+            const text = formatTrimStringsValue(item);
+            if (text) result.set(path, text);
+            continue;
+        }
         if (item != null && typeof item === 'object' && depth < 2) {
-            for (const [nested, text] of flattenScriptFields(item, path, depth + 1)) result.set(nested, text);
+            for (const [nested, text] of flattenScriptFields(item, path, depth + 1)) {
+                if (nested && !isEmptyScriptValue(text)) result.set(nested, text);
+            }
         } else {
-            const text = typeof item === 'string' ? normalizeLineEndings(item)
-                : Array.isArray(item) ? item.map(part => typeof part === 'string' ? normalizeLineEndings(part) : String(part ?? '')).join(', ')
-                    : String(item ?? '');
-            result.set(path, text);
+            const text = typeof item === 'string'
+                ? normalizeLineEndings(item)
+                : Array.isArray(item)
+                    ? item.filter(part => !isEmptyScriptValue(part))
+                        .map(part => (typeof part === 'object' ? JSON.stringify(part) : normalizeLineEndings(String(part))))
+                        .join('、')
+                    : String(item);
+            if (text !== '') result.set(path, text);
         }
         if (result.size >= 80) break;
     }
     return result;
 }
 
-function changedScriptFields(row) {
+export function changedScriptFields(row) {
     const oldFields = flattenScriptFields(row.old || {});
     const newFields = flattenScriptFields(row.new || {});
+    const isSingleSide = row.status === 'newOnly' || row.status === 'oldOnly';
+    const titleText = String(row.name || row.new?.name || row.new?.scriptName || row.old?.name || row.old?.scriptName || '').trim();
     const keys = [...new Set([...oldFields.keys(), ...newFields.keys()])];
-    let changed = keys.filter(key => oldFields.get(key) !== newFields.get(key)).map(key => ({
-        key,
-        label: (SCRIPT_FIELD_LABELS[key] || key.split('.').map(part => SCRIPT_FIELD_LABELS[part] || part).join(' · ')),
-        oldValue: oldFields.get(key) ?? '',
-        newValue: newFields.get(key) ?? '',
-    }));
+    const changed = keys
+        .filter((key) => {
+            if (!key) return false;
+            const oldVal = oldFields.get(key) ?? '';
+            const newVal = newFields.get(key) ?? '';
+            if (oldVal === newVal) return false;
+            if (isSingleSide && key.split('.').at(-1) === 'id') return false;
+            if (isSingleSide && (key === 'scriptName' || key === 'name')) {
+                const valueText = String(row.status === 'oldOnly' ? oldVal : newVal).trim();
+                if (titleText && valueText === titleText) return false;
+            }
+            return true;
+        })
+        .map(key => ({
+            key,
+            label: scriptFieldLabel(key),
+            oldValue: oldFields.get(key) ?? '',
+            newValue: newFields.get(key) ?? '',
+        }));
+    if (isSingleSide) return changed;
     const idFields = changed.filter(field => field.key.split('.').at(-1) === 'id');
     const contentFields = changed.filter(field => !idFields.includes(field));
     if (contentFields.length) return contentFields;
@@ -341,64 +474,129 @@ function changedScriptFields(row) {
     return changed;
 }
 
-const COMPACT_SCRIPT_KEYS = new Set(['enabled', 'disabled', 'markdownOnly', 'promptOnly', 'runOnEdit', 'placement']);
-
-function compactScriptChange(field) {
+function formatScriptSingleValue(field, rawValue) {
     const rawKey = field.key.split('.').at(-1);
-    if (!COMPACT_SCRIPT_KEYS.has(rawKey)) {
-        if (['replaceString', 'content', 'html', 'scriptBody'].includes(rawKey)) return '';
-        return field.oldValue.length <= 90 && field.newValue.length <= 90
-            && !/[\r\n]/.test(field.oldValue + field.newValue)
-            ? `${field.label}：${field.oldValue || '未设置'} → ${field.newValue || '未设置'}` : '';
-    }
-    const asBoolean = (value) => value === 'true' ? true : value === 'false' ? false : null;
-    if (rawKey === 'disabled' || rawKey === 'enabled' || rawKey === 'markdownOnly' || rawKey === 'promptOnly' || rawKey === 'runOnEdit') {
-        const oldBool = asBoolean(field.oldValue);
-        const newBool = asBoolean(field.newValue);
+    if (rawValue === '' || rawValue == null) return '';
+    if (BOOLEAN_SCRIPT_RAW_KEYS.has(rawKey)) {
+        const asBoolean = rawValue === 'true' ? true : rawValue === 'false' ? false : null;
+        if (asBoolean == null) return String(rawValue);
         const activeLabel = rawKey === 'markdownOnly' ? '仅 Markdown' : rawKey === 'promptOnly' ? '仅 Prompt' : '启用';
         const inactiveLabel = rawKey === 'markdownOnly' || rawKey === 'promptOnly' ? '不限' : '停用';
-        const label = rawKey === 'disabled' || rawKey === 'enabled' ? '启用状态'
-            : rawKey === 'runOnEdit' ? '编辑时运行'
-                : rawKey === 'markdownOnly' ? 'Markdown 范围' : 'Prompt 范围';
-        const oldValue = oldBool == null ? '未设置' : ((rawKey === 'disabled' ? !oldBool : oldBool) ? activeLabel : inactiveLabel);
-        const newValue = newBool == null ? '未设置' : ((rawKey === 'disabled' ? !newBool : newBool) ? activeLabel : inactiveLabel);
-        return `${label}：${oldValue} → ${newValue}`;
+        return (rawKey === 'disabled' ? !asBoolean : asBoolean) ? activeLabel : inactiveLabel;
     }
-    return `作用范围：${field.oldValue || '未设置'} → ${field.newValue || '未设置'}`;
+    if (rawKey === 'substituteRegex' && Object.hasOwn(SUBSTITUTE_REGEX_LABELS, String(rawValue))) {
+        return SUBSTITUTE_REGEX_LABELS[String(rawValue)];
+    }
+    return String(rawValue);
+}
+
+function compactScriptChange(field, status = 'modified') {
+    const rawKey = field.key.split('.').at(-1);
+    if (LONG_SCRIPT_RAW_KEYS.has(rawKey)) return null;
+    if (field.oldValue.length > 90 || field.newValue.length > 90 || /[\r\n]/.test(field.oldValue + field.newValue)) {
+        return null;
+    }
+    if (status === 'newOnly' || status === 'oldOnly') {
+        const single = formatScriptSingleValue(field, status === 'oldOnly' ? field.oldValue : field.newValue);
+        if (!single) return null;
+        return { label: field.label, displayValue: single, line: `${field.label}：${single}` };
+    }
+    const oldDisplay = formatScriptSingleValue(field, field.oldValue) || '未设置';
+    const newDisplay = formatScriptSingleValue(field, field.newValue) || '未设置';
+    return { label: field.label, displayValue: `${oldDisplay} → ${newDisplay}`, line: `${field.label}：${oldDisplay} → ${newDisplay}` };
+}
+
+function scriptFieldPriority(key) {
+    const idx = CORE_SCRIPT_KEYS.indexOf(key);
+    return idx >= 0 ? idx : 99;
 }
 
 function renderScriptRow(row, section, selected, index, readers, registerComparison, renderComparison, registerGroup, groupControls) {
     const oldOnly = row.status === 'oldOnly';
+    const newOnly = row.status === 'newOnly';
     const choice = selected || (row.new ? 'new' : 'skip');
     const selection = choiceButtons(section, row.key, choice, { status: row.status });
     const changedFields = changedScriptFields(row);
     const internalIdOnly = changedFields.length === 1 && changedFields[0].internalIdOnly;
-    const compactFields = changedFields.filter(field => !field.internalIdOnly).map((field) => ({ field, line: compactScriptChange(field) })).filter((item) => item.line);
-    const longFields = changedFields.filter((field) => !field.internalIdOnly && !compactScriptChange(field));
+    const realFields = changedFields.filter(field => !field.internalIdOnly);
+    const compactAll = [];
+    const longFields = [];
+    for (const field of realFields) {
+        const compact = compactScriptChange(field, row.status);
+        if (compact) compactAll.push({ field, ...compact });
+        else longFields.push(field);
+    }
+
+    const coreCompact = compactAll
+        .filter(item => CORE_SCRIPT_KEYS.includes(item.field.key))
+        .sort((a, b) => scriptFieldPriority(a.field.key) - scriptFieldPriority(b.field.key));
+    const secondaryCompact = compactAll.filter(item => !CORE_SCRIPT_KEYS.includes(item.field.key));
+
     const groupId = `script-group:${section}:${row.key}`;
     const comparisonIds = [];
     let added = 0, deleted = 0;
-    const fields = longFields.map((field) => {
+    const longMeta = longFields.map((field) => {
         const key = `${section}:${row.key}:${field.key}`;
         let reader = readers.get(key);
         if (!reader) {
             reader = row.old && row.new ? createCompactReader(field.oldValue, field.newValue)
-                : createCompactReader(null, null, field.oldValue || field.newValue);
+                : createCompactReader(null, null, oldOnly ? field.oldValue : field.newValue);
             readers.set(key, reader);
         }
         added += reader.added || 0;
         deleted += reader.deleted || 0;
         registerComparison(key, field.oldValue, field.newValue);
         comparisonIds.push(key);
-        const body = row.status === 'modified' ? renderComparison(key, false) : plainReadingText(row.old ? field.oldValue : field.newValue);
-        return `<div class="wbo-replace-detail-field"><strong>${esc(field.label)}</strong>${body}</div>`;
-    }).join('');
+        const body = row.status === 'modified' ? renderComparison(key, false) : plainReadingText(oldOnly ? field.oldValue : field.newValue);
+        const singleText = oldOnly ? field.oldValue : field.newValue;
+        const lineCount = singleText ? normalizeLineEndings(singleText).split('\n').length : 0;
+        const summaryLine = row.status === 'modified'
+            ? `${field.label}：+${reader.added || 0} / -${reader.deleted || 0} 行`
+            : `${field.label}：共 ${lineCount} 行`;
+        return {
+            summaryLine,
+            html: `<div class="wbo-replace-detail-field"><strong>${esc(field.label)}</strong>${body}</div>`,
+        };
+    });
+    const fieldsHtml = longMeta.map(item => item.html).join('');
     if (comparisonIds.length) registerGroup(groupId, comparisonIds);
-    return `<article class="wbo-replace-script-card${oldOnly ? ' is-old-only' : row.status === 'newOnly' ? ' is-new-only' : ''}">
-        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${row.status === 'modified' && longFields.length ? `<span class="wbo-replace-change-summary">+${added} / -${deleted} 行</span>` : ''}${selection}${longFields.length ? expandCardButton('data-script-expand', `${section}:${row.key}`) : ''}</header>
-        ${compactFields.length ? `<div class="wbo-replace-script-compact-fields">${compactFields.map(({ line }) => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
-        ${fields ? `<div class="wbo-replace-script-fields" data-script-body="${esc(section)}:${esc(row.key)}" hidden>${row.status === 'modified' ? groupControls(groupId) : ''}${fields}</div>` : ''}
-        ${internalIdOnly ? '<span class="wbo-replace-section-note">仅内部编号变化，规则内容未变</span>' : compactFields.length === 0 && !fields ? '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>' : ''}
+
+    // Keep collapsed summary concise (2–4 key lines); overflow minor config goes inside expand area.
+    const MAX_SUMMARY_LINES = 4;
+    const summaryItems = [];
+    const secondaryItems = [];
+    for (const item of coreCompact) {
+        if (summaryItems.length < MAX_SUMMARY_LINES) summaryItems.push(item.line);
+        else secondaryItems.push(item);
+    }
+    for (const item of longMeta) {
+        if (summaryItems.length < MAX_SUMMARY_LINES) summaryItems.push(item.summaryLine);
+    }
+    if (summaryItems.length === 0) {
+        for (const item of secondaryCompact) {
+            if (summaryItems.length < MAX_SUMMARY_LINES) summaryItems.push(item.line);
+            else secondaryItems.push(item);
+        }
+    } else {
+        secondaryItems.push(...secondaryCompact);
+    }
+
+    const hasExpandable = secondaryItems.length > 0 || longMeta.length > 0;
+    const secondarySection = secondaryItems.length
+        ? `<div class="wbo-replace-script-section"><div class="wbo-replace-script-section-title">${row.status === 'modified' ? '配置项差异' : '其他配置'}</div><div class="wbo-replace-script-secondary-list">${secondaryItems.map(item => `<div class="wbo-replace-script-kv"><strong>${esc(item.label)}</strong><span>${esc(item.displayValue)}</span></div>`).join('')}</div></div>`
+        : '';
+    const longSection = fieldsHtml
+        ? `<div class="wbo-replace-script-section">${secondaryItems.length ? `<div class="wbo-replace-script-section-title">${row.status === 'modified' ? '正文与长字段差异' : '正文与长字段'}</div>` : ''}${row.status === 'modified' ? groupControls(groupId) : ''}${fieldsHtml}</div>`
+        : '';
+    const expandedBody = hasExpandable
+        ? `<div class="wbo-replace-script-fields" data-script-body="${esc(section)}:${esc(row.key)}" hidden>${secondarySection}${longSection}</div>`
+        : '';
+
+    return `<article class="wbo-replace-script-card${oldOnly ? ' is-old-only' : newOnly ? ' is-new-only' : ''}">
+        <header class="wbo-replace-detail-head"><strong>${esc(scriptTitle(row, index))}</strong><span class="wbo-replace-section-status" data-status="${row.status}">${statusLabels[row.status] || '相同'}</span>${row.status === 'modified' && longMeta.length ? `<span class="wbo-replace-change-summary">+${added} / -${deleted} 行</span>` : ''}${selection}${hasExpandable ? expandCardButton('data-script-expand', `${section}:${row.key}`) : ''}</header>
+        ${summaryItems.length ? `<div class="wbo-replace-script-compact-fields">${summaryItems.map(line => `<div>${esc(line)}</div>`).join('')}</div>` : ''}
+        ${expandedBody}
+        ${internalIdOnly ? '<span class="wbo-replace-section-note">仅内部编号变化，规则内容未变</span>' : summaryItems.length === 0 && !hasExpandable ? '<span class="wbo-replace-section-note">脚本内容没有字段差异</span>' : ''}
     </article>`;
 }
 
