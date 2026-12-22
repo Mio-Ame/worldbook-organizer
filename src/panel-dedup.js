@@ -1124,7 +1124,7 @@ export function openWorldbookDedupModal({
                     },
                     onComplete: async (bookResult) => {
                         if (state.deleteRecheck === recheck) state.deleteRecheck = null;
-                        if (confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay });
+                        if (confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay, force: true });
                         if (rejected.size > 0) {
                             for (const name of rejected.keys()) state.rejectedSuggestions.add(name);
                         }
