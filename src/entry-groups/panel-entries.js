@@ -814,6 +814,7 @@ export function createEntryView(panel, {
                                 <span class="weg-group-count">${sec.enabledCount}/${sec.totalCount}</span>
                             </div>
                             <div class="weg-row-controls">
+                                ${pinGroupBtnHtml}
                                 <button
                                     type="button"
                                     class="weg-switch${switchOn ? ' is-on' : ''}${switchPartial ? ' is-partial' : ''}"
@@ -833,7 +834,6 @@ export function createEntryView(panel, {
                                     aria-expanded="false"
                                     data-weg-group-menu="${esc(sec.id)}"
                                 >···</button>
-                                ${pinGroupBtnHtml}
                             </div>
                         </div>
                         ${rowsHtml}
@@ -1025,6 +1025,14 @@ export function createEntryView(panel, {
         <div class="weg-row-controls">
             <button
                 type="button"
+                class="weg-pin-btn${isPinned ? ' is-pinned' : ''}"
+                data-weg-pin-entry="${esc(entry.uid)}"
+                aria-pressed="${isPinned ? 'true' : 'false'}"
+                aria-label="${isPinned ? '取消置顶条目' : '置顶条目'}"
+                title="${isPinned ? '取消置顶条目' : '置顶条目'}"
+            ><i class="fa-${isPinned ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>
+            <button
+                type="button"
                 class="weg-switch weg-switch-sm${isEnabled ? ' is-on' : ''}"
                 role="switch"
                 aria-checked="${isEnabled ? 'true' : 'false'}"
@@ -1042,14 +1050,6 @@ export function createEntryView(panel, {
                 aria-expanded="false"
                 data-weg-entry-menu="${esc(entry.uid)}"
             >···</button>
-            <button
-                type="button"
-                class="weg-pin-btn${isPinned ? ' is-pinned' : ''}"
-                data-weg-pin-entry="${esc(entry.uid)}"
-                aria-pressed="${isPinned ? 'true' : 'false'}"
-                aria-label="${isPinned ? '取消置顶条目' : '置顶条目'}"
-                title="${isPinned ? '取消置顶条目' : '置顶条目'}"
-            ><i class="fa-${isPinned ? 'solid' : 'regular'} fa-star" aria-hidden="true"></i></button>
         </div>
     `;
     }

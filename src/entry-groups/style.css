@@ -3173,8 +3173,7 @@
     }
 
     .weg-entry-row .weg-pin-btn:not(.is-pinned) {
-        visibility: hidden;
-        pointer-events: none;
+        display: none;
     }
 
     .weg-entry-row .weg-pin-btn.is-pinned {

@@ -600,10 +600,8 @@ function applyNativeGroupingActive(active) {
     if (!getNativeGroupingPreferences().hintSeen) {
         getSettings().nativeEntryHintSeen = true;
         showToast('info', '入口开关：插件面板 → 设置 → 外观与入口 → 条目分组。');
-        notifySettingsChanged();
-    } else {
-        _callbacks.onNativeDisplayChanged?.();
     }
+    notifySettingsChanged();
 }
 
 function openNativeEntryManager(options) {
@@ -1900,7 +1898,7 @@ function closeEntryGroupsModal() {
 }
 
 export function teardownPanels() {
-    setNativeGroupingRequested(false);
+    setNativeGroupingRequested(false, { persist: false });
     _callbacks = null;
     _writingToggle = false;
     _savingEntryOrder = false;

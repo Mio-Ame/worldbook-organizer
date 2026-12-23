@@ -73,14 +73,15 @@ test('native-view header stays transparent and group headings follow currentColo
     const stickyOffHeading = ruleIn(nativeViewCss, '.weg-native-sticky-group[data-weg-group-state="off"]');
     assert.match(stickyHeading, /background-color:\s*var\(--weg-native-sticky-bg, var\(--weg-bg-elevated-base, var\(--weg-bg-elevated, #1f222a\)\)\) !important;/);
     assert.match(stickyOffHeading, /background-color:\s*var\(--weg-native-sticky-bg, var\(--weg-bg-elevated-base, var\(--weg-bg-elevated, #1f222a\)\)\) !important;/);
-    const buttonReset = nativeViewCss.match(/#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading > :is\(button\.weg-native-group-disclosure, button\.weg-native-group-drag, button\.weg-native-group-undo\),\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups \.weg-native-sticky-group > :is\(button\.weg-native-group-disclosure, button\.weg-native-group-undo\) \{([\s\S]*?)\n\}/);
+    const buttonReset = nativeViewCss.match(/#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups > \.weg-native-group-heading > :is\(button\.weg-native-group-disclosure, button\.weg-native-group-drag\),\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups \.weg-native-sticky-group > button\.weg-native-group-disclosure \{([\s\S]*?)\n\}/);
     assert.ok(buttonReset);
     assert.match(buttonReset[1], /border:\s*0 !important;/);
     assert.match(buttonReset[1], /border-radius:\s*0 !important;/);
     assert.match(buttonReset[1], /background:\s*transparent !important;/);
     assert.match(buttonReset[1], /background-image:\s*none !important;/);
     assert.match(buttonReset[1], /box-shadow:\s*none !important;/);
-    assert.match(nativeViewCss, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{[\s\S]*button\.weg-native-group-undo[\s\S]*backdrop-filter:\s*none !important;\s*-webkit-backdrop-filter:\s*none !important;/);
+    assert.match(nativeViewCss, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{[\s\S]*button\.weg-native-group-disclosure[\s\S]*backdrop-filter:\s*none !important;\s*-webkit-backdrop-filter:\s*none !important;/);
+    assert.doesNotMatch(nativeViewCss, /\.weg-native-group-undo\b/);
 });
 
 test('native grouping switch keeps readable closed and open states without theme palette variables', () => {

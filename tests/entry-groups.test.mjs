@@ -2082,12 +2082,14 @@ test('estimateEntryTokens and applyTextareaTabIndent handle CJK/ASCII, multi-lin
     assert.equal(outNewline.selectionStart, 0);
 });
 
-test('native grouping stays enabled by default and remembers an explicit opt-out without losing groups', () => {
+test('native grouping stays enabled by default and persists active toggle across restarts without losing groups', () => {
     assert.equal(normalizeSettings(null).enableNativeGrouping, true);
-    const settings = normalizeSettings({ enableNativeGrouping: false, books: { '设置测试书': {
+    assert.equal(normalizeSettings(null).nativeGroupingActive, false);
+    const settings = normalizeSettings({ enableNativeGrouping: false, nativeGroupingActive: true, books: { '设置测试书': {
         groups: [{ id: 'g1', name: '测试组' }], assignments: { 0: 'g1' },
     } } });
     assert.equal(normalizeSettings(settings).enableNativeGrouping, false);
+    assert.equal(normalizeSettings(settings).nativeGroupingActive, true);
     assert.equal(settings.books['设置测试书'].assignments['0'], 'g1');
 });
 

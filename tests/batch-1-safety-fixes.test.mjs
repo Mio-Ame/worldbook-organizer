@@ -825,14 +825,14 @@ test('Batch 1 Item 7: R62 protects native drawer readonly drag, native group tog
         assert.equal(worldbook.entries[7].disable, false, 'unassigned database entry remains protected when modal closed');
         assert.equal(worldbook.entries[8].disable, false, 'grouped database control entry remains protected by R62 when modal closed');
 
-        // 3. Closed-modal native undo restores ordinary entry while keeping database entries untouched
+        // 3. Native group heading omits the bare undo button; re-toggling the switch restores ordinary row while keeping database entries untouched
         const undoBtn = listEl.querySelector('.weg-native-group-heading[data-group-id="g1"] .weg-native-group-undo');
-        assert.ok(undoBtn && !undoBtn.hidden, 'native undo button is visible after closed-modal toggle');
-        undoBtn.click();
+        assert.equal(undoBtn, null, 'native group heading no longer renders a bare undo button');
+        headingToggle.click();
         await new Promise((r) => setTimeout(r, 80));
-        assert.equal(worldbook.entries[0].disable, false, 'undo restores ordinary row');
-        assert.equal(worldbook.entries[7].disable, false, 'undo never touches database memory row');
-        assert.equal(worldbook.entries[8].disable, false, 'undo never touches database control row');
+        assert.equal(worldbook.entries[0].disable, false, 're-toggle restores ordinary row');
+        assert.equal(worldbook.entries[7].disable, false, 're-toggle never touches database memory row');
+        assert.equal(worldbook.entries[8].disable, false, 're-toggle never touches database control row');
     } finally {
         egHost.setNativeGroupingRequested(false);
         egPanel.teardownPanels();

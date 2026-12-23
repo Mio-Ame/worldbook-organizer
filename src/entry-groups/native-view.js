@@ -13,7 +13,6 @@ const BUTTON_ID = 'weg-native-group-manager';
 const HEADING_CLASS = 'weg-native-group-heading';
 const COLLAPSED_CLASS = 'weg-native-group-collapsed';
 const DERIVED_DB_GROUP_PREFIX = 'weg-db-derived:';
-const NATIVE_UNDO_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 14-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg>';
 let visibleBook = null;
 let decoratedList = null;
 let nativeActions = null;
@@ -29,7 +28,6 @@ let groupDrag = null;
 let dropIndicator = null;
 let rowGroupIds = new WeakMap();
 let rowReadOnly = new WeakSet();
-let nativeUndoState = null;
 let nativeSession = 0;
 
 function collectNativeDatabaseSummaries(worldName, rows = []) {
@@ -112,29 +110,6 @@ function syncNativePinnedEntries(list, worldName, config) {
     panel.lastElementChild.replaceChildren(...links);
 }
 
-function makeNativeUndoButton(resolveGroup) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'weg-native-group-undo';
-    button.innerHTML = NATIVE_UNDO_SVG;
-    button.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const groupId = resolveGroup();
-        if (!visibleBook || button.disabled || !hasGroupUndo(groupId)) return;
-        nativeUndoState = null;
-        void Promise.resolve(nativeActions?.undo?.(visibleBook)).finally(refreshNativeRows);
-    });
-    button.hidden = true;
-    updateNativeUndoButton(button, resolveGroup());
-    return button;
-}
-
-function hasGroupUndo(groupId) {
-    const label = nativeActions?.undoLabel?.(visibleBook) || '';
-    const undoToken = nativeActions?.undoToken?.(visibleBook);
-    return Boolean(label && undoToken && nativeUndoState?.groupId === groupId && nativeUndoState.undoToken === undoToken);
-}
-
 function toggleDisclosureCollapse(groupId) {
     if (groupId.startsWith(DERIVED_DB_GROUP_PREFIX)) {
         const nextCollapsed = !(derivedCollapsedGroups.get(groupId) ?? true);
@@ -145,18 +120,7 @@ function toggleDisclosureCollapse(groupId) {
     if (collapsed) collapsedGroups.add(groupId);
 }
 
-function updateNativeUndoButton(button, groupId) {
-    if (!button) return '';
-    const label = nativeActions?.undoLabel?.(visibleBook) || '';
-    const visible = Boolean(groupId && label && hasGroupUndo(groupId));
-    button.hidden = !visible;
-    button.disabled = !visible || Boolean(nativeActions?.busy);
-    setAttributeIfChanged(button, 'aria-label', label || '撤回上一步分组操作');
-    setAttributeIfChanged(button, 'title', label || '暂无可撤回的操作');
-    return visible ? label : '';
-}
-
-function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
+function makeGroupControls(parent, resolveGroup) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'weg-native-group-disclosure';
@@ -191,11 +155,7 @@ function makeGroupControls(parent, resolveGroup, { withUndo = true } = {}) {
         const groupId = resolveGroup();
         if (visibleBook && groupId && !toggle.disabled) void toggleNativeGroup(groupId);
     });
-    parent.append(button);
-    // R64: the native drawer has no group pinning; undo sits just left of the enabled count so the
-    // right edge only ever ends with the group switch and every row lines up.
-    if (withUndo) parent.append(makeNativeUndoButton(resolveGroup));
-    parent.append(count, toggle);
+    parent.append(button, count, toggle);
 }
 
 function appendDisclosureButton(parent, resolveGroup) {
@@ -261,19 +221,12 @@ function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
 async function toggleNativeGroup(groupId) {
     const book = visibleBook;
     if (!book || !groupId || nativeActions?.busy) return;
-    const undoTokenBefore = nativeActions?.undoToken?.(book) || null;
-    nativeUndoState = null;
     try {
         await nativeActions?.toggleGroup?.(book, groupId);
     } catch (error) {
         showToast('error', `切换分组失败：${error?.message || ''}`);
     }
     if (visibleBook !== book || !decoratedList?.isConnected) return;
-    const undoToken = nativeActions?.undoToken?.(book) || null;
-    const label = nativeActions?.undoLabel?.(book) || '';
-    nativeUndoState = undoToken && undoToken !== undoTokenBefore && label
-        ? { groupId, undoToken }
-        : null;
     refreshNativeRows();
 }
 
@@ -304,7 +257,6 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
     if (count.textContent !== counts) count.textContent = counts;
     const disabled = total === 0 || Boolean(nativeActions?.busy);
     if (toggle.disabled !== disabled) toggle.disabled = disabled;
-    updateNativeUndoButton(parent.querySelector('.weg-native-group-undo'), groupId);
 }
 
 function finishGroupDrag(event) {
@@ -326,7 +278,6 @@ async function commitNativeEntryMove(book, uid, drop) {
         const result = await nativeActions?.moveEntry?.(book, uid, drop);
         if (session !== nativeSession || !decoratedList?.isConnected || visibleBook !== book) return;
         if (!result?.ok) return;
-        if (result.undoToken) nativeUndoState = { groupId: result.groupId, undoToken: result.undoToken };
         refreshNativeRows();
     } catch (error) {
         showToast('error', `移动条目失败：${error?.message || ''}`);
@@ -504,7 +455,6 @@ function startGroupDrag(event) {
     finishGroupDrag();
     event.preventDefault();
     event.stopPropagation();
-    nativeUndoState = null;
     groupDrag = {
         source, book: visibleBook, pointerId: event.pointerId, entryUid: source.getAttribute('uid'),
         drop: null, frame: 0, geometry: null, lastY: event.clientY, indicator: null,
@@ -550,8 +500,7 @@ function updateStickyGroup() {
     if (!stickyBar?.isConnected) return;
     const controls = stickyBar.querySelector('.weg-native-sticky-group');
     if (!controls?.querySelector('.weg-native-group-disclosure > span')
-        || !controls.querySelector('[data-weg-native-group-toggle]') || !controls.querySelector('.weg-native-group-count')
-        || !controls.querySelector('.weg-native-group-undo > svg')) {
+        || !controls.querySelector('[data-weg-native-group-toggle]') || !controls.querySelector('.weg-native-group-count')) {
         syncStickyBar(decoratedList);
         return;
     }
@@ -593,7 +542,6 @@ function updateStickyGroup() {
     const count = controls.querySelector('.weg-native-group-count');
     const sourceCount = heading.querySelector('.weg-native-group-count').textContent;
     if (count.textContent !== sourceCount) count.textContent = sourceCount;
-    updateNativeUndoButton(controls.querySelector('.weg-native-group-undo'), id);
 }
 
 function syncStickyBar(list) {
@@ -601,8 +549,7 @@ function syncStickyBar(list) {
     const columns = ensureNativeTitleHeader(list);
     if (!stickyBar?.isConnected || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > span')
         || !stickyBar.querySelector('.weg-native-sticky-group > [data-weg-native-group-toggle]')
-        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-count')
-        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-undo > svg')) {
+        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-count')) {
         stickyBar?.remove();
         stickyBar = document.createElement('div');
         stickyBar.className = 'weg-native-list-sticky';
@@ -619,7 +566,6 @@ function syncStickyBar(list) {
     }
     if (columns && columns.nextElementSibling !== stickyBar) columns.after(stickyBar);
     else if (!columns && list.firstElementChild !== stickyBar) list.prepend(stickyBar);
-    updateNativeUndoButton(stickyBar.querySelector('.weg-native-group-undo'), stickyBar.querySelector('.weg-native-sticky-group')?.dataset.groupId);
     scheduleStickyUpdate();
 }
 
@@ -794,8 +740,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
             }
         } else if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
             || !heading.querySelector(':scope > [data-weg-native-group-toggle]')
-            || !heading.querySelector(':scope > .weg-native-group-count')
-            || !heading.querySelector(':scope > .weg-native-group-undo > svg')) {
+            || !heading.querySelector(':scope > .weg-native-group-count')) {
             heading.classList.remove('weg-native-db-derived');
             heading.classList.remove('is-readonly');
             delete heading.dataset.wegDerivedDb;
@@ -904,7 +849,6 @@ function clearNativeGroupRows() {
             handle.removeAttribute('data-weg-db-readonly');
         }
     });
-    nativeUndoState = null;
     decoratedList = null;
 }
 
@@ -916,7 +860,6 @@ export function removeNativeEntryGroups() {
     restoreNativeTitleHeader();
     visibleBook = null;
     nativeActions = null;
-    nativeUndoState = null;
     collapsedGroups.clear();
     derivedCollapsedGroups.clear();
 }

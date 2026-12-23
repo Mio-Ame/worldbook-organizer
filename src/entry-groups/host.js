@@ -142,12 +142,24 @@ export function getNativeGroupingPreferences() {
     const settings = getSettingsContainer()?.[MODULE_NAME];
     const enabled = settings?.enableNativeGrouping !== false;
     const showButton = enabled && settings?.showNativeEntryBtn !== false;
-    return { enabled, active: showButton && _nativeGroupingRequested,
+    const requested = typeof settings?.nativeGroupingActive === 'boolean'
+        ? settings.nativeGroupingActive
+        : _nativeGroupingRequested;
+    return { enabled, active: showButton && requested,
         showButton, hintSeen: settings?.nativeEntryHintSeen === true };
 }
 
-export function setNativeGroupingRequested(active) {
-    _nativeGroupingRequested = Boolean(active) && getNativeGroupingPreferences().enabled;
+export function setNativeGroupingRequested(active, { persist = true } = {}) {
+    const next = Boolean(active) && getNativeGroupingPreferences().enabled;
+    _nativeGroupingRequested = next;
+    if (!persist) return;
+    const container = getSettingsContainer();
+    if (container && typeof container === 'object') {
+        const settings = container[MODULE_NAME] || getSettings();
+        if (settings && typeof settings === 'object') {
+            settings.nativeGroupingActive = next;
+        }
+    }
 }
 
 /**

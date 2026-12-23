@@ -500,8 +500,7 @@
 }
 
 .weg-native-group-disclosure,
-.weg-native-group-switch,
-.weg-native-group-undo {
+.weg-native-group-switch {
     display: flex;
     align-items: center;
     min-block-size: 28px;
@@ -563,28 +562,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.weg-native-group-undo {
-    flex: 0 0 30px;
-    inline-size: 30px;
-    block-size: 30px;
-    padding: 0;
-    /* Undo now sits left of the `已开 X/Y 条` count, not at the row's right edge. */
-    margin: 0 2px 0 0;
-    justify-content: center;
-}
-
-.weg-native-group-undo > svg {
-    inline-size: 18px;
-    block-size: 18px;
-    pointer-events: none;
-}
-
 @media (max-width: 680px), (pointer: coarse) {
-    .weg-native-group-undo {
-        flex-basis: 28px;
-        inline-size: 28px;
-        block-size: 28px;
-    }
     .weg-native-group-switch {
         min-block-size: 28px;
         block-size: 28px;
@@ -656,8 +634,7 @@
 }
 
 @media (hover: hover) {
-    .weg-native-group-switch:not(:disabled):hover,
-    .weg-native-group-undo:not(:disabled):hover {
+    .weg-native-group-switch:not(:disabled):hover {
         background: var(--weg-surface-hover);
     }
 }
@@ -737,8 +714,8 @@
     opacity: 1;
 }
 
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag, button.weg-native-group-undo),
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > :is(button.weg-native-group-disclosure, button.weg-native-group-undo) {
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag),
+#WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > button.weg-native-group-disclosure {
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
@@ -756,8 +733,8 @@
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag, button.weg-native-group-undo),
-    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > :is(button.weg-native-group-disclosure, button.weg-native-group-undo),
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading > :is(button.weg-native-group-disclosure, button.weg-native-group-drag),
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group > button.weg-native-group-disclosure,
     #weg-native-entry-controls > :is(#weg-native-group-manager, #weg-native-group-enabled),
     #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) button.weg-native-group-switch {
         backdrop-filter: none !important;
@@ -869,8 +846,7 @@
 }
 
 @media (hover: hover) {
-    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-switch:not(:disabled):hover,
-    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-undo:not(:disabled):hover {
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-switch:not(:disabled):hover {
         background: color-mix(in srgb, currentColor 11%, transparent) !important;
     }
 }
@@ -886,26 +862,17 @@
 }
 
 @media (max-width: 680px), (pointer: coarse) {
-    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-switch,
-    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-undo {
+    #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-switch {
         min-block-size: 28px;
         block-size: 28px;
     }
 }
 
-.weg-native-group-switch:disabled,
-.weg-native-group-undo:disabled {
+.weg-native-group-switch:disabled {
     opacity: 1;
     cursor: default;
-}
-
-.weg-native-group-switch:disabled {
     border-color: color-mix(in srgb, currentColor 18%, transparent);
     color: color-mix(in srgb, currentColor 60%, transparent);
-}
-
-.weg-native-group-undo[hidden] {
-    display: none !important;
 }
 
 .weg-native-sticky-group {

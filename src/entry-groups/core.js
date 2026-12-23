@@ -301,6 +301,7 @@ export function normalizeSettings(raw) {
         followMainColorMode: typeof src.followMainColorMode === 'boolean' ? src.followMainColorMode : colorMode === 'auto',
         followNativeTheme: src.followNativeTheme !== false,
         enableNativeGrouping: src.enableNativeGrouping !== false,
+        nativeGroupingActive: src.nativeGroupingActive === true,
         databaseAutoGroupingEnabled: typeof src.databaseAutoGroupingEnabled === 'boolean'
             ? src.databaseAutoGroupingEnabled : DATABASE_AUTO_GROUPING_DEFAULT_ENABLED,
         showNativeEntryBtn: src.showNativeEntryBtn !== false,
