@@ -309,7 +309,10 @@ test('desktop global dropdown always mounts its own search and isolates the inli
         const separateSearch = dropdownEl.querySelector('.wbo-global-search');
         assert.ok(separateSearch, 'desktop global dropdown mounts .wbo-global-search');
         assert.equal(separateSearch.parentElement, dropdownEl);
-        assert.equal(separateSearch.nextElementSibling, resultsWrap, 'search box sits above results');
+        const stickySlot = dropdownEl.querySelector('.wbo-ext-sticky-slot');
+        assert.ok(stickySlot, 'desktop global dropdown mounts the external sticky slot');
+        assert.equal(separateSearch.nextElementSibling, stickySlot, 'search box sits above the sticky slot');
+        assert.equal(stickySlot.nextElementSibling, resultsWrap, 'sticky slot sits directly above results');
         assert.equal(nativeSearchBox.hidden, true, 'native dropdown search is hidden');
         assert.equal(topInline.readOnly, true);
         assert.equal(topInline.getAttribute('inputmode'), 'none');
