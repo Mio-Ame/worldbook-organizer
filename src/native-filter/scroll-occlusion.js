@@ -90,6 +90,11 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             list.parentElement.insertBefore(slotEl, list);
         }
     };
+    const isHeadingCollapsed = (heading) => Boolean(
+        heading?.getAttribute?.('aria-expanded') === 'false'
+        || heading?.classList?.contains?.('is-collapsed')
+        || heading?.closest?.('li.wbo-dd-collapsed'),
+    );
     const syncExternalSlotHeading = (heading) => {
         if (!slotEl || !slotBtn) return;
         if (!heading) {
@@ -98,9 +103,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         }
         ensureSlotPosition();
         const gid = heading.getAttribute?.('data-wbo-dd-group') || '';
-        const collapsed = heading.getAttribute?.('aria-expanded') === 'false'
-            || heading.classList?.contains?.('is-collapsed')
-            || Boolean(heading.closest?.('li.wbo-dd-collapsed'));
+        const collapsed = isHeadingCollapsed(heading);
         const isGlobal = Boolean(
             heading.classList?.contains?.('wbo-global-group-head')
             || heading.classList?.contains?.('wbo-global-group-heading'),
@@ -198,6 +201,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
                 if (rect.bottom <= listTop + 4) nextActive = heading;
                 else break;
             }
+            if (nextActive && isHeadingCollapsed(nextActive)) nextActive = null;
             syncExternalSlotHeading(nextActive);
             list._wboGlobalTitleOcclusion = {
                 scrollTop: Math.round(list.scrollTop),

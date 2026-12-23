@@ -181,10 +181,16 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         assert.equal(md.defaultPrevented, true);
         slotBtn.click();
         assert.equal(head1Clicks, 1);
-        assert.equal(slotBtn.getAttribute('aria-expanded'), 'false', 'slot must immediately sync collapsed state after click');
-        assert.equal(slotBtn.classList.contains('is-collapsed'), true);
+        assert.equal(slotEl.hidden, true, 'collapsed heading must never stay pinned in external sticky slot');
 
-        // Scroll past head2 -> slot switches to g2
+        // Scrolling while still past collapsed head1 keeps slot hidden
+        list.scrollTop = 60;
+        head1Top = 40;
+        head2Top = 200;
+        list.dispatch('scroll');
+        assert.equal(slotEl.hidden, true, 'scrolling past a collapsed heading must not pop it into the sticky slot');
+
+        // Scroll past expanded head2 -> slot switches to g2
         list.scrollTop = 200;
         head1Top = -100;
         head2Top = 60;
