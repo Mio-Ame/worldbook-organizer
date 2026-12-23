@@ -800,15 +800,29 @@ function renderEditorSelect2Selection(state) {
  * @param {HTMLSelectElement} selectEl
  * @param {Map<string, HTMLOptionElement>} detachedMap
  */
+function clearSelectChildren(selectEl) {
+    if (typeof selectEl.replaceChildren === 'function') {
+        selectEl.replaceChildren();
+        return;
+    }
+    if (typeof selectEl.removeChild === 'function') {
+        while (selectEl.firstChild) selectEl.removeChild(selectEl.firstChild);
+        return;
+    }
+    for (const child of Array.from(selectEl.children || [])) child.remove?.();
+}
+
 function restoreSelectOptions(selectEl, detachedMap) {
     const optgroups = Array.from(selectEl.querySelectorAll('optgroup'));
     if (optgroups.length > 0) {
         const unwrapFrag = document.createDocumentFragment();
         for (const grp of optgroups) {
+            // Detach the optgroup BEFORE draining its children so moving hundreds of
+            // <option> nodes happens off-DOM instead of firing N live <select> reindexes.
+            grp.remove();
             while (grp.firstChild) {
                 unwrapFrag.appendChild(grp.firstChild);
             }
-            grp.remove();
         }
         selectEl.appendChild(unwrapFrag);
     }
@@ -1164,8 +1178,12 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const visibleOpts = [];
 
     const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
+    const allOpts = Array.from(selectEl.querySelectorAll('option'));
+    // Clear the live <select> once before partitioning so hiding hundreds of character
+    // worldbooks triggers 1 atomic clear + 1 append instead of N live opt.remove() reindexes.
+    clearSelectChildren(selectEl);
 
-    for (const [index, opt] of Array.from(selectEl.querySelectorAll('option')).entries()) {
+    for (const [index, opt] of allOpts.entries()) {
         if (opt.value === '') {
             placeholderOpts.push(opt);
             continue;
@@ -1187,7 +1205,6 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
             // Remember the original index: SillyTavern maps option index ↔ world_names, so restoring
             // must put the option back where it was instead of appending it at the end.
             detachedIndex.set(realName, index);
-            opt.remove();
             detachedMap.set(realName, opt);
         }
     }
@@ -1272,8 +1289,12 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const activeGlobalSet = getActiveGlobalWorldSet();
 
     const bareMetaByOpt = new WeakMap();
+    const allOpts = Array.from(selectEl.querySelectorAll('option'));
+    // Clear the live <select> once before partitioning so hiding hundreds of character
+    // worldbooks triggers 1 atomic clear + 1 append instead of N live opt.remove() reindexes.
+    clearSelectChildren(selectEl);
 
-    for (const [index, opt] of Array.from(selectEl.querySelectorAll('option')).entries()) {
+    for (const [index, opt] of allOpts.entries()) {
         if (opt.value === '') {
             placeholderOpts.push(opt);
             continue;
@@ -1315,7 +1336,6 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         } else {
             delete opt.dataset.wboEditing;
             _editorDetachedIndex.set(realName, index);
-            opt.remove();
             _editorDetachedMap.set(realName, opt);
         }
     }

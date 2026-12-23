@@ -513,8 +513,8 @@ export function createPanelDialogs(panel, {
         const { signal } = bulk.controller;
         const { scanWorldbooksForEntryGroups } = await import('./bulk-auto-group.js');
         if (panel.submodal !== state || state.bulk !== bulk || signal.aborted) return;
+        renderSubmodalHost();
         do {
-            renderSubmodalHost();
             const result = await scanWorldbooksForEntryGroups(worldNames, {
                 bookConfigs: settings.books,
                 databaseAutoGroupingEnabled: settings.databaseAutoGroupingEnabled,
@@ -535,6 +535,8 @@ export function createPanelDialogs(panel, {
             for (const [world, plans] of result.plans) bulk.plans.set(world, plans);
             bulk.failed.push(...result.failed);
             bulk.done = result.nextIndex;
+            const meter = host.querySelector('#weg-detect-progress');
+            if (meter) meter.textContent = `正在扫描 ${bulk.done} / ${bulk.total} 本世界书`;
             if (signal.aborted || settings.autoGroupAutoContinue === false || bulk.done >= bulk.total) break;
         } while (bulk.done < bulk.total);
         bulk.phase = 'ready';

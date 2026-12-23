@@ -370,7 +370,7 @@ export function createEntryView(panel, {
         const chatHint = !saveCtx ? '进入角色聊天后可保存聊天快照。'
             : !chatAvailable ? '选择当前聊天的主世界书后可保存聊天快照。' : '';
         const action = _undoStacks.get(panel.currentBook)?.at(-1);
-        const undoHtml = getUndoCount(panel.currentBook) ? `<button type="button" class="weg-btn weg-btn-primary weg-preset-undo" data-weg-preset-action="undo" ${panel.writingToggle ? 'disabled' : ''}>${UNDO_SVG}<span>${action?.presetSwitch ? '撤回切换' : '撤回上一步'}</span></button>` : '';
+        const undoHtml = getUndoCount(panel.currentBook) ? `<button type="button" class="weg-btn weg-btn-subtle weg-preset-undo" data-weg-preset-action="undo" ${panel.writingToggle ? 'disabled' : ''}>${UNDO_SVG}<span>${action?.presetSwitch ? '撤回切换' : '撤回上一步'}</span></button>` : '';
         saveBarEl.innerHTML = renderTogglePresetsPage({
             presets: normalizeBookConfig(getSettings().books?.[panel.currentBook]).togglePresets,
             greetings: panel.greetingIndex?.presetGreetings || [], chatHint, profile, chatAvailable,
@@ -1169,17 +1169,18 @@ export function createEntryView(panel, {
 
         if (statusEl instanceof HTMLElement) {
             statusEl.classList.toggle('is-dirty', Boolean(state.dirty || state.externalDeleted));
+            let statusText = '';
             if (state.saving) {
-                statusEl.textContent = '正在保存…';
+                statusText = '正在保存…';
             } else if (state.error) {
-                statusEl.textContent = state.error;
+                statusText = state.error;
             } else if (state.externalDeleted) {
-                statusEl.textContent = '条目已在外部删除，可复制草稿或放弃';
+                statusText = '条目已在外部删除，可复制草稿或放弃';
             } else if (state.dirty) {
-                statusEl.textContent = '有未保存的修改';
-            } else {
-                statusEl.textContent = '其余原生高级字段原样保留';
+                statusText = '有未保存的修改';
             }
+            statusEl.textContent = statusText;
+            statusEl.hidden = !statusText;
         }
 
         const isSaving = Boolean(state.saving);
@@ -1213,9 +1214,12 @@ export function createEntryView(panel, {
         }
         if (modeSelect instanceof HTMLSelectElement) modeSelect.value = String(data.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE);
         if (posSelect instanceof HTMLSelectElement) posSelect.value = String(data.position ?? WORLD_INFO_POSITION.BEFORE);
+        const depthWrap = panelEl.querySelector('[data-weg-acc-depth-wrap]');
+        const isAtDepthNow = Number(data.position) === WORLD_INFO_POSITION.AT_DEPTH;
+        if (depthWrap instanceof HTMLElement) depthWrap.hidden = !isAtDepthNow;
         if (depthInput instanceof HTMLInputElement) {
             depthInput.value = String(data.depth ?? 4);
-            depthInput.disabled = Number(data.position) !== WORLD_INFO_POSITION.AT_DEPTH;
+            depthInput.disabled = !isAtDepthNow;
         }
         if (orderInput instanceof HTMLInputElement) orderInput.value = String(data.order ?? 100);
         if (keysInput instanceof HTMLInputElement) keysInput.value = Array.isArray(data.key) ? data.key.join(', ') : '';
@@ -1303,7 +1307,7 @@ export function createEntryView(panel, {
                         <option value="${WORLD_INFO_POSITION.OUTLET}">输出槽 (Outlet)</option>
                     </select>
                 </div>
-                <div class="weg-acc-field">
+                <div class="weg-acc-field weg-acc-depth-field" data-weg-acc-depth-wrap ${isAtDepth ? '' : 'hidden'}>
                     <label class="weg-field-label" for="weg-acc-depth-${safeId}">深度</label>
                     <input type="number" class="weg-input weg-acc-depth-input" id="weg-acc-depth-${safeId}" data-weg-acc-field="depth" min="0" max="999" step="1" ${isAtDepth ? '' : 'disabled'} />
                 </div>
@@ -1442,8 +1446,11 @@ export function createEntryView(panel, {
             const nextOrder = Number.isFinite(parsedOrder) ? Math.round(parsedOrder) : init.order;
             const nextContent = contentArea instanceof HTMLTextAreaElement ? contentArea.value : init.content;
 
+            const depthWrap = panelEl.querySelector('[data-weg-acc-depth-wrap]');
+            const nextAtDepth = nextPos === WORLD_INFO_POSITION.AT_DEPTH;
+            if (depthWrap instanceof HTMLElement) depthWrap.hidden = !nextAtDepth;
             if (depthInput instanceof HTMLInputElement) {
-                depthInput.disabled = nextPos !== WORLD_INFO_POSITION.AT_DEPTH;
+                depthInput.disabled = !nextAtDepth;
             }
             if (counterEl instanceof HTMLElement) {
                 counterEl.textContent = `${nextContent.length} 字 · ≈ ${estimateEntryTokens(nextContent)} tokens`;
