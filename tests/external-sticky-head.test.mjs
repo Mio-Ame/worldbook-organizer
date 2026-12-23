@@ -115,8 +115,12 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         const head1 = createMockElement('strong', {
             className: 'select2-results__group wbo-dd-group-head',
             attrs: { 'data-wbo-dd-group': 'g1', 'aria-expanded': 'true' },
-            text: '分组一 (10)',
         });
+        const foldIcon = createMockElement('span', { className: 'wbo-chevron', attrs: { 'data-wbo-fold-icon': '1' } });
+        foldIcon.dataset.wboFoldIcon = '1';
+        const titleSpan = createMockElement('span', { text: '分组一 (10)' });
+        head1.appendChild(foldIcon);
+        head1.appendChild(titleSpan);
         head1.addEventListener('click', () => { head1Clicks += 1; });
         const head2 = createMockElement('strong', {
             className: 'select2-results__group wbo-dd-group-head',
@@ -141,19 +145,20 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         });
 
         assert.equal(dropdown.dataset.wboExtSticky, '1');
-        const slotEl = dropdown.childNodes[0];
+        const slotEl = resultsWrap.childNodes[0];
         assert.equal(slotEl.className, 'wbo-ext-sticky-slot');
-        assert.equal(dropdown.childNodes[1], resultsWrap, 'slot must sit directly above .select2-results');
+        assert.equal(resultsWrap.childNodes[1], list, 'slot must sit directly above ul.select2-results__options');
         assert.equal(slotEl.hidden, true, 'slot stays hidden at scrollTop 0');
 
-        // Simulate global-dropdown mounting search & filter bar BEFORE .select2-results AFTER installGlobalScrollOcclusion
+        // Simulate search mounted before .select2-results and filter bar prepended INSIDE .select2-results (mountBarIntoDropdown)
         const searchEl = createMockElement('input', { className: 'wbo-global-search' });
         const barEl = createMockElement('div', { className: 'wbo-dd-filter-bar' });
         dropdown.insertBefore(searchEl, resultsWrap);
-        dropdown.insertBefore(barEl, resultsWrap);
+        resultsWrap.insertBefore(barEl, resultsWrap.childNodes[0]);
         occ.refresh();
         assert.equal(slotEl.hidden, true);
-        assert.deepEqual(dropdown.childNodes, [searchEl, barEl, slotEl, resultsWrap], 'slot must stay below search & filter bar and directly above .select2-results');
+        assert.deepEqual(dropdown.childNodes, [searchEl, resultsWrap]);
+        assert.deepEqual(resultsWrap.childNodes, [barEl, slotEl, list], 'slot must stay below filter bar and directly above results list');
 
         // Scroll past head1 (head1 exits top of list)
         list.scrollTop = 40;
@@ -164,6 +169,7 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         assert.equal(slotEl.hidden, false);
         assert.equal(slotBtn.getAttribute('data-wbo-dd-group'), 'g1');
         assert.equal(slotBtn.textContent, '分组一 (10)');
+        assert.equal(slotBtn.childNodes.length, 1, 'must skip cloned [data-wbo-fold-icon] span so chevron does not duplicate or add gap');
         assert.equal(row1.style.getPropertyValue('--wbo-global-book-clip'), '', 'must not write clip-path on book rows in external slot mode');
 
         // Clicking slotBtn forwards click to active heading without blurring search input
@@ -189,7 +195,8 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
 
         occ.dispose();
         assert.equal(dropdown.dataset.wboExtSticky, undefined);
-        assert.deepEqual(dropdown.childNodes, [searchEl, barEl, resultsWrap]);
+        assert.deepEqual(dropdown.childNodes, [searchEl, resultsWrap]);
+        assert.deepEqual(resultsWrap.childNodes, [barEl, list]);
     } finally {
         globalThis.document = prevDoc;
         globalThis.requestAnimationFrame = prevRaf;
