@@ -1914,6 +1914,7 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
     box-sizing: border-box;
     display: flex !important;
     align-items: center !important;
+    justify-content: flex-start !important;
     gap: 6px;
     text-align: left;
     cursor: pointer !important;

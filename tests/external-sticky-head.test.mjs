@@ -35,10 +35,20 @@ function createMockElement(tag, { className = '', attrs = {}, text = '' } = {}) 
         get className() { return [...classes].join(' '); },
         set className(v) { classes.clear(); String(v).split(/\s+/).filter(Boolean).forEach((x) => classes.add(x)); },
         get childNodes() { return children; },
+        get nextElementSibling() {
+            if (!el.parentElement) return null;
+            const siblings = el.parentElement.childNodes;
+            const idx = siblings.indexOf(el);
+            return idx >= 0 ? (siblings[idx + 1] || null) : null;
+        },
         get textContent() { return text || children.map((c) => c.textContent).join(''); },
         set textContent(v) { text = String(v); children.length = 0; },
         appendChild(child) { child.parentElement = el; children.push(child); return child; },
         insertBefore(child, ref) {
+            if (child.parentElement) {
+                const oldIdx = child.parentElement.childNodes.indexOf(child);
+                if (oldIdx >= 0) child.parentElement.childNodes.splice(oldIdx, 1);
+            }
             child.parentElement = el;
             const idx = children.indexOf(ref);
             if (idx >= 0) children.splice(idx, 0, child);
@@ -136,8 +146,14 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         assert.equal(dropdown.childNodes[1], resultsWrap, 'slot must sit directly above .select2-results');
         assert.equal(slotEl.hidden, true, 'slot stays hidden at scrollTop 0');
 
+        // Simulate global-dropdown mounting search & filter bar BEFORE .select2-results AFTER installGlobalScrollOcclusion
+        const searchEl = createMockElement('input', { className: 'wbo-global-search' });
+        const barEl = createMockElement('div', { className: 'wbo-dd-filter-bar' });
+        dropdown.insertBefore(searchEl, resultsWrap);
+        dropdown.insertBefore(barEl, resultsWrap);
         occ.refresh();
         assert.equal(slotEl.hidden, true);
+        assert.deepEqual(dropdown.childNodes, [searchEl, barEl, slotEl, resultsWrap], 'slot must stay below search & filter bar and directly above .select2-results');
 
         // Scroll past head1 (head1 exits top of list)
         list.scrollTop = 40;
@@ -173,7 +189,7 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
 
         occ.dispose();
         assert.equal(dropdown.dataset.wboExtSticky, undefined);
-        assert.equal(dropdown.childNodes.length, 1);
+        assert.deepEqual(dropdown.childNodes, [searchEl, barEl, resultsWrap]);
     } finally {
         globalThis.document = prevDoc;
         globalThis.requestAnimationFrame = prevRaf;
