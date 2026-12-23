@@ -1910,7 +1910,7 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
     width: 100%;
     border: 0;
     margin: 0;
-    padding: 5px 10px !important;
+    padding: 6px 8px !important;
     box-sizing: border-box;
     display: flex !important;
     align-items: center !important;
@@ -1920,9 +1920,9 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
     cursor: pointer !important;
     user-select: none;
     font: inherit;
-    font-size: 12px !important;
+    font-size: var(--wbo-dropdown-book-size, inherit) !important;
     font-weight: 500 !important;
-    line-height: 1.3 !important;
+    line-height: 1.35 !important;
     border-radius: 0;
     background: transparent !important;
     color: var(--wbo-dropdown-ink, currentColor) !important;
