@@ -121,7 +121,11 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         const titleSpan = createMockElement('span', { text: '分组一 (10)' });
         head1.appendChild(foldIcon);
         head1.appendChild(titleSpan);
-        head1.addEventListener('click', () => { head1Clicks += 1; });
+        head1.addEventListener('click', () => {
+            head1Clicks += 1;
+            const next = head1.getAttribute('aria-expanded') === 'true' ? 'false' : 'true';
+            head1.setAttribute('aria-expanded', next);
+        });
         const head2 = createMockElement('strong', {
             className: 'select2-results__group wbo-dd-group-head',
             attrs: { 'data-wbo-dd-group': 'g2', 'aria-expanded': 'true' },
@@ -177,6 +181,8 @@ test('externalStickySlot mounts above .select2-results, switches active heading 
         assert.equal(md.defaultPrevented, true);
         slotBtn.click();
         assert.equal(head1Clicks, 1);
+        assert.equal(slotBtn.getAttribute('aria-expanded'), 'false', 'slot must immediately sync collapsed state after click');
+        assert.equal(slotBtn.classList.contains('is-collapsed'), true);
 
         // Scroll past head2 -> slot switches to g2
         list.scrollTop = 200;

@@ -56,7 +56,10 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         slotBtn.addEventListener('click', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            if (activeHeading?.isConnected) activeHeading.click();
+            if (activeHeading?.isConnected) {
+                activeHeading.click();
+                sync();
+            }
         });
         slotEl.appendChild(slotBtn);
         list.parentElement.insertBefore(slotEl, list);
