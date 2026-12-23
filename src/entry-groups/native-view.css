@@ -470,7 +470,7 @@
     background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated)) !important;
     background-image: linear-gradient(var(--weg-accent-soft), var(--weg-accent-soft)),
                       linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated)) !important;
-    box-shadow: 0 3px 7px -5px rgba(0, 0, 0, 0.45);
+    box-shadow: none;
     color: var(--weg-fg);
     opacity: 1;
     isolation: isolate;
@@ -541,12 +541,18 @@
 .weg-native-group-switch {
     flex: 0 0 auto;
     inline-size: auto;
-    block-size: 30px;
+    block-size: 26px;
+    min-block-size: 26px;
     justify-content: center;
-    margin-inline-end: 2px;
-    padding: 3px 7px;
+    margin-inline-end: 6px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
     white-space: nowrap;
     border: 1px solid var(--weg-border);
+    background: color-mix(in srgb, currentColor 4%, transparent);
 }
 
 .weg-native-group-count {
@@ -575,11 +581,14 @@
 
 @media (max-width: 680px), (pointer: coarse) {
     .weg-native-group-undo {
-        flex-basis: 44px;
-        inline-size: 44px;
-        block-size: 44px;
+        flex-basis: 28px;
+        inline-size: 28px;
+        block-size: 28px;
     }
-    .weg-native-group-switch { min-block-size: 44px; }
+    .weg-native-group-switch {
+        min-block-size: 28px;
+        block-size: 28px;
+    }
 }
 
 .weg-native-group-menu {
@@ -646,10 +655,11 @@
     .weg-native-group-menu-items > button { min-block-size: 44px; }
 }
 
-.weg-native-group-disclosure:not(:disabled):hover,
-.weg-native-group-switch:not(:disabled):hover,
-.weg-native-group-undo:not(:disabled):hover {
-    background: var(--weg-surface-hover);
+@media (hover: hover) {
+    .weg-native-group-switch:not(:disabled):hover,
+    .weg-native-group-undo:not(:disabled):hover {
+        background: var(--weg-surface-hover);
+    }
 }
 
 .weg-native-group-chevron {
@@ -858,10 +868,11 @@
     color: color-mix(in srgb, currentColor 70%, transparent) !important;
 }
 
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-disclosure:not(:disabled):hover,
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-switch:not(:disabled):hover,
-#WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-undo:not(:disabled):hover {
-    background: color-mix(in srgb, currentColor 11%, transparent) !important;
+@media (hover: hover) {
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-switch:not(:disabled):hover,
+    #WorldInfo #world_popup_entries_list.weg-native-sorted-groups :is(.weg-native-group-heading, .weg-native-sticky-group) .weg-native-group-undo:not(:disabled):hover {
+        background: color-mix(in srgb, currentColor 11%, transparent) !important;
+    }
 }
 
 #world_popup_entries_list.weg-native-sorted-groups > .world_entry.weg-native-group-member {
@@ -877,8 +888,8 @@
 @media (max-width: 680px), (pointer: coarse) {
     #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-switch,
     #world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading .weg-native-group-undo {
-        min-block-size: 44px;
-        block-size: 44px;
+        min-block-size: 28px;
+        block-size: 28px;
     }
 }
 
@@ -900,7 +911,7 @@
 .weg-native-sticky-group {
     flex: 1 1 auto;
     min-inline-size: 0;
-    box-shadow: 0 6px 13px -7px rgba(0, 0, 0, 0.52);
+    box-shadow: 0 4px 10px -6px color-mix(in srgb, currentColor 22%, transparent);
     pointer-events: auto;
     border-inline-start-width: 3px;
     border-color: color-mix(in srgb, currentColor 14%, transparent);

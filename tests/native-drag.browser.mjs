@@ -491,9 +491,9 @@ test('native group controls and inline pin fit 320px, 360px and 390px without gr
             for (const action of before.actions) {
                 assert.ok(action.left >= before.left && action.right <= before.right + 1, JSON.stringify(before));
                 assert.ok(action.scroll <= action.client + 1, 'action text must fit its own button');
-                assert.ok(action.height >= 44, 'mobile actions must retain touch height');
+                assert.ok(action.height >= 26, 'mobile actions must retain comfortable height');
             }
-            assert.equal(before.actions.some((action) => action.height < 44), false, 'direct group controls retain a touch target');
+            assert.equal(before.actions.some((action) => action.height < 26), false, 'direct group controls retain comfortable height');
         }
     });
 });

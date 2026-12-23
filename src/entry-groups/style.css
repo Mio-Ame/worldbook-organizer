@@ -471,22 +471,27 @@
 }
 
 .weg-header-actions .wbo-icon-btn {
-    width: 30px;
-    height: 30px;
-    border: 1px solid var(--weg-border);
-    border-radius: 6px;
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
-    background-image: linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
-    color: var(--weg-fg-muted);
+    width: 30px !important;
+    height: 30px !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: color-mix(in srgb, var(--weg-fg) 6%, transparent) !important;
+    background-image: none !important;
+    color: var(--weg-fg) !important;
+    opacity: 1 !important;
+    font-size: 13px !important;
     cursor: pointer;
-    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+    transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .weg-header-actions .wbo-icon-btn:hover {
-    border-color: var(--weg-border-strong);
-    background-color: var(--weg-surface-base, var(--weg-surface));
-    background-image: linear-gradient(var(--weg-surface-hover), var(--weg-surface-hover));
-    color: var(--weg-fg);
+    background: color-mix(in srgb, var(--weg-fg) 12%, transparent) !important;
+    color: var(--weg-fg) !important;
+}
+
+.weg-header-actions .weg-close-btn:hover {
+    background: color-mix(in srgb, var(--weg-danger) 14%, transparent) !important;
+    color: var(--weg-danger) !important;
 }
 
 .weg-header-actions .wbo-icon-btn:focus-visible {
@@ -1206,15 +1211,21 @@
     min-width: 16px;
     margin: 0 6px 0 0;
     padding: 0;
-    border: 1.5px solid var(--weg-border-strong, var(--weg-border));
+    border: 1.5px solid var(--weg-border-strong, var(--weg-border)) !important;
     border-radius: 4px;
-    background: var(--weg-bg, var(--weg-bg-base));
+    background: var(--weg-bg, var(--weg-bg-base)) !important;
+    box-shadow: none !important;
     vertical-align: middle;
     cursor: pointer;
 }
+.weg-modal input[type="checkbox"]:not([hidden])::before {
+    content: none !important;
+    display: none !important;
+}
 .weg-modal input[type="checkbox"]:not([hidden]):checked {
-    border-color: var(--weg-accent);
-    background: var(--weg-accent);
+    border-color: var(--weg-accent) !important;
+    background: var(--weg-accent) !important;
+    box-shadow: none !important;
 }
 .weg-modal input[type="checkbox"]:not([hidden]):checked::after {
     content: '';
@@ -1780,6 +1791,7 @@
 .weg-switch.weg-switch-sm {
     width: 32px;
     height: 18px;
+    margin-inline: 2px;
 }
 
 .weg-switch.is-partial {
@@ -1865,8 +1877,8 @@
 }
 
 .weg-entry-row .weg-pin-btn {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
 }
 
 .weg-group-header:hover .weg-pin-btn,
@@ -2326,11 +2338,15 @@
     flex: 0 0 auto;
     height: 30px;
     padding-inline: 10px;
-    border-color: var(--weg-accent);
+    border-color: color-mix(in srgb, var(--weg-accent) 42%, var(--weg-border));
     background: var(--weg-accent-soft);
     color: var(--weg-fg);
     font-size: 13px;
     font-weight: 600;
+}
+
+.weg-modal.wbo-touch-window:has(> .wbo-resize-se) .weg-footer {
+    padding-inline-end: 46px;
 }
 
 .weg-setting-row.weg-library-danger {
@@ -2954,12 +2970,13 @@
     }
 
     .weg-entry-row .weg-pin-btn:not(.is-pinned) {
-        display: none;
+        visibility: hidden;
+        pointer-events: none;
     }
 
     .weg-entry-row .weg-pin-btn.is-pinned {
-        width: 22px;
-        height: 22px;
+        width: 26px;
+        height: 26px;
     }
 
     .weg-list-tools {
