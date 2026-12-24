@@ -346,7 +346,7 @@ function recordDropdownToolbarFrame(bar, phase) {
     bar._wboToolbarFrames = frames;
     updateDropdownInstance(role, { instanceId: ensureDropdownInstanceId(root), toolbar, toolbarFrames: frames });
     const list = root.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options, .gr-options-container');
-    if (list) captureOpenVisualSnapshot(role, { root, bar, list });
+    if (list) scheduleOpenSnapshot(role, { root, bar, list });
 }
 
 function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false } = {}) {
@@ -721,9 +721,29 @@ function snapshotHeading(head, root, theme) {
  * Called from every close path (and from select2:closing, before Select2 hides the dropdown).
  * Never overwrites a good snapshot with a hidden/zero-size frame.
  */
+const OPEN_SNAPSHOT_THROTTLE_MS = 600;
+
+function cancelScheduledOpenSnapshot(bar) {
+    if (!bar || typeof bar !== 'object') return;
+    if (bar._wboSnapshotIdleId && typeof globalThis.cancelIdleCallback === 'function') {
+        try { globalThis.cancelIdleCallback(bar._wboSnapshotIdleId); } catch { /* ignore */ }
+    }
+    bar._wboSnapshotIdleId = null;
+    if (bar._wboSnapshotTimer) {
+        clearTimeout(bar._wboSnapshotTimer);
+    }
+    bar._wboSnapshotTimer = null;
+    if (bar._wboSnapshotFrame && typeof globalThis.cancelAnimationFrame === 'function') {
+        try { globalThis.cancelAnimationFrame(bar._wboSnapshotFrame); } catch { /* ignore */ }
+    }
+    bar._wboSnapshotFrame = null;
+    bar._wboSnapshotPending = false;
+}
+
 function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
     try {
         if (!role || !(root instanceof HTMLElement) || !(bar instanceof HTMLElement) || !(list instanceof HTMLElement)) return null;
+        cancelScheduledOpenSnapshot(bar);
         if (!bar.isConnected || !bar.getClientRects().length) return null;
         const toolbar = readDropdownToolbar(bar);
         const head = [...root.querySelectorAll('.wbo-dd-group-head')].find((el) => el.getClientRects().length);
@@ -764,18 +784,38 @@ function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, ent
                     && !el.closest('.wbo-dd-collapsed, .wbo-dd-group-hidden')).length,
         };
         (_diag.lastOpenSnapshots ??= {})[role] = snapshot;
+        bar._wboLastSnapshotAt = snapshot.at;
         return snapshot;
     } catch { return null; }
 }
 
-/** rAF-throttled snapshot for scroll/toggle paths (never three reads in one frame). */
-function scheduleOpenSnapshot(role, { root, bar, list } = {}) {
+/** Idle-deferred, per-instance throttled snapshot for open/scroll/toggle paths (zero sync layout on open). */
+function scheduleOpenSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
     if (!role || !(bar instanceof HTMLElement) || !(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
-    if (bar._wboSnapshotFrame) return;
-    bar._wboSnapshotFrame = requestAnimationFrame(() => {
-        bar._wboSnapshotFrame = null;
-        captureOpenVisualSnapshot(role, { root, bar, list });
-    });
+    if (bar._wboSnapshotPending) return;
+    bar._wboSnapshotPending = true;
+    const elapsed = Date.now() - (bar._wboLastSnapshotAt || 0);
+    const waitMs = Math.max(0, OPEN_SNAPSHOT_THROTTLE_MS - elapsed);
+    const run = () => {
+        bar._wboSnapshotPending = false;
+        bar._wboSnapshotIdleId = null;
+        bar._wboSnapshotTimer = null;
+        if (!bar.isConnected || !root.isConnected || !list.isConnected) return;
+        captureOpenVisualSnapshot(role, { root, bar, list, selectEl, entry });
+    };
+    const queueIdle = () => {
+        bar._wboSnapshotTimer = null;
+        if (typeof globalThis.requestIdleCallback === 'function') {
+            bar._wboSnapshotIdleId = globalThis.requestIdleCallback(run, { timeout: 500 });
+        } else {
+            bar._wboSnapshotTimer = setTimeout(run, 160);
+        }
+    };
+    if (waitMs > 0) {
+        bar._wboSnapshotTimer = setTimeout(queueIdle, waitMs);
+    } else {
+        queueIdle();
+    }
 }
 
 /** R11 mobile counterpart: the WBO in-place editor sheet has its own rail/list nodes. */
@@ -1028,6 +1068,7 @@ function desktopGeometrySafe(geometry) {
 
 export {
     bindDropdownPillsExpansion,
+    cancelScheduledOpenSnapshot,
     captureMobilePickerSnapshot,
     captureOpenVisualSnapshot,
     clearEnhancedPresetGroups,

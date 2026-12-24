@@ -57,6 +57,7 @@ import {
 } from './runtime-state.js';
 import { applyDesktopResultsFit } from './picker-height.js';
 import {
+    cancelScheduledOpenSnapshot,
     collectRowGeometry,
     createDropdownFilterBar,
     desktopGeometrySafe,
@@ -131,16 +132,74 @@ function cssLuminance(channels) {
     }, 0);
 }
 
+let _materialCacheEpoch = 0;
+let _shellMaterialCache = new WeakMap();
+let _glassBackdropCache = new WeakMap();
+let _lightFrostedCache = new WeakMap();
+
+function clearEditorMaterialCaches() {
+    _materialCacheEpoch += 1;
+    _shellMaterialCache = new WeakMap();
+    _glassBackdropCache = new WeakMap();
+    _lightFrostedCache = new WeakMap();
+}
+
+function getViewportWidthBand() {
+    const w = Number(globalThis.innerWidth) || 0;
+    if (w <= 680) return 'phone';
+    if (w <= 1024) return 'tablet';
+    return 'desktop';
+}
+
+function buildRootThemeSig() {
+    const doc = globalThis.document;
+    const htmlEl = doc?.documentElement;
+    const bodyEl = doc?.body;
+    const themeName = String(getPowerUserSettings()?.theme || '');
+    const palette = String(getOutsideDropdownPalette() || '');
+    const sheets = doc?.styleSheets?.length ?? 0;
+    const htmlSig = htmlEl ? `${htmlEl.className || ''}|${htmlEl.getAttribute?.('data-theme') || ''}|${htmlEl.getAttribute?.('style') || ''}` : '';
+    const bodySig = bodyEl ? `${bodyEl.className || ''}|${bodyEl.getAttribute?.('data-theme') || ''}|${bodyEl.getAttribute?.('style') || ''}` : '';
+    return `${_materialCacheEpoch}|${themeName}|${palette}|${getViewportWidthBand()}|${sheets}|${htmlSig}|${bodySig}`;
+}
+
+function buildElementMaterialSig(el) {
+    if (!el || typeof el !== 'object') return '';
+    const cls = String(el.className || '')
+        .replace(/\bselect2-dropdown--(?:above|below)\b/g, '')
+        .trim();
+    const dt = el.getAttribute?.('data-theme') || '';
+    const st = el.style;
+    const inline = st ? `${st.backgroundColor || ''}|${st.backgroundImage || ''}|${st.backdropFilter || ''}|${st.webkitBackdropFilter || ''}` : '';
+    return `${el.id || ''}|${cls}|${dt}|${inline}`;
+}
+
+function buildAncestorClassSig(startEl) {
+    const parts = [];
+    let node = startEl;
+    for (let depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
+        parts.push(buildElementMaterialSig(node));
+    }
+    return parts.join('^');
+}
+
 function readEditorNativeShellMaterial(dropdownEl) {
+    if (!dropdownEl) {
+        return { hasBackdrop: false, hasImage: false, opaque: false, bgColor: [0, 0, 0, 0], isDarkFallback: true };
+    }
+    const key = `${buildRootThemeSig()}::${buildElementMaterialSig(dropdownEl)}`;
+    const cached = _shellMaterialCache.get(dropdownEl);
+    if (cached && cached.key === key) return cached.value;
     const previousRole = dropdownEl.getAttribute('data-wbo-instance-role');
     if (previousRole !== null) dropdownEl.removeAttribute('data-wbo-instance-role');
+    let value;
     try {
         const style = getComputedStyle(dropdownEl);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
         const image = String(style.backgroundImage || 'none').trim();
         const bgColor = parseCssColorChannels(style.backgroundColor);
         const isDarkFallback = bgColor[3] === 0 || cssLuminance(bgColor) < 0.2;
-        return {
+        value = {
             hasBackdrop: Boolean(backdrop && backdrop !== 'none'),
             hasImage: Boolean(image && image !== 'none'),
             opaque: bgColor[3] >= 0.999,
@@ -150,22 +209,38 @@ function readEditorNativeShellMaterial(dropdownEl) {
     } finally {
         if (previousRole !== null) dropdownEl.setAttribute('data-wbo-instance-role', previousRole);
     }
+    _shellMaterialCache.set(dropdownEl, { key, value });
+    return value;
 }
 
 function hasHostGlassBackdrop(startEl) {
+    if (!startEl) return false;
+    const key = `${buildRootThemeSig()}::${buildAncestorClassSig(startEl)}`;
+    const cached = _glassBackdropCache.get(startEl);
+    if (cached && cached.key === key) return cached.value;
     let node = startEl;
+    let value = false;
     for (let depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
         const style = getComputedStyle(node);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
-        if (backdrop && backdrop !== 'none') return true;
+        if (backdrop && backdrop !== 'none') {
+            value = true;
+            break;
+        }
     }
-    return false;
+    _glassBackdropCache.set(startEl, { key, value });
+    return value;
 }
 
 function isLightFrostedHostContext(startEl) {
+    if (!startEl) return false;
+    const key = `${buildRootThemeSig()}::${buildAncestorClassSig(startEl)}`;
+    const cached = _lightFrostedCache.get(startEl);
+    if (cached && cached.key === key) return cached.value;
     let node = startEl;
     const rootStyle = globalThis.document?.documentElement ? getComputedStyle(document.documentElement) : null;
     const rootBodyColor = parseCssColorChannels(rootStyle?.getPropertyValue?.('--SmartThemeBodyColor') || '');
+    let value = false;
     for (let depth = 0; node && depth < 5; node = node.parentElement, depth += 1) {
         const style = getComputedStyle(node);
         const backdrop = String(style.backdropFilter || style.webkitBackdropFilter || 'none').trim();
@@ -174,11 +249,20 @@ function isLightFrostedHostContext(startEl) {
         const localBodyVar = parseCssColorChannels(style.getPropertyValue?.('--SmartThemeBodyColor') || '');
         const ink = localBodyVar[3] > 0 ? localBodyVar : (fg[3] > 0 ? fg : rootBodyColor);
         if (backdrop && backdrop !== 'none' && bg[3] > 0 && cssLuminance(bg) > 0.45 && ink[3] > 0 && cssLuminance(ink) < 0.35) {
-            return true;
+            value = true;
+            break;
         }
     }
-    return false;
+    _lightFrostedCache.set(startEl, { key, value });
+    return value;
 }
+
+export {
+    clearEditorMaterialCaches,
+    hasHostGlassBackdrop,
+    isLightFrostedHostContext,
+    readEditorNativeShellMaterial,
+};
 
 export function enhanceOpenEditorDropdown() {
     pushDiagAction('open-editor-dropdown');
@@ -1289,6 +1373,7 @@ export function enhanceOpenEditorDropdown() {
             searchInput.removeEventListener('input', onSearchDiag);
             searchInput.removeEventListener('input', onSearchInput);
         }
+        cancelScheduledOpenSnapshot(filterBar);
         try { disposeFilterBar?.(); } catch { /* ignore */ }
         disposeFilterBar = null;
         filterBar?.remove();

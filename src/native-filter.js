@@ -266,7 +266,7 @@ import {
 import { installReplaceCharacterComparison } from './panel-character-replace.js';
 import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { buildDiagnosticReport } from './native-filter/diag-report.js';
-import { enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
+import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
 import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
 import { enhanceCustomDropdownPopover } from './native-filter/enhanced-popover.js';
 import {
@@ -753,7 +753,7 @@ function syncOpenEditingBadges() {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.36.30';
+export const PLUGIN_VERSION = '2.36.31';
 
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
@@ -3117,6 +3117,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (!_diag.lastTheme) { _diag.lastTheme = hash; return; }
         if (hash === _diag.lastTheme) return;
         _diag.lastTheme = hash;
+        clearEditorMaterialCaches();
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
@@ -3745,6 +3746,7 @@ export function teardownNativeFilters() {
     teardownForeignGrouping();
     disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
+    clearEditorMaterialCaches();
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
         detachGroupedSelectControl(select);

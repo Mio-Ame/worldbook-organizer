@@ -169,3 +169,158 @@ test('30-dropdown-select2.css blocks host transition:all inheritance and adds la
         'results list should declare contain: layout style',
     );
 });
+
+test('editor-dropdown caches shell material, glass backdrop, and light-frosted probes by theme, class signature, and width band', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const origGcs = globalThis.getComputedStyle;
+    const {
+        clearEditorMaterialCaches,
+        hasHostGlassBackdrop,
+        isLightFrostedHostContext,
+        readEditorNativeShellMaterial,
+    } = await import('../src/native-filter/editor-dropdown.js');
+
+    try {
+        clearEditorMaterialCaches();
+        const host = dom.doc.createElement('div');
+        host.id = 'WorldInfo';
+        host.className = 'drawer-content';
+        const dropdown = dom.doc.createElement('span');
+        dropdown.className = 'select2-dropdown select2-dropdown--below';
+        dropdown.setAttribute('data-wbo-instance-role', 'editor');
+        host.appendChild(dropdown);
+        dom.doc.body.appendChild(host);
+
+        let gcsCalls = 0;
+        let removeAttrCalls = 0;
+        let setAttrCalls = 0;
+        const origRemoveAttr = dropdown.removeAttribute.bind(dropdown);
+        const origSetAttr = dropdown.setAttribute.bind(dropdown);
+        dropdown.removeAttribute = (name) => {
+            if (name === 'data-wbo-instance-role') removeAttrCalls += 1;
+            return origRemoveAttr(name);
+        };
+        dropdown.setAttribute = (name, value) => {
+            if (name === 'data-wbo-instance-role') setAttrCalls += 1;
+            return origSetAttr(name, value);
+        };
+
+        let hostBackdrop = 'blur(12px)';
+        let hostBg = 'rgba(245, 245, 240, 0.72)';
+        let hostFg = 'rgb(24, 24, 28)';
+        globalThis.getComputedStyle = (el) => {
+            gcsCalls += 1;
+            if (el === host) {
+                return {
+                    backdropFilter: hostBackdrop,
+                    webkitBackdropFilter: hostBackdrop,
+                    backgroundColor: hostBg,
+                    color: hostFg,
+                    backgroundImage: 'none',
+                    getPropertyValue: () => '',
+                };
+            }
+            return {
+                backdropFilter: 'none',
+                webkitBackdropFilter: 'none',
+                backgroundColor: 'rgba(18, 18, 22, 0.9)',
+                color: 'rgb(235, 235, 235)',
+                backgroundImage: 'none',
+                getPropertyValue: () => '',
+            };
+        };
+
+        // First call samples and caches
+        const m1 = readEditorNativeShellMaterial(dropdown);
+        assert.equal(m1.opaque, false);
+        assert.equal(removeAttrCalls, 1);
+        assert.equal(setAttrCalls, 1);
+        const g1 = hasHostGlassBackdrop(host);
+        const f1 = isLightFrostedHostContext(host);
+        assert.equal(g1, true);
+        assert.equal(f1, true);
+        assert.ok(gcsCalls > 0);
+
+        // Second call hits cache: ZERO removeAttribute / setAttribute / getComputedStyle
+        const gcsAfterFirst = gcsCalls;
+        dropdown.className = 'select2-dropdown select2-dropdown--above'; // transient Select2 flip keeps cache hit
+        assert.deepEqual(readEditorNativeShellMaterial(dropdown), m1);
+        assert.equal(hasHostGlassBackdrop(host), true);
+        assert.equal(isLightFrostedHostContext(host), true);
+        assert.equal(removeAttrCalls, 1, 'cached shell material skips removeAttribute');
+        assert.equal(setAttrCalls, 1, 'cached shell material skips setAttribute');
+        assert.equal(gcsCalls, gcsAfterFirst, 'cached probes perform zero getComputedStyle calls');
+
+        // Changing theme class invalidates cache and re-samples
+        dom.doc.body.className = 'theme-dark-alt';
+        hostBackdrop = 'none';
+        hostBg = 'rgb(20, 20, 24)';
+        assert.equal(hasHostGlassBackdrop(host), false);
+        assert.equal(isLightFrostedHostContext(host), false);
+        assert.ok(gcsCalls > gcsAfterFirst);
+
+        // Manual clearEditorMaterialCaches invalidates shell cache
+        const gcsBeforeClear = gcsCalls;
+        clearEditorMaterialCaches();
+        readEditorNativeShellMaterial(dropdown);
+        assert.ok(gcsCalls > gcsBeforeClear);
+    } finally {
+        clearEditorMaterialCaches();
+        globalThis.getComputedStyle = origGcs;
+        dom.restore();
+    }
+});
+
+test('scheduleOpenSnapshot defers capture off the sync stack, throttles repeats, and cancels cleanly on close', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const prevIdle = globalThis.requestIdleCallback;
+    const prevCancelIdle = globalThis.cancelIdleCallback;
+    const idleQueue = [];
+    let nextId = 1;
+    globalThis.requestIdleCallback = (cb) => {
+        const id = nextId++;
+        idleQueue.push({ id, cb });
+        return id;
+    };
+    globalThis.cancelIdleCallback = (id) => {
+        const idx = idleQueue.findIndex((item) => item.id === id);
+        if (idx >= 0) idleQueue.splice(idx, 1);
+    };
+
+    try {
+        const {
+            cancelScheduledOpenSnapshot,
+            scheduleOpenSnapshot,
+        } = await import('../src/native-filter/dropdown-bar.js');
+        const root = dom.doc.createElement('div');
+        root.className = 'select2-dropdown';
+        const bar = dom.doc.createElement('div');
+        bar.className = 'wbo-dd-filter-bar';
+        const list = dom.doc.createElement('ul');
+        list.className = 'select2-results__options';
+        root.appendChild(bar);
+        root.appendChild(list);
+        dom.doc.body.appendChild(root);
+
+        let barRectReads = 0;
+        bar.getClientRects = () => {
+            barRectReads += 1;
+            return [rect(100, 32)];
+        };
+
+        // Coalesced calls do NOT read layout synchronously
+        scheduleOpenSnapshot('editor', { root, bar, list });
+        scheduleOpenSnapshot('editor', { root, bar, list });
+        assert.equal(barRectReads, 0, 'scheduleOpenSnapshot must not read layout synchronously');
+        assert.equal(idleQueue.length, 1, 'repeated calls coalesce into one idle task');
+
+        // Cancelling prevents idle execution after close
+        cancelScheduledOpenSnapshot(bar);
+        assert.equal(idleQueue.length, 0, 'cancelScheduledOpenSnapshot clears queued idle task');
+        assert.equal(barRectReads, 0);
+    } finally {
+        globalThis.requestIdleCallback = prevIdle;
+        globalThis.cancelIdleCallback = prevCancelIdle;
+        dom.restore();
+    }
+});

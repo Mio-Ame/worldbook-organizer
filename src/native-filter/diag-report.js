@@ -30,6 +30,7 @@ import {
 import { _foldUserKeys } from './fold-state.js';
 import { ensureDropdownInstanceId, themeIdentity, themeLabel } from './dropdown-bar.js';
 import { recordDesktopDropdownDiagnostics } from './picker-height.js';
+import { clearEditorMaterialCaches } from './editor-dropdown.js';
 
 /** 只保留"用户真的操作过"的折叠键（V2/W5 判据）。 */
 export function pickSavedFoldKeys(map, userKeys = null) {
@@ -84,6 +85,7 @@ export function diagDomSnapshot() {
  * @returns {string} short mode returns ready-to-paste text, dev mode returns JSON
  */
 export function buildDiagnosticReport(mode = 'env') {
+    if (mode === 'dev') clearEditorMaterialCaches();
     const env = detectDiagnosticEnv();
     const settings = _latestSettings || {};
     const foreignBookJump = readForeignBookJumpDiagnostics(settings);
