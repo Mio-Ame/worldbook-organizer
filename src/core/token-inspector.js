@@ -976,3 +976,270 @@ export function filterAndSortInspectorBooks(books, {
 
     return out;
 }
+
+const PRESET_MARKER_IDENTIFIERS = new Set([
+    'chathistory',
+    'worldinfobefore',
+    'worldinfoafter',
+    'chardescription',
+    'charpersonality',
+    'scenario',
+    'personadescription',
+    'dialogueexamples',
+]);
+
+function resolveActivePresetOrderBucket(presetData) {
+    if (!presetData || typeof presetData !== 'object' || !Array.isArray(presetData.prompt_order)) {
+        return null;
+    }
+    const orderList = presetData.prompt_order;
+    const lastBucket = orderList.length > 0 ? orderList[orderList.length - 1] : null;
+    const bucket = orderList.find((b) => b && Number(b.character_id) === 100001)
+        || orderList.find((b) => b && Number(b.character_id) === 100000)
+        || (lastBucket && typeof lastBucket === 'object' && !Array.isArray(lastBucket) ? lastBucket : null);
+    return bucket && Array.isArray(bucket.order) ? bucket : null;
+}
+
+/**
+ * Count tokens for enabled, non-marker prompt entries in the active preset.
+ * Counts each prompt body individually without concatenating or retaining prompt text.
+ *
+ * @param {any} presetData
+ * @param {{ counter?: { mode?: string, count: (text: string) => number | Promise<number> } | null, signal?: AbortSignal | null, batchSize?: number, yieldFn?: () => Promise<void> }} [opts]
+ * @returns {Promise<{ tokens: number, entryCount: number, isEstimated: boolean, aborted: boolean }>}
+ */
+export async function countActivePresetTokens(presetData, {
+    counter = null,
+    signal = null,
+    batchSize = 20,
+    yieldFn = defaultYield,
+} = {}) {
+    if (signal?.aborted) {
+        return { tokens: 0, entryCount: 0, isEstimated: false, aborted: true };
+    }
+    if (!presetData || typeof presetData !== 'object' || !Array.isArray(presetData.prompts)) {
+        return { tokens: 0, entryCount: 0, isEstimated: false, aborted: false };
+    }
+
+    const activeCounter = counter && typeof counter.count === 'function'
+        ? counter
+        : { mode: 'estimate', count: estimateTokenCountFallback };
+    const countState = {
+        isEstimated: activeCounter.mode === 'estimate',
+        degraded: activeCounter.mode === 'estimate',
+    };
+    const safeBatchSize = Math.max(1, Number(batchSize) || 20);
+
+    const byId = new Map();
+    for (const p of presetData.prompts) {
+        if (!p || typeof p !== 'object') continue;
+        const id = String(p.identifier ?? '').trim();
+        if (!id || byId.has(id)) continue;
+        byId.set(id, p);
+    }
+
+    const activePrompts = [];
+    const seen = new Set();
+    const bucket = resolveActivePresetOrderBucket(presetData);
+    if (bucket) {
+        for (const item of bucket.order) {
+            const id = String(item?.identifier ?? '').trim();
+            if (!id || seen.has(id)) continue;
+            const p = byId.get(id);
+            if (!p) continue;
+            const enabled = item.enabled !== undefined ? Boolean(item.enabled) : (p.enabled !== false);
+            if (!enabled) continue;
+            if (Boolean(p.marker) || PRESET_MARKER_IDENTIFIERS.has(id.toLowerCase())) continue;
+            seen.add(id);
+            activePrompts.push(p);
+        }
+    } else {
+        for (const p of presetData.prompts) {
+            if (!p || typeof p !== 'object') continue;
+            const id = String(p.identifier ?? '').trim();
+            if (id && seen.has(id)) continue;
+            if (p.enabled === false) continue;
+            if (Boolean(p.marker) || (id && PRESET_MARKER_IDENTIFIERS.has(id.toLowerCase()))) continue;
+            if (id) seen.add(id);
+            activePrompts.push(p);
+        }
+    }
+
+    let tokens = 0;
+    let entryCount = 0;
+    for (let i = 0; i < activePrompts.length; i += 1) {
+        if (signal?.aborted) {
+            return { tokens: 0, entryCount: 0, isEstimated: false, aborted: true };
+        }
+        const rawContent = activePrompts[i]?.content;
+        const text = typeof rawContent === 'string' ? rawContent : '';
+        if (text.trim()) {
+            const count = await countTextWithCounter(text, activeCounter, countState);
+            if (signal?.aborted) {
+                return { tokens: 0, entryCount: 0, isEstimated: false, aborted: true };
+            }
+            tokens += count;
+            entryCount += 1;
+        }
+        const done = i + 1;
+        if (activeCounter.mode !== 'estimate' && done % safeBatchSize === 0 && done < activePrompts.length) {
+            await yieldFn();
+            if (signal?.aborted) {
+                return { tokens: 0, entryCount: 0, isEstimated: false, aborted: true };
+            }
+        }
+    }
+
+    return {
+        tokens,
+        entryCount,
+        isEstimated: Boolean(countState.isEstimated && tokens > 0),
+        aborted: false,
+    };
+}
+
+const CHARACTER_COUNT_FIELDS = [
+    'description',
+    'personality',
+    'scenario',
+    'mes_example',
+    'system_prompt',
+    'post_history_instructions',
+];
+
+/**
+ * Count tokens for the active character card fields and active User Persona.
+ * Counts each non-empty field individually without concatenating or retaining text.
+ *
+ * @param {{ currentCharacters?: Array<any>, powerUserSettings?: Record<string, any> | null, userAvatar?: string }} [sources]
+ * @param {{ counter?: { mode?: string, count: (text: string) => number | Promise<number> } | null, signal?: AbortSignal | null }} [opts]
+ * @returns {Promise<{ tokens: number, charTokens: number, personaTokens: number, isEstimated: boolean, aborted: boolean }>}
+ */
+export async function countCharacterAndPersonaTokens({
+    currentCharacters = [],
+    powerUserSettings = null,
+    userAvatar = '',
+} = {}, {
+    counter = null,
+    signal = null,
+} = {}) {
+    if (signal?.aborted) {
+        return { tokens: 0, charTokens: 0, personaTokens: 0, isEstimated: false, aborted: true };
+    }
+
+    const activeCounter = counter && typeof counter.count === 'function'
+        ? counter
+        : { mode: 'estimate', count: estimateTokenCountFallback };
+    const countState = {
+        isEstimated: activeCounter.mode === 'estimate',
+        degraded: activeCounter.mode === 'estimate',
+    };
+
+    let charTokens = 0;
+    const chars = Array.isArray(currentCharacters) ? currentCharacters : [];
+    for (const ch of chars) {
+        if (!ch || typeof ch !== 'object') continue;
+        for (const field of CHARACTER_COUNT_FIELDS) {
+            if (signal?.aborted) {
+                return { tokens: 0, charTokens: 0, personaTokens: 0, isEstimated: false, aborted: true };
+            }
+            const fromData = typeof ch?.data?.[field] === 'string' ? ch.data[field] : '';
+            const fromTop = typeof ch?.[field] === 'string' ? ch[field] : '';
+            const value = fromData.trim() ? fromData : fromTop;
+            if (!value.trim()) continue;
+            const count = await countTextWithCounter(value, activeCounter, countState);
+            if (signal?.aborted) {
+                return { tokens: 0, charTokens: 0, personaTokens: 0, isEstimated: false, aborted: true };
+            }
+            charTokens += count;
+        }
+    }
+
+    let personaTokens = 0;
+    let personaText = typeof powerUserSettings?.persona_description === 'string'
+        ? powerUserSettings.persona_description
+        : '';
+    if (!personaText.trim() && userAvatar) {
+        const mapped = powerUserSettings?.persona_descriptions?.[userAvatar];
+        if (typeof mapped === 'string') {
+            personaText = mapped;
+        } else if (mapped && typeof mapped === 'object' && typeof mapped.description === 'string') {
+            personaText = mapped.description;
+        }
+    }
+    if (personaText.trim()) {
+        if (signal?.aborted) {
+            return { tokens: 0, charTokens: 0, personaTokens: 0, isEstimated: false, aborted: true };
+        }
+        personaTokens = await countTextWithCounter(personaText, activeCounter, countState);
+        if (signal?.aborted) {
+            return { tokens: 0, charTokens: 0, personaTokens: 0, isEstimated: false, aborted: true };
+        }
+    }
+
+    const tokens = charTokens + personaTokens;
+    return {
+        tokens,
+        charTokens,
+        personaTokens,
+        isEstimated: Boolean(countState.isEstimated && tokens > 0),
+        aborted: false,
+    };
+}
+
+/**
+ * Fast synchronous token estimator for current chat history messages.
+ * Skips system messages and never concatenates chat history into a single string.
+ *
+ * @param {Array<any> | null | undefined} chat
+ * @returns {{ tokens: number, messageCount: number, isEstimated: boolean }}
+ */
+export function estimateChatHistoryTokens(chat) {
+    if (!Array.isArray(chat) || chat.length === 0) {
+        return { tokens: 0, messageCount: 0, isEstimated: false };
+    }
+    let tokens = 0;
+    let messageCount = 0;
+    for (const msg of chat) {
+        if (!msg || typeof msg !== 'object' || msg.is_system === true) continue;
+        const text = extractMessageTextForCounting(msg);
+        if (!text.trim()) continue;
+        tokens += estimateTokenCountFallback(text);
+        messageCount += 1;
+    }
+    return {
+        tokens,
+        messageCount,
+        isEstimated: tokens > 0,
+    };
+}
+
+/**
+ * Build the normalized numeric category breakdown for the「当前生效预览」summary card.
+ * Always keeps `sum(categories) === total`.
+ *
+ * @param {{ worldbookTokens?: number, presetTokens?: number, characterTokens?: number, historyTokens?: number, isEstimated?: boolean }} [input]
+ * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number }, isEstimated: boolean }}
+ */
+export function buildPreviewBreakdown({
+    worldbookTokens = 0,
+    presetTokens = 0,
+    characterTokens = 0,
+    historyTokens = 0,
+    isEstimated = true,
+} = {}) {
+    const worldbook = Math.max(0, Math.round(Number(worldbookTokens) || 0));
+    const preset = Math.max(0, Math.round(Number(presetTokens) || 0));
+    const character = Math.max(0, Math.round(Number(characterTokens) || 0));
+    const history = Math.max(0, Math.round(Number(historyTokens) || 0));
+    return {
+        total: worldbook + preset + character + history,
+        categories: {
+            worldbook,
+            preset,
+            character,
+            history,
+        },
+        isEstimated: Boolean(isEstimated),
+    };
+}

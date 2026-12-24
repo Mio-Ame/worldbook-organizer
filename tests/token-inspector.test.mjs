@@ -10,12 +10,16 @@ import {
     DEFAULT_SETTINGS,
 } from './core-prelude.mjs';
 import {
+    buildPreviewBreakdown,
     captureChatCompletionPromptReady,
     captureMessageReceivedTokens,
     clearLastActivatedWorldInfo,
     clearLastTurnTokenSnapshots,
     collectMountedWorldbooks,
+    countActivePresetTokens,
+    countCharacterAndPersonaTokens,
     countEntriesTokensBatched,
+    estimateChatHistoryTokens,
     estimateTokenCountFallback,
     extractActivatedWorldInfoRefs,
     extractRawEntriesForTokenCount,
@@ -898,6 +902,273 @@ test('Token Inspector stacks above dropdown overlays, keeps child confirm above 
         // Re-assert Token Inspector still stays above dropdowns after child closes
         const tokZAfter = Number.parseInt(tokOverlay.style.getPropertyValue('z-index'), 10);
         assert.ok(tokZAfter >= 100200 && tokZAfter > 100090);
+
+        closeTokenInspectorModal();
+    } finally {
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
+test('preview context estimators handle preset order, markers, character/persona dedupe, chat history, and breakdown sum', async () => {
+    const lenCounter = { mode: 'native', count: async (text) => String(text).length };
+
+    // Null / empty inputs return 0 cleanly
+    assert.deepEqual(await countActivePresetTokens(null, { counter: lenCounter }), {
+        tokens: 0,
+        entryCount: 0,
+        isEstimated: false,
+        aborted: false,
+    });
+    assert.deepEqual(await countCharacterAndPersonaTokens({}, { counter: lenCounter }), {
+        tokens: 0,
+        charTokens: 0,
+        personaTokens: 0,
+        isEstimated: false,
+        aborted: false,
+    });
+    assert.deepEqual(estimateChatHistoryTokens(null), { tokens: 0, messageCount: 0, isEstimated: false });
+    assert.deepEqual(estimateChatHistoryTokens([]), { tokens: 0, messageCount: 0, isEstimated: false });
+
+    // Preset prefers character_id 100001, honors enabled flags, skips markers & placeholder ids
+    const presetRes = await countActivePresetTokens({
+        prompts: [
+            { identifier: 'main', content: '1234567890', enabled: true }, // 10
+            { identifier: 'disabledOne', content: 'SHOULD_SKIP', enabled: true }, // disabled in order
+            { identifier: 'markerOne', content: 'MARKER_SKIP', marker: true, enabled: true },
+            { identifier: 'chatHistory', content: 'PLACEHOLDER_SKIP', enabled: true },
+            { identifier: 'worldInfoBefore', content: 'WI_PLACEHOLDER_SKIP', enabled: true },
+            { identifier: 'charDescription', content: 'CHAR_PLACEHOLDER_SKIP', enabled: true },
+            { identifier: 'extraOn', content: 'abcde', enabled: false }, // enabled in order overrides false (5)
+        ],
+        prompt_order: [
+            {
+                character_id: 100000,
+                order: [{ identifier: 'main', enabled: false }],
+            },
+            {
+                character_id: 100001,
+                order: [
+                    { identifier: 'main', enabled: true },
+                    { identifier: 'disabledOne', enabled: false },
+                    { identifier: 'markerOne', enabled: true },
+                    { identifier: 'chatHistory', enabled: true },
+                    { identifier: 'worldInfoBefore', enabled: true },
+                    { identifier: 'charDescription', enabled: true },
+                    { identifier: 'extraOn', enabled: true },
+                ],
+            },
+        ],
+    }, { counter: lenCounter });
+    assert.equal(presetRes.tokens, 15);
+    assert.equal(presetRes.entryCount, 2);
+    assert.equal(presetRes.isEstimated, false);
+    assert.equal(presetRes.aborted, false);
+
+    // Character prefers ch.data.* over top-level ch.* without double-counting, adds User Persona
+    const charRes = await countCharacterAndPersonaTokens({
+        currentCharacters: [
+            {
+                description: 'TOP_DESC_IGNORED',
+                personality: '1234', // 4 (fallback when data.personality empty)
+                data: {
+                    description: '123456', // 6
+                    personality: '',
+                    scenario: 'ab', // 2
+                    mes_example: 'cde', // 3
+                    system_prompt: 'fghi', // 4
+                    post_history_instructions: 'jklmn', // 5
+                },
+            },
+        ],
+        powerUserSettings: {
+            persona_description: '1234567', // 7
+        },
+    }, { counter: lenCounter });
+    assert.equal(charRes.charTokens, 24);
+    assert.equal(charRes.personaTokens, 7);
+    assert.equal(charRes.tokens, 31);
+    assert.equal(charRes.isEstimated, false);
+
+    // Persona fallback to persona_descriptions[userAvatar]
+    const personaFallback = await countCharacterAndPersonaTokens({
+        currentCharacters: [],
+        powerUserSettings: {
+            persona_description: '',
+            persona_descriptions: {
+                'me.png': { description: '123456789' },
+            },
+        },
+        userAvatar: 'me.png',
+    }, { counter: lenCounter });
+    assert.equal(personaFallback.personaTokens, 9);
+    assert.equal(personaFallback.tokens, 9);
+
+    // Chat history skips is_system and empty messages
+    const histRes = estimateChatHistoryTokens([
+        { mes: '系统提示', is_system: true },
+        { mes: '   ', is_system: false },
+        { mes: '你好世界', is_system: false },
+        { mes: 'Hello world', is_system: false },
+    ]);
+    assert.equal(histRes.messageCount, 2);
+    assert.equal(histRes.isEstimated, true);
+    assert.equal(histRes.tokens, estimateTokenCountFallback('你好世界') + estimateTokenCountFallback('Hello world'));
+
+    // Breakdown guarantees sum(categories) === total
+    const bd = buildPreviewBreakdown({
+        worldbookTokens: 100.4,
+        presetTokens: 50.2,
+        characterTokens: 25.8,
+        historyTokens: -10,
+        isEstimated: true,
+    });
+    assert.deepEqual(bd, {
+        total: 176,
+        categories: {
+            worldbook: 100,
+            preset: 50,
+            character: 26,
+            history: 0,
+        },
+        isEstimated: true,
+    });
+    assert.equal(Object.values(bd.categories).reduce((a, b) => a + b, 0), bd.total);
+});
+
+test('preview tab displays full 4-category Token breakdown and updates live on worldbook toggle', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+
+    const bookPayload = {
+        entries: {
+            1: { uid: 1, comment: '蓝灯', content: '1234567890', constant: true, disable: false }, // 10
+            2: { uid: 2, comment: '绿灯', content: '12345', constant: false, disable: false }, // 5
+        },
+    };
+    const chat = [
+        { mes: 'system skip', is_system: true },
+        { mes: 'Hello world', is_system: false },
+    ];
+    const expectedHistory = estimateTokenCountFallback('Hello world');
+
+    try {
+        setupWorldInfoDrawer(dom, ['预览书'], ['预览书']);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['预览书'], bindingMap: new Map(), settings });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['预览书'],
+                getTokenCountAsync: async (t) => String(t).length,
+                extensionSettings: {},
+                characterId: 0,
+                characters: [
+                    {
+                        name: '测试角色',
+                        avatar: 't.png',
+                        data: {
+                            description: '12345678', // 8
+                            extensions: { world: '' },
+                        },
+                    },
+                ],
+                powerUserSettings: {
+                    persona_description: '1234', // 4
+                },
+                chatCompletionSettings: {
+                    prompts: [
+                        { identifier: 'main', content: '12345678901234567890', enabled: true }, // 20
+                        { identifier: 'chatHistory', content: 'IGNORED_MARKER', enabled: true },
+                    ],
+                    prompt_order: [
+                        {
+                            character_id: 100001,
+                            order: [
+                                { identifier: 'main', enabled: true },
+                                { identifier: 'chatHistory', enabled: true },
+                            ],
+                        },
+                    ],
+                },
+                chat,
+            }),
+        };
+        globalThis.fetch = async (url, init = {}) => {
+            if (String(url).includes('/api/worldinfo/edit')) {
+                const body = JSON.parse(init.body || '{}');
+                Object.assign(bookPayload.entries, body.data?.entries || {});
+                return { ok: true, json: async () => ({}) };
+            }
+            return { ok: true, json: async () => JSON.parse(JSON.stringify(bookPayload)) };
+        };
+        bindPanelCallbacks({
+            getState: () => ({ settings, classification, bindingMap: new Map() }),
+            onMutation: async () => {},
+        });
+
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+
+        const modal = dom.doc.querySelector('.wbo-tok-modal');
+        const summary = modal.querySelector('[data-tok-summary]');
+        assert.match(summary.textContent, /当前预估总计/);
+        assert.ok(summary.querySelector('.wbo-tok-est-tag'));
+        assert.equal(summary.querySelector('.wbo-tok-est-tag')?.textContent?.trim(), '估算');
+
+        const expectedInitialTotal = 15 + 20 + 12 + expectedHistory;
+        assert.equal(summary.querySelector('.wbo-tok-total-num')?.textContent?.trim(), String(expectedInitialTotal));
+        const legendText = summary.querySelector('.wbo-tok-cat-legend')?.textContent || '';
+        assert.match(legendText, /世界书\s*15/);
+        assert.match(legendText, /预设\s*20/);
+        assert.match(legendText, /角色与人设\s*12/);
+        assert.match(legendText, new RegExp(`聊天历史\\s*约\\s*${expectedHistory}`));
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*10/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
+
+        // Expand book and toggle blue entry off -> total and worldbook category update live
+        modal.querySelector('[data-tok-expand="预览书"]')?.click();
+        const entryToggle = [...modal.querySelectorAll('[data-tok-entry-toggle]')].find(
+            (el) => el.getAttribute('data-tok-entry-toggle') === '预览书' && el.getAttribute('data-tok-uid') === '1',
+        );
+        assert.ok(entryToggle);
+        entryToggle.checked = false;
+        entryToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+
+        const expectedAfterTotal = 5 + 20 + 12 + expectedHistory;
+        assert.equal(summary.querySelector('.wbo-tok-total-num')?.textContent?.trim(), String(expectedAfterTotal));
+        const legendAfter = summary.querySelector('.wbo-tok-cat-legend')?.textContent || '';
+        assert.match(legendAfter, /世界书\s*5/);
+        assert.match(legendAfter, /预设\s*20/);
+        assert.match(legendAfter, /角色与人设\s*12/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*0/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
+
+        // Graceful zero-state when no character, preset, chat, or worldbooks exist
+        closeTokenInspectorModal();
+        dom.doc.querySelector('#WorldInfo')?.remove();
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => [],
+                getTokenCountAsync: async (t) => String(t).length,
+                extensionSettings: {},
+                characters: [],
+            }),
+        };
+        const { globalSel } = setupWorldInfoDrawer(dom, [], []);
+        assert.equal(globalSel.querySelectorAll('option').length, 0);
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 40));
+        const emptyModal = dom.doc.querySelector('.wbo-tok-modal');
+        assert.equal(emptyModal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '0');
+        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /预设\s*0/);
+        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /角色与人设\s*0/);
+        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /聊天历史\s*0/);
 
         closeTokenInspectorModal();
     } finally {

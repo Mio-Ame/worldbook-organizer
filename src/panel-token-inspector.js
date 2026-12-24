@@ -31,6 +31,7 @@ import {
     getCharactersInMemory,
     getCurrentCharacterAvatar,
     getHostContext,
+    getPowerUserSettings,
     getWorldNames,
     saveWorldbookEntryPatch,
     showToast,
@@ -40,8 +41,12 @@ import { closeAllOpenWorldDropdowns, openWorldInNativeEditor, setGlobalWorldActi
 import { charaFileName } from './core/settings.js';
 import { isLowMemMobile } from './core/env.js';
 import {
+    buildPreviewBreakdown,
     collectMountedWorldbooks,
+    countActivePresetTokens,
+    countCharacterAndPersonaTokens,
     countEntriesTokensBatched,
+    estimateChatHistoryTokens,
     extractRawEntriesForTokenCount,
     filterAndSortInspectorBooks,
     getLastActivatedWorldInfoSnapshot,
@@ -71,6 +76,45 @@ function pct(part, total) {
 
 function entryKey(bookName, uid) {
     return `${bookName}\0${uid}`;
+}
+
+function createEmptyPreviewContext() {
+    return {
+        preset: 0,
+        character: 0,
+        history: 0,
+        presetEstimated: false,
+        characterEstimated: false,
+        historyEstimated: false,
+    };
+}
+
+function readActivePresetFromHost(ctx) {
+    try {
+        if (Array.isArray(ctx?.chatCompletionSettings?.prompts)) {
+            return ctx.chatCompletionSettings;
+        }
+        const pm = typeof ctx?.getPresetManager === 'function' ? ctx.getPresetManager('openai') : null;
+        if (pm) {
+            const name = typeof pm.getSelectedPresetName === 'function'
+                ? String(pm.getSelectedPresetName() ?? '').trim()
+                : String(ctx?.chatCompletionSettings?.preset_settings_openai ?? '').trim();
+            if (name) {
+                if (typeof pm.getCompletionPresetByName === 'function') {
+                    const raw = pm.getCompletionPresetByName(name);
+                    if (Array.isArray(raw?.prompts)) return raw;
+                }
+                if (typeof pm.getPresetSettings === 'function') {
+                    const raw = pm.getPresetSettings(name);
+                    if (Array.isArray(raw?.prompts)) return raw;
+                }
+            }
+        }
+        if (Array.isArray(globalThis.oai_settings?.prompts)) {
+            return globalThis.oai_settings;
+        }
+    } catch { /* ignore */ }
+    return null;
 }
 
 /**
@@ -168,6 +212,7 @@ export function openTokenInspectorModal(opts = {}) {
         lastHitAt: 0,
         promptSnapshot: null,
         replySnapshot: null,
+        previewContext: createEmptyPreviewContext(),
     };
 
     const abortInFlight = () => {
@@ -263,6 +308,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.clear();
         state.promptSnapshot = null;
         state.replySnapshot = null;
+        state.previewContext = createEmptyPreviewContext();
         if (_activeInspector && _activeInspector.overlay === overlay) {
             _activeInspector = null;
         }
@@ -525,15 +571,74 @@ export function openTokenInspectorModal(opts = {}) {
         const est = agg.isEstimated || state.isEstimated;
         const bluePct = pct(agg.blueTokens, agg.totalTokens);
         const greenPct = pct(agg.greenTokens, agg.totalTokens);
-        const baseLabel = state.mode === 'last-hit'
-            ? `命中 ${agg.activeBookCount} 本 / ${agg.enabledEntryCount} 条`
-            : `已挂载 ${agg.activeBookCount} 本 / 已启用 ${agg.enabledEntryCount} 条`;
+
+        if (state.mode === 'preview') {
+            const previewBreakdown = buildPreviewBreakdown({
+                worldbookTokens: agg.totalTokens,
+                presetTokens: state.previewContext.preset,
+                characterTokens: state.previewContext.character,
+                historyTokens: state.previewContext.history,
+                isEstimated: true,
+            });
+            const total = previewBreakdown.total;
+            const safeTotal = Math.max(1, total);
+            const previewCats = [
+                { key: 'worldbook', label: '世界书', tokens: previewBreakdown.categories.worldbook, estimated: est },
+                { key: 'preset', label: '预设', tokens: previewBreakdown.categories.preset, estimated: est || state.previewContext.presetEstimated },
+                { key: 'character', label: '角色与人设', tokens: previewBreakdown.categories.character, estimated: est || state.previewContext.characterEstimated },
+                { key: 'history', label: '聊天历史', tokens: previewBreakdown.categories.history, estimated: state.previewContext.historyEstimated },
+            ];
+            const bookLabel = `已挂载 ${agg.activeBookCount} 本 / 已启用 ${agg.enabledEntryCount} 条`;
+
+            summaryEl.innerHTML = `
+                <div class="wbo-tok-summary-main">
+                    <div class="wbo-tok-total-block">
+                        <span class="wbo-tok-total-label">当前预估总计</span>
+                        <strong class="wbo-tok-total-num">${esc(formatTokenNum(total, est))}</strong>
+                        <span class="wbo-tok-total-unit">Tokens</span>
+                        <span class="wbo-tok-est-tag">估算</span>
+                    </div>
+                    <span class="wbo-tok-mounted-meta">${esc(bookLabel)}</span>
+                </div>
+                <div class="wbo-tok-stack-bar" aria-hidden="true">
+                    ${previewCats.map((item) => `<span class="wbo-tok-stack-seg is-cat-${item.key}" style="width:${pct(item.tokens, safeTotal).toFixed(2)}%"></span>`).join('')}
+                </div>
+                <div class="wbo-tok-cat-legend" aria-label="当前预估 Token 构成">
+                    ${previewCats.map((item) => {
+                        const share = total > 0 ? Math.round((item.tokens / total) * 100) : 0;
+                        return `
+                            <span class="wbo-tok-cat-item">
+                                <span class="wbo-tok-dot is-cat-${item.key}" aria-hidden="true"></span>
+                                <span>${esc(item.label)}</span>
+                                <strong>${esc(formatTokenNum(item.tokens, item.estimated))}</strong>
+                                <small>${share}%</small>
+                            </span>
+                        `;
+                    }).join('')}
+                </div>
+                <div class="wbo-tok-breakdown">
+                    <span class="wbo-tok-pill is-blue">
+                        <span class="wbo-tok-dot is-blue" aria-hidden="true"></span>
+                        <span>蓝灯常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
+                        <small>${agg.blueCount} 条</small>
+                    </span>
+                    <span class="wbo-tok-pill is-green">
+                        <span class="wbo-tok-dot is-green" aria-hidden="true"></span>
+                        <span>绿灯按需 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
+                        <small>${agg.greenCount} 条</small>
+                    </span>
+                </div>
+            `;
+            return;
+        }
+
+        const baseLabel = `命中 ${agg.activeBookCount} 本 / ${agg.enabledEntryCount} 条`;
         const bookLabel = est ? `${baseLabel} · 估算` : baseLabel;
 
         summaryEl.innerHTML = `
             <div class="wbo-tok-summary-main">
                 <div class="wbo-tok-total-block">
-                    <span class="wbo-tok-total-label">${state.mode === 'last-hit' ? '上轮命中总计' : '当前生效总计'}</span>
+                    <span class="wbo-tok-total-label">上轮命中总计</span>
                     <strong class="wbo-tok-total-num">${esc(formatTokenNum(agg.totalTokens, est))}</strong>
                     <span class="wbo-tok-total-unit">Tokens</span>
                     ${replyHtml}
@@ -858,6 +963,9 @@ export function openTokenInspectorModal(opts = {}) {
         }
         state.promptSnapshot = state.mode === 'last-hit' ? getLastPromptBreakdownSnapshot() : null;
         state.replySnapshot = state.mode === 'last-hit' ? getLastReplyTokenSnapshot() : null;
+        if (resetExpansion || !silent) {
+            state.previewContext = createEmptyPreviewContext();
+        }
         if (!silent) {
             state.books = [];
             renderSummary();
@@ -898,6 +1006,8 @@ export function openTokenInspectorModal(opts = {}) {
         let targets = [];
         /** @type {Map<string, Set<string>> | null} */
         let hitUidMap = null;
+        /** @type {Promise<void> | null} */
+        let previewContextPromise = null;
 
         if (state.mode === 'last-hit') {
             const snap = getLastActivatedWorldInfoSnapshot();
@@ -953,9 +1063,48 @@ export function openTokenInspectorModal(opts = {}) {
             });
         } else {
             targets = mountedTargets;
+            const histRes = estimateChatHistoryTokens(ctx?.chat);
+            const presetData = readActivePresetFromHost(ctx);
+            const powerUserSettings = getPowerUserSettings();
+            const userAvatar = String(ctx?.userAvatar ?? '');
+            state.previewContext = {
+                ...state.previewContext,
+                history: histRes.tokens,
+                historyEstimated: Boolean(histRes.isEstimated),
+            };
+            previewContextPromise = (async () => {
+                const presetRes = await countActivePresetTokens(presetData, {
+                    counter,
+                    signal,
+                    batchSize,
+                });
+                if (presetRes.aborted || !isAlive(seq, signal)) return;
+
+                const charRes = await countCharacterAndPersonaTokens({
+                    currentCharacters,
+                    powerUserSettings,
+                    userAvatar,
+                }, {
+                    counter,
+                    signal,
+                });
+                if (charRes.aborted || !isAlive(seq, signal)) return;
+
+                state.previewContext = {
+                    preset: presetRes.tokens,
+                    character: charRes.tokens,
+                    history: histRes.tokens,
+                    presetEstimated: Boolean(presetRes.isEstimated),
+                    characterEstimated: Boolean(charRes.isEstimated),
+                    historyEstimated: Boolean(histRes.isEstimated),
+                };
+                if (!silent) renderSummary();
+            })();
         }
 
         if (targets.length === 0) {
+            if (previewContextPromise) await previewContextPromise;
+            if (!isAlive(seq, signal)) return;
             state.loading = false;
             activeAbort = null;
             state.books = [];
@@ -1025,6 +1174,7 @@ export function openTokenInspectorModal(opts = {}) {
             }
         }
 
+        if (previewContextPromise) await previewContextPromise;
         if (!isAlive(seq, signal)) return;
         const nextBookNames = new Set(loadedBooks.map((b) => b.name));
         for (const openName of [...state.expandedBooks]) {
