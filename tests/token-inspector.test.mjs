@@ -925,7 +925,8 @@ test('Token Inspector stacks above dropdown overlays, keeps child confirm above 
     const prevFetch = globalThis.fetch;
 
     try {
-        setupWorldInfoDrawer(dom, ['书A'], ['书A']);
+        // First: focusing a button inside #WorldInfo must NOT blur or dispatch any Escape event
+        const { wiDrawer } = setupWorldInfoDrawer(dom, ['书A'], ['书A']);
         const settings = normalizeSettings({});
         const classification = classifyWorldbooks({ worldNames: ['书A'], bindingMap: new Map(), settings });
         globalThis.SillyTavern = {
@@ -945,20 +946,43 @@ test('Token Inspector stacks above dropdown overlays, keeps child confirm above 
             onMutation: async () => {},
         });
 
-        // Simulate open background dropdown popover + focused search field + enhanced search panel
+        let drawerEscapeCount = 0;
+        let docEscapeCount = 0;
+        const onDocEsc = (ev) => { if (ev.key === 'Escape') docEscapeCount += 1; };
+        wiDrawer.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') drawerEscapeCount += 1; });
+        dom.doc.addEventListener('keydown', onDocEsc);
+
+        const drawerBtn = dom.doc.createElement('button');
+        drawerBtn.id = 'wbo-wi-token-btn';
+        let drawerBtnBlurred = false;
+        let drawerBtnEscapeCount = 0;
+        drawerBtn.blur = () => { drawerBtnBlurred = true; };
+        drawerBtn.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') drawerBtnEscapeCount += 1; });
+        wiDrawer.appendChild(drawerBtn);
+        dom.doc.activeElement = drawerBtn;
+
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(drawerBtnBlurred, false, 'opening Token Inspector does not blur #WorldInfo button');
+        assert.equal(drawerBtnEscapeCount, 0, 'opening Token Inspector dispatches zero Escape on #WorldInfo button');
+        assert.equal(drawerEscapeCount, 0, 'opening Token Inspector dispatches zero Escape on #WorldInfo drawer');
+        assert.equal(docEscapeCount, 0, 'opening Token Inspector dispatches zero Escape to document');
+        closeTokenInspectorModal();
+
+        // Second: simulate open background floating dropdown popover + focused search field + enhanced search panel
         const bgPopover = dom.doc.createElement('div');
         bgPopover.setAttribute('data-wbo-popover-role', 'global');
         const bgSearch = dom.doc.createElement('input');
         bgSearch.className = 'select2-search__field';
         let blurred = false;
-        let escapeCount = 0;
         let popoverEscapeCount = 0;
+        let popoverEscapeBubbled = false;
         bgSearch.blur = () => { blurred = true; };
-        bgSearch.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Escape') escapeCount += 1;
-        });
         bgPopover.addEventListener('keydown', (ev) => {
-            if (ev.key === 'Escape') popoverEscapeCount += 1;
+            if (ev.key === 'Escape') {
+                popoverEscapeCount += 1;
+                if (ev.bubbles) popoverEscapeBubbled = true;
+            }
         });
         bgPopover.appendChild(bgSearch);
         dom.doc.body.appendChild(bgPopover);
@@ -972,9 +996,12 @@ test('Token Inspector stacks above dropdown overlays, keeps child confirm above 
         await new Promise((r) => setTimeout(r, 40));
 
         assert.equal(blurred, true, 'blurs background dropdown search input on open');
-        assert.ok(escapeCount >= 1, 'dispatches Escape on focused background dropdown input');
-        assert.ok(popoverEscapeCount >= 1, 'dispatches Escape on open background popover');
+        assert.equal(popoverEscapeCount, 1, 'dispatches non-bubbling Escape on open floating popover');
+        assert.equal(popoverEscapeBubbled, false, 'popover Escape must not bubble');
+        assert.equal(drawerEscapeCount, 0, '#WorldInfo receives zero Escape events');
+        assert.equal(docEscapeCount, 0, 'document receives zero Escape events');
         assert.equal(dom.doc.querySelector('.wbo-enhanced-search-panel'), null, 'closes open enhanced search panel');
+        dom.doc.removeEventListener('keydown', onDocEsc);
 
         const tokOverlay = dom.doc.querySelector('.wbo-tok-overlay');
         assert.ok(tokOverlay, 'overlay carries .wbo-tok-overlay');
@@ -1526,5 +1553,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.doesNotMatch(panelJs, /data-tok-book-suspend|停用本册|'\s*恢复本册\s*'|"\s*恢复本册\s*"/, 'obsolete suspend/restore text button removed');
     assert.doesNotMatch(panelJs, /'原顺序'/, 'old 原顺序 label replaced by 默认顺序');
     assert.match(panelJs, /closeAllOpenWorldDropdowns\(\)/, 'dismisses open background worldbook dropdowns on open');
+    assert.doesNotMatch(panelJs, /BG_DROPDOWN_FOCUS_SCOPE\s*=\s*['"][^'"]*#(?:WorldInfo|world_info)\b/, 'BG_DROPDOWN_FOCUS_SCOPE must exclude #WorldInfo and #world_info');
+    assert.match(panelJs, /bubbles:\s*false/, 'synthetic local Escape never bubbles');
     assert.match(panelJs, /wboIcon\(/, 'uses unified wboIcon helper');
 });

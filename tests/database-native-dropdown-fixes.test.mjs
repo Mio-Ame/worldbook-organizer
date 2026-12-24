@@ -351,3 +351,62 @@ test('dropdown CSS keeps global group heads emphasized and hides the pill rail s
     assert.match(barMount, /cssInkColor\(foreground\)/);
     assert.match(barMount, /cssInkColor\(shellForeground\)/);
 });
+
+test('native sticky group header hides once a single-entry group scrolls past the sticky top into ungrouped rows', async () => {
+    const dom = installMockNativeFilterDom();
+    installNativeDomShims();
+    const prevRAF = globalThis.requestAnimationFrame;
+    const prevCancelRAF = globalThis.cancelAnimationFrame;
+    const _rafQueue = []; globalThis.requestAnimationFrame = (cb) => { _rafQueue.push(cb); return _rafQueue.length; }; const flushRaf = () => { while (_rafQueue.length) _rafQueue.shift()(); };
+    globalThis.cancelAnimationFrame = () => {};
+    const egHost = await import('../src/entry-groups/host.js');
+    const egPanel = await import('../src/entry-groups/panel.js');
+    const egNativeView = await import('../src/entry-groups/native-view.js');
+    const worldbook = {
+        entries: {
+            1: { uid: 1, comment: '分组内唯一条目', content: 'one', disable: false, displayIndex: 0 },
+            2: { uid: 2, comment: '紧随其后的未分组条目', content: 'two', disable: false, displayIndex: 1 },
+        },
+    };
+    const bookConfig = {
+        databaseAutoGrouping: false,
+        groups: [{ id: 'g1', name: '单条分组', order: 0 }],
+        assignments: { 1: 'g1' },
+    };
+    const { listEl } = createNativeFixture(dom, { worldbook, bookConfig });
+    installNativeGlobals({ worldbook, bookConfig, dom });
+    try {
+        egHost.setNativeGroupingRequested(true);
+        egPanel.bindPanelCallbacks({ getWorldNames: () => ['DatabaseBook'], refreshWorldList: async () => {}, openHostEditor: async () => {} });
+        await syncNativeDrawer(egPanel);
+
+        const stickyBar = listEl.querySelector('.weg-native-list-sticky');
+        const stickyControls = listEl.querySelector('.weg-native-sticky-group');
+        const heading = listEl.querySelector('.weg-native-group-heading[data-group-id="g1"]');
+        const row1 = listEl.querySelector('.world_entry[uid="1"]');
+        const row2 = listEl.querySelector('.world_entry[uid="2"]');
+        assert.ok(stickyBar && stickyControls && heading && row1 && row2);
+
+        const rect = (top, bottom) => ({ top, bottom, height: bottom - top, left: 0, right: 320, width: 320 });
+        stickyBar.getBoundingClientRect = () => rect(100, 128);
+        heading.getBoundingClientRect = () => rect(70, 96);
+        row1.getBoundingClientRect = () => rect(96, 160);
+        row2.getBoundingClientRect = () => rect(160, 220);
+        globalThis.window.dispatchEvent(new dom.MockEvent('resize')); flushRaf();
+        assert.equal(stickyControls.hidden, false, 'sticky header shows while group entry still crosses sticky top');
+        assert.equal(stickyControls.dataset.groupId, 'g1');
+
+        // Scroll past the single-entry group into the following ungrouped row
+        heading.getBoundingClientRect = () => rect(10, 36);
+        row1.getBoundingClientRect = () => rect(36, 98);
+        row2.getBoundingClientRect = () => rect(98, 160);
+        globalThis.window.dispatchEvent(new dom.MockEvent('resize')); flushRaf();
+        assert.equal(stickyControls.hidden, true, 'sticky header hides once group last visible entry scrolls above sticky top');
+    } finally {
+        egNativeView.removeNativeEntryGroups();
+        egHost.setNativeGroupingRequested(false);
+        globalThis.requestAnimationFrame = prevRAF;
+        globalThis.cancelAnimationFrame = prevCancelRAF;
+        dom.restore();
+    }
+});

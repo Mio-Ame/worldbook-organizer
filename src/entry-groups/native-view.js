@@ -21,6 +21,7 @@ let stickyFrame = 0;
 let nativeThemeObserver = null;
 let groupMarkers = [];
 const groupHeadings = new Map();
+const groupVisibleRows = new Map();
 const collapsedGroups = new Set();
 /** Explicit user choices for derived database folders; absent means default collapsed. */
 const derivedCollapsedGroups = new Map();
@@ -491,6 +492,20 @@ function handleNativeScroll(event) {
     }
 }
 
+function getLastVisibleGroupRowBottom(groupId) {
+    const memberRows = groupVisibleRows.get(groupId);
+    if (!Array.isArray(memberRows) || memberRows.length === 0) return -Infinity;
+    for (let i = memberRows.length - 1; i >= 0; i -= 1) {
+        const row = memberRows[i];
+        if (!row?.isConnected || row.hidden || row.classList.contains(COLLAPSED_CLASS)) continue;
+        const rect = row.getBoundingClientRect?.();
+        if (!rect) continue;
+        if (rect.height === 0 && rect.top === 0 && rect.bottom === 0) continue;
+        return Number.isFinite(rect.bottom) ? rect.bottom : -Infinity;
+    }
+    return -Infinity;
+}
+
 function scheduleStickyUpdate() {
     if (stickyBar && !stickyFrame) stickyFrame = requestAnimationFrame(updateStickyGroup);
 }
@@ -514,7 +529,11 @@ function updateStickyGroup() {
     }
     const id = groupMarkers[low - 1]?.dataset.groupId;
     const heading = groupHeadings.get(id);
-    const show = Boolean(heading && !collapsedGroups.has(id));
+    const show = Boolean(
+        heading
+        && !collapsedGroups.has(id)
+        && getLastVisibleGroupRowBottom(id) > top + 1,
+    );
     const derived = heading?.dataset?.wegDerivedDb === '1';
     if (stickyBar) stickyBar.hidden = Boolean(show && derived);
     if (derived) {
@@ -699,11 +718,15 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     }
     groupMarkers = [];
     groupHeadings.clear();
+    groupVisibleRows.clear();
     ensureNativeTitleHeader(list);
     const firstVisibleByGroup = new Map();
     for (const [groupId, members] of layout.groupMembers) {
-        const first = members.find((uid) => rowsByUid.has(uid));
-        if (first) firstVisibleByGroup.set(groupId, first);
+        const memberRows = members.map((uid) => rowsByUid.get(uid)).filter(Boolean);
+        if (memberRows.length > 0) {
+            firstVisibleByGroup.set(groupId, memberRows[0].getAttribute('uid'));
+            groupVisibleRows.set(groupId, memberRows);
+        }
     }
     const existingHeadings = new Map([...list.querySelectorAll(`.${HEADING_CLASS}[data-group-id]`)]
         .map((heading) => [heading.dataset.groupId, heading]));
@@ -836,6 +859,7 @@ function clearNativeGroupRows() {
     stickyBar = null;
     groupMarkers = [];
     groupHeadings.clear();
+    groupVisibleRows.clear();
     rowGroupIds = new WeakMap();
     rowReadOnly = new WeakSet();
     decoratedList.querySelectorAll(`.${HEADING_CLASS}`).forEach((heading) => heading.remove());

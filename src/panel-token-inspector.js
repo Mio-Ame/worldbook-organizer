@@ -130,16 +130,16 @@ export function closeTokenInspectorModal() {
 }
 
 const TOKEN_INSPECTOR_OVERLAY_MIN_Z = 100200;
-const BG_DROPDOWN_FOCUS_SCOPE = '#WorldInfo, #world_info, #world_editor_select, .select2-container, .select2-dropdown, [data-wbo-popover-role], [role="listbox"], [role="combobox"]';
-const BG_DROPDOWN_FOCUS_TARGET = '.select2-search__field, [role="combobox"], [role="searchbox"]';
+const BG_DROPDOWN_FOCUS_SCOPE = '.select2-container--open, .select2-dropdown, [data-wbo-popover-role], [role="listbox"]';
+const BG_DROPDOWN_FOCUS_TARGET = '.select2-search__field';
 
-function dispatchCleanEscape(target) {
+function dispatchLocalEscape(target) {
     if (!target || typeof target.dispatchEvent !== 'function') return;
     try {
         const EvCtor = typeof KeyboardEvent === 'function' ? KeyboardEvent : Event;
         const ev = EvCtor === KeyboardEvent
-            ? new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
-            : new Event('keydown', { bubbles: true, cancelable: true });
+            ? new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: false, cancelable: true })
+            : new Event('keydown', { bubbles: false, cancelable: true });
         target.dispatchEvent(ev);
     } catch { /* ignore */ }
 }
@@ -148,17 +148,16 @@ function dismissBackgroundWorldDropdowns() {
     try {
         const active = typeof document !== 'undefined' ? document.activeElement : null;
         if (active && typeof active === 'object' && !active.closest?.('.wbo-tok-modal')) {
-            const insideBgDropdown = Boolean(
-                active.closest?.(BG_DROPDOWN_FOCUS_SCOPE) || active.matches?.(BG_DROPDOWN_FOCUS_TARGET),
-            );
-            if (insideBgDropdown) {
+            const dropdownHost = active.closest?.(BG_DROPDOWN_FOCUS_SCOPE) || null;
+            const isSearchField = Boolean(active.matches?.(BG_DROPDOWN_FOCUS_TARGET));
+            if (dropdownHost || isSearchField) {
                 active.blur?.();
-                dispatchCleanEscape(active);
+                // Non-bubbling local Escape only on an actual floating dropdown outside #WorldInfo.
+                if (dropdownHost && !dropdownHost.closest?.('#WorldInfo')) {
+                    dispatchLocalEscape(dropdownHost);
+                }
             }
         }
-        document.querySelectorAll?.('[data-wbo-popover-role]').forEach((el) => {
-            dispatchCleanEscape(el);
-        });
     } catch { /* ignore */ }
     try { closeAllOpenWorldDropdowns(); } catch { /* ignore */ }
 }
