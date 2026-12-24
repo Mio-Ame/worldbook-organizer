@@ -45,6 +45,8 @@ let _worldInfoModule = null;
 let _worldInfoModuleTried = false;
 let _powerUserModule = null;
 let _powerUserModuleTried = false;
+let _tokenizersModule = null;
+let _tokenizersModuleTried = false;
 let _cachedSettingsCharLore = null;
 let _cachedSettingsWorldNames = null;
 /** @type {Array<{ oldName: string, newName: string }>} */
@@ -159,6 +161,27 @@ export async function ensurePowerUserModule() {
         _powerUserModule = null;
     }
     return _powerUserModule;
+}
+
+/**
+ * Lazily import /scripts/tokenizers.js once on demand when getContext() does not expose
+ * getTokenCountAsync / getTokenCount. Safe in Node/unit tests and older hosts.
+ */
+export async function ensureTokenizersModule() {
+    if (_tokenizersModuleTried) return _tokenizersModule;
+    _tokenizersModuleTried = true;
+    const ctx = getHostContext();
+    if (typeof ctx?.getTokenCountAsync === 'function' || typeof ctx?.getTokenCount === 'function') {
+        return null;
+    }
+    try {
+        if (typeof globalThis.location?.href !== 'string') return null;
+        const url = new URL('/scripts/tokenizers.js', globalThis.location.href).href;
+        _tokenizersModule = await import(/* @vite-ignore */ url);
+    } catch {
+        _tokenizersModule = null;
+    }
+    return _tokenizersModule;
 }
 
 /**

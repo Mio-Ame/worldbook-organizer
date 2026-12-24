@@ -13,6 +13,7 @@ import { charaFileName } from './settings.js';
 import { parseOptionalFiniteNumber } from './entries.js';
 
 export const MAX_ACTIVATED_SNAPSHOT_ITEMS = 2000;
+export const TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD = 3;
 
 const CJK_CHAR_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/g;
 
@@ -88,25 +89,55 @@ function extractActivatedEntriesForTempCounting(rawPayload) {
     return out;
 }
 
+function createCountRunState(counter) {
+    const missing = !counter || counter.mode === 'estimate' || typeof counter.count !== 'function';
+    return {
+        isEstimated: missing,
+        degraded: missing,
+        consecutiveFailures: 0,
+        failureCount: 0,
+        fallbackReason: missing ? (counter?.reason || 'missing-tokenizer') : '',
+        warned: false,
+    };
+}
+
+function noteTokenizerFailure(counter, state, errorKind = 'Error') {
+    state.isEstimated = true;
+    state.failureCount += 1;
+    state.consecutiveFailures += 1;
+    state.fallbackReason = 'call-failed';
+    if (state.consecutiveFailures >= TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD) {
+        state.degraded = true;
+    }
+    if (!state.warned && typeof console !== 'undefined' && typeof console.warn === 'function') {
+        state.warned = true;
+        const mode = String(counter?.mode || 'unknown');
+        const reason = state.degraded ? '连续失败达到阈值，后续回退估算' : '单条回退估算';
+        try {
+            console.warn(`[WorldbookOrganizer] 分词器调用失败 (${mode}/${errorKind})，${reason}`);
+        } catch { /* ignore */ }
+    }
+}
+
 async function countTextWithCounter(text, counter, state) {
     const s = String(text ?? '');
     if (!s.trim()) return 0;
     if (state.degraded || typeof counter?.count !== 'function') {
         state.isEstimated = true;
+        if (!state.fallbackReason) state.fallbackReason = 'missing-tokenizer';
         return estimateTokenCountFallback(s);
     }
     try {
         const value = await counter.count(s);
         const num = Number(value);
         if (Number.isFinite(num) && num >= 0) {
+            state.consecutiveFailures = 0;
             return Math.round(num);
         }
-        state.isEstimated = true;
-        state.degraded = true;
+        noteTokenizerFailure(counter, state, 'InvalidReturn');
         return estimateTokenCountFallback(s);
-    } catch {
-        state.isEstimated = true;
-        state.degraded = true;
+    } catch (err) {
+        noteTokenizerFailure(counter, state, err?.name || 'Error');
         return estimateTokenCountFallback(s);
     }
 }
@@ -132,7 +163,7 @@ export function recordLastActivatedWorldInfo(rawPayload, now = Date.now(), ctx =
     const hasContent = tempEntries.some((entry) => entry.content.trim().length > 0);
     if ((ctx || hasContent) && tempEntries.length > 0) {
         const counter = resolveTokenCounter(ctx);
-        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+        const countState = createCountRunState(counter);
         const work = (async () => {
             try {
                 let totalTokens = 0;
@@ -374,7 +405,7 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
         }
 
         const counter = resolveTokenCounter(ctx);
-        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+        const countState = createCountRunState(counter);
 
         let firstHistoryIdx = -1;
         let lastHistoryIdx = -1;
@@ -470,7 +501,7 @@ export async function captureMessageReceivedTokens(eventArg, { ctx = null, now =
         }
 
         const counter = resolveTokenCounter(ctx);
-        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+        const countState = createCountRunState(counter);
         const tokens = await countTextWithCounter(text, counter, countState);
         text = ''; // Drop reference immediately.
 
@@ -501,27 +532,78 @@ export function estimateTokenCountFallback(text) {
 }
 
 /**
- * Resolve the best available tokenizer from the SillyTavern / TauriTavern context.
+ * Resolve the best available tokenizer from the SillyTavern / TauriTavern context,
+ * optional `/scripts/tokenizers.js` module, or global scope.
+ *
  * @param {any} ctx
- * @returns {{ mode: 'async' | 'sync' | 'estimate', count: (text: string) => number | Promise<number> }}
+ * @param {{ tokenizersModule?: any, globalScope?: any }} [opts]
+ * @returns {{ mode: 'async' | 'sync' | 'estimate', source: 'ctx' | 'module' | 'global' | 'fallback', reason?: string, count: (text: string) => number | Promise<number> }}
  */
-export function resolveTokenCounter(ctx) {
+export function resolveTokenCounter(ctx, { tokenizersModule = null, globalScope = null } = {}) {
     if (typeof ctx?.getTokenCountAsync === 'function') {
         return {
             mode: 'async',
+            source: 'ctx',
             count: (text) => ctx.getTokenCountAsync(text),
         };
     }
     if (typeof ctx?.getTokenCount === 'function') {
         return {
             mode: 'sync',
+            source: 'ctx',
             count: (text) => ctx.getTokenCount(text),
+        };
+    }
+    if (typeof tokenizersModule?.getTokenCountAsync === 'function') {
+        return {
+            mode: 'async',
+            source: 'module',
+            count: (text) => tokenizersModule.getTokenCountAsync(text),
+        };
+    }
+    if (typeof tokenizersModule?.getTokenCount === 'function') {
+        return {
+            mode: 'sync',
+            source: 'module',
+            count: (text) => tokenizersModule.getTokenCount(text),
+        };
+    }
+    const g = globalScope ?? globalThis;
+    if (typeof g?.getTokenCountAsync === 'function') {
+        return {
+            mode: 'async',
+            source: 'global',
+            count: (text) => g.getTokenCountAsync(text),
+        };
+    }
+    if (typeof g?.getTokenCount === 'function') {
+        return {
+            mode: 'sync',
+            source: 'global',
+            count: (text) => g.getTokenCount(text),
         };
     }
     return {
         mode: 'estimate',
+        source: 'fallback',
+        reason: 'missing-tokenizer',
         count: (text) => estimateTokenCountFallback(text),
     };
+}
+
+/**
+ * Format a concise tooltip explaining which tokenizer mode is active or why estimation is used.
+ * @param {{ mode?: string, fallbackReason?: string }} [status]
+ * @returns {string}
+ */
+export function formatTokenizerStatusTitle({ mode = 'estimate', fallbackReason = '' } = {}) {
+    if (fallbackReason === 'call-failed') {
+        return '宿主分词器调用失败，已回退估算';
+    }
+    if (mode === 'async' || mode === 'sync') {
+        return `已同步酒馆分词器（${mode}）`;
+    }
+    return '未检测到宿主分词器';
 }
 
 /**
@@ -589,41 +671,58 @@ export async function countEntriesTokensBatched(rawEntries, {
     const list = Array.isArray(rawEntries) ? rawEntries : [];
     const safeBatchSize = Math.max(1, Number(batchSize) || 16);
     const out = [];
-    let isEstimated = counter?.mode === 'estimate';
-    let degraded = isEstimated;
+    const countState = createCountRunState(counter);
 
     for (let i = 0; i < list.length; i += 1) {
         if (signal?.aborted) {
-            return { aborted: true, isEstimated, entries: [] };
+            return {
+                aborted: true,
+                isEstimated: countState.isEstimated,
+                fallbackReason: countState.fallbackReason,
+                failureCount: countState.failureCount,
+                entries: [],
+            };
         }
         const raw = list[i];
         const text = String(raw?.content ?? '');
         let tokens = 0;
         if (text.trim()) {
-            if (degraded || typeof counter?.count !== 'function') {
+            if (countState.degraded || typeof counter?.count !== 'function') {
                 tokens = estimateTokenCountFallback(text);
-                isEstimated = true;
+                countState.isEstimated = true;
+                if (!countState.fallbackReason) countState.fallbackReason = 'missing-tokenizer';
             } else {
                 try {
                     const value = await counter.count(text);
                     if (signal?.aborted) {
-                        return { aborted: true, isEstimated, entries: [] };
+                        return {
+                            aborted: true,
+                            isEstimated: countState.isEstimated,
+                            fallbackReason: countState.fallbackReason,
+                            failureCount: countState.failureCount,
+                            entries: [],
+                        };
                     }
                     const num = Number(value);
                     if (Number.isFinite(num) && num >= 0) {
+                        countState.consecutiveFailures = 0;
                         tokens = Math.round(num);
                     } else {
+                        noteTokenizerFailure(counter, countState, 'InvalidReturn');
                         tokens = estimateTokenCountFallback(text);
-                        isEstimated = true;
-                        degraded = true;
                     }
-                } catch {
+                } catch (err) {
                     if (signal?.aborted) {
-                        return { aborted: true, isEstimated, entries: [] };
+                        return {
+                            aborted: true,
+                            isEstimated: countState.isEstimated,
+                            fallbackReason: countState.fallbackReason,
+                            failureCount: countState.failureCount,
+                            entries: [],
+                        };
                     }
+                    noteTokenizerFailure(counter, countState, err?.name || 'Error');
                     tokens = estimateTokenCountFallback(text);
-                    isEstimated = true;
-                    degraded = true;
                 }
             }
         }
@@ -643,13 +742,25 @@ export async function countEntriesTokensBatched(rawEntries, {
             onProgress?.(done, list.length);
             await yieldFn();
             if (signal?.aborted) {
-                return { aborted: true, isEstimated, entries: [] };
+                return {
+                    aborted: true,
+                    isEstimated: countState.isEstimated,
+                    fallbackReason: countState.fallbackReason,
+                    failureCount: countState.failureCount,
+                    entries: [],
+                };
             }
         }
     }
 
     onProgress?.(list.length, list.length);
-    return { aborted: false, isEstimated, entries: out };
+    return {
+        aborted: false,
+        isEstimated: countState.isEstimated,
+        fallbackReason: countState.fallbackReason,
+        failureCount: countState.failureCount,
+        entries: out,
+    };
 }
 
 /**
@@ -1023,11 +1134,8 @@ export async function countActivePresetTokens(presetData, {
 
     const activeCounter = counter && typeof counter.count === 'function'
         ? counter
-        : { mode: 'estimate', count: estimateTokenCountFallback };
-    const countState = {
-        isEstimated: activeCounter.mode === 'estimate',
-        degraded: activeCounter.mode === 'estimate',
-    };
+        : { mode: 'estimate', reason: 'missing-tokenizer', count: estimateTokenCountFallback };
+    const countState = createCountRunState(activeCounter);
     const safeBatchSize = Math.max(1, Number(batchSize) || 20);
 
     const byId = new Map();
@@ -1094,6 +1202,7 @@ export async function countActivePresetTokens(presetData, {
         tokens,
         entryCount,
         isEstimated: Boolean(countState.isEstimated && tokens > 0),
+        fallbackReason: countState.fallbackReason,
         aborted: false,
     };
 }
@@ -1129,11 +1238,8 @@ export async function countCharacterAndPersonaTokens({
 
     const activeCounter = counter && typeof counter.count === 'function'
         ? counter
-        : { mode: 'estimate', count: estimateTokenCountFallback };
-    const countState = {
-        isEstimated: activeCounter.mode === 'estimate',
-        degraded: activeCounter.mode === 'estimate',
-    };
+        : { mode: 'estimate', reason: 'missing-tokenizer', count: estimateTokenCountFallback };
+    const countState = createCountRunState(activeCounter);
 
     let charTokens = 0;
     const chars = Array.isArray(currentCharacters) ? currentCharacters : [];
@@ -1183,6 +1289,7 @@ export async function countCharacterAndPersonaTokens({
         charTokens,
         personaTokens,
         isEstimated: Boolean(countState.isEstimated && tokens > 0),
+        fallbackReason: countState.fallbackReason,
         aborted: false,
     };
 }

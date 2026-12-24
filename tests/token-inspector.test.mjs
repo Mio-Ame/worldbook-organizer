@@ -10,6 +10,7 @@ import {
     DEFAULT_SETTINGS,
 } from './core-prelude.mjs';
 import {
+    TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD,
     buildPreviewBreakdown,
     captureChatCompletionPromptReady,
     captureMessageReceivedTokens,
@@ -24,6 +25,7 @@ import {
     extractActivatedWorldInfoRefs,
     extractRawEntriesForTokenCount,
     filterAndSortInspectorBooks,
+    formatTokenizerStatusTitle,
     getLastActivatedWorldInfoSnapshot,
     getLastPromptBreakdownSnapshot,
     getLastReplyTokenSnapshot,
@@ -117,9 +119,21 @@ test('fallback estimator, native tokenizer failure degradation, and abortable ba
     assert.ok(estimateTokenCountFallback('你好世界测试') > 0);
     assert.ok(estimateTokenCountFallback('hello world test') > 0);
 
-    assert.equal(resolveTokenCounter({}).mode, 'estimate');
-    assert.equal(resolveTokenCounter({ getTokenCount: () => 5 }).mode, 'sync');
-    assert.equal(resolveTokenCounter({ getTokenCountAsync: async () => 5 }).mode, 'async');
+    assert.equal(resolveTokenCounter({}, { globalScope: {} }).mode, 'estimate');
+    assert.equal(resolveTokenCounter({}, { globalScope: {} }).reason, 'missing-tokenizer');
+    assert.deepEqual(resolveTokenCounter({ getTokenCount: () => 5 }, { globalScope: {} }).mode, 'sync');
+    assert.equal(resolveTokenCounter({ getTokenCount: () => 5 }, { globalScope: {} }).source, 'ctx');
+    assert.equal(resolveTokenCounter({ getTokenCountAsync: async () => 5 }, { globalScope: {} }).mode, 'async');
+    assert.equal(resolveTokenCounter({ getTokenCountAsync: async () => 5 }, { globalScope: {} }).source, 'ctx');
+    assert.equal(resolveTokenCounter({}, { tokenizersModule: { getTokenCountAsync: async () => 7 }, globalScope: {} }).source, 'module');
+    assert.equal(resolveTokenCounter({}, { tokenizersModule: { getTokenCount: () => 7 }, globalScope: {} }).mode, 'sync');
+    assert.equal(resolveTokenCounter({}, { globalScope: { getTokenCountAsync: async () => 9 } }).source, 'global');
+    assert.equal(resolveTokenCounter({}, { globalScope: { getTokenCount: () => 9 } }).mode, 'sync');
+
+    assert.equal(formatTokenizerStatusTitle({ mode: 'async' }), '已同步酒馆分词器（async）');
+    assert.equal(formatTokenizerStatusTitle({ mode: 'sync' }), '已同步酒馆分词器（sync）');
+    assert.equal(formatTokenizerStatusTitle({ mode: 'estimate', fallbackReason: 'missing-tokenizer' }), '未检测到宿主分词器');
+    assert.equal(formatTokenizerStatusTitle({ mode: 'async', fallbackReason: 'call-failed' }), '宿主分词器调用失败，已回退估算');
 
     const raw = extractRawEntriesForTokenCount({
         entries: {
@@ -130,25 +144,66 @@ test('fallback estimator, native tokenizer failure degradation, and abortable ba
     });
     assert.deepEqual(raw.map((e) => e.uid), ['11', '10', '12']);
 
-    // Failing native tokenizer degrades gracefully and strips content
-    let calls = 0;
-    const degraded = await countEntriesTokensBatched(raw, {
-        counter: {
-            mode: 'async',
-            count: async () => {
-                calls += 1;
-                throw new Error('tokenizer boom');
+    // Single transient failure falls back ONLY for that entry and does NOT degrade the whole batch
+    const warnMessages = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnMessages.push(args.join(' '));
+    try {
+        let transientCalls = 0;
+        const partial = await countEntriesTokensBatched(raw, {
+            counter: {
+                mode: 'async',
+                count: async (txt) => {
+                    transientCalls += 1;
+                    if (transientCalls === 1) throw new Error('SECRET_ENTRY_BODY_MUST_NOT_LOG');
+                    return String(txt).length;
+                },
             },
-        },
-        batchSize: 1,
-        yieldFn: async () => {},
-    });
-    assert.equal(degraded.aborted, false);
-    assert.equal(degraded.isEstimated, true);
-    assert.equal(calls, 1, 'should degrade after first failure instead of spamming host tokenizer');
-    assert.equal(Object.hasOwn(degraded.entries[0], 'content'), false, 'content must be stripped immediately');
-    assert.equal(degraded.entries[0].tokens, 0, 'whitespace entry skips tokenizer');
-    assert.ok(degraded.entries[1].tokens > 0);
+            batchSize: 1,
+            yieldFn: async () => {},
+        });
+        assert.equal(partial.aborted, false);
+        assert.equal(partial.isEstimated, true);
+        assert.equal(partial.fallbackReason, 'call-failed');
+        assert.equal(partial.failureCount, 1);
+        assert.equal(transientCalls, 2, 'single failure must not permanently degrade remaining entries');
+        assert.equal(Object.hasOwn(partial.entries[0], 'content'), false, 'content must be stripped immediately');
+        assert.equal(partial.entries[0].tokens, 0, 'whitespace entry skips tokenizer');
+        assert.ok(partial.entries[1].tokens > 0, 'failed entry falls back to estimate');
+        assert.equal(partial.entries[2].tokens, 'Another entry text'.length, 'subsequent entry still uses native tokenizer');
+        assert.equal(warnMessages.length, 1, 'logs one lightweight warn per run');
+        assert.doesNotMatch(warnMessages[0], /SECRET_ENTRY_BODY/, 'warn never prints prompt/entry text');
+
+        // 3 consecutive failures trip degradation threshold so remaining entries stop calling host tokenizer
+        const rawFive = [1, 2, 3, 4, 5].map((n) => ({
+            uid: String(n),
+            title: `T${n}`,
+            constant: true,
+            disabled: false,
+            order: n,
+            displayIndex: n,
+            originalIndex: n - 1,
+            content: `entry text ${n}`,
+        }));
+        let streakCalls = 0;
+        const degraded = await countEntriesTokensBatched(rawFive, {
+            counter: {
+                mode: 'async',
+                count: async () => {
+                    streakCalls += 1;
+                    throw new Error('tokenizer boom');
+                },
+            },
+            batchSize: 1,
+            yieldFn: async () => {},
+        });
+        assert.equal(degraded.aborted, false);
+        assert.equal(degraded.isEstimated, true);
+        assert.equal(degraded.fallbackReason, 'call-failed');
+        assert.equal(streakCalls, TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD, 'trips degradation after 3 consecutive failures');
+    } finally {
+        console.warn = origWarn;
+    }
 
     // Abort mid-batch stops immediately
     const controller = new AbortController();
@@ -966,6 +1021,7 @@ test('preview context estimators handle preset order, markers, character/persona
         charTokens: 0,
         personaTokens: 0,
         isEstimated: false,
+        fallbackReason: '',
         aborted: false,
     });
     assert.deepEqual(estimateChatHistoryTokens(null), { tokens: 0, messageCount: 0, isEstimated: false });
@@ -1158,6 +1214,7 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         assert.match(summary.textContent, /当前预估总计/);
         assert.ok(summary.querySelector('.wbo-tok-est-tag'));
         assert.equal(summary.querySelector('.wbo-tok-est-tag')?.textContent?.trim(), '估算');
+        assert.equal(summary.querySelector('.wbo-tok-est-tag')?.getAttribute('title'), '已同步酒馆分词器（async）');
 
         const expectedInitialTotal = 15 + 20 + 12 + expectedHistory;
         assert.equal(summary.querySelector('.wbo-tok-total-num')?.textContent?.trim(), String(expectedInitialTotal));
@@ -1208,6 +1265,50 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /预设\s*0/);
         assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /角色与人设\s*0/);
         assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /聊天历史\s*0/);
+
+        // Tooltip reports missing tokenizer and call failure accurately
+        closeTokenInspectorModal();
+        dom.doc.querySelector('#WorldInfo')?.remove();
+        setupWorldInfoDrawer(dom, ['测试书'], ['测试书']);
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['测试书'],
+                extensionSettings: {},
+                characters: [],
+            }),
+        };
+        globalThis.fetch = async () => ({
+            ok: true,
+            json: async () => ({ entries: { 1: { uid: 1, comment: 'E1', content: 'abcde', constant: true, disable: false } } }),
+        });
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+        assert.equal(
+            dom.doc.querySelector('.wbo-tok-est-tag')?.getAttribute('title'),
+            '未检测到宿主分词器',
+        );
+
+        closeTokenInspectorModal();
+        const origWarn2 = console.warn;
+        console.warn = () => {};
+        try {
+            globalThis.SillyTavern = {
+                getContext: () => ({
+                    getWorldInfoNames: () => ['测试书'],
+                    getTokenCountAsync: async () => { throw new Error('boom'); },
+                    extensionSettings: {},
+                    characters: [],
+                }),
+            };
+            openTokenInspectorModal();
+            await new Promise((r) => setTimeout(r, 50));
+            assert.equal(
+                dom.doc.querySelector('.wbo-tok-est-tag')?.getAttribute('title'),
+                '宿主分词器调用失败，已回退估算',
+            );
+        } finally {
+            console.warn = origWarn2;
+        }
 
         closeTokenInspectorModal();
     } finally {

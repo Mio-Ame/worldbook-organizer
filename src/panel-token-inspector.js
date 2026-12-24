@@ -25,6 +25,7 @@ import { syncEmbeddedPanelIndicators } from './panel-manager-actions.js';
 import {
     batchSetWorldbookEntriesDisabled,
     currentChatAvatars,
+    ensureTokenizersModule,
     fetchWorldInfoUncached,
     getActiveGlobalWorldSet,
     getCharLoreEntries,
@@ -49,6 +50,7 @@ import {
     estimateChatHistoryTokens,
     extractRawEntriesForTokenCount,
     filterAndSortInspectorBooks,
+    formatTokenizerStatusTitle,
     getLastActivatedWorldInfoSnapshot,
     getLastPromptBreakdownSnapshot,
     getLastReplyTokenSnapshot,
@@ -199,6 +201,7 @@ export function openTokenInspectorModal(opts = {}) {
         loading: false,
         isEstimated: false,
         tokenizerMode: 'estimate',
+        tokenizerFallbackReason: '',
         loadSeq: 0,
         books: [],
         expandedBooks: new Set(),
@@ -242,6 +245,7 @@ export function openTokenInspectorModal(opts = {}) {
             books: state.books,
             isEstimated: state.isEstimated,
             tokenizerMode: state.tokenizerMode,
+            tokenizerFallbackReason: state.tokenizerFallbackReason,
             lastHitEmptyReason: state.lastHitEmptyReason,
             lastHitAt: state.lastHitAt,
             promptSnapshot: state.promptSnapshot,
@@ -332,6 +336,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.clear();
         state.promptSnapshot = null;
         state.replySnapshot = null;
+        state.tokenizerFallbackReason = '';
         state.previewContext = createEmptyPreviewContext();
         invalidateModeCache('all');
         if (_activeInspector && _activeInspector.overlay === overlay) {
@@ -563,6 +568,10 @@ export function openTokenInspectorModal(opts = {}) {
                 ? '未命中世界书'
                 : `世界书命中 ${agg.activeBookCount} 本 / ${agg.enabledEntryCount} 条`;
             const hitMeta = est ? `${hitMetaBase} · 估算` : hitMetaBase;
+            const tokenizerTitle = formatTokenizerStatusTitle({
+                mode: state.tokenizerMode,
+                fallbackReason: state.tokenizerFallbackReason || (est && state.tokenizerMode !== 'estimate' ? 'call-failed' : ''),
+            });
 
             summaryEl.innerHTML = `
                 <div class="wbo-tok-summary-main">
@@ -572,7 +581,7 @@ export function openTokenInspectorModal(opts = {}) {
                         <span class="wbo-tok-total-unit">Tokens</span>
                         ${replyHtml}
                     </div>
-                    <span class="wbo-tok-mounted-meta">${esc(hitMeta)}</span>
+                    <span class="wbo-tok-mounted-meta" title="${esc(tokenizerTitle)}">${esc(hitMeta)}</span>
                 </div>
                 <div class="wbo-tok-stack-bar" aria-hidden="true">
                     ${legendDefs.map((item) => `<span class="wbo-tok-stack-seg is-cat-${item.key}" style="width:${pct(item.tokens, safeTotal).toFixed(2)}%"></span>`).join('')}
@@ -595,6 +604,10 @@ export function openTokenInspectorModal(opts = {}) {
         }
 
         const est = agg.isEstimated || state.isEstimated;
+        const tokenizerTitle = formatTokenizerStatusTitle({
+            mode: state.tokenizerMode,
+            fallbackReason: state.tokenizerFallbackReason || (est && state.tokenizerMode !== 'estimate' ? 'call-failed' : ''),
+        });
         const bluePct = pct(agg.blueTokens, agg.totalTokens);
         const greenPct = pct(agg.greenTokens, agg.totalTokens);
 
@@ -622,7 +635,7 @@ export function openTokenInspectorModal(opts = {}) {
                         <span class="wbo-tok-total-label">当前预估总计</span>
                         <strong class="wbo-tok-total-num">${esc(formatTokenNum(total, est))}</strong>
                         <span class="wbo-tok-total-unit">Tokens</span>
-                        <span class="wbo-tok-est-tag">估算</span>
+                        <span class="wbo-tok-est-tag" title="${esc(tokenizerTitle)}">估算</span>
                     </div>
                     <span class="wbo-tok-mounted-meta">${esc(bookLabel)}</span>
                 </div>
@@ -669,7 +682,7 @@ export function openTokenInspectorModal(opts = {}) {
                     <span class="wbo-tok-total-unit">Tokens</span>
                     ${replyHtml}
                 </div>
-                <span class="wbo-tok-mounted-meta">${esc(bookLabel)}</span>
+                <span class="wbo-tok-mounted-meta" title="${esc(tokenizerTitle)}">${esc(bookLabel)}</span>
             </div>
             <div class="wbo-tok-breakdown">
                 <span class="wbo-tok-pill is-blue">
@@ -971,6 +984,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.books = cached.books;
         state.isEstimated = cached.isEstimated;
         state.tokenizerMode = cached.tokenizerMode;
+        state.tokenizerFallbackReason = cached.tokenizerFallbackReason || '';
         state.lastHitEmptyReason = cached.lastHitEmptyReason;
         state.lastHitAt = cached.lastHitAt;
         state.promptSnapshot = cached.promptSnapshot;
@@ -1018,8 +1032,14 @@ export function openTokenInspectorModal(opts = {}) {
         }
 
         const ctx = getHostContext();
-        const counter = resolveTokenCounter(ctx);
+        let counter = resolveTokenCounter(ctx);
+        if (counter.mode === 'estimate') {
+            const tokMod = await ensureTokenizersModule();
+            if (!isAlive(seq, signal)) return;
+            counter = resolveTokenCounter(ctx, { tokenizersModule: tokMod });
+        }
         state.tokenizerMode = counter.mode;
+        state.tokenizerFallbackReason = counter.mode === 'estimate' ? 'missing-tokenizer' : '';
         if (counter.mode === 'estimate') state.isEstimated = true;
 
         const batchSize = isLowMemMobile() ? 10 : 20;
@@ -1126,6 +1146,10 @@ export function openTokenInspectorModal(opts = {}) {
                     batchSize,
                 });
                 if (presetRes.aborted || !isAlive(seq, signal)) return;
+                if (presetRes.fallbackReason === 'call-failed') {
+                    state.tokenizerFallbackReason = 'call-failed';
+                    state.isEstimated = true;
+                }
 
                 const charRes = await countCharacterAndPersonaTokens({
                     currentCharacters,
@@ -1136,6 +1160,10 @@ export function openTokenInspectorModal(opts = {}) {
                     signal,
                 });
                 if (charRes.aborted || !isAlive(seq, signal)) return;
+                if (charRes.fallbackReason === 'call-failed') {
+                    state.tokenizerFallbackReason = 'call-failed';
+                    state.isEstimated = true;
+                }
 
                 state.previewContext = {
                     preset: presetRes.tokens,
@@ -1205,6 +1233,9 @@ export function openTokenInspectorModal(opts = {}) {
             if (counted.aborted || !isAlive(seq, signal)) return;
 
             if (counted.isEstimated) state.isEstimated = true;
+            if (counted.fallbackReason === 'call-failed') {
+                state.tokenizerFallbackReason = 'call-failed';
+            }
             const bookRecord = {
                 ...meta,
                 displayTitle,
