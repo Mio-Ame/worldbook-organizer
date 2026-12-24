@@ -254,30 +254,53 @@ export async function countEntriesTokensBatched(rawEntries, {
 
 /**
  * Collect all worldbooks currently mounted for the active context:
- * active global books + current character primary binding + current character extra bindings.
+ * active global books + current chat character(s) primary bindings + extra bindings.
+ * Keeps `isGlobal`, `isCharPrimary`, and `isCharExtra` as three strictly independent flags
+ * so books that are both global and bound to the current character retain every badge.
  *
- * @param {{ globalBooks?: Iterable<string>, currentCharacter?: any, charLore?: Array<any>, cachedCharBindings?: Record<string, any>, worldNamesSet?: Set<string> | null }} [opts]
+ * @param {{ globalBooks?: Iterable<string>, currentCharacter?: any, currentCharacters?: Array<any>, charLore?: Array<any>, cachedCharBindings?: Record<string, any>, bindingMap?: Map<string, Array<{ avatar: string, charName?: string, source: string, orphan?: boolean }>> | null, worldNamesSet?: Set<string> | null }} [opts]
  * @returns {Array<{ name: string, isGlobal: boolean, isCharPrimary: boolean, isCharExtra: boolean, charName: string, charAvatar: string, globalActive: boolean, mountedActive: boolean, originalIndex: number }>}
  */
 export function collectMountedWorldbooks({
     globalBooks = [],
     currentCharacter = null,
+    currentCharacters = null,
     charLore = [],
     cachedCharBindings = {},
+    bindingMap = null,
     worldNamesSet = null,
 } = {}) {
     const hasFilterSet = worldNamesSet instanceof Set && worldNamesSet.size > 0;
+    const worldNameByLower = new Map();
+    if (hasFilterSet) {
+        for (const n of worldNamesSet) {
+            const clean = String(n ?? '').trim();
+            if (clean && !worldNameByLower.has(clean.toLowerCase())) {
+                worldNameByLower.set(clean.toLowerCase(), clean);
+            }
+        }
+    }
+
     const byName = new Map();
-    const avatar = String(currentCharacter?.avatar ?? '').trim();
-    const charName = String(currentCharacter?.name || charaFileName(avatar) || '').trim();
-    const avatarStem = charaFileName(avatar).toLowerCase();
-    const avatarLower = avatar.toLowerCase();
+    const byLower = new Map();
 
     const ensureRecord = (rawName) => {
-        const name = String(rawName ?? '').trim();
-        if (!name) return null;
-        if (hasFilterSet && !worldNamesSet.has(name)) return null;
-        let rec = byName.get(name);
+        const clean = String(rawName ?? '').trim();
+        if (!clean) return null;
+        const lower = clean.toLowerCase();
+        let name = clean;
+        if (hasFilterSet) {
+            if (worldNamesSet.has(clean)) {
+                name = clean;
+            } else if (worldNameByLower.has(lower)) {
+                name = worldNameByLower.get(lower);
+            } else {
+                return null;
+            }
+        } else if (byLower.has(lower)) {
+            return byLower.get(lower);
+        }
+        let rec = byName.get(name) || byLower.get(lower);
         if (!rec) {
             rec = {
                 name,
@@ -291,6 +314,7 @@ export function collectMountedWorldbooks({
                 originalIndex: byName.size,
             };
             byName.set(name, rec);
+            byLower.set(lower, rec);
         }
         return rec;
     };
@@ -303,22 +327,47 @@ export function collectMountedWorldbooks({
         }
     }
 
-    if (currentCharacter && avatar) {
+    const activeChars = [];
+    const seenAvatars = new Set();
+    const sourceChars = Array.isArray(currentCharacters) && currentCharacters.length > 0
+        ? currentCharacters
+        : (currentCharacter ? [currentCharacter] : []);
+
+    for (const ch of sourceChars) {
+        if (!ch || typeof ch !== 'object') continue;
+        const avatar = String(ch.avatar ?? '').trim();
+        if (!avatar) continue;
+        const avatarLower = avatar.toLowerCase();
+        if (seenAvatars.has(avatarLower)) continue;
+        seenAvatars.add(avatarLower);
+        const charName = String(ch.name || ch?.data?.name || charaFileName(avatar) || '').trim();
+        activeChars.push({
+            ch,
+            avatar,
+            avatarLower,
+            avatarStem: charaFileName(avatar).toLowerCase(),
+            charName,
+            charNameLower: charName.toLowerCase(),
+        });
+    }
+
+    const loreList = Array.isArray(charLore) ? charLore : [];
+    for (const info of activeChars) {
+        const { ch, avatar, avatarLower, avatarStem, charName, charNameLower } = info;
         const primary = String(
-            currentCharacter?.data?.extensions?.world
-            || (currentCharacter?.shallow ? cachedCharBindings?.[avatar]?.primary : '')
+            ch?.data?.extensions?.world
+            || cachedCharBindings?.[avatar]?.primary
             || '',
         ).trim();
         if (primary) {
             const rec = ensureRecord(primary);
             if (rec) {
                 rec.isCharPrimary = true;
-                rec.charName = charName;
-                rec.charAvatar = avatar;
+                if (!rec.charName) rec.charName = charName;
+                if (!rec.charAvatar) rec.charAvatar = avatar;
             }
         }
 
-        const loreList = Array.isArray(charLore) ? charLore : [];
         for (const item of loreList) {
             if (!item || typeof item !== 'object') continue;
             const candidates = [item.name, item.avatar]
@@ -327,7 +376,9 @@ export function collectMountedWorldbooks({
             const matches = candidates.some((c) => {
                 const cLower = c.toLowerCase();
                 const cStem = charaFileName(c).toLowerCase();
-                return cLower === avatarLower || cStem === avatarStem;
+                return cLower === avatarLower
+                    || cStem === avatarStem
+                    || (Boolean(charNameLower) && cLower === charNameLower);
             });
             if (!matches) continue;
             for (const extra of Array.isArray(item.extraBooks) ? item.extraBooks : []) {
@@ -337,6 +388,28 @@ export function collectMountedWorldbooks({
                     if (!rec.charName) rec.charName = charName;
                     if (!rec.charAvatar) rec.charAvatar = avatar;
                 }
+            }
+        }
+    }
+
+    // Cross-enrich from live bindingMap so any primary/extra binding already resolved by core
+    // classification is never missed due to shallow cards or differing avatar/key casing.
+    if (bindingMap && typeof bindingMap.entries === 'function' && activeChars.length > 0) {
+        const infoByAvatarLower = new Map(activeChars.map((info) => [info.avatarLower, info]));
+        for (const [worldName, owners] of bindingMap.entries()) {
+            if (!Array.isArray(owners)) continue;
+            for (const owner of owners) {
+                if (!owner || owner.orphan) continue;
+                const ownerAvatar = String(owner.avatar ?? '').trim();
+                const matched = ownerAvatar ? infoByAvatarLower.get(ownerAvatar.toLowerCase()) : null;
+                if (!matched) continue;
+                if (owner.source !== 'primary' && owner.source !== 'extra') continue;
+                const rec = ensureRecord(worldName);
+                if (!rec) continue;
+                if (owner.source === 'primary') rec.isCharPrimary = true;
+                else if (owner.source === 'extra') rec.isCharExtra = true;
+                if (!rec.charName) rec.charName = owner.charName || matched.charName;
+                if (!rec.charAvatar) rec.charAvatar = matched.avatar;
             }
         }
     }

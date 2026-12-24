@@ -196,19 +196,45 @@ test('last-activated snapshot stores only { bookName, uid } and clears cleanly',
     assert.equal(getLastActivatedWorldInfoSnapshot(), null);
 });
 
-test('collectMountedWorldbooks deduplicates global, primary, and extra character books', () => {
+test('collectMountedWorldbooks keeps isGlobal, isCharPrimary, and isCharExtra independent across single, group, and bindingMap sources', () => {
     const mounted = collectMountedWorldbooks({
-        globalBooks: ['全局1', '共用书'],
+        globalBooks: ['全局1', '共用书', '全局兼附加'],
         currentCharacter: { name: '测试角色', avatar: 'hero.png', data: { extensions: { world: '共用书' } } },
-        charLore: [{ name: 'hero', extraBooks: ['附加1'] }],
-        worldNamesSet: new Set(['全局1', '共用书', '附加1', '未挂载']),
+        charLore: [{ name: 'hero', extraBooks: ['附加1', '全局兼附加'] }],
+        worldNamesSet: new Set(['全局1', '共用书', '附加1', '全局兼附加', '未挂载']),
     });
-    assert.deepEqual(mounted.map((m) => m.name), ['全局1', '共用书', '附加1']);
+    assert.deepEqual(mounted.map((m) => m.name), ['全局1', '共用书', '全局兼附加', '附加1']);
     assert.equal(mounted[0].isGlobal, true);
+    assert.equal(mounted[0].isCharPrimary, false);
     assert.equal(mounted[1].isGlobal, true);
     assert.equal(mounted[1].isCharPrimary, true);
+    assert.equal(mounted[1].isCharExtra, false);
+    assert.equal(mounted[2].isGlobal, true);
     assert.equal(mounted[2].isCharExtra, true);
-    assert.equal(mounted[2].charAvatar, 'hero.png');
+    assert.equal(mounted[3].isGlobal, false);
+    assert.equal(mounted[3].isCharExtra, true);
+    assert.equal(mounted[3].charAvatar, 'hero.png');
+
+    // Enriches shallow group-chat characters via cachedCharBindings + bindingMap + charName match
+    const bindingMap = new Map([
+        ['群角色主书', [{ avatar: 'alice.png', charName: '爱丽丝', source: 'primary' }]],
+        ['群角色附加书', [{ avatar: 'bob.png', charName: '鲍勃', source: 'extra' }]],
+    ]);
+    const groupMounted = collectMountedWorldbooks({
+        globalBooks: ['群角色主书'],
+        currentCharacters: [
+            { name: '爱丽丝', avatar: 'alice.png', shallow: true },
+            { name: '鲍勃', avatar: 'bob.png', shallow: true },
+        ],
+        cachedCharBindings: { 'alice.png': { primary: '群角色主书' } },
+        bindingMap,
+        worldNamesSet: new Set(['群角色主书', '群角色附加书']),
+    });
+    assert.deepEqual(groupMounted.map((m) => m.name), ['群角色主书', '群角色附加书']);
+    assert.equal(groupMounted[0].isGlobal, true);
+    assert.equal(groupMounted[0].isCharPrimary, true);
+    assert.equal(groupMounted[1].isGlobal, false);
+    assert.equal(groupMounted[1].isCharExtra, true);
 });
 
 test('showNativeTokenBtn defaults, migration, backup round-trip, and merged/split quick action modes', async () => {
@@ -274,7 +300,7 @@ test('showNativeTokenBtn defaults, migration, backup round-trip, and merged/spli
         await new Promise((r) => setTimeout(r, 20));
         assert.equal(dom.doc.getElementById('wbo-quick-exclude-backdrop'), null, 'Quick Hub closes after launching Token Inspector');
         assert.ok(dom.doc.querySelector('.wbo-tok-modal'), 'Token Inspector modal opens from Quick Hub');
-        dom.doc.querySelector('.wbo-tok-modal [data-tok-close]')?.click();
+        dom.doc.querySelector('.wbo-tok-modal .wbo-modal-close')?.click();
 
         // Split mode with showNativeTokenBtn: true
         settings.nativeQuickActionsMode = 'split';
@@ -302,7 +328,7 @@ test('showNativeTokenBtn defaults, migration, backup round-trip, and merged/spli
     }
 });
 
-test('Token Inspector modal aborts in-flight reads on close and supports in-place entry/global/primary toggles', async () => {
+test('Token Inspector modal shows independent dual badges, previews entry content on demand, drops redundant footer, and supports in-place toggles', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
     const { bindPanelCallbacks } = await import('../src/panel-window.js');
     const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
@@ -312,8 +338,8 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
     const payloads = {
         全局书: {
             entries: {
-                1: { uid: 1, comment: '常驻规则', content: 'abcdefghij', constant: true, disable: false, displayIndex: 1 },
-                2: { uid: 2, comment: '按需设定', content: '12345', constant: false, disable: false, displayIndex: 2 },
+                1: { uid: 1, comment: '常驻规则', key: ['规则', '核心'], content: 'abcdefghij', constant: true, disable: false, displayIndex: 1 },
+                2: { uid: 2, comment: '按需设定', key: ['触发'], content: '12345', constant: false, disable: false, displayIndex: 2 },
             },
         },
         角色主书: {
@@ -321,18 +347,24 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
                 10: { uid: 10, comment: '角色核心', content: 'xxxxxx', constant: true, disable: false, displayIndex: 1 },
             },
         },
+        双身份书: {
+            entries: {
+                20: { uid: 20, comment: '双身份条目', content: 'yyyy', constant: true, disable: false, displayIndex: 1 },
+            },
+        },
     };
     const editCalls = [];
+    const getCounts = {};
     let abortedSignal = null;
     let resolveSlowFetch = null;
 
     try {
-        const { globalSel } = setupWorldInfoDrawer(dom, ['全局书', '角色主书'], ['全局书']);
+        const { globalSel } = setupWorldInfoDrawer(dom, ['全局书', '角色主书', '双身份书'], ['全局书', '双身份书']);
         const settings = normalizeSettings({});
-        const classification = classifyWorldbooks({ worldNames: ['全局书', '角色主书'], bindingMap: new Map(), settings });
+        const classification = classifyWorldbooks({ worldNames: ['全局书', '角色主书', '双身份书'], bindingMap: new Map(), settings });
         globalThis.SillyTavern = {
             getContext: () => ({
-                getWorldInfoNames: () => ['全局书', '角色主书'],
+                getWorldInfoNames: () => ['全局书', '角色主书', '双身份书'],
                 getTokenCountAsync: async (t) => String(t).length,
                 extensionSettings: {},
                 characterId: 0,
@@ -348,8 +380,11 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
             }
             return { ok: true, json: async () => ({}) };
         };
+        const bindingMap = new Map([
+            ['双身份书', [{ avatar: 'hero.png', charName: '测试角色', source: 'extra' }]],
+        ]);
         bindPanelCallbacks({
-            getState: () => ({ settings, classification, bindingMap: new Map() }),
+            getState: () => ({ settings, classification, bindingMap }),
             onMutation: async () => {},
         });
 
@@ -361,10 +396,11 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         await new Promise((r) => setTimeout(r, 15));
         assert.equal(dom.doc.querySelector('.wbo-tok-modal'), null, 'closed modal never re-mounts or writes DOM');
 
-        // 2. Full load + in-place entry toggle (preserving scrollTop) + global toggle + primary suspend/restore
+        // 2. Full load + dual badges + footer removed + expand-all relocated + on-demand entry preview + in-place toggles
         globalThis.fetch = async (url, init = {}) => {
             const body = JSON.parse(init.body || '{}');
             if (url === '/api/worldinfo/get') {
+                getCounts[body.name] = (getCounts[body.name] || 0) + 1;
                 const clone = JSON.parse(JSON.stringify(payloads[body.name] || { entries: {} }));
                 return { ok: true, json: async () => clone };
             }
@@ -377,17 +413,58 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         };
 
         openTokenInspectorModal();
-        await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 60));
 
         const modal = dom.doc.querySelector('.wbo-tok-modal');
         assert.ok(modal);
-        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '21');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '25');
 
-        // Expand 全局书 and preserve scrollTop across entry toggle
+        // Redundant footer & text removed; expand-all sits with show-disabled
+        assert.equal(modal.querySelector('.wbo-tok-footer'), null, 'redundant bottom footer removed');
+        assert.equal(modal.querySelector('[data-tok-close]'), null, 'duplicate close button removed');
+        assert.doesNotMatch(modal.textContent, /按需读取，关闭即释放缓存/, 'redundant cache tip removed');
+        const subrow = modal.querySelector('.wbo-tok-subrow');
+        assert.ok(subrow?.querySelector('[data-tok-show-disabled]'));
+        assert.ok(subrow?.querySelector('[data-tok-expand-all]'));
+
+        // Dual identity badges: 全局 + 角色附加 shown simultaneously; primary shows 角色主绑
+        const dualCard = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === '双身份书');
+        const dualBadges = [...dualCard.querySelectorAll('.wbo-tok-badge')].map((b) => b.textContent.trim());
+        assert.deepEqual(dualBadges, ['全局', '角色附加']);
+        const primaryCard = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === '角色主书');
+        const primaryBadges = [...primaryCard.querySelectorAll('.wbo-tok-badge')].map((b) => b.textContent.trim());
+        assert.deepEqual(primaryBadges, ['角色主绑']);
+
+        // Expand 全局书 and preserve scrollTop across entry preview & toggle
         const scrollEl = modal.querySelector('[data-tok-scroll]');
         scrollEl.scrollTop = 123;
         const expandBtn = [...modal.querySelectorAll('[data-tok-expand]')].find((b) => b.getAttribute('data-tok-expand') === '全局书');
         expandBtn.click();
+
+        // Click entry title area to expand read-only preview on demand
+        const readsBeforePreview = getCounts.全局书;
+        const entryExpandBtn = [...modal.querySelectorAll('[data-tok-entry-expand]')].find(
+            (el) => el.getAttribute('data-tok-entry-expand') === '全局书' && el.getAttribute('data-tok-uid') === '1',
+        );
+        assert.ok(entryExpandBtn);
+        entryExpandBtn.click();
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(getCounts.全局书, readsBeforePreview + 1, 'expands entry content via on-demand fetch');
+        const previewEl = [...modal.querySelectorAll('[data-tok-entry-preview]')].find(
+            (el) => el.getAttribute('data-tok-entry-preview') === '全局书' && el.getAttribute('data-tok-uid') === '1',
+        );
+        assert.equal(previewEl.hidden, false);
+        assert.match(previewEl.textContent, /关键词：规则、核心/);
+        assert.match(previewEl.textContent, /abcdefghij/);
+        assert.equal(scrollEl.scrollTop, 123, 'expanding preview preserves scrollTop');
+
+        // Collapse & re-expand reuses in-memory per-modal cache (no second fetch)
+        entryExpandBtn.click();
+        assert.equal(previewEl.hidden, true);
+        entryExpandBtn.click();
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(previewEl.hidden, false);
+        assert.equal(getCounts.全局书, readsBeforePreview + 1, 're-expanding same entry reuses ephemeral cache');
 
         const entryToggle = [...modal.querySelectorAll('[data-tok-entry-toggle]')].find(
             (el) => el.getAttribute('data-tok-entry-toggle') === '全局书' && el.getAttribute('data-tok-uid') === '1',
@@ -401,7 +478,7 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         assert.equal(editCalls[0].name, '全局书');
         assert.equal(editCalls[0].entries['1'].disable, true, 'entry toggle writes disable: true');
         assert.equal(scrollEl.scrollTop, 123, 'in-place entry toggle preserves scrollTop');
-        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '11', 'summary drops 10 disabled tokens');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '15', 'summary drops 10 disabled tokens');
 
         // Global book switch unmounts 全局书 in-place
         const globalToggle = [...modal.querySelectorAll('[data-tok-book-global]')].find(
@@ -412,7 +489,7 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         globalToggle.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 10));
         assert.equal(globalSel.querySelectorAll('option')[0].selected, false);
-        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '6', 'summary drops unmounted global book');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '10', 'summary drops unmounted global book');
 
         // Primary book batch suspend & restore via single edit request per direction
         const suspendBtn = modal.querySelector('[data-tok-book-suspend="角色主书"]');
@@ -424,7 +501,7 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         assert.equal(editCalls.length, 2);
         assert.equal(editCalls[1].name, '角色主书');
         assert.equal(editCalls[1].entries['10'].disable, true);
-        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '0');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '4');
 
         // Restore suspended primary book
         const restoreBtn = modal.querySelector('[data-tok-book-suspend="角色主书"]');
@@ -433,7 +510,27 @@ test('Token Inspector modal aborts in-flight reads on close and supports in-plac
         await new Promise((r) => setTimeout(r, 30));
         assert.equal(editCalls.length, 3);
         assert.equal(editCalls[2].entries['10'].disable, false);
-        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '6');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '10');
+
+        // Reopen clears ephemeral entry preview cache (triggers fresh fetch on next expand)
+        globalSel.querySelectorAll('option')[0].selected = true;
+        closeTokenInspectorModal();
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+        const readsAfterReopen = getCounts.全局书;
+        const modal2 = dom.doc.querySelector('.wbo-tok-modal');
+        [...modal2.querySelectorAll('[data-tok-expand]')].find((b) => b.getAttribute('data-tok-expand') === '全局书')?.click();
+        const showDisabledCb = modal2.querySelector('[data-tok-show-disabled]');
+        assert.ok(showDisabledCb);
+        showDisabledCb.checked = true;
+        showDisabledCb.dispatchEvent(new Event('change', { bubbles: true }));
+        const reopenEntryBtn = [...modal2.querySelectorAll('[data-tok-entry-expand]')].find(
+            (el) => el.getAttribute('data-tok-entry-expand') === '全局书' && el.getAttribute('data-tok-uid') === '1',
+        );
+        assert.ok(reopenEntryBtn, 'reopened modal displays disabled entry 1 when showDisabled is enabled');
+        reopenEntryBtn.click();
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(getCounts.全局书, readsAfterReopen + 1, 'closing modal released ephemeral preview cache');
 
         closeTokenInspectorModal();
     } finally {

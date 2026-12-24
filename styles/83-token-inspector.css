@@ -3,10 +3,11 @@
  * so all 5 palettes (light/dark) and host-following themes render cleanly.
  */
 
-.wbo-tok-top {
+.wbo-tok-modal .wbo-pinned-top.wbo-tok-top {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 7px;
+    padding: 10px 14px 6px;
 }
 
 .wbo-tok-mode-row {
@@ -274,11 +275,31 @@
     white-space: nowrap;
 }
 
-.wbo-tok-disabled-toggle {
+.wbo-tok-subrow {
+    flex: 1 1 100%;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-tok-modal .wbo-tok-disabled-toggle {
     font-size: 12px;
     color: var(--wbo-fg-muted);
     white-space: nowrap;
-    margin: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.wbo-tok-expand-all-btn {
+    height: 24px;
+    min-height: 24px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .wbo-tok-progress {
@@ -314,7 +335,9 @@
     text-overflow: ellipsis;
 }
 
-.wbo-tok-scroll {
+.wbo-tok-modal .wbo-step-scroll.wbo-tok-scroll {
+    padding: 8px 14px 12px;
+    gap: 0;
     overflow-x: hidden;
     overscroll-behavior-x: none;
     touch-action: pan-y;
@@ -553,9 +576,8 @@
 
 .wbo-tok-entry-row {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 10px 7px 14px;
+    flex-direction: column;
+    padding: 6px 10px 6px 10px;
     border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 65%, transparent);
     min-width: 0;
 }
@@ -564,9 +586,102 @@
     border-bottom: 0;
 }
 
+.wbo-tok-entry-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-tok-entry-trigger {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-shadow: none;
+    font: inherit;
+}
+
+.wbo-tok-entry-trigger:hover .wbo-tok-entry-title {
+    color: var(--wbo-accent);
+}
+
+.wbo-tok-entry-trigger:focus-visible {
+    outline: 2px solid var(--wbo-accent);
+    outline-offset: 2px;
+    border-radius: var(--wbo-radius-xs);
+}
+
+.wbo-tok-entry-chev {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--wbo-fg-muted);
+}
+
 .wbo-tok-entry-row.is-disabled .wbo-tok-entry-title,
 .wbo-tok-entry-row.is-disabled .wbo-tok-entry-num {
     color: var(--wbo-fg-muted);
+}
+
+.wbo-tok-entry-preview {
+    margin: 6px 0 2px 18px;
+    border: 1px solid var(--wbo-border);
+    border-radius: var(--wbo-radius-sm);
+    background: color-mix(in srgb, var(--wbo-bg) 55%, var(--wbo-surface));
+    overflow: hidden;
+    min-width: 0;
+}
+
+.wbo-tok-entry-preview[hidden] {
+    display: none !important;
+}
+
+.wbo-tok-entry-preview-keys {
+    padding: 5px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 75%, transparent);
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--wbo-fg-muted);
+    word-break: break-word;
+}
+
+.wbo-tok-entry-preview-text {
+    margin: 0;
+    padding: 8px 10px;
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--wbo-fg);
+}
+
+.wbo-tok-entry-preview-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-tok-entry-preview-hint.is-error {
+    color: var(--wbo-danger);
 }
 
 .wbo-tok-light {
@@ -648,26 +763,6 @@
     background: transparent !important;
 }
 
-.wbo-tok-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.wbo-tok-foot-tip {
-    flex: 1 1 180px;
-    min-width: 0;
-}
-
-.wbo-tok-foot-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
 @media (max-width: 680px) {
     .wbo-tok-controls {
         gap: 6px;
@@ -691,13 +786,9 @@
         margin-left: auto;
     }
     .wbo-tok-entry-row {
-        padding: 8px 9px 8px 12px;
+        padding: 7px 9px 7px 8px;
     }
-    .wbo-tok-footer {
-        flex-direction: column;
-        align-items: stretch;
-    }
-    .wbo-tok-foot-actions {
-        justify-content: flex-end;
+    .wbo-tok-entry-preview {
+        margin-left: 8px;
     }
 }

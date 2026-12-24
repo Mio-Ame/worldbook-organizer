@@ -7,6 +7,8 @@
  *   via `fetchWorldInfoUncached` when opened or explicitly refreshed.
  * - Counts tokens in abortable, main-thread-yielding batches and immediately drops
  *   raw `content` strings so payloads become eligible for GC.
+ * - Entry body previews load on demand when a user clicks an entry row, stay in a bounded
+ *   per-modal LRU map (max 30 entries), and are released immediately when the modal closes.
  * - Closing or refreshing aborts every in-flight fetch/count and clears all temporary state.
  */
 
@@ -22,6 +24,7 @@ import {
 import { syncEmbeddedPanelIndicators } from './panel-manager-actions.js';
 import {
     batchSetWorldbookEntriesDisabled,
+    currentChatAvatars,
     fetchWorldInfoUncached,
     getActiveGlobalWorldSet,
     getCharLoreEntries,
@@ -47,6 +50,8 @@ import {
     summarizeBookEntries,
 } from './core/token-inspector.js';
 import { wboIcon } from './icons.js';
+
+const MAX_ENTRY_PREVIEW_CACHE = 30;
 
 /** @type {{ overlay: HTMLElement, refresh: () => void, close: () => void } | null} */
 let _activeInspector = null;
@@ -92,6 +97,8 @@ export function openTokenInspectorModal(opts = {}) {
     let composing = false;
     /** @type {AbortController | null} */
     let activeAbort = null;
+    /** @type {Map<string, AbortController>} */
+    const previewAborts = new Map();
 
     const state = {
         mode: 'preview', // 'preview' | 'last-hit'
@@ -105,6 +112,12 @@ export function openTokenInspectorModal(opts = {}) {
         loadSeq: 0,
         books: [],
         expandedBooks: new Set(),
+        expandedEntries: new Set(),
+        /** @type {Map<string, { content: string, keys: string[] }>} */
+        entryContentCache: new Map(),
+        entryContentLoading: new Set(),
+        /** @type {Map<string, string>} */
+        entryContentErrors: new Map(),
         keptDisabledKeys: new Set(),
         pendingKeys: new Set(),
         lastHitEmptyReason: '', // '' | 'no-record' | 'no-hits'
@@ -116,6 +129,13 @@ export function openTokenInspectorModal(opts = {}) {
             try { activeAbort.abort(); } catch { /* ignore */ }
             activeAbort = null;
         }
+    };
+
+    const abortAllPreviews = () => {
+        for (const controller of previewAborts.values()) {
+            try { controller.abort(); } catch { /* ignore */ }
+        }
+        previewAborts.clear();
     };
 
     const bodyHtml = `
@@ -143,10 +163,13 @@ export function openTokenInspectorModal(opts = {}) {
                 <button type="button" class="wbo-btn wbo-tok-sort-btn" data-tok-sort title="切换排序方式">
                     ${wboIcon('move-vertical', 12)}<span data-tok-sort-label>Token 降序</span>
                 </button>
-                <label class="wbo-check-line wbo-tok-disabled-toggle">
-                    <input type="checkbox" data-tok-show-disabled>
-                    <span>显示已禁用条目</span>
-                </label>
+                <div class="wbo-tok-subrow">
+                    <label class="wbo-check-line wbo-tok-disabled-toggle">
+                        <input type="checkbox" data-tok-show-disabled>
+                        <span>显示已禁用条目</span>
+                    </label>
+                    <button type="button" class="wbo-btn wbo-tok-expand-all-btn" data-tok-expand-all>全部展开</button>
+                </div>
             </div>
             <div class="wbo-tok-progress" data-tok-progress hidden>
                 <div class="wbo-tok-progress-track"><div class="wbo-tok-progress-fill" data-tok-progress-fill></div></div>
@@ -156,25 +179,23 @@ export function openTokenInspectorModal(opts = {}) {
         <div class="wbo-step-scroll wbo-tok-scroll" data-tok-scroll>
             <div class="wbo-tok-list" data-tok-list></div>
         </div>
-        <div class="wbo-modal-footer wbo-pinned-footer wbo-tok-footer">
-            <span class="wbo-subtle-tip wbo-tok-foot-tip" data-tok-foot-tip>按需读取，关闭即释放缓存</span>
-            <div class="wbo-tok-foot-actions">
-                <button type="button" class="wbo-btn" data-tok-expand-all>全部展开</button>
-                <button type="button" class="wbo-btn" data-tok-close>关闭</button>
-            </div>
-        </div>
     `;
 
     const cleanup = () => {
         disposed = true;
         state.loadSeq += 1;
         abortInFlight();
+        abortAllPreviews();
         if (searchTimer) {
             clearTimeout(searchTimer);
             searchTimer = null;
         }
         state.books = [];
         state.expandedBooks.clear();
+        state.expandedEntries.clear();
+        state.entryContentCache.clear();
+        state.entryContentLoading.clear();
+        state.entryContentErrors.clear();
         state.keptDisabledKeys.clear();
         state.pendingKeys.clear();
         if (_activeInspector && _activeInspector.overlay === overlay) {
@@ -198,7 +219,6 @@ export function openTokenInspectorModal(opts = {}) {
     const progressEl = modal.querySelector('[data-tok-progress]');
     const progressFillEl = modal.querySelector('[data-tok-progress-fill]');
     const progressTextEl = modal.querySelector('[data-tok-progress-text]');
-    const footTipEl = modal.querySelector('[data-tok-foot-tip]');
     const expandAllBtn = modal.querySelector('[data-tok-expand-all]');
     const sortLabelEl = modal.querySelector('[data-tok-sort-label]');
     const searchInput = modal.querySelector('[data-tok-search]');
@@ -219,29 +239,164 @@ export function openTokenInspectorModal(opts = {}) {
         if (progressTextEl) progressTextEl.textContent = text;
     };
 
-    const syncFooterTip = () => {
-        if (!footTipEl) return;
-        if (state.isEstimated) {
-            footTipEl.textContent = '当前使用本地估算（标「约」），关闭即释放缓存';
-        } else {
-            footTipEl.textContent = '按需读取，关闭即释放缓存';
+    const cacheEntryContent = (key, data) => {
+        if (state.entryContentCache.has(key)) {
+            state.entryContentCache.delete(key);
+        }
+        state.entryContentCache.set(key, data);
+        while (state.entryContentCache.size > MAX_ENTRY_PREVIEW_CACHE) {
+            const oldestKey = state.entryContentCache.keys().next().value;
+            if (oldestKey === undefined) break;
+            state.entryContentCache.delete(oldestKey);
+        }
+    };
+
+    const resolveCachedEntryContent = (bookName, uid) => {
+        const key = entryKey(bookName, uid);
+        if (state.entryContentCache.has(key)) {
+            const hit = state.entryContentCache.get(key);
+            // Refresh LRU order.
+            cacheEntryContent(key, hit);
+            return hit;
+        }
+        const hostPreview = _previewCache.get(bookName);
+        if (hostPreview && Array.isArray(hostPreview.entries)) {
+            const match = hostPreview.entries.find((e) => String(e?.uid) === String(uid));
+            if (match && match.content !== undefined) {
+                const record = {
+                    content: String(match.content ?? ''),
+                    keys: Array.isArray(match.keys) ? match.keys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],
+                };
+                cacheEntryContent(key, record);
+                return record;
+            }
+        }
+        return null;
+    };
+
+    const renderEntryPreviewInnerHtml = (bookName, uid) => {
+        const key = entryKey(bookName, uid);
+        if (state.entryContentLoading.has(key)) {
+            return `<div class="wbo-tok-entry-preview-hint">${wboIcon('refresh', 12, { className: 'wbo-tok-spin' })}<span>正在读取正文…</span></div>`;
+        }
+        const err = state.entryContentErrors.get(key);
+        if (err) {
+            return `<div class="wbo-tok-entry-preview-hint is-error">${esc(err)}</div>`;
+        }
+        const cached = resolveCachedEntryContent(bookName, uid);
+        if (!cached) {
+            return '<div class="wbo-tok-entry-preview-hint">展开后按需读取正文</div>';
+        }
+        const keysHtml = cached.keys.length > 0
+            ? `<div class="wbo-tok-entry-preview-keys">关键词：${esc(cached.keys.join('、'))}</div>`
+            : '';
+        const bodyText = cached.content.trim()
+            ? `<pre class="wbo-tok-entry-preview-text">${esc(cached.content)}</pre>`
+            : '<div class="wbo-tok-entry-preview-hint">（此条目正文为空）</div>';
+        return `${keysHtml}${bodyText}`;
+    };
+
+    const findEntryRowEl = (bookName, uid) => {
+        if (!listEl) return null;
+        return [...listEl.querySelectorAll('[data-tok-entry-row]')].find(
+            (el) => el.getAttribute('data-tok-entry-row') === bookName && el.getAttribute('data-tok-uid') === uid,
+        ) || null;
+    };
+
+    const updateEntryPreviewInPlace = (bookName, uid) => {
+        const row = findEntryRowEl(bookName, uid);
+        if (!row) return;
+        const previewEl = row.querySelector('[data-tok-entry-preview]');
+        if (!(previewEl instanceof HTMLElement)) return;
+        const expanded = state.expandedEntries.has(entryKey(bookName, uid));
+        previewEl.hidden = !expanded;
+        row.classList.toggle('is-preview-open', expanded);
+        const trigger = row.querySelector('[data-tok-entry-expand]');
+        if (trigger) trigger.setAttribute('aria-expanded', String(expanded));
+        const chev = row.querySelector('.wbo-tok-entry-chev');
+        if (chev) chev.innerHTML = wboIcon(expanded ? 'chevron-down' : 'chevron-right', 12);
+        if (expanded) {
+            previewEl.innerHTML = renderEntryPreviewInnerHtml(bookName, uid);
+        }
+    };
+
+    const loadEntryPreviewOnDemand = async (bookName, uid) => {
+        const key = entryKey(bookName, uid);
+        if (resolveCachedEntryContent(bookName, uid)) {
+            updateEntryPreviewInPlace(bookName, uid);
+            return;
+        }
+        const prevAbort = previewAborts.get(key);
+        if (prevAbort) {
+            try { prevAbort.abort(); } catch { /* ignore */ }
+            previewAborts.delete(key);
+        }
+
+        const controller = new AbortController();
+        previewAborts.set(key, controller);
+        const { signal } = controller;
+        const seq = state.loadSeq;
+        state.entryContentErrors.delete(key);
+        state.entryContentLoading.add(key);
+        updateEntryPreviewInPlace(bookName, uid);
+
+        try {
+            let payload = await fetchWorldInfoUncached(bookName, { signal, bypassInFlight: true });
+            if (!isAlive(seq, signal)) return;
+
+            const entriesObj = payload?.entries;
+            let matched = null;
+            if (entriesObj && typeof entriesObj === 'object') {
+                for (const [k, raw] of Object.entries(entriesObj)) {
+                    if (raw && typeof raw === 'object' && String(raw.uid ?? k).trim() === String(uid)) {
+                        matched = raw;
+                        break;
+                    }
+                }
+            }
+            const record = matched
+                ? {
+                    content: String(matched.content ?? ''),
+                    keys: Array.isArray(matched.key) ? matched.key.map((x) => String(x ?? '').trim()).filter(Boolean) : [],
+                }
+                : null;
+            payload = null; // Release full book payload immediately for GC.
+
+            if (record) {
+                cacheEntryContent(key, record);
+            } else {
+                state.entryContentErrors.set(key, '未找到对应条目正文（可能已被删除）');
+            }
+        } catch {
+            if (!isAlive(seq, signal)) return;
+            state.entryContentErrors.set(key, '读取条目正文失败');
+        } finally {
+            if (previewAborts.get(key) === controller) previewAborts.delete(key);
+            state.entryContentLoading.delete(key);
+            if (!disposed && seq === state.loadSeq && !signal.aborted && modal.isConnected) {
+                const savedScroll = scrollEl ? scrollEl.scrollTop : 0;
+                updateEntryPreviewInPlace(bookName, uid);
+                if (scrollEl) scrollEl.scrollTop = savedScroll;
+            }
         }
     };
 
     const renderSummary = () => {
         if (!summaryEl) return;
         const agg = summarizeAllBooks(state.books, { mode: state.mode });
+        const est = agg.isEstimated || state.isEstimated;
         const bluePct = pct(agg.blueTokens, agg.totalTokens);
         const greenPct = pct(agg.greenTokens, agg.totalTokens);
-        const bookLabel = state.mode === 'last-hit'
+        const baseLabel = state.mode === 'last-hit'
             ? `命中 ${agg.activeBookCount} 本 / ${agg.enabledEntryCount} 条`
             : `已挂载 ${agg.activeBookCount} 本 / 已启用 ${agg.enabledEntryCount} 条`;
+        const bookLabel = est ? `${baseLabel} · 估算` : baseLabel;
 
         summaryEl.innerHTML = `
             <div class="wbo-tok-summary-main">
                 <div class="wbo-tok-total-block">
                     <span class="wbo-tok-total-label">${state.mode === 'last-hit' ? '上轮命中总计' : '当前生效总计'}</span>
-                    <strong class="wbo-tok-total-num">${esc(formatTokenNum(agg.totalTokens, agg.isEstimated || state.isEstimated))}</strong>
+                    <strong class="wbo-tok-total-num">${esc(formatTokenNum(agg.totalTokens, est))}</strong>
                     <span class="wbo-tok-total-unit">Tokens</span>
                 </div>
                 <span class="wbo-tok-mounted-meta">${esc(bookLabel)}</span>
@@ -249,12 +404,12 @@ export function openTokenInspectorModal(opts = {}) {
             <div class="wbo-tok-breakdown">
                 <span class="wbo-tok-pill is-blue">
                     <span class="wbo-tok-dot is-blue" aria-hidden="true"></span>
-                    <span>蓝灯常驻 ${esc(formatTokenNum(agg.blueTokens, agg.isEstimated || state.isEstimated))}</span>
+                    <span>蓝灯常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
                     <small>${agg.blueCount} 条</small>
                 </span>
                 <span class="wbo-tok-pill is-green">
                     <span class="wbo-tok-dot is-green" aria-hidden="true"></span>
-                    <span>绿灯按需 ${esc(formatTokenNum(agg.greenTokens, agg.isEstimated || state.isEstimated))}</span>
+                    <span>绿灯按需 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
                     <small>${agg.greenCount} 条</small>
                 </span>
             </div>
@@ -263,7 +418,6 @@ export function openTokenInspectorModal(opts = {}) {
                 <span class="wbo-tok-stack-seg is-green" style="width:${greenPct.toFixed(2)}%"></span>
             </div>
         `;
-        syncFooterTip();
     };
 
     const syncExpandAllBtn = () => {
@@ -285,10 +439,11 @@ export function openTokenInspectorModal(opts = {}) {
             badges.push(`<span class="wbo-tok-badge${book.globalActive ? ' is-global' : ' is-off'}">${book.globalActive ? '全局' : '已取消全局'}</span>`);
         }
         if (book.isCharPrimary) {
-            badges.push('<span class="wbo-tok-badge is-primary">主绑定</span>');
-        } else if (book.isCharExtra) {
-            badges.push('<span class="wbo-tok-badge is-extra">附加书</span>');
-        } else if (book.isCharExtra === false && book.wasCharExtra) {
+            badges.push('<span class="wbo-tok-badge is-primary">角色主绑</span>');
+        }
+        if (book.isCharExtra) {
+            badges.push('<span class="wbo-tok-badge is-extra">角色附加</span>');
+        } else if (book.wasCharExtra) {
             badges.push('<span class="wbo-tok-badge is-off">已解绑</span>');
         }
         if (state.mode === 'last-hit') {
@@ -307,11 +462,20 @@ export function openTokenInspectorModal(opts = {}) {
         }
         const pending = state.pendingKeys.has(`book:${book.name}`);
         if (book.isGlobal) {
+            const globalTitle = book.globalActive
+                ? ((book.isCharPrimary || book.isCharExtra) ? '取消全局激活（不影响角色绑定）' : '取消全局激活')
+                : '重新设为全局激活';
+            const editorBtn = book.isCharPrimary
+                ? `
+                <button type="button" class="wbo-icon-btn wbo-tok-open-editor" data-tok-open-editor="${esc(book.name)}" title="在原生编辑器中打开" aria-label="在原生编辑器中打开">
+                    ${wboIcon('external-link', 13)}
+                </button>`
+                : '';
             return `
-                <label class="wbo-tool-switch wbo-tok-switch" title="${book.globalActive ? '取消全局激活' : '重新设为全局激活'}">
+                <label class="wbo-tool-switch wbo-tok-switch" title="${globalTitle}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-book-global="${esc(book.name)}"${book.globalActive ? ' checked' : ''}${pending ? ' disabled' : ''}>
                     <span class="wbo-switch-track"></span>
-                </label>
+                </label>${editorBtn}
             `;
         }
         if (book.isCharPrimary) {
@@ -341,25 +505,32 @@ export function openTokenInspectorModal(opts = {}) {
     const renderEntryRowHtml = (book, entry, bookTotalTokens) => {
         const key = entryKey(book.name, entry.uid);
         const pending = state.pendingKeys.has(`entry:${key}`);
+        const expanded = state.expandedEntries.has(key);
         const ratio = entry.disabled ? 0 : pct(entry.tokens, Math.max(bookTotalTokens, 1));
         const lightClass = entry.constant ? 'is-blue' : 'is-green';
         const lightTitle = entry.constant ? '蓝灯常驻' : '绿灯按需';
         return `
-            <div class="wbo-tok-entry-row${entry.disabled ? ' is-disabled' : ''}" data-tok-entry-row="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}">
-                <span class="wbo-tok-light ${lightClass}" title="${lightTitle}" aria-label="${lightTitle}"></span>
-                <div class="wbo-tok-entry-main">
-                    <div class="wbo-tok-entry-top">
-                        <span class="wbo-tok-entry-title" title="${esc(entry.title)}">${esc(entry.title)}</span>
-                        <span class="wbo-tok-entry-num">${esc(formatTokenNum(entry.tokens, book.isEstimated || state.isEstimated))}</span>
-                    </div>
-                    <div class="wbo-tok-bar-track" aria-hidden="true">
-                        <div class="wbo-tok-bar-fill ${lightClass}" style="width:${ratio.toFixed(2)}%"></div>
-                    </div>
+            <div class="wbo-tok-entry-row${entry.disabled ? ' is-disabled' : ''}${expanded ? ' is-preview-open' : ''}" data-tok-entry-row="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}">
+                <div class="wbo-tok-entry-head">
+                    <button type="button" class="wbo-tok-entry-trigger" data-tok-entry-expand="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}" aria-expanded="${expanded}" title="点击查看或收起正文">
+                        <span class="wbo-tok-entry-chev" aria-hidden="true">${wboIcon(expanded ? 'chevron-down' : 'chevron-right', 12)}</span>
+                        <span class="wbo-tok-light ${lightClass}" title="${lightTitle}" aria-label="${lightTitle}"></span>
+                        <div class="wbo-tok-entry-main">
+                            <div class="wbo-tok-entry-top">
+                                <span class="wbo-tok-entry-title" title="${esc(entry.title)}">${esc(entry.title)}</span>
+                                <span class="wbo-tok-entry-num">${esc(formatTokenNum(entry.tokens, book.isEstimated || state.isEstimated))}</span>
+                            </div>
+                            <div class="wbo-tok-bar-track" aria-hidden="true">
+                                <div class="wbo-tok-bar-fill ${lightClass}" style="width:${ratio.toFixed(2)}%"></div>
+                            </div>
+                        </div>
+                    </button>
+                    <label class="wbo-tool-switch wbo-tok-switch" title="${entry.disabled ? '启用该条目' : '禁用该条目'}">
+                        <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-entry-toggle="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${entry.disabled ? '' : ' checked'}${pending ? ' disabled' : ''}>
+                        <span class="wbo-switch-track"></span>
+                    </label>
                 </div>
-                <label class="wbo-tool-switch wbo-tok-switch" title="${entry.disabled ? '启用该条目' : '禁用该条目'}">
-                    <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-entry-toggle="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${entry.disabled ? '' : ' checked'}${pending ? ' disabled' : ''}>
-                    <span class="wbo-switch-track"></span>
-                </label>
+                <div class="wbo-tok-entry-preview" data-tok-entry-preview="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${expanded ? '' : ' hidden'}>${expanded ? renderEntryPreviewInnerHtml(book.name, entry.uid) : ''}</div>
             </div>
         `;
     };
@@ -502,6 +673,14 @@ export function openTokenInspectorModal(opts = {}) {
                     const ratio = entry.disabled ? 0 : pct(entry.tokens, bookTotal);
                     fill.style.width = `${ratio.toFixed(2)}%`;
                 }
+                const isPreviewOpen = state.expandedEntries.has(entryKey(book.name, entry.uid));
+                row.classList.toggle('is-preview-open', isPreviewOpen);
+                const trigger = row.querySelector('[data-tok-entry-expand]');
+                if (trigger) trigger.setAttribute('aria-expanded', String(isPreviewOpen));
+                const chev = row.querySelector('.wbo-tok-entry-chev');
+                if (chev) chev.innerHTML = wboIcon(isPreviewOpen ? 'chevron-down' : 'chevron-right', 12);
+                const previewEl = row.querySelector('[data-tok-entry-preview]');
+                if (previewEl instanceof HTMLElement) previewEl.hidden = !isPreviewOpen;
             });
         }
 
@@ -519,6 +698,7 @@ export function openTokenInspectorModal(opts = {}) {
 
     const loadData = async () => {
         abortInFlight();
+        abortAllPreviews();
         const seq = ++state.loadSeq;
         const controller = new AbortController();
         activeAbort = controller;
@@ -528,6 +708,10 @@ export function openTokenInspectorModal(opts = {}) {
         state.isEstimated = false;
         state.lastHitEmptyReason = '';
         state.keptDisabledKeys.clear();
+        state.entryContentCache.clear();
+        state.entryContentLoading.clear();
+        state.entryContentErrors.clear();
+        state.expandedEntries.clear();
         state.books = [];
         renderSummary();
         renderList({ preserveScroll: false });
@@ -538,8 +722,30 @@ export function openTokenInspectorModal(opts = {}) {
         if (counter.mode === 'estimate') state.isEstimated = true;
 
         const batchSize = isLowMemMobile() ? 10 : 20;
-        const clsByName = _callbacks?.getState?.()?.classification?.byName || null;
-        const settings = _callbacks?.getState?.()?.settings || {};
+        const cbState = _callbacks?.getState?.() || {};
+        const clsByName = cbState.classification?.byName || null;
+        const settings = cbState.settings || {};
+        const bindingMap = cbState.bindingMap || null;
+
+        const characters = getCharactersInMemory();
+        const avatarSet = currentChatAvatars();
+        if (avatarSet.size === 0) {
+            const curAvatar = getCurrentCharacterAvatar();
+            if (curAvatar) avatarSet.add(curAvatar);
+        }
+        const avatarSetLower = new Set([...avatarSet].map((a) => String(a ?? '').trim().toLowerCase()).filter(Boolean));
+        const currentCharacters = avatarSetLower.size > 0
+            ? characters.filter((ch) => avatarSetLower.has(String(ch?.avatar ?? '').trim().toLowerCase()))
+            : [];
+        const worldNames = getWorldNames();
+        const mountedTargets = collectMountedWorldbooks({
+            globalBooks: getActiveGlobalWorldSet(),
+            currentCharacters,
+            charLore: getCharLoreEntries(),
+            cachedCharBindings: settings.cachedCharBindings || {},
+            bindingMap,
+            worldNamesSet: worldNames.length > 0 ? new Set(worldNames) : null,
+        });
 
         let targets = [];
         /** @type {Map<string, Set<string>> | null} */
@@ -573,31 +779,25 @@ export function openTokenInspectorModal(opts = {}) {
                 }
                 set.add(ref.uid);
             }
-            targets = [...hitUidMap.keys()].map((name, idx) => ({
-                name,
-                isGlobal: false,
-                isCharPrimary: false,
-                isCharExtra: false,
-                charName: '',
-                charAvatar: '',
-                globalActive: false,
-                mountedActive: true,
-                originalIndex: idx,
-            }));
-        } else {
-            const characters = getCharactersInMemory();
-            const curAvatar = getCurrentCharacterAvatar();
-            const currentCharacter = curAvatar
-                ? characters.find((ch) => String(ch?.avatar ?? '') === curAvatar) || null
-                : null;
-            const worldNames = getWorldNames();
-            targets = collectMountedWorldbooks({
-                globalBooks: getActiveGlobalWorldSet(),
-                currentCharacter,
-                charLore: getCharLoreEntries(),
-                cachedCharBindings: settings.cachedCharBindings || {},
-                worldNamesSet: worldNames.length > 0 ? new Set(worldNames) : null,
+            const mountedByLower = new Map(mountedTargets.map((m) => [m.name.toLowerCase(), m]));
+            targets = [...hitUidMap.keys()].map((name, idx) => {
+                const matched = mountedByLower.get(name.toLowerCase());
+                return matched
+                    ? { ...matched, name, originalIndex: idx }
+                    : {
+                        name,
+                        isGlobal: false,
+                        isCharPrimary: false,
+                        isCharExtra: false,
+                        charName: '',
+                        charAvatar: '',
+                        globalActive: false,
+                        mountedActive: true,
+                        originalIndex: idx,
+                    };
             });
+        } else {
+            targets = mountedTargets;
         }
 
         if (targets.length === 0) {
@@ -819,11 +1019,6 @@ export function openTokenInspectorModal(opts = {}) {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
 
-        if (target.closest('[data-tok-close]')) {
-            closeSubModal({ overlay });
-            return;
-        }
-
         if (target.closest('[data-tok-refresh]')) {
             void loadData();
             return;
@@ -873,6 +1068,35 @@ export function openTokenInspectorModal(opts = {}) {
                 for (const b of state.books) state.expandedBooks.add(b.name);
             }
             renderList({ preserveScroll: true });
+            return;
+        }
+
+        const entryExpandBtn = target.closest('[data-tok-entry-expand]');
+        if (entryExpandBtn) {
+            const bookName = entryExpandBtn.getAttribute('data-tok-entry-expand') || '';
+            const uid = entryExpandBtn.getAttribute('data-tok-uid') || '';
+            if (!bookName || !uid) return;
+            const key = entryKey(bookName, uid);
+            const willExpand = !state.expandedEntries.has(key);
+            if (willExpand) {
+                state.expandedEntries.add(key);
+                const savedScroll = scrollEl ? scrollEl.scrollTop : 0;
+                updateEntryPreviewInPlace(bookName, uid);
+                if (scrollEl) scrollEl.scrollTop = savedScroll;
+                if (!resolveCachedEntryContent(bookName, uid)) {
+                    void loadEntryPreviewOnDemand(bookName, uid);
+                }
+            } else {
+                state.expandedEntries.delete(key);
+                const abort = previewAborts.get(key);
+                if (abort) {
+                    try { abort.abort(); } catch { /* ignore */ }
+                    previewAborts.delete(key);
+                }
+                const savedScroll = scrollEl ? scrollEl.scrollTop : 0;
+                updateEntryPreviewInPlace(bookName, uid);
+                if (scrollEl) scrollEl.scrollTop = savedScroll;
+            }
             return;
         }
 
