@@ -3132,6 +3132,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (hash === _diag.lastTheme) return;
         _diag.lastTheme = hash;
         clearEditorMaterialCaches();
+        clearDropdownMaterialCache();
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();

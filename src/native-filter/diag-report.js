@@ -12,7 +12,7 @@ import { isPhoneLike } from '../core/env.js';
 import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, detectDiagnosticEnv, diagConsistencyCheck, gestureSummary, readRenderTakeover, sanitizeDiagText } from './diagnostics.js';
 import { readForeignBookJumpDiagnostics } from './foreign-book-jump.js';
 import { readDatabaseAutoGroupingDiagnostic } from '../entry-groups/database-auto-group-runtime.js';
-import { readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
+import { clearDropdownMaterialCache, readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
 import { readPanelDragDiagnostics } from '../core/panel-drag-diagnostics.js';
@@ -87,6 +87,7 @@ export function diagDomSnapshot() {
 export function buildDiagnosticReport(mode = 'env') {
     if (mode === 'dev' || mode === 'full') {
         clearEditorMaterialCaches();
+        clearDropdownMaterialCache();
         try {
             const mp = document.querySelector('.wbo-mp-popover');
             if (mp?.getClientRects?.().length) {

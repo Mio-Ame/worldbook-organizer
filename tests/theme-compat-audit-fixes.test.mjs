@@ -49,7 +49,7 @@ test('bar-mount composites low-alpha shell and surface when blur is ineffective 
     const source = read('src/native-filter/bar-mount.js');
     assert.match(source, /document\?\.body\?\.classList\?\.contains\('no-blur'\)/);
     assert.match(source, /const hasEffectiveGlassBlur = glass && \(!bodyNoBlur \|\| targetHasMeasuredBlur\);/);
-    assert.match(source, /if \(!hasEffectiveGlassBlur && shellPaint\[3\] < 0\.55 && !hasOpaqueShellImage\) \{\s*shellPaint = opaqueShellPaint\(shellPaint, shellStyle\);\s*if \(surface\[3\] < 0\.55\) surface = opaqueShellPaint\(surface, getComputedStyle\(probe\)\);/);
+    assert.match(source, /if \(!hasEffectiveGlassBlur && shellPaint\[3\] < 0\.55 && !hasOpaqueShellImage\) \{\s*shellPaint = opaqueShellPaint\(shellPaint, shellStyle\);\s*if \(surface\[3\] < 0\.55\) surface = opaqueShellPaint\(surface, probeStyle\);/);
 });
 
 test('high-frequency dropdown controls reset host blur and chrome declarations', () => {

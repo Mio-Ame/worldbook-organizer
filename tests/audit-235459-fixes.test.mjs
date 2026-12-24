@@ -7,12 +7,13 @@ const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8'
 test('audit P0-1: dropdown surfaces keep host backdrop variables, inline material and cleanup', () => {
     const source = read('src/native-filter/bar-mount.js');
     assert.doesNotMatch(source, /isLowMemMobile\(\)|suppressBackdrop/);
-    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
-    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
-    assert.match(source, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
-    assert.match(source, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
-    assert.match(source, /removeProperty\('-webkit-backdrop-filter'\)/);
-    assert.match(source, /removeProperty\('backdrop-filter'\)/);
+    assert.match(source, /setStyleIfChanged\(root, '--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
+    assert.match(source, /const cappedShellBackdrop = capDropdownBackdrop\(shellBackdrop\) \|\| 'none';/);
+    assert.match(source, /setStyleIfChanged\(root, '--wbo-dropdown-shell-backdrop', cappedShellBackdrop\);/);
+    assert.match(source, /setStyleIfChanged\(root, '--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
+    assert.match(source, /if \(backdrop\) setStyleIfChanged\(root, '--wbo-dropdown-backdrop', backdrop\);/);
+    assert.match(source, /removeStyleIfPresent\(el, '-webkit-backdrop-filter'\)/);
+    assert.match(source, /removeStyleIfPresent\(el, 'backdrop-filter'\)/);
 });
 
 test('audit P1-1: disk-truth names are fetched inside worldbook write locks', async () => {

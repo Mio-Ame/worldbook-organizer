@@ -349,7 +349,7 @@ test('dropdown CSS keeps global group heads emphasized and hides the pill rail s
     const barMount = read('src/native-filter/bar-mount.js');
     assert.match(barMount, /function cssInkColor\(channels\)/);
     assert.match(barMount, /cssInkColor\(foreground\)/);
-    assert.match(barMount, /cssInkColor\(shellForeground\)/);
+    assert.match(barMount, /const finalShellInk = resolveHighContrastInk\([\s\S]*?\[shellForeground\]/);
 });
 
 test('native sticky group header hides once a single-entry group scrolls past the sticky top into ungrouped rows', async () => {

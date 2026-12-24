@@ -140,8 +140,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     });
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
-    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
+    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, (sample) => {
         syncWorldbookPickerFont(dropdownEl, globalSel);
+        if (sample?.cacheHit && !isDiagnosticSnapshotEnabled()) return;
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, { fontSource: globalSel, reference: getOutsideDropdownPalette() === 'host'
         ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })

@@ -75,12 +75,12 @@ test('bar-mount avoids nested backdrop-filter on inner search/filter bar when ou
     const src = read('src/native-filter/bar-mount.js');
     assert.match(
         src,
-        /const applyInnerBackdrop = !capDropdownBackdrop\(shellBackdrop\);/,
+        /apply:\s*Boolean\(backdrop && !capDropdownBackdrop\(shellBackdrop\)\)/,
         'bar-mount must suppress redundant inner backdrop-filter when outer shell carries capDropdownBackdrop(shellBackdrop)',
     );
     assert.match(
         src,
-        /if \(applyInnerBackdrop\) \{\s*el\.style\.setProperty\('-webkit-backdrop-filter', backdrop, 'important'\);[\s\S]*?\} else \{\s*el\.style\.removeProperty\('-webkit-backdrop-filter'\);\s*el\.style\.removeProperty\('backdrop-filter'\);/,
+        /if \(apply\) \{\s*if \(setStyleIfChanged\(el, '-webkit-backdrop-filter', innerBackdrop\.value, 'important'\)\) changed = true;[\s\S]*?\} else \{\s*if \(removeStyleIfPresent\(el, '-webkit-backdrop-filter'\)\) changed = true;\s*if \(removeStyleIfPresent\(el, 'backdrop-filter'\)\) changed = true;/,
         'inner search/bar must remove redundant backdrop-filter to keep single-layer frosted glass',
     );
     assert.match(
@@ -391,4 +391,189 @@ test('PERF-2: native-filter rawThemeObs short-circuits when drawer & WBO UI are 
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*openMobileEditorPickerSheet\(\);/);
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenEditorDropdown\(\);/);
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenGlobalDropdown\(globalSelect\);/);
+});
+
+test('ensureDropdownSurface caches theme sampling, skips reference/getComputedStyle on hit, avoids write-then-read reflow, and invalidates cleanly', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const origGcs = globalThis.getComputedStyle;
+    const {
+        clearDropdownMaterialCache,
+        ensureDropdownSurface,
+    } = await import('../src/native-filter/bar-mount.js');
+
+    const makeSheet = (cssText) => ({
+        ownerNode: { tagName: 'STYLE' },
+        cssRules: [{ selectorText: 'body .select2-dropdown', cssText }],
+    });
+
+    const createTrackedEl = (tag, className = '') => {
+        const el = dom.doc.createElement(tag);
+        if (className) el.className = className;
+        el._rect = rect(120, 300);
+        el._writes = 0;
+        const origSetProp = el.style.setProperty.bind(el.style);
+        const origRemoveProp = el.style.removeProperty.bind(el.style);
+        const origSetAttr = el.setAttribute.bind(el);
+        const origRemoveAttr = el.removeAttribute.bind(el);
+        const origGbcr = el.getBoundingClientRect.bind(el);
+        el.style.setProperty = (...args) => {
+            el._writes += 1;
+            el._ops?.push('write');
+            return origSetProp(...args);
+        };
+        el.style.removeProperty = (...args) => {
+            el._writes += 1;
+            el._ops?.push('write');
+            return origRemoveProp(...args);
+        };
+        el.setAttribute = (...args) => {
+            el._writes += 1;
+            if (args[0] !== 'data-wbo-instance-role') el._ops?.push('write');
+            return origSetAttr(...args);
+        };
+        el.removeAttribute = (...args) => {
+            el._writes += 1;
+            if (args[0] !== 'data-wbo-instance-role') el._ops?.push('write');
+            return origRemoveAttr(...args);
+        };
+        el.getBoundingClientRect = () => {
+            el._ops?.push('read-rect');
+            return origGbcr();
+        };
+        el.matches = (sel) => sel === '.select2-dropdown' && el.className.includes('select2-dropdown');
+        el._ops = [];
+        return el;
+    };
+
+    try {
+        clearDropdownMaterialCache();
+        dom.doc.styleSheets = [makeSheet('body .select2-dropdown { background-color: rgb(30, 32, 38); }')];
+
+        let gcsCalls = 0;
+        const opsLog = [];
+        globalThis.getComputedStyle = (el) => {
+            gcsCalls += 1;
+            opsLog.push('read-gcs');
+            const bg = el?.style?.getPropertyValue?.('background-color') || el?.style?.backgroundColor || 'rgb(30, 32, 38)';
+            const color = el?.style?.getPropertyValue?.('color') || el?.style?.color || 'rgb(235, 235, 238)';
+            return {
+                backgroundColor: bg,
+                backgroundImage: 'none',
+                backgroundSize: 'auto',
+                backgroundRepeat: 'repeat',
+                backgroundPosition: '0% 0%',
+                backgroundAttachment: 'scroll',
+                color,
+                webkitTextFillColor: '',
+                opacity: '1',
+                backdropFilter: 'blur(10px)',
+                webkitBackdropFilter: 'blur(10px)',
+                filter: 'none',
+                fontFamily: 'system-ui',
+                getPropertyValue: () => '',
+            };
+        };
+
+        // 1. Ordinary editor dropdown (reference: null): verify read-before-write on miss and 0 reads/writes on hit
+        const root1 = createTrackedEl('span', 'select2-dropdown select2-dropdown--below');
+        root1.dataset.wboInstanceRole = 'editor';
+        const list1 = createTrackedEl('ul', 'select2-results__options');
+        const row1 = createTrackedEl('li', 'select2-results__option');
+        list1.appendChild(row1);
+        root1.appendChild(list1);
+        dom.doc.body.appendChild(root1);
+
+        const sharedOps = [];
+        root1._ops = sharedOps;
+        list1._ops = sharedOps;
+        const origGcsTrack = globalThis.getComputedStyle;
+        globalThis.getComputedStyle = (el) => {
+            sharedOps.push('read-gcs');
+            return origGcsTrack(el);
+        };
+
+        const samples1 = [];
+        const dispose1 = ensureDropdownSurface(root1, list1, (s) => samples1.push(s), { observe: false });
+        assert.ok(gcsCalls > 0, 'first open must sample via getComputedStyle');
+        assert.equal(samples1[0]?.cacheHit, false);
+
+        // Verify read-before-write separation: once the write phase begins on the miss path, no layout/style reads interleave.
+        // (Exclude the initial removeAttribute/setAttribute probe of data-wbo-instance-role.)
+        const firstWriteAfterRead = sharedOps.findIndex((op, i) => op === 'write' && sharedOps.slice(i + 1).includes('read-gcs'));
+        assert.equal(firstWriteAfterRead, -1, `expected zero getComputedStyle reads after writes, got ops: ${sharedOps.join(',')}`);
+
+        // Calling refresh() again while open with unchanged theme -> 0 gcs, 0 DOM writes, 0 rect reads
+        const gcsAfter1 = gcsCalls;
+        const writesAfter1 = root1._writes + list1._writes;
+        sharedOps.length = 0;
+        dispose1.refresh();
+        assert.equal(gcsCalls, gcsAfter1, 'redundant refresh on open dropdown must perform 0 getComputedStyle calls');
+        assert.equal(root1._writes + list1._writes, writesAfter1, 'redundant refresh must perform 0 DOM writes');
+        assert.equal(sharedOps.filter((op) => op === 'read-rect').length, 0, 'redundant refresh must perform 0 getBoundingClientRect calls');
+        assert.equal(samples1[1]?.cacheHit, true);
+
+        // Re-opening a NEW dropdown node under the same theme -> 0 gcs, identical vars & metadata
+        const root2 = createTrackedEl('span', 'select2-dropdown select2-dropdown--above');
+        root2.dataset.wboInstanceRole = 'editor';
+        const list2 = createTrackedEl('ul', 'select2-results__options');
+        root2.appendChild(list2);
+        dom.doc.body.appendChild(root2);
+        const samples2 = [];
+        const dispose2 = ensureDropdownSurface(root2, list2, (s) => samples2.push(s), { observe: false });
+        assert.equal(gcsCalls, gcsAfter1, 're-open under unchanged theme must perform 0 getComputedStyle calls');
+        assert.equal(samples2[0]?.cacheHit, true);
+        assert.equal(root2.style.getPropertyValue('--wbo-dropdown-shell-base'), root1.style.getPropertyValue('--wbo-dropdown-shell-base'));
+        assert.equal(root2.style.getPropertyValue('--wbo-dropdown-ink'), root1.style.getPropertyValue('--wbo-dropdown-ink'));
+        assert.equal(root2.dataset.wboSampledTone, root1.dataset.wboSampledTone);
+        assert.deepEqual(root2._wboDropdownPanelSource, root1._wboDropdownPanelSource);
+
+        // dispose.refresh({ force: true }) bypasses cache and re-samples
+        const gcsBeforeForce = gcsCalls;
+        dispose2.refresh({ force: true });
+        assert.ok(gcsCalls > gcsBeforeForce, 'force: true must bypass cache and re-sample');
+        assert.equal(samples2[1]?.cacheHit, false);
+
+        dispose1();
+        dispose2();
+
+        // 2. Surface WITH reference callback: second open skips reference() AND getComputedStyle()
+        let refCalls = 0;
+        const makeRef = () => {
+            refCalls += 1;
+            const refRoot = createTrackedEl('div', 'ref-root');
+            const refList = createTrackedEl('ul', 'ref-list');
+            return { root: refRoot, list: refList, dispose() {} };
+        };
+        const rA = createTrackedEl('div', 'wbo-mp-popover');
+        const lA = createTrackedEl('ul', 'wbo-mp-list');
+        const dA = ensureDropdownSurface(rA, lA, null, { observe: false, reference: makeRef });
+        assert.equal(refCalls, 1, 'first open with reference calls reference() once');
+        const gcsAfterRefA = gcsCalls;
+
+        const rB = createTrackedEl('div', 'wbo-mp-popover');
+        const lB = createTrackedEl('ul', 'wbo-mp-list');
+        const dB = ensureDropdownSurface(rB, lB, null, { observe: false, reference: makeRef });
+        assert.equal(refCalls, 1, 'second open under same theme skips reference() probe');
+        assert.equal(gcsCalls, gcsAfterRefA, 'second open under same theme skips getComputedStyle()');
+
+        // CSSOM rule change invalidates cache and calls reference() again
+        dom.doc.styleSheets = [makeSheet('body .select2-dropdown { background-color: rgb(240, 238, 232); }')];
+        dB.refresh();
+        assert.equal(refCalls, 2, 'CSSOM change invalidates surface cache and re-probes reference()');
+        assert.ok(gcsCalls > gcsAfterRefA);
+
+        // clearDropdownMaterialCache() invalidates cache and calls reference() again
+        clearDropdownMaterialCache();
+        const gcsBeforeClear = gcsCalls;
+        dB.refresh();
+        assert.equal(refCalls, 3, 'clearDropdownMaterialCache invalidates surface cache');
+        assert.ok(gcsCalls > gcsBeforeClear);
+
+        dA();
+        dB();
+    } finally {
+        clearDropdownMaterialCache();
+        globalThis.getComputedStyle = origGcs;
+        dom.restore();
+    }
 });

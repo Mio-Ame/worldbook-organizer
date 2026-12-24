@@ -293,8 +293,9 @@ export function enhanceOpenEditorDropdown() {
         && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage
         && ((!ownEditorShell.opaque && hasHostGlassBackdrop(surfaceContext))
             || (ownEditorShell.isDarkFallback && isLightFrostedHostContext(surfaceContext)));
-    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
+    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, (sample) => {
         syncWorldbookPickerFont(dropdownEl, selectEl);
+        if (sample?.cacheHit && !isDiagnosticSnapshotEnabled()) return;
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, {
         fontSource: selectEl,

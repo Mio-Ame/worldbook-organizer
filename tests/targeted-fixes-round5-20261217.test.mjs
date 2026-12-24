@@ -124,7 +124,8 @@ test('capDropdownBackdrop caps only oversized blur on iOS/coarse pointer and kee
     assert.equal(capDropdownBackdrop('blur(26px) saturate(1.4)', false), 'blur(26px) saturate(1.4)');
     assert.equal(capDropdownBackdrop('none', true), 'none');
     const barMount = read('src/native-filter/bar-mount.js');
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
+    assert.match(barMount, /const cappedShellBackdrop = capDropdownBackdrop\(shellBackdrop\) \|\| 'none';/);
+    assert.match(barMount, /setStyleIfChanged\(root, '--wbo-dropdown-shell-backdrop', cappedShellBackdrop\);/);
 });
 
 test('dropdown material cache hits apply snapshots without reference sampling and invalidates on theme changes', () => {

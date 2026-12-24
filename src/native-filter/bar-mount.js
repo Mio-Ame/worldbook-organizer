@@ -556,14 +556,16 @@ function fnv1aHash(hash, text) {
 }
 
 /** Lightweight zero-DOM fingerprint for inline CSSOM rule edits and root paint shifts. */
-function cssomSheetSignature() {
+function cssomSheetSignature({ includeComputedRoot = true } = {}) {
     let hash = 2166136261;
     const doc = globalThis.document;
     if (!doc) return '';
-    for (const el of [doc.documentElement, doc.body]) {
-        if (!el) continue;
-        const style = getComputedStyle(el);
-        hash = fnv1aHash(hash, `${style.filter}|${style.backgroundColor}|${style.color}|`);
+    if (includeComputedRoot) {
+        for (const el of [doc.documentElement, doc.body]) {
+            if (!el) continue;
+            const style = getComputedStyle(el);
+            hash = fnv1aHash(hash, `${style.filter}|${style.backgroundColor}|${style.color}|`);
+        }
     }
     const sheets = doc.styleSheets;
     if (sheets) {
@@ -651,8 +653,152 @@ export function cacheDropdownMaterial(cacheKey, snapshot) {
     }
 }
 
+const surfaceRefreshCaches = new WeakMap();
+const SURFACE_REFRESH_CACHE_LIMIT = 24;
+let _surfaceCacheEpoch = 0;
+
+const ROOT_INLINE_PAINT_PROPS = [
+    'background-color', 'background-image', 'background-size', 'background-repeat',
+    'background-position', 'background-attachment', 'color', 'opacity',
+    'backdrop-filter', '-webkit-backdrop-filter', 'filter',
+];
+
+const LIST_INLINE_PAINT_PROPS = [
+    'color', 'background-image', 'backdrop-filter', '-webkit-backdrop-filter',
+];
+
+const DOC_INLINE_FALLBACK_PROPS = [
+    ...ROOT_INLINE_PAINT_PROPS,
+    '--SmartThemeBlurTintColor', '--SmartThemeBodyColor', '--SmartThemeBorderColor',
+    '--SmartThemeChatTintColor',
+];
+
+function getSurfaceRefreshCacheMap() {
+    const doc = globalThis.document;
+    if (!doc || typeof doc !== 'object') return null;
+    let map = surfaceRefreshCaches.get(doc);
+    if (!map) {
+        map = new Map();
+        surfaceRefreshCaches.set(doc, map);
+    }
+    return map;
+}
+
+function getCachedSurfaceRefresh(cacheKey) {
+    if (!cacheKey) return null;
+    const map = getSurfaceRefreshCacheMap();
+    if (!map) return null;
+    return map.get(cacheKey) || null;
+}
+
+function cacheSurfaceRefresh(cacheKey, snapshot) {
+    if (!cacheKey || !snapshot) return;
+    const map = getSurfaceRefreshCacheMap();
+    if (!map) return;
+    if (map.has(cacheKey)) map.delete(cacheKey);
+    map.set(cacheKey, snapshot);
+    while (map.size > SURFACE_REFRESH_CACHE_LIMIT) {
+        map.delete(map.keys().next().value);
+    }
+}
+
+function readInlineStyleSig(el, props = null) {
+    const s = el?.style;
+    if (!s) return '';
+    if (!props && typeof s.cssText === 'string' && s.cssText) return s.cssText;
+    const list = props || DOC_INLINE_FALLBACK_PROPS;
+    if (typeof s.getPropertyValue !== 'function') return '';
+    let out = '';
+    for (const p of list) {
+        const v = s.getPropertyValue(p);
+        if (v) out += `${p}:${v};`;
+    }
+    return out;
+}
+
+function readHostThemeName() {
+    try {
+        const raw = globalThis.SillyTavern?.getContext?.()?.powerUserSettings?.theme
+            ?? globalThis.power_user?.theme
+            ?? '';
+        return typeof raw === 'string' ? raw : String(raw?.name || '');
+    } catch {
+        return '';
+    }
+}
+
+function stripTransientDropdownClasses(className) {
+    return String(className || '')
+        .replace(/\bselect2-dropdown--(?:above|below)\b/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function readNodeThemeAttr(el) {
+    if (!el) return '';
+    return el.getAttribute?.('data-theme') || el.dataset?.theme || '';
+}
+
+function buildSurfaceRefreshCacheKey({
+    root,
+    list,
+    fontSource,
+    hasReference,
+    inkContrastFloor,
+    opaqueShellBase,
+    cssomSig,
+    savedListApplied = '',
+}) {
+    const doc = globalThis.document;
+    const docEl = doc?.documentElement;
+    const body = doc?.body;
+    const wi = doc?.getElementById?.('WorldInfo') || null;
+    const listBgInline = list?.style?.getPropertyValue?.('background-color') || '';
+    const listBgKey = listBgInline && listBgInline !== savedListApplied ? listBgInline : '';
+    const fontKey = fontSource?.isConnected
+        ? [
+            fontSource.tagName || '',
+            fontSource.id || '',
+            fontSource.className || '',
+            fontSource.style?.fontFamily || '',
+            fontSource.parentElement?.style?.fontFamily || '',
+        ].join('^')
+        : '';
+    return [
+        _surfaceCacheEpoch,
+        readHostThemeName(),
+        docEl?.className || '',
+        readNodeThemeAttr(docEl),
+        readInlineStyleSig(docEl),
+        body?.className || '',
+        readNodeThemeAttr(body),
+        readInlineStyleSig(body),
+        wi?.className || '',
+        readNodeThemeAttr(wi),
+        readInlineStyleSig(wi, ROOT_INLINE_PAINT_PROPS),
+        root?.tagName || '',
+        root?.dataset?.wboInstanceRole || '',
+        root?.dataset?.wboPalette || '',
+        root?.dataset?.wboTheme || '',
+        stripTransientDropdownClasses(root?.className),
+        readInlineStyleSig(root, ROOT_INLINE_PAINT_PROPS),
+        list?.id || '',
+        String(list?.className || ''),
+        listBgKey,
+        readInlineStyleSig(list, LIST_INLINE_PAINT_PROPS),
+        fontKey,
+        hasReference ? '1' : '0',
+        opaqueShellBase ? '1' : '0',
+        String(inkContrastFloor),
+        cssomSig,
+    ].join('|');
+}
+
 export function clearDropdownMaterialCache() {
     dropdownMaterialCache.clear();
+    const map = getSurfaceRefreshCacheMap();
+    if (map) map.clear();
+    _surfaceCacheEpoch += 1;
 }
 
 function captureDropdownMaterialSnapshot(root, extra = {}) {
@@ -674,7 +820,41 @@ function captureDropdownMaterialSnapshot(root, extra = {}) {
     return { styles, priorities, attributes, ...extra };
 }
 
+function setStyleIfChanged(el, property, value, priority = '') {
+    if (!el?.style) return false;
+    const current = el.style.getPropertyValue(property) || '';
+    const currentPriority = el.style.getPropertyPriority?.(property) || '';
+    if (current === value && currentPriority === priority) return false;
+    el.style.setProperty(property, value, priority);
+    return true;
+}
+
+function removeStyleIfPresent(el, property) {
+    if (!el?.style) return false;
+    if (!(el.style.getPropertyValue(property) || '')) return false;
+    el.style.removeProperty(property);
+    return true;
+}
+
+function applyInnerBackdropEls(root, innerBackdrop) {
+    let changed = false;
+    const backdropEls = root.querySelectorAll?.('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
+    if (!backdropEls) return false;
+    const apply = Boolean(innerBackdrop?.apply && innerBackdrop?.value);
+    backdropEls.forEach((el) => {
+        if (apply) {
+            if (setStyleIfChanged(el, '-webkit-backdrop-filter', innerBackdrop.value, 'important')) changed = true;
+            if (setStyleIfChanged(el, 'backdrop-filter', innerBackdrop.value, 'important')) changed = true;
+        } else {
+            if (removeStyleIfPresent(el, '-webkit-backdrop-filter')) changed = true;
+            if (removeStyleIfPresent(el, 'backdrop-filter')) changed = true;
+        }
+    });
+    return changed;
+}
+
 function applyDropdownMaterialSnapshot(root, list, snapshot, { opaqueShellBase = false } = {}) {
+    let changed = false;
     const styles = snapshot?.styles || {};
     const priorities = snapshot?.priorities || {};
     const uncheckedDetected = snapshot?.uncheckedDetected !== false;
@@ -682,40 +862,65 @@ function applyDropdownMaterialSnapshot(root, list, snapshot, { opaqueShellBase =
         if (!uncheckedDetected && property === '--wbo-dropdown-control-outline') continue;
         const value = property === '--wbo-dropdown-shell-backdrop'
             ? capDropdownBackdrop(styles[property]) : styles[property];
-        const current = root.style.getPropertyValue(property) || '';
         if (value) {
-            if (current !== value || (root.style.getPropertyPriority?.(property) || '') !== (priorities[property] || '')) {
-                root.style.setProperty(property, value, priorities[property] || '');
-            }
-        } else if (current) root.style.removeProperty(property);
+            if (setStyleIfChanged(root, property, value, priorities[property] || '')) changed = true;
+        } else if (removeStyleIfPresent(root, property)) {
+            changed = true;
+        }
     }
-    if (opaqueShellBase && snapshot?.opaqueBase) root.style.setProperty('--wbo-dropdown-shell-opaque-base', snapshot.opaqueBase);
-    else root.style.removeProperty('--wbo-dropdown-shell-opaque-base');
+    if (opaqueShellBase && snapshot?.opaqueBase) {
+        if (setStyleIfChanged(root, '--wbo-dropdown-shell-opaque-base', snapshot.opaqueBase)) changed = true;
+    } else if (removeStyleIfPresent(root, '--wbo-dropdown-shell-opaque-base')) {
+        changed = true;
+    }
     const needsSharedCover = list?.id === 'wbo-pop-list'
         || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole);
     if (needsSharedCover && !snapshot?.hasHostGlass && snapshot?.sharedHeadCover) {
-        root.style.setProperty('--wbo-shared-head-cover', snapshot.sharedHeadCover);
-    } else root.style.removeProperty('--wbo-shared-head-cover');
+        if (setStyleIfChanged(root, '--wbo-shared-head-cover', snapshot.sharedHeadCover)) changed = true;
+    } else if (removeStyleIfPresent(root, '--wbo-shared-head-cover')) {
+        changed = true;
+    }
     const attributes = snapshot?.attributes || {};
     for (const attribute of DROPDOWN_MATERIAL_ATTRS) {
         if (!uncheckedDetected && attribute.startsWith('data-wbo-unchecked-')) continue;
         const current = root.getAttribute?.(attribute);
         if (Object.prototype.hasOwnProperty.call(attributes, attribute)) {
-            if (current !== attributes[attribute]) root.setAttribute(attribute, attributes[attribute]);
-        } else if (current !== null && current !== undefined) root.removeAttribute(attribute);
+            if (current !== attributes[attribute]) {
+                root.setAttribute(attribute, attributes[attribute]);
+                changed = true;
+            }
+        } else if (current !== null && current !== undefined) {
+            root.removeAttribute(attribute);
+            changed = true;
+        }
     }
     if (root.dataset) {
         if (Object.prototype.hasOwnProperty.call(attributes, 'data-wbo-sampled-tone')) {
             if (root.dataset.wboSampledTone !== attributes['data-wbo-sampled-tone']) {
                 root.dataset.wboSampledTone = attributes['data-wbo-sampled-tone'];
+                changed = true;
             }
-        } else delete root.dataset.wboSampledTone;
+        } else if (Object.prototype.hasOwnProperty.call(root.dataset, 'wboSampledTone')) {
+            delete root.dataset.wboSampledTone;
+            changed = true;
+        }
     }
     if (list && snapshot?.listBackground?.value) {
-        list.style.setProperty('background-color', snapshot.listBackground.value, snapshot.listBackground.priority || 'important');
+        if (setStyleIfChanged(list, 'background-color', snapshot.listBackground.value, snapshot.listBackground.priority || 'important')) {
+            changed = true;
+        }
     }
+    if (snapshot?.innerBackdrop !== undefined) {
+        if (applyInnerBackdropEls(root, snapshot.innerBackdrop)) changed = true;
+    }
+    if (snapshot?.surfaceImage) root._wboDropdownSurfaceImage = { ...snapshot.surfaceImage };
+    if (snapshot?.shellImage) root._wboDropdownShellImage = { ...snapshot.shellImage };
+    if (Object.prototype.hasOwnProperty.call(snapshot || {}, 'panelSource')) root._wboDropdownPanelSource = snapshot.panelSource;
+    if (Object.prototype.hasOwnProperty.call(snapshot || {}, 'contrastReference')) root._wboDropdownContrastReference = snapshot.contrastReference;
+    if (Object.prototype.hasOwnProperty.call(snapshot || {}, 'surfaceSource')) root._wboDropdownSurfaceSource = snapshot.surfaceSource;
     if (uncheckedDetected) root._wboUncheckedDetected = true;
     else if (!root._wboUncheckedDetected) root._wboUncheckedDetected = false;
+    return changed;
 }
 
 /** Cap only the expensive shell blur radius on iOS/coarse-pointer devices; keep other filter functions. */
@@ -729,8 +934,8 @@ export function capDropdownBackdrop(filter, mobile = Boolean(
         (match, radius) => Number(radius) > 16 ? 'blur(14px)' : match);
 }
 
-/** Lock the non-fixed shell background to the viewport space available when the Select2 opens. */
-export function syncDropdownBackgroundLockHeight(root) {
+/** Pure read-only measurement for the Select2 shell background lock height. */
+export function measureDropdownBackgroundLockHeight(root) {
     if (!root?.matches?.('.select2-dropdown')) return '';
     let height = 420;
     try {
@@ -743,8 +948,14 @@ export function syncDropdownBackgroundLockHeight(root) {
             if (Number.isFinite(available) && available > 0) height = Math.max(120, Math.floor(available));
         }
     } catch { /* fall back to 420px */ }
-    const value = `${Math.round(height)}px`;
-    root.style.setProperty('--wbo-dropdown-bg-lock-h', value);
+    return `${Math.round(height)}px`;
+}
+
+/** Lock the non-fixed shell background to the viewport space available when the Select2 opens. */
+export function syncDropdownBackgroundLockHeight(root) {
+    const value = measureDropdownBackgroundLockHeight(root);
+    if (!value) return '';
+    setStyleIfChanged(root, '--wbo-dropdown-bg-lock-h', value);
     return value;
 }
 
@@ -796,10 +1007,78 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         }
         saved = null;
     };
-    const refresh = () => {
+    let lastLockViewportHeight = 0;
+    const refresh = ({ force = false } = {}) => {
+        const cssomSig = cssomSheetSignature({ includeComputedRoot: false });
+        const fastKey = buildSurfaceRefreshCacheKey({
+            root,
+            list,
+            fontSource,
+            hasReference: Boolean(reference),
+            inkContrastFloor,
+            opaqueShellBase,
+            cssomSig,
+            savedListApplied: saved?.applied || '',
+        });
+        const cachedFast = !force ? getCachedSurfaceRefresh(fastKey) : null;
+        if (cachedFast) {
+            lastMaterialCacheKey = cachedFast.materialCacheKey || lastMaterialCacheKey;
+            lastMaterialExtra = {
+                opaqueBase: cachedFast.opaqueBase,
+                sharedHeadCover: cachedFast.sharedHeadCover,
+                hasHostGlass: cachedFast.hasHostGlass,
+                listBackground: cachedFast.listBackground,
+                uncheckedSurface: cachedFast.uncheckedSurface,
+            };
+            lastUncheckedSurface = cachedFast.uncheckedSurface || null;
+            lastExternalFontSignature = cachedFast.externalFontSignature ?? lastExternalFontSignature;
+            lastExternalPaintSignature = cachedFast.externalPaintSignature ?? lastExternalPaintSignature;
+            lastCssomSignature = cachedFast.cssomFullSignature ?? lastCssomSignature;
+            if (cachedFast.listBackground?.value && !saved) {
+                const curBg = list.style.getPropertyValue('background-color') || '';
+                const curPrio = list.style.getPropertyPriority?.('background-color') || '';
+                if (curBg !== cachedFast.listBackground.value || curPrio !== (cachedFast.listBackground.priority || 'important')) {
+                    saved = {
+                        applied: cachedFast.listBackground.value,
+                        value: curBg,
+                        priority: curPrio,
+                    };
+                }
+            }
+            const changed = applyDropdownMaterialSnapshot(root, list, cachedFast, { opaqueShellBase });
+            let lockChanged = false;
+            if (root.matches?.('.select2-dropdown')) {
+                const vpH = Number(globalThis.innerHeight || document?.documentElement?.clientHeight || 0);
+                const curLock = root.style.getPropertyValue('--wbo-dropdown-bg-lock-h') || '';
+                if (!curLock || (vpH > 0 && vpH !== lastLockViewportHeight)) {
+                    const nextLock = measureDropdownBackgroundLockHeight(root);
+                    if (nextLock && setStyleIfChanged(root, '--wbo-dropdown-bg-lock-h', nextLock)) {
+                        lockChanged = true;
+                    }
+                    lastLockViewportHeight = vpH;
+                }
+            }
+            root._wboDropdownMaterialReference = cachedFast.materialReference
+                ? { ...cachedFast.materialReference, cacheHit: true }
+                : { kind: 'surface-cache', usable: true, cacheHit: true };
+            if (changed || !root._wboTypographyEpoch) {
+                root._wboTypographyEpoch = (root._wboTypographyEpoch || 0) + 1;
+                if (list && list !== root) list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
+            }
+            onChange?.({
+                root, list, probe: list, surface: null, image: null, shellPaint: null, shellImage: null,
+                shellBackdrop: '', listBackdrop: '', shellInk: root.style.getPropertyValue('--wbo-dropdown-shell-ink'),
+                backdrop: '', referenceRoot: null, referenceList: null, referenceRootStyle: null, referenceListStyle: null,
+                hasUsableMaterial: Boolean(cachedFast.hasUsableMaterial), referenceKind: 'surface-cache', cacheHit: true,
+            });
+            if (changed || lockChanged) root._wboRefreshToolbarSurface?.();
+            return;
+        }
         restore();
         lastExternalFontSignature = externalFontSignature();
-        if (root.matches?.('.select2-dropdown')) syncDropdownBackgroundLockHeight(root);
+        // READ PHASE: measure lock height and all computed styles before mutating DOM styles.
+        const measuredLockHeight = root.matches?.('.select2-dropdown') ? measureDropdownBackgroundLockHeight(root) : '';
+        const measuredViewportHeight = Number(globalThis.innerHeight || document?.documentElement?.clientHeight || 0);
         // A body-mounted picker cannot inherit the host Select2 material through its ancestors.
         // Sample a connected host dropdown when available, otherwise let the caller provide a
         // short-lived, structurally equivalent theme probe. The target still owns all writes.
@@ -879,25 +1158,40 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                     uncheckedSurface: cachedSnapshot.uncheckedSurface,
                 };
                 lastUncheckedSurface = cachedSnapshot.uncheckedSurface || null;
-                if (referenceSurface.cachedSnapshot.listBackground?.value) {
+                if (cachedSnapshot.listBackground?.value) {
                     saved = {
-                        applied: referenceSurface.cachedSnapshot.listBackground.value,
+                        applied: cachedSnapshot.listBackground.value,
                         value: list.style.getPropertyValue('background-color'),
                         priority: list.style.getPropertyPriority('background-color'),
                     };
                 }
-                applyDropdownMaterialSnapshot(root, list, referenceSurface.cachedSnapshot, { opaqueShellBase });
-                root._wboDropdownMaterialReference = {
+                applyDropdownMaterialSnapshot(root, list, cachedSnapshot, { opaqueShellBase });
+                if (measuredLockHeight) {
+                    setStyleIfChanged(root, '--wbo-dropdown-bg-lock-h', measuredLockHeight);
+                    lastLockViewportHeight = measuredViewportHeight;
+                }
+                const materialReference = {
                     kind: 'host-material-cache', usable: true, cacheHit: true,
                     context: referenceSurface.context || null,
                 };
+                root._wboDropdownMaterialReference = materialReference;
                 root._wboTypographyEpoch = (root._wboTypographyEpoch || 0) + 1;
                 if (list && list !== root) list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
-                lastCssomSignature = cssomSheetSignature();
+                const cssomFullSignature = cssomSheetSignature();
+                lastCssomSignature = cssomFullSignature;
+                cacheSurfaceRefresh(fastKey, {
+                    ...cachedSnapshot,
+                    materialCacheKey: lastMaterialCacheKey,
+                    materialReference,
+                    hasUsableMaterial: true,
+                    externalFontSignature: lastExternalFontSignature,
+                    externalPaintSignature: lastExternalPaintSignature,
+                    cssomFullSignature,
+                });
                 onChange?.({ root, list, probe: list, surface: null, image: null, shellPaint: null, shellImage: null,
                     shellBackdrop: '', listBackdrop: '', shellInk: root.style.getPropertyValue('--wbo-dropdown-shell-ink'),
                     backdrop: '', referenceRoot: null, referenceList: null, referenceRootStyle: null, referenceListStyle: null,
-                    hasUsableMaterial: true, referenceKind: 'host-material-cache' });
+                    hasUsableMaterial: true, referenceKind: 'host-material-cache', cacheHit: true });
                 root._wboRefreshToolbarSurface?.();
                 return;
             }
@@ -916,11 +1210,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellStyle = getComputedStyle(sampleRoot);
             const listStyle = getComputedStyle(sampleList);
             const listLayer = colorChannels(listStyle.backgroundColor);
-            let listImage = surfaceImage(sampleList, probe);
+            const listImage = surfaceImage(sampleList, probe);
             const rowStyle = probe !== sampleList ? getComputedStyle(probe) : null;
             const rowLayer = rowStyle ? colorChannels(rowStyle.backgroundColor) : [0, 0, 0, 0];
+            const rowBgImage = rowStyle ? (rowStyle.backgroundImage || 'none') : 'none';
             const rowImage = rowStyle ? {
-                image: rowStyle.backgroundImage || 'none',
+                image: rowBgImage,
                 size: rowStyle.backgroundSize || 'auto',
                 repeat: rowStyle.backgroundRepeat || 'repeat',
                 position: rowStyle.backgroundPosition || '0% 0%',
@@ -979,7 +1274,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 ? hostDarkBodyInk
                 : colorChannels(shellImageFromContext && referenceContextStyle
                     ? referenceContextStyle.color : shellStyle.color);
+            const probeStyle = getComputedStyle(probe);
             const glass = hasGlassBlur(probe) || hasGlassBlur(sampleList) || hasGlassBlur(sampleRoot, shellBackdrop);
+            let pendingListBg = null;
             if (referenceUsable) {
                 // Keep host shell, list, and row layers distinct. Use a composite only for ink
                 // contrast; never bake that composite back into a transparent host results list.
@@ -990,64 +1287,45 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                     // unrelated default .select2-dropdown color underneath the image.
                     surface = shellPaint;
                     readableSurface = shellPaint;
-                } else if (surface[3] < 1) readableSurface = opaqueShellPaint(surface, getComputedStyle(probe));
+                } else if (surface[3] < 1) readableSurface = opaqueShellPaint(surface, probeStyle);
             } else if (paint[3] < 1 && glass) {
                 // G1: preserve the theme's translucent blurred material. Only compensate when
                 // the resulting foreground is unreadable against that same layer.
-                const fg = colorChannels(getComputedStyle(probe).color);
+                const fg = colorChannels(probeStyle.color);
                 // Transparent list paint is not black: place it over the same opaque host shell
                 // backing used for readability compensation before measuring contrast.
                 const effectivePaint = opaqueShellPaint(
                     paint[3] > 0 ? composite(paint, opaqueShellPaint(shellPaint, shellStyle)) : opaqueShellPaint(shellPaint, shellStyle),
-                    getComputedStyle(probe),
+                    probeStyle,
                 );
                 const effectiveForeground = composite(fg, effectivePaint);
                 const levels = [luminance(effectivePaint), luminance(effectiveForeground)];
                 const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
                 if (contrast < 4.5) {
-                    surface = opaqueShellPaint(paint, getComputedStyle(probe));
+                    surface = opaqueShellPaint(paint, probeStyle);
                     readableSurface = surface;
-                    const applied = cssRgb(surface);
-                    saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
-                    list.style.setProperty('background-color', applied, 'important');
+                    pendingListBg = cssRgb(surface);
                 }
             } else if (paint[3] < 1 || otherPaint.some((color) => color[3] < 1)) {
-                surface = opaqueShellPaint(paint, getComputedStyle(probe));
+                surface = opaqueShellPaint(paint, probeStyle);
                 readableSurface = surface;
-                const applied = cssRgb(surface);
-                saved = { applied, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
-                list.style.setProperty('background-color', applied, 'important');
+                pendingListBg = cssRgb(surface);
             }
             // A desktop editor theme can paint only the results, leaving its controls over the
             // underlying host toolbar. Use the existing results color behind that bare shell.
             const sampledHostShellPaint = shellPaint;
-            if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (saved || headLayer[3] > 0)
+            if (root.dataset?.wboInstanceRole === 'editor' && shellPaint[3] === 0 && (pendingListBg || headLayer[3] > 0)
                 && !shellBackdrop && !glass && shellImage.image === 'none' && surface[3] === 1) shellPaint = surface;
             const translucentSharedHeadHost = ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole)
                 && (glass || Boolean(shellBackdrop || listBackdrop || backdrop)
                     || (sampledHostShellPaint[3] < 1 && listLayer[3] < 1 && rowLayer[3] < 1));
             const shellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
-            root.dataset.wboSampledTone = luminance(shellEffectivePaint) < 0.179 ? 'dark' : 'light';
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
-            const shellInk = shellContrast >= 3 && shellForeground[3] > 0 ? cssInkColor(shellForeground)
-                : luminance(shellEffectivePaint) > .179 ? 'rgb(34, 34, 34)' : 'rgb(238, 238, 238)';
             const sampledShellPaintForCallback = shellPaint;
             // WHY: borrowed theme probes provide paint, but the live dropdown owns the actual controls.
             const uncheckedMaterial = uncheckedControlMaterial(list, sampleList === list ? probe : visiblePaintProbe(list), surface);
             lastUncheckedSurface = Array.isArray(surface) ? [...surface] : lastUncheckedSurface;
-            if (uncheckedMaterial.detected) {
-                for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
-                    const attribute = `data-wbo-unchecked-${name}`;
-                    if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-                    else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
-                }
-                if (uncheckedMaterial.color) root.style.setProperty('--wbo-dropdown-control-outline', uncheckedMaterial.color);
-                else root.style.removeProperty('--wbo-dropdown-control-outline');
-                root._wboUncheckedDetected = true;
-            } else if (!root._wboUncheckedDetected) {
-                root._wboUncheckedDetected = false;
-            }
             const bodyNoBlur = Boolean(globalThis.document?.body?.classList?.contains('no-blur'));
             const targetHasMeasuredBlur = [root, probe, list]
                 .some((node) => node && /blur\(/.test(backdropFilterOf(node)));
@@ -1055,10 +1333,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const hasOpaqueShellImage = Boolean(shellImage?.image && shellImage.image !== 'none');
             if (!hasEffectiveGlassBlur && shellPaint[3] < 0.55 && !hasOpaqueShellImage) {
                 shellPaint = opaqueShellPaint(shellPaint, shellStyle);
-                if (surface[3] < 0.55) surface = opaqueShellPaint(surface, getComputedStyle(probe));
+                if (surface[3] < 0.55) surface = opaqueShellPaint(surface, probeStyle);
             }
             const finalShellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
-            root.dataset.wboSampledTone = luminance(finalShellEffectivePaint) < 0.179 ? 'dark' : 'light';
+            const finalSampledTone = luminance(finalShellEffectivePaint) < 0.179 ? 'dark' : 'light';
             const finalVisibleSurface = surface[3] >= 0.99
                 ? surface
                 : surface[3] > 0
@@ -1072,89 +1350,18 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 finalShellEffectivePaint,
                 Math.max(3, inkContrastFloor),
             );
-            root.style.setProperty('--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
-            root.style.setProperty('--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
-            // Exclusion editors can request the sampled shell composited to an opaque RGB paint.
-            // The original sampled texture and alpha variables remain untouched for other popover modes.
-            if (opaqueShellBase) root.style.setProperty('--wbo-dropdown-shell-opaque-base', cssRgb(shellEffectivePaint));
-            else root.style.removeProperty('--wbo-dropdown-shell-opaque-base');
-            root.style.setProperty('--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
-            root.style.setProperty('--wbo-dropdown-list-image', listImage.image);
-            root.style.setProperty('--wbo-dropdown-list-image-size', listImage.size);
-            root.style.setProperty('--wbo-dropdown-list-image-repeat', listImage.repeat);
-            root.style.setProperty('--wbo-dropdown-list-image-position', listImage.position);
-            root.style.setProperty('--wbo-dropdown-list-image-attachment', listImage.attachment);
-            root.style.setProperty('--wbo-dropdown-row-base', rowLayer[3] < 1 ? cssRgba(rowLayer) : cssRgb(rowLayer));
-            root.style.setProperty('--wbo-dropdown-row-image', rowImage.image);
-            root.style.setProperty('--wbo-dropdown-row-image-size', rowImage.size);
-            root.style.setProperty('--wbo-dropdown-row-image-repeat', rowImage.repeat);
-            root.style.setProperty('--wbo-dropdown-row-image-position', rowImage.position);
-            root.style.setProperty('--wbo-dropdown-row-image-attachment', rowImage.attachment);
             const headBaseLayer = translucentSharedHeadHost
                 ? (listLayer[3] > 0 && listLayer[3] < 0.9 ? listLayer : [0, 0, 0, 0])
                 : headLayer;
-            root.style.setProperty('--wbo-dropdown-head-base', headBaseLayer[3] < 1 ? cssRgba(headBaseLayer) : cssRgb(headBaseLayer));
             const hasHostGlass = Boolean(shellBackdrop || listBackdrop || backdrop);
             const blocksOpaqueHeadCover = hasHostGlass || translucentSharedHeadHost;
             const sharedHeadCover = blocksOpaqueHeadCover ? null : cssRgb(composite(headLayer, shellEffectivePaint));
-            if (!blocksOpaqueHeadCover && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
-                // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
-                // opaque cover so scrolling row titles never bleed through behind the group title bar.
-                root.style.setProperty('--wbo-shared-head-cover', sharedHeadCover);
-            } else root.style.removeProperty('--wbo-shared-head-cover');
-            root.style.setProperty('--wbo-dropdown-head-image', headImage?.image || 'none');
-            root.style.setProperty('--wbo-dropdown-head-image-size', headImage?.size || 'auto');
-            root.style.setProperty('--wbo-dropdown-head-image-repeat', headImage?.repeat || 'repeat');
-            root.style.setProperty('--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');
-            root.style.setProperty('--wbo-dropdown-head-image-attachment', headImage?.attachment || 'scroll');
             const rowBackdrop = probe !== sampleList ? backdropFilterOf(probe) : '';
-            root.style.setProperty('--wbo-dropdown-head-backdrop', listBackdrop || rowBackdrop || 'none');
-            root.style.setProperty('--wbo-dropdown-shell-ink', finalShellInk);
-            root.style.setProperty('--wbo-dropdown-shell-backdrop', capDropdownBackdrop(shellBackdrop) || 'none');
-            root.style.setProperty('--wbo-dropdown-list-backdrop', listBackdrop || 'none');
-            const backdropEls = root.querySelectorAll('.select2-search--dropdown, .wbo-global-search, .wbo-search-wrap, .wbo-dd-filter-bar');
-            if (backdrop) {
-                root.style.setProperty('--wbo-dropdown-backdrop', backdrop);
-                // Keep frosted glass single-layer: when the outer dropdown shell already carries a
-                // backdrop-filter, do not stack a second nested blur pass on inner search/filter bars.
-                const applyInnerBackdrop = !capDropdownBackdrop(shellBackdrop);
-                backdropEls.forEach((el) => {
-                    if (applyInnerBackdrop) {
-                        el.style.setProperty('-webkit-backdrop-filter', backdrop, 'important');
-                        el.style.setProperty('backdrop-filter', backdrop, 'important');
-                    } else {
-                        el.style.removeProperty('-webkit-backdrop-filter');
-                        el.style.removeProperty('backdrop-filter');
-                    }
-                });
-            } else {
-                root.style.removeProperty('--wbo-dropdown-backdrop');
-                backdropEls.forEach((el) => {
-                    el.style.removeProperty('-webkit-backdrop-filter');
-                    el.style.removeProperty('backdrop-filter');
-                });
-            }
-            root._wboDropdownSurfaceImage = { ...image };
-            root._wboDropdownShellImage = { ...shellImage };
-            root.style.setProperty('--wbo-dropdown-shell-image', shellImage.image);
-            root.style.setProperty('--wbo-dropdown-shell-image-size', shellImage.size);
-            root.style.setProperty('--wbo-dropdown-shell-image-repeat', shellImage.repeat);
-            root.style.setProperty('--wbo-dropdown-shell-image-position', shellImage.position);
-            root.style.setProperty('--wbo-dropdown-shell-image-attachment', shellImage.attachment);
-            root.style.setProperty('--wbo-dropdown-image', image.image);
-            root.style.setProperty('--wbo-dropdown-image-size', image.size);
-            root.style.setProperty('--wbo-dropdown-image-repeat', image.repeat);
-            root.style.setProperty('--wbo-dropdown-image-position', image.position);
-            root.style.setProperty('--wbo-dropdown-image-attachment', image.attachment);
-            if (root.matches?.('.wbo-mp-popover')) {
-                const hasArtwork = [shellImage, listImage, rowImage, image].some((layer) => layer?.image && layer.image !== 'none');
-                if (hasArtwork) root.setAttribute('data-wbo-artwork-star', '');
-                else root.removeAttribute('data-wbo-artwork-star');
-            }
-            const fixedHostTexture = [image, shellImage, listImage, rowImage, headImage]
-                .some(layer => layer?.image !== 'none' && String(layer?.attachment || '').split(',').some(value => value.trim() === 'fixed'));
-            if (fixedHostTexture) root.setAttribute('data-wbo-fixed-host-texture', '');
-            else root.removeAttribute('data-wbo-fixed-host-texture');
+            const cappedShellBackdrop = capDropdownBackdrop(shellBackdrop) || 'none';
+            const innerBackdrop = {
+                value: backdrop || '',
+                apply: Boolean(backdrop && !capDropdownBackdrop(shellBackdrop)),
+            };
             const sources = [];
             for (let node = probe; node; node = node.parentElement) {
                 const style = getComputedStyle(node);
@@ -1165,7 +1372,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 }
                 if (node === sampleRoot || backgroundColors(style).every(color => color[3] === 1)) break;
             }
-            root._wboDropdownPanelSource = sources;
             const foregroundStyle = getComputedStyle(probe);
             const textFill = foregroundStyle.webkitTextFillColor
                 || (typeof foregroundStyle.getPropertyValue === 'function' ? foregroundStyle.getPropertyValue('-webkit-text-fill-color') : '');
@@ -1183,17 +1389,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 // context's paint. Its image fallback is likewise captured by shellImage.
                 { color: shellPaint, image: shellImage.image },
                 { color: listLayer, image: listImage.image },
-                ...(rowStyle ? [{ color: rowLayer, image: rowStyle.backgroundImage }] : []),
+                ...(rowStyle ? [{ color: rowLayer, image: rowBgImage }] : []),
             ];
             const backingPlan = needsGlassBacking ? glassContrastBacking(foreground, inkContrastFloor, contrastLayers) : null;
             const canApplyGlassBacking = Boolean(backingPlan?.color && root.matches?.('.wbo-mp-popover'));
-            if (canApplyGlassBacking) {
-                root.setAttribute('data-wbo-contrast-backing', '');
-                root.style.setProperty('--wbo-dropdown-contrast-backing', backingPlan.color);
-            } else {
-                root.removeAttribute('data-wbo-contrast-backing');
-                root.style.removeProperty('--wbo-dropdown-contrast-backing');
-            }
             const backingContrast = backingPlan?.minimumContrast ?? contrast;
             const finalInkCandidates = daytimeFrostedOverride
                 ? [hostDarkBodyInk, foreground, contextColorChannels, docBodyToken]
@@ -1201,9 +1400,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const ink = canApplyGlassBacking || (backingPlan && backingPlan.minimumContrast >= inkContrastFloor)
                 ? cssInkColor(foreground)
                 : resolveHighContrastInk(finalInkCandidates, daytimeFrostedOverride ? finalVisibleSurface : readableSurface, inkContrastFloor);
-            root.style.setProperty('--wbo-dropdown-ink', ink);
             const comparisonBaseEstimated = surface[3] < 1 || Boolean(backdrop) || image?.image !== 'none';
-            root._wboDropdownContrastReference = {
+            const contrastReference = {
                 comparisonBase: readableSurface[3] < 1 ? cssRgba(readableSurface) : cssRgb(readableSurface),
                 comparisonBaseEstimated,
                 cssTint: tintReference.cssTint,
@@ -1215,8 +1413,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 backing: canApplyGlassBacking ? { color: backingPlan.color, alpha: Number(backingPlan.alpha.toFixed(3)) } : null,
                 minimumContrastEstimate: Number(backingContrast.toFixed(2)),
             };
-            root._wboDropdownSurfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
-            root._wboDropdownMaterialReference = {
+            const surfaceSource = sources.find((source) => source.color !== 'rgba(0, 0, 0, 0)' || source.image !== 'none') || null;
+            const materialReference = {
                 kind: referenceUsable ? (referenceSurface?.kind || 'host-dropdown') : (referenceSurface ? 'host-unavailable' : 'target'),
                 usable: referenceUsable,
                 hostContext: referenceSurface?.context || null,
@@ -1228,45 +1426,162 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 listBackgroundAttachment: referenceListStyle?.backgroundAttachment || 'scroll',
                 shellBackdrop: referenceRootStyle?.backdropFilter || 'none',
                 rowBackdrop: referenceListStyle?.backdropFilter || 'none',
-                contrastReference: root._wboDropdownContrastReference,
+                contrastReference,
             };
+            const isMpPopover = Boolean(root.matches?.('.wbo-mp-popover'));
+            const hasArtwork = isMpPopover && [shellImage, listImage, rowImage, image].some((layer) => layer?.image && layer.image !== 'none');
+            const fixedHostTexture = [image, shellImage, listImage, rowImage, headImage]
+                .some(layer => layer?.image !== 'none' && String(layer?.attachment || '').split(',').some(value => value.trim() === 'fixed'));
+            const cssomFullSignature = cssomSheetSignature();
+
+            // WRITE PHASE: single batched pass of DOM mutations with zero interleaved layout reads.
+            if (pendingListBg) {
+                saved = { applied: pendingListBg, value: list.style.getPropertyValue('background-color'), priority: list.style.getPropertyPriority('background-color') };
+                list.style.setProperty('background-color', pendingListBg, 'important');
+            }
+            if (measuredLockHeight) {
+                setStyleIfChanged(root, '--wbo-dropdown-bg-lock-h', measuredLockHeight);
+                lastLockViewportHeight = measuredViewportHeight;
+            }
+            if (uncheckedMaterial.detected) {
+                for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
+                    const attribute = `data-wbo-unchecked-${name}`;
+                    if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
+                    else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
+                }
+                if (uncheckedMaterial.color) setStyleIfChanged(root, '--wbo-dropdown-control-outline', uncheckedMaterial.color);
+                else removeStyleIfPresent(root, '--wbo-dropdown-control-outline');
+                root._wboUncheckedDetected = true;
+            } else if (!root._wboUncheckedDetected) {
+                root._wboUncheckedDetected = false;
+            }
+            root.dataset.wboSampledTone = finalSampledTone;
+            setStyleIfChanged(root, '--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
+            setStyleIfChanged(root, '--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
+            // Exclusion editors can request the sampled shell composited to an opaque RGB paint.
+            // The original sampled texture and alpha variables remain untouched for other popover modes.
+            if (opaqueShellBase) setStyleIfChanged(root, '--wbo-dropdown-shell-opaque-base', cssRgb(shellEffectivePaint));
+            else removeStyleIfPresent(root, '--wbo-dropdown-shell-opaque-base');
+            setStyleIfChanged(root, '--wbo-dropdown-list-layer', listLayer[3] < 1 ? cssRgba(listLayer) : cssRgb(listLayer));
+            setStyleIfChanged(root, '--wbo-dropdown-list-image', listImage.image);
+            setStyleIfChanged(root, '--wbo-dropdown-list-image-size', listImage.size);
+            setStyleIfChanged(root, '--wbo-dropdown-list-image-repeat', listImage.repeat);
+            setStyleIfChanged(root, '--wbo-dropdown-list-image-position', listImage.position);
+            setStyleIfChanged(root, '--wbo-dropdown-list-image-attachment', listImage.attachment);
+            setStyleIfChanged(root, '--wbo-dropdown-row-base', rowLayer[3] < 1 ? cssRgba(rowLayer) : cssRgb(rowLayer));
+            setStyleIfChanged(root, '--wbo-dropdown-row-image', rowImage.image);
+            setStyleIfChanged(root, '--wbo-dropdown-row-image-size', rowImage.size);
+            setStyleIfChanged(root, '--wbo-dropdown-row-image-repeat', rowImage.repeat);
+            setStyleIfChanged(root, '--wbo-dropdown-row-image-position', rowImage.position);
+            setStyleIfChanged(root, '--wbo-dropdown-row-image-attachment', rowImage.attachment);
+            setStyleIfChanged(root, '--wbo-dropdown-head-base', headBaseLayer[3] < 1 ? cssRgba(headBaseLayer) : cssRgb(headBaseLayer));
+            if (!blocksOpaqueHeadCover && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
+                // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
+                // opaque cover so scrolling row titles never bleed through behind the group title bar.
+                setStyleIfChanged(root, '--wbo-shared-head-cover', sharedHeadCover);
+            } else removeStyleIfPresent(root, '--wbo-shared-head-cover');
+            setStyleIfChanged(root, '--wbo-dropdown-head-image', headImage?.image || 'none');
+            setStyleIfChanged(root, '--wbo-dropdown-head-image-size', headImage?.size || 'auto');
+            setStyleIfChanged(root, '--wbo-dropdown-head-image-repeat', headImage?.repeat || 'repeat');
+            setStyleIfChanged(root, '--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');
+            setStyleIfChanged(root, '--wbo-dropdown-head-image-attachment', headImage?.attachment || 'scroll');
+            setStyleIfChanged(root, '--wbo-dropdown-head-backdrop', listBackdrop || rowBackdrop || 'none');
+            setStyleIfChanged(root, '--wbo-dropdown-shell-ink', finalShellInk);
+            setStyleIfChanged(root, '--wbo-dropdown-shell-backdrop', cappedShellBackdrop);
+            setStyleIfChanged(root, '--wbo-dropdown-list-backdrop', listBackdrop || 'none');
+            if (backdrop) setStyleIfChanged(root, '--wbo-dropdown-backdrop', backdrop);
+            else removeStyleIfPresent(root, '--wbo-dropdown-backdrop');
+            // Keep frosted glass single-layer: when the outer dropdown shell already carries a
+            // backdrop-filter, do not stack a second nested blur pass on inner search/filter bars.
+            applyInnerBackdropEls(root, innerBackdrop);
+            root._wboDropdownSurfaceImage = { ...image };
+            root._wboDropdownShellImage = { ...shellImage };
+            setStyleIfChanged(root, '--wbo-dropdown-shell-image', shellImage.image);
+            setStyleIfChanged(root, '--wbo-dropdown-shell-image-size', shellImage.size);
+            setStyleIfChanged(root, '--wbo-dropdown-shell-image-repeat', shellImage.repeat);
+            setStyleIfChanged(root, '--wbo-dropdown-shell-image-position', shellImage.position);
+            setStyleIfChanged(root, '--wbo-dropdown-shell-image-attachment', shellImage.attachment);
+            setStyleIfChanged(root, '--wbo-dropdown-image', image.image);
+            setStyleIfChanged(root, '--wbo-dropdown-image-size', image.size);
+            setStyleIfChanged(root, '--wbo-dropdown-image-repeat', image.repeat);
+            setStyleIfChanged(root, '--wbo-dropdown-image-position', image.position);
+            setStyleIfChanged(root, '--wbo-dropdown-image-attachment', image.attachment);
+            if (isMpPopover) {
+                if (hasArtwork) root.setAttribute('data-wbo-artwork-star', '');
+                else root.removeAttribute('data-wbo-artwork-star');
+            }
+            if (fixedHostTexture) root.setAttribute('data-wbo-fixed-host-texture', '');
+            else root.removeAttribute('data-wbo-fixed-host-texture');
+            root._wboDropdownPanelSource = sources;
+            if (canApplyGlassBacking) {
+                root.setAttribute('data-wbo-contrast-backing', '');
+                setStyleIfChanged(root, '--wbo-dropdown-contrast-backing', backingPlan.color);
+            } else {
+                root.removeAttribute('data-wbo-contrast-backing');
+                removeStyleIfPresent(root, '--wbo-dropdown-contrast-backing');
+            }
+            setStyleIfChanged(root, '--wbo-dropdown-ink', ink);
+            root._wboDropdownContrastReference = contrastReference;
+            root._wboDropdownSurfaceSource = surfaceSource;
+            root._wboDropdownMaterialReference = materialReference;
             root._wboTypographyEpoch = (root._wboTypographyEpoch || 0) + 1;
             if (list && list !== root) list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
-            lastCssomSignature = cssomSheetSignature();
+            lastCssomSignature = cssomFullSignature;
+            const listBackground = saved ? {
+                value: list.style.getPropertyValue('background-color'),
+                priority: list.style.getPropertyPriority('background-color') || 'important',
+            } : null;
+            const snapshotExtra = {
+                opaqueBase: cssRgb(shellEffectivePaint),
+                sharedHeadCover,
+                hasHostGlass: blocksOpaqueHeadCover,
+                uncheckedSurface: lastUncheckedSurface,
+                listBackground,
+                innerBackdrop,
+                surfaceImage: { ...image },
+                shellImage: { ...shellImage },
+                panelSource: sources,
+                contrastReference,
+                surfaceSource,
+                materialReference,
+                hasUsableMaterial: referenceUsable,
+                externalFontSignature: lastExternalFontSignature,
+                externalPaintSignature: lastExternalPaintSignature,
+                cssomFullSignature,
+                materialCacheKey: referenceSurface?.cacheKey || '',
+            };
+            const fullSnapshot = captureDropdownMaterialSnapshot(root, {
+                ...snapshotExtra,
+                uncheckedDetected: root._wboUncheckedDetected === true,
+            });
             if (referenceSurface?.cacheKey) {
                 lastMaterialCacheKey = referenceSurface.cacheKey;
                 lastMaterialExtra = {
-                    opaqueBase: cssRgb(shellEffectivePaint),
+                    opaqueBase: snapshotExtra.opaqueBase,
                     sharedHeadCover,
                     hasHostGlass: blocksOpaqueHeadCover,
                     uncheckedSurface: lastUncheckedSurface,
-                    listBackground: saved ? {
-                        value: list.style.getPropertyValue('background-color'),
-                        priority: list.style.getPropertyPriority('background-color') || 'important',
-                    } : null,
+                    listBackground,
                 };
-                const snapshot = captureDropdownMaterialSnapshot(root, {
-                    ...lastMaterialExtra,
-                    uncheckedDetected: root._wboUncheckedDetected === true,
-                });
                 const previous = getCachedDropdownMaterial(referenceSurface.cacheKey);
-                if (!snapshot.uncheckedDetected && previous?.uncheckedDetected) {
-                    snapshot.uncheckedDetected = true;
+                if (!fullSnapshot.uncheckedDetected && previous?.uncheckedDetected) {
+                    fullSnapshot.uncheckedDetected = true;
                     for (const attribute of ['data-wbo-unchecked-before', 'data-wbo-unchecked-after', 'data-wbo-unchecked-control']) {
                         if (Object.prototype.hasOwnProperty.call(previous.attributes || {}, attribute)) {
-                            snapshot.attributes[attribute] = previous.attributes[attribute];
+                            fullSnapshot.attributes[attribute] = previous.attributes[attribute];
                         }
                     }
                     if (previous.styles?.['--wbo-dropdown-control-outline']) {
-                        snapshot.styles['--wbo-dropdown-control-outline'] = previous.styles['--wbo-dropdown-control-outline'];
+                        fullSnapshot.styles['--wbo-dropdown-control-outline'] = previous.styles['--wbo-dropdown-control-outline'];
                     }
-                    snapshot.uncheckedSurface = previous.uncheckedSurface || snapshot.uncheckedSurface;
+                    fullSnapshot.uncheckedSurface = previous.uncheckedSurface || fullSnapshot.uncheckedSurface;
                 }
-                cacheDropdownMaterial(referenceSurface.cacheKey, snapshot);
+                cacheDropdownMaterial(referenceSurface.cacheKey, fullSnapshot);
             }
+            cacheSurfaceRefresh(fastKey, fullSnapshot);
             onChange?.({ root, list, probe, surface, image, shellPaint, sampledShellPaint: sampledShellPaintForCallback, shellImage, shellBackdrop, listBackdrop, shellInk: finalShellInk, backdrop, referenceRoot: referenceUsable ? referenceRoot : null,
                 referenceList: referenceUsable ? referenceList : null, referenceRootStyle, referenceListStyle,
-                hasUsableMaterial: referenceUsable, referenceKind: root._wboDropdownMaterialReference.kind });
+                hasUsableMaterial: referenceUsable, referenceKind: materialReference.kind, cacheHit: false });
             root._wboRefreshToolbarSurface?.();
         } finally {
             referenceSurface?.dispose?.();
@@ -1284,6 +1599,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (material.color) root.style.setProperty('--wbo-dropdown-control-outline', material.color);
         else root.style.removeProperty('--wbo-dropdown-control-outline');
         root._wboUncheckedDetected = true;
+        const surfaceMap = getSurfaceRefreshCacheMap();
+        if (surfaceMap) surfaceMap.clear();
         if (lastMaterialCacheKey) {
             cacheDropdownMaterial(lastMaterialCacheKey, captureDropdownMaterialSnapshot(root, {
                 ...(lastMaterialExtra || {}),
@@ -1314,11 +1631,15 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     };
     let lastRootPaintSignature = rootPaintSignature();
     let refreshFrame = null;
-    const scheduleRefresh = () => {
+    let pendingForceRefresh = false;
+    const scheduleRefresh = (opts) => {
+        if (opts?.force) pendingForceRefresh = true;
         if (refreshFrame !== null) return;
         refreshFrame = globalThis.requestAnimationFrame(() => {
+            const forceNow = pendingForceRefresh;
+            pendingForceRefresh = false;
             refreshFrame = null;
-            refresh();
+            refresh({ force: forceNow });
         });
     };
     const mutationTouchesStyleOrLink = (record) => {
@@ -1344,7 +1665,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
         const headPaintChanged = records.some((record) => headContains(record.target) && mutationTouchesStyleOrLink(record));
         const externalPaintChanged = records.some((record) => record.target !== root && !headContains(record.target));
-        if (rootPaintChanged || headPaintChanged || externalPaintChanged) scheduleRefresh();
+        if (headPaintChanged) clearDropdownMaterialCache();
+        if (rootPaintChanged || headPaintChanged || externalPaintChanged) scheduleRefresh({ force: true });
     }) : null;
     for (const node of [document.documentElement, document.body]) {
         if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
@@ -1362,7 +1684,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (root.hidden || root.style?.display === 'none') return;
         if (root.dataset?.wboPalette && root.dataset.wboPalette !== 'host') return;
         const fontChanged = fontSource ? externalFontSignature() !== lastExternalFontSignature : false;
-        if (fontChanged) scheduleRefresh();
+        if (fontChanged) scheduleRefresh({ force: true });
         const nextCssom = cssomSheetSignature();
         if (!fontChanged && nextCssom === lastCssomSignature) return;
         lastCssomSignature = nextCssom;
@@ -1374,7 +1696,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         try { surface.dispose?.(); } catch { /* ignore */ }
         if (next && next !== lastExternalPaintSignature) {
             lastExternalPaintSignature = next;
-            scheduleRefresh();
+            scheduleRefresh({ force: true });
         }
     }, 4000) : null;
     const dispose = () => {
@@ -1451,7 +1773,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownShellImage;
         delete root.dataset.wboSampledTone;
     };
-    dispose.refresh = refresh;
+    dispose.refresh = (opts) => refresh(opts);
     // WHY: observe:false surfaces (quick hub, host-backed modals) have no observer/timer to
     // self-clean; tracking their DOM closures here would retain detached trees until teardown.
     if (observe) activeDropdownSurfaces.add(dispose);

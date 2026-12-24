@@ -106,24 +106,25 @@ test('host popover font token beats the generic modal font rule', () => {
 test('bar-mount keeps full host backdrop material and only makes the shared head cover opaque without host glass', () => {
     const barMount = read('src/native-filter/bar-mount.js');
     assert.doesNotMatch(barMount, /suppressBackdrop|isLowMemMobile/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-shell-backdrop', capDropdownBackdrop\(shellBackdrop\) \|\| 'none'\);/);
-    assert.match(barMount, /root\.style\.setProperty\('--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
-    assert.match(barMount, /if \(backdrop\) \{\s*root\.style\.setProperty\('--wbo-dropdown-backdrop', backdrop\);/);
+    assert.match(barMount, /setStyleIfChanged\(root, '--wbo-dropdown-head-backdrop', listBackdrop \|\| rowBackdrop \|\| 'none'\);/);
+    assert.match(barMount, /const cappedShellBackdrop = capDropdownBackdrop\(shellBackdrop\) \|\| 'none';/);
+    assert.match(barMount, /setStyleIfChanged\(root, '--wbo-dropdown-shell-backdrop', cappedShellBackdrop\);/);
+    assert.match(barMount, /setStyleIfChanged\(root, '--wbo-dropdown-list-backdrop', listBackdrop \|\| 'none'\);/);
+    assert.match(barMount, /if \(backdrop\) setStyleIfChanged\(root, '--wbo-dropdown-backdrop', backdrop\);/);
     assert.match(barMount, /const hasHostGlass = Boolean\(shellBackdrop \|\| listBackdrop \|\| backdrop\);/);
     assert.match(barMount, /const blocksOpaqueHeadCover = hasHostGlass \|\| translucentSharedHeadHost;/);
     assert.match(barMount, /if \(!blocksOpaqueHeadCover && \(list\.id === 'wbo-pop-list'/);
-    assert.match(barMount, /if \(opaqueShellBase\) root\.style\.setProperty\('--wbo-dropdown-shell-opaque-base', cssRgb\(shellEffectivePaint\)\);\s*else root\.style\.removeProperty\('--wbo-dropdown-shell-opaque-base'\);/);
+    assert.match(barMount, /if \(opaqueShellBase\) setStyleIfChanged\(root, '--wbo-dropdown-shell-opaque-base', cssRgb\(shellEffectivePaint\)\);\s*else removeStyleIfPresent\(root, '--wbo-dropdown-shell-opaque-base'\);/);
     assert.match(barMount, /export function opaqueShellPaint/);
     assert.match(barMount, /const shellEffectivePaint = opaqueShellPaint\(shellPaint, shellStyle\);/);
-    assert.match(barMount, /root\.dataset\.wboSampledTone = luminance\(shellEffectivePaint\) < 0\.179 \? 'dark' : 'light';/);
+    assert.match(barMount, /const finalSampledTone = luminance\(finalShellEffectivePaint\) < 0\.179 \? 'dark' : 'light';/);
     assert.match(barMount, /delete root\.dataset\.wboSampledTone;/);
 });
 
 test('bar-mount derives readable surface and dropdown ink from tone-aware opaqueShellPaint', () => {
     const barMount = read('src/native-filter/bar-mount.js');
-    assert.match(barMount, /readableSurface = opaqueShellPaint\(surface, getComputedStyle\(probe\)\)/);
-    assert.match(barMount, /surface = opaqueShellPaint\(paint, getComputedStyle\(probe\)\)/);
+    assert.match(barMount, /readableSurface = opaqueShellPaint\(surface, probeStyle\)/);
+    assert.match(barMount, /surface = opaqueShellPaint\(paint, probeStyle\)/);
     assert.doesNotMatch(barMount, /composite\(surface, panelColor\(getComputedStyle\(probe\)\)\)/);
     assert.doesNotMatch(barMount, /composite\(paint, panelColor\(getComputedStyle\(probe\)\)\)/);
 });
