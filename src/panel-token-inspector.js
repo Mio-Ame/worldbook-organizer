@@ -1205,6 +1205,14 @@ export function openTokenInspectorModal(opts = {}) {
             return;
         }
 
+        const prevSuspendedByBook = new Map();
+        const prevBookPool = state.books.length > 0 ? state.books : (cacheByMode.preview?.books || []);
+        for (const prevBook of prevBookPool) {
+            if (prevBook?.name && Array.isArray(prevBook.suspendedUids) && prevBook.suspendedUids.length > 0) {
+                prevSuspendedByBook.set(prevBook.name, [...prevBook.suspendedUids]);
+            }
+        }
+
         const loadedBooks = [];
         for (let i = 0; i < targets.length; i += 1) {
             if (!isAlive(seq, signal)) return;
@@ -1256,7 +1264,11 @@ export function openTokenInspectorModal(opts = {}) {
                 entries: counted.entries,
                 summary: summarizeBookEntries(counted.entries, hitUids ? { hitUids } : undefined),
                 isEstimated: counted.isEstimated,
-                suspendedUids: [],
+                suspendedUids: (prevSuspendedByBook.has(meta.name)
+                    && counted.entries.length > 0
+                    && counted.entries.every((e) => e.disabled))
+                    ? [...prevSuspendedByBook.get(meta.name)]
+                    : [],
                 error: '',
             };
             loadedBooks.push(bookRecord);
@@ -1295,6 +1307,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
 
+        suppressSelfWorldInfoUntil = Date.now() + 1500;
         const res = await saveWorldbookEntryPatch(bookName, uid, { disable: nextDisabled });
         if (disposed || !modal.isConnected) return;
         state.pendingKeys.delete(lockKey);
@@ -1325,7 +1338,7 @@ export function openTokenInspectorModal(opts = {}) {
     const handleGlobalBookToggle = (bookName, checked) => {
         const book = findBook(bookName);
         if (!book) return;
-        suppressSelfWorldInfoUntil = Date.now() + 350;
+        suppressSelfWorldInfoUntil = Date.now() + 1500;
         const ok = setGlobalWorldActive(bookName, checked);
         if (!ok) {
             showToast('warning', '当前无法切换全局世界书状态');
@@ -1373,6 +1386,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
 
+        suppressSelfWorldInfoUntil = Date.now() + 1500;
         const res = await batchSetWorldbookEntriesDisabled(bookName, targetUids, !restoring);
         if (disposed || !modal.isConnected) return;
         state.pendingKeys.delete(lockKey);
@@ -1418,7 +1432,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
 
-        suppressSelfWorldInfoUntil = Date.now() + 350;
+        suppressSelfWorldInfoUntil = Date.now() + 1500;
         const res = await unbindExtraWorldbookFromChar(book.charAvatar, book.name, {
             exactCharLoreName: charaFileName(book.charAvatar),
         });

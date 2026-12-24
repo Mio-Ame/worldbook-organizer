@@ -431,3 +431,49 @@ test('unbound old-book writes reacquire the fresh candidate name lock before sav
         dom.restore();
     }
 });
+
+test('P0-1: post-import refresh failure keeps the overwritten worldbook instead of rolling back', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const previousSt = globalThis.SillyTavern;
+    const previousFetch = globalThis.fetch;
+    const avatar = 'post-import-fail.png';
+    const card = { avatar, name: 'Old', data: { name: 'Old', first_mes: 'same', extensions: { world: 'OldBook' } } };
+    const harness = makeReplacementHarness({
+        card,
+        worldbooks: new Map([['OldBook', { entries: { 0: { uid: 0, comment: 'OldEntry', content: 'old body' } } }]]),
+    });
+    const origGetCharacters = harness.ctx.getCharacters;
+    let getCharsCalls = 0;
+    harness.ctx.getCharacters = async () => {
+        getCharsCalls += 1;
+        if (getCharsCalls >= 2) throw new Error('network flake during refresh');
+        return origGetCharacters();
+    };
+    try {
+        const { readReplacementWorldbook, commitReplacementCard } = await import('../src/character-replace-host.js');
+        const incoming = {
+            format: 'json',
+            file: new File([JSON.stringify({ data: { name: 'New' } })], 'new.json'),
+            card: { data: { name: 'New', character_book: { entries: [] } } },
+        };
+        const source = await readReplacementWorldbook(avatar, incoming);
+        const newDraft = { entries: { 0: { uid: 0, comment: 'NewEntry', content: 'new body' } } };
+        let failure;
+        try {
+            await commitReplacementCard(source, incoming, newDraft, { overwriteBoundBook: true });
+        } catch (err) {
+            failure = err;
+        }
+        assert.ok(failure, 'should throw the post-import refresh failure');
+        assert.equal(failure.importSucceeded, true);
+        assert.equal(failure.rolledBack, false);
+        assert.equal(harness.imports, 1);
+        assert.equal(harness.saves, 1, 'must NOT overwrite book a second time to roll back');
+        assert.equal(harness.worldbooks.get('OldBook').entries['0'].comment, 'NewEntry');
+        assert.match(failure.message, /新角色卡与合并世界书.*已写入成功.*手动刷新/);
+    } finally {
+        globalThis.SillyTavern = previousSt;
+        globalThis.fetch = previousFetch;
+        dom.restore();
+    }
+});

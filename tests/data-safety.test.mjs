@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { exportConfigData, importConfigData } from '../src/core/entries.js';
+import { normalizeSettings } from '../src/core/settings.js';
 import {
     getWorldNames,
     isWorldListAuthoritative,
@@ -493,4 +495,47 @@ test('deletePresetPromptGroupWithEntriesDirect removes group and member prompts 
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;
     }
+});
+
+test('P0-4: config export/import round-trips all 7 missing keys and protects custom all-on header tools', () => {
+    const src = normalizeSettings({
+        groups: [{ id: 'g1', name: 'Grp', color: '#4c6ef5' }],
+        stitchDuplicatePolicy: 'skip',
+        autoImportMissingCharBook: true,
+        enhancedScriptMode: 'off',
+        allGroupsExpandLimit: 12,
+        foreignDropdownBar: false,
+        foreignDropdownBarMigrated: true,
+        showForeignComboShortcut: false,
+        managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
+        managerHeaderToolsCompactMigrated: true,
+    });
+    const backupText = JSON.stringify(exportConfigData(src));
+    const dst = normalizeSettings({});
+    const res = importConfigData(dst, backupText);
+    assert.equal(res.ok, true);
+    assert.equal(dst.stitchDuplicatePolicy, 'skip');
+    assert.equal(dst.autoImportMissingCharBook, true);
+    assert.equal(dst.enhancedScriptMode, 'off');
+    assert.equal(dst.allGroupsExpandLimit, 12);
+    assert.equal(dst.foreignDropdownBar, false);
+    assert.equal(dst.showForeignComboShortcut, false);
+    assert.equal(dst.managerHeaderToolsCompactMigrated, true);
+    assert.deepEqual(dst.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
+
+    // Legacy backup carrying managerHeaderTools without managerHeaderToolsCompactMigrated must NOT trigger reset
+    const legacyBackup = JSON.stringify({
+        format: 'worldbook-organizer-backup',
+        version: 1,
+        data: {
+            groups: [],
+            managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
+            foreignDropdownBar: false,
+        },
+    });
+    const dstLegacy = normalizeSettings({});
+    assert.equal(importConfigData(dstLegacy, legacyBackup).ok, true);
+    assert.deepEqual(dstLegacy.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
+    assert.equal(dstLegacy.managerHeaderToolsCompactMigrated, true);
+    assert.equal(dstLegacy.foreignDropdownBar, false);
 });

@@ -479,6 +479,7 @@ export async function commitReplacementCard(source, incoming, newDraft, {
         let writeAttempted = false;
         let wroteBook = false;
         let importAttempted = false;
+        let importSucceeded = false;
         try {
             await host.getCharacters();
             const oldCard = await verifyOldReplacementSource(source);
@@ -506,6 +507,7 @@ export async function commitReplacementCard(source, incoming, newDraft, {
             else await verifyOldReplacementSource(source);
             importAttempted = true;
             const importResult = await importReplacementFile(ctx, source.avatar, prepared, replacementInput.format);
+            importSucceeded = true;
             if (importResult?.replaced === true) {
                 const afterImport = await fetchFullCharacterOnDemand(source.avatar, { fresh: true });
                 const currentName = worldNameOf(afterImport);
@@ -527,7 +529,7 @@ export async function commitReplacementCard(source, incoming, newDraft, {
         } catch (err) {
             let rolledBack = false;
             let rollbackState = '';
-            if (wroteBook && overwriteBoundBook && source?.rawOldBook) {
+            if (wroteBook && overwriteBoundBook && source?.rawOldBook && !importSucceeded) {
                 try {
                     await writeBook(name, source.rawOldBook);
                     rolledBack = true;
@@ -536,13 +538,16 @@ export async function commitReplacementCard(source, incoming, newDraft, {
                     rollbackState = `合并世界书「${name}」已保存，但自动回滚失败，请手动核对（${rollbackErr?.message || rollbackErr}）。`;
                 }
             }
-            const state = rollbackState || (wroteBook
-                ? importAttempted ? `合并世界书「${name}」已保存。` : `合并世界书「${name}」已保存，但角色导入尚未开始。`
-                : writeAttempted ? `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。` : '');
+            const state = importSucceeded
+                ? `新角色卡与合并世界书「${name}」已写入成功，但后续刷新或恢复聊天失败，请手动刷新角色列表或聊天记录：`
+                : (rollbackState || (wroteBook
+                    ? importAttempted ? `合并世界书「${name}」已保存。` : `合并世界书「${name}」已保存，但角色导入尚未开始。`
+                    : writeAttempted ? `世界书「${name}」写入已发起但未能确认，角色导入尚未开始。` : ''));
             const wrapped = new Error(state + (err?.message || '替换结果未确认。') + ' 请核对当前角色和世界书后再操作。');
             wrapped.writeAttempted = writeAttempted;
             wrapped.wroteBook = wroteBook;
             wrapped.importAttempted = importAttempted;
+            wrapped.importSucceeded = importSucceeded;
             wrapped.lorebookFailed = Boolean(err?.lorebookFailed);
             wrapped.rolledBack = rolledBack;
             throw wrapped;

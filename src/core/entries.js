@@ -273,8 +273,16 @@ export function exportConfigData(settings, { favoriteBodiesLookup = null } = {})
             favoriteEntryGroups: cfg.favoriteEntryGroups,
             favoriteEntries,
             managerHeaderTools: cfg.managerHeaderTools,
+            managerHeaderToolsCompactMigrated: cfg.managerHeaderToolsCompactMigrated,
+            autoImportMissingCharBook: cfg.autoImportMissingCharBook,
+            enhancedScriptMode: cfg.enhancedScriptMode,
+            allGroupsExpandLimit: cfg.allGroupsExpandLimit,
+            foreignDropdownBar: cfg.foreignDropdownBar,
+            foreignDropdownBarMigrated: cfg.foreignDropdownBarMigrated,
+            showForeignComboShortcut: cfg.showForeignComboShortcut,
             stitchSkipIdentical: cfg.stitchSkipIdentical,
             stitchConflictMode: cfg.stitchConflictMode,
+            stitchDuplicatePolicy: cfg.stitchDuplicatePolicy,
             stitchCompareDefaultFilter: cfg.stitchCompareDefaultFilter,
         },
     };
@@ -365,8 +373,16 @@ const IMPORTABLE_CONFIG_KEYS = new Set([
     'favoriteEntryGroups',
     'favoriteEntries',
     'managerHeaderTools',
+    'managerHeaderToolsCompactMigrated',
+    'autoImportMissingCharBook',
+    'enhancedScriptMode',
+    'allGroupsExpandLimit',
+    'foreignDropdownBar',
+    'foreignDropdownBarMigrated',
+    'showForeignComboShortcut',
     'stitchSkipIdentical',
     'stitchConflictMode',
+    'stitchDuplicatePolicy',
     'stitchCompareDefaultFilter',
 ]);
 
@@ -406,6 +422,18 @@ export function parseImportConfigPayload(rawPayload, baseSettings = null) {
         (!Object.hasOwn(filteredData, 'sectionOrderVersion') || filteredData.sectionOrderVersion == null)
     ) {
         mergeInput.sectionOrderVersion = 1;
+    }
+    if (
+        Object.hasOwn(filteredData, 'managerHeaderTools') &&
+        !Object.hasOwn(filteredData, 'managerHeaderToolsCompactMigrated')
+    ) {
+        mergeInput.managerHeaderToolsCompactMigrated = true;
+    }
+    if (
+        Object.hasOwn(filteredData, 'foreignDropdownBar') &&
+        !Object.hasOwn(filteredData, 'foreignDropdownBarMigrated')
+    ) {
+        mergeInput.foreignDropdownBarMigrated = true;
     }
     const normalizedData = normalizeSettings(mergeInput);
     return {

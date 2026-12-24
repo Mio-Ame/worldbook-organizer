@@ -497,3 +497,42 @@ test('buildStoredZip handles empty and malformed input safely', () => {
     assert.throws(() => buildStoredZip([]), /没有可导出/);
     assert.throws(() => buildStoredZip([{ filename: 'x.json', data: 'abc' }], { maxBytes: 1 }), /超过上限/);
 });
+
+test('P0-5: rename policy retries up to 8 times on conflict and merges directoryNames into reserved', async () => {
+    const attempts = [];
+    const result = await importWorldbooksSequentially([file('Conflict.json', book('Conflict'))], {
+        policy: 'rename',
+        existingNames: ['Conflict'],
+        saveWorldbook: async (name) => {
+            attempts.push(name);
+            if (attempts.length === 1) {
+                return { ok: false, conflict: true, conflictName: name, directoryNames: ['Conflict', 'Conflict (1)', 'Conflict (2)'] };
+            }
+            if (attempts.length === 2) {
+                return { ok: false, conflict: true, conflictName: name, directoryNames: ['Conflict (3)', 'Conflict (4)'] };
+            }
+            if (attempts.length === 3) {
+                return { ok: false, conflict: true, conflictName: name, directoryNames: ['Conflict (5)'] };
+            }
+            return { ok: true, name };
+        },
+        yieldBetween: false,
+    });
+    assert.deepEqual(attempts, ['Conflict (1)', 'Conflict (3)', 'Conflict (5)', 'Conflict (6)']);
+    assert.equal(result.summary.success, 1);
+    assert.equal(result.summary.renamed, 1);
+    assert.equal(result.results[0].name, 'Conflict (6)');
+
+    let capAttempts = 0;
+    const capped = await importWorldbooksSequentially([file('Loop.json', book('Loop'))], {
+        policy: 'rename',
+        existingNames: ['Loop'],
+        saveWorldbook: async (name) => {
+            capAttempts += 1;
+            return { ok: false, conflict: true, conflictName: name, directoryNames: [name] };
+        },
+        yieldBetween: false,
+    });
+    assert.equal(capAttempts, 9, '1 initial attempt + 8 conflict retries');
+    assert.equal(capped.summary.failed, 1);
+});

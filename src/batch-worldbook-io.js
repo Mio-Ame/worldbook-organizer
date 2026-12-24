@@ -490,13 +490,24 @@ export async function importWorldbooksSequentially(files, {
                     result.status = 'skipped';
                     result.reason = `同名世界书「${saved.conflictName || targetName}」在导入期间出现`;
                 } else if (saved?.conflict && policy === 'rename') {
-                    if (saved.conflictName) reserved.add(saved.conflictName);
-                    targetName = uniqueCaseInsensitiveName(baseName, reserved);
-                    saved = await saveWorldbook(targetName, payload, {
-                        deferRefresh: true,
-                        batchConflictCheck: true,
-                        expectedExistingName: '',
-                    });
+                    for (let attempt = 0; attempt < 8 && saved?.conflict; attempt += 1) {
+                        if (Array.isArray(saved.directoryNames)) {
+                            for (const dirName of saved.directoryNames) {
+                                const cleanDir = String(dirName ?? '').trim();
+                                if (cleanDir) reserved.add(cleanDir);
+                            }
+                        }
+                        if (saved.conflictName) reserved.add(saved.conflictName);
+                        reserved.add(targetName);
+                        const nextName = uniqueCaseInsensitiveName(baseName, reserved);
+                        if (!nextName || lowerName(nextName) === lowerName(targetName)) break;
+                        targetName = nextName;
+                        saved = await saveWorldbook(targetName, payload, {
+                            deferRefresh: true,
+                            batchConflictCheck: true,
+                            expectedExistingName: '',
+                        });
+                    }
                 }
                 if (result.status !== 'pending') {
                     // A concurrent disk conflict resolved to a skip policy.

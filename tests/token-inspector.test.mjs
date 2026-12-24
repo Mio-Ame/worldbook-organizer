@@ -1504,7 +1504,13 @@ test('Token Inspector caches each tab per modal session and invalidates cleanly 
         assert.equal(getFetchCount, afterToggleReads + 1, 'in-modal mutation invalidated last-hit cache');
 
         // WORLDINFO_SETTINGS_UPDATED while on last-hit does NOT re-fetch last-hit, only invalidates preview
-        emit('WORLDINFO_SETTINGS_UPDATED');
+        const origNowCache = Date.now;
+        Date.now = () => origNowCache() + 2000;
+        try {
+            emit('WORLDINFO_SETTINGS_UPDATED');
+        } finally {
+            Date.now = origNowCache;
+        }
         await new Promise((r) => setTimeout(r, 260));
         assert.equal(getFetchCount, afterToggleReads + 1, 'WORLDINFO_SETTINGS_UPDATED does not re-fetch last-hit');
         modal.querySelector('[data-tok-mode="preview"]').click();
@@ -1552,6 +1558,108 @@ test('Token Inspector caches each tab per modal session and invalidates cleanly 
     }
 });
 
+test('P0-2: closing primary bound book preserves suspendedUids across WORLDINFO_SETTINGS_UPDATED auto-refresh', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks, openConfirmDialog } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+    const origDateNow = Date.now;
+
+    const listeners = new Map();
+    const eventSource = {
+        on(ev, fn) {
+            if (!listeners.has(ev)) listeners.set(ev, new Set());
+            listeners.get(ev).add(fn);
+        },
+        off(ev, fn) {
+            listeners.get(ev)?.delete(fn);
+        },
+    };
+    const emit = (ev) => {
+        for (const fn of [...(listeners.get(ev) || [])]) fn();
+    };
+    const payloads = {
+        主绑书: {
+            entries: {
+                1: { uid: 1, comment: 'E1', content: '123456', constant: true, disable: false },
+                2: { uid: 2, comment: 'E2', content: '1234', constant: false, disable: true },
+            },
+        },
+    };
+
+    try {
+        setupWorldInfoDrawer(dom, ['主绑书'], []);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['主绑书'], bindingMap: new Map(), settings });
+        const ctx = {
+            getWorldInfoNames: () => ['主绑书'],
+            getTokenCountAsync: async (t) => String(t).length,
+            extensionSettings: {},
+            eventSource,
+            eventTypes: { WORLDINFO_SETTINGS_UPDATED: 'WORLDINFO_SETTINGS_UPDATED' },
+            characterId: 0,
+            characters: [{ name: '主角', avatar: 'hero.png', data: { extensions: { world: '主绑书' } } }],
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = JSON.parse(init.body || '{}');
+            if (url === '/api/worldinfo/get') {
+                return { ok: true, json: async () => JSON.parse(JSON.stringify(payloads[body.name] || { entries: {} })) };
+            }
+            if (url === '/api/worldinfo/edit') {
+                payloads[body.name] = JSON.parse(JSON.stringify(body.data));
+                return { ok: true, json: async () => ({ ok: true }) };
+            }
+            return { ok: true, json: async () => ({}) };
+        };
+        bindPanelCallbacks({ getState: () => ({ settings, classification, bindingMap: new Map() }), onMutation: async () => {} });
+
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+        const modal = dom.doc.querySelector('.wbo-tok-modal');
+        const primarySwitch = modal.querySelector('[data-tok-book-primary-toggle="主绑书"]');
+        assert.ok(primarySwitch && primarySwitch.checked === true);
+
+        // Close primary bound book and confirm
+        primarySwitch.checked = false;
+        primarySwitch.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+        const confirmBtn = dom.doc.querySelector('[data-wbo-confirm-ok]');
+        assert.ok(confirmBtn, 'confirm dialog opens for suspending primary book');
+        confirmBtn.click();
+        await new Promise((r) => setTimeout(r, 50));
+        assert.equal(payloads.主绑书.entries[1].disable, true);
+        assert.equal(payloads.主绑书.entries[2].disable, true);
+
+        // Fire WORLDINFO_SETTINGS_UPDATED past self-suppression window to force silent loadData rebuild
+        Date.now = () => origDateNow() + 2000;
+        try {
+            emit('WORLDINFO_SETTINGS_UPDATED');
+        } finally {
+            Date.now = origDateNow;
+        }
+        await new Promise((r) => setTimeout(r, 280));
+
+        // Toggle switch back ON -> inherited suspendedUids must restore ONLY UID 1 (not UID 2)
+        const switchAfter = modal.querySelector('[data-tok-book-primary-toggle="主绑书"]');
+        assert.equal(switchAfter.checked, false);
+        assert.equal(switchAfter.disabled, false, 'suspendedUids must survive auto-refresh so switch stays re-enableable');
+        switchAfter.checked = true;
+        switchAfter.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 60));
+        assert.equal(payloads.主绑书.entries[1].disable, false, 'UID 1 restored from inherited suspendedUids');
+        assert.equal(payloads.主绑书.entries[2].disable, true, 'originally disabled UID 2 stays disabled');
+        assert.ok(openConfirmDialog);
+    } finally {
+        Date.now = origDateNow;
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const css = read('styles/83-token-inspector.css');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'zero hardcoded hex colors');
@@ -1559,6 +1667,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
     assert.doesNotMatch(css, /\.wbo-tok-book-btn\.is-restore/, 'obsolete restore button CSS removed');
+    assert.match(css, /@media\s*\(max-width:\s*680px\)\s*\{[\s\S]*?\.wbo-tok-search\s*\{[^}]*font-size:\s*16px;/, 'mobile token search input uses 16px to prevent iOS zoom');
     assert.match(css, /\.wbo-tok-stack-seg\.is-cat-persona,\s*\.wbo-tok-dot\.is-cat-persona/, 'persona category has independent theme-derived color');
     assert.match(css, /@media\s*\(min-width:\s*681px\)/, 'desktop typography uplift media query declared');
     assert.match(css, /\.wbo-modal\.wbo-tok-modal:not\(\.is-resized\)/, 'desktop width rule exempts resized modal');
