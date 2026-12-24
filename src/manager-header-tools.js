@@ -6,14 +6,17 @@ export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
     organize: false,
     combo: false,
     scan: false,
-    dedup: false,
+    dedup: true,
     stitch: true,
 });
 
 export function normalizeManagerHeaderTools(settings) {
     const stored = settings?.managerHeaderTools;
     const hasStoredConfig = stored && typeof stored === 'object' && !Array.isArray(stored);
-    const cfg = hasStoredConfig ? stored : DEFAULT_MANAGER_HEADER_TOOLS;
+    const hasLegacyAllPinnedConfig = hasStoredConfig
+        && settings?.managerHeaderToolsCompactMigrated !== true
+        && MANAGER_HEADER_TOOL_KEYS.every((key) => stored[key] === true);
+    const cfg = hasLegacyAllPinnedConfig || !hasStoredConfig ? DEFAULT_MANAGER_HEADER_TOOLS : stored;
     const normalized = {};
     for (const key of MANAGER_HEADER_TOOL_KEYS) {
         normalized[key] = Object.hasOwn(cfg, key) ? cfg[key] !== false : hasStoredConfig;

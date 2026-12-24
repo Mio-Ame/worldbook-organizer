@@ -171,6 +171,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     mainPanelGlass: false,
     managerBookShortcut: '',
     managerHeaderTools: { ...DEFAULT_MANAGER_HEADER_TOOLS },
+    managerHeaderToolsCompactMigrated: false,
     outsideDropdownFollowHostTheme: true,
     includeExtraCharBooks: true,
     includeEmbeddedNameMatch: true,
@@ -618,8 +619,9 @@ export function normalizeSettings(raw) {
             return true;
         });
 
-    // WHY: A missing setting is the new-install default. Existing stored objects retain their legacy true-by-default fields.
+    // WHY: Normalize from raw storage once so old all-on defaults compact without overwriting partial user choices.
     merged.managerHeaderTools = normalizeManagerHeaderTools(source);
+    merged.managerHeaderToolsCompactMigrated = true;
 
     merged.stitchSkipIdentical = merged.stitchSkipIdentical === true;
     merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';

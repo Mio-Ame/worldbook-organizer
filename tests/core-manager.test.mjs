@@ -9,14 +9,37 @@ import assert from 'node:assert/strict';
 import { SPECIAL_GROUPS, addCustomGroup, buildCharacterBindingIndex, classifyWorldbooks, computeScanPromptState, installMockNativeFilterDom, moveBooksToNamedGroup, normalizeSettings, promoteSectionToTop, readPanelSource, readStyleSource } from './core-prelude.mjs';
 import { resolveManagerHeaderToolPlacement } from '../src/manager-header-tools.js';
 
-test('fresh header settings pin Stitch only and the no-group onboarding temporarily pins Organize', () => {
+test('fresh header settings pin Dedup and Stitch while the no-group onboarding temporarily pins Organize', () => {
     const freshTools = normalizeSettings({}).managerHeaderTools;
-    assert.deepEqual(freshTools, { organize: false, combo: false, scan: false, dedup: false, stitch: true });
-    assert.deepEqual(resolveManagerHeaderToolPlacement({ managerHeaderTools: freshTools }, true).pinned, ['stitch']);
-    assert.deepEqual(resolveManagerHeaderToolPlacement({ managerHeaderTools: freshTools }, false).pinned, ['organize', 'stitch']);
+    assert.deepEqual(freshTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true });
+    const freshSettings = normalizeSettings({});
+    assert.equal(freshSettings.managerHeaderToolsCompactMigrated, true);
+    assert.deepEqual(resolveManagerHeaderToolPlacement(freshSettings, true).pinned, ['dedup', 'stitch']);
+    assert.deepEqual(resolveManagerHeaderToolPlacement(freshSettings, false).pinned, ['organize', 'dedup', 'stitch']);
 
     const legacyTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
     assert.deepEqual(legacyTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
+});
+
+test('legacy all-on header settings migrate once while partial and already-migrated preferences stay intact', () => {
+    const legacyAllOn = normalizeSettings({
+        managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
+    });
+    assert.deepEqual(legacyAllOn.managerHeaderTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true });
+    assert.equal(legacyAllOn.managerHeaderToolsCompactMigrated, true);
+    assert.deepEqual(normalizeSettings(legacyAllOn).managerHeaderTools, legacyAllOn.managerHeaderTools);
+
+    const partial = normalizeSettings({
+        managerHeaderTools: { organize: true, combo: false, scan: true, dedup: true, stitch: true },
+    });
+    assert.deepEqual(partial.managerHeaderTools, { organize: true, combo: false, scan: true, dedup: true, stitch: true });
+    assert.equal(partial.managerHeaderToolsCompactMigrated, true);
+
+    const alreadyMigratedAllOn = normalizeSettings({
+        managerHeaderToolsCompactMigrated: true,
+        managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
+    });
+    assert.deepEqual(alreadyMigratedAllOn.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
 });
 
 test('book menu uses rendered global controls and the live visual viewport', async () => {
@@ -216,8 +239,8 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
             .filter((button) => button.parentElement === toolsRowEl)
             .map((button) => button.getAttribute('data-header-tool'));
         const menuToolKeys = () => [...menuItemsEl.querySelectorAll('[data-header-tool]')].map((button) => button.getAttribute('data-header-tool'));
-        assert.deepEqual(headerToolKeys(), ['stitch']);
-        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'dedup']);
+        assert.deepEqual(headerToolKeys(), ['dedup', 'stitch']);
+        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan']);
         assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="batch-import"]'), 'Import remains in the tools menu');
         assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="open-token-inspector"]'), 'Token occupancy remains in the tools menu');
         assert.equal(toolsRowEl?.hidden, false);
