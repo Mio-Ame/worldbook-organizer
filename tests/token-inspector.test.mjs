@@ -436,6 +436,17 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
         assert.ok(subrow?.querySelector('[data-tok-show-disabled]'));
         assert.ok(subrow?.querySelector('[data-tok-expand-all]'));
 
+        // Sort button toggles between Token 降序 and 默认顺序 with clear titles
+        const sortBtnEl = modal.querySelector('[data-tok-sort]');
+        const sortLabelEl = modal.querySelector('[data-tok-sort-label]');
+        assert.equal(sortLabelEl?.textContent?.trim(), 'Token 降序');
+        assert.equal(sortBtnEl?.getAttribute('title') ?? sortBtnEl?.title, '按 Token 从高到低排列（点击切换为默认顺序）');
+        sortBtnEl?.click();
+        assert.equal(sortLabelEl?.textContent?.trim(), '默认顺序');
+        assert.equal(sortBtnEl?.title, '按世界书挂载顺序与条目原始顺序排列');
+        sortBtnEl?.click();
+        assert.equal(sortLabelEl?.textContent?.trim(), 'Token 降序');
+
         // Dual identity badges: 全局 + 角色附加 shown simultaneously; primary shows 角色主绑
         const dualCard = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === '双身份书');
         const dualBadges = [...dualCard.querySelectorAll('.wbo-tok-badge')].map((b) => b.textContent.trim());
@@ -1392,6 +1403,8 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
     assert.doesNotMatch(css, /\.wbo-tok-book-btn\.is-restore/, 'obsolete restore button CSS removed');
     assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*100200;/, 'elevated overlay z-index declared');
+    assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*6px;[^}]*line-height:\s*1;/, 'disabled toggle vertically centers checkbox');
+    assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle input\[type="checkbox"\]\s*\{[^}]*margin:\s*0;[^}]*flex:\s*0 0 auto;[^}]*vertical-align:\s*middle;/, 'disabled checkbox resets margin and centers vertically');
     assert.match(css, /\.wbo-tok-bar-track\s*\{[^}]*height:\s*2px;/, 'entry bar track is thin 2px');
     assert.match(css, /\.wbo-tok-book-share\s*\{[^}]*height:\s*2px;/, 'book share bar is thin 2px');
     assert.match(css, /\.wbo-tok-entry-num\s*\{[^}]*font-weight:\s*500;/, 'entry token numbers use medium weight');
@@ -1410,6 +1423,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.match(panelJs, /data-tok-search[^>]*spellcheck="false"/, 'search input has spellcheck="false"');
     assert.match(panelJs, /data-tok-open-entry-editor/, 'entry preview exposes lightweight edit jump button');
     assert.doesNotMatch(panelJs, /data-tok-book-suspend|停用本册|'\s*恢复本册\s*'|"\s*恢复本册\s*"/, 'obsolete suspend/restore text button removed');
+    assert.doesNotMatch(panelJs, /'原顺序'/, 'old 原顺序 label replaced by 默认顺序');
     assert.match(panelJs, /closeAllOpenWorldDropdowns\(\)/, 'dismisses open background worldbook dropdowns on open');
     assert.match(panelJs, /wboIcon\(/, 'uses unified wboIcon helper');
 });

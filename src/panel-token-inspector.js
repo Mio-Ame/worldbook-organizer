@@ -275,7 +275,7 @@ export function openTokenInspectorModal(opts = {}) {
                     <button type="button" class="wbo-tok-seg is-blue" data-tok-light="blue">蓝灯常驻</button>
                     <button type="button" class="wbo-tok-seg is-green" data-tok-light="green">绿灯按需</button>
                 </div>
-                <button type="button" class="wbo-btn wbo-tok-sort-btn" data-tok-sort title="切换排序方式">
+                <button type="button" class="wbo-btn wbo-tok-sort-btn" data-tok-sort title="按 Token 从高到低排列（点击切换为默认顺序）">
                     ${wboIcon('move-vertical', 12)}<span data-tok-sort-label>Token 降序</span>
                 </button>
                 <div class="wbo-tok-subrow">
@@ -358,6 +358,7 @@ export function openTokenInspectorModal(opts = {}) {
     const progressFillEl = modal.querySelector('[data-tok-progress-fill]');
     const progressTextEl = modal.querySelector('[data-tok-progress-text]');
     const expandAllBtn = modal.querySelector('[data-tok-expand-all]');
+    const sortBtn = modal.querySelector('[data-tok-sort]');
     const sortLabelEl = modal.querySelector('[data-tok-sort-label]');
     const searchInput = modal.querySelector('[data-tok-search]');
 
@@ -1442,7 +1443,13 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (target.closest('[data-tok-sort]')) {
             state.sortBy = state.sortBy === 'tokens-desc' ? 'original' : 'tokens-desc';
-            if (sortLabelEl) sortLabelEl.textContent = state.sortBy === 'tokens-desc' ? 'Token 降序' : '原顺序';
+            const isDesc = state.sortBy === 'tokens-desc';
+            if (sortLabelEl) sortLabelEl.textContent = isDesc ? 'Token 降序' : '默认顺序';
+            if (sortBtn) {
+                sortBtn.title = isDesc
+                    ? '按 Token 从高到低排列（点击切换为默认顺序）'
+                    : '按世界书挂载顺序与条目原始顺序排列';
+            }
             renderList({ preserveScroll: true });
             return;
         }
