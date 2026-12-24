@@ -235,6 +235,11 @@
     background: var(--wbo-warning-solid);
 }
 
+.wbo-tok-stack-seg.is-cat-persona,
+.wbo-tok-dot.is-cat-persona {
+    background: color-mix(in srgb, var(--wbo-danger-solid) 72%, var(--wbo-info-solid));
+}
+
 .wbo-tok-stack-seg.is-cat-history,
 .wbo-tok-dot.is-cat-history {
     background: var(--wbo-success-solid);
@@ -878,6 +883,79 @@
     padding: 0 2px !important;
     border: 0 !important;
     background: transparent !important;
+}
+
+@media (min-width: 681px) {
+    .wbo-modal.wbo-tok-modal:not(.is-resized) {
+        width: min(760px, calc(100vw - 48px));
+        max-width: min(780px, calc(100vw - 48px));
+    }
+    .wbo-tok-modal .wbo-modal-header h3 {
+        font-size: 15px;
+    }
+    .wbo-tok-book-title {
+        font-size: 14.5px;
+    }
+    .wbo-tok-total-num {
+        font-size: 23px;
+    }
+    .wbo-tok-entry-title,
+    .wbo-tok-entry-preview-text,
+    .wbo-tok-book-total,
+    .wbo-tok-empty {
+        font-size: 13.5px;
+    }
+    .wbo-tok-tab,
+    .wbo-tok-refresh-btn,
+    .wbo-tok-total-label,
+    .wbo-tok-reply-num,
+    .wbo-tok-mounted-meta,
+    .wbo-tok-cat-legend,
+    .wbo-tok-search,
+    .wbo-tok-seg,
+    .wbo-tok-sort-btn,
+    .wbo-tok-modal .wbo-tok-disabled-toggle,
+    .wbo-tok-expand-all-btn,
+    .wbo-tok-entry-num,
+    .wbo-tok-book-btn,
+    .wbo-tok-book-empty,
+    .wbo-tok-entry-preview-hint {
+        font-size: 13px;
+    }
+    .wbo-tok-pill,
+    .wbo-tok-total-unit {
+        font-size: 12.5px;
+    }
+    .wbo-tok-pill small,
+    .wbo-tok-cat-item small,
+    .wbo-tok-est-tag,
+    .wbo-tok-badge,
+    .wbo-tok-book-sub,
+    .wbo-tok-progress-text,
+    .wbo-tok-entry-preview-keys,
+    .wbo-tok-entry-edit-link {
+        font-size: 12px;
+    }
+    .wbo-tok-badge {
+        height: 20px;
+        padding: 0 6px;
+    }
+    .wbo-tok-tab {
+        height: 28px;
+    }
+    .wbo-tok-refresh-btn,
+    .wbo-tok-sort-btn {
+        height: 30px;
+    }
+    .wbo-tok-search {
+        min-height: 30px;
+    }
+    .wbo-tok-seg,
+    .wbo-tok-expand-all-btn,
+    .wbo-tok-book-btn {
+        height: 26px;
+        min-height: 26px;
+    }
 }
 
 @media (max-width: 680px) {

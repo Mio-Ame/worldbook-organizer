@@ -20,7 +20,7 @@ const CJK_CHAR_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900
 /** @type {{ recordedAt: number, items: Array<{ bookName: string, uid: string, tokens?: number }>, keys: Set<string>, totalTokens: number | null, isEstimated: boolean } | null} */
 let _lastActivatedSnapshot = null;
 
-/** @type {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null} */
+/** @type {{ total: number, categories: { worldbook: number, preset: number, character: number, persona: number, history: number, other: number }, hasCharacterSplit: boolean, hasPersonaSplit: boolean, isEstimated: boolean, capturedAt: number } | null} */
 let _lastPromptSnapshot = null;
 
 /** @type {{ tokens: number, isEstimated: boolean, capturedAt: number } | null} */
@@ -235,7 +235,7 @@ export function clearLastActivatedWorldInfo() {
 
 /**
  * Read a defensive copy of the last prompt category breakdown snapshot (numbers only, zero text).
- * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null}
+ * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, persona: number, history: number, other: number }, hasCharacterSplit: boolean, hasPersonaSplit: boolean, isEstimated: boolean, capturedAt: number } | null}
  */
 export function getLastPromptBreakdownSnapshot() {
     if (!_lastPromptSnapshot) return null;
@@ -243,6 +243,7 @@ export function getLastPromptBreakdownSnapshot() {
         total: _lastPromptSnapshot.total,
         categories: { ..._lastPromptSnapshot.categories },
         hasCharacterSplit: Boolean(_lastPromptSnapshot.hasCharacterSplit),
+        hasPersonaSplit: Boolean(_lastPromptSnapshot.hasPersonaSplit),
         isEstimated: Boolean(_lastPromptSnapshot.isEstimated),
         capturedAt: _lastPromptSnapshot.capturedAt,
     };
@@ -304,11 +305,14 @@ const CHARACTER_IDENTIFIERS = new Set([
     'chardescription',
     'charpersonality',
     'scenario',
-    'personadescription',
     'dialogueexamples',
     'charbefore',
     'charafter',
     'character',
+]);
+
+const PERSONA_IDENTIFIERS = new Set([
+    'personadescription',
     'persona',
 ]);
 
@@ -332,16 +336,16 @@ const WORLDBOOK_IDENTIFIERS = new Set([
 ]);
 
 /**
- * Classify a single prompt message into one of the 5 billing categories.
+ * Classify a single prompt message into one of the 6 billing categories.
  *
  * @param {any} msg
  * @param {number} idx
  * @param {{ firstHistoryIdx?: number, lastHistoryIdx?: number }} [bounds]
- * @returns {{ category: 'worldbook' | 'preset' | 'character' | 'history' | 'other', explicitCharacter: boolean }}
+ * @returns {{ category: 'worldbook' | 'preset' | 'character' | 'persona' | 'history' | 'other', explicitCharacter: boolean, explicitPersona: boolean }}
  */
 export function classifyPromptMessage(msg, idx, { firstHistoryIdx = -1, lastHistoryIdx = -1 } = {}) {
     if (!msg || typeof msg !== 'object') {
-        return { category: 'other', explicitCharacter: false };
+        return { category: 'other', explicitCharacter: false, explicitPersona: false };
     }
     const idRaw = String(msg.identifier ?? msg.collectionId ?? '').trim();
     const idLower = idRaw.toLowerCase();
@@ -350,34 +354,37 @@ export function classifyPromptMessage(msg, idx, { firstHistoryIdx = -1, lastHist
     const nameLower = String(msg.name ?? '').trim().toLowerCase();
 
     if (WORLDBOOK_IDENTIFIERS.has(idLower) || /^(?:worldinfo|world_info|wi[_-])/.test(idLower) || srcLower === 'world_info') {
-        return { category: 'worldbook', explicitCharacter: false };
+        return { category: 'worldbook', explicitCharacter: false, explicitPersona: false };
     }
-    if (CHARACTER_IDENTIFIERS.has(idLower) || /^(?:char|persona)(?:$|[_-])/.test(idLower) || srcLower === 'character' || srcLower === 'persona') {
-        return { category: 'character', explicitCharacter: true };
+    if (PERSONA_IDENTIFIERS.has(idLower) || /^persona(?:$|[_-])/.test(idLower) || srcLower === 'persona') {
+        return { category: 'persona', explicitCharacter: false, explicitPersona: true };
+    }
+    if (CHARACTER_IDENTIFIERS.has(idLower) || /^char(?:$|[_-])/.test(idLower) || srcLower === 'character') {
+        return { category: 'character', explicitCharacter: true, explicitPersona: false };
     }
     if (PRESET_IDENTIFIERS.has(idLower) || srcLower === 'preset') {
-        return { category: 'preset', explicitCharacter: false };
+        return { category: 'preset', explicitCharacter: false, explicitPersona: false };
     }
     if (idLower === 'chathistory' || srcLower === 'chat') {
-        return { category: 'history', explicitCharacter: false };
+        return { category: 'history', explicitCharacter: false, explicitPersona: false };
     }
     if (/^(?:extension|depth|author|summary|memory|vector|smart|inject)/.test(idLower) || srcLower === 'extension') {
-        return { category: 'other', explicitCharacter: false };
+        return { category: 'other', explicitCharacter: false, explicitPersona: false };
     }
 
     if (nameLower === 'example_user' || nameLower === 'example_assistant') {
-        return { category: 'character', explicitCharacter: true };
+        return { category: 'character', explicitCharacter: true, explicitPersona: false };
     }
     if (roleLower === 'user' || roleLower === 'assistant') {
-        return { category: 'history', explicitCharacter: false };
+        return { category: 'history', explicitCharacter: false, explicitPersona: false };
     }
     if (roleLower === 'system' || roleLower === 'developer' || !roleLower) {
         if (firstHistoryIdx >= 0 && lastHistoryIdx >= 0 && idx > firstHistoryIdx && idx < lastHistoryIdx) {
-            return { category: 'other', explicitCharacter: false };
+            return { category: 'other', explicitCharacter: false, explicitPersona: false };
         }
-        return { category: 'preset', explicitCharacter: false };
+        return { category: 'preset', explicitCharacter: false, explicitPersona: false };
     }
-    return { category: 'other', explicitCharacter: false };
+    return { category: 'other', explicitCharacter: false, explicitPersona: false };
 }
 
 /**
@@ -386,7 +393,7 @@ export function classifyPromptMessage(msg, idx, { firstHistoryIdx = -1, lastHist
  *
  * @param {any} eventData
  * @param {{ ctx?: any, now?: number }} [opts]
- * @returns {Promise<{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null>}
+ * @returns {Promise<{ total: number, categories: { worldbook: number, preset: number, character: number, persona: number, history: number, other: number }, hasCharacterSplit: boolean, hasPersonaSplit: boolean, isEstimated: boolean, capturedAt: number } | null>}
  */
 export async function captureChatCompletionPromptReady(eventData, { ctx = null, now = Date.now() } = {}) {
     try {
@@ -423,28 +430,31 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
             worldbook: 0,
             preset: 0,
             character: 0,
+            persona: 0,
             history: 0,
             other: 0,
         };
         let hasCharacterSplit = false;
+        let hasPersonaSplit = false;
 
         for (let i = 0; i < messages.length; i += 1) {
             if (seq !== _promptSeq) return null;
             const msg = messages[i];
-            const { category, explicitCharacter } = classifyPromptMessage(msg, i, { firstHistoryIdx, lastHistoryIdx });
+            const { category, explicitCharacter, explicitPersona } = classifyPromptMessage(msg, i, { firstHistoryIdx, lastHistoryIdx });
             if (explicitCharacter) hasCharacterSplit = true;
+            if (explicitPersona) hasPersonaSplit = true;
             const text = extractMessageTextForCounting(msg);
             const tokens = await countTextWithCounter(text, counter, countState);
             if (seq !== _promptSeq) return null;
             categories[category] += tokens;
         }
 
-        const total = categories.worldbook + categories.preset + categories.character + categories.history + categories.other;
+        const total = categories.worldbook + categories.preset + categories.character + categories.persona + categories.history + categories.other;
 
         // Align worldbook category with activated snapshot when prompt messages lack explicit WI identifiers.
         const wiTotal = _lastActivatedSnapshot?.totalTokens;
         if (categories.worldbook === 0 && Number.isFinite(wiTotal) && wiTotal > 0) {
-            let remaining = Math.min(Math.round(wiTotal), categories.preset + categories.other + categories.character);
+            let remaining = Math.min(Math.round(wiTotal), categories.preset + categories.other + categories.character + categories.persona);
             const aligned = remaining;
             const fromPreset = Math.min(remaining, categories.preset);
             categories.preset -= fromPreset;
@@ -454,6 +464,9 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
             remaining -= fromOther;
             const fromChar = Math.min(remaining, categories.character);
             categories.character -= fromChar;
+            remaining -= fromChar;
+            const fromPersona = Math.min(remaining, categories.persona);
+            categories.persona -= fromPersona;
             categories.worldbook = aligned;
             if (_lastActivatedSnapshot.isEstimated) countState.isEstimated = true;
         }
@@ -463,6 +476,7 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
             total,
             categories,
             hasCharacterSplit,
+            hasPersonaSplit,
             isEstimated: countState.isEstimated,
             capturedAt: now,
         };
@@ -1325,26 +1339,29 @@ export function estimateChatHistoryTokens(chat) {
  * Build the normalized numeric category breakdown for the「当前生效预览」summary card.
  * Always keeps `sum(categories) === total`.
  *
- * @param {{ worldbookTokens?: number, presetTokens?: number, characterTokens?: number, historyTokens?: number, isEstimated?: boolean }} [input]
- * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number }, isEstimated: boolean }}
+ * @param {{ worldbookTokens?: number, presetTokens?: number, characterTokens?: number, personaTokens?: number, historyTokens?: number, isEstimated?: boolean }} [input]
+ * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, persona: number, history: number }, isEstimated: boolean }}
  */
 export function buildPreviewBreakdown({
     worldbookTokens = 0,
     presetTokens = 0,
     characterTokens = 0,
+    personaTokens = 0,
     historyTokens = 0,
     isEstimated = true,
 } = {}) {
     const worldbook = Math.max(0, Math.round(Number(worldbookTokens) || 0));
     const preset = Math.max(0, Math.round(Number(presetTokens) || 0));
     const character = Math.max(0, Math.round(Number(characterTokens) || 0));
+    const persona = Math.max(0, Math.round(Number(personaTokens) || 0));
     const history = Math.max(0, Math.round(Number(historyTokens) || 0));
     return {
-        total: worldbook + preset + character + history,
+        total: worldbook + preset + character + persona + history,
         categories: {
             worldbook,
             preset,
             character,
+            persona,
             history,
         },
         isEstimated: Boolean(isEstimated),

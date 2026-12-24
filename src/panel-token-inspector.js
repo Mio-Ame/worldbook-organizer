@@ -84,6 +84,7 @@ function createEmptyPreviewContext() {
     return {
         preset: 0,
         character: 0,
+        persona: 0,
         history: 0,
         presetEstimated: false,
         characterEstimated: false,
@@ -550,15 +551,26 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (state.mode === 'last-hit' && state.promptSnapshot) {
             const promptSnap = state.promptSnapshot;
-            const cats = promptSnap.categories || { worldbook: 0, preset: 0, character: 0, history: 0, other: 0 };
+            const cats = {
+                worldbook: 0,
+                preset: 0,
+                character: 0,
+                persona: 0,
+                history: 0,
+                other: 0,
+                ...(promptSnap.categories || {}),
+            };
             const est = Boolean(promptSnap.isEstimated || agg.isEstimated || state.isEstimated);
             const total = Math.max(0, Number(promptSnap.total) || 0);
             const safeTotal = Math.max(1, total);
-            const showChar = promptSnap.hasCharacterSplit || cats.character > 0;
+            const showChar = Boolean(promptSnap.hasCharacterSplit || cats.character > 0);
+            const showPersona = Boolean(promptSnap.hasPersonaSplit || cats.persona > 0);
+            const hasAnyCharSplit = showChar || showPersona;
             const legendDefs = [
                 { key: 'worldbook', label: '世界书', tokens: cats.worldbook, always: true },
-                { key: 'preset', label: showChar ? '预设' : '预设（含角色/人设）', tokens: cats.preset, always: true },
-                { key: 'character', label: '角色与人设', tokens: cats.character, always: showChar },
+                { key: 'preset', label: hasAnyCharSplit ? '预设' : '预设（含角色/人设）', tokens: cats.preset, always: true },
+                { key: 'character', label: '角色卡', tokens: cats.character, always: showChar },
+                { key: 'persona', label: 'User 人设', tokens: cats.persona, always: showPersona },
                 { key: 'history', label: '聊天历史', tokens: cats.history, always: true },
                 { key: 'other', label: '其他注入', tokens: cats.other, always: cats.other > 0 },
             ].filter((item) => item.always || item.tokens > 0);
@@ -615,6 +627,7 @@ export function openTokenInspectorModal(opts = {}) {
                 worldbookTokens: agg.totalTokens,
                 presetTokens: state.previewContext.preset,
                 characterTokens: state.previewContext.character,
+                personaTokens: state.previewContext.persona,
                 historyTokens: state.previewContext.history,
                 isEstimated: true,
             });
@@ -623,7 +636,8 @@ export function openTokenInspectorModal(opts = {}) {
             const previewCats = [
                 { key: 'worldbook', label: '世界书', tokens: previewBreakdown.categories.worldbook, estimated: est },
                 { key: 'preset', label: '预设', tokens: previewBreakdown.categories.preset, estimated: est || state.previewContext.presetEstimated },
-                { key: 'character', label: '角色与人设', tokens: previewBreakdown.categories.character, estimated: est || state.previewContext.characterEstimated },
+                { key: 'character', label: '角色卡', tokens: previewBreakdown.categories.character, estimated: est || state.previewContext.characterEstimated },
+                { key: 'persona', label: 'User 人设', tokens: previewBreakdown.categories.persona, estimated: est || state.previewContext.characterEstimated },
                 { key: 'history', label: '聊天历史', tokens: previewBreakdown.categories.history, estimated: state.previewContext.historyEstimated },
             ];
             const bookLabel = `已挂载 ${agg.activeBookCount} 本 / 已启用 ${agg.enabledEntryCount} 条`;
@@ -1166,7 +1180,8 @@ export function openTokenInspectorModal(opts = {}) {
 
                 state.previewContext = {
                     preset: presetRes.tokens,
-                    character: charRes.tokens,
+                    character: charRes.charTokens,
+                    persona: charRes.personaTokens,
                     history: histRes.tokens,
                     presetEstimated: Boolean(presetRes.isEstimated),
                     characterEstimated: Boolean(charRes.isEstimated),

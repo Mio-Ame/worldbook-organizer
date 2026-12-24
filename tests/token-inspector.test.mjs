@@ -655,34 +655,37 @@ test('CHAT_COMPLETION_PROMPT_READY breakdown, WORLD_INFO_ACTIVATED alignment, ME
         chat: [{ mes: 'assistant reply text!', is_user: false, is_system: false }],
     };
 
-    // 1. Explicit-identifier breakdown across all 5 categories
+    // 1. Explicit-identifier breakdown across all 6 categories
     const explicitRes = await captureChatCompletionPromptReady({
         chat: [
             { role: 'system', identifier: 'main', content: 'PRESET_SECRET_1234' }, // 18
             { role: 'system', identifier: 'charDescription', content: 'CHAR_SECRET_123' }, // 15
+            { role: 'system', identifier: 'personaDescription', content: 'PERSONA_12' }, // 10
             { role: 'system', identifier: 'worldInfoBefore', content: 'WI_SECRET_123456' }, // 16
             { role: 'user', identifier: 'chatHistory', content: 'USER_HIST' }, // 9
             { role: 'system', identifier: 'extension_memory', content: 'EXT_MEM' }, // 7
         ],
     }, { ctx, now: 1000 });
-    assert.equal(explicitRes.total, 65);
+    assert.equal(explicitRes.total, 75);
     assert.equal(explicitRes.hasCharacterSplit, true);
+    assert.equal(explicitRes.hasPersonaSplit, true);
     assert.equal(explicitRes.isEstimated, false);
     assert.deepEqual(explicitRes.categories, {
         worldbook: 16,
         preset: 18,
         character: 15,
+        persona: 10,
         history: 9,
         other: 7,
     });
     const sumCats = Object.values(explicitRes.categories).reduce((a, b) => a + b, 0);
     assert.equal(sumCats, explicitRes.total);
-    assert.doesNotMatch(JSON.stringify(getLastPromptBreakdownSnapshot()), /SECRET|USER_HIST|EXT_MEM/, 'zero prompt text retained');
+    assert.doesNotMatch(JSON.stringify(getLastPromptBreakdownSnapshot()), /SECRET|PERSONA_12|USER_HIST|EXT_MEM/, 'zero prompt text retained');
 
     // dryRun is ignored
     const dryRes = await captureChatCompletionPromptReady({ dryRun: true, chat: [{ role: 'user', content: 'ignored' }] }, { ctx });
     assert.equal(dryRes, null);
-    assert.equal(getLastPromptBreakdownSnapshot().total, 65);
+    assert.equal(getLastPromptBreakdownSnapshot().total, 75);
 
     // 2. OpenAI role-based fallback + WORLD_INFO_ACTIVATED alignment
     recordLastActivatedWorldInfo([
@@ -698,10 +701,12 @@ test('CHAT_COMPLETION_PROMPT_READY breakdown, WORLD_INFO_ACTIVATED alignment, ME
     }, { ctx, now: 2001 });
     assert.equal(alignedRes.total, 31);
     assert.equal(alignedRes.hasCharacterSplit, false);
+    assert.equal(alignedRes.hasPersonaSplit, false);
     assert.deepEqual(alignedRes.categories, {
         worldbook: 12,
         preset: 9,
         character: 0,
+        persona: 0,
         history: 5,
         other: 5,
     });
@@ -783,6 +788,24 @@ test('last-hit tab renders empty copy, prompt breakdown bar with reply count, an
         modal.querySelector('[data-tok-refresh]').click();
         await new Promise((r) => setTimeout(r, 40));
         assert.equal(modal.querySelector('.wbo-tok-reply-num')?.textContent?.trim(), '· 回复 12');
+
+        // Explicit character & persona split renders separate legend items
+        await captureChatCompletionPromptReady({
+            chat: [
+                { role: 'system', identifier: 'main', content: '123456' }, // 6
+                { role: 'system', identifier: 'charDescription', content: '1234567' }, // 7
+                { role: 'system', identifier: 'personaDescription', content: '1234' }, // 4
+                { role: 'system', identifier: 'worldInfoBefore', content: '1234567890' }, // 10
+                { role: 'user', identifier: 'chatHistory', content: '123' }, // 3
+            ],
+        }, { ctx, now: 1003 });
+        modal.querySelector('[data-tok-refresh]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        const splitLegend = modal.querySelector('.wbo-tok-cat-legend')?.textContent || '';
+        assert.match(splitLegend, /角色卡\s*7/);
+        assert.match(splitLegend, /User 人设\s*4/);
+        assert.match(splitLegend, /预设\s*6/);
+        assert.ok(modal.querySelector('.wbo-tok-stack-seg.is-cat-persona'));
 
         closeTokenInspectorModal();
     } finally {
@@ -1144,15 +1167,17 @@ test('preview context estimators handle preset order, markers, character/persona
         worldbookTokens: 100.4,
         presetTokens: 50.2,
         characterTokens: 25.8,
+        personaTokens: 14.3,
         historyTokens: -10,
         isEstimated: true,
     });
     assert.deepEqual(bd, {
-        total: 176,
+        total: 190,
         categories: {
             worldbook: 100,
             preset: 50,
             character: 26,
+            persona: 14,
             history: 0,
         },
         isEstimated: true,
@@ -1248,8 +1273,10 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         const legendText = summary.querySelector('.wbo-tok-cat-legend')?.textContent || '';
         assert.match(legendText, /世界书\s*15/);
         assert.match(legendText, /预设\s*20/);
-        assert.match(legendText, /角色与人设\s*12/);
+        assert.match(legendText, /角色卡\s*8/);
+        assert.match(legendText, /User 人设\s*4/);
         assert.match(legendText, new RegExp(`聊天历史\\s*约\\s*${expectedHistory}`));
+        assert.ok(summary.querySelector('.wbo-tok-stack-seg.is-cat-persona'));
         assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*10/);
         assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
 
@@ -1268,7 +1295,8 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         const legendAfter = summary.querySelector('.wbo-tok-cat-legend')?.textContent || '';
         assert.match(legendAfter, /世界书\s*5/);
         assert.match(legendAfter, /预设\s*20/);
-        assert.match(legendAfter, /角色与人设\s*12/);
+        assert.match(legendAfter, /角色卡\s*8/);
+        assert.match(legendAfter, /User 人设\s*4/);
         assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*0/);
         assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
 
@@ -1290,7 +1318,8 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         const emptyModal = dom.doc.querySelector('.wbo-tok-modal');
         assert.equal(emptyModal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '0');
         assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /预设\s*0/);
-        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /角色与人设\s*0/);
+        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /角色卡\s*0/);
+        assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /User 人设\s*0/);
         assert.match(emptyModal.querySelector('.wbo-tok-cat-legend')?.textContent || '', /聊天历史\s*0/);
 
         // Tooltip reports missing tokenizer and call failure accurately
@@ -1530,6 +1559,9 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
     assert.doesNotMatch(css, /\.wbo-tok-book-btn\.is-restore/, 'obsolete restore button CSS removed');
+    assert.match(css, /\.wbo-tok-stack-seg\.is-cat-persona,\s*\.wbo-tok-dot\.is-cat-persona/, 'persona category has independent theme-derived color');
+    assert.match(css, /@media\s*\(min-width:\s*681px\)/, 'desktop typography uplift media query declared');
+    assert.match(css, /\.wbo-modal\.wbo-tok-modal:not\(\.is-resized\)/, 'desktop width rule exempts resized modal');
     assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*100200;/, 'elevated overlay z-index declared');
     assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*6px;[^}]*line-height:\s*1;/, 'disabled toggle vertically centers checkbox');
     assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle input\[type="checkbox"\]\s*\{[^}]*margin:\s*0;[^}]*flex:\s*0 0 auto;[^}]*vertical-align:\s*middle;/, 'disabled checkbox resets margin and centers vertically');
