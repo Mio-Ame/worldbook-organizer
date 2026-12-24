@@ -819,12 +819,102 @@ test('Token Inspector auto-refreshes on WORLDINFO_SETTINGS_UPDATED & CHAT_CHANGE
     }
 });
 
+test('Token Inspector stacks above dropdown overlays, keeps child confirm above itself, and dismisses open background dropdowns', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks, openConfirmDialog } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+
+    try {
+        setupWorldInfoDrawer(dom, ['书A'], ['书A']);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['书A'], bindingMap: new Map(), settings });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['书A'],
+                getTokenCountAsync: async (t) => String(t).length,
+                extensionSettings: {},
+                characters: [],
+            }),
+        };
+        globalThis.fetch = async () => ({
+            ok: true,
+            json: async () => ({ entries: { 1: { uid: 1, comment: 'E1', content: 'abcde', constant: true, disable: false } } }),
+        });
+        bindPanelCallbacks({
+            getState: () => ({ settings, classification, bindingMap: new Map() }),
+            onMutation: async () => {},
+        });
+
+        // Simulate open background dropdown popover + focused search field + enhanced search panel
+        const bgPopover = dom.doc.createElement('div');
+        bgPopover.setAttribute('data-wbo-popover-role', 'global');
+        const bgSearch = dom.doc.createElement('input');
+        bgSearch.className = 'select2-search__field';
+        let blurred = false;
+        let escapeCount = 0;
+        let popoverEscapeCount = 0;
+        bgSearch.blur = () => { blurred = true; };
+        bgSearch.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape') escapeCount += 1;
+        });
+        bgPopover.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape') popoverEscapeCount += 1;
+        });
+        bgPopover.appendChild(bgSearch);
+        dom.doc.body.appendChild(bgPopover);
+        dom.doc.activeElement = bgSearch;
+
+        const enhancedPanel = dom.doc.createElement('div');
+        enhancedPanel.className = 'wbo-enhanced-search-panel';
+        dom.doc.body.appendChild(enhancedPanel);
+
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 40));
+
+        assert.equal(blurred, true, 'blurs background dropdown search input on open');
+        assert.ok(escapeCount >= 1, 'dispatches Escape on focused background dropdown input');
+        assert.ok(popoverEscapeCount >= 1, 'dispatches Escape on open background popover');
+        assert.equal(dom.doc.querySelector('.wbo-enhanced-search-panel'), null, 'closes open enhanced search panel');
+
+        const tokOverlay = dom.doc.querySelector('.wbo-tok-overlay');
+        assert.ok(tokOverlay, 'overlay carries .wbo-tok-overlay');
+        assert.equal(tokOverlay.dataset.wboMinZ, '100200');
+        const tokZ = Number.parseInt(tokOverlay.style.getPropertyValue('z-index'), 10);
+        assert.equal(tokOverlay.style.getPropertyPriority('z-index'), 'important');
+        assert.ok(tokZ >= 100200 && tokZ > 100090, `Token Inspector z-index (${tokZ}) must exceed dropdown overlay 100090`);
+        assert.ok(tokZ < 2147483000, 'Token Inspector stays far below top-layer toast');
+
+        // Child confirm dialog stacked above Token Inspector gets an even higher z-index
+        const confirmPromise = openConfirmDialog({ title: '确认', message: '测试层级' });
+        const confirmOverlay = dom.doc.querySelector('.wbo-prompt-overlay');
+        assert.ok(confirmOverlay);
+        const confirmZ = Number.parseInt(confirmOverlay.style.getPropertyValue('z-index'), 10);
+        assert.ok(confirmZ > tokZ, `child confirm overlay (${confirmZ}) must sit above Token Inspector (${tokZ})`);
+        confirmOverlay.querySelector('[data-wbo-confirm-cancel]')?.click();
+        await confirmPromise;
+
+        // Re-assert Token Inspector still stays above dropdowns after child closes
+        const tokZAfter = Number.parseInt(tokOverlay.style.getPropertyValue('z-index'), 10);
+        assert.ok(tokZAfter >= 100200 && tokZAfter > 100090);
+
+        closeTokenInspectorModal();
+    } finally {
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const css = read('styles/83-token-inspector.css');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'zero hardcoded hex colors');
     assert.doesNotMatch(css, /\brgba?\s*\(/i, 'zero hardcoded rgb/rgba colors');
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
+    assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*100200;/, 'elevated overlay z-index declared');
     assert.match(css, /\.wbo-tok-bar-track\s*\{[^}]*height:\s*2px;/, 'entry bar track is thin 2px');
     assert.match(css, /\.wbo-tok-book-share\s*\{[^}]*height:\s*2px;/, 'book share bar is thin 2px');
     assert.match(css, /\.wbo-tok-entry-num\s*\{[^}]*font-weight:\s*500;/, 'entry token numbers use medium weight');
@@ -842,5 +932,6 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const panelJs = read('src/panel-token-inspector.js');
     assert.match(panelJs, /data-tok-search[^>]*spellcheck="false"/, 'search input has spellcheck="false"');
     assert.match(panelJs, /data-tok-open-entry-editor/, 'entry preview exposes lightweight edit jump button');
+    assert.match(panelJs, /closeAllOpenWorldDropdowns\(\)/, 'dismisses open background worldbook dropdowns on open');
     assert.match(panelJs, /wboIcon\(/, 'uses unified wboIcon helper');
 });

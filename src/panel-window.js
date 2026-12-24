@@ -82,15 +82,27 @@ function placeOverlayAboveOpenPanels(overlay) {
         }
     }
     const firstPromptIdx = panels.findIndex((panel) => panel.classList.contains('wbo-prompt-overlay'));
+    let minBandZ = 0;
     panels.forEach((panel, idx) => {
         // WHY: Native mobile stylesheets sometimes pin `z-index` on dialogs with !important; an inline
         // important declaration keeps our dialogs above the panel instead of silently opening behind it.
         // Keep blocking prompt overlays (and any child submodal stacked above them) in the 10300+ band
         // so prompts never fall below minimized pills (10100) or body portals (10200..10210) while
         // preserving strict monotonic stacking order.
-        const nextZ = (firstPromptIdx >= 0 && idx >= firstPromptIdx)
-            ? String(10300 + (idx - firstPromptIdx))
-            : String(Math.min(10099, 10010 + idx));
+        const baseZ = (firstPromptIdx >= 0 && idx >= firstPromptIdx)
+            ? 10300 + (idx - firstPromptIdx)
+            : Math.min(10099, 10010 + idx);
+        const panelMinZ = Number.parseInt(panel.dataset?.wboMinZ || '0', 10) || 0;
+        let resolvedZ = baseZ;
+        if (panelMinZ > 0) {
+            resolvedZ = Math.max(baseZ, panelMinZ, minBandZ + 1);
+            minBandZ = resolvedZ;
+        } else if (minBandZ > 0) {
+            // Keep child prompts/confirm dialogs stacked above elevated overlays (still far below 2147483000 toasts).
+            resolvedZ = Math.max(baseZ, minBandZ + 1);
+            minBandZ = resolvedZ;
+        }
+        const nextZ = String(resolvedZ);
         if (panel.style.getPropertyValue('z-index') !== nextZ || panel.style.getPropertyPriority('z-index') !== 'important') {
             panel.style.setProperty('z-index', nextZ, 'important');
         }
@@ -2088,7 +2100,7 @@ function openConfirmDialog({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
     const resolvedMountRoot = resolveModalMountRoot(mountRoot);
     const stackParent = _subModalStack.at(-1);
     const resolvedParent = parentOverlay instanceof HTMLElement && parentOverlay.isConnected
@@ -2101,7 +2113,11 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     const stackIdx = _subModalStack.length;
     const overlay = document.createElement('div');
     overlay.id = stackIdx === 0 ? SUBMODAL_OVERLAY_ID : `${SUBMODAL_OVERLAY_ID}-${stackIdx}`;
-    overlay.className = `wbo-modal-overlay wbo-submodal-overlay${floating ? ' wbo-floating-overlay' : ''}${prompt ? ' wbo-prompt-overlay' : ''}`;
+    overlay.className = `wbo-modal-overlay wbo-submodal-overlay${floating ? ' wbo-floating-overlay' : ''}${prompt ? ' wbo-prompt-overlay' : ''}${overlayClass ? ` ${overlayClass}` : ''}`;
+    const safeMinZ = Number(minZIndex);
+    if (Number.isFinite(safeMinZ) && safeMinZ > 0) {
+        overlay.dataset.wboMinZ = String(Math.round(safeMinZ));
+    }
     applyTauriSurface(overlay, 'backdrop');
 
     const modal = document.createElement('div');

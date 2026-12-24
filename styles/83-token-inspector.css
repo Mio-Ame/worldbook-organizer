@@ -3,6 +3,12 @@
  * so all 5 palettes (light/dark) and host-following themes render cleanly.
  */
 
+/* Stay above background worldbook dropdown overlays (100000 / 100090) while remaining
+ * far below top-layer toasts (2147483000). Child confirmations stack dynamically above this. */
+.wbo-modal-overlay.wbo-tok-overlay {
+    z-index: 100200;
+}
+
 .wbo-tok-modal .wbo-pinned-top.wbo-tok-top {
     display: flex;
     flex-direction: column;

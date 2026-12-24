@@ -36,7 +36,7 @@ import {
     showToast,
     unbindExtraWorldbookFromChar,
 } from './host.js';
-import { openWorldInNativeEditor, setGlobalWorldActive } from './native-filter.js';
+import { closeAllOpenWorldDropdowns, openWorldInNativeEditor, setGlobalWorldActive } from './native-filter.js';
 import { charaFileName } from './core/settings.js';
 import { isLowMemMobile } from './core/env.js';
 import {
@@ -83,11 +83,46 @@ export function closeTokenInspectorModal() {
     handle.close();
 }
 
+const TOKEN_INSPECTOR_OVERLAY_MIN_Z = 100200;
+const BG_DROPDOWN_FOCUS_SCOPE = '#WorldInfo, #world_info, #world_editor_select, .select2-container, .select2-dropdown, [data-wbo-popover-role], [role="listbox"], [role="combobox"]';
+const BG_DROPDOWN_FOCUS_TARGET = '.select2-search__field, [role="combobox"], [role="searchbox"]';
+
+function dispatchCleanEscape(target) {
+    if (!target || typeof target.dispatchEvent !== 'function') return;
+    try {
+        const EvCtor = typeof KeyboardEvent === 'function' ? KeyboardEvent : Event;
+        const ev = EvCtor === KeyboardEvent
+            ? new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })
+            : new Event('keydown', { bubbles: true, cancelable: true });
+        target.dispatchEvent(ev);
+    } catch { /* ignore */ }
+}
+
+function dismissBackgroundWorldDropdowns() {
+    try {
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        if (active && typeof active === 'object' && !active.closest?.('.wbo-tok-modal')) {
+            const insideBgDropdown = Boolean(
+                active.closest?.(BG_DROPDOWN_FOCUS_SCOPE) || active.matches?.(BG_DROPDOWN_FOCUS_TARGET),
+            );
+            if (insideBgDropdown) {
+                active.blur?.();
+                dispatchCleanEscape(active);
+            }
+        }
+        document.querySelectorAll?.('[data-wbo-popover-role]').forEach((el) => {
+            dispatchCleanEscape(el);
+        });
+    } catch { /* ignore */ }
+    try { closeAllOpenWorldDropdowns(); } catch { /* ignore */ }
+}
+
 /**
  * Open (or focus + refresh) the on-demand Worldbook Token Inspector modal.
  * @param {{ stack?: boolean }} [opts={}]
  */
 export function openTokenInspectorModal(opts = {}) {
+    dismissBackgroundWorldDropdowns();
     if (_activeInspector && _activeInspector.overlay?.isConnected) {
         bringOverlayToFront(_activeInspector.overlay);
         _activeInspector.refresh();
@@ -240,6 +275,8 @@ export function openTokenInspectorModal(opts = {}) {
         stack: Boolean(opts.stack),
         desktopWindowId: 'token-inspector',
         windowClass: 'wbo-tok-modal',
+        overlayClass: 'wbo-tok-overlay',
+        minZIndex: TOKEN_INSPECTOR_OVERLAY_MIN_Z,
         onCleanup: cleanup,
     });
 
