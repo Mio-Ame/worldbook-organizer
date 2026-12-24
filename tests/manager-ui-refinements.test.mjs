@@ -19,11 +19,13 @@ test('fixed or equal-title diff pairs use compact role headers without duplicate
     assert.match(read('styles/93-compare-editor.css'), /\.wbo-diffview-col-head:has\(\.wbo-diffview-col-title\.is-paired-role\)\s*\{[^}]*flex-wrap:\s*nowrap/);
 });
 
-test('batch import is a labeled list-row action and batch buttons fill two rows in both states', () => {
+test('batch import and Token occupancy stay available from the tools menu, and batch buttons fill two rows in both states', () => {
     const source = read('src/panel-manager.js');
-    assert.match(source, /class="wbo-tool-btn" data-action="batch-import" title="批量导入世界书"[\s\S]*?<span>导入<\/span>[\s\S]*?data-action="toggle-batch-mode"/);
-    assert.doesNotMatch(source, /wbo-mgr-batch-import-btn|aria-label="批量导入世界书"/);
-    assert.match(source, /class="wbo-mgr-list-tools"[\s\S]*?id="wbo-mgr-show-char"[\s\S]*?data-action="batch-import"[\s\S]*?data-action="toggle-batch-mode"/);
+    assert.match(source, /class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书"[\s\S]*?<span>导入<\/span>/);
+    assert.match(source, /id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem"/);
+    assert.match(source, /id="wbo-mgr-tools-menu" role="menu"[\s\S]*?data-action="batch-import"[\s\S]*?data-action="open-token-inspector"/);
+    assert.match(source, /class="wbo-mgr-list-tools"[\s\S]*?id="wbo-mgr-show-char"[\s\S]*?data-action="toggle-batch-mode"/);
+    assert.doesNotMatch(source, /class="wbo-mgr-list-tools"[\s\S]*?data-action="batch-import"/);
     const actions = source.match(/<div class="wbo-batch-bar-actions">([\s\S]*?)<\/div>/)?.[1] || '';
     const orderedIds = ['wbo-batch-move-btn', 'wbo-batch-ungroup-btn', 'wbo-batch-compare-pair-btn', 'wbo-batch-stitch-pair-btn', 'wbo-batch-export-btn', 'wbo-batch-del-btn'];
     const positions = orderedIds.map((id) => actions.indexOf(id));

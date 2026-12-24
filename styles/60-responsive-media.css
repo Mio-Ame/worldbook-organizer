@@ -125,11 +125,12 @@
     .wbo-mgr-header-tools {
         order: unset;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(50px, 1fr));
         gap: 4px;
         width: 100%;
     }
-    .wbo-mgr-header-tools > .wbo-tool-btn {
+    .wbo-mgr-header-tools > .wbo-tool-btn,
+    .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         width: 100% !important;
         min-width: 0 !important;
         height: 30px !important;
@@ -150,12 +151,13 @@
     }
     .wbo-mgr-group-actions {
         display: flex;
-        gap: 6px;
+        gap: 4px;
         width: 100%;
     }
     .wbo-mgr-group-actions > .wbo-tool-btn {
         flex: 1 1 0;
         min-width: 0 !important;
+        padding-inline: 7px !important;
     }
     .wbo-inline-group-create {
         padding-inline: 6px;
@@ -505,9 +507,6 @@
         width: 28px;
         height: 36px;
         font-size: 14px;
-    }
-    .wbo-mgr-drag-hint {
-        display: none !important;
     }
 }
 

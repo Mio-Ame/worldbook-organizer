@@ -21,6 +21,7 @@ import { mountEntryAccordion } from './entry-accordion.js';
 import { openWorldInNativeEditor } from './native-filter.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
+import { syncManagerHeaderToolPlacement } from './manager-header-tools.js';
 
 export function managerPillSections(settings, classification) {
     const sections = classification.orderedSections.filter((sec) => {
@@ -897,25 +898,7 @@ export function createManagerList(panel, {
         const hasCustomGroups = classification.customGroups.length > 0;
         const pillSections = managerPillSections(settings, classification);
 
-        // Sync customizable topbar tool visibility & collapse container cleanly if all hidden
-        const toolsRow = overlay.querySelector('.wbo-mgr-header-tools');
-        if (toolsRow) {
-            const cfg = settings.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
-                ? settings.managerHeaderTools
-                : {};
-            let visibleCount = 0;
-            let hiddenCount = 0;
-            toolsRow.querySelectorAll('[data-header-tool]').forEach((btn) => {
-                const key = btn.getAttribute('data-header-tool');
-                const isHidden = key ? cfg[key] === false : false;
-                btn.hidden = isHidden;
-                if (isHidden) hiddenCount += 1;
-                else visibleCount += 1;
-            });
-            toolsRow.hidden = visibleCount === 0;
-            if (hiddenCount > 0) toolsRow.setAttribute('data-has-hidden', '1');
-            else toolsRow.removeAttribute('data-has-hidden');
-        }
+        syncManagerHeaderToolPlacement(overlay.querySelector('.wbo-modal'), settings, hasCustomGroups);
 
         const cb = overlay.querySelector('#wbo-mgr-show-char');
         const lbl = overlay.querySelector('#wbo-mgr-char-label');
@@ -990,24 +973,20 @@ export function createManagerList(panel, {
                 })),
         ];
 
-        const showGroupBar = pills.length > 1;
         const groupBarEl = overlay.querySelector('#wbo-mgr-groupbar');
-        if (groupBarEl instanceof HTMLElement) groupBarEl.hidden = !showGroupBar;
+        if (groupBarEl instanceof HTMLElement) groupBarEl.hidden = false;
 
-        // 收藏或角色书也会显示筛选栏，只有自定义分组才需要独立的操作区。
+        // WHY: Keep create/manage controls on the group row even before the first custom group exists.
         const groupActions = overlay.querySelector('.wbo-mgr-group-actions');
-        const listCreateBtn = overlay.querySelector('#wbo-mgr-list-create-btn');
-        if (groupActions instanceof HTMLElement) groupActions.hidden = !hasCustomGroups;
-        if (listCreateBtn instanceof HTMLElement) listCreateBtn.hidden = hasCustomGroups;
+        if (groupActions instanceof HTMLElement) groupActions.hidden = false;
 
         const pillsEl = overlay.querySelector('#wbo-mgr-pills');
         if (pillsEl) {
-            pillsEl.innerHTML = showGroupBar
-                ? pills
-                    .map((p) => {
-                        const active = settings.activeFilterGroupId === p.id;
-                        const dot = p.color ? `<span class="wbo-pill-dot" style="background:${esc(p.color)}"></span>` : '';
-                        return `
+            pillsEl.innerHTML = pills
+                .map((p) => {
+                    const active = settings.activeFilterGroupId === p.id;
+                    const dot = p.color ? `<span class="wbo-pill-dot" style="background:${esc(p.color)}"></span>` : '';
+                    return `
                         <button type="button"
                             class="wbo-pill${active ? ' is-active' : ''}"
                             data-action="select-filter"
@@ -1015,9 +994,8 @@ export function createManagerList(panel, {
                             ${dot}<span>${esc(p.label)}</span><span class="wbo-pill-count">${p.count}</span>
                         </button>
                     `;
-                    })
-                    .join('')
-                : '';
+                })
+                .join('');
         }
 
         syncManagerComboStripUi();

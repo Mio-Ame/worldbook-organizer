@@ -47,29 +47,29 @@ test('showing the overflow toggle does not invalidate its own pill-width measure
     assert.ok(writes > previous, 'a real available-width change still remeasures');
 });
 
-test('the create button follows custom groups even when favorites keep the filter bar visible', () => {
+test('create and manage buttons stay on the pill row before and after custom groups exist', () => {
     const { doc, restore } = installMockNativeFilterDom();
     try {
         doc.body.innerHTML = `<div id="wbo-manager-overlay">
-            <div id="wbo-mgr-groupbar"><div class="wbo-mgr-group-actions"></div></div>
-            <button id="wbo-mgr-list-create-btn" hidden></button>
+            <div id="wbo-mgr-groupbar"><div class="wbo-mgr-group-actions"><button id="wbo-mgr-list-create-btn"></button><button id="wbo-mgr-manage-groups-btn"></button></div></div>
         </div>`;
         const settings = normalizeSettings({ pinnedBooks: ['测试书'] });
         bindPanelCallbacks({ getState: () => ({
             settings, classification: classifyWorldbooks({ settings, worldNames: ['测试书'] }),
         }) });
         const { refreshManagerModalContent } = createManagerList({}, {});
-        const check = (hasGroups) => {
+        const check = () => {
             refreshManagerModalContent();
             assert.equal(doc.getElementById('wbo-mgr-groupbar').hidden, false);
-            assert.equal(doc.querySelector('.wbo-mgr-group-actions').hidden, !hasGroups);
-            assert.equal(doc.getElementById('wbo-mgr-list-create-btn').hidden, hasGroups);
+            assert.equal(doc.querySelector('.wbo-mgr-group-actions').hidden, false);
+            assert.equal(doc.getElementById('wbo-mgr-list-create-btn').hidden, false);
+            assert.equal(doc.getElementById('wbo-mgr-manage-groups-btn').hidden, false);
         };
-        check(false);
+        check();
         addCustomGroup(settings, { name: '测试组' });
-        check(true);
+        check();
         settings.groups = [];
-        check(false);
+        check();
     } finally {
         bindPanelCallbacks(null);
         disposePopoverGlobalListeners();

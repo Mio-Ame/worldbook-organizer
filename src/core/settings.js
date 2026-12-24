@@ -7,6 +7,7 @@
 
 import { createGroupId } from './bindings.js';
 import { isPotentiallySensitiveTitle } from './classify.js';
+import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
 import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
 
 export const MODULE_NAME = 'worldbook_organizer';
@@ -146,16 +147,6 @@ export const DEFAULT_LOCAL_ORGANIZE_CATEGORY_IDS = Object.freeze(
 
 
 export const SECTION_ORDER_VERSION = 3;
-
-const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
-
-const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
-    organize: true,
-    combo: true,
-    scan: true,
-    dedup: true,
-    stitch: true,
-});
 
 export const MANAGER_BOOK_SHORTCUTS = Object.freeze({
     'edit-book': { label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square' },
@@ -627,15 +618,8 @@ export function normalizeSettings(raw) {
             return true;
         });
 
-    // Normalize managerHeaderTools (per-button visibility toggles for main manager topbar)
-    const rawHeaderTools = merged.managerHeaderTools && typeof merged.managerHeaderTools === 'object'
-        ? merged.managerHeaderTools
-        : {};
-    const normalizedHeaderTools = {};
-    for (const k of MANAGER_HEADER_TOOL_KEYS) {
-        normalizedHeaderTools[k] = rawHeaderTools[k] !== false;
-    }
-    merged.managerHeaderTools = normalizedHeaderTools;
+    // WHY: A missing setting is the new-install default. Existing stored objects retain their legacy true-by-default fields.
+    merged.managerHeaderTools = normalizeManagerHeaderTools(source);
 
     merged.stitchSkipIdentical = merged.stitchSkipIdentical === true;
     merged.stitchConflictMode = merged.stitchConflictMode === 'overwrite' ? 'overwrite' : 'copy';

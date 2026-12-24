@@ -150,7 +150,7 @@ function bindSettingControlListeners(container) {
             if (!key) return;
             const { settings } = _callbacks.getState();
             if (!settings.managerHeaderTools || typeof settings.managerHeaderTools !== 'object') {
-                settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
+                settings.managerHeaderTools = { ...DEFAULT_MANAGER_HEADER_TOOLS };
             }
             settings.managerHeaderTools[key] = el.checked;
             await _callbacks.onMutation({ save: true });
@@ -525,7 +525,7 @@ function openSettingsModal() {
                     </label>
                     <p class="wbo-hint">常用操作显示在适用世界书的行尾。</p>
                     <div class="wbo-settings-subsection">
-                        <div class="wbo-settings-subsection-title">顶栏功能入口显示</div>
+                        <div class="wbo-settings-subsection-title">固定在顶栏（关闭后会收进「工具 ▾」菜单，不会消失）</div>
                         <div class="wbo-header-tool-toggles">
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="organize"><span>整理</span></label>
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="combo"><span>组合</span></label>

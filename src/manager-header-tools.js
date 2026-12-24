@@ -1,0 +1,124 @@
+/** Settings and placement for the manager's persistent header tools. */
+
+export const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
+
+export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
+    organize: false,
+    combo: false,
+    scan: false,
+    dedup: false,
+    stitch: true,
+});
+
+export function normalizeManagerHeaderTools(settings) {
+    const stored = settings?.managerHeaderTools;
+    const hasStoredConfig = stored && typeof stored === 'object' && !Array.isArray(stored);
+    const cfg = hasStoredConfig ? stored : DEFAULT_MANAGER_HEADER_TOOLS;
+    const normalized = {};
+    for (const key of MANAGER_HEADER_TOOL_KEYS) {
+        normalized[key] = Object.hasOwn(cfg, key) ? cfg[key] !== false : hasStoredConfig;
+    }
+    return normalized;
+}
+
+export function resolveManagerHeaderToolPlacement(settings, hasCustomGroups) {
+    const cfg = settings?.managerHeaderTools && typeof settings.managerHeaderTools === 'object'
+        ? settings.managerHeaderTools
+        : DEFAULT_MANAGER_HEADER_TOOLS;
+    const pinned = [];
+    const menu = [];
+    for (const key of MANAGER_HEADER_TOOL_KEYS) {
+        const isPinned = cfg[key] !== false || (key === 'organize' && !hasCustomGroups);
+        (isPinned ? pinned : menu).push(key);
+    }
+    return { pinned, menu };
+}
+
+export function syncManagerHeaderToolPlacement(modal, settings, hasCustomGroups) {
+    const row = modal?.querySelector('.wbo-mgr-header-tools');
+    const menu = modal?.querySelector('#wbo-mgr-tools-menu');
+    const menuItems = modal?.querySelector('#wbo-mgr-tools-menu-items');
+    const menuWrap = modal?.querySelector('.wbo-mgr-tools-menu-wrap');
+    const trigger = modal?.querySelector('.wbo-mgr-tools-menu-trigger');
+    if (!row || !menu || !menuItems || !menuWrap || !trigger) return { pinned: [], menu: [] };
+
+    const placement = resolveManagerHeaderToolPlacement(settings, hasCustomGroups);
+    const buttons = new Map(Array.from(modal.querySelectorAll('[data-header-tool]'), (button) => [
+        button.getAttribute('data-header-tool'), button,
+    ]));
+    const staticItems = Array.from(menuItems.querySelectorAll('[data-manager-static-tool]'));
+    for (const key of MANAGER_HEADER_TOOL_KEYS) {
+        const button = buttons.get(key);
+        if (!button) continue;
+        if (placement.pinned.includes(key)) {
+            button.removeAttribute('role');
+            row.insertBefore(button, menuWrap);
+        } else {
+            button.setAttribute('role', 'menuitem');
+            menuItems.appendChild(button);
+        }
+    }
+
+    const hasMenuItems = staticItems.some((item) => !item.hidden) || placement.menu.length > 0;
+    const controller = modal._wboManagerHeaderMenuController;
+    if (!hasMenuItems) controller?.close();
+    menuWrap.hidden = !hasMenuItems;
+    if (trigger.getAttribute('aria-expanded') !== 'true') menu.hidden = true;
+    row.hidden = placement.pinned.length === 0 && !hasMenuItems;
+    if (placement.menu.length > 0) row.setAttribute('data-has-hidden', '1');
+    else row.removeAttribute('data-has-hidden');
+    return placement;
+}
+
+export function bindManagerHeaderMenu(modal) {
+    const menu = modal?.querySelector('#wbo-mgr-tools-menu');
+    const trigger = modal?.querySelector('.wbo-mgr-tools-menu-trigger');
+    if (!menu || !trigger) return { toggle() {}, close() {}, dispose() {} };
+
+    let listening = false;
+    const close = () => {
+        if (menu.hidden && !listening) return;
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        if (listening) {
+            document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+            document.removeEventListener('keydown', onEscape, true);
+            listening = false;
+        }
+    };
+    const onOutsidePointerDown = (event) => {
+        const target = event.target;
+        if (trigger === target || trigger.contains(target) || menu === target || menu.contains(target)) return;
+        close();
+    };
+    const onEscape = (event) => {
+        if (event.key !== 'Escape' || event.isComposing || menu.hidden) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+    };
+    const open = () => {
+        if (menu.hidden === false) return close();
+        if (menu.querySelectorAll('[data-manager-static-tool], [data-header-tool]').length === 0) return;
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        if (!listening) {
+            document.addEventListener('pointerdown', onOutsidePointerDown, true);
+            document.addEventListener('keydown', onEscape, true);
+            listening = true;
+        }
+    };
+    const onMenuClick = () => close();
+    menu.addEventListener('click', onMenuClick);
+    const controller = {
+        toggle: open,
+        close,
+        dispose() {
+            close();
+            menu.removeEventListener('click', onMenuClick);
+            if (modal._wboManagerHeaderMenuController === controller) delete modal._wboManagerHeaderMenuController;
+        },
+    };
+    modal._wboManagerHeaderMenuController = controller;
+    return controller;
+}

@@ -7,6 +7,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIAL_GROUPS, addCustomGroup, buildCharacterBindingIndex, classifyWorldbooks, computeScanPromptState, installMockNativeFilterDom, moveBooksToNamedGroup, normalizeSettings, promoteSectionToTop, readPanelSource, readStyleSource } from './core-prelude.mjs';
+import { resolveManagerHeaderToolPlacement } from '../src/manager-header-tools.js';
+
+test('fresh header settings pin Stitch only and the no-group onboarding temporarily pins Organize', () => {
+    const freshTools = normalizeSettings({}).managerHeaderTools;
+    assert.deepEqual(freshTools, { organize: false, combo: false, scan: false, dedup: false, stitch: true });
+    assert.deepEqual(resolveManagerHeaderToolPlacement({ managerHeaderTools: freshTools }, true).pinned, ['stitch']);
+    assert.deepEqual(resolveManagerHeaderToolPlacement({ managerHeaderTools: freshTools }, false).pinned, ['organize', 'stitch']);
+
+    const legacyTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
+    assert.deepEqual(legacyTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
+});
 
 test('book menu uses rendered global controls and the live visual viewport', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 600, innerHeight: 800 });
@@ -198,34 +209,66 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
 
         panelMod.openManagerModal();
 
-        // 1. Follow-up header order [整理, 组合, 扫描, 去重, 缝合] + custom visibility toggles + gear icon in header-actions
-        const headerTools = [...dom.doc.querySelectorAll('#wbo-manager-overlay .wbo-mgr-header-tools > .wbo-tool-btn')]
-            .map((b) => b.textContent.trim().replace(/\s+/g, ' '));
-        assert.deepEqual(headerTools, ['整理', '组合 1', '扫描', '去重', '缝合']);
+        // 1. Header settings now choose fixed tools or menu placement while preserving each existing action.
         const toolsRowEl = dom.doc.querySelector('#wbo-manager-overlay .wbo-mgr-header-tools');
+        const menuItemsEl = dom.doc.querySelector('#wbo-mgr-tools-menu-items');
+        const headerToolKeys = () => [...toolsRowEl.querySelectorAll('[data-header-tool]')]
+            .filter((button) => button.parentElement === toolsRowEl)
+            .map((button) => button.getAttribute('data-header-tool'));
+        const menuToolKeys = () => [...menuItemsEl.querySelectorAll('[data-header-tool]')].map((button) => button.getAttribute('data-header-tool'));
+        assert.deepEqual(headerToolKeys(), ['stitch']);
+        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'dedup']);
+        assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="batch-import"]'), 'Import remains in the tools menu');
+        assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="open-token-inspector"]'), 'Token occupancy remains in the tools menu');
         assert.equal(toolsRowEl?.hidden, false);
-        assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), null);
-        // Hide two tools and verify adaptive layout markers without breaking settings/close buttons
+        assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), '1');
+        // Unpinning keeps each action in the menu instead of hiding its button.
         settings.managerHeaderTools = { organize: true, combo: false, scan: true, dedup: false, stitch: true };
         panelMod.renderEmbeddedPanel();
-        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="combo"]')?.hidden, true);
-        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="dedup"]')?.hidden, true);
-        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="stitch"]')?.hidden, false);
+        assert.deepEqual(headerToolKeys(), ['organize', 'scan', 'stitch']);
+        assert.deepEqual(menuToolKeys(), ['combo', 'dedup']);
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="combo"]')?.hidden, false);
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="dedup"]')?.hidden, false);
         assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), '1');
-        // Hide all 5 tools -> entire tools bar collapses cleanly
+        // Unpinning all five still leaves the menu trigger available.
         settings.managerHeaderTools = { organize: false, combo: false, scan: false, dedup: false, stitch: false };
         panelMod.renderEmbeddedPanel();
-        assert.equal(toolsRowEl?.hidden, true);
+        assert.deepEqual(headerToolKeys(), []);
+        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch']);
+        assert.equal(toolsRowEl?.hidden, false);
+        const menuTrigger = dom.doc.querySelector('.wbo-mgr-tools-menu-trigger');
+        const menu = dom.doc.getElementById('wbo-mgr-tools-menu');
+        const importInput = dom.doc.getElementById('wbo-batch-import-input');
+        let importClicks = 0;
+        importInput.addEventListener('click', () => { importClicks++; });
+        menuTrigger.click();
+        assert.equal(menu.hidden, false);
+        menu.querySelector('[data-action="batch-import"]').click();
+        assert.equal(importClicks, 1, 'menu Import triggers the existing file-input action');
+        assert.equal(menu.hidden, true, 'selecting a menu item closes the menu');
+        menuTrigger.click();
+        dom.doc.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        assert.equal(menu.hidden, true, 'outside pointer closes the menu');
+        menuTrigger.click();
+        dom.doc.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        assert.equal(menu.hidden, true, 'Escape closes the menu');
         // Restore all visible for the remainder of the test
         settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
         panelMod.renderEmbeddedPanel();
+        assert.deepEqual(headerToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch']);
+        assert.deepEqual(menuToolKeys(), []);
         assert.equal(toolsRowEl?.hidden, false);
+        assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), null);
+        menuItemsEl.querySelectorAll('[data-manager-static-tool]').forEach((button) => button.remove());
+        panelMod.renderEmbeddedPanel();
+        assert.equal(menuTrigger.parentElement.hidden, true, 'the tools trigger hides when the menu has no items');
+        assert.equal(menu.hidden, true);
         assert.ok(dom.doc.querySelector('#wbo-manager-overlay .wbo-modal-header-actions .wbo-modal-settings-btn'), 'gear icon in header actions');
         assert.equal(dom.doc.getElementById('wbo-mgr-combo-bar'), null, 'bulky combo bar removed from main panel body');
 
-        // 2. R1/R4 clean drag hint + R3 scan prompt + no dark .is-active on scan btn
-        const dragHint = dom.doc.querySelector('#wbo-manager-overlay .wbo-mgr-drag-hint');
-        assert.ok(dragHint && !dragHint.textContent.includes('展开态亦可') && !dragHint.textContent.includes('提示：'));
+        // 2. The static drag hint row is removed, with guidance retained on the list itself.
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay .wbo-mgr-drag-hint'), null);
+        assert.equal(dom.doc.querySelector('#wbo-manager-overlay #wbo-mgr-groups-list').getAttribute('title'), '拖动分组或世界书可调整顺序与归组');
         const scanBtn = dom.doc.getElementById('wbo-mgr-scan-btn');
         assert.ok(scanBtn && !scanBtn.classList.contains('is-active'), 'scan btn must not have heavy dark .is-active border');
         const scanPrompt = dom.doc.getElementById('wbo-mgr-scan-prompt');
@@ -335,8 +378,8 @@ test('M3 R4 & R5 static CSS guardrails: switch capsule !important, footer alignm
 
     // Floating submodal pass-through & 3-button header grid
     assert.match(css, /\.wbo-submodal-overlay\.wbo-floating-overlay\s*\{\s*pointer-events:\s*none;\s*\}/);
-    assert.match(css, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/);
-    assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/);
+    assert.match(css, /@media\s*\(max-width:\s*680px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(50px,\s*1fr\)\);/);
+    assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-mgr-header-tools\s*\{[\s\S]*?grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(50px,\s*1fr\)\);/);
 
     // Modal footer fixes
     assert.match(css, /@container\s+plugin-win\s*\(max-width:\s*600px\)[\s\S]*?\.wbo-ai-footer\.wbo-ai-footer-single\s*\{[\s\S]*?flex-direction:\s*row;/);

@@ -79,6 +79,7 @@ import { openScanAndImportModal } from './panel-scan-view.js';
 import { openSettingsModal } from './panel-settings.js';
 import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
 import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token-inspector.js';
+import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs } from './panel-manager-dialogs.js';
@@ -620,6 +621,24 @@ function openManagerModal() {
                     <i class="fa-solid fa-code-compare"></i>
                     <span>缝合</span>
                 </button>
+                <div class="wbo-mgr-tools-menu-wrap">
+                    <button type="button" class="wbo-tool-btn wbo-mgr-tools-menu-trigger" data-action="toggle-manager-tools" title="打开工具菜单" aria-haspopup="menu" aria-controls="wbo-mgr-tools-menu" aria-expanded="false">
+                        <span>工具</span>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                    </button>
+                    <div class="wbo-mgr-tools-menu" id="wbo-mgr-tools-menu" role="menu" aria-label="工具" hidden>
+                        <div class="wbo-mgr-tools-menu-items" id="wbo-mgr-tools-menu-items">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书">
+                                <i class="fa-solid fa-file-import" aria-hidden="true"></i>
+                                <span>导入</span>
+                            </button>
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关">
+                                ${wboIcon('bar-chart-3', 13)}
+                                <span>占用</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
         <div class="wbo-mgr-subbar">
@@ -631,7 +650,7 @@ function openManagerModal() {
                     </button>
                 </div>
                 <div class="wbo-mgr-group-actions">
-                    <button type="button" class="wbo-tool-btn" data-action="create-group" title="新建自定义分组">
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-list-create-btn" data-action="create-group" title="新建自定义分组">
                         <i class="fa-solid fa-folder-plus"></i>
                         <span>新建分组</span>
                     </button>
@@ -661,27 +680,14 @@ function openManagerModal() {
                         <span class="wbo-switch-track"></span>
                         <span id="wbo-mgr-char-label">角色书 0</span>
                     </label>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-list-create-btn" data-action="create-group" title="新建自定义分组" hidden>
-                        <i class="fa-solid fa-folder-plus"></i>
-                        <span>新建分组</span>
-                    </button>
-                    <button type="button" class="wbo-tool-btn" data-action="batch-import" title="批量导入世界书">
-                        <i class="fa-solid fa-file-import" aria-hidden="true"></i>
-                        <span>导入</span>
-                    </button>
                     <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除">
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
-                    </button>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-action="open-token-inspector" title="按需查看当前世界书与条目的 Token 占用并快速开关">
-                        ${wboIcon('bar-chart-3', 13)}
-                        <span>占用</span>
                     </button>
                 </div>
             </div>
             <div class="wbo-es-history-row wbo-mgr-hist-row" id="wbo-mgr-hist-row" hidden></div>
             <div class="wbo-mgr-scan-prompt" id="wbo-mgr-scan-prompt" hidden></div>
-            <div class="wbo-mgr-drag-hint" title="拖动分组或世界书可调整顺序与归组">拖动分组或世界书可调整顺序与归组</div>
         </div>
         <div class="wbo-mgr-es-box" id="wbo-mgr-es-box" hidden></div>
         <div class="wbo-batch-bar" id="wbo-batch-bar" hidden>
@@ -702,7 +708,7 @@ function openManagerModal() {
             </div>
         </div>
         <input type="file" id="wbo-batch-import-input" multiple accept=".json,application/json" hidden>
-        <div class="wbo-groups-list wbo-mgr-list" id="wbo-mgr-groups-list"></div>
+        <div class="wbo-groups-list wbo-mgr-list" id="wbo-mgr-groups-list" title="拖动分组或世界书可调整顺序与归组"></div>
     </div><div class="wbo-mgr-floating-tools" id="wbo-mgr-floating-tools" role="region" aria-label="世界书工具" hidden></div>`;
 
     overlay.appendChild(modal);
@@ -1303,9 +1309,11 @@ function openManagerModal() {
         start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
     });
     const cleanupManager = _modalWindowCleanupMap.get(modal);
+    const managerHeaderMenu = bindManagerHeaderMenu(modal);
     _modalWindowCleanupMap.set(modal, () => {
         removeHostDragGuard();
         cleanupTouchDrag();
+        managerHeaderMenu.dispose();
         cleanupManager?.();
     });
 
@@ -1333,6 +1341,10 @@ function openManagerModal() {
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
+            case 'toggle-manager-tools': {
+                managerHeaderMenu.toggle();
+                break;
+            }
             case 'batch-import': {
                 modal.querySelector('#wbo-batch-import-input')?.click();
                 break;
@@ -1710,8 +1722,6 @@ function openManagerModal() {
 
                     // Update `★ 已收藏` filter pill count in-place
                     const pillsEl = modal.querySelector('#wbo-mgr-pills');
-                    const groupBarEl = modal.querySelector('#wbo-mgr-groupbar');
-                    const listCreateBtn = modal.querySelector('#wbo-mgr-list-create-btn');
                     if (pillsEl) {
                         let pinnedPill = pillsEl.querySelector(`.wbo-pill[data-group-id="${CSS.escape(SPECIAL_GROUPS.PINNED)}"]`);
                         if (pinnedPill) {
@@ -1727,10 +1737,6 @@ function openManagerModal() {
                             const firstPill = pillsEl.querySelector('.wbo-pill');
                             if (firstPill) firstPill.insertAdjacentElement('afterend', newPill);
                             else pillsEl.appendChild(newPill);
-                            if (groupBarEl instanceof HTMLElement && groupBarEl.hidden && pillsEl.children.length > 1) {
-                                groupBarEl.hidden = false;
-                                if (listCreateBtn instanceof HTMLElement) listCreateBtn.hidden = true;
-                            }
                         }
                         syncManagerPillsExpansion(overlay, settings.groupPanelExpanded);
                     }

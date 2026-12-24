@@ -926,11 +926,12 @@
     .wbo-mgr-header-tools {
         order: unset;
         display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(50px, 1fr));
         gap: 4px;
         width: 100%;
     }
-    .wbo-mgr-header-tools > .wbo-tool-btn {
+    .wbo-mgr-header-tools > .wbo-tool-btn,
+    .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         width: 100% !important;
         min-width: 0 !important;
         padding: 0 5px !important;
@@ -944,12 +945,13 @@
     }
     .wbo-mgr-group-actions {
         display: flex;
-        gap: 6px;
+        gap: 4px;
         width: 100%;
     }
     .wbo-mgr-group-actions > .wbo-tool-btn {
         flex: 1 1 0;
         min-width: 0 !important;
+        padding-inline: 7px !important;
     }
     .wbo-mgr-search-row {
         flex: 0 0 auto;
@@ -961,11 +963,6 @@
     }
     .wbo-book-actions .wbo-book-delete-btn {
         display: none !important;
-    }
-    .wbo-mgr-drag-hint {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
     }
     .wbo-book-preview {
         margin: 0 4px 6px 8px;
@@ -1182,7 +1179,8 @@
     .wbo-mgr-header-tools {
         gap: 5px;
     }
-    .wbo-mgr-header-tools > .wbo-tool-btn {
+    .wbo-mgr-header-tools > .wbo-tool-btn,
+    .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         padding: 0 6px !important;
         gap: 4px !important;
         font-size: 12px !important;
@@ -1228,10 +1226,11 @@
 
 @container plugin-win (max-width: 330px) {
     .wbo-mgr-header-tools {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(42px, 1fr));
         gap: 3px;
     }
-    .wbo-mgr-header-tools > .wbo-tool-btn {
+    .wbo-mgr-header-tools > .wbo-tool-btn,
+    .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         padding: 0 3px !important;
         gap: 3px !important;
         font-size: 11px !important;
