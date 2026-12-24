@@ -84,7 +84,12 @@ import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
-import { clearLastActivatedWorldInfo, recordLastActivatedWorldInfo } from './src/core/token-inspector.js';
+import {
+    captureChatCompletionPromptReady,
+    captureMessageReceivedTokens,
+    clearLastTurnTokenSnapshots,
+    recordLastActivatedWorldInfo,
+} from './src/core/token-inspector.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
 export { STYLE_ASSET_VERSION };
@@ -977,11 +982,21 @@ async function init() {
         void characterImportBookProtector.handleCharacterListLoaded();
     });
     trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => scheduleRefresh(80));
-    // Lightweight in-memory snapshot of last activated `{ bookName, uid }` refs (zero body caching).
+    // Lightweight in-memory snapshots (zero body retention / zero persistence).
     const wiActivatedEvent = et.WORLD_INFO_ACTIVATED || et.WORLDINFO_ACTIVATED;
     if (wiActivatedEvent) {
         trackHostEvent(eventSource, wiActivatedEvent, (payload) => {
-            recordLastActivatedWorldInfo(payload);
+            try { recordLastActivatedWorldInfo(payload, Date.now(), getHostContext()); } catch { /* ignore */ }
+        });
+    }
+    if (et.CHAT_COMPLETION_PROMPT_READY) {
+        trackHostEvent(eventSource, et.CHAT_COMPLETION_PROMPT_READY, (eventData) => {
+            void captureChatCompletionPromptReady(eventData, { ctx: getHostContext() }).catch(() => {});
+        });
+    }
+    if (et.MESSAGE_RECEIVED) {
+        trackHostEvent(eventSource, et.MESSAGE_RECEIVED, (msgArg) => {
+            void captureMessageReceivedTokens(msgArg, { ctx: getHostContext() }).catch(() => {});
         });
     }
 
@@ -1002,6 +1017,8 @@ async function init() {
     // refresh in-memory cache once gently (no disk scan), and optionally auto-import
     // its missing embedded lorebook if user enabled that setting.
     trackHostEvent(eventSource, et.CHAT_CHANGED, () => {
+        // Clear last-turn token snapshots on chat change (single listener keeps host count at 1).
+        if (typeof clearLastTurnTokenSnapshots === 'function') clearLastTurnTokenSnapshots();
         scheduleRefresh(220);
         clearTimeout(_chatImportTimer);
         _chatImportTimer = null;
@@ -1036,11 +1053,6 @@ async function init() {
     });
 
     // One-time gentle fallback if characters finished loading right after early init
-    if (wiActivatedEvent) {
-        trackHostEvent(eventSource, et.CHAT_CHANGED, () => {
-            clearLastActivatedWorldInfo();
-        });
-    }
     if (!characterListReady(getCharactersInMemory())) {
         let retries = 0;
         const waitCharsOnce = () => {
@@ -1096,7 +1108,7 @@ async function init() {
 export function onDisable() {
     _disabled = true;
     ++_chatImportSeq;
-    clearLastActivatedWorldInfo();
+    clearLastTurnTokenSnapshots();
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
     cleanupDownloadUrls();

@@ -10,7 +10,10 @@ import {
     DEFAULT_SETTINGS,
 } from './core-prelude.mjs';
 import {
+    captureChatCompletionPromptReady,
+    captureMessageReceivedTokens,
     clearLastActivatedWorldInfo,
+    clearLastTurnTokenSnapshots,
     collectMountedWorldbooks,
     countEntriesTokensBatched,
     estimateTokenCountFallback,
@@ -18,6 +21,8 @@ import {
     extractRawEntriesForTokenCount,
     filterAndSortInspectorBooks,
     getLastActivatedWorldInfoSnapshot,
+    getLastPromptBreakdownSnapshot,
+    getLastReplyTokenSnapshot,
     recordLastActivatedWorldInfo,
     resolveTokenCounter,
     summarizeAllBooks,
@@ -541,6 +546,156 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
     }
 });
 
+test('CHAT_COMPLETION_PROMPT_READY breakdown, WORLD_INFO_ACTIVATED alignment, MESSAGE_RECEIVED single counter, and CHAT_CHANGED clear', async () => {
+    clearLastTurnTokenSnapshots();
+    assert.equal(getLastPromptBreakdownSnapshot(), null);
+    assert.equal(getLastReplyTokenSnapshot(), null);
+    assert.equal(getLastActivatedWorldInfoSnapshot(), null);
+
+    const ctx = {
+        getTokenCountAsync: async (t) => String(t).length,
+        chat: [{ mes: 'assistant reply text!', is_user: false, is_system: false }],
+    };
+
+    // 1. Explicit-identifier breakdown across all 5 categories
+    const explicitRes = await captureChatCompletionPromptReady({
+        chat: [
+            { role: 'system', identifier: 'main', content: 'PRESET_SECRET_1234' }, // 18
+            { role: 'system', identifier: 'charDescription', content: 'CHAR_SECRET_123' }, // 15
+            { role: 'system', identifier: 'worldInfoBefore', content: 'WI_SECRET_123456' }, // 16
+            { role: 'user', identifier: 'chatHistory', content: 'USER_HIST' }, // 9
+            { role: 'system', identifier: 'extension_memory', content: 'EXT_MEM' }, // 7
+        ],
+    }, { ctx, now: 1000 });
+    assert.equal(explicitRes.total, 65);
+    assert.equal(explicitRes.hasCharacterSplit, true);
+    assert.equal(explicitRes.isEstimated, false);
+    assert.deepEqual(explicitRes.categories, {
+        worldbook: 16,
+        preset: 18,
+        character: 15,
+        history: 9,
+        other: 7,
+    });
+    const sumCats = Object.values(explicitRes.categories).reduce((a, b) => a + b, 0);
+    assert.equal(sumCats, explicitRes.total);
+    assert.doesNotMatch(JSON.stringify(getLastPromptBreakdownSnapshot()), /SECRET|USER_HIST|EXT_MEM/, 'zero prompt text retained');
+
+    // dryRun is ignored
+    const dryRes = await captureChatCompletionPromptReady({ dryRun: true, chat: [{ role: 'user', content: 'ignored' }] }, { ctx });
+    assert.equal(dryRes, null);
+    assert.equal(getLastPromptBreakdownSnapshot().total, 65);
+
+    // 2. OpenAI role-based fallback + WORLD_INFO_ACTIVATED alignment
+    recordLastActivatedWorldInfo([
+        { world: '全局书', uid: 1, content: 'WI_BODY_1234' }, // 12
+    ], 2000, ctx);
+    const alignedRes = await captureChatCompletionPromptReady({
+        chat: [
+            { role: 'system', content: 'SYS_PROMPT_1234567890' }, // 21 (preset before WI deduction)
+            { role: 'user', content: 'HI' }, // 2
+            { role: 'system', content: 'DEPTH' }, // 5 (other, injected inside history)
+            { role: 'assistant', content: 'OK!' }, // 3
+        ],
+    }, { ctx, now: 2001 });
+    assert.equal(alignedRes.total, 31);
+    assert.equal(alignedRes.hasCharacterSplit, false);
+    assert.deepEqual(alignedRes.categories, {
+        worldbook: 12,
+        preset: 9,
+        character: 0,
+        history: 5,
+        other: 5,
+    });
+    assert.equal(Object.values(alignedRes.categories).reduce((a, b) => a + b, 0), alignedRes.total);
+    assert.doesNotMatch(JSON.stringify(getLastActivatedWorldInfoSnapshot()), /WI_BODY/, 'zero worldbook entry body retained');
+
+    // 3. MESSAGE_RECEIVED records single numeric reply token count
+    const replySnap1 = await captureMessageReceivedTokens(0, { ctx, now: 3000 });
+    assert.equal(replySnap1.tokens, 'assistant reply text!'.length);
+    assert.doesNotMatch(JSON.stringify(getLastReplyTokenSnapshot()), /assistant reply/, 'zero reply text retained');
+    const replySnap2 = await captureMessageReceivedTokens({ mes: '12345678' }, { ctx, now: 3001 });
+    assert.equal(replySnap2.tokens, 8);
+    assert.deepEqual(Object.keys(getLastReplyTokenSnapshot()).sort(), ['capturedAt', 'isEstimated', 'tokens']);
+
+    // 4. CHAT_CHANGED clears all 3 snapshots
+    clearLastTurnTokenSnapshots();
+    assert.equal(getLastPromptBreakdownSnapshot(), null);
+    assert.equal(getLastReplyTokenSnapshot(), null);
+    assert.equal(getLastActivatedWorldInfoSnapshot(), null);
+});
+
+test('last-hit tab renders empty copy, prompt breakdown bar with reply count, and unsplit preset fallback label', async () => {
+    clearLastTurnTokenSnapshots();
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+
+    try {
+        setupWorldInfoDrawer(dom, ['命中书'], []);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['命中书'], bindingMap: new Map(), settings });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['命中书'],
+                getTokenCountAsync: async (t) => String(t).length,
+                extensionSettings: {},
+                characters: [],
+            }),
+        };
+        globalThis.fetch = async () => ({
+            ok: true,
+            json: async () => ({ entries: { 1: { uid: 1, comment: '命中条目', content: '1234567890', constant: true, disable: false } } }),
+        });
+        bindPanelCallbacks({
+            getState: () => ({ settings, classification, bindingMap: new Map() }),
+            onMutation: async () => {},
+        });
+
+        // Empty state
+        openTokenInspectorModal();
+        const modal = dom.doc.querySelector('.wbo-tok-modal');
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.match(modal.textContent, /发送一轮对话后，这里会显示本轮完整 Token 构成与世界书实际命中明细。/);
+        assert.equal(modal.querySelector('[data-tok-summary]').hidden, true);
+        assert.equal(modal.querySelector('.wbo-tok-reply-num'), null);
+
+        // Populated unsplit prompt + worldbook hit without reply
+        const ctx = globalThis.SillyTavern.getContext();
+        recordLastActivatedWorldInfo([{ world: '命中书', uid: 1, content: '1234567890' }], 1000, ctx);
+        await captureChatCompletionPromptReady({
+            chat: [
+                { role: 'system', content: 'abcdefghijABCDEFGHIJ' }, // 20 -> preset 10 + wi 10
+                { role: 'user', content: '12345' }, // 5 -> history
+            ],
+        }, { ctx, now: 1001 });
+        modal.querySelector('[data-tok-refresh]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(modal.querySelector('[data-tok-summary]').hidden, false);
+        assert.match(modal.querySelector('[data-tok-summary]').textContent, /本轮发送\s*25\s*Tokens/);
+        assert.equal(modal.querySelector('.wbo-tok-reply-num'), null, 'omits reply number when absent');
+        assert.match(modal.querySelector('.wbo-tok-cat-legend').textContent, /预设（含角色\/人设）/);
+        assert.ok(modal.querySelector('[data-tok-book-card="命中书"]'), 'keeps hit worldbook expandable list below');
+
+        // With reply count
+        await captureMessageReceivedTokens({ mes: '123456789012' }, { ctx, now: 1002 });
+        modal.querySelector('[data-tok-refresh]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(modal.querySelector('.wbo-tok-reply-num')?.textContent?.trim(), '· 回复 12');
+
+        closeTokenInspectorModal();
+    } finally {
+        clearLastTurnTokenSnapshots();
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const css = read('styles/83-token-inspector.css');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'zero hardcoded hex colors');
@@ -553,6 +708,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
         assert.doesNotMatch(js, /\.scrollIntoView\s*\(/, `${rel}: zero scrollIntoView`);
         assert.doesNotMatch(js, /\bexecCommand\b/, `${rel}: zero execCommand`);
         assert.doesNotMatch(js, /\.focus\s*\(/, `${rel}: zero unguarded focus()`);
+        assert.doesNotMatch(js, /\b(?:localStorage|sessionStorage|extensionSettings|saveSettings)\b/, `${rel}: zero persistence of prompt/reply snapshots`);
     }
 
     const panelJs = read('src/panel-token-inspector.js');

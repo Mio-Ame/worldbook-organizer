@@ -45,6 +45,8 @@ import {
     extractRawEntriesForTokenCount,
     filterAndSortInspectorBooks,
     getLastActivatedWorldInfoSnapshot,
+    getLastPromptBreakdownSnapshot,
+    getLastReplyTokenSnapshot,
     resolveTokenCounter,
     summarizeAllBooks,
     summarizeBookEntries,
@@ -122,6 +124,8 @@ export function openTokenInspectorModal(opts = {}) {
         pendingKeys: new Set(),
         lastHitEmptyReason: '', // '' | 'no-record' | 'no-hits'
         lastHitAt: 0,
+        promptSnapshot: null,
+        replySnapshot: null,
     };
 
     const abortInFlight = () => {
@@ -198,6 +202,8 @@ export function openTokenInspectorModal(opts = {}) {
         state.entryContentErrors.clear();
         state.keptDisabledKeys.clear();
         state.pendingKeys.clear();
+        state.promptSnapshot = null;
+        state.replySnapshot = null;
         if (_activeInspector && _activeInspector.overlay === overlay) {
             _activeInspector = null;
         }
@@ -383,7 +389,70 @@ export function openTokenInspectorModal(opts = {}) {
 
     const renderSummary = () => {
         if (!summaryEl) return;
+
+        if (state.mode === 'last-hit' && state.lastHitEmptyReason === 'no-record' && !state.promptSnapshot) {
+            if (summaryEl instanceof HTMLElement) summaryEl.hidden = true;
+            summaryEl.innerHTML = '';
+            return;
+        }
+        if (summaryEl instanceof HTMLElement) summaryEl.hidden = false;
+
         const agg = summarizeAllBooks(state.books, { mode: state.mode });
+        const replySnap = state.mode === 'last-hit' ? state.replySnapshot : null;
+        const replyHtml = replySnap
+            ? `<span class="wbo-tok-reply-num">· 回复 ${esc(formatTokenNum(replySnap.tokens, replySnap.isEstimated))}</span>`
+            : '';
+
+        if (state.mode === 'last-hit' && state.promptSnapshot) {
+            const promptSnap = state.promptSnapshot;
+            const cats = promptSnap.categories || { worldbook: 0, preset: 0, character: 0, history: 0, other: 0 };
+            const est = Boolean(promptSnap.isEstimated || agg.isEstimated || state.isEstimated);
+            const total = Math.max(0, Number(promptSnap.total) || 0);
+            const safeTotal = Math.max(1, total);
+            const showChar = promptSnap.hasCharacterSplit || cats.character > 0;
+            const legendDefs = [
+                { key: 'worldbook', label: '世界书', tokens: cats.worldbook, always: true },
+                { key: 'preset', label: showChar ? '预设' : '预设（含角色/人设）', tokens: cats.preset, always: true },
+                { key: 'character', label: '角色与人设', tokens: cats.character, always: showChar },
+                { key: 'history', label: '聊天历史', tokens: cats.history, always: true },
+                { key: 'other', label: '其他注入', tokens: cats.other, always: cats.other > 0 },
+            ].filter((item) => item.always || item.tokens > 0);
+
+            const hitMetaBase = state.lastHitEmptyReason === 'no-hits'
+                ? '未命中世界书'
+                : `世界书命中 ${agg.activeBookCount} 本 / ${agg.enabledEntryCount} 条`;
+            const hitMeta = est ? `${hitMetaBase} · 估算` : hitMetaBase;
+
+            summaryEl.innerHTML = `
+                <div class="wbo-tok-summary-main">
+                    <div class="wbo-tok-total-block">
+                        <span class="wbo-tok-total-label">本轮发送</span>
+                        <strong class="wbo-tok-total-num">${esc(formatTokenNum(total, est))}</strong>
+                        <span class="wbo-tok-total-unit">Tokens</span>
+                        ${replyHtml}
+                    </div>
+                    <span class="wbo-tok-mounted-meta">${esc(hitMeta)}</span>
+                </div>
+                <div class="wbo-tok-stack-bar" aria-hidden="true">
+                    ${legendDefs.map((item) => `<span class="wbo-tok-stack-seg is-cat-${item.key}" style="width:${pct(item.tokens, safeTotal).toFixed(2)}%"></span>`).join('')}
+                </div>
+                <div class="wbo-tok-cat-legend" aria-label="本轮提示词分类构成">
+                    ${legendDefs.map((item) => {
+                        const share = total > 0 ? Math.round((item.tokens / total) * 100) : 0;
+                        return `
+                            <span class="wbo-tok-cat-item">
+                                <span class="wbo-tok-dot is-cat-${item.key}" aria-hidden="true"></span>
+                                <span>${esc(item.label)}</span>
+                                <strong>${esc(formatTokenNum(item.tokens, est))}</strong>
+                                <small>${share}%</small>
+                            </span>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+            return;
+        }
+
         const est = agg.isEstimated || state.isEstimated;
         const bluePct = pct(agg.blueTokens, agg.totalTokens);
         const greenPct = pct(agg.greenTokens, agg.totalTokens);
@@ -398,6 +467,7 @@ export function openTokenInspectorModal(opts = {}) {
                     <span class="wbo-tok-total-label">${state.mode === 'last-hit' ? '上轮命中总计' : '当前生效总计'}</span>
                     <strong class="wbo-tok-total-num">${esc(formatTokenNum(agg.totalTokens, est))}</strong>
                     <span class="wbo-tok-total-unit">Tokens</span>
+                    ${replyHtml}
                 </div>
                 <span class="wbo-tok-mounted-meta">${esc(bookLabel)}</span>
             </div>
@@ -561,7 +631,7 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (state.mode === 'last-hit' && state.lastHitEmptyReason) {
             const msg = state.lastHitEmptyReason === 'no-record'
-                ? '发送一轮对话后可查看本轮实际命中'
+                ? '发送一轮对话后，这里会显示本轮完整 Token 构成与世界书实际命中明细。'
                 : '上一轮对话未命中任何世界书条目';
             listEl.innerHTML = `<div class="wbo-tok-empty">${wboIcon('bar-chart-3', 20)}<span>${msg}</span></div>`;
             syncExpandAllBtn();
@@ -713,6 +783,8 @@ export function openTokenInspectorModal(opts = {}) {
         state.entryContentErrors.clear();
         state.expandedEntries.clear();
         state.books = [];
+        state.promptSnapshot = state.mode === 'last-hit' ? getLastPromptBreakdownSnapshot() : null;
+        state.replySnapshot = state.mode === 'last-hit' ? getLastReplyTokenSnapshot() : null;
         renderSummary();
         renderList({ preserveScroll: false });
 
@@ -753,7 +825,8 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (state.mode === 'last-hit') {
             const snap = getLastActivatedWorldInfoSnapshot();
-            if (!snap) {
+            const promptSnap = state.promptSnapshot;
+            if (!snap && !promptSnap) {
                 state.loading = false;
                 state.lastHitEmptyReason = 'no-record';
                 setProgress(false);
@@ -761,7 +834,7 @@ export function openTokenInspectorModal(opts = {}) {
                 renderList({ preserveScroll: false });
                 return;
             }
-            if (snap.items.length === 0) {
+            if (!snap || snap.items.length === 0) {
                 state.loading = false;
                 state.lastHitEmptyReason = 'no-hits';
                 setProgress(false);

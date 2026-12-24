@@ -16,8 +16,20 @@ export const MAX_ACTIVATED_SNAPSHOT_ITEMS = 2000;
 
 const CJK_CHAR_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/g;
 
-/** @type {{ recordedAt: number, items: Array<{ bookName: string, uid: string }>, keys: Set<string> } | null} */
+/** @type {{ recordedAt: number, items: Array<{ bookName: string, uid: string, tokens?: number }>, keys: Set<string>, totalTokens: number | null, isEstimated: boolean } | null} */
 let _lastActivatedSnapshot = null;
+
+/** @type {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null} */
+let _lastPromptSnapshot = null;
+
+/** @type {{ tokens: number, isEstimated: boolean, capturedAt: number } | null} */
+let _lastReplySnapshot = null;
+
+let _activatedSeq = 0;
+let _promptSeq = 0;
+let _replySeq = 0;
+/** @type {Promise<void> | null} */
+let _pendingActivatedCountPromise = null;
 
 /**
  * Extract deduplicated `{ bookName, uid }` pairs from a host `WORLD_INFO_ACTIVATED` payload.
@@ -51,31 +63,133 @@ export function extractActivatedWorldInfoRefs(rawPayload) {
     return items;
 }
 
+function extractActivatedEntriesForTempCounting(rawPayload) {
+    const rawList = Array.isArray(rawPayload)
+        ? rawPayload
+        : (Array.isArray(rawPayload?.entries)
+            ? rawPayload.entries
+            : (Array.isArray(rawPayload?.activatedEntries) ? rawPayload.activatedEntries : []));
+
+    const out = [];
+    const seen = new Set();
+    for (const entry of rawList) {
+        if (!entry || typeof entry !== 'object') continue;
+        const bookName = String(entry.world ?? entry.bookName ?? entry.book ?? '').trim();
+        const rawUid = entry.uid;
+        if (!bookName || rawUid === null || rawUid === undefined) continue;
+        const uid = String(rawUid).trim();
+        if (!uid) continue;
+        const key = `${bookName}\0${uid}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ bookName, uid, key, content: typeof entry.content === 'string' ? entry.content : '' });
+        if (out.length >= MAX_ACTIVATED_SNAPSHOT_ITEMS) break;
+    }
+    return out;
+}
+
+async function countTextWithCounter(text, counter, state) {
+    const s = String(text ?? '');
+    if (!s.trim()) return 0;
+    if (state.degraded || typeof counter?.count !== 'function') {
+        state.isEstimated = true;
+        return estimateTokenCountFallback(s);
+    }
+    try {
+        const value = await counter.count(s);
+        const num = Number(value);
+        if (Number.isFinite(num) && num >= 0) {
+            return Math.round(num);
+        }
+        state.isEstimated = true;
+        state.degraded = true;
+        return estimateTokenCountFallback(s);
+    } catch {
+        state.isEstimated = true;
+        state.degraded = true;
+        return estimateTokenCountFallback(s);
+    }
+}
+
 /**
  * Record the latest `WORLD_INFO_ACTIVATED` event snapshot in memory.
  * Calling this replaces the previous snapshot so memory stays strictly bounded.
+ * Immediately stores `{ bookName, uid }` refs synchronously; if `ctx` is supplied
+ * or entries contain body text, counts numeric tokens asynchronously and discards text.
  *
  * @param {any} rawPayload
  * @param {number} [now=Date.now()]
+ * @param {any} [ctx=null]
  * @returns {{ recordedAt: number, count: number }}
  */
-export function recordLastActivatedWorldInfo(rawPayload, now = Date.now()) {
-    const items = extractActivatedWorldInfoRefs(rawPayload);
-    const keys = new Set(items.map((item) => `${item.bookName}\0${item.uid}`));
-    _lastActivatedSnapshot = { recordedAt: now, items, keys };
+export function recordLastActivatedWorldInfo(rawPayload, now = Date.now(), ctx = null) {
+    const seq = ++_activatedSeq;
+    const tempEntries = extractActivatedEntriesForTempCounting(rawPayload);
+    const items = tempEntries.map(({ bookName, uid }) => ({ bookName, uid }));
+    const keys = new Set(tempEntries.map((item) => item.key));
+    _lastActivatedSnapshot = { recordedAt: now, items, keys, totalTokens: null, isEstimated: false };
+
+    const hasContent = tempEntries.some((entry) => entry.content.trim().length > 0);
+    if ((ctx || hasContent) && tempEntries.length > 0) {
+        const counter = resolveTokenCounter(ctx);
+        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+        const work = (async () => {
+            try {
+                let totalTokens = 0;
+                const tokenMap = new Map();
+                for (let i = 0; i < tempEntries.length; i += 1) {
+                    if (seq !== _activatedSeq) return;
+                    const entry = tempEntries[i];
+                    const tokens = entry.content.trim()
+                        ? await countTextWithCounter(entry.content, counter, countState)
+                        : 0;
+                    if (seq !== _activatedSeq) return;
+                    entry.content = ''; // Drop reference immediately.
+                    tokenMap.set(entry.key, tokens);
+                    totalTokens += tokens;
+                }
+                if (seq !== _activatedSeq || !_lastActivatedSnapshot) return;
+                _lastActivatedSnapshot = {
+                    recordedAt: _lastActivatedSnapshot.recordedAt,
+                    items: _lastActivatedSnapshot.items.map((item) => ({
+                        bookName: item.bookName,
+                        uid: item.uid,
+                        tokens: tokenMap.get(`${item.bookName}\0${item.uid}`) ?? 0,
+                    })),
+                    keys: _lastActivatedSnapshot.keys,
+                    totalTokens: hasContent ? totalTokens : null,
+                    isEstimated: countState.isEstimated,
+                };
+            } catch {
+                // Silent: never disturb host generation.
+            } finally {
+                if (_pendingActivatedCountPromise === work) {
+                    _pendingActivatedCountPromise = null;
+                }
+            }
+        })();
+        _pendingActivatedCountPromise = work;
+    }
+
     return { recordedAt: now, count: items.length };
 }
 
 /**
  * Read a defensive copy of the most recent activated-world-info snapshot, or `null` if none recorded yet.
- * @returns {{ recordedAt: number, items: Array<{ bookName: string, uid: string }>, keys: Set<string> } | null}
+ * @returns {{ recordedAt: number, items: Array<{ bookName: string, uid: string, tokens?: number }>, keys: Set<string>, totalTokens: number | null, isEstimated: boolean } | null}
  */
 export function getLastActivatedWorldInfoSnapshot() {
     if (!_lastActivatedSnapshot) return null;
     return {
         recordedAt: _lastActivatedSnapshot.recordedAt,
-        items: _lastActivatedSnapshot.items.map((item) => ({ bookName: item.bookName, uid: item.uid })),
+        items: _lastActivatedSnapshot.items.map((item) => (
+            item.tokens !== undefined
+                ? { bookName: item.bookName, uid: item.uid, tokens: item.tokens }
+                : { bookName: item.bookName, uid: item.uid }
+        )),
         keys: new Set(_lastActivatedSnapshot.keys),
+        totalTokens: _lastActivatedSnapshot.totalTokens,
+        isEstimated: Boolean(_lastActivatedSnapshot.isEstimated),
     };
 }
 
@@ -83,7 +197,293 @@ export function getLastActivatedWorldInfoSnapshot() {
  * Clear the in-memory activated snapshot (e.g. on chat switch or extension disable).
  */
 export function clearLastActivatedWorldInfo() {
+    _activatedSeq += 1;
+    _pendingActivatedCountPromise = null;
     _lastActivatedSnapshot = null;
+}
+
+/**
+ * Read a defensive copy of the last prompt category breakdown snapshot (numbers only, zero text).
+ * @returns {{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null}
+ */
+export function getLastPromptBreakdownSnapshot() {
+    if (!_lastPromptSnapshot) return null;
+    return {
+        total: _lastPromptSnapshot.total,
+        categories: { ..._lastPromptSnapshot.categories },
+        hasCharacterSplit: Boolean(_lastPromptSnapshot.hasCharacterSplit),
+        isEstimated: Boolean(_lastPromptSnapshot.isEstimated),
+        capturedAt: _lastPromptSnapshot.capturedAt,
+    };
+}
+
+/**
+ * Read a defensive copy of the last AI reply token count (single number, zero text).
+ * @returns {{ tokens: number, isEstimated: boolean, capturedAt: number } | null}
+ */
+export function getLastReplyTokenSnapshot() {
+    if (!_lastReplySnapshot) return null;
+    return {
+        tokens: _lastReplySnapshot.tokens,
+        isEstimated: Boolean(_lastReplySnapshot.isEstimated),
+        capturedAt: _lastReplySnapshot.capturedAt,
+    };
+}
+
+/**
+ * Clear all last-turn in-memory token snapshots (activated worldbooks, prompt breakdown, reply count).
+ */
+export function clearLastTurnTokenSnapshots() {
+    _activatedSeq += 1;
+    _promptSeq += 1;
+    _replySeq += 1;
+    _pendingActivatedCountPromise = null;
+    _lastActivatedSnapshot = null;
+    _lastPromptSnapshot = null;
+    _lastReplySnapshot = null;
+}
+
+/**
+ * Extract plain text from a prompt message strictly for temporary token counting.
+ * Ignores non-text multimodal parts (e.g., base64 images).
+ *
+ * @param {any} msg
+ * @returns {string}
+ */
+export function extractMessageTextForCounting(msg) {
+    if (typeof msg === 'string') return msg;
+    if (!msg || typeof msg !== 'object') return '';
+    const content = msg.content ?? msg.mes ?? msg.text;
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+        const parts = [];
+        for (const part of content) {
+            if (typeof part === 'string') {
+                parts.push(part);
+            } else if (part && typeof part === 'object' && (part.type === 'text' || typeof part.text === 'string')) {
+                parts.push(String(part.text ?? ''));
+            }
+        }
+        return parts.join('\n');
+    }
+    return '';
+}
+
+const CHARACTER_IDENTIFIERS = new Set([
+    'chardescription',
+    'charpersonality',
+    'scenario',
+    'personadescription',
+    'dialogueexamples',
+    'charbefore',
+    'charafter',
+    'character',
+    'persona',
+]);
+
+const PRESET_IDENTIFIERS = new Set([
+    'main',
+    'nsfw',
+    'jailbreak',
+    'enhancedefinitions',
+    'systemprompt',
+    'posthistoryinstructions',
+    'bias',
+    'impersonate',
+    'quietprompt',
+]);
+
+const WORLDBOOK_IDENTIFIERS = new Set([
+    'worldinfobefore',
+    'worldinfoafter',
+    'worldinfo',
+    'world_info',
+]);
+
+/**
+ * Classify a single prompt message into one of the 5 billing categories.
+ *
+ * @param {any} msg
+ * @param {number} idx
+ * @param {{ firstHistoryIdx?: number, lastHistoryIdx?: number }} [bounds]
+ * @returns {{ category: 'worldbook' | 'preset' | 'character' | 'history' | 'other', explicitCharacter: boolean }}
+ */
+export function classifyPromptMessage(msg, idx, { firstHistoryIdx = -1, lastHistoryIdx = -1 } = {}) {
+    if (!msg || typeof msg !== 'object') {
+        return { category: 'other', explicitCharacter: false };
+    }
+    const idRaw = String(msg.identifier ?? msg.collectionId ?? '').trim();
+    const idLower = idRaw.toLowerCase();
+    const srcLower = String(msg.source ?? '').trim().toLowerCase();
+    const roleLower = String(msg.role ?? '').trim().toLowerCase();
+    const nameLower = String(msg.name ?? '').trim().toLowerCase();
+
+    if (WORLDBOOK_IDENTIFIERS.has(idLower) || /^(?:worldinfo|world_info|wi[_-])/.test(idLower) || srcLower === 'world_info') {
+        return { category: 'worldbook', explicitCharacter: false };
+    }
+    if (CHARACTER_IDENTIFIERS.has(idLower) || /^(?:char|persona)(?:$|[_-])/.test(idLower) || srcLower === 'character' || srcLower === 'persona') {
+        return { category: 'character', explicitCharacter: true };
+    }
+    if (PRESET_IDENTIFIERS.has(idLower) || srcLower === 'preset') {
+        return { category: 'preset', explicitCharacter: false };
+    }
+    if (idLower === 'chathistory' || srcLower === 'chat') {
+        return { category: 'history', explicitCharacter: false };
+    }
+    if (/^(?:extension|depth|author|summary|memory|vector|smart|inject)/.test(idLower) || srcLower === 'extension') {
+        return { category: 'other', explicitCharacter: false };
+    }
+
+    if (nameLower === 'example_user' || nameLower === 'example_assistant') {
+        return { category: 'character', explicitCharacter: true };
+    }
+    if (roleLower === 'user' || roleLower === 'assistant') {
+        return { category: 'history', explicitCharacter: false };
+    }
+    if (roleLower === 'system' || roleLower === 'developer' || !roleLower) {
+        if (firstHistoryIdx >= 0 && lastHistoryIdx >= 0 && idx > firstHistoryIdx && idx < lastHistoryIdx) {
+            return { category: 'other', explicitCharacter: false };
+        }
+        return { category: 'preset', explicitCharacter: false };
+    }
+    return { category: 'other', explicitCharacter: false };
+}
+
+/**
+ * Capture a lightweight numeric category breakdown from `CHAT_COMPLETION_PROMPT_READY`.
+ * Stores ONLY numeric category counts & metadata — never persists or retains prompt text.
+ *
+ * @param {any} eventData
+ * @param {{ ctx?: any, now?: number }} [opts]
+ * @returns {Promise<{ total: number, categories: { worldbook: number, preset: number, character: number, history: number, other: number }, hasCharacterSplit: boolean, isEstimated: boolean, capturedAt: number } | null>}
+ */
+export async function captureChatCompletionPromptReady(eventData, { ctx = null, now = Date.now() } = {}) {
+    try {
+        if (eventData?.dryRun === true) return null;
+        const messages = Array.isArray(eventData)
+            ? eventData
+            : (Array.isArray(eventData?.chat)
+                ? eventData.chat
+                : (Array.isArray(eventData?.messages) ? eventData.messages : []));
+        if (messages.length === 0) return null;
+
+        const seq = ++_promptSeq;
+        if (_pendingActivatedCountPromise) {
+            try { await _pendingActivatedCountPromise; } catch { /* ignore */ }
+            if (seq !== _promptSeq) return null;
+        }
+
+        const counter = resolveTokenCounter(ctx);
+        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+
+        let firstHistoryIdx = -1;
+        let lastHistoryIdx = -1;
+        for (let i = 0; i < messages.length; i += 1) {
+            const m = messages[i];
+            const roleLower = String(m?.role ?? '').trim().toLowerCase();
+            const nameLower = String(m?.name ?? '').trim().toLowerCase();
+            if ((roleLower === 'user' || roleLower === 'assistant') && nameLower !== 'example_user' && nameLower !== 'example_assistant') {
+                if (firstHistoryIdx < 0) firstHistoryIdx = i;
+                lastHistoryIdx = i;
+            }
+        }
+
+        const categories = {
+            worldbook: 0,
+            preset: 0,
+            character: 0,
+            history: 0,
+            other: 0,
+        };
+        let hasCharacterSplit = false;
+
+        for (let i = 0; i < messages.length; i += 1) {
+            if (seq !== _promptSeq) return null;
+            const msg = messages[i];
+            const { category, explicitCharacter } = classifyPromptMessage(msg, i, { firstHistoryIdx, lastHistoryIdx });
+            if (explicitCharacter) hasCharacterSplit = true;
+            const text = extractMessageTextForCounting(msg);
+            const tokens = await countTextWithCounter(text, counter, countState);
+            if (seq !== _promptSeq) return null;
+            categories[category] += tokens;
+        }
+
+        const total = categories.worldbook + categories.preset + categories.character + categories.history + categories.other;
+
+        // Align worldbook category with activated snapshot when prompt messages lack explicit WI identifiers.
+        const wiTotal = _lastActivatedSnapshot?.totalTokens;
+        if (categories.worldbook === 0 && Number.isFinite(wiTotal) && wiTotal > 0) {
+            let remaining = Math.min(Math.round(wiTotal), categories.preset + categories.other + categories.character);
+            const aligned = remaining;
+            const fromPreset = Math.min(remaining, categories.preset);
+            categories.preset -= fromPreset;
+            remaining -= fromPreset;
+            const fromOther = Math.min(remaining, categories.other);
+            categories.other -= fromOther;
+            remaining -= fromOther;
+            const fromChar = Math.min(remaining, categories.character);
+            categories.character -= fromChar;
+            categories.worldbook = aligned;
+            if (_lastActivatedSnapshot.isEstimated) countState.isEstimated = true;
+        }
+
+        if (seq !== _promptSeq) return null;
+        _lastPromptSnapshot = {
+            total,
+            categories,
+            hasCharacterSplit,
+            isEstimated: countState.isEstimated,
+            capturedAt: now,
+        };
+        return getLastPromptBreakdownSnapshot();
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Capture ONLY a single numeric token count from `MESSAGE_RECEIVED`, immediately discarding text.
+ *
+ * @param {any} eventArg
+ * @param {{ ctx?: any, now?: number }} [opts]
+ * @returns {Promise<{ tokens: number, isEstimated: boolean, capturedAt: number } | null>}
+ */
+export async function captureMessageReceivedTokens(eventArg, { ctx = null, now = Date.now() } = {}) {
+    try {
+        const seq = ++_replySeq;
+        let text = '';
+        if (typeof eventArg === 'number' && Number.isInteger(eventArg) && Array.isArray(ctx?.chat)) {
+            const msg = ctx.chat[eventArg];
+            text = extractMessageTextForCounting(msg);
+        } else if (typeof eventArg === 'string') {
+            text = eventArg;
+        } else if (eventArg && typeof eventArg === 'object') {
+            text = extractMessageTextForCounting(eventArg);
+        } else if (Array.isArray(ctx?.chat)) {
+            for (let i = ctx.chat.length - 1; i >= 0; i -= 1) {
+                const msg = ctx.chat[i];
+                if (msg && !msg.is_user && !msg.is_system) {
+                    text = extractMessageTextForCounting(msg);
+                    break;
+                }
+            }
+        }
+
+        const counter = resolveTokenCounter(ctx);
+        const countState = { isEstimated: counter.mode === 'estimate', degraded: counter.mode === 'estimate' };
+        const tokens = await countTextWithCounter(text, counter, countState);
+        text = ''; // Drop reference immediately.
+
+        if (seq !== _replySeq) return null;
+        _lastReplySnapshot = {
+            tokens,
+            isEstimated: countState.isEstimated,
+            capturedAt: now,
+        };
+        return getLastReplyTokenSnapshot();
+    } catch {
+        return null;
+    }
 }
 
 /**
