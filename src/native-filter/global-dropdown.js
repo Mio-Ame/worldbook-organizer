@@ -732,7 +732,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
         fitBookLabels(resultsList);
-        applyDesktopResultsFit(resultsList, scrollOcclusion.refresh);
+        applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }));
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
             const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
                 && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId));
@@ -757,7 +757,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const run = () => {
             foldDiagnosticFrame = null;
             if (!dropdownEl.isConnected) return;
-            if (refreshFit) applyDesktopResultsFit(resultsList, scrollOcclusion.refresh);
+            if (refreshFit) applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }));
             const newHead = dropdownEl.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`);
             const diagRows = [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)];
             const { rowsFullyVisible, ...visibility } = measureFoldRows(resultsList, diagRows);

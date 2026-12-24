@@ -10,6 +10,7 @@ import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import {
     collectRowGeometry,
     desktopGeometrySafe,
+    isDiagnosticSnapshotEnabled,
     syncMobileEditorCharacterRows,
     measureRowGeometry,
 } from './dropdown-bar.js';
@@ -395,7 +396,13 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         const verticalPadding = listPadTop + listPadBottom;
         const occupied = firstPageTop !== null && firstPageBottom !== null ? firstPageBottom - firstPageTop : 0;
         const extra = Math.ceil(verticalPadding + Math.max(0, occupied - rowSumExact));
-        const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter(visible);
+        const heads = [...resultsList.querySelectorAll('li.select2-results__group')].filter((head) => (
+            head instanceof HTMLElement
+            && !head.hidden
+            && head.style?.display !== 'none'
+            && !head.closest?.('.wbo-dd-group-hidden, .wbo-dd-collapsed')
+            && visible(head)
+        ));
         const expandedHead = heads.find((head) => {
             const hostLi = head.closest('li.select2-results__option--group') || head.closest('li[class*="group"]');
             const gid = head.getAttribute('data-wbo-dd-group') || hostLi?.getAttribute('data-wbo-dd-group') || '';
@@ -445,8 +452,15 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         resultsList._wboOpenPxHistory = Array.isArray(resultsList._wboOpenPxHistory) ? resultsList._wboOpenPxHistory : [];
         resultsList._wboOpenPxHistory.push(px);
         resultsList._wboOpenPxHistory = resultsList._wboOpenPxHistory.slice(-8);
+        // Batch height/overflow writes before the single clientHeight readback inside applyDropdownHeight.
         results.style.setProperty('height', 'auto', 'important');
         results.style.setProperty('overflow-y', 'auto', 'important');
+        if (dropdown instanceof HTMLElement) {
+            dropdown.style.setProperty('height', 'auto', 'important');
+            applyDropdownHeight(dropdown, { clear: true });
+        }
+        if (!clickFit) resultsList.style.setProperty('height', 'auto', 'important');
+        resultsList.style.setProperty('overflow-y', 'auto', 'important');
         // Host/third-party CSS may write height on either node; the fit owns the results box.
         // The nested list is the element the long-list scroll tests (and Select2) use, so it gets
         // the same fit; the outer .select2-results stays auto-height.
@@ -459,43 +473,58 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
             inst: 'primary',
             pill: activePillId,
         });
-        if (!clickFit) resultsList.style.setProperty('height', 'auto', 'important');
-        resultsList.style.setProperty('overflow-y', 'auto', 'important');
-        if (dropdown instanceof HTMLElement) {
-            dropdown.style.setProperty('height', 'auto', 'important');
-            applyDropdownHeight(dropdown, { clear: true });
-        }
-        const actualH = resultsList.clientHeight;
+        const actualH = heightWriteList.actual;
         if (heightAction !== 'collapse') ensureDesktopActiveHeadVisible(resultsList);
-        const listRect = resultsList.getBoundingClientRect();
-        const visibleRects = [];
-        let lastMeasuredBottom = listRect.top;
-        let reachedListBottom = stoppedEarly;
-        for (const el of units) {
-            const rect = el.getBoundingClientRect();
-            lastMeasuredBottom = Math.max(lastMeasuredBottom, rect.bottom);
-            if (rect.top >= listRect.bottom) {
-                reachedListBottom = true;
-                break;
-            }
-            if (rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1) visibleRects.push(rect);
-        }
         const recentPx = resultsList._wboOpenPxHistory.slice(-5);
-        const desktopExact = {
+        const diagEnabled = isDiagnosticSnapshotEnabled();
+        let desktopExact = {
             rowHExact: Number((rowH || 0).toFixed(2)),
-            listBottom: Math.round(listRect.bottom),
-            lastVisibleRowBottom: visibleRects.length ? Math.round(Math.max(...visibleRects.map((r) => r.bottom))) : null,
+            listBottom: null,
+            lastVisibleRowBottom: null,
             paddingTop: Math.round(listPadTop),
             paddingBottom: Math.round(listPadBottom),
         };
+        let rowsVisibleCount = Math.min(units.length, capGroups);
+        let blankRowsCount = 0;
+        let hostCss = null;
+        if (diagEnabled) {
+            const listRect = resultsList.getBoundingClientRect();
+            const visibleRects = [];
+            let lastMeasuredBottom = listRect.top;
+            let reachedListBottom = stoppedEarly;
+            for (const el of units) {
+                const rect = el.getBoundingClientRect();
+                lastMeasuredBottom = Math.max(lastMeasuredBottom, rect.bottom);
+                if (rect.top >= listRect.bottom) {
+                    reachedListBottom = true;
+                    break;
+                }
+                if (rect.top >= listRect.top - 1 && rect.bottom <= listRect.bottom + 1) visibleRects.push(rect);
+            }
+            desktopExact = {
+                rowHExact: Number((rowH || 0).toFixed(2)),
+                listBottom: Math.round(listRect.bottom),
+                lastVisibleRowBottom: visibleRects.length ? Math.round(Math.max(...visibleRects.map((r) => r.bottom))) : null,
+                paddingTop: Math.round(listPadTop),
+                paddingBottom: Math.round(listPadBottom),
+            };
+            rowsVisibleCount = visibleRects.length;
+            blankRowsCount = reachedListBottom ? 0 : Math.floor(Math.max(0, listRect.bottom - (units.length ? lastMeasuredBottom : listRect.bottom)) / rowH);
+            hostCss = {
+                results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
+                dropdown: dropdown instanceof HTMLElement
+                    ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
+                    : null,
+            };
+        }
         resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, N: capGroups, view: viewKind,
             minPx, pxFloorApplied, rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
             rowSum: decided.rowSum, maxPx: decided.maxPx + extra, grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
             listH: actualH, containerH: hostSpaceH, pxEffective: actualH,
             clampedByContainer: decided.clamped || Math.abs(actualH - px) > 2,
             heightReapplied: heightWriteList.reapplied,
-            rowsVisible: visibleRects.length,
-            blankRows: reachedListBottom ? 0 : Math.floor(Math.max(0, listRect.bottom - (units.length ? lastMeasuredBottom : listRect.bottom)) / rowH),
+            rowsVisible: rowsVisibleCount,
+            blankRows: blankRowsCount,
             firstBookRowClass,
             ...desktopExact,
             fitInputs: {
@@ -511,12 +540,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
                 collapse: { clicks: 0, pxValues: [], spread: 0 },
                 grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
             },
-            hostCss: {
-            results: { height: getComputedStyle(results).height, maxHeight: getComputedStyle(results).maxHeight },
-            dropdown: dropdown instanceof HTMLElement
-                ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight }
-                : null,
-        } };
+            hostCss };
         noteDropdownLimitCap(resultsList._wboDesktopFit);
         _diag.capSnapshot = { ...resultsList._wboDesktopFit, source: 'open-snapshot', at: Date.now() };
         noteDropdownLimitStats({
@@ -531,7 +555,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
             listEl: resultsList,
         });
         // 248 / ①: one shared recorder for both desktop dropdowns; never null, never missing keys.
-        recordDesktopDropdownDiagnostics(_diag.lastRenderPath, heightAction, resultsList);
+        if (diagEnabled) recordDesktopDropdownDiagnostics(_diag.lastRenderPath, heightAction, resultsList);
         onVisibleUnits?.(stoppedEarly ? null : units);
         return resultsList._wboDesktopFit;
     } catch { return null; }
@@ -552,9 +576,8 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
     };
     if (clear) {
         el.style.setProperty('max-height', 'none', 'important');
-        const actual = Math.round(el.clientHeight);
-        // clear 不是"高度决策"，不写进 heightTrail（否则 W7 的 target 序列会被 0 污染）。
-        return { target: 0, actual, reapplied: false };
+        // clear 不是"高度决策"，不读取 clientHeight 也不写进 heightTrail。
+        return { target: 0, actual: 0, reapplied: false };
     }
     const px = Math.max(1, Math.round(Number(target) || 0));
     const write = () => {

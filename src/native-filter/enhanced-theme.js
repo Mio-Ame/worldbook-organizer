@@ -130,12 +130,55 @@ function hasPaintedDropdownBox(element) {
  * @param {HTMLSelectElement} selectEl
  * @param {HTMLElement} triggerEl
  */
+const _controlFontCache = new WeakMap();
+let _controlFontCacheEpoch = 0;
+
+function clearControlFontCache() {
+    _controlFontCacheEpoch += 1;
+}
+
+function readControlFontCacheKey(selectEl) {
+    const doc = globalThis.document;
+    const docEl = doc?.documentElement;
+    const body = doc?.body;
+    const parent = selectEl?.parentElement;
+    const themeRaw = getPowerUserSettings()?.theme;
+    const themeName = typeof themeRaw === 'string' ? themeRaw : String(themeRaw?.name || '');
+    return [
+        _controlFontCacheEpoch,
+        themeName,
+        docEl?.className || '',
+        docEl?.getAttribute?.('data-theme') || docEl?.dataset?.theme || '',
+        docEl?.style?.fontFamily || '',
+        body?.className || '',
+        body?.getAttribute?.('data-theme') || body?.dataset?.theme || '',
+        body?.style?.fontFamily || '',
+        selectEl?.className || '',
+        selectEl?.multiple ? '1' : '0',
+        selectEl?.style?.fontFamily || '',
+        parent?.className || '',
+        parent?.style?.fontFamily || '',
+        doc?.styleSheets?.length || 0,
+    ].join('|');
+}
+
 function readWorldbookControlFont(selectEl) {
+    if (!selectEl) return '';
+    const cacheKey = readControlFontCacheKey(selectEl);
+    const cached = _controlFontCache.get(selectEl);
+    if (cached && cached.key === cacheKey) return cached.font;
     const nativeFont = getComputedStyle(selectEl).fontFamily;
     const parent = selectEl.parentElement;
-    if (!parent) return nativeFont;
+    if (!parent) {
+        _controlFontCache.set(selectEl, { key: cacheKey, font: nativeFont });
+        return nativeFont;
+    }
     const themeFont = getComputedStyle(parent).fontFamily;
-    if (!nativeFont || !themeFont || nativeFont === themeFont) return nativeFont || themeFont;
+    if (!nativeFont || !themeFont || nativeFont === themeFont) {
+        const font = nativeFont || themeFont;
+        _controlFontCache.set(selectEl, { key: cacheKey, font });
+        return font;
+    }
 
     // A generic host control rule can keep a stock font even when drawer text has a theme font.
     // Keep a select-specific theme override when it differs from a generic select in the same scope.
@@ -144,21 +187,30 @@ function readWorldbookControlFont(selectEl) {
     neutral.setAttribute('aria-hidden', 'true');
     neutral.style.setProperty('display', 'none', 'important');
     parent.append(neutral);
+    let font = nativeFont;
     try {
-        if (getComputedStyle(neutral).fontFamily !== nativeFont) return nativeFont;
+        if (getComputedStyle(neutral).fontFamily !== nativeFont) font = nativeFont;
         // An unstyled document may use the browser's default serif. Keep the host
         // control font in that case so plain themes retain their existing row metrics.
-        if (themeFont !== getComputedStyle(document.documentElement).fontFamily) return themeFont;
-        neutral.style.setProperty('font-family', 'initial', 'important');
-        return getComputedStyle(neutral).fontFamily === themeFont ? nativeFont : themeFont;
+        else if (themeFont !== getComputedStyle(document.documentElement).fontFamily) font = themeFont;
+        else {
+            neutral.style.setProperty('font-family', 'initial', 'important');
+            font = getComputedStyle(neutral).fontFamily === themeFont ? nativeFont : themeFont;
+        }
     } finally { neutral.remove(); }
+    _controlFontCache.set(selectEl, { key: cacheKey, font });
+    return font;
 }
 
 function syncWorldbookPickerFont(root, selectEl) {
     const font = getOutsideDropdownPalette() === 'host' && readWorldbookControlFont(selectEl);
     syncPickerFontFollow(root, Boolean(font));
-    if (font) root.style.setProperty('--wbo-picker-font', font);
-    else root.style.removeProperty('--wbo-picker-font');
+    const current = root.style.getPropertyValue('--wbo-picker-font') || '';
+    if (font) {
+        if (current !== font) root.style.setProperty('--wbo-picker-font', font);
+    } else if (current) {
+        root.style.removeProperty('--wbo-picker-font');
+    }
     return font;
 }
 
@@ -454,6 +506,7 @@ export function scheduleSurfaceRefresh() {
 
 export {
     SCRIPT_THEME_PROPERTIES,
+    clearControlFontCache,
     createHostWorldbookSurfaceReference,
     detectMobilePickerThemeClass,
     getOutsideDropdownPalette,

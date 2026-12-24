@@ -577,3 +577,256 @@ test('ensureDropdownSurface caches theme sampling, skips reference/getComputedSt
         dom.restore();
     }
 });
+
+test('scroll-occlusion uses O(log N) row rects, caches heading order, and invalidates when order/class changes', () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevGcs = globalThis.getComputedStyle;
+    try {
+        const list = dom.doc.createElement('div');
+        list.id = 'occlusion-order-cache';
+        list._rect = rect(100, 260);
+        list.clientTop = 0;
+        list.scrollTop = 120;
+        dom.doc.body.appendChild(list);
+
+        const gcsOrderCalls = new Map();
+        globalThis.getComputedStyle = (el) => {
+            if (el?.className?.includes('wbo-foreign-group-head')) {
+                gcsOrderCalls.set(el, (gcsOrderCalls.get(el) || 0) + 1);
+                return { order: String(el._order ?? 0), paddingTop: '0px' };
+            }
+            return { order: '0', paddingTop: '0px' };
+        };
+
+        const headings = [];
+        for (let i = 0; i < 10; i += 1) {
+            const h = dom.doc.createElement('div');
+            h.className = 'wbo-foreign-group-head';
+            h.setAttribute('data-wbo-dd-group', `g${i}`);
+            h._order = i;
+            h._rect = i === 0 ? rect(100, 28) : rect(140 + i * 240, 28);
+            list.appendChild(h);
+            headings.push(h);
+        }
+
+        let rowRectCalls = 0;
+        const rows = [];
+        for (let i = 0; i < 220; i += 1) {
+            const row = dom.doc.createElement('div');
+            row.className = 'wbo-foreign-option';
+            row._rect = rect(116 + i * 32, 32);
+            const origGbcr = row.getBoundingClientRect.bind(row);
+            row.getBoundingClientRect = () => {
+                rowRectCalls += 1;
+                return origGbcr();
+            };
+            list.appendChild(row);
+            rows.push(row);
+        }
+
+        const occlusion = installGlobalScrollOcclusion(list, {
+            titleSelector: '.wbo-foreign-group-head',
+            rowSelector: '.wbo-foreign-option',
+        });
+
+        occlusion.refresh();
+        assert.ok(rowRectCalls <= 30, `expected O(log N) row getBoundingClientRect calls (<= 30), got ${rowRectCalls}`);
+        assert.equal(rows[0].style.getPropertyValue('--wbo-global-book-clip'), '12px', 'overlapped row must remain clipped accurately');
+        const firstOrderCalls = [...gcsOrderCalls.values()].reduce((a, b) => a + b, 0);
+        assert.equal(firstOrderCalls, 10, 'first refresh reads computed order once per heading');
+
+        // Second refresh with unchanged heading class/order/group hits cache: 0 new getComputedStyle(heading).order calls
+        rowRectCalls = 0;
+        occlusion.refresh();
+        const secondOrderCalls = [...gcsOrderCalls.values()].reduce((a, b) => a + b, 0);
+        assert.equal(secondOrderCalls, firstOrderCalls, 'second refresh must reuse cached heading order (0 getComputedStyle calls)');
+        assert.ok(rowRectCalls <= 30, `second refresh stays O(log N), got ${rowRectCalls}`);
+
+        // Mutating heading class/group invalidates cached order
+        headings[0].className = 'wbo-foreign-group-head is-reordered';
+        occlusion.refresh();
+        const thirdOrderCalls = [...gcsOrderCalls.values()].reduce((a, b) => a + b, 0);
+        assert.equal(thirdOrderCalls, firstOrderCalls + 1, 'changed heading signature invalidates only that heading cache entry');
+
+        occlusion.dispose();
+    } finally {
+        globalThis.getComputedStyle = prevGcs;
+        dom.restore();
+    }
+});
+
+test('scroll-occlusion externalStickySlot performs 0 getComputedStyle, binary-searches headings, and honors defer:true', () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevGcs = globalThis.getComputedStyle;
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevCancelRaf = globalThis.cancelAnimationFrame;
+    const rafQueue = [];
+    let rafId = 0;
+    globalThis.requestAnimationFrame = (cb) => {
+        const id = ++rafId;
+        rafQueue.push({ id, cb });
+        return id;
+    };
+    globalThis.cancelAnimationFrame = (id) => {
+        const idx = rafQueue.findIndex((item) => item.id === id);
+        if (idx >= 0) rafQueue.splice(idx, 1);
+    };
+
+    try {
+        const origCreateEl = dom.doc.createElement.bind(dom.doc);
+        dom.doc.createElement = (tag) => {
+            const el = origCreateEl(tag);
+            if (!el.replaceChildren) el.replaceChildren = (...nodes) => { el.childNodes.length = 0; for (const n of nodes) el.appendChild(n); };
+            if (!el.childNodes) {
+                Object.defineProperty(el, 'childNodes', { get() { return this.children || []; }, configurable: true });
+            }
+            if (!el.insertBefore) {
+                el.insertBefore = (node, ref) => {
+                    const idx = el.children.indexOf(ref);
+                    if (idx >= 0) el.children.splice(idx, 0, node);
+                    else el.children.push(node);
+                    node.parentElement = el;
+                    return node;
+                };
+            }
+            if (!el.cloneNode) el.cloneNode = () => origCreateEl(el.tagName || 'SPAN');
+            return el;
+        };
+        let gcsCalls = 0;
+        globalThis.getComputedStyle = () => {
+            gcsCalls += 1;
+            return { order: '0', paddingTop: '0px' };
+        };
+
+        const dropdown = dom.doc.createElement('div');
+        dropdown.className = 'select2-dropdown';
+        const wrap = dom.doc.createElement('div');
+        wrap.className = 'select2-results';
+        const list = dom.doc.createElement('ul');
+        list.className = 'select2-results__options';
+        list._rect = rect(100, 300);
+        list.clientTop = 0;
+        list.scrollTop = 260;
+
+        let headingRectCalls = 0;
+        const headings = [];
+        for (let i = 0; i < 40; i += 1) {
+            const h = dom.doc.createElement('strong');
+            h.className = 'select2-results__group wbo-dd-group-head';
+            h.setAttribute('data-wbo-dd-group', `g${i}`);
+            h.setAttribute('aria-expanded', 'true');
+            const label = dom.doc.createElement('span');
+            label.textContent = `Group ${i}`;
+            h.appendChild(label);
+            h._rect = rect(-120 + i * 32, 28);
+            const origGbcr = h.getBoundingClientRect.bind(h);
+            h.getBoundingClientRect = () => {
+                headingRectCalls += 1;
+                return origGbcr();
+            };
+            list.appendChild(h);
+            headings.push(h);
+        }
+
+        wrap.appendChild(list);
+        dropdown.appendChild(wrap);
+        dom.doc.body.appendChild(dropdown);
+
+        const occ = installGlobalScrollOcclusion(list, {
+            titleSelector: '.select2-results__group.wbo-dd-group-head',
+            externalStickySlot: true,
+        });
+
+        // Deferred refresh at scrollTop > 0 queues rAF and performs ZERO layout/style reads synchronously
+        occ.refresh(undefined, { defer: true });
+        assert.equal(headingRectCalls, 0, 'defer:true performs 0 heading rect reads synchronously');
+        assert.equal(gcsCalls, 0, 'externalStickySlot performs 0 getComputedStyle calls');
+        assert.equal(rafQueue.length, 1, 'defer:true schedules one rAF');
+
+        // Flush rAF: binary search locates last heading with bottom <= 104 (i=6 -> top=72, bottom=100; i=7 -> top=104, bottom=132)
+        const pending = rafQueue.shift();
+        pending.cb();
+        assert.equal(gcsCalls, 0, 'externalStickySlot stays at 0 getComputedStyle calls after rAF');
+        assert.ok(headingRectCalls <= 10, `expected O(log H) heading rect reads (<= 10), got ${headingRectCalls}`);
+        assert.equal(list._wboGlobalTitleOcclusion.activeGroup, 'g6');
+
+        occ.dispose();
+    } finally {
+        globalThis.getComputedStyle = prevGcs;
+        globalThis.requestAnimationFrame = prevRaf;
+        globalThis.cancelAnimationFrame = prevCancelRaf;
+        dom.restore();
+    }
+});
+
+test('syncWorldbookPickerFont caches readWorldbookControlFont probe and invalidates on clearControlFontCache or theme class change', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const prevGcs = globalThis.getComputedStyle;
+    const {
+        clearControlFontCache,
+        syncWorldbookPickerFont,
+    } = await import('../src/native-filter/enhanced-theme.js');
+
+    try {
+        clearControlFontCache();
+        const parent = dom.doc.createElement('div');
+        const selectEl = dom.doc.createElement('select');
+        const root = dom.doc.createElement('div');
+        parent.appendChild(selectEl);
+        dom.doc.body.appendChild(parent);
+        dom.doc.body.appendChild(root);
+
+        let neutralSelectAppends = 0;
+        const origAppend = parent.append.bind(parent);
+        parent.append = (...nodes) => {
+            for (const n of nodes) {
+                if (String(n?.tagName || '').toUpperCase() === 'SELECT') neutralSelectAppends += 1;
+            }
+            return origAppend(...nodes);
+        };
+
+        let gcsCalls = 0;
+        let parentFont = '"CustomThemeFont", sans-serif';
+        globalThis.getComputedStyle = (el) => {
+            gcsCalls += 1;
+            if (el === selectEl) return { fontFamily: 'system-ui' };
+            if (el === parent) return { fontFamily: parentFont };
+            if (el === dom.doc.documentElement) return { fontFamily: 'serif' };
+            return { fontFamily: 'system-ui' };
+        };
+
+        const f1 = syncWorldbookPickerFont(root, selectEl);
+        assert.equal(f1, parentFont);
+        assert.equal(root.style.getPropertyValue('--wbo-picker-font'), parentFont);
+        assert.equal(neutralSelectAppends, 1, 'first call probes neutral select once');
+        assert.ok(gcsCalls > 0);
+
+        // Second call hits cache: 0 <select> insertions, 0 getComputedStyle calls
+        const gcsAfterFirst = gcsCalls;
+        const f2 = syncWorldbookPickerFont(root, selectEl);
+        assert.equal(f2, parentFont);
+        assert.equal(neutralSelectAppends, 1, 'cached call skips neutral select insertion');
+        assert.equal(gcsCalls, gcsAfterFirst, 'cached call performs 0 getComputedStyle calls');
+
+        // clearControlFontCache() invalidates cache
+        parentFont = '"NewThemeFont", sans-serif';
+        clearControlFontCache();
+        const f3 = syncWorldbookPickerFont(root, selectEl);
+        assert.equal(f3, parentFont);
+        assert.equal(neutralSelectAppends, 2);
+        assert.ok(gcsCalls > gcsAfterFirst);
+
+        // Theme class change invalidates cache
+        const gcsBeforeClass = gcsCalls;
+        parentFont = '"ThirdThemeFont", sans-serif';
+        dom.doc.body.className = 'theme-light';
+        const f4 = syncWorldbookPickerFont(root, selectEl);
+        assert.equal(f4, parentFont);
+        assert.equal(neutralSelectAppends, 3);
+        assert.ok(gcsCalls > gcsBeforeClass);
+    } finally {
+        clearControlFontCache();
+        globalThis.getComputedStyle = prevGcs;
+        dom.restore();
+    }
+});

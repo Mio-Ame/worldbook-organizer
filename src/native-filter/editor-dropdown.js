@@ -953,7 +953,7 @@ export function enhanceOpenEditorDropdown() {
         }
         _openDropdownResultsObserver?.takeRecords();
         applyDesktopResultsFit(resultsList);
-        scrollOcclusion.refresh();
+        scrollOcclusion.refresh(undefined, { defer: true });
     };;
     // Keep folding in the current group filter and leave search results visible.
     const unbindEditorFold = captureSelect2Fold(resultsList, () => [
@@ -1385,6 +1385,5 @@ export function enhanceOpenEditorDropdown() {
     decorateGroupItems();
     if (hasSavedListScroll || hasSavedPillScroll) {
         requestAnimationFrame(applySavedScrollPositions);
-        applySavedScrollPositions();
     }
 }

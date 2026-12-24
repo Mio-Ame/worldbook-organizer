@@ -184,6 +184,7 @@ import {
     mountDesktopBindingTheme,
     createHostWorldbookSurfaceReference,
     detectMobilePickerThemeClass,
+    clearControlFontCache,
     getOutsideDropdownPalette,
     syncWorldbookPickerFont,
 } from './native-filter/enhanced-theme.js';
@@ -3133,6 +3134,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         _diag.lastTheme = hash;
         clearEditorMaterialCaches();
         clearDropdownMaterialCache();
+        clearControlFontCache();
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
@@ -3800,6 +3802,7 @@ export function teardownNativeFilters() {
     teardownForeignGrouping();
     disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
+    clearControlFontCache();
     clearEditorMaterialCaches();
     setDiagnosticSnapshotEnabled(false);
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);

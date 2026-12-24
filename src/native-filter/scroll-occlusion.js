@@ -16,6 +16,65 @@ export const SCROLL_OCCLUSION_TITLE_PROPERTY = '--wbo-global-title-clip';
 export const SCROLL_OCCLUSION_TITLE_TOP_PROPERTY = '--wbo-global-title-top-clip';
 export const SCROLL_OCCLUSION_BOOK_PROPERTY = '--wbo-global-book-clip';
 
+const HIDDEN_NODE_CLASSES = [
+    'wbo-dd-group-hidden',
+    'wbo-dd-pin-hidden',
+    'wbo-dd-dupe-hidden',
+    'wbo-dd-forced-hidden',
+    'wbo-global-group-collapsed',
+    'wbo-enhanced-search-hidden',
+];
+
+function isStructurallyHidden(node) {
+    if (!node || node.isConnected === false) return true;
+    if (node.hidden || node.style?.display === 'none') return true;
+    const cl = node.classList;
+    if (cl && typeof cl.contains === 'function') {
+        for (let i = 0; i < HIDDEN_NODE_CLASSES.length; i += 1) {
+            if (cl.contains(HIDDEN_NODE_CLASSES[i])) return true;
+        }
+    }
+    if (typeof node.closest === 'function') {
+        const hiddenAncestor = node.closest('[hidden], .wbo-dd-collapsed, .wbo-dd-group-hidden');
+        if (hiddenAncestor && hiddenAncestor !== node) return true;
+    }
+    return false;
+}
+
+function readInlineOrder(node) {
+    const varRaw = node?.style?.getPropertyValue?.('--wbo-foreign-order');
+    if (varRaw !== undefined && varRaw !== null && String(varRaw).trim() !== '') {
+        const parsed = Number.parseFloat(varRaw);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    const orderRaw = node?.style?.order;
+    if (orderRaw !== undefined && orderRaw !== null && String(orderRaw).trim() !== '') {
+        const parsed = Number.parseFloat(orderRaw);
+        if (Number.isFinite(parsed)) return parsed;
+    }
+    return null;
+}
+
+function probeVisibleIndex(arr, low, high, mid) {
+    const tryIndex = (idx) => {
+        const node = arr[idx];
+        if (!node || node.isConnected === false || typeof node.getBoundingClientRect !== 'function') return null;
+        const rect = node.getBoundingClientRect();
+        return rect.height > 0 ? { index: idx, rect } : null;
+    };
+    for (let offset = 1; mid + offset < high || mid - offset >= low; offset += 1) {
+        if (mid + offset < high) {
+            const found = tryIndex(mid + offset);
+            if (found) return found;
+        }
+        if (mid - offset >= low) {
+            const found = tryIndex(mid - offset);
+            if (found) return found;
+        }
+    }
+    return null;
+}
+
 export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     const options = typeof optionsOrInstance === 'string'
         ? { instance: optionsOrInstance }
@@ -29,9 +88,11 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     const clippedTitles = new Map();
     const clippedTitleTops = new Map();
     const clippedRows = new Map();
+    const headingOrderCache = new WeakMap();
     let headings = [];
     let bookRows = [];
     let topBands = [];
+    let cachedListPaddingTop = 0;
     let indexDirty = false;
     let pendingVisibleUnits = null;
     const dropdownRoot = options.externalStickySlot ? list?.closest?.('.select2-dropdown') : null;
@@ -65,6 +126,21 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         list.parentElement.insertBefore(slotEl, list);
     }
 
+    const readHeadingOrder = (heading) => {
+        const inlineOrder = readInlineOrder(heading);
+        if (inlineOrder !== null) return inlineOrder;
+        const sig = `${heading.className || ''}|${heading.style?.order || ''}|${heading.style?.getPropertyValue?.('--wbo-foreign-order') || ''}|${heading.getAttribute?.('data-wbo-dd-group') || ''}`;
+        const cached = headingOrderCache.get(heading);
+        if (cached && cached.sig === sig) return cached.order;
+        let order = 0;
+        try {
+            const parsed = Number.parseFloat(getComputedStyle(heading).order);
+            if (Number.isFinite(parsed)) order = parsed;
+        } catch { /* keep DOM order fallback */ }
+        headingOrderCache.set(heading, { sig, order });
+        return order;
+    };
+
     const applyClips = (previous, next, property) => {
         for (const node of previous.keys()) {
             if (!next?.has(node)) {
@@ -80,7 +156,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     };
     const clearExternalSlot = () => {
         if (!slotEl) return;
-        slotEl.hidden = true;
+        if (!slotEl.hidden) slotEl.hidden = true;
         activeHeading = null;
         activeHeadingSig = '';
     };
@@ -101,7 +177,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             clearExternalSlot();
             return;
         }
-        ensureSlotPosition();
+        if (slotEl.nextElementSibling !== list) ensureSlotPosition();
         const gid = heading.getAttribute?.('data-wbo-dd-group') || '';
         const collapsed = isHeadingCollapsed(heading);
         const isGlobal = Boolean(
@@ -127,7 +203,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             else slotBtn.removeAttribute('data-wbo-dd-group');
             slotBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         }
-        slotEl.hidden = false;
+        if (slotEl.hidden) slotEl.hidden = false;
     };
     const clear = () => {
         clearExternalSlot();
@@ -141,67 +217,123 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         let end = bookRows.length;
         while (start < end) {
             const middle = Math.floor((start + end) / 2);
-            if (bookRows[middle].getBoundingClientRect().bottom <= y) start = middle + 1;
+            const row = bookRows[middle];
+            const rect = row && row.isConnected !== false ? row.getBoundingClientRect() : { height: 0, bottom: 0 };
+            if (rect.height <= 0) {
+                const found = probeVisibleIndex(bookRows, start, end, middle);
+                if (!found) return end;
+                if (found.rect.bottom <= y) start = found.index + 1;
+                else end = found.index;
+                continue;
+            }
+            if (rect.bottom <= y) start = middle + 1;
             else end = middle;
         }
         return start;
     };
+    const findActiveExternalHeading = (thresholdY) => {
+        // External slot headings follow normal block flow; locate the last scrolled-past head in O(log H).
+        let start = 0;
+        let end = headings.length;
+        let best = null;
+        while (start < end) {
+            const middle = Math.floor((start + end) / 2);
+            const heading = headings[middle];
+            const rect = heading && heading.isConnected !== false ? heading.getBoundingClientRect() : { height: 0, bottom: 0 };
+            if (rect.height <= 0) {
+                const found = probeVisibleIndex(headings, start, end, middle);
+                if (!found) break;
+                if (found.rect.bottom <= thresholdY) {
+                    best = headings[found.index];
+                    start = found.index + 1;
+                } else {
+                    end = found.index;
+                }
+                continue;
+            }
+            if (rect.bottom <= thresholdY) {
+                best = heading;
+                start = middle + 1;
+            } else {
+                end = middle;
+            }
+        }
+        return best;
+    };
     const rebuildIndex = (visibleUnits) => {
-        headings = [...(list?.querySelectorAll(titleSelector) || [])]
-            .filter((heading) => heading?.isConnected !== false && typeof heading.getBoundingClientRect === 'function')
-            .map((heading) => {
-                let order = 0;
-                try {
-                    const parsed = Number.parseFloat(getComputedStyle(heading).order);
-                    if (Number.isFinite(parsed)) order = parsed;
-                } catch { /* keep DOM order fallback */ }
-                return { heading, rect: heading.getBoundingClientRect(), order };
-            })
-            .filter(({ rect }) => rect.height > 0)
-            .sort((a, b) => a.order - b.order || a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
-            .map(({ heading }) => heading);
+        const rawHeadings = [...(list?.querySelectorAll(titleSelector) || [])]
+            .filter((heading) => !isStructurallyHidden(heading) && typeof heading.getBoundingClientRect === 'function');
         if (useExternalSlot) {
+            // Select2 headings follow normal block flow — zero getBoundingClientRect / getComputedStyle needed.
+            headings = rawHeadings;
             topBands = [];
             bookRows = [];
-            return;
+            cachedListPaddingTop = 0;
+            return null;
+        }
+        const measuredHeadings = rawHeadings
+            .map((heading) => ({
+                heading,
+                rect: heading.getBoundingClientRect(),
+                order: readHeadingOrder(heading),
+            }))
+            .filter(({ rect }) => rect.height > 0)
+            .sort((a, b) => a.order - b.order || a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom);
+        headings = measuredHeadings.map(({ heading }) => heading);
+        const freshHeadingRects = measuredHeadings.map(({ rect }) => rect);
+        try {
+            cachedListPaddingTop = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
+        } catch {
+            cachedListPaddingTop = 0;
         }
         topBands = topBandSelector ? [...(list?.querySelectorAll(topBandSelector) || [])] : [];
         const candidates = Array.isArray(visibleUnits)
             ? visibleUnits.filter((row) => row.parentElement === list && row.matches?.(rowSelector))
             : [...(list?.querySelectorAll(rowSelector) || [])];
-        bookRows = candidates
-            .filter((row) => row?.isConnected !== false && typeof row.getBoundingClientRect === 'function')
-            .map((row) => ({ row, rect: row.getBoundingClientRect() }))
-            .filter(({ rect }) => rect.height > 0)
-            .sort((a, b) => a.rect.top - b.rect.top || a.rect.bottom - b.rect.bottom)
-            .map(({ row }) => row);
+        const filteredRows = candidates.filter((row) => !isStructurallyHidden(row) && typeof row.getBoundingClientRect === 'function');
+        let hasInlineOrder = false;
+        const orders = new Array(filteredRows.length);
+        for (let i = 0; i < filteredRows.length; i += 1) {
+            const ord = readInlineOrder(filteredRows[i]);
+            if (ord !== null) {
+                hasInlineOrder = true;
+                orders[i] = ord;
+            } else {
+                orders[i] = 0;
+            }
+        }
+        if (hasInlineOrder) {
+            bookRows = filteredRows
+                .map((row, idx) => ({ row, ord: orders[idx], idx }))
+                .sort((a, b) => a.ord - b.ord || a.idx - b.idx)
+                .map(({ row }) => row);
+        } else {
+            // Preserve flow/DOM order with zero O(N) getBoundingClientRect() reads on 200+ rows.
+            bookRows = filteredRows;
+        }
+        return freshHeadingRects;
     };
-    const sync = () => {
+    const sync = (premeasuredHeadingRects = null) => {
         if (list.scrollTop <= 0 || !list.isConnected) {
             clear();
             return;
         }
+        let headingRects = premeasuredHeadingRects;
         if (indexDirty) {
             indexDirty = false;
             const units = pendingVisibleUnits;
             pendingVisibleUnits = null;
-            rebuildIndex(units);
+            headingRects = rebuildIndex(units);
         }
+        // READ PHASE: gather all required geometry before performing any DOM writes.
         const scale = globalThis.devicePixelRatio || 1;
         const roundClip = (px) => Math.ceil(px * scale) / scale;
         const listRect = list.getBoundingClientRect();
         const listTop = listRect.top + list.clientTop;
         if (useExternalSlot) {
-            let nextActive = null;
-            for (let index = 0; index < headings.length; index++) {
-                const heading = headings[index];
-                if (!heading?.isConnected) continue;
-                const rect = heading.getBoundingClientRect();
-                if (rect.height <= 0) continue;
-                if (rect.bottom <= listTop + 4) nextActive = heading;
-                else break;
-            }
+            let nextActive = findActiveExternalHeading(listTop + 4);
             if (nextActive && isHeadingCollapsed(nextActive)) nextActive = null;
+            // WRITE PHASE
             syncExternalSlotHeading(nextActive);
             list._wboGlobalTitleOcclusion = {
                 scrollTop: Math.round(list.scrollTop),
@@ -214,7 +346,6 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             options.onUpdate?.(list._wboGlobalTitleOcclusion);
             return;
         }
-        const listPaddingTop = Number.parseFloat(getComputedStyle(list).paddingTop) || 0;
         const topBandRects = topBands
             .filter((node) => node?.isConnected !== false && typeof node.getBoundingClientRect === 'function')
             .map((node) => node.getBoundingClientRect())
@@ -234,9 +365,11 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
                 stickyBandBottom = stickyTop;
             }
         } else {
-            stickyTop += Math.max(0, listPaddingTop);
+            stickyTop += Math.max(0, cachedListPaddingTop);
         }
-        const geometry = headings.map((heading) => heading.getBoundingClientRect());
+        const geometry = Array.isArray(headingRects) && headingRects.length === headings.length
+            ? headingRects
+            : headings.map((heading) => heading.getBoundingClientRect());
         const titleClips = new Map();
         const titleTopClips = new Map();
         const rowClips = new Map();
@@ -281,6 +414,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
                 }
             }
         }
+        // WRITE PHASE: apply all clip variables together in one pass.
         // Keep the book row, checkbox and star in one paint layer. Clip only the
         // portion behind the title while keeping the theme and book layout intact.
         applyClips(clippedTitles, titleClips, titleProperty);
@@ -310,7 +444,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     };
     list.addEventListener('scroll', scheduleScrollSync, { passive: true });
     return {
-        refresh(visibleUnits) {
+        refresh(visibleUnits, { defer = false } = {}) {
             ensureSlotPosition();
             // Defer full-list geometry indexing until the list actually scrolls; at scrollTop 0
             // nothing can be occluded behind a sticky heading, so measuring 200+ rows on open is pure waste.
@@ -320,10 +454,16 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
                 clear();
                 return;
             }
+            if (defer) {
+                indexDirty = true;
+                pendingVisibleUnits = Array.isArray(visibleUnits) ? visibleUnits : null;
+                scheduleScrollSync();
+                return;
+            }
             indexDirty = false;
             pendingVisibleUnits = null;
-            rebuildIndex(visibleUnits);
-            sync();
+            const freshHeadingRects = rebuildIndex(visibleUnits);
+            sync(freshHeadingRects);
         },
         dispose() {
             indexDirty = false;

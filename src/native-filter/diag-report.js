@@ -31,6 +31,7 @@ import { _foldUserKeys } from './fold-state.js';
 import { captureMobilePickerSnapshot, captureOpenVisualSnapshot, ensureDropdownInstanceId, themeIdentity, themeLabel } from './dropdown-bar.js';
 import { recordDesktopDropdownDiagnostics } from './picker-height.js';
 import { clearEditorMaterialCaches } from './editor-dropdown.js';
+import { clearControlFontCache } from './enhanced-theme.js';
 
 /** 只保留"用户真的操作过"的折叠键（V2/W5 判据）。 */
 export function pickSavedFoldKeys(map, userKeys = null) {
@@ -88,6 +89,7 @@ export function buildDiagnosticReport(mode = 'env') {
     if (mode === 'dev' || mode === 'full') {
         clearEditorMaterialCaches();
         clearDropdownMaterialCache();
+        clearControlFontCache();
         try {
             const mp = document.querySelector('.wbo-mp-popover');
             if (mp?.getClientRects?.().length) {
