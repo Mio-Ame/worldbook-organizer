@@ -42,6 +42,8 @@ import {
     withWorldbookWriteLock,
 } from './host.js';
 import { isLowMemMobile } from './core/env.js';
+import { hydrateFavoriteEntriesWithBodies } from './core/entry-favorites.js';
+import { ensureFavoriteStoreLoadedAndMigrated, getFavoriteBodyLookup } from './favorite-store.js';
 
 let _presetManagerModule = null;
 let _presetManagerModuleTried = false;
@@ -1168,11 +1170,26 @@ export async function stitchEntriesCrossTypeDirect({
     const effectiveSkipIdentical = isSameTarget ? false : Boolean(skipIdentical);
     const effectiveConflictMode = isSameTarget ? 'copy' : (conflictMode === 'overwrite' ? 'overwrite' : 'copy');
 
-    // Helper: resolve selected favorite records in exact user order
-    const resolveSelectedFavorites = () => {
-        const pool = Array.isArray(sourceFavoriteItems)
+    let hydratedFavoritePool = null;
+    if (srcKind === 'favorites') {
+        const rawPool = Array.isArray(sourceFavoriteItems)
             ? sourceFavoriteItems
             : (Array.isArray(getSettings()?.favoriteEntries) ? getSettings().favoriteEntries : []);
+        if (rawPool.some((f) => typeof f?.content !== 'string')) {
+            await ensureFavoriteStoreLoadedAndMigrated(getSettings());
+            hydratedFavoritePool = hydrateFavoriteEntriesWithBodies(rawPool, getFavoriteBodyLookup());
+        } else {
+            hydratedFavoritePool = rawPool;
+        }
+    }
+
+    // Helper: resolve selected favorite records in exact user order
+    const resolveSelectedFavorites = () => {
+        const pool = Array.isArray(hydratedFavoritePool)
+            ? hydratedFavoritePool
+            : (Array.isArray(sourceFavoriteItems)
+                ? sourceFavoriteItems
+                : (Array.isArray(getSettings()?.favoriteEntries) ? getSettings().favoriteEntries : []));
         const byId = new Map(pool.map((f) => [String(f.id ?? f.uid ?? ''), f]));
         return orderedUids.map((id) => byId.get(id)).filter(Boolean);
     };

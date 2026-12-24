@@ -2385,7 +2385,10 @@ test('Stitch Workbench: preset picker shows full wrapped names, fav footer isola
     };
     globalThis.fetch = async (url, init = {}) => {
         const u = String(url);
-        if (u.includes('/api/worldinfo/edit') || u.includes('/api/presets/save')) hostWriteCount += 1;
+        if (u.includes('/api/worldinfo/edit') || u.includes('/api/presets/save')) {
+            const payloadName = init.body ? (() => { try { return JSON.parse(init.body).name; } catch { return ''; } })() : '';
+            if (payloadName !== '__wbo_favorites_store__') hostWriteCount += 1;
+        }
         if (u.includes('/api/worldinfo/get')) {
             const name = init.body ? JSON.parse(init.body).name : '';
             return { ok: true, status: 200, json: async () => structuredClone(name === '对照世界书' ? wbB : wbA) };

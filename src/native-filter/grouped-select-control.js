@@ -515,7 +515,7 @@ export function attachGroupedSelectControl(
         }, {
             inkContrastFloor: 4.5,
             fontSource: selectEl,
-            reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot, { targetKind: 'mobile-popover' }) : null,
+            reference: getOutsideDropdownPalette() === 'host' ? () => createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot, { targetKind: 'mobile-popover' }) : null,
         });
         popover._wboRefreshSurface = disposePopoverSurface.refresh;
         const initialFont = syncWorldbookPickerFont(popover, selectEl);

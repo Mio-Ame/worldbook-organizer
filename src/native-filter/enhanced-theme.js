@@ -176,8 +176,8 @@ function mountDesktopBindingTheme(root, list, selectEl, role) {
         syncWorldbookPickerFont(root, selectEl);
         updateDropdownInstance(role, { background: readDropdownBackground(root, list, getPowerUserSettings()?.theme) });
     }, {
-        reference: () => getOutsideDropdownPalette() === 'host'
-            ? createHostWorldbookSurfaceReference(context, { excludeRoot: root, targetKind: 'binding' }) : null,
+        reference: getOutsideDropdownPalette() === 'host'
+            ? () => createHostWorldbookSurfaceReference(context, { excludeRoot: root, targetKind: 'binding' }) : null,
         fontSource: selectEl,
         inkContrastFloor: 4.5,
     });

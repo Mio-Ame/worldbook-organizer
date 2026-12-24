@@ -6,6 +6,7 @@
  */
 
 import { SPECIAL_GROUPS, charaFileName, compareZhCn, normalizeSettings } from './settings.js';
+import { isInternalPluginWorldbook } from './entry-favorites.js';
 
 export function createApiChannelId(existingChannels = []) {
     const taken = new Set(existingChannels.map((c) => c.id));
@@ -44,7 +45,7 @@ export function buildCharacterBindingIndex({
 
     const addBinding = (worldName, avatar, charName, source, orphan = false) => {
         const cleanWorld = String(worldName ?? '').trim();
-        if (!cleanWorld) return;
+        if (!cleanWorld || isInternalPluginWorldbook(cleanWorld)) return;
         if (worldNamesSet && !worldNamesSet.has(cleanWorld)) return;
 
         let list = bindingMap.get(cleanWorld);
@@ -133,7 +134,7 @@ export function buildPersonaBindingIndex(powerUserSettings) {
 
     for (const [pid, desc] of Object.entries(descs)) {
         const lorebook = typeof desc?.lorebook === 'string' ? desc.lorebook.trim() : '';
-        if (!lorebook) continue;
+        if (!lorebook || isInternalPluginWorldbook(lorebook)) continue;
         const personaName = String(names[pid] || pid).trim();
         let list = map.get(lorebook);
         if (!list) {
@@ -240,7 +241,7 @@ export function classifyWorldbooks({
     const seen = new Set();
     for (const rawName of worldNames) {
         const realName = String(rawName ?? '').trim();
-        if (!realName || seen.has(realName)) continue;
+        if (!realName || isInternalPluginWorldbook(realName) || seen.has(realName)) continue;
         seen.add(realName);
 
         const rawOwners = bindingMap.get(realName) || [];

@@ -237,6 +237,7 @@ import {
     teardownForeignGrouping,
 } from './native-filter/foreign-grouper.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
+import { isInternalPluginWorldbook } from './core/entry-favorites.js';
 import { scrollNativeWorldEntry } from './content-scroll.js';
 import { createDrawerOpeningGesture } from './native-filter/drawer-opening-gesture.js';
 import {
@@ -755,7 +756,7 @@ function syncOpenEditingBadges() {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.36.32';
+export const PLUGIN_VERSION = '2.36.33';
 
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
@@ -1192,14 +1193,16 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
         }
         const realName = (opt.textContent || '').trim();
         const meta = classification.byName.get(realName);
-        const visible = isBookVisibleInSelector({
-            bookMeta: meta,
-            activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: shouldRevealAllExcludedGroups(settings, 'global'),
-            hiddenGroupIds: globalHiddenSet,
-            isSelected: opt.selected,
-            isCurrentlyEditing: false,
-        });
+        const visible = isInternalPluginWorldbook(realName) && !opt.selected
+            ? false
+            : isBookVisibleInSelector({
+                bookMeta: meta,
+                activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
+                showCharBooks: shouldRevealAllExcludedGroups(settings, 'global'),
+                hiddenGroupIds: globalHiddenSet,
+                isSelected: opt.selected,
+                isCurrentlyEditing: false,
+            });
 
         if (visible) {
             visibleOpts.push(opt);
@@ -1313,15 +1316,17 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         );
         const isActiveGlobal = activeGlobalSet.has(realName);
 
-        const visible = isActiveGlobal || isBookVisibleInSelector({
-            bookMeta: meta,
-            activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-            showCharBooks: revealAllEditorExclusions,
-            hiddenGroupIds: editorHiddenSet,
-            isSelected: opt.selected,
-            isCurrentlyEditing: isEditing,
-            isCurrentChatCharBook,
-        });
+        const visible = isInternalPluginWorldbook(realName) && !isActiveEditing && !opt.selected
+            ? false
+            : isActiveGlobal || isBookVisibleInSelector({
+                bookMeta: meta,
+                activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
+                showCharBooks: revealAllEditorExclusions,
+                hiddenGroupIds: editorHiddenSet,
+                isSelected: opt.selected,
+                isCurrentlyEditing: isEditing,
+                isCurrentChatCharBook,
+            });
 
         if (visible) {
             if (isActiveEditing) opt.dataset.wboEditing = '1';
@@ -3120,7 +3125,6 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (hash === _diag.lastTheme) return;
         _diag.lastTheme = hash;
         clearEditorMaterialCaches();
-    setDiagnosticSnapshotEnabled(false);
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
@@ -3751,6 +3755,7 @@ export function teardownNativeFilters() {
     disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
     clearEditorMaterialCaches();
+    setDiagnosticSnapshotEnabled(false);
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
         detachGroupedSelectControl(select);

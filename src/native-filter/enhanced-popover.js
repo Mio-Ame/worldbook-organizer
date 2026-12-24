@@ -12,6 +12,7 @@ import {
     shouldRevealAllExcludedGroups,
     orderSectionsForExternalDropdown,
 } from '../core.js';
+import { isInternalPluginWorldbook } from '../core/entry-favorites.js';
 import {
     getActiveGlobalWorldSet,
     getCurrentCharacterAvatar,
@@ -464,6 +465,15 @@ export function enhanceCustomDropdownPopover(containerEl) {
         }
         const meta = _latestClassification.byName.get(text);
         const worldName = meta?.realName || text;
+        if (isInternalPluginWorldbook(worldName)) {
+            const isKeep = isGlobalPopover
+                ? optEl.classList.contains('selected') || optEl.getAttribute('aria-selected') === 'true'
+                : Boolean(activeEditName && worldName === activeEditName);
+            if (!isKeep) {
+                optEl.hidden = true;
+                continue;
+            }
+        }
         const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
         if (scriptPinnedRows.has(optEl)) {
             bareEditorMeta.set(optEl, { groupId: gid, isPinned: Boolean(meta?.isPinned) });

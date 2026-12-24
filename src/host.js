@@ -31,6 +31,7 @@ import {
     updateCachedCharBindings,
 } from './core.js';
 import { resolveEntryByUid } from './core/entries.js';
+import { isInternalPluginWorldbook } from './core/entry-favorites.js';
 import { pushCrumb } from './core/crumbs.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
@@ -390,7 +391,7 @@ export function isWorldListAuthoritative() {
  * @param {string[]} [extraKnownNames=[]]
  * @returns {string[]}
  */
-export function getWorldNames(extraKnownNames = []) {
+export function getWorldNames(extraKnownNames = [], { includeInternal = false } = {}) {
     const ctx = getHostContext();
     let names = [];
     let hasAuthoritativeHostList = false;
@@ -418,7 +419,7 @@ export function getWorldNames(extraKnownNames = []) {
     const seen = new Set();
     for (const item of sourceList) {
         const clean = String(item ?? '').trim();
-        if (clean && !seen.has(clean)) {
+        if (clean && (includeInternal || !isInternalPluginWorldbook(clean)) && !seen.has(clean)) {
             seen.add(clean);
             merged.push(clean);
         }
@@ -431,7 +432,7 @@ export function getWorldNames(extraKnownNames = []) {
             sel.querySelectorAll('option').forEach((opt) => {
                 const v = opt.value;
                 const t = (opt.textContent || '').trim();
-                if (v !== '' && t && !seen.has(t)) {
+                if (v !== '' && t && (includeInternal || !isInternalPluginWorldbook(t)) && !seen.has(t)) {
                     seen.add(t);
                     merged.push(t);
                 }
@@ -455,13 +456,13 @@ export function getActiveGlobalWorldSet() {
             const active = new Set();
             sel.querySelectorAll('option:checked').forEach((opt) => {
                 const t = (opt.textContent || '').trim();
-                if (opt.value !== '' && t) active.add(t);
+                if (opt.value !== '' && t && !isInternalPluginWorldbook(t)) active.add(t);
             });
             return active;
         }
     }
     if (Array.isArray(_worldInfoModule?.selected_world_info)) {
-        return new Set(_worldInfoModule.selected_world_info);
+        return new Set(_worldInfoModule.selected_world_info.filter((n) => !isInternalPluginWorldbook(n)));
     }
     return new Set();
 }
@@ -1559,7 +1560,7 @@ export async function importEmbeddedWorldbookForCharacter(avatar, {
         const lockedResult = await withWorldbookWriteLock(targetName, async () => {
             let worldbookSaved = false;
             try {
-                const directoryNames = await fetchWorldbookDirectoryNames();
+                const directoryNames = await fetchWorldbookDirectoryNames({ includeInternal: true });
                 if (!Array.isArray(directoryNames)) {
                     return { status: 'failed', name: targetName, error: '无法核对最新世界书目录，已阻止内嵌导入写入' };
                 }
@@ -1726,7 +1727,7 @@ export async function saveWorldbookFromImport(worldName, payload, {
     return withWorldbookWriteLock(clean, async () => {
         try {
             if (batchConflictCheck) {
-                const directoryNames = await fetchWorldbookDirectoryNames();
+                const directoryNames = await fetchWorldbookDirectoryNames({ includeInternal: true });
                 if (!Array.isArray(directoryNames)) {
                     return { ok: false, name: clean, error: '无法核对最新世界书目录，已阻止导入写入' };
                 }
@@ -2006,6 +2007,27 @@ const _inFlightWorldReads = new Map();
  * @param {{ signal?: AbortSignal, bypassInFlight?: boolean }} [options]
  * @returns {Promise<any | null>}
  */
+export async function writeWorldInfoDirect(worldName, data) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, error: '世界书名称为空' };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        return { ok: false, error: '世界书数据无效' };
+    }
+    try {
+        const res = await fetch('/api/worldinfo/edit', {
+            method: 'POST',
+            headers: buildRequestHeaders(),
+            body: JSON.stringify({ name: clean, data }),
+        });
+        if (!res.ok) {
+            return { ok: false, status: res.status, error: `写入世界书失败：HTTP ${res.status}` };
+        }
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: `写入世界书失败：${err?.message || err}` };
+    }
+}
+
 export async function fetchWorldInfoUncached(worldName, { signal, bypassInFlight = false } = {}) {
     const clean = String(worldName ?? '').trim();
     if (!clean) return null;
@@ -2233,7 +2255,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
     if (localConflict) {
         return { ok: false, error: `已存在同名世界书「${localConflict}」（不区分大小写）` };
     }
-    const diskNames = await fetchWorldbookDirectoryNames();
+    const diskNames = await fetchWorldbookDirectoryNames({ includeInternal: true });
     if (!Array.isArray(diskNames)) {
         return { ok: false, error: '无法核对最新世界书目录，已阻止重命名写入' };
     }
@@ -2265,7 +2287,7 @@ async function realRenameWorldbookUnlocked(oldName, newName, pluginSettings, { d
     } catch (err) {
         return { ok: false, error: `写入新世界书失败：${err?.message || err}` };
     }
-    const afterCreateNames = await fetchWorldbookDirectoryNames();
+    const afterCreateNames = await fetchWorldbookDirectoryNames({ includeInternal: true });
     if (!Array.isArray(afterCreateNames)
         || !hasUniqueExactWorldbookName(afterCreateNames, cleanOld)
         || !hasUniqueExactWorldbookName(afterCreateNames, cleanNew)) {
@@ -2700,7 +2722,12 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
     }
 }
 
-export async function fetchWorldbookDirectoryNames() {
+export async function fetchWorldbookDirectoryNames({ includeInternal = false } = {}) {
+    const filterList = (list) => [...new Set(
+        list
+            .map((name) => String(name ?? '').trim())
+            .filter((name) => Boolean(name) && (includeInternal || !isInternalPluginWorldbook(name))),
+    )];
     const postJson = async (path) => {
         try {
             const res = await fetch(path, {
@@ -2715,11 +2742,11 @@ export async function fetchWorldbookDirectoryNames() {
     };
     const catalog = await postJson('/api/worldinfo/list');
     if (Array.isArray(catalog) && catalog.every((book) => typeof book?.file_id === 'string')) {
-        return [...new Set(catalog.map((book) => String(book.file_id).trim()).filter(Boolean))];
+        return filterList(catalog.map((book) => book.file_id));
     }
     const settings = await postJson('/api/settings/get');
     if (Array.isArray(settings?.world_names)) {
-        return [...new Set(settings.world_names.map((name) => String(name ?? '').trim()).filter(Boolean))];
+        return filterList(settings.world_names);
     }
     return null;
 }
@@ -3568,7 +3595,7 @@ export async function createEmptyWorldbookDirect(worldName) {
     if (!nameCheck.ok) return { ok: false, error: nameCheck.error };
 
     return withWorldbookWriteLock(clean, async () => {
-        const namesForConflict = await fetchWorldbookDirectoryNames();
+        const namesForConflict = await fetchWorldbookDirectoryNames({ includeInternal: true });
         if (!Array.isArray(namesForConflict)) {
             return { ok: false, error: '无法核对最新世界书目录，已阻止新建写入' };
         }

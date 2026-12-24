@@ -17,8 +17,6 @@ import {
     THEME_PALETTES,
 } from './panel-window.js';
 import {
-    exportConfigData,
-    importConfigData,
     normalizeSuffixOptionsFromSettings,
     pushUndoSnapshot,
     resolveUniqueWorldbookName,
@@ -30,11 +28,13 @@ import {
     syncCharBooksVisibilityFromExclusions,
 } from './core.js';
 import { showToast } from './host.js';
+import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
 import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
@@ -53,11 +53,11 @@ function nativeEntryButtonVisible() {
 
 // ==================== Settings Modal & Extension Settings Panel ====================
 
-function triggerConfigExport() {
+async function triggerConfigExport() {
     if (!_callbacks) return;
     const { settings } = _callbacks.getState();
     try {
-        const data = exportConfigData(settings);
+        const data = await exportConfigDataWithFavorites(settings);
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         triggerBlobDownload(blob, `worldbook-organizer-backup-${new Date().toISOString().slice(0, 10)}.json`, 2000);
         showToast('success', '已导出配置');
@@ -71,7 +71,7 @@ async function handleConfigImportFile(file) {
     const { settings } = _callbacks.getState();
     try {
         const text = await file.text();
-        const res = importConfigData(settings, text);
+        const res = await importConfigDataWithFavorites(settings, text, { saveSettingsFn: null });
         if (!res.ok) {
             showToast('error', res.error || '导入失败');
             return;

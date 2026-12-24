@@ -101,6 +101,8 @@ import {
     deleteFavoriteEntryGroup,
     discoverPresetPromptGroups,
     extractFavoriteEntriesForStitch,
+    hasInlineFavoriteContent,
+    resolveFavoriteBody,
     extractPresetEntriesForStitch,
     findAllSearchHitRanges,
     findMissingPresetRegexScripts,
@@ -123,6 +125,12 @@ import {
 } from './native-filter.js';
 import { renderStitchEntryFooter } from './stitch-entry-footer.js';
 import { middleNameHtml } from './middle-name.js';
+import {
+    ensureFavoriteStoreLoadedAndMigrated,
+    getFavoriteBodyLookup,
+    isFavoriteStoreLoaded,
+    syncFavoriteStoreWithSettings,
+} from './favorite-store.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import { anchorReplacePopover } from './stitch-replace-popover.js';
@@ -431,6 +439,23 @@ export function openWorldbookStitchModal({
         for (const side of favoriteSides) {
             refreshPaneDom(side);
             restorePaneScroll(side);
+        }
+        if (favoriteSides.length > 0 && !isFavoriteStoreLoaded()) {
+            void ensureFavoriteStoreLoadedAndMigrated(getSettings()).then((migRes) => {
+                if (disposed || !modal.isConnected) return;
+                if (!migRes.ok) {
+                    showToast('warning', migRes.error || '收藏正文读取失败');
+                    return;
+                }
+                for (const side of favoriteSides) {
+                    if ((side === 'left' ? state.leftKind : state.rightKind) === 'favorites') {
+                        syncFavoritesPaneData(side);
+                        refreshPaneDom(side);
+                        restorePaneScroll(side);
+                    }
+                }
+                recomputeAlignment();
+            });
         }
         for (const side of ['left', 'right']) {
             if (!favoriteSides.includes(side)) syncFavoriteStarsInPane(side);
@@ -1234,7 +1259,7 @@ function scheduleDeferredSyntaxScan() {
 
     function syncFavoritesPaneData(side) {
         const groupFilter = (side === 'left' ? state.leftTarget : state.rightTarget) || FAVORITE_GROUP_ALL;
-        const entries = extractFavoriteEntriesForStitch(getSettings(), groupFilter);
+        const entries = extractFavoriteEntriesForStitch(getSettings(), groupFilter, { contentMap: getFavoriteBodyLookup() });
         if (side === 'left') {
             state.leftRawEntries = entries;
             state.loadingLeft = false;
@@ -1317,12 +1342,36 @@ function scheduleDeferredSyntaxScan() {
         releaseCleanStitchSnapshots(session);
 
         if (kind === 'favorites') {
-            syncFavoritesPaneData(side);
-            const deferSyntax = state.leftRawEntries.length + state.rightRawEntries.length >= 100;
-            recomputeAlignment({ deferSyntax });
-            refreshPaneDom(side);
-            restorePaneScroll(side);
-            if (deferSyntax) scheduleDeferredSyntaxScan();
+            const curSettings = getSettings();
+            const favList = Array.isArray(curSettings?.favoriteEntries) ? curSettings.favoriteEntries : [];
+            const hasFavs = favList.length > 0;
+            const needsInlineMigration = hasFavs && hasInlineFavoriteContent(curSettings);
+            const missingBodyWithoutCache = hasFavs && !isFavoriteStoreLoaded() && favList.some((f) => typeof f?.content !== 'string');
+            if (missingBodyWithoutCache) {
+                if (side === 'left') state.loadingLeft = true;
+                else state.loadingRight = true;
+                refreshPaneDom(side);
+            } else {
+                syncFavoritesPaneData(side);
+                const deferSyntax = state.leftRawEntries.length + state.rightRawEntries.length >= 100;
+                recomputeAlignment({ deferSyntax });
+                refreshPaneDom(side);
+                restorePaneScroll(side);
+                if (deferSyntax) scheduleDeferredSyntaxScan();
+            }
+            if (hasFavs && (!isFavoriteStoreLoaded() || needsInlineMigration)) {
+                const migRes = await ensureFavoriteStoreLoadedAndMigrated(curSettings, { signal: controller.signal });
+                if (disposed || controller.signal.aborted || paneLoads[side] !== request) return;
+                if (!migRes.ok) {
+                    showToast('warning', migRes.error || '收藏正文迁移写入失败，已保留原内容');
+                }
+                syncFavoritesPaneData(side);
+                const deferSyntax = state.leftRawEntries.length + state.rightRawEntries.length >= 100;
+                recomputeAlignment({ deferSyntax });
+                refreshPaneDom(side);
+                restorePaneScroll(side);
+                if (deferSyntax) scheduleDeferredSyntaxScan();
+            }
             return;
         }
 
@@ -1713,6 +1762,11 @@ function showFavUndoToast(message, record, index) {
             settings.favoriteEntries.splice(at, 0, record);
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
+            void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
+                if (!syncRes.ok) {
+                    showToast('warning', syncRes.error || '恢复收藏正文写入失败，已保留原内容');
+                }
+            });
         }
     state.favUndo = null;
     refreshFavUndoToastDom();
@@ -1737,17 +1791,22 @@ function showFavUndoToast(message, record, index) {
             const idx = Array.isArray(settings.favoriteEntries)
                 ? settings.favoriteEntries.findIndex((f) => f.id === uid)
                 : -1;
+            const prevRec = idx >= 0 ? settings.favoriteEntries[idx] : null;
+            const removedBody = prevRec ? resolveFavoriteBody(prevRec, getFavoriteBodyLookup()) : String(entry.content ?? '');
             const res = removeFavoriteEntryById(settings, uid);
             if (!res.ok) return;
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
-            showFavUndoToast(`已移出收藏库「${entry.title || '(无标题)'}」`, res.removed, idx);
+            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
+            showFavUndoToast(`已移出收藏库「${entry.title || '(无标题)'}」`, { ...res.removed, content: removedBody }, idx);
             return;
         }
 
         const prevIdx = Array.isArray(settings.favoriteEntries)
             ? settings.favoriteEntries.findIndex((f) => f.sourceKind === kind && f.sourceName === targetName && String(f.sourceUid) === String(entry.uid))
             : -1;
+        const prevFavRec = prevIdx >= 0 ? settings.favoriteEntries[prevIdx] : null;
+        const prevFavBody = prevFavRec ? resolveFavoriteBody(prevFavRec, getFavoriteBodyLookup()) : '';
         const res = toggleFavoriteEntry(settings, {
             sourceKind: kind,
             sourceName: targetName,
@@ -1756,6 +1815,15 @@ function showFavUndoToast(message, record, index) {
         if (!res.ok) return;
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
+        if (res.starred) {
+            void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
+                if (!syncRes.ok) {
+                    showToast('warning', syncRes.error || '收藏正文写入内部世界书失败，已保留原内容');
+                }
+            });
+        } else {
+            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
+        }
 
         // Update star button in place -> ZERO scrollTop jump
         if (starBtn) {
@@ -1779,7 +1847,7 @@ function showFavUndoToast(message, record, index) {
         } else if (res.removed) {
             if (state.favPicker && state.favPicker.favId === res.removed.id) state.favPicker = null;
             const idx = prevIdx >= 0 ? prevIdx : (Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries.length : 0);
-            showFavUndoToast(`已取消收藏「${entry.title || '(无标题)'}」`, res.removed, idx);
+            showFavUndoToast(`已取消收藏「${entry.title || '(无标题)'}」`, { ...res.removed, content: prevFavBody }, idx);
             // showFavUndoToast already renders; still refresh favorites pane below
         }
 
@@ -1837,6 +1905,11 @@ function showFavUndoToast(message, record, index) {
 
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
+        void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
+            if (!syncRes.ok) {
+                showToast('warning', syncRes.error || '批量收藏正文写入失败，已保留原内容');
+            }
+        });
         if (side === 'left') state.leftSelected.clear();
         else state.rightSelected.clear();
 
@@ -3480,6 +3553,11 @@ function showFavUndoToast(message, record, index) {
                 syncFavoritesPaneData(dstSide);
                 recomputeAlignment();
                 render({ preserveScroll: true });
+                void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
+                    if (!syncRes.ok) {
+                        showToast('warning', syncRes.error || '收藏正文写入失败，已保留原内容');
+                    }
+                });
             }
             return;
         }
@@ -3752,16 +3830,19 @@ function showFavUndoToast(message, record, index) {
                 const curIdx = Array.isArray(settings.favoriteEntries)
                     ? settings.favoriteEntries.findIndex((f) => f.id === id)
                     : -1;
+                const curRec = curIdx >= 0 ? settings.favoriteEntries[curIdx] : null;
+                const curBody = curRec ? resolveFavoriteBody(curRec, getFavoriteBodyLookup()) : '';
                 const r = removeFavoriteEntryById(settings, id);
                 if (r.ok) {
                     removed += 1;
-                    lastRemoved = r.removed;
+                    lastRemoved = { ...r.removed, content: curBody };
                     lastIdx = curIdx;
                 }
             }
             if (removed > 0) {
                 saveSettings();
                 window.dispatchEvent(new Event('wbo:favorites-changed'));
+                void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
                 const sel = side === 'left' ? state.leftSelected : state.rightSelected;
                 const exp = side === 'left' ? state.leftExpanded : state.rightExpanded;
                 for (const id of cleanUids) {
@@ -7424,6 +7505,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             }
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
+            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
             closeFavPickerDom();
         });
         pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {

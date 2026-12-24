@@ -6,6 +6,7 @@
  */
 
 import { compareZhCn, deepClone, normalizeSettings } from './settings.js';
+import { hydrateFavoriteEntriesWithBodies } from './entry-favorites.js';
 
 export function compareWorldbookEntries(entriesA = [], entriesB = []) {
     const countCharacters = (content) => {
@@ -185,8 +186,11 @@ export function searchEntriesInPayload(
  * @param {Record<string, any>} settings
  */
 
-export function exportConfigData(settings) {
+export function exportConfigData(settings, { favoriteBodiesLookup = null } = {}) {
     const cfg = normalizeSettings(settings);
+    const favoriteEntries = (favoriteBodiesLookup && Array.isArray(cfg.favoriteEntries) && cfg.favoriteEntries.length > 0)
+        ? hydrateFavoriteEntriesWithBodies(cfg.favoriteEntries, favoriteBodiesLookup)
+        : cfg.favoriteEntries;
     return {
         format: 'worldbook-organizer-backup',
         version: 1,
@@ -267,7 +271,7 @@ export function exportConfigData(settings) {
             charBookOverrides: cfg.charBookOverrides,
             pinnedBooks: cfg.pinnedBooks,
             favoriteEntryGroups: cfg.favoriteEntryGroups,
-            favoriteEntries: cfg.favoriteEntries,
+            favoriteEntries,
             managerHeaderTools: cfg.managerHeaderTools,
             stitchSkipIdentical: cfg.stitchSkipIdentical,
             stitchConflictMode: cfg.stitchConflictMode,
@@ -375,7 +379,7 @@ function pickImportableConfigData(data) {
     return out;
 }
 
-export function importConfigData(settings, rawPayload) {
+export function parseImportConfigPayload(rawPayload, baseSettings = null) {
     const payload = typeof rawPayload === 'string' ? (() => {
         try { return JSON.parse(rawPayload); } catch { return null; }
     })() : rawPayload;
@@ -396,24 +400,38 @@ export function importConfigData(settings, rawPayload) {
     }
 
     const filteredData = pickImportableConfigData(rawData);
-    const mergeInput = { ...settings, ...filteredData };
+    const mergeInput = { ...(baseSettings && typeof baseSettings === 'object' ? baseSettings : {}), ...filteredData };
     if (
         Object.hasOwn(filteredData, 'sectionOrder') &&
         (!Object.hasOwn(filteredData, 'sectionOrderVersion') || filteredData.sectionOrderVersion == null)
     ) {
         mergeInput.sectionOrderVersion = 1;
     }
-    const normalized = normalizeSettings(mergeInput);
-    Object.assign(settings, normalized);
-
+    const normalizedData = normalizeSettings(mergeInput);
     return {
         ok: true,
+        rawParsed: payload,
+        filteredData,
+        normalizedData,
+        hasFavoriteEntriesKey: Object.hasOwn(filteredData, 'favoriteEntries') && Array.isArray(filteredData.favoriteEntries),
         stats: {
-            groups: settings.groups.length,
-            assignments: Object.keys(settings.assignments).length,
-            aliases: Object.keys(settings.aliases).length,
-            globalPresets: settings.globalPresets.length,
+            groups: normalizedData.groups.length,
+            assignments: Object.keys(normalizedData.assignments).length,
+            aliases: Object.keys(normalizedData.aliases).length,
+            globalPresets: normalizedData.globalPresets.length,
         },
+    };
+}
+
+export function importConfigData(settings, rawPayload) {
+    const parsed = parseImportConfigPayload(rawPayload, settings);
+    if (!parsed.ok) {
+        return { ok: false, error: parsed.error };
+    }
+    Object.assign(settings, parsed.normalizedData);
+    return {
+        ok: true,
+        stats: parsed.stats,
     };
 }
 

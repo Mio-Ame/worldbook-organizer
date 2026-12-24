@@ -28,6 +28,7 @@ import {
     resolveEntryDisplayIndex,
     sortEntryListItems,
 } from './core.js';
+import { syncFavoriteStoreWithSettings } from './favorite-store.js';
 import {
     addFavoriteEntryGroup,
     isEntryFavorited,
@@ -1986,6 +1987,7 @@ export function mountEntryAccordion(
             saveSettings();
             closeAccFavPopover();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
+            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
             return;
         }
 
@@ -2021,6 +2023,11 @@ export function mountEntryAccordion(
         if (!res.ok) return;
         saveSettings();
         window.dispatchEvent(new Event('wbo:favorites-changed'));
+        void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
+            if (!syncRes.ok) {
+                showToast('warning', syncRes.error || '收藏正文写入内部世界书失败，已保留原内容');
+            }
+        });
         const favRec = res.favorite || res.item || null;
         if (res.starred && favRec?.id && !destroyed && starBtn.isConnected) {
             await openAccFavGroupPicker(starBtn, favRec.id);

@@ -33,6 +33,7 @@ import { setDropdownGroupCollapsed } from './fold-state.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
 import { isBookVisibleInSelector } from '../core/classify.js';
+import { isInternalPluginWorldbook } from '../core/entry-favorites.js';
 import { BAR_HOST_SELECTOR, dropdownGeometryAnchors, ensureDropdownSurface, mountBarIntoDropdown, opaqueShellPaint, readDropdownBackground, syncDropdownTypography } from './bar-mount.js';
 import { computeDropdownHeight } from './dropdown-height.js';
 import { matchFoldControl, measureFoldRows, sampleFoldIcon, syncFoldControl, trackFoldState } from './fold-control.js';
@@ -823,8 +824,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
                 restoreForeignInlineBackdrop(state, root);
             }
         }, {
-            reference: () => getOutsideDropdownPalette() === 'host'
-                ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: root, targetKind: 'select2' })
+            reference: getOutsideDropdownPalette() === 'host'
+                ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: root, targetKind: 'select2' })
                 : null,
         });
         root._wboRefreshSurface = state.releaseSurface.refresh;
@@ -883,15 +884,17 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     const followExclusions = _latestSettings?.editorHiddenGroupsFollowGlobal === true;
     const revealExcluded = shouldRevealAllExcludedGroups(_latestSettings, 'global');
     const applyFollowExclusions = followExclusions && !revealExcluded;
-    const hiddenRows = applyFollowExclusions
-        ? new Set(mapped.filter(({ name, meta }) => !isBookVisibleInSelector({
+    const hiddenRows = new Set(mapped.filter(({ name, meta }) => {
+        if (isInternalPluginWorldbook(name) && !mounted.has(name)) return true;
+        if (!applyFollowExclusions) return false;
+        return !isBookVisibleInSelector({
             bookMeta: meta,
             activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
             showCharBooks: revealExcluded,
             hiddenGroupIds: globalHidden,
             isSelected: mounted.has(name),
-        })).map(({ row }) => row))
-        : new Set();
+        });
+    }).map(({ row }) => row));
     const visibleMapped = mapped.filter(({ row }) => !hiddenRows.has(row));
     const sections = orderSectionsForExternalDropdown(_latestClassification?.orderedSections || [])
         .filter((section) => !applyFollowExclusions || !globalHidden.has(section.id));

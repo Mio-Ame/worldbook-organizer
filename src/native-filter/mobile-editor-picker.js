@@ -538,7 +538,7 @@ export function openMobileEditorPickerSheet() {
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
     }, { inkContrastFloor: 4.5, fontSource: selectEl, deferInitialRefresh: true,
-        reference: () => getOutsideDropdownPalette() === 'host' ? createHostWorldbookSurfaceReference(null, { targetKind: 'mobile-popover' }) : null });
+        reference: getOutsideDropdownPalette() === 'host' ? () => createHostWorldbookSurfaceReference(null, { targetKind: 'mobile-popover' }) : null });
     popover._wboRefreshSurface = releasePopoverSurface.refresh;
     const initialFont = syncWorldbookPickerFont(popover, selectEl);
     if (initialFont && triggerEl.style.fontFamily !== initialFont) triggerEl.style.fontFamily = initialFont;

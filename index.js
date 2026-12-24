@@ -12,6 +12,7 @@
  */
 
 import { cleanupDownloadUrls } from './src/download-url.js';
+import { clearFavoriteStoreMemoryCache } from './src/favorite-store.js';
 import {
     SPECIAL_GROUPS,
     buildCharacterBindingIndex,
@@ -1109,6 +1110,7 @@ export function onDisable() {
     _disabled = true;
     ++_chatImportSeq;
     clearLastTurnTokenSnapshots();
+    clearFavoriteStoreMemoryCache();
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
     cleanupDownloadUrls();

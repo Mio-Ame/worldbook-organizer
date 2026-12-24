@@ -1113,7 +1113,7 @@ export function planPresetPromptStitchIntoTarget(
 // Entry-Level Favorites & Custom Favorite Groups (Worldbook & Preset universal)
 // ============================================================================
 
-export { FAVORITE_GROUP_ALL, FAVORITE_GROUP_UNGROUPED, buildFavoriteEntryOriginKey, findFavoriteEntryByOrigin, isEntryFavorited, toggleFavoriteEntry, upsertFavoriteEntrySnapshot, removeFavoriteEntryById, addFavoriteEntryGroup, renameFavoriteEntryGroup, deleteFavoriteEntryGroup, moveFavoriteEntryToGroup, extractFavoriteEntriesForStitch } from './entry-favorites.js';
+export { FAVORITE_ENTRIES_STORE_WORLD_NAME, FAVORITE_GROUP_ALL, FAVORITE_GROUP_UNGROUPED, isInternalPluginWorldbook, hasInlineFavoriteContent, extractFavoriteBodiesFromStorePayload, resolveFavoriteBody, buildFavoriteStorePayload, verifyFavoriteStoreReadback, stripInlineFavoriteContent, hydrateFavoriteEntriesWithBodies, buildFavoriteEntryOriginKey, findFavoriteEntryByOrigin, isEntryFavorited, toggleFavoriteEntry, upsertFavoriteEntrySnapshot, removeFavoriteEntryById, addFavoriteEntryGroup, renameFavoriteEntryGroup, deleteFavoriteEntryGroup, moveFavoriteEntryToGroup, extractFavoriteEntriesForStitch } from './entry-favorites.js';
 
 // ============================================================================
 // Entry Grouping Adapter (Worldbook Entry Groups + Structural Preset Groups)

@@ -591,14 +591,17 @@ export function normalizeSettings(raw) {
             const id = e.id.trim();
             const gid = typeof e.groupId === 'string' && seenFavGroupIds.has(e.groupId.trim()) ? e.groupId.trim() : '';
             const srcKind = e.sourceKind === 'preset' ? 'preset' : 'worldbook';
+            const storeUid = (e.storeUid !== undefined && e.storeUid !== null) ? String(e.storeUid).trim() : '';
+            const hasInlineContent = typeof e.content === 'string';
             return {
                 id,
                 groupId: gid,
                 sourceKind: srcKind,
                 sourceName: String(e.sourceName ?? '').trim(),
                 sourceUid: String(e.sourceUid ?? '').trim(),
+                ...(storeUid ? { storeUid } : {}),
                 title: String(e.title ?? '').trim() || '(无标题)',
-                content: String(e.content ?? ''),
+                ...(hasInlineContent ? { content: e.content } : {}),
                 disabled: Boolean(e.disabled),
                 constant: e.constant !== undefined ? Boolean(e.constant) : true,
                 keys: Array.isArray(e.keys) ? e.keys.map((k) => String(k ?? '').trim()).filter(Boolean) : [],

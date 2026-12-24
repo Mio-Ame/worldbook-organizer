@@ -9,6 +9,7 @@ import {
     getCurrentEditorWorldName,
 } from '../host.js';
 import { SPECIAL_GROUPS, compareZhCn, orderSectionsForExternalDropdown } from '../core.js';
+import { isInternalPluginWorldbook } from '../core/entry-favorites.js';
 import { isPhoneLike } from '../core/env.js';
 import { resolveDropdownNode } from './bar-mount.js';
 
@@ -1402,6 +1403,7 @@ function buildPopupGroupedSections(
             && !preserveNames?.has(opt.value);
         if (nameFromValue && (opt.matches(':disabled') || hiddenOrdinaryChar)) return;
         const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
+        if (isInternalPluginWorldbook(realName) && !opt.selected) return;
         if (!nameFromValue) opt.dataset.wboRealName = realName;
         if (realName && !optByRealName.has(realName)) {
             optByRealName.set(realName, opt);

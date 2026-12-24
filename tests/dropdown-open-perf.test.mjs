@@ -337,3 +337,47 @@ test('scheduleOpenSnapshot defers capture off the sync stack, throttles repeats,
         dom.restore();
     }
 });
+
+test('recordThemeFlip preserves diagnostic snapshot mode while teardownNativeFilters resets it', () => {
+    const src = read('src/native-filter.js');
+    const flipMatch = src.match(/const recordThemeFlip = \(\) => \{[\s\S]*?\r?\n    \};/);
+    assert.ok(flipMatch, 'recordThemeFlip block should exist');
+    assert.doesNotMatch(
+        flipMatch[0],
+        /setDiagnosticSnapshotEnabled\s*\(\s*false\s*\)/,
+        'recordThemeFlip must not silently disable diagnostic snapshot mode on theme change',
+    );
+    assert.match(flipMatch[0], /clearEditorMaterialCaches\s*\(\s*\)/, 'recordThemeFlip must clear editor material caches');
+
+    const teardownStart = src.indexOf('export function teardownNativeFilters(');
+    assert.ok(teardownStart >= 0, 'teardownNativeFilters should exist');
+    const teardownSlice = src.slice(teardownStart, teardownStart + 1600);
+    assert.match(
+        teardownSlice,
+        /clearEditorMaterialCaches\s*\(\s*\);\s*setDiagnosticSnapshotEnabled\s*\(\s*false\s*\);/,
+        'teardownNativeFilters must reset diagnostic snapshot mode after clearing material caches',
+    );
+});
+
+test('all ensureDropdownSurface callers gate reference callback on host palette to avoid idle timers', () => {
+    const files = [
+        'src/native-filter/foreign-grouper.js',
+        'src/native-filter/grouped-select-control.js',
+        'src/native-filter/mobile-editor-picker.js',
+        'src/native-filter/enhanced-theme.js',
+        'src/native-filter/global-dropdown.js',
+    ];
+    for (const file of files) {
+        const src = read(file);
+        assert.doesNotMatch(
+            src,
+            /reference\s*:\s*\(\)\s*=>\s*getOutsideDropdownPalette\(\)\s*===\s*'host'/,
+            `${file} must gate reference on host palette instead of passing an unconditional closure`,
+        );
+        assert.match(
+            src,
+            /reference\s*:\s*getOutsideDropdownPalette\(\)\s*===\s*'host'\s*\?\s*\(\)\s*=>/,
+            `${file} should pass reference callback only when host palette is active`,
+        );
+    }
+});

@@ -11,6 +11,7 @@
 
 import { charaFileName } from './settings.js';
 import { parseOptionalFiniteNumber } from './entries.js';
+import { isInternalPluginWorldbook } from './entry-favorites.js';
 
 export const MAX_ACTIVATED_SNAPSHOT_ITEMS = 2000;
 export const TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD = 3;
@@ -52,7 +53,7 @@ export function extractActivatedWorldInfoRefs(rawPayload) {
         if (!entry || typeof entry !== 'object') continue;
         const bookName = String(entry.world ?? entry.bookName ?? entry.book ?? '').trim();
         const rawUid = entry.uid;
-        if (!bookName || rawUid === null || rawUid === undefined) continue;
+        if (!bookName || isInternalPluginWorldbook(bookName) || rawUid === null || rawUid === undefined) continue;
         const uid = String(rawUid).trim();
         if (!uid) continue;
         const key = `${bookName}\0${uid}`;
@@ -77,7 +78,7 @@ function extractActivatedEntriesForTempCounting(rawPayload) {
         if (!entry || typeof entry !== 'object') continue;
         const bookName = String(entry.world ?? entry.bookName ?? entry.book ?? '').trim();
         const rawUid = entry.uid;
-        if (!bookName || rawUid === null || rawUid === undefined) continue;
+        if (!bookName || isInternalPluginWorldbook(bookName) || rawUid === null || rawUid === undefined) continue;
         const uid = String(rawUid).trim();
         if (!uid) continue;
         const key = `${bookName}\0${uid}`;
@@ -811,7 +812,7 @@ export function collectMountedWorldbooks({
 
     const ensureRecord = (rawName) => {
         const clean = String(rawName ?? '').trim();
-        if (!clean) return null;
+        if (!clean || isInternalPluginWorldbook(clean)) return null;
         const lower = clean.toLowerCase();
         let name = clean;
         if (hasFilterSet) {
