@@ -56,7 +56,7 @@
 
 .wbo-qhub-popover .wbo-qe-foot {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
     gap: 0;
     margin: 0 !important;
@@ -78,15 +78,16 @@
     min-height: 34px !important;
     max-height: 34px !important;
     margin: 0 !important;
-    padding: 0 8px !important;
+    padding: 0 4px !important;
     border: 0 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     background: transparent !important;
     color: var(--wbo-fg-muted) !important;
-    font-size: 12px !important;
+    font-size: 11.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
+    white-space: nowrap !important;
 }
 
 .wbo-qhub-popover .wbo-qe-foot > .wbo-btn.wbo-qe-foot-btn + .wbo-btn.wbo-qe-foot-btn {

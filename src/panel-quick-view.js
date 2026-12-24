@@ -31,6 +31,8 @@ import {
 } from './native-filter.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { openEntrySearchModal } from './panel-search-view.js';
+import { openTokenInspectorModal } from './panel-token-inspector.js';
+import { wboIcon } from './icons.js';
 import {
     deleteGlobalPreset,
     findMatchingGlobalPreset,
@@ -150,10 +152,11 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     if (!headerRow) return null;
 
     const defs = {
-        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组或搜条目"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组、搜条目或查看 Token 占用"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
         combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
         exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
         entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
+        token: `<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关">${wboIcon('bar-chart-3', 12)}<span>占用</span></div>`,
     };
 
     box = document.createElement('div');
@@ -175,6 +178,7 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     bind('wbo-wi-combo-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'presets' }); });
     bind('wbo-wi-exclude-btn', (btn) => { if (btn instanceof HTMLElement) openQuickHubPopover(btn, { forceTab: 'exclude' }); });
     bind('wbo-wi-entry-search-btn', () => { openEntrySearchModal(''); });
+    bind('wbo-wi-token-btn', () => { openTokenInspectorModal(); });
 
     return box;
 }
@@ -308,11 +312,13 @@ function syncNativeQuickActionsUi() {
     const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
     const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
     const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
+    const showToken = mode === 'split' && settings.showNativeTokenBtn !== false;
     const wanted = [];
     if (showMerged) wanted.push('merged');
     if (showCombo) wanted.push('combo');
     if (showExclude) wanted.push('exclude');
     if (showEntrySearch) wanted.push('entry');
+    if (showToken) wanted.push('token');
     if (wanted.length === 0) {
         // 全关 = 拆掉容器（含它撑开的面板），不留 hidden 空壳。
         removeNativeQuickActionsBox();
@@ -367,7 +373,7 @@ function syncNativeQuickComboTitles() {
         ? `（当前组合：${matched.name} · 已开 ${activeGlobals.size} 本）`
         : (activeGlobals.size > 0 ? `（当前已开 ${activeGlobals.size} 本全局书）` : '');
     if (mergedBtn instanceof HTMLElement) {
-        mergedBtn.title = `快捷面板${comboSuffix}：全局组合 / 排除分组 / 搜条目`;
+        mergedBtn.title = `快捷面板${comboSuffix}：全局组合 / 排除分组 / 搜条目 / Token 占用`;
         mergedBtn.classList.toggle('is-active', Boolean(matched));
     }
     if (comboBtn instanceof HTMLElement) {
@@ -1275,6 +1281,9 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             <button type="button" class="wbo-btn wbo-qe-foot-btn" id="wbo-qe-open-search">
                 <i class="fa-solid fa-magnifying-glass"></i> 搜条目
             </button>
+            <button type="button" class="wbo-btn wbo-qe-foot-btn" id="wbo-qe-open-token">
+                ${wboIcon('bar-chart-3', 12)}<span>Token 占用</span>
+            </button>
         </div>
         `}
     `;
@@ -1619,6 +1628,10 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     pop.querySelector('#wbo-qe-open-search')?.addEventListener('click', () => {
         closeGroupVisibilityPopover();
         openEntrySearchModal('');
+    });
+    pop.querySelector('#wbo-qe-open-token')?.addEventListener('click', () => {
+        closeGroupVisibilityPopover();
+        openTokenInspectorModal();
     });
 }
 

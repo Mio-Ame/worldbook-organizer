@@ -1,4 +1,4 @@
-/* Worldbook Organizer styles v2.36.19 */
+/* Worldbook Organizer styles v2.36.20 */
 /*
  * Worldbook Organizer — stylesheet index.
  *
@@ -31,4 +31,5 @@
 @import url('./styles/81-character-replace.css');
 @import url('./styles/82-entry-search-modal.css');
 @import url('./styles/82-quick-exclusions.css');
+@import url('./styles/83-token-inspector.css');
 /* Workbench styles load when the workbench or its shared favorite picker opens. */

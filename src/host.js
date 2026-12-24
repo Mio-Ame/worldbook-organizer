@@ -789,6 +789,70 @@ async function _deleteWorldbookEntryDirectUnlocked(clean, uid) {
 }
 
 /**
+ * Batch-toggle the `disable` flag on multiple entries in one worldbook using a single
+ * read-modify-write cycle under the per-book write lock.
+ *
+ * @param {string} worldName
+ * @param {Iterable<string | number>} uids
+ * @param {boolean} disabled
+ * @returns {Promise<{ ok: boolean, updatedUids: string[], error?: string }>}
+ */
+export async function batchSetWorldbookEntriesDisabled(worldName, uids, disabled) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, updatedUids: [], error: '世界书名称为空' };
+    const targetUids = [...new Set(
+        Array.from(uids || [], (u) => String(u ?? '').trim()).filter(Boolean),
+    )];
+    if (targetUids.length === 0) return { ok: true, updatedUids: [] };
+    return withWorldbookWriteLock(clean, () => _batchSetWorldbookEntriesDisabledUnlocked(clean, targetUids, Boolean(disabled)));
+}
+
+async function _batchSetWorldbookEntriesDisabledUnlocked(clean, targetUids, disabled) {
+    let data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
+        return { ok: false, updatedUids: [], error: `无法读取世界书「${clean}」` };
+    }
+
+    const updatedUids = [];
+    for (const uid of targetUids) {
+        const lookup = resolveEntryByUid(data.entries, uid);
+        if (lookup.ambiguous || lookup.key === null) continue;
+        const raw = data.entries[lookup.key];
+        if (!raw || typeof raw !== 'object') continue;
+        raw.disable = disabled;
+        updatedUids.push(uid);
+    }
+
+    if (updatedUids.length === 0) {
+        data = null;
+        return { ok: true, updatedUids: [] };
+    }
+
+    try {
+        const res = await fetch('/api/worldinfo/edit', {
+            method: 'POST',
+            headers: buildRequestHeaders(),
+            body: JSON.stringify({ name: clean, data }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+        data = null;
+        return { ok: false, updatedUids: [], error: `批量更新条目状态失败：${err?.message || err}` };
+    }
+
+    await syncWorldInfoCacheIfPresent(clean, data);
+    const ctx = getHostContext();
+    const et = ctx?.eventTypes || ctx?.event_types || {};
+    if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
+        try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, data); } catch { /* ignore */ }
+    }
+    emitBridgeEvent('wbo:entries-updated', { worldName: clean });
+
+    data = null;
+    return { ok: true, updatedUids };
+}
+
+/**
  * Persist dragged entry order directly into a worldbook's native `displayIndex` and
  * `extensions.display_index` (plus `originalData.entries` when present), updating
  * `order` / `insertion_order` ONLY when `options.syncOrder === true`.

@@ -78,6 +78,7 @@ import { openAiOrganizeModal } from './panel-organize.js';
 import { openScanAndImportModal } from './panel-scan-view.js';
 import { openSettingsModal } from './panel-settings.js';
 import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
+import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token-inspector.js';
 import { createManagerList } from './panel-manager-list.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs } from './panel-manager-dialogs.js';
@@ -671,6 +672,10 @@ function openManagerModal() {
                     <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除">
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
+                    </button>
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-action="open-token-inspector" title="按需查看当前世界书与条目的 Token 占用并快速开关">
+                        ${wboIcon('bar-chart-3', 13)}
+                        <span>占用</span>
                     </button>
                 </div>
             </div>
@@ -1783,6 +1788,10 @@ function openManagerModal() {
                 openSettingsModal();
                 break;
             }
+            case 'open-token-inspector': {
+                openTokenInspectorModal({ stack: true });
+                break;
+            }
             case 'cycle-char-title-mode': {
                 const order = ['char_with_sub', 'char_only', 'original'];
                 const curIdx = order.indexOf(settings.charBookTitleMode);
@@ -1822,6 +1831,7 @@ function teardownPanels() {
     disconnectNativeCharBtnWidthObserver();
     document.getElementById(PROMPT_OVERLAY_ID)?.remove();
     closeFloatingGroupManager();
+    closeTokenInspectorModal();
     closeSubModal({ all: true, force: true });
     closeManagerModal();
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();

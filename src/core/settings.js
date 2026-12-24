@@ -208,6 +208,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,
+    showNativeTokenBtn: true,
     quickHubLastTab: 'presets',       // 'presets' | 'exclude'
     settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'imports' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
@@ -452,6 +453,9 @@ export function normalizeSettings(raw) {
     merged.protectWorldbookImportCustomSuffix = normalizedSuffixOpts.customSuffix;
     merged.groupPanelExpanded = Boolean(merged.groupPanelExpanded);
     merged.showNativeComboBtn = merged.showNativeComboBtn !== false;
+    merged.showNativeExcludeBtn = merged.showNativeExcludeBtn !== false;
+    merged.showNativeEntrySearchBtn = merged.showNativeEntrySearchBtn !== false;
+    merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     merged.entrySearchInTitle = merged.entrySearchInTitle !== false;
     merged.entrySearchInContent = merged.entrySearchInContent !== false;
@@ -463,7 +467,8 @@ export function normalizeSettings(raw) {
     if (
         !Object.hasOwn(source, 'nativeQuickActionsMode') &&
         source.showNativeExcludeBtn === false &&
-        source.showNativeEntrySearchBtn === false
+        source.showNativeEntrySearchBtn === false &&
+        source.showNativeTokenBtn !== true
     ) {
         merged.nativeQuickActionsMode = 'off';
     } else if (!['merged', 'split', 'off'].includes(merged.nativeQuickActionsMode)) {
