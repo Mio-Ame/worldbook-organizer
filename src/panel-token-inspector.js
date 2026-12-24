@@ -187,6 +187,8 @@ export function openTokenInspectorModal(opts = {}) {
     /** @type {'chat' | 'worldinfo' | null} */
     let pendingRefreshReason = null;
     let suppressSelfWorldInfoUntil = 0;
+    /** @type {{ preview: any | null, 'last-hit': any | null }} */
+    const cacheByMode = { preview: null, 'last-hit': null };
 
     const state = {
         mode: 'preview', // 'preview' | 'last-hit'
@@ -227,6 +229,28 @@ export function openTokenInspectorModal(opts = {}) {
             try { controller.abort(); } catch { /* ignore */ }
         }
         previewAborts.clear();
+    };
+
+    const invalidateModeCache = (target = 'all') => {
+        if (target === 'all' || target === 'preview') cacheByMode.preview = null;
+        if (target === 'all' || target === 'last-hit') cacheByMode['last-hit'] = null;
+    };
+
+    const saveModeCache = (mode) => {
+        if (mode !== 'preview' && mode !== 'last-hit') return;
+        cacheByMode[mode] = {
+            books: state.books,
+            isEstimated: state.isEstimated,
+            tokenizerMode: state.tokenizerMode,
+            lastHitEmptyReason: state.lastHitEmptyReason,
+            lastHitAt: state.lastHitAt,
+            promptSnapshot: state.promptSnapshot,
+            replySnapshot: state.replySnapshot,
+            previewContext: { ...state.previewContext },
+            expandedBooks: new Set(state.expandedBooks),
+            keptDisabledKeys: new Set(state.keptDisabledKeys),
+            scrollTop: scrollEl ? scrollEl.scrollTop : 0,
+        };
     };
 
     const bodyHtml = `
@@ -309,6 +333,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.promptSnapshot = null;
         state.replySnapshot = null;
         state.previewContext = createEmptyPreviewContext();
+        invalidateModeCache('all');
         if (_activeInspector && _activeInspector.overlay === overlay) {
             _activeInspector = null;
         }
@@ -697,53 +722,48 @@ export function openTokenInspectorModal(opts = {}) {
     };
 
     const renderBookActionsHtml = (book) => {
-        if (state.mode === 'last-hit') {
-            return `
+        const openEditorBtnHtml = `
                 <button type="button" class="wbo-icon-btn wbo-tok-open-editor" data-tok-open-editor="${esc(book.name)}" title="在原生编辑器中打开" aria-label="在原生编辑器中打开">
                     ${wboIcon('external-link', 13)}
-                </button>
-            `;
+                </button>`;
+        if (state.mode === 'last-hit') {
+            return openEditorBtnHtml;
         }
         const pending = state.pendingKeys.has(`book:${book.name}`);
         if (book.isGlobal) {
             const globalTitle = book.globalActive
                 ? ((book.isCharPrimary || book.isCharExtra) ? '取消全局激活（不影响角色绑定）' : '取消全局激活')
                 : '重新设为全局激活';
-            const editorBtn = book.isCharPrimary
-                ? `
-                <button type="button" class="wbo-icon-btn wbo-tok-open-editor" data-tok-open-editor="${esc(book.name)}" title="在原生编辑器中打开" aria-label="在原生编辑器中打开">
-                    ${wboIcon('external-link', 13)}
-                </button>`
-                : '';
             return `
                 <label class="wbo-tool-switch wbo-tok-switch" title="${globalTitle}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-book-global="${esc(book.name)}"${book.globalActive ? ' checked' : ''}${pending ? ' disabled' : ''}>
                     <span class="wbo-switch-track"></span>
-                </label>${editorBtn}
+                </label>${openEditorBtnHtml}
             `;
         }
         if (book.isCharPrimary) {
             const hasSavedSuspend = Array.isArray(book.suspendedUids) && book.suspendedUids.length > 0;
             const enabledCount = book.summary?.enabledCount || 0;
-            const label = hasSavedSuspend ? '恢复本册' : '停用本册';
-            const btnDisabled = pending || (!hasSavedSuspend && enabledCount === 0);
+            const isOn = enabledCount > 0 && !hasSavedSuspend;
+            const switchDisabled = pending || (!hasSavedSuspend && enabledCount === 0);
+            const switchTitle = isOn
+                ? '临时关闭本册已启用条目（保留角色绑定）'
+                : '恢复本册此前关闭的条目';
             return `
-                <button type="button" class="wbo-btn wbo-tok-book-btn${hasSavedSuspend ? ' is-restore' : ''}" data-tok-book-suspend="${esc(book.name)}"${btnDisabled ? ' disabled' : ''} title="${hasSavedSuspend ? '恢复本册此前停用的条目' : '批量关闭本册当前已启用的条目（不删除角色绑定）'}">
-                    ${label}
-                </button>
-                <button type="button" class="wbo-icon-btn wbo-tok-open-editor" data-tok-open-editor="${esc(book.name)}" title="在原生编辑器中打开" aria-label="在原生编辑器中打开">
-                    ${wboIcon('external-link', 13)}
-                </button>
+                <label class="wbo-tool-switch wbo-tok-switch" title="${switchTitle}">
+                    <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-book-primary-toggle="${esc(book.name)}"${isOn ? ' checked' : ''}${switchDisabled ? ' disabled' : ''}>
+                    <span class="wbo-switch-track"></span>
+                </label>${openEditorBtnHtml}
             `;
         }
         if (book.isCharExtra) {
             return `
                 <button type="button" class="wbo-btn wbo-tok-book-btn is-danger" data-tok-book-unbind="${esc(book.name)}"${pending ? ' disabled' : ''} title="解除此附加世界书与当前角色的绑定">
                     解绑
-                </button>
+                </button>${openEditorBtnHtml}
             `;
         }
-        return '';
+        return openEditorBtnHtml;
     };
 
     const renderEntryRowHtml = (book, entry, bookTotalTokens) => {
@@ -940,8 +960,32 @@ export function openTokenInspectorModal(opts = {}) {
         });
     };
 
+    const restoreModeFromCache = (mode) => {
+        const cached = mode === 'preview' || mode === 'last-hit' ? cacheByMode[mode] : null;
+        if (!cached) return false;
+        abortInFlight();
+        state.loadSeq += 1;
+        state.loading = false;
+        setProgress(false);
+        state.books = cached.books;
+        state.isEstimated = cached.isEstimated;
+        state.tokenizerMode = cached.tokenizerMode;
+        state.lastHitEmptyReason = cached.lastHitEmptyReason;
+        state.lastHitAt = cached.lastHitAt;
+        state.promptSnapshot = cached.promptSnapshot;
+        state.replySnapshot = cached.replySnapshot;
+        state.previewContext = { ...cached.previewContext };
+        state.expandedBooks = new Set(cached.expandedBooks);
+        state.keptDisabledKeys = new Set(cached.keptDisabledKeys);
+        renderSummary();
+        renderList({ preserveScroll: false });
+        if (scrollEl) scrollEl.scrollTop = cached.scrollTop || 0;
+        return true;
+    };
+
     const loadData = async ({ silent = false, preserveScroll = false, resetExpansion = false } = {}) => {
         abortInFlight();
+        const runMode = state.mode;
         const seq = ++state.loadSeq;
         const controller = new AbortController();
         activeAbort = controller;
@@ -1019,6 +1063,7 @@ export function openTokenInspectorModal(opts = {}) {
                 state.lastHitEmptyReason = 'no-record';
                 if (resetExpansion) state.expandedBooks.clear();
                 setProgress(false);
+                if (state.mode === runMode) saveModeCache(runMode);
                 renderSummary();
                 renderList({ preserveScroll: false });
                 return;
@@ -1030,6 +1075,7 @@ export function openTokenInspectorModal(opts = {}) {
                 state.lastHitEmptyReason = 'no-hits';
                 if (resetExpansion) state.expandedBooks.clear();
                 setProgress(false);
+                if (state.mode === runMode) saveModeCache(runMode);
                 renderSummary();
                 renderList({ preserveScroll: false });
                 return;
@@ -1110,6 +1156,7 @@ export function openTokenInspectorModal(opts = {}) {
             state.books = [];
             state.expandedBooks.clear();
             setProgress(false);
+            if (state.mode === runMode) saveModeCache(runMode);
             renderSummary();
             renderList({ preserveScroll: false });
             return;
@@ -1186,6 +1233,7 @@ export function openTokenInspectorModal(opts = {}) {
         setProgress(false);
         renderSummary();
         renderList({ preserveScroll: preserveScroll || silent });
+        if (state.mode === runMode) saveModeCache(runMode);
     };
 
     const handleEntryToggle = async (bookName, uid, checked) => {
@@ -1222,6 +1270,8 @@ export function openTokenInspectorModal(opts = {}) {
         }
         book.summary = summarizeBookEntries(book.entries);
         _previewCache.delete(bookName);
+        saveModeCache(state.mode);
+        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
         renderSummary();
         updateBookCardInPlace(book);
     };
@@ -1239,31 +1289,39 @@ export function openTokenInspectorModal(opts = {}) {
         book.globalActive = Boolean(checked);
         book.mountedActive = book.globalActive || book.isCharPrimary || book.isCharExtra;
         syncEmbeddedPanelIndicators();
+        saveModeCache(state.mode);
+        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
         renderSummary();
         updateBookCardInPlace(book);
     };
 
-    const handleSuspendOrRestorePrimary = async (bookName) => {
+    const handlePrimaryBookToggle = async (bookName, nextChecked) => {
         const book = findBook(bookName);
         if (!book) return;
         const lockKey = `book:${bookName}`;
         if (state.pendingKeys.has(lockKey)) return;
 
-        const restoring = Array.isArray(book.suspendedUids) && book.suspendedUids.length > 0;
+        const restoring = Boolean(nextChecked);
         const targetUids = restoring
-            ? [...book.suspendedUids]
+            ? (Array.isArray(book.suspendedUids) ? [...book.suspendedUids] : [])
             : book.entries.filter((e) => !e.disabled).map((e) => e.uid);
 
-        if (targetUids.length === 0) return;
+        if (targetUids.length === 0) {
+            updateBookCardInPlace(book);
+            return;
+        }
 
         if (!restoring) {
             const ok = await openConfirmDialog({
-                title: '停用本册已启用条目',
-                message: `「${book.displayTitle || book.name}」是当前角色主绑定书，不会删除绑定。\n是否批量关闭当前已启用的 ${targetUids.length} 条条目？（稍后可点「恢复本册」一键恢复）`,
-                confirmText: '停用条目',
+                title: '临时关闭本册已启用条目',
+                message: `「${book.displayTitle || book.name}」是当前角色主绑定书，不会删除绑定。\n是否临时关闭当前已启用的 ${targetUids.length} 条条目？（稍后可再次打开开关一键恢复）`,
+                confirmText: '确认关闭',
                 danger: true,
             });
-            if (!ok || disposed || !modal.isConnected) return;
+            if (!ok || disposed || !modal.isConnected) {
+                if (!disposed && modal.isConnected) updateBookCardInPlace(book);
+                return;
+            }
         }
 
         state.pendingKeys.add(lockKey);
@@ -1290,6 +1348,8 @@ export function openTokenInspectorModal(opts = {}) {
         book.suspendedUids = restoring ? [] : [...updatedSet];
         book.summary = summarizeBookEntries(book.entries);
         _previewCache.delete(bookName);
+        saveModeCache(state.mode);
+        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
         renderSummary();
         updateBookCardInPlace(book);
         showToast('info', restoring ? `已恢复 ${updatedSet.size} 条条目` : `已停用 ${updatedSet.size} 条条目`);
@@ -1329,6 +1389,8 @@ export function openTokenInspectorModal(opts = {}) {
         book.wasCharExtra = true;
         book.mountedActive = book.globalActive || book.isCharPrimary;
         await _callbacks?.onMutation?.({ save: true });
+        saveModeCache(state.mode);
+        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
         renderSummary();
         updateBookCardInPlace(book);
         showToast('success', `已解绑附加世界书「${book.name}」`);
@@ -1339,6 +1401,7 @@ export function openTokenInspectorModal(opts = {}) {
         if (!target) return;
 
         if (target.closest('[data-tok-refresh]')) {
+            invalidateModeCache('all');
             void loadData();
             return;
         }
@@ -1347,13 +1410,18 @@ export function openTokenInspectorModal(opts = {}) {
         if (modeBtn) {
             const nextMode = modeBtn.getAttribute('data-tok-mode') === 'last-hit' ? 'last-hit' : 'preview';
             if (nextMode !== state.mode) {
+                if (!state.loading && cacheByMode[state.mode]) {
+                    saveModeCache(state.mode);
+                }
                 state.mode = nextMode;
                 modal.querySelectorAll('[data-tok-mode]').forEach((b) => {
                     const active = b.getAttribute('data-tok-mode') === nextMode;
                     b.classList.toggle('is-active', active);
                     b.setAttribute('aria-selected', String(active));
                 });
-                void loadData();
+                if (!restoreModeFromCache(nextMode)) {
+                    void loadData();
+                }
             }
             return;
         }
@@ -1457,13 +1525,6 @@ export function openTokenInspectorModal(opts = {}) {
             return;
         }
 
-        const suspendBtn = target.closest('[data-tok-book-suspend]');
-        if (suspendBtn) {
-            const bookName = suspendBtn.getAttribute('data-tok-book-suspend') || '';
-            if (bookName) void handleSuspendOrRestorePrimary(bookName);
-            return;
-        }
-
         const unbindBtn = target.closest('[data-tok-book-unbind]');
         if (unbindBtn) {
             const bookName = unbindBtn.getAttribute('data-tok-book-unbind') || '';
@@ -1492,6 +1553,12 @@ export function openTokenInspectorModal(opts = {}) {
         if (el.hasAttribute('data-tok-book-global')) {
             const bookName = el.getAttribute('data-tok-book-global') || '';
             if (bookName) handleGlobalBookToggle(bookName, el.checked);
+            return;
+        }
+
+        if (el.hasAttribute('data-tok-book-primary-toggle')) {
+            const bookName = el.getAttribute('data-tok-book-primary-toggle') || '';
+            if (bookName) void handlePrimaryBookToggle(bookName, el.checked);
         }
     });
 
@@ -1562,22 +1629,38 @@ export function openTokenInspectorModal(opts = {}) {
         };
         subscribe(et.WORLDINFO_SETTINGS_UPDATED, () => {
             if (Date.now() < suppressSelfWorldInfoUntil) return;
-            scheduleAutoRefresh('worldinfo', 200);
+            invalidateModeCache('preview');
+            if (state.mode === 'preview') {
+                scheduleAutoRefresh('worldinfo', 200);
+            }
         });
         subscribe(et.CHAT_CHANGED, () => {
+            invalidateModeCache('all');
             scheduleAutoRefresh('chat', 180);
         });
         subscribe(et.CHARACTER_EDITED, () => {
             if (Date.now() < suppressSelfWorldInfoUntil) return;
-            scheduleAutoRefresh('worldinfo', 220);
+            invalidateModeCache('preview');
+            if (state.mode === 'preview') {
+                scheduleAutoRefresh('worldinfo', 220);
+            }
         });
+        const invalidateLastHit = () => {
+            invalidateModeCache('last-hit');
+        };
+        subscribe(et.WORLD_INFO_ACTIVATED, invalidateLastHit);
+        subscribe(et.CHAT_COMPLETION_PROMPT_READY, invalidateLastHit);
+        subscribe(et.MESSAGE_RECEIVED, invalidateLastHit);
     };
 
     bindHostAutoRefresh();
 
     _activeInspector = {
         overlay,
-        refresh: () => { void loadData(); },
+        refresh: () => {
+            invalidateModeCache('all');
+            void loadData();
+        },
         close: () => {
             if (overlay.isConnected) closeSubModal({ overlay, force: true });
         },

@@ -444,6 +444,15 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
         const primaryBadges = [...primaryCard.querySelectorAll('.wbo-tok-badge')].map((b) => b.textContent.trim());
         assert.deepEqual(primaryBadges, ['角色主绑']);
 
+        // Every book card shows [data-tok-open-editor] as the rightmost action button
+        for (const bookName of ['全局书', '双身份书', '角色主书']) {
+            const card = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === bookName);
+            const acts = card?.querySelector('[data-tok-book-actions]');
+            assert.ok(acts, `${bookName} has actions container`);
+            const lastBtn = acts.children[acts.children.length - 1];
+            assert.equal(lastBtn?.getAttribute('data-tok-open-editor'), bookName, `${bookName} has rightmost editor jump button`);
+        }
+
         // Expand 全局书 and preserve scrollTop across entry preview & toggle
         const scrollEl = modal.querySelector('[data-tok-scroll]');
         scrollEl.scrollTop = 123;
@@ -500,10 +509,26 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
         assert.equal(globalSel.querySelectorAll('option')[0].selected, false);
         assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '10', 'summary drops unmounted global book');
 
-        // Primary book batch suspend & restore via single edit request per direction
-        const suspendBtn = modal.querySelector('[data-tok-book-suspend="角色主书"]');
-        assert.ok(suspendBtn);
-        suspendBtn.click();
+        // Primary book batch suspend & restore via wbo-tool-switch (single edit request per direction)
+        assert.equal(modal.querySelector('[data-tok-book-suspend]'), null, 'old suspend text button removed');
+        const primaryToggle = modal.querySelector('[data-tok-book-primary-toggle="角色主书"]');
+        assert.ok(primaryToggle);
+        assert.equal(primaryToggle.checked, true);
+        assert.equal(primaryToggle.closest('label')?.getAttribute('title'), '临时关闭本册已启用条目（保留角色绑定）');
+
+        // Cancelling confirm snaps switch back to checked with zero writes
+        primaryToggle.checked = false;
+        primaryToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 10));
+        dom.doc.querySelector('[data-wbo-confirm-cancel]')?.click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(editCalls.length, 1, 'cancelled confirm performs zero writes');
+        assert.equal(modal.querySelector('[data-tok-book-primary-toggle="角色主书"]')?.checked, true, 'cancelled confirm snaps switch back ON');
+
+        // Confirming disables entry 10 and flips switch to OFF with restore title
+        const primaryToggle2 = modal.querySelector('[data-tok-book-primary-toggle="角色主书"]');
+        primaryToggle2.checked = false;
+        primaryToggle2.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 10));
         dom.doc.querySelector('[data-wbo-confirm-ok]')?.click();
         await new Promise((r) => setTimeout(r, 30));
@@ -512,14 +537,17 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
         assert.equal(editCalls[1].entries['10'].disable, true);
         assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '4');
 
-        // Restore suspended primary book
-        const restoreBtn = modal.querySelector('[data-tok-book-suspend="角色主书"]');
-        assert.equal(restoreBtn?.textContent?.trim(), '恢复本册');
-        restoreBtn.click();
+        // Restore suspended primary book by flipping switch back ON
+        const restoreToggle = modal.querySelector('[data-tok-book-primary-toggle="角色主书"]');
+        assert.equal(restoreToggle?.checked, false);
+        assert.equal(restoreToggle?.closest('label')?.getAttribute('title'), '恢复本册此前关闭的条目');
+        restoreToggle.checked = true;
+        restoreToggle.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 30));
         assert.equal(editCalls.length, 3);
         assert.equal(editCalls[2].entries['10'].disable, false);
         assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '10');
+        assert.equal(modal.querySelector('[data-tok-book-primary-toggle="角色主书"]')?.checked, true);
 
         // Reopen clears ephemeral entry preview cache (triggers fresh fetch on next expand)
         globalSel.querySelectorAll('option')[0].selected = true;
@@ -1179,12 +1207,190 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
     }
 });
 
+test('Token Inspector caches each tab per modal session and invalidates cleanly on mutations, events, refresh, and close', async () => {
+    clearLastTurnTokenSnapshots();
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+
+    const listeners = new Map();
+    const eventSource = {
+        on(ev, fn) {
+            if (!listeners.has(ev)) listeners.set(ev, new Set());
+            listeners.get(ev).add(fn);
+        },
+        off(ev, fn) {
+            listeners.get(ev)?.delete(fn);
+        },
+    };
+    const emit = (ev) => {
+        for (const fn of [...(listeners.get(ev) || [])]) fn();
+    };
+
+    const payloads = {
+        全局书: { entries: { 1: { uid: 1, comment: 'G1', content: '1234567890', constant: true, disable: false } } },
+        附绑书: { entries: { 2: { uid: 2, comment: 'E1', content: '12345', constant: false, disable: false } } },
+    };
+    let getFetchCount = 0;
+
+    try {
+        setupWorldInfoDrawer(dom, ['全局书', '附绑书'], ['全局书']);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['全局书', '附绑书'], bindingMap: new Map(), settings });
+        const bindingMap = new Map([
+            ['附绑书', [{ avatar: 'hero.png', charName: '角色', source: 'extra' }]],
+        ]);
+        const ctx = {
+            getWorldInfoNames: () => ['全局书', '附绑书'],
+            getTokenCountAsync: async (t) => String(t).length,
+            extensionSettings: {},
+            eventSource,
+            eventTypes: {
+                WORLDINFO_SETTINGS_UPDATED: 'WORLDINFO_SETTINGS_UPDATED',
+                CHAT_CHANGED: 'CHAT_CHANGED',
+                CHARACTER_EDITED: 'CHARACTER_EDITED',
+                WORLD_INFO_ACTIVATED: 'WORLD_INFO_ACTIVATED',
+                CHAT_COMPLETION_PROMPT_READY: 'CHAT_COMPLETION_PROMPT_READY',
+                MESSAGE_RECEIVED: 'MESSAGE_RECEIVED',
+            },
+            characterId: 0,
+            characters: [{ name: '角色', avatar: 'hero.png', data: { extensions: { world: '' } } }],
+        };
+        globalThis.SillyTavern = { getContext: () => ctx };
+        globalThis.fetch = async (url, init = {}) => {
+            const body = JSON.parse(init.body || '{}');
+            if (url === '/api/worldinfo/get') {
+                getFetchCount += 1;
+                return { ok: true, json: async () => JSON.parse(JSON.stringify(payloads[body.name] || { entries: {} })) };
+            }
+            if (url === '/api/worldinfo/edit') {
+                payloads[body.name] = JSON.parse(JSON.stringify(body.data));
+                return { ok: true, json: async () => ({ ok: true }) };
+            }
+            return { ok: true, json: async () => ({}) };
+        };
+        bindPanelCallbacks({
+            getState: () => ({ settings, classification, bindingMap }),
+            onMutation: async () => {},
+        });
+
+        recordLastActivatedWorldInfo([{ world: '全局书', uid: 1, content: '1234567890' }], 1000, ctx);
+
+        // Open on preview -> fetches 全局书 + 附绑书 (2 reads)
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+        assert.equal(getFetchCount, 2);
+        const modal = dom.doc.querySelector('.wbo-tok-modal');
+
+        // Extra non-global book retains unbind button + rightmost editor jump button
+        const extraCard = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === '附绑书');
+        assert.ok(extraCard?.querySelector('[data-tok-book-unbind="附绑书"]'));
+        assert.equal(extraCard?.querySelector('[data-tok-book-actions]')?.children?.at(-1)?.getAttribute('data-tok-open-editor'), '附绑书');
+
+        // Switch to last-hit -> fetches 全局书 (1 read -> 3 total)
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, 3);
+        const hitCard = [...modal.querySelectorAll('[data-tok-book-card]')].find((el) => el.getAttribute('data-tok-book-card') === '全局书');
+        assert.equal(hitCard?.querySelector('[data-tok-book-actions]')?.children?.at(-1)?.getAttribute('data-tok-open-editor'), '全局书');
+
+        // Switch back to preview and back to last-hit -> ZERO new fetches
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, 3, 'returning to preview hits cache');
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, 3, 'returning to last-hit hits cache');
+
+        // Manual refresh clears cache and re-fetches active mode
+        modal.querySelector('[data-tok-refresh]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, 4, 'manual refresh re-fetches active mode');
+
+        // Returning to preview after manual refresh also re-fetches because all cache was cleared
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, 6, 'manual refresh cleared preview cache too');
+
+        // Returning to last-hit hits the cache populated by the manual refresh
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, 6, 'last-hit cache populated by manual refresh is reused');
+
+        // Toggle an entry inside preview -> updates preview in place & invalidates last-hit
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, 6);
+        modal.querySelector('[data-tok-expand="全局书"]')?.click();
+        const entryToggle = [...modal.querySelectorAll('[data-tok-entry-toggle]')].find(
+            (el) => el.getAttribute('data-tok-entry-toggle') === '全局书' && el.getAttribute('data-tok-uid') === '1',
+        );
+        entryToggle.checked = false;
+        entryToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 30));
+        const afterToggleReads = getFetchCount;
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, afterToggleReads + 1, 'in-modal mutation invalidated last-hit cache');
+
+        // WORLDINFO_SETTINGS_UPDATED while on last-hit does NOT re-fetch last-hit, only invalidates preview
+        emit('WORLDINFO_SETTINGS_UPDATED');
+        await new Promise((r) => setTimeout(r, 260));
+        assert.equal(getFetchCount, afterToggleReads + 1, 'WORLDINFO_SETTINGS_UPDATED does not re-fetch last-hit');
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, afterToggleReads + 3, 'switching back to preview re-fetches after WORLDINFO_SETTINGS_UPDATED');
+
+        // Returning to last-hit still hits cache; emit MESSAGE_RECEIVED -> invalidates last-hit only
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, afterToggleReads + 3, 'WORLDINFO_SETTINGS_UPDATED preserved last-hit cache');
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(getFetchCount, afterToggleReads + 3);
+        emit('MESSAGE_RECEIVED');
+        modal.querySelector('[data-tok-mode="last-hit"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, afterToggleReads + 4, 'MESSAGE_RECEIVED invalidated last-hit cache');
+
+        // CHAT_CHANGED invalidates both modes and refreshes active mode
+        emit('CHAT_CHANGED');
+        await new Promise((r) => setTimeout(r, 260));
+        assert.equal(getFetchCount, afterToggleReads + 5, 'CHAT_CHANGED refreshed active last-hit mode');
+        modal.querySelector('[data-tok-mode="preview"]').click();
+        await new Promise((r) => setTimeout(r, 40));
+        assert.equal(getFetchCount, afterToggleReads + 7, 'CHAT_CHANGED invalidated preview cache too');
+
+        // Closing unsubscribes all listeners
+        closeTokenInspectorModal();
+        for (const evName of [
+            'WORLDINFO_SETTINGS_UPDATED',
+            'CHAT_CHANGED',
+            'CHARACTER_EDITED',
+            'WORLD_INFO_ACTIVATED',
+            'CHAT_COMPLETION_PROMPT_READY',
+            'MESSAGE_RECEIVED',
+        ]) {
+            assert.equal(listeners.get(evName)?.size || 0, 0, `${evName} listener unsubscribed on close`);
+        }
+    } finally {
+        clearLastTurnTokenSnapshots();
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const css = read('styles/83-token-inspector.css');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'zero hardcoded hex colors');
     assert.doesNotMatch(css, /\brgba?\s*\(/i, 'zero hardcoded rgb/rgba colors');
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
+    assert.doesNotMatch(css, /\.wbo-tok-book-btn\.is-restore/, 'obsolete restore button CSS removed');
     assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*100200;/, 'elevated overlay z-index declared');
     assert.match(css, /\.wbo-tok-bar-track\s*\{[^}]*height:\s*2px;/, 'entry bar track is thin 2px');
     assert.match(css, /\.wbo-tok-book-share\s*\{[^}]*height:\s*2px;/, 'book share bar is thin 2px');
@@ -1203,6 +1409,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const panelJs = read('src/panel-token-inspector.js');
     assert.match(panelJs, /data-tok-search[^>]*spellcheck="false"/, 'search input has spellcheck="false"');
     assert.match(panelJs, /data-tok-open-entry-editor/, 'entry preview exposes lightweight edit jump button');
+    assert.doesNotMatch(panelJs, /data-tok-book-suspend|停用本册|'\s*恢复本册\s*'|"\s*恢复本册\s*"/, 'obsolete suspend/restore text button removed');
     assert.match(panelJs, /closeAllOpenWorldDropdowns\(\)/, 'dismisses open background worldbook dropdowns on open');
     assert.match(panelJs, /wboIcon\(/, 'uses unified wboIcon helper');
 });

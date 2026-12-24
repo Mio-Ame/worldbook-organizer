@@ -612,12 +612,6 @@
     background: color-mix(in srgb, var(--wbo-danger) 10%, transparent);
 }
 
-.wbo-tok-book-btn.is-restore {
-    color: var(--wbo-success);
-    border-color: color-mix(in srgb, var(--wbo-success-solid) 38%, var(--wbo-border));
-    background: color-mix(in srgb, var(--wbo-success-solid) 10%, transparent);
-}
-
 .wbo-tok-open-editor {
     width: 26px;
     height: 26px;
