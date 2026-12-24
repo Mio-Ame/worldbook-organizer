@@ -757,7 +757,7 @@ function syncOpenEditingBadges() {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.36.35';
+export const PLUGIN_VERSION = '2.36.36';
 
 let _themeDirty = false;
 let _flushThemeSync = null;
