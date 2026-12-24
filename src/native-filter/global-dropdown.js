@@ -80,6 +80,7 @@ import {
     ensureDropdownInstanceId,
     findScrollableListEl,
     fitBookLabels,
+    isDiagnosticSnapshotEnabled,
     recordDropdownSnapshot,
     scheduleOpenSnapshot,
     storeDropdownBarCheck,
@@ -142,8 +143,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         syncWorldbookPickerFont(dropdownEl, globalSel);
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
-    }, { fontSource: globalSel, reference: () => getOutsideDropdownPalette() === 'host'
-        ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
+    }, { fontSource: globalSel, reference: getOutsideDropdownPalette() === 'host'
+        ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
         : null });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
     resultsList._wboHostSeq = nextDropdownHostSeq();
@@ -863,7 +864,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         pillScrollEl.addEventListener('scroll', () => {
             if (pillScrollEl && pillScrollEl.clientWidth > 0) {
                 writeBarScroll(pillScrollEl.scrollLeft);
-                scheduleOpenSnapshot(instance, { root: dropdownEl, bar: barEl, list: resultsList });
+                if (isDiagnosticSnapshotEnabled()) scheduleOpenSnapshot(instance, { root: dropdownEl, bar: barEl, list: resultsList });
             }
         }, { passive: true });
         const rawCount = groupsRaw.length;

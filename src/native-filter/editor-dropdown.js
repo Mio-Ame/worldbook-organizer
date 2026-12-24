@@ -64,6 +64,7 @@ import {
     ensureDropdownBar,
     ensureDropdownInstanceId,
     findScrollableListEl,
+    isDiagnosticSnapshotEnabled,
     rememberEditorListAnchor,
     restoreEditorListPosition,
     scheduleOpenSnapshot,
@@ -297,8 +298,8 @@ export function enhanceOpenEditorDropdown() {
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, {
         fontSource: selectEl,
-        reference: () => shouldUseHostReference
-            ? createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
+        reference: shouldUseHostReference
+            ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
             : null,
     });
     dropdownEl._wboRefreshSurface = releaseSurface.refresh;
@@ -1198,7 +1199,7 @@ export function enhanceOpenEditorDropdown() {
         pillScrollEl.addEventListener('scroll', () => {
             if (!isRestoringScroll && pillScrollEl.clientWidth > 0) {
                 _dropdownMemory.pillBarScrollLeft = pillScrollEl.scrollLeft;
-                scheduleOpenSnapshot('editor', { root: dropdownEl, bar: filterBar, list: resultsList });
+                if (isDiagnosticSnapshotEnabled()) scheduleOpenSnapshot('editor', { root: dropdownEl, bar: filterBar, list: resultsList });
             }
         }, { passive: true });
 

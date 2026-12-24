@@ -190,6 +190,7 @@ test('head observer ignores title and metadata mutations but refreshes for style
     const link = { nodeType: 1, tagName: 'LINK', parentElement: head };
     headObserver.callback([{ type: 'childList', target: head, addedNodes: [style, link], removedNodes: [] }]);
     assert.equal(frames.size, 1, 'stylesheet insertion schedules one coalesced refresh');
+    assert.equal(headObserver.targets.find(({ target }) => target === head)?.options.characterData, undefined, 'head observer omits characterData churn');
     dispose();
 });
 
@@ -269,6 +270,13 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         tick();
         assert.equal(intervals.size, 0, 'detached root clears its interval automatically');
         dispose();
+
+        // fontSource-only surface WITHOUT reference registers zero polling intervals.
+        const rootFontOnly = createMockEl('DIV');
+        const listFontOnly = createMockEl('UL');
+        const disposeFontOnly = ensureDropdownSurface(rootFontOnly, listFontOnly, null, { observe: true, fontSource: bodyEl });
+        assert.equal(intervals.size, 0, 'fontSource-only surface without reference registers zero intervals');
+        disposeFontOnly();
 
         // disposeAllDropdownSurfaces clears any still-open surface intervals.
         const root2 = createMockEl('DIV');

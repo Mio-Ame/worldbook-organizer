@@ -9,6 +9,7 @@ import {
     updateDropdownInstance,
     _diag,
     _latestClassification,
+    _latestSettings,
     getPrimaryGlobalSelectEl,
     _dropdownOpenLog,
     DROPDOWN_LOG_MAX,
@@ -333,8 +334,20 @@ function createPillsSyncState() {
     };
 }
 
+function isDiagnosticSnapshotEnabled() {
+    return Boolean(
+        _diag.snapshotCaptureEnabled === true
+        || _latestSettings?.diagnosticMode === true
+        || globalThis.__WBO_DIAG_CAPTURE__ === true,
+    );
+}
+
+function setDiagnosticSnapshotEnabled(enabled) {
+    _diag.snapshotCaptureEnabled = Boolean(enabled);
+}
+
 function recordDropdownToolbarFrame(bar, phase) {
-    if (!bar?.isConnected) return;
+    if (!isDiagnosticSnapshotEnabled() || !bar?.isConnected) return;
     const root = bar.closest('.select2-dropdown, [data-wbo-popover-role], [class*="-wi-global-selector-dropdown"], [data-wbo-editor-picker]');
     if (!root) return;
     const role = root.hasAttribute('data-wbo-editor-picker') ? 'editor'
@@ -740,8 +753,9 @@ function cancelScheduledOpenSnapshot(bar) {
     bar._wboSnapshotPending = false;
 }
 
-function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
+function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, entry = '', force = false } = {}) {
     try {
+        if (!force && !isDiagnosticSnapshotEnabled()) return null;
         if (!role || !(root instanceof HTMLElement) || !(bar instanceof HTMLElement) || !(list instanceof HTMLElement)) return null;
         cancelScheduledOpenSnapshot(bar);
         if (!bar.isConnected || !bar.getClientRects().length) return null;
@@ -791,6 +805,7 @@ function captureOpenVisualSnapshot(role, { root, bar, list, selectEl = null, ent
 
 /** Idle-deferred, per-instance throttled snapshot for open/scroll/toggle paths (zero sync layout on open). */
 function scheduleOpenSnapshot(role, { root, bar, list, selectEl = null, entry = '' } = {}) {
+    if (!isDiagnosticSnapshotEnabled()) return;
     if (!role || !(bar instanceof HTMLElement) || !(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
     if (bar._wboSnapshotPending) return;
     bar._wboSnapshotPending = true;
@@ -819,8 +834,9 @@ function scheduleOpenSnapshot(role, { root, bar, list, selectEl = null, entry = 
 }
 
 /** R11 mobile counterpart: the WBO in-place editor sheet has its own rail/list nodes. */
-function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill = null } = {}) {
+function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill = null, force = false } = {}) {
     try {
+        if (!force && !isDiagnosticSnapshotEnabled()) return null;
         if (!(popover instanceof HTMLElement) || !(pillsEl instanceof HTMLElement) || !(listEl instanceof HTMLElement)) return null;
         if (!pillsEl.getClientRects().length) return null;
         const pills = [...pillsEl.querySelectorAll('.wbo-pill, [data-mp-pill]')].filter((el) => el.getClientRects().length);
@@ -1080,12 +1096,14 @@ export {
     ensureDropdownInstanceId,
     findScrollableListEl,
     fitBookLabels,
+    isDiagnosticSnapshotEnabled,
     measureRowGeometry,
     mountEnhancedDropdownBar,
     recordDropdownSnapshot,
     rememberEditorListAnchor,
     restoreEditorListPosition,
     scheduleOpenSnapshot,
+    setDiagnosticSnapshotEnabled,
     storeDropdownBarCheck,
     syncMobileEditorCharacterRows,
     themeIdentity,

@@ -17,7 +17,7 @@ import {
     getEnhancedPopoverOptionText,
     unbindDrawerSafeBubbleGuard,
 } from './runtime-state.js';
-import { captureOpenVisualSnapshot } from './dropdown-bar.js';
+import { captureOpenVisualSnapshot, isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
 
 /** @type {WeakMap<HTMLElement, MutationObserver>} */
 export const _hostObserverMap = new WeakMap();
@@ -71,7 +71,7 @@ export function restoreBorrowedPopover(container) {
         const list = container.querySelector('.gr-options-container, .gr-options');
         const role = container.dataset.wboPopoverRole === 'editor' ? 'enhancedEditor'
             : container.dataset.wboPopoverRole === 'global' ? 'enhancedGlobal' : null;
-        if (role && bar && list) captureOpenVisualSnapshot(role, { root: container, bar, list, entry: 'enhanced-dropdown' });
+        if (isDiagnosticSnapshotEnabled() && role && bar && list) captureOpenVisualSnapshot(role, { root: container, bar, list, entry: 'enhanced-dropdown' });
     } catch { /* diagnostics must not block close */ }
     try { container._wboRemoveSearchPanel?.(); } catch { /* ignore */ }
     delete container._wboRemoveSearchPanel;

@@ -159,7 +159,7 @@ test('pill expansion does not remeasure expanded rail or rerun resize work durin
 
 test('material polling interval, visibility gate and html/body attribute filter are narrowed', () => {
     const barMount = read('src/native-filter/bar-mount.js');
-    assert.match(barMount, /\}, 1500\) : null;/);
+    assert.match(barMount, /\}, 4000\) : null;/);
     assert.doesNotMatch(barMount, /\}, 180\) : null;/);
     assert.match(barMount, /visibilityState !== 'visible'/);
     assert.match(barMount, /root\.hidden \|\| root\.style\?\.display === 'none'/);

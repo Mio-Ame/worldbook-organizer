@@ -253,11 +253,13 @@ import {
     ensureDropdownBar,
     findScrollableListEl,
     fitBookLabels,
+    isDiagnosticSnapshotEnabled,
     measureRowGeometry,
     mountEnhancedDropdownBar,
     rememberEditorListAnchor,
     restoreEditorListPosition,
     scheduleOpenSnapshot,
+    setDiagnosticSnapshotEnabled,
     storeDropdownBarCheck,
     syncMobileEditorCharacterRows,
     themeIdentity,
@@ -753,7 +755,7 @@ function syncOpenEditingBadges() {
 }
 
 /** Bumped together with manifest.json by the release script. */
-export const PLUGIN_VERSION = '2.36.31';
+export const PLUGIN_VERSION = '2.36.32';
 
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
@@ -2402,7 +2404,7 @@ function captureSnapshotForSelect(selectEl) {
         const root = resolveDropdownNode(inst?.$dropdown?.[0]);
         const bar = root?.querySelector('.wbo-dd-filter-bar');
         const list = root?.querySelector('.select2-results__options');
-        return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl }) : null;
+        return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl, force: true }) : null;
     } catch { return null; }
 }
 
@@ -3118,6 +3120,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (hash === _diag.lastTheme) return;
         _diag.lastTheme = hash;
         clearEditorMaterialCaches();
+    setDiagnosticSnapshotEnabled(false);
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
@@ -3284,6 +3287,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // R11: Select2 hides the dropdown before `select2:close`, so read the last visible
         // frame here (select2:closing) while the rects are still real.
         _editorSelect2ClosingHandler = (ev) => {
+            if (!isDiagnosticSnapshotEnabled()) return;
             const selectEl = ev?.target;
             if (!selectEl) return;
             const role = selectEl.id === 'world_editor_select' ? 'editor'

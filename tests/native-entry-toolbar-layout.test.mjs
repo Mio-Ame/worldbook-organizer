@@ -111,3 +111,14 @@ test('native pagination controls stay compact and the editor clear and arrow ali
     assert.equal(34 - 6 - 20, 8, 'the clear button and arrow reserve an 8px horizontal gap');
     assert.match(editorCss, /\.select2-selection__rendered:has\(\.select2-selection__clear\)\s*\{\s*padding-right:\s*62px;/);
 });
+
+test('desktop native WorldInfo toolbar keeps search, pagination, and grouping controls on one row', () => {
+    const nativeCss = read('src/entry-groups/native-view.css');
+    const desktopBlockMatch = nativeCss.match(/@media \(min-width: 980px\) \{([\s\S]*?)\n\}/);
+    assert.ok(desktopBlockMatch, 'desktop single-row media query exists');
+    const block = desktopBlockMatch[1];
+    assert.match(block, /:has\(> #world_info_pagination #weg-native-entry-controls\)/, 'scoped strictly when grouping controls exist');
+    assert.match(block, /flex-wrap:\s*nowrap;/, 'prevents premature row wrapping on desktop');
+    assert.match(block, /#world_info_search \{[^}]*flex:\s*1 1 80px;[^}]*min-width:\s*72px;/, 'search input shrinks elastically');
+    assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'zero hardcoded colors');
+});

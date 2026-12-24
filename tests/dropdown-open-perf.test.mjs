@@ -290,7 +290,10 @@ test('scheduleOpenSnapshot defers capture off the sync stack, throttles repeats,
     try {
         const {
             cancelScheduledOpenSnapshot,
+            captureOpenVisualSnapshot,
+            isDiagnosticSnapshotEnabled,
             scheduleOpenSnapshot,
+            setDiagnosticSnapshotEnabled,
         } = await import('../src/native-filter/dropdown-bar.js');
         const root = dom.doc.createElement('div');
         root.className = 'select2-dropdown';
@@ -308,7 +311,16 @@ test('scheduleOpenSnapshot defers capture off the sync stack, throttles repeats,
             return [rect(100, 32)];
         };
 
-        // Coalesced calls do NOT read layout synchronously
+        // By default diagnostic capture is OFF: zero layout reads and zero queued idle tasks
+        setDiagnosticSnapshotEnabled(false);
+        assert.equal(isDiagnosticSnapshotEnabled(), false);
+        assert.equal(captureOpenVisualSnapshot('editor', { root, bar, list }), null);
+        scheduleOpenSnapshot('editor', { root, bar, list });
+        assert.equal(barRectReads, 0, 'gated snapshots perform zero layout reads when disabled');
+        assert.equal(idleQueue.length, 0, 'gated scheduleOpenSnapshot queues zero idle tasks when disabled');
+
+        // Explicit diagnostic mode enables idle-deferred, coalesced, cancellable capture
+        setDiagnosticSnapshotEnabled(true);
         scheduleOpenSnapshot('editor', { root, bar, list });
         scheduleOpenSnapshot('editor', { root, bar, list });
         assert.equal(barRectReads, 0, 'scheduleOpenSnapshot must not read layout synchronously');
@@ -318,6 +330,7 @@ test('scheduleOpenSnapshot defers capture off the sync stack, throttles repeats,
         cancelScheduledOpenSnapshot(bar);
         assert.equal(idleQueue.length, 0, 'cancelScheduledOpenSnapshot clears queued idle task');
         assert.equal(barRectReads, 0);
+        setDiagnosticSnapshotEnabled(false);
     } finally {
         globalThis.requestIdleCallback = prevIdle;
         globalThis.cancelIdleCallback = prevCancelIdle;

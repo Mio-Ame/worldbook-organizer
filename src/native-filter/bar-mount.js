@@ -1350,19 +1350,20 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
     }
     observer?.observe(root, { attributes: true });
-    if (document.head) observer?.observe(document.head, { attributes: true, childList: true, characterData: true, subtree: true });
+    if (document.head) observer?.observe(document.head, { childList: true, attributes: true, attributeFilter: ['href', 'disabled', 'media'], subtree: true });
     let disposed = false;
-    const externalPaintTimer = observe && (typeof reference === 'function' || fontSource) ? globalThis.setInterval(() => {
+    const externalPaintTimer = observe && typeof reference === 'function' ? globalThis.setInterval(() => {
         if (disposed || !root.isConnected) {
             dispose();
             return;
         }
+        if (globalThis.document?.hidden) return;
         if (globalThis.document?.visibilityState && globalThis.document.visibilityState !== 'visible') return;
         if (root.hidden || root.style?.display === 'none') return;
+        if (root.dataset?.wboPalette && root.dataset.wboPalette !== 'host') return;
         if (typeof root.getClientRects === 'function' && root.getClientRects().length === 0) return;
-        const fontChanged = externalFontSignature() !== lastExternalFontSignature;
+        const fontChanged = fontSource ? externalFontSignature() !== lastExternalFontSignature : false;
         if (fontChanged) scheduleRefresh();
-        if (typeof reference !== 'function') return;
         const nextCssom = cssomSheetSignature();
         if (!fontChanged && nextCssom === lastCssomSignature) return;
         lastCssomSignature = nextCssom;
@@ -1376,7 +1377,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             lastExternalPaintSignature = next;
             scheduleRefresh();
         }
-    }, 1500) : null;
+    }, 4000) : null;
     const dispose = () => {
         if (disposed) return;
         disposed = true;

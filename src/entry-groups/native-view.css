@@ -900,6 +900,67 @@
     color: color-mix(in srgb, currentColor 70%, transparent);
 }
 
+@media (min-width: 980px) {
+    #WorldInfo :is(.flex-container, .range-block):has(> #world_info_pagination #weg-native-entry-controls),
+    #WorldInfo div:has(> #world_info_search):has(> #world_info_pagination #weg-native-entry-controls) {
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+        column-gap: 4px;
+    }
+
+    #WorldInfo :has(#weg-native-entry-controls) #world_info_search {
+        flex: 1 1 80px;
+        min-width: 72px;
+        width: auto;
+    }
+
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) {
+        flex: 0 1 auto;
+        min-width: 0;
+        margin: 0;
+        display: inline-flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+    }
+
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs,
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages,
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages ul,
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .weg-native-page-size {
+        display: inline-flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+    }
+
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages li > a {
+        padding-inline: 5px;
+        min-width: 24px;
+    }
+
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .weg-native-page-size select {
+        padding-inline: 5px;
+        width: auto;
+        min-width: 0;
+        max-width: 92px;
+    }
+
+    #WorldInfo #weg-native-entry-controls {
+        gap: 4px !important;
+    }
+
+    #WorldInfo #weg-native-entry-controls > #weg-native-group-manager {
+        padding-inline: 6px;
+    }
+
+    #WorldInfo #weg-native-entry-controls > #weg-native-group-enabled {
+        padding-inline: 6px;
+        gap: 4px;
+    }
+}
+
 /* Gentle highlight flash when locating an entry inside SillyTavern's native `#world_popup_entries_list` */
 @keyframes weg-locate-pulse {
     0% {

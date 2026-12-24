@@ -28,7 +28,7 @@ import {
     updateDropdownInstance,
 } from './runtime-state.js';
 import { _foldUserKeys } from './fold-state.js';
-import { ensureDropdownInstanceId, themeIdentity, themeLabel } from './dropdown-bar.js';
+import { captureMobilePickerSnapshot, captureOpenVisualSnapshot, ensureDropdownInstanceId, themeIdentity, themeLabel } from './dropdown-bar.js';
 import { recordDesktopDropdownDiagnostics } from './picker-height.js';
 import { clearEditorMaterialCaches } from './editor-dropdown.js';
 
@@ -85,7 +85,32 @@ export function diagDomSnapshot() {
  * @returns {string} short mode returns ready-to-paste text, dev mode returns JSON
  */
 export function buildDiagnosticReport(mode = 'env') {
-    if (mode === 'dev') clearEditorMaterialCaches();
+    if (mode === 'dev' || mode === 'full') {
+        clearEditorMaterialCaches();
+        try {
+            const mp = document.querySelector('.wbo-mp-popover');
+            if (mp?.getClientRects?.().length) {
+                const pillsEl = mp.querySelector('.wbo-pills, .wbo-pills-rail');
+                const listEl = mp.querySelector('#wbo-mp-list');
+                const searchInput = mp.querySelector('input[type="search"], input[type="text"]');
+                if (pillsEl && listEl) captureMobilePickerSnapshot({ popover: mp, pillsEl, listEl, searchInput, force: true });
+            }
+            for (const [role, sel] of [
+                ['editor', '.select2-dropdown[data-wbo-instance-role="editor"]'],
+                ['primaryGlobal', '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]'],
+                ['select2Clone', '.select2-dropdown[data-wbo-instance-role="select2Clone"]'],
+                ['foreignGlobal', '[data-wbo-foreign-surface]'],
+                ['enhancedEditor', '[data-wbo-popover-role="editor"]'],
+                ['enhancedGlobal', '[data-wbo-popover-role="global"]'],
+            ]) {
+                const root = document.querySelector(sel);
+                if (!root?.getClientRects?.().length) continue;
+                const bar = root.querySelector('.wbo-dd-filter-bar, .wbo-foreign-dd-bar, .wbo-pop-filter-bar');
+                const list = root.querySelector('.select2-results__options, .wbo-foreign-options, .gr-options-container, .gr-options');
+                if (bar && list) captureOpenVisualSnapshot(role, { root, bar, list, force: true });
+            }
+        } catch { /* on-demand diag capture must never throw */ }
+    }
     const env = detectDiagnosticEnv();
     const settings = _latestSettings || {};
     const foreignBookJump = readForeignBookJumpDiagnostics(settings);

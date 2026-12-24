@@ -23,7 +23,7 @@ import {
     toggleWorldPinFromNative,
     updateDropdownInstance,
 } from './runtime-state.js';
-import { cancelScheduledOpenSnapshot, captureOpenVisualSnapshot, createDropdownFilterBar, measureRowGeometry, scheduleOpenSnapshot } from './dropdown-bar.js';
+import { cancelScheduledOpenSnapshot, captureOpenVisualSnapshot, createDropdownFilterBar, isDiagnosticSnapshotEnabled, measureRowGeometry, scheduleOpenSnapshot } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
     getOutsideDropdownPalette,
@@ -298,7 +298,7 @@ function detachForeignSearch(state) {
 function disposeForeignState(state) {
     if (!state) return;
     // R11: the vendor removes its list on close; keep one valid open-frame reading first.
-    if (state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
+    if (isDiagnosticSnapshotEnabled() && state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
     cancelScheduledOpenSnapshot(state.bar);
     delete state.root._wboRefreshSurface;
     state.observer.disconnect();
@@ -992,7 +992,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every
     // grouping/fold pass so the export still has geometry even after teardown.
-    if (state.bar && state.list) scheduleOpenSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
+    if (isDiagnosticSnapshotEnabled() && state.bar && state.list) scheduleOpenSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
     const headsOrder = blocks.map(({ id }) => id);
     Object.assign(_foreignGroupingStats, {
         headsOrder, duplicateHeads: headsOrder.length - new Set(headsOrder).size,

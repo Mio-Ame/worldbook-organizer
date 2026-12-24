@@ -85,6 +85,7 @@ import {
 import {
     bindDropdownPillsExpansion,
     captureMobilePickerSnapshot,
+    isDiagnosticSnapshotEnabled,
     rememberEditorListAnchor,
     restoreEditorListPosition,
     syncMobileEditorCharacterRows,
@@ -436,7 +437,7 @@ export function openMobileEditorPickerSheet() {
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
         // R11: capture material and the current sticky clipping before cleanup clears them.
-        captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
+        if (isDiagnosticSnapshotEnabled()) captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, activePill: activePillId });
         // 列表的 scroll affordance 观察器必须跟着列表一起回收（AGENTS §21）：
         // 否则每开合一次选择器就多一个挂在 detached 节点上的 MutationObserver。
         try { disposeListAffordance?.disconnect?.(); } catch { /* ignore */ }
