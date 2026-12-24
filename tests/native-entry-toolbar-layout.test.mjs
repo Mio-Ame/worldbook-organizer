@@ -112,13 +112,36 @@ test('native pagination controls stay compact and the editor clear and arrow ali
     assert.match(editorCss, /\.select2-selection__rendered:has\(\.select2-selection__clear\)\s*\{\s*padding-right:\s*62px;/);
 });
 
-test('desktop native WorldInfo toolbar keeps search, pagination, and grouping controls on one row', () => {
+test('desktop native WorldInfo toolbar prevents pagination compression and keeps one row when wide enough', () => {
     const nativeCss = read('src/entry-groups/native-view.css');
-    const desktopBlockMatch = nativeCss.match(/@media \(min-width: 980px\) \{([\s\S]*?)\n\}/);
-    assert.ok(desktopBlockMatch, 'desktop single-row media query exists');
-    const block = desktopBlockMatch[1];
-    assert.match(block, /:has\(> #world_info_pagination #weg-native-entry-controls\)/, 'scoped strictly when grouping controls exist');
-    assert.match(block, /flex-wrap:\s*nowrap;/, 'prevents premature row wrapping on desktop');
-    assert.match(block, /#world_info_search \{[^}]*flex:\s*1 1 80px;[^}]*min-width:\s*72px;/, 'search input shrinks elastically');
-    assert.doesNotMatch(block, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'zero hardcoded colors');
+    const lockBlockMatch = nativeCss.match(/@media \(min-width: 980px\) \{([\s\S]*?)\n\}/);
+    assert.ok(lockBlockMatch, 'desktop pagination lock media query exists');
+    const lockBlock = lockBlockMatch[1];
+    assert.match(
+        lockBlock,
+        /#world_info_pagination:has\(#weg-native-entry-controls\)\s*\{[^}]*flex:\s*0 0 auto !important;[^}]*min-width:\s*max-content !important;[^}]*min-inline-size:\s*max-content !important;[^}]*gap:\s*4px;/,
+        'pagination container overrides legacy !important shrink rules',
+    );
+    for (const sel of ['.paginationjs', '.paginationjs-nav', '.paginationjs-pages', '.paginationjs-size-changer', '.weg-native-page-size']) {
+        assert.ok(lockBlock.includes(sel), `pagination lock includes ${sel}`);
+    }
+    assert.match(
+        lockBlock,
+        /\.paginationjs-size-changer,[\s\S]*?\.weg-native-page-size\s*\{[^}]*flex:\s*0 0 auto !important;[^}]*min-width:\s*max-content !important;[^}]*min-inline-size:\s*max-content !important;[^}]*gap:\s*4px;/,
+        'pagination inner controls override legacy !important shrink rules',
+    );
+    assert.doesNotMatch(lockBlock, /flex:\s*0 1 auto|min-width:\s*0\b|min-inline-size:\s*0\b/, 'removes shrinking overrides inside pagination lock');
+    assert.doesNotMatch(lockBlock, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'zero hardcoded colors in 980px block');
+
+    const rowBlockMatch = nativeCss.match(/@media \(min-width: 1100px\) \{([\s\S]*?)\n\}/);
+    assert.ok(rowBlockMatch, 'wide desktop single-row media query exists');
+    const rowBlock = rowBlockMatch[1];
+    assert.match(rowBlock, /:has\(> #world_info_pagination #weg-native-entry-controls\)/, 'scoped strictly when grouping controls exist');
+    assert.match(rowBlock, /flex-wrap:\s*nowrap;/, 'prevents premature row wrapping when viewport fits');
+    assert.match(
+        rowBlock,
+        /#world_info_search\s*\{[^}]*flex:\s*1 1 56px !important;[^}]*min-width:\s*56px !important;[^}]*min-inline-size:\s*56px !important;/,
+        'search input overrides legacy 1024px lock and absorbs horizontal compression',
+    );
+    assert.doesNotMatch(rowBlock, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'zero hardcoded colors in 1100px block');
 });
