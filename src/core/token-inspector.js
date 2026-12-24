@@ -15,6 +15,7 @@ import { isInternalPluginWorldbook } from './entry-favorites.js';
 
 export const MAX_ACTIVATED_SNAPSHOT_ITEMS = 2000;
 export const TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD = 3;
+export const PENDING_TURN_SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 
 const CJK_CHAR_RE = /[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\uac00-\ud7af]/g;
 
@@ -26,6 +27,113 @@ let _lastPromptSnapshot = null;
 
 /** @type {{ tokens: number, isEstimated: boolean, capturedAt: number } | null} */
 let _lastReplySnapshot = null;
+
+// Deferred latest-1-turn raw staging (zero background tokenization while panel is closed).
+/** @type {{ entries: Array<{ bookName: string, uid: string, key: string, content: string }>, recordedAt: number, expiresAt: number } | null} */
+let _pendingActivatedRaw = null;
+/** @type {{ messages: Array<{ role: string, name: string, identifier: string, source: string, content: string }>, capturedAt: number, expiresAt: number } | null} */
+let _pendingPromptRaw = null;
+/** @type {{ text: string, capturedAt: number, expiresAt: number } | null} */
+let _pendingReplyRaw = null;
+
+function purgeExpiredPendingSnapshots(now = Date.now()) {
+    if (_pendingActivatedRaw && now > _pendingActivatedRaw.expiresAt) _pendingActivatedRaw = null;
+    if (_pendingPromptRaw && now > _pendingPromptRaw.expiresAt) _pendingPromptRaw = null;
+    if (_pendingReplyRaw && now > _pendingReplyRaw.expiresAt) _pendingReplyRaw = null;
+}
+
+export function stageLastActivatedWorldInfo(rawPayload, now = Date.now()) {
+    const tempEntries = extractActivatedEntriesForTempCounting(rawPayload);
+    const items = tempEntries.map(({ bookName, uid }) => ({ bookName, uid }));
+    const keys = new Set(tempEntries.map((item) => item.key));
+    _activatedSeq += 1;
+    _pendingActivatedCountPromise = null;
+    _lastActivatedSnapshot = { recordedAt: now, items, keys, totalTokens: null, isEstimated: false };
+    _pendingActivatedRaw = tempEntries.some((entry) => entry.content.trim().length > 0)
+        ? { entries: tempEntries, recordedAt: now, expiresAt: now + PENDING_TURN_SNAPSHOT_TTL_MS }
+        : null;
+    return { recordedAt: now, count: items.length };
+}
+
+export function stageChatCompletionPromptReady(eventData, now = Date.now()) {
+    try {
+        if (eventData?.dryRun === true) return null;
+        const messages = Array.isArray(eventData)
+            ? eventData
+            : (Array.isArray(eventData?.chat)
+                ? eventData.chat
+                : (Array.isArray(eventData?.messages) ? eventData.messages : []));
+        if (messages.length === 0) return null;
+        const slimMessages = messages.map((msg) => ({
+            role: typeof msg?.role === 'string' ? msg.role : '',
+            name: typeof msg?.name === 'string' ? msg.name : '',
+            identifier: typeof msg?.identifier === 'string' ? msg.identifier : '',
+            source: typeof msg?.source === 'string' ? msg.source : '',
+            content: extractMessageTextForCounting(msg),
+        }));
+        _promptSeq += 1;
+        _lastPromptSnapshot = null;
+        _pendingPromptRaw = { messages: slimMessages, capturedAt: now, expiresAt: now + PENDING_TURN_SNAPSHOT_TTL_MS };
+        return { count: slimMessages.length, capturedAt: now };
+    } catch {
+        return null;
+    }
+}
+
+export function stageMessageReceivedTokens(eventArg, { ctx = null, now = Date.now() } = {}) {
+    try {
+        let text = '';
+        if (typeof eventArg === 'number' && Number.isInteger(eventArg) && Array.isArray(ctx?.chat)) {
+            text = extractMessageTextForCounting(ctx.chat[eventArg]);
+        } else if (typeof eventArg === 'string') {
+            text = eventArg;
+        } else if (eventArg && typeof eventArg === 'object') {
+            text = extractMessageTextForCounting(eventArg);
+        } else if (Array.isArray(ctx?.chat)) {
+            for (let i = ctx.chat.length - 1; i >= 0; i -= 1) {
+                const msg = ctx.chat[i];
+                if (msg && !msg.is_user && !msg.is_system) {
+                    text = extractMessageTextForCounting(msg);
+                    break;
+                }
+            }
+        }
+        _replySeq += 1;
+        _lastReplySnapshot = null;
+        _pendingReplyRaw = { text, capturedAt: now, expiresAt: now + PENDING_TURN_SNAPSHOT_TTL_MS };
+        return { capturedAt: now };
+    } catch {
+        return null;
+    }
+}
+
+export function hasPendingLastTurnSnapshots(now = Date.now()) {
+    purgeExpiredPendingSnapshots(now);
+    return Boolean(_pendingActivatedRaw || _pendingPromptRaw || _pendingReplyRaw);
+}
+
+export async function materializePendingLastTurnSnapshots({ ctx = null, now = Date.now() } = {}) {
+    purgeExpiredPendingSnapshots(now);
+    const pendingAct = _pendingActivatedRaw;
+    const pendingPrompt = _pendingPromptRaw;
+    const pendingReply = _pendingReplyRaw;
+    _pendingActivatedRaw = null;
+    _pendingPromptRaw = null;
+    _pendingReplyRaw = null;
+
+    if (pendingAct) {
+        recordLastActivatedWorldInfo(pendingAct.entries, pendingAct.recordedAt, ctx);
+        if (_pendingActivatedCountPromise) {
+            try { await _pendingActivatedCountPromise; } catch { /* ignore */ }
+        }
+    }
+    if (pendingPrompt) {
+        await captureChatCompletionPromptReady(pendingPrompt.messages, { ctx, now: pendingPrompt.capturedAt });
+    }
+    if (pendingReply) {
+        await captureMessageReceivedTokens(pendingReply.text, { ctx, now: pendingReply.capturedAt });
+    }
+}
 
 let _activatedSeq = 0;
 let _promptSeq = 0;
@@ -155,6 +263,7 @@ async function countTextWithCounter(text, counter, state) {
  * @returns {{ recordedAt: number, count: number }}
  */
 export function recordLastActivatedWorldInfo(rawPayload, now = Date.now(), ctx = null) {
+    _pendingActivatedRaw = null;
     const seq = ++_activatedSeq;
     const tempEntries = extractActivatedEntriesForTempCounting(rawPayload);
     const items = tempEntries.map(({ bookName, uid }) => ({ bookName, uid }));
@@ -231,6 +340,7 @@ export function getLastActivatedWorldInfoSnapshot() {
 export function clearLastActivatedWorldInfo() {
     _activatedSeq += 1;
     _pendingActivatedCountPromise = null;
+    _pendingActivatedRaw = null;
     _lastActivatedSnapshot = null;
 }
 
@@ -271,6 +381,9 @@ export function clearLastTurnTokenSnapshots() {
     _promptSeq += 1;
     _replySeq += 1;
     _pendingActivatedCountPromise = null;
+    _pendingActivatedRaw = null;
+    _pendingPromptRaw = null;
+    _pendingReplyRaw = null;
     _lastActivatedSnapshot = null;
     _lastPromptSnapshot = null;
     _lastReplySnapshot = null;
@@ -406,6 +519,7 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
                 : (Array.isArray(eventData?.messages) ? eventData.messages : []));
         if (messages.length === 0) return null;
 
+        _pendingPromptRaw = null;
         const seq = ++_promptSeq;
         if (_pendingActivatedCountPromise) {
             try { await _pendingActivatedCountPromise; } catch { /* ignore */ }
@@ -496,6 +610,7 @@ export async function captureChatCompletionPromptReady(eventData, { ctx = null, 
  */
 export async function captureMessageReceivedTokens(eventArg, { ctx = null, now = Date.now() } = {}) {
     try {
+        _pendingReplyRaw = null;
         const seq = ++_replySeq;
         let text = '';
         if (typeof eventArg === 'number' && Number.isInteger(eventArg) && Array.isArray(ctx?.chat)) {

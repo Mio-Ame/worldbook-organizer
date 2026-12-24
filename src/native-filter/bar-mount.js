@@ -1361,7 +1361,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (globalThis.document?.visibilityState && globalThis.document.visibilityState !== 'visible') return;
         if (root.hidden || root.style?.display === 'none') return;
         if (root.dataset?.wboPalette && root.dataset.wboPalette !== 'host') return;
-        if (typeof root.getClientRects === 'function' && root.getClientRects().length === 0) return;
         const fontChanged = fontSource ? externalFontSignature() !== lastExternalFontSignature : false;
         if (fontChanged) scheduleRefresh();
         const nextCssom = cssomSheetSignature();

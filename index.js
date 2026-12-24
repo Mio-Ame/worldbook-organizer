@@ -90,7 +90,11 @@ import {
     captureMessageReceivedTokens,
     clearLastTurnTokenSnapshots,
     recordLastActivatedWorldInfo,
+    stageChatCompletionPromptReady,
+    stageLastActivatedWorldInfo,
+    stageMessageReceivedTokens,
 } from './src/core/token-inspector.js';
+import { isTokenInspectorOpen } from './src/panel-token-inspector.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
 export { STYLE_ASSET_VERSION };
@@ -961,7 +965,7 @@ async function init() {
         $(document).on('change.wbo', '#world_editor_select', _domEditorChangeHandler);
     }
 
-    // Subscribe ONLY to relevant low-frequency character & worldbook events (zero message-turn overhead!)
+    // Subscribe to low-frequency character/worldbook events; turn-level Token snapshots are gated & deferred.
     const eventSource = ctx.eventSource;
     const et = ctx.eventTypes || ctx.event_types || {};
 
@@ -983,21 +987,37 @@ async function init() {
         void characterImportBookProtector.handleCharacterListLoaded();
     });
     trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => scheduleRefresh(80));
-    // Lightweight in-memory snapshots (zero body retention / zero persistence).
+    // Token Inspector turn tracking: skip completely when disabled & closed; when enabled & closed,
+    // stage only the latest 1 turn without calling getTokenCountAsync until the user opens the panel.
+    const shouldTrackTurnTokens = () => isTokenInspectorOpen() || getSettings()?.showNativeTokenBtn !== false;
     const wiActivatedEvent = et.WORLD_INFO_ACTIVATED || et.WORLDINFO_ACTIVATED;
     if (wiActivatedEvent) {
         trackHostEvent(eventSource, wiActivatedEvent, (payload) => {
-            try { recordLastActivatedWorldInfo(payload, Date.now(), getHostContext()); } catch { /* ignore */ }
+            if (!shouldTrackTurnTokens()) return;
+            try {
+                if (isTokenInspectorOpen()) recordLastActivatedWorldInfo(payload, Date.now(), getHostContext());
+                else stageLastActivatedWorldInfo(payload, Date.now());
+            } catch { /* ignore */ }
         });
     }
     if (et.CHAT_COMPLETION_PROMPT_READY) {
         trackHostEvent(eventSource, et.CHAT_COMPLETION_PROMPT_READY, (eventData) => {
-            void captureChatCompletionPromptReady(eventData, { ctx: getHostContext() }).catch(() => {});
+            if (!shouldTrackTurnTokens()) return;
+            if (isTokenInspectorOpen()) {
+                void captureChatCompletionPromptReady(eventData, { ctx: getHostContext() }).catch(() => {});
+            } else {
+                stageChatCompletionPromptReady(eventData, Date.now());
+            }
         });
     }
     if (et.MESSAGE_RECEIVED) {
         trackHostEvent(eventSource, et.MESSAGE_RECEIVED, (msgArg) => {
-            void captureMessageReceivedTokens(msgArg, { ctx: getHostContext() }).catch(() => {});
+            if (!shouldTrackTurnTokens()) return;
+            if (isTokenInspectorOpen()) {
+                void captureMessageReceivedTokens(msgArg, { ctx: getHostContext() }).catch(() => {});
+            } else {
+                stageMessageReceivedTokens(msgArg, { ctx: getHostContext() });
+            }
         });
     }
 

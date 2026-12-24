@@ -30,7 +30,12 @@ import {
     getLastPromptBreakdownSnapshot,
     getLastReplyTokenSnapshot,
     recordLastActivatedWorldInfo,
+    hasPendingLastTurnSnapshots,
+    materializePendingLastTurnSnapshots,
     resolveTokenCounter,
+    stageChatCompletionPromptReady,
+    stageLastActivatedWorldInfo,
+    stageMessageReceivedTokens,
     summarizeAllBooks,
     summarizeBookEntries,
 } from '../src/core/token-inspector.js';
@@ -1657,6 +1662,58 @@ test('P0-2: closing primary bound book preserves suspendedUids across WORLDINFO_
         globalThis.SillyTavern = prevHost;
         globalThis.fetch = prevFetch;
         dom.restore();
+    }
+});
+
+test('PERF-1: turn events defer tokenization until panel opens and skip completely when disabled', async () => {
+    clearLastTurnTokenSnapshots();
+    let countCalls = 0;
+    const ctx = {
+        getTokenCountAsync: async (t) => {
+            countCalls += 1;
+            return String(t).length;
+        },
+        chat: [{ is_user: false, is_system: false, mes: '12345678' }],
+    };
+
+    try {
+        // Staging records refs & slim text without calling getTokenCountAsync
+        stageLastActivatedWorldInfo([{ world: '延后书', uid: 1, content: '1234567890' }], 1000);
+        stageChatCompletionPromptReady({
+            chat: [
+                { role: 'system', identifier: 'main', content: '12345' },
+                { role: 'user', content: '1234567890' },
+            ],
+        }, 1001);
+        stageMessageReceivedTokens(0, { ctx, now: 1002 });
+        assert.equal(countCalls, 0, 'staging must never call getTokenCountAsync while panel is closed');
+        assert.equal(hasPendingLastTurnSnapshots(1002), true);
+
+        // Materializing on panel open computes all three snapshots once and clears pending raw refs
+        await materializePendingLastTurnSnapshots({ ctx, now: 1003 });
+        assert.ok(countCalls > 0, 'materializing computes tokens on demand');
+        assert.equal(hasPendingLastTurnSnapshots(1003), false, 'pending raw staging cleared after materialization');
+        assert.equal(getLastPromptBreakdownSnapshot()?.total, 15);
+        assert.equal(getLastReplyTokenSnapshot()?.tokens, 8);
+        assert.equal(getLastActivatedWorldInfoSnapshot()?.items[0]?.bookName, '延后书');
+
+        // clearLastTurnTokenSnapshots clears pending staging before materialization
+        const beforeClearCalls = countCalls;
+        stageChatCompletionPromptReady({ chat: [{ role: 'user', content: 'cleared' }] }, 2000);
+        assert.equal(hasPendingLastTurnSnapshots(2000), true);
+        clearLastTurnTokenSnapshots();
+        assert.equal(hasPendingLastTurnSnapshots(2000), false);
+        await materializePendingLastTurnSnapshots({ ctx, now: 2001 });
+        assert.equal(countCalls, beforeClearCalls, 'cleared staging performs zero tokenization');
+
+        // Verify index.js gates off when showNativeTokenBtn === false && !isTokenInspectorOpen() and stages when closed
+        const indexSrc = read('index.js');
+        assert.match(indexSrc, /const shouldTrackTurnTokens = \(\) => isTokenInspectorOpen\(\) \|\| getSettings\(\)\?\.showNativeTokenBtn !== false;/);
+        assert.match(indexSrc, /stageLastActivatedWorldInfo\(/);
+        assert.match(indexSrc, /stageChatCompletionPromptReady\(/);
+        assert.match(indexSrc, /stageMessageReceivedTokens\(/);
+    } finally {
+        clearLastTurnTokenSnapshots();
     }
 });
 

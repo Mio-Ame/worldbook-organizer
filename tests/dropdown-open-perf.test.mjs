@@ -381,3 +381,14 @@ test('all ensureDropdownSurface callers gate reference callback on host palette 
         );
     }
 });
+
+test('PERF-2: native-filter rawThemeObs short-circuits when drawer & WBO UI are closed and flushes on open', () => {
+    const src = read('src/native-filter.js');
+    assert.match(src, /const hasVisibleWboThemeTarget = \(\) => \{/);
+    assert.match(src, /if \(!hasVisibleWboThemeTarget\(\)\) \{\s*_themeDirty = true;\s*return;\s*\}/);
+    assert.match(src, /export function flushDeferredThemeSyncIfDirty\(\) \{/);
+    assert.match(src, /const worldInfoDrawer = document\.getElementById\('WorldInfo'\);\s*if \(worldInfoDrawer\) enhancedHostThemeObserver\.observe\(worldInfoDrawer,/);
+    assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*openMobileEditorPickerSheet\(\);/);
+    assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenEditorDropdown\(\);/);
+    assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenGlobalDropdown\(globalSelect\);/);
+});

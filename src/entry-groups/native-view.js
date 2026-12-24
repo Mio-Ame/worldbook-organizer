@@ -19,6 +19,7 @@ let nativeActions = null;
 let stickyBar = null;
 let stickyFrame = 0;
 let nativeThemeObserver = null;
+let nativeThemeFrame = 0;
 let groupMarkers = [];
 const groupHeadings = new Map();
 const groupVisibleRows = new Map();
@@ -596,6 +597,18 @@ function handleNativeEntryToggle(event) {
     if (event.target.closest?.('.killSwitch, [name="entryKillSwitch"]')) refreshNativeRows();
 }
 
+function scheduleNativeThemeSync() {
+    if (nativeThemeFrame) return;
+    if (typeof requestAnimationFrame === 'function') {
+        nativeThemeFrame = requestAnimationFrame(() => {
+            nativeThemeFrame = 0;
+            syncNativeEntryGroupsTheme();
+        });
+        return;
+    }
+    syncNativeEntryGroupsTheme();
+}
+
 export function syncNativeEntryGroupsTheme(settings = null) {
     if (!decoratedList || !nativeActions) return;
     const themeSettings = settings || getNativeGroupingState(visibleBook).themeSettings;
@@ -630,7 +643,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         list.addEventListener('pointermove', moveGroupDrag);
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(type, finishGroupDrag);
         if (typeof MutationObserver === 'function') {
-            nativeThemeObserver = new MutationObserver(() => syncNativeEntryGroupsTheme());
+            nativeThemeObserver = new MutationObserver(scheduleNativeThemeSync);
             nativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
         }
     }
@@ -838,6 +851,10 @@ function clearNativeGroupRows() {
     nativeSession++;
     if (!decoratedList) return;
     finishGroupDrag();
+    if (nativeThemeFrame) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(nativeThemeFrame);
+        nativeThemeFrame = 0;
+    }
     nativeThemeObserver?.disconnect();
     nativeThemeObserver = null;
     decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark');

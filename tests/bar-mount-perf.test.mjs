@@ -241,6 +241,11 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
 
     try {
         const root = createMockEl('DIV');
+        let rectReads = 0;
+        root.getClientRects = () => {
+            rectReads += 1;
+            return [{ width: 100, height: 100 }];
+        };
         const list = createMockEl('UL');
         const makeRef = () => {
             referenceCalls++;
@@ -254,16 +259,25 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         assert.equal(intervals.size, 1, 'registers one externalPaintTimer');
 
         const [tick] = [...intervals.values()];
-        // Unchanged CSSOM: 3 ticks should NOT call reference() again.
+        // Unchanged CSSOM: 3 ticks should NOT call reference() again or force layout reads.
         tick();
         tick();
         tick();
         assert.equal(referenceCalls, 1, 'unchanged CSSOM ticks skip reference() DOM probe');
+        assert.equal(rectReads, 0, 'PERF-3: externalPaintTimer must never call getClientRects()');
 
-        // Simulated CSSOM rule edit: next tick MUST probe reference().
+        // Hidden root skips CSSOM probe cleanly without touching reference().
+        root.hidden = true;
+        cssText = 'body .select2-dropdown { background-color: rgb(10, 20, 30); }';
+        tick();
+        assert.equal(referenceCalls, 1, 'hidden root skips reference() probe even after CSSOM change');
+        root.hidden = false;
+
+        // Simulated CSSOM rule edit on visible root: next tick MUST probe reference().
         cssText = 'body .select2-dropdown { background-color: rgb(49, 62, 75); }';
         tick();
         assert.equal(referenceCalls, 2, 'CSSOM rule change triggers reference() probe');
+        assert.equal(rectReads, 0, 'PERF-3: getClientRects() remains 0 after CSSOM rule change');
 
         // Detached root self-disposes on next tick.
         root.isConnected = false;

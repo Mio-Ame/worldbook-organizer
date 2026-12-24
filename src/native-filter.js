@@ -758,6 +758,12 @@ function syncOpenEditingBadges() {
 /** Bumped together with manifest.json by the release script. */
 export const PLUGIN_VERSION = '2.36.35';
 
+let _themeDirty = false;
+let _flushThemeSync = null;
+export function flushDeferredThemeSyncIfDirty() {
+    _flushThemeSync?.();
+}
+
 /**
  * SillyTavern's per-row actions read their target from attributes written when the row template was
  * built: `data-uid` + `data-current-world` for 移动/复制, jQuery `.data('uid')` for 重复/删除.
@@ -1693,6 +1699,7 @@ function syncMobileEditorTrigger(selectEl, enabled) {
             ev.preventDefault();
             ev.stopPropagation();
             closeAllOpenWorldDropdowns({ except: 'editor' });
+            flushDeferredThemeSyncIfDirty();
             openMobileEditorPickerSheet();
         });
         mirrorNativeSelectAppearance(selectEl, trigger);
@@ -3128,7 +3135,53 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
+    const hasVisibleWboThemeTarget = () => {
+        const isShown = (el) => Boolean(el && !el.hidden && el.style?.display !== 'none');
+        const wi = document.getElementById('WorldInfo');
+        if (wi && (wi.classList?.contains('openDrawer')
+            || Boolean(wi.querySelector?.('.openDrawer'))
+            || (!wi.classList?.contains('closedDrawer') && isShown(wi)))) {
+            return true;
+        }
+        const candidates = document.querySelectorAll?.(
+            '.wbo-modal-overlay:not([hidden]), .wbo-tok-overlay:not([hidden]), .wbo-floating-overlay:not([hidden]), '
+            + '.select2-container--open, .select2-dropdown[data-wbo-instance-role], #wbo-mobile-editor-overlay:not([hidden]), '
+            + '[data-wbo-editor-picker]:not([hidden]), [data-wbo-popover-role]:not([hidden]), .wbo-foreign-dd-bar',
+        ) || [];
+        for (const el of candidates) {
+            if (isShown(el)) return true;
+        }
+        return false;
+    };
+    const runThemeSync = () => {
+        // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
+        recordThemeFlip();
+        document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
+            .forEach((element) => {
+                if (element.hasAttribute('data-wbo-editor-picker')) {
+                    element._wboRefreshToolbarSurface?.();
+                    element._wboRefreshSurface?.();
+                    return;
+                }
+                syncEnhancedHostTheme(element);
+                element._wboReleaseResultsSurface?.refresh();
+            });
+        // T3: closed mirror triggers also follow stylesheet/theme updates.
+        document.querySelectorAll('#wbo-mobile-editor-trigger, .wbo-popup-select-trigger').forEach((trigger) => {
+            const selectEl = trigger._wboSourceSelect || (trigger.id === MOBILE_TRIGGER_ID ? _mobileEditorAnchorSelect : null);
+            if (selectEl) mirrorNativeSelectAppearance(selectEl, trigger);
+        });
+        // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
+        // otherwise headings keep the previous theme's colour until the next open.
+        scheduleSurfaceRefresh();
+    };
     let themeObsFrame = null;
+    _themeDirty = false;
+    _flushThemeSync = () => {
+        if (!_themeDirty || !_observersActive || document.hidden) return;
+        _themeDirty = false;
+        runThemeSync();
+    };
     const rawThemeObs = new MutationObserver(() => {
         // WHY: Skip synchronous getComputedStyle & DOM sweeps while hidden (iOS/TauriTavern app
         // background/resume fires safe-area/style mutations that can stall WKWebView resume).
@@ -3136,26 +3189,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         themeObsFrame = requestAnimationFrame(() => {
             themeObsFrame = null;
             if (!_observersActive || document.hidden) return;
-            // Only a real theme variable/setting change counts; unrelated style/class noise is ignored.
-            recordThemeFlip();
-            document.querySelectorAll('[data-wbo-enhanced-host-theme], [data-wbo-enhanced-style], [data-wbo-editor-picker]')
-                .forEach((element) => {
-                    if (element.hasAttribute('data-wbo-editor-picker')) {
-                        element._wboRefreshToolbarSurface?.();
-                        element._wboRefreshSurface?.();
-                        return;
-                    }
-                    syncEnhancedHostTheme(element);
-                    element._wboReleaseResultsSurface?.refresh();
-                });
-            // T3: closed mirror triggers also follow stylesheet/theme updates.
-            document.querySelectorAll('#wbo-mobile-editor-trigger, .wbo-popup-select-trigger').forEach((trigger) => {
-                const selectEl = trigger._wboSourceSelect || (trigger.id === MOBILE_TRIGGER_ID ? _mobileEditorAnchorSelect : null);
-                if (selectEl) mirrorNativeSelectAppearance(selectEl, trigger);
-            });
-            // T2/R11: a theme swap must re-read the effective dropdown surface for every open box,
-            // otherwise headings keep the previous theme's colour until the next open.
-            scheduleSurfaceRefresh();
+            if (!hasVisibleWboThemeTarget()) {
+                _themeDirty = true;
+                return;
+            }
+            _themeDirty = false;
+            runThemeSync();
         });
     });
     enhancedHostThemeObserver = {
@@ -3165,6 +3204,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 cancelAnimationFrame(themeObsFrame);
                 themeObsFrame = null;
             }
+            _themeDirty = false;
+            _flushThemeSync = null;
             cancelPendingSurfaceRefresh();
             rawThemeObs.disconnect();
         },
@@ -3172,6 +3213,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }
+    const worldInfoDrawer = document.getElementById('WorldInfo');
+    if (worldInfoDrawer) enhancedHostThemeObserver.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'style'] });
     // A theme can be applied by replacing or editing a <style> block instead of touching :root.
     enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
@@ -3269,6 +3312,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (ev?.target?.id === 'world_editor_select') {
                 const editorSelect = ev.target;
                 requestAnimationFrame(() => {
+                    flushDeferredThemeSyncIfDirty();
                     enhanceOpenEditorDropdown();
                     recordDropdownSnapshot(editorSelect, 'open');
                     setTimeout(() => captureSnapshotForSelect(editorSelect), 120);
@@ -3282,6 +3326,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     if (_latestClassification && _latestSettings) {
                         applyGlobalWorldSelectFilterToSelect(globalSelect, _latestClassification, _latestSettings);
                     }
+                    flushDeferredThemeSyncIfDirty();
                     enhanceOpenGlobalDropdown(globalSelect);
                     recordDropdownSnapshot(globalSelect, 'open');
                     setTimeout(() => captureSnapshotForSelect(globalSelect), 120);

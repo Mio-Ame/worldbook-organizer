@@ -54,6 +54,8 @@ import {
     getLastActivatedWorldInfoSnapshot,
     getLastPromptBreakdownSnapshot,
     getLastReplyTokenSnapshot,
+    hasPendingLastTurnSnapshots,
+    materializePendingLastTurnSnapshots,
     resolveTokenCounter,
     summarizeAllBooks,
     summarizeBookEntries,
@@ -123,6 +125,10 @@ function readActivePresetFromHost(ctx) {
 /**
  * Close the Token Inspector modal if currently open and release all temporary data.
  */
+export function isTokenInspectorOpen() {
+    return Boolean(_activeInspector && _activeInspector.overlay?.isConnected);
+}
+
 export function closeTokenInspectorModal() {
     if (!_activeInspector) return;
     const handle = _activeInspector;
@@ -1088,6 +1094,12 @@ export function openTokenInspectorModal(opts = {}) {
         let previewContextPromise = null;
 
         if (state.mode === 'last-hit') {
+            if (hasPendingLastTurnSnapshots()) {
+                await materializePendingLastTurnSnapshots({ ctx });
+                if (!isAlive(seq, signal)) return;
+                state.promptSnapshot = getLastPromptBreakdownSnapshot();
+                state.replySnapshot = getLastReplyTokenSnapshot();
+            }
             const snap = getLastActivatedWorldInfoSnapshot();
             const promptSnap = state.promptSnapshot;
             if (!snap && !promptSnap) {

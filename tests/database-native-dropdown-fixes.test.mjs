@@ -410,3 +410,11 @@ test('native sticky group header hides once a single-entry group scrolls past th
         dom.restore();
     }
 });
+
+test('PERF-4: nativeThemeObserver coalesces same-frame mutations via rAF and cancels on clear', () => {
+    const src = read('src/entry-groups/native-view.js');
+    assert.match(src, /let nativeThemeFrame = 0;/);
+    assert.match(src, /function scheduleNativeThemeSync\(\) \{[\s\S]*?if \(nativeThemeFrame\) return;[\s\S]*?nativeThemeFrame = requestAnimationFrame\(\(\) => \{/);
+    assert.match(src, /new MutationObserver\(scheduleNativeThemeSync\)/);
+    assert.match(src, /if \(nativeThemeFrame\) \{[\s\S]*?cancelAnimationFrame\(nativeThemeFrame\);[\s\S]*?nativeThemeFrame = 0;/);
+});

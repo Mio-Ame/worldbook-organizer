@@ -163,7 +163,7 @@ test('material polling interval, visibility gate and html/body attribute filter 
     assert.doesNotMatch(barMount, /\}, 180\) : null;/);
     assert.match(barMount, /visibilityState !== 'visible'/);
     assert.match(barMount, /root\.hidden \|\| root\.style\?\.display === 'none'/);
-    assert.match(barMount, /getClientRects\(\)\.length === 0\) return;/);
+    assert.match(barMount, /root\.dataset\?\.wboPalette && root\.dataset\.wboPalette !== 'host'\) return;/);
     assert.match(barMount, /observer\?\.observe\(node, \{ attributes: true, attributeFilter: \['class', 'style'\] \}\);/);
     assert.match(barMount, /uncheckedMaterial\.detected/);
     assert.match(barMount, /_wboRecheckUncheckedControls = recheckUncheckedControls;/);
