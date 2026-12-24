@@ -101,6 +101,13 @@ export function openTokenInspectorModal(opts = {}) {
     let activeAbort = null;
     /** @type {Map<string, AbortController>} */
     const previewAborts = new Map();
+    /** @type {Array<{ event: string, handler: Function }>} */
+    const boundHostEvents = [];
+    let boundEventSource = null;
+    let autoRefreshTimer = null;
+    /** @type {'chat' | 'worldinfo' | null} */
+    let pendingRefreshReason = null;
+    let suppressSelfWorldInfoUntil = 0;
 
     const state = {
         mode: 'preview', // 'preview' | 'last-hit'
@@ -194,6 +201,23 @@ export function openTokenInspectorModal(opts = {}) {
             clearTimeout(searchTimer);
             searchTimer = null;
         }
+        if (autoRefreshTimer) {
+            clearTimeout(autoRefreshTimer);
+            autoRefreshTimer = null;
+        }
+        pendingRefreshReason = null;
+        if (boundEventSource && boundHostEvents.length > 0) {
+            const off = typeof boundEventSource.removeListener === 'function'
+                ? boundEventSource.removeListener
+                : (typeof boundEventSource.off === 'function' ? boundEventSource.off : null);
+            if (off) {
+                for (const { event, handler } of boundHostEvents) {
+                    try { off.call(boundEventSource, event, handler); } catch { /* ignore */ }
+                }
+            }
+        }
+        boundHostEvents.length = 0;
+        boundEventSource = null;
         state.books = [];
         state.expandedBooks.clear();
         state.expandedEntries.clear();
@@ -293,13 +317,21 @@ export function openTokenInspectorModal(opts = {}) {
         if (!cached) {
             return '<div class="wbo-tok-entry-preview-hint">展开后按需读取正文</div>';
         }
-        const keysHtml = cached.keys.length > 0
-            ? `<div class="wbo-tok-entry-preview-keys">关键词：${esc(cached.keys.join('、'))}</div>`
-            : '';
+        const keysText = cached.keys.length > 0
+            ? `关键词：${cached.keys.join('、')}`
+            : '正文预览';
+        const metaBarHtml = `
+            <div class="wbo-tok-entry-preview-bar">
+                <span class="wbo-tok-entry-preview-keys">${esc(keysText)}</span>
+                <button type="button" class="wbo-tok-entry-edit-link" data-tok-open-entry-editor="${esc(bookName)}" data-tok-uid="${esc(uid)}" title="在原生编辑器中定位并编辑此条目">
+                    ${wboIcon('external-link', 11)}<span>去编辑</span>
+                </button>
+            </div>
+        `;
         const bodyText = cached.content.trim()
             ? `<pre class="wbo-tok-entry-preview-text">${esc(cached.content)}</pre>`
             : '<div class="wbo-tok-entry-preview-hint">（此条目正文为空）</div>';
-        return `${keysHtml}${bodyText}`;
+        return `${metaBarHtml}${bodyText}`;
     };
 
     const findEntryRowEl = (bookName, uid) => {
@@ -591,7 +623,7 @@ export function openTokenInspectorModal(opts = {}) {
                                 <span class="wbo-tok-entry-num">${esc(formatTokenNum(entry.tokens, book.isEstimated || state.isEstimated))}</span>
                             </div>
                             <div class="wbo-tok-bar-track" aria-hidden="true">
-                                <div class="wbo-tok-bar-fill ${lightClass}" style="width:${ratio.toFixed(2)}%"></div>
+                                <div class="wbo-tok-bar-fill" style="width:${ratio.toFixed(2)}%"></div>
                             </div>
                         </div>
                     </button>
@@ -766,9 +798,8 @@ export function openTokenInspectorModal(opts = {}) {
         });
     };
 
-    const loadData = async () => {
+    const loadData = async ({ silent = false, preserveScroll = false, resetExpansion = false } = {}) => {
         abortInFlight();
-        abortAllPreviews();
         const seq = ++state.loadSeq;
         const controller = new AbortController();
         activeAbort = controller;
@@ -778,15 +809,23 @@ export function openTokenInspectorModal(opts = {}) {
         state.isEstimated = false;
         state.lastHitEmptyReason = '';
         state.keptDisabledKeys.clear();
-        state.entryContentCache.clear();
-        state.entryContentLoading.clear();
-        state.entryContentErrors.clear();
-        state.expandedEntries.clear();
-        state.books = [];
+        if (resetExpansion || !silent) {
+            abortAllPreviews();
+            state.entryContentCache.clear();
+            state.entryContentLoading.clear();
+            state.entryContentErrors.clear();
+            state.expandedEntries.clear();
+        }
+        if (resetExpansion) {
+            state.expandedBooks.clear();
+        }
         state.promptSnapshot = state.mode === 'last-hit' ? getLastPromptBreakdownSnapshot() : null;
         state.replySnapshot = state.mode === 'last-hit' ? getLastReplyTokenSnapshot() : null;
-        renderSummary();
-        renderList({ preserveScroll: false });
+        if (!silent) {
+            state.books = [];
+            renderSummary();
+            renderList({ preserveScroll: false });
+        }
 
         const ctx = getHostContext();
         const counter = resolveTokenCounter(ctx);
@@ -828,7 +867,10 @@ export function openTokenInspectorModal(opts = {}) {
             const promptSnap = state.promptSnapshot;
             if (!snap && !promptSnap) {
                 state.loading = false;
+                activeAbort = null;
+                state.books = [];
                 state.lastHitEmptyReason = 'no-record';
+                if (resetExpansion) state.expandedBooks.clear();
                 setProgress(false);
                 renderSummary();
                 renderList({ preserveScroll: false });
@@ -836,7 +878,10 @@ export function openTokenInspectorModal(opts = {}) {
             }
             if (!snap || snap.items.length === 0) {
                 state.loading = false;
+                activeAbort = null;
+                state.books = [];
                 state.lastHitEmptyReason = 'no-hits';
+                if (resetExpansion) state.expandedBooks.clear();
                 setProgress(false);
                 renderSummary();
                 renderList({ preserveScroll: false });
@@ -875,6 +920,9 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (targets.length === 0) {
             state.loading = false;
+            activeAbort = null;
+            state.books = [];
+            state.expandedBooks.clear();
             setProgress(false);
             renderSummary();
             renderList({ preserveScroll: false });
@@ -885,7 +933,9 @@ export function openTokenInspectorModal(opts = {}) {
         for (let i = 0; i < targets.length; i += 1) {
             if (!isAlive(seq, signal)) return;
             const meta = targets[i];
-            setProgress(true, (i / targets.length) * 100, `正在统计 ${i + 1}/${targets.length}：${meta.name}`);
+            if (!silent) {
+                setProgress(true, (i / targets.length) * 100, `正在统计 ${i + 1}/${targets.length}：${meta.name}`);
+            }
 
             let payload = await fetchWorldInfoUncached(meta.name, { signal, bypassInFlight: true });
             if (!isAlive(seq, signal)) return;
@@ -931,17 +981,24 @@ export function openTokenInspectorModal(opts = {}) {
                 error: '',
             };
             loadedBooks.push(bookRecord);
-            state.books = [...loadedBooks];
-            renderSummary();
-            renderList({ preserveScroll: true });
+            if (!silent) {
+                state.books = [...loadedBooks];
+                renderSummary();
+                renderList({ preserveScroll: true });
+            }
         }
 
         if (!isAlive(seq, signal)) return;
+        const nextBookNames = new Set(loadedBooks.map((b) => b.name));
+        for (const openName of [...state.expandedBooks]) {
+            if (!nextBookNames.has(openName)) state.expandedBooks.delete(openName);
+        }
+        state.books = loadedBooks;
         state.loading = false;
         activeAbort = null;
         setProgress(false);
         renderSummary();
-        renderList({ preserveScroll: true });
+        renderList({ preserveScroll: preserveScroll || silent });
     };
 
     const handleEntryToggle = async (bookName, uid, checked) => {
@@ -985,6 +1042,7 @@ export function openTokenInspectorModal(opts = {}) {
     const handleGlobalBookToggle = (bookName, checked) => {
         const book = findBook(bookName);
         if (!book) return;
+        suppressSelfWorldInfoUntil = Date.now() + 350;
         const ok = setGlobalWorldActive(bookName, checked);
         if (!ok) {
             showToast('warning', '当前无法切换全局世界书状态');
@@ -1067,6 +1125,7 @@ export function openTokenInspectorModal(opts = {}) {
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
 
+        suppressSelfWorldInfoUntil = Date.now() + 350;
         const res = await unbindExtraWorldbookFromChar(book.charAvatar, book.name, {
             exactCharLoreName: charaFileName(book.charAvatar),
         });
@@ -1192,6 +1251,16 @@ export function openTokenInspectorModal(opts = {}) {
             return;
         }
 
+        const openEntryEditorBtn = target.closest('[data-tok-open-entry-editor]');
+        if (openEntryEditorBtn) {
+            const bookName = openEntryEditorBtn.getAttribute('data-tok-open-entry-editor') || '';
+            const uid = openEntryEditorBtn.getAttribute('data-tok-uid') || '';
+            if (!bookName) return;
+            openWorldInNativeEditor(bookName, { focusUid: uid || null });
+            closeSubModal({ overlay });
+            return;
+        }
+
         const openEditorBtn = target.closest('[data-tok-open-editor]');
         if (openEditorBtn) {
             const bookName = openEditorBtn.getAttribute('data-tok-open-editor') || '';
@@ -1273,6 +1342,51 @@ export function openTokenInspectorModal(opts = {}) {
             }, 100);
         });
     }
+
+    const scheduleAutoRefresh = (reason, delayMs = 200) => {
+        if (disposed || !modal.isConnected) return;
+        if (pendingRefreshReason !== 'chat') {
+            pendingRefreshReason = reason;
+        }
+        if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
+        autoRefreshTimer = setTimeout(() => {
+            autoRefreshTimer = null;
+            if (disposed || !modal.isConnected) return;
+            const runReason = pendingRefreshReason || 'worldinfo';
+            pendingRefreshReason = null;
+            if (runReason === 'chat') {
+                void loadData({ silent: false, preserveScroll: false, resetExpansion: true });
+            } else {
+                void loadData({ silent: true, preserveScroll: true, resetExpansion: false });
+            }
+        }, delayMs);
+    };
+
+    const bindHostAutoRefresh = () => {
+        const ctx = getHostContext();
+        const eventSource = ctx?.eventSource;
+        const et = ctx?.eventTypes || ctx?.event_types || {};
+        if (!eventSource || typeof eventSource.on !== 'function') return;
+        boundEventSource = eventSource;
+        const subscribe = (eventName, handler) => {
+            if (!eventName) return;
+            eventSource.on(eventName, handler);
+            boundHostEvents.push({ event: eventName, handler });
+        };
+        subscribe(et.WORLDINFO_SETTINGS_UPDATED, () => {
+            if (Date.now() < suppressSelfWorldInfoUntil) return;
+            scheduleAutoRefresh('worldinfo', 200);
+        });
+        subscribe(et.CHAT_CHANGED, () => {
+            scheduleAutoRefresh('chat', 180);
+        });
+        subscribe(et.CHARACTER_EDITED, () => {
+            if (Date.now() < suppressSelfWorldInfoUntil) return;
+            scheduleAutoRefresh('worldinfo', 220);
+        });
+    };
+
+    bindHostAutoRefresh();
 
     _activeInspector = {
         overlay,

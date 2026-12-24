@@ -557,7 +557,7 @@
 
 .wbo-tok-book-total {
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--wbo-fg);
     font-variant-numeric: tabular-nums;
 }
@@ -611,14 +611,14 @@
 }
 
 .wbo-tok-book-share {
-    height: 3px;
+    height: 2px;
     width: 100%;
-    background: color-mix(in srgb, var(--wbo-fg) 8%, var(--wbo-bg));
+    background: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
 }
 
 .wbo-tok-book-share-fill {
     height: 100%;
-    background: color-mix(in srgb, var(--wbo-accent) 68%, var(--wbo-fg));
+    background: color-mix(in srgb, var(--wbo-accent) 34%, var(--wbo-border));
     transition: width 0.16s ease;
 }
 
@@ -642,7 +642,7 @@
     display: flex;
     flex-direction: column;
     padding: 6px 10px 6px 10px;
-    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 65%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 38%, transparent);
     min-width: 0;
 }
 
@@ -710,13 +710,50 @@
     display: none !important;
 }
 
+.wbo-tok-entry-preview-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 55%, transparent);
+    min-width: 0;
+}
+
 .wbo-tok-entry-preview-keys {
-    padding: 5px 10px;
-    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 75%, transparent);
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 11px;
     line-height: 1.35;
     color: var(--wbo-fg-muted);
     word-break: break-word;
+}
+
+.wbo-tok-entry-edit-link {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 22px;
+    padding: 0 6px;
+    margin: 0;
+    border: 0;
+    border-radius: var(--wbo-radius-xs);
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: none;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.wbo-tok-entry-edit-link:hover,
+.wbo-tok-entry-edit-link:focus-visible {
+    background: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
+    color: var(--wbo-fg);
 }
 
 .wbo-tok-entry-preview-text {
@@ -792,31 +829,24 @@
 .wbo-tok-entry-num {
     flex: 0 0 auto;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--wbo-fg);
     font-variant-numeric: tabular-nums;
 }
 
 .wbo-tok-bar-track {
-    height: 4px;
+    height: 2px;
     width: 100%;
     border-radius: var(--wbo-radius-pill);
-    background: color-mix(in srgb, var(--wbo-fg) 8%, var(--wbo-bg));
+    background: color-mix(in srgb, var(--wbo-fg) 6%, transparent);
     overflow: hidden;
 }
 
 .wbo-tok-bar-fill {
     height: 100%;
     border-radius: var(--wbo-radius-pill);
+    background: color-mix(in srgb, var(--wbo-fg) 22%, transparent);
     transition: width 0.14s ease;
-}
-
-.wbo-tok-bar-fill.is-blue {
-    background: var(--wbo-info-solid);
-}
-
-.wbo-tok-bar-fill.is-green {
-    background: var(--wbo-success-solid);
 }
 
 .wbo-tok-switch {

@@ -696,11 +696,139 @@ test('last-hit tab renders empty copy, prompt breakdown bar with reply count, an
     }
 });
 
+test('Token Inspector auto-refreshes on WORLDINFO_SETTINGS_UPDATED & CHAT_CHANGED while open and cleans up listeners on close', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const { bindPanelCallbacks } = await import('../src/panel-window.js');
+    const { openTokenInspectorModal, closeTokenInspectorModal } = await import('../src/panel-token-inspector.js');
+    const prevHost = globalThis.SillyTavern;
+    const prevFetch = globalThis.fetch;
+
+    const listeners = new Map();
+    const eventSource = {
+        on(ev, fn) {
+            if (!listeners.has(ev)) listeners.set(ev, new Set());
+            listeners.get(ev).add(fn);
+        },
+        off(ev, fn) {
+            listeners.get(ev)?.delete(fn);
+        },
+    };
+    const emit = (ev) => {
+        for (const fn of [...(listeners.get(ev) || [])]) fn();
+    };
+
+    const payloads = {
+        全局A: { entries: { 1: { uid: 1, comment: 'A1', content: '1234567890', constant: true, disable: false } } },
+        全局B: { entries: { 2: { uid: 2, comment: 'B1', content: '12345', constant: false, disable: false } } },
+        角色1书: { entries: { 3: { uid: 3, comment: 'C1', content: 'abcdef', constant: true, disable: false } } },
+        角色2书: { entries: { 4: { uid: 4, comment: 'C2', content: 'abcdefghijkl', constant: true, disable: false } } },
+    };
+    let currentCharIdx = 0;
+    let fetchCount = 0;
+
+    try {
+        const { globalSel } = setupWorldInfoDrawer(dom, ['全局A', '全局B', '角色1书', '角色2书'], ['全局A']);
+        const settings = normalizeSettings({});
+        const classification = classifyWorldbooks({ worldNames: ['全局A', '全局B', '角色1书', '角色2书'], bindingMap: new Map(), settings });
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                getWorldInfoNames: () => ['全局A', '全局B', '角色1书', '角色2书'],
+                getTokenCountAsync: async (t) => String(t).length,
+                extensionSettings: {},
+                eventSource,
+                eventTypes: {
+                    WORLDINFO_SETTINGS_UPDATED: 'WORLDINFO_SETTINGS_UPDATED',
+                    CHAT_CHANGED: 'CHAT_CHANGED',
+                    CHARACTER_EDITED: 'CHARACTER_EDITED',
+                },
+                characterId: currentCharIdx,
+                characters: [
+                    { name: '角色1', avatar: 'c1.png', data: { extensions: { world: '角色1书' } } },
+                    { name: '角色2', avatar: 'c2.png', data: { extensions: { world: '角色2书' } } },
+                ],
+            }),
+        };
+        globalThis.fetch = async (url, init = {}) => {
+            fetchCount += 1;
+            const body = JSON.parse(init.body || '{}');
+            return { ok: true, json: async () => JSON.parse(JSON.stringify(payloads[body.name] || { entries: {} })) };
+        };
+        bindPanelCallbacks({
+            getState: () => ({ settings, classification, bindingMap: new Map() }),
+            onMutation: async () => {},
+        });
+
+        openTokenInspectorModal();
+        await new Promise((r) => setTimeout(r, 50));
+
+        assert.equal(listeners.get('WORLDINFO_SETTINGS_UPDATED')?.size, 1);
+        assert.equal(listeners.get('CHAT_CHANGED')?.size, 1);
+        assert.equal(listeners.get('CHARACTER_EDITED')?.size, 1);
+
+        const modal = dom.doc.querySelector('.wbo-tok-modal');
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '16');
+
+        // Expand 全局A and scroll before external global book toggle
+        const scrollEl = modal.querySelector('[data-tok-scroll]');
+        scrollEl.scrollTop = 88;
+        [...modal.querySelectorAll('[data-tok-expand]')].find((b) => b.getAttribute('data-tok-expand') === '全局A')?.click();
+
+        // Externally enable 全局B and emit WORLDINFO_SETTINGS_UPDATED
+        globalSel.querySelectorAll('option')[1].selected = true;
+        emit('WORLDINFO_SETTINGS_UPDATED');
+        await new Promise((r) => setTimeout(r, 290));
+
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '21');
+        assert.equal(
+            [...modal.querySelectorAll('[data-tok-expand]')].find((b) => b.getAttribute('data-tok-expand') === '全局A')?.getAttribute('aria-expanded'),
+            'true',
+            'WORLDINFO_SETTINGS_UPDATED preserves expanded book state',
+        );
+        assert.equal(scrollEl.scrollTop, 88, 'WORLDINFO_SETTINGS_UPDATED preserves scrollTop');
+
+        // Switch character via CHAT_CHANGED -> resets expansion and updates bound book
+        currentCharIdx = 1;
+        emit('CHAT_CHANGED');
+        await new Promise((r) => setTimeout(r, 290));
+
+        assert.equal(modal.querySelector('.wbo-tok-total-num')?.textContent?.trim(), '27');
+        assert.equal(
+            [...modal.querySelectorAll('[data-tok-expand]')].find((b) => b.getAttribute('data-tok-expand') === '全局A')?.getAttribute('aria-expanded'),
+            'false',
+            'CHAT_CHANGED resets expanded state',
+        );
+        assert.ok(modal.querySelector('[data-tok-book-card="角色2书"]'), 'shows new character bound book');
+        assert.equal(modal.querySelector('[data-tok-book-card="角色1书"]'), null, 'drops previous character book');
+
+        // Closing cancels pending debounce and unsubscribes every listener
+        emit('WORLDINFO_SETTINGS_UPDATED');
+        closeTokenInspectorModal();
+        const countAtClose = fetchCount;
+        assert.equal(listeners.get('WORLDINFO_SETTINGS_UPDATED')?.size || 0, 0);
+        assert.equal(listeners.get('CHAT_CHANGED')?.size || 0, 0);
+        assert.equal(listeners.get('CHARACTER_EDITED')?.size || 0, 0);
+        emit('WORLDINFO_SETTINGS_UPDATED');
+        emit('CHAT_CHANGED');
+        await new Promise((r) => setTimeout(r, 280));
+        assert.equal(fetchCount, countAtClose, 'closed modal performs zero refreshes');
+    } finally {
+        closeTokenInspectorModal();
+        globalThis.SillyTavern = prevHost;
+        globalThis.fetch = prevFetch;
+        dom.restore();
+    }
+});
+
 test('static red-line guardrails for Token Inspector CSS and JS', () => {
     const css = read('styles/83-token-inspector.css');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'zero hardcoded hex colors');
     assert.doesNotMatch(css, /\brgba?\s*\(/i, 'zero hardcoded rgb/rgba colors');
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
+    assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
+    assert.match(css, /\.wbo-tok-bar-track\s*\{[^}]*height:\s*2px;/, 'entry bar track is thin 2px');
+    assert.match(css, /\.wbo-tok-book-share\s*\{[^}]*height:\s*2px;/, 'book share bar is thin 2px');
+    assert.match(css, /\.wbo-tok-entry-num\s*\{[^}]*font-weight:\s*500;/, 'entry token numbers use medium weight');
+    assert.match(css, /\.wbo-tok-book-total\s*\{[^}]*font-weight:\s*500;/, 'book token totals use medium weight');
 
     for (const rel of ['src/core/token-inspector.js', 'src/panel-token-inspector.js']) {
         const js = read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
@@ -713,5 +841,6 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
 
     const panelJs = read('src/panel-token-inspector.js');
     assert.match(panelJs, /data-tok-search[^>]*spellcheck="false"/, 'search input has spellcheck="false"');
+    assert.match(panelJs, /data-tok-open-entry-editor/, 'entry preview exposes lightweight edit jump button');
     assert.match(panelJs, /wboIcon\(/, 'uses unified wboIcon helper');
 });
