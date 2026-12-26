@@ -491,6 +491,23 @@
     color: var(--weg-fg) !important;
 }
 
+.weg-header-actions > .weg-close-btn:not(:first-child) {
+    position: relative;
+    margin-inline-start: 12px !important;
+}
+
+.weg-header-actions > .weg-close-btn:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -8px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--weg-fg) 16%, transparent);
+    pointer-events: none;
+}
+
 .weg-header-actions .weg-close-btn:hover {
     background: color-mix(in srgb, var(--weg-danger) 14%, transparent) !important;
     color: var(--weg-danger) !important;
@@ -3399,6 +3416,14 @@
 }
 
 @media (max-width: 767px), (pointer: coarse) {
+    .weg-header-actions > .weg-close-btn:not(:first-child) {
+        margin-inline-start: 14px !important;
+    }
+
+    .weg-header-actions > .weg-close-btn:not(:first-child)::before {
+        inset-inline-start: -9px;
+    }
+
     .weg-modal .weg-input,
     .weg-modal select,
     .weg-modal textarea {

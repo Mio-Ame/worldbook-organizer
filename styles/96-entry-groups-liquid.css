@@ -351,24 +351,6 @@
     background: var(--weg-liq-icon-hover) !important;
 }
 
-/* Separate close actions and crystal shell for Entry Groups */
-.weg-header-actions > .weg-close-btn:not(:first-child) {
-    position: relative;
-    margin-inline-start: 10px !important;
-}
-
-.weg-header-actions > .weg-close-btn:not(:first-child)::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: -7px;
-    top: 50%;
-    width: 1px;
-    height: 14px;
-    transform: translateY(-50%);
-    background: color-mix(in srgb, var(--weg-fg) 14%, transparent);
-    pointer-events: none;
-}
-
 /* Unified Liquid Glass checkboxes & selected row tint in Entry Groups */
 .weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]) {
     border-radius: 6px !important;

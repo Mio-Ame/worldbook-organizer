@@ -674,10 +674,37 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-win-chrome .wbo-stitch-win-close {
+    position: relative;
     width: 24px !important;
     height: 24px !important;
     min-width: 24px !important;
     min-height: 24px !important;
+}
+
+.wbo-stitch-win-chrome .wbo-stitch-chrome-right > .wbo-stitch-win-close:not(:first-child) {
+    margin-inline-start: 12px !important;
+}
+
+.wbo-stitch-win-chrome .wbo-stitch-chrome-right > .wbo-stitch-win-close:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -8px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--wbo-st-fg, var(--wbo-fg)) 18%, transparent);
+    pointer-events: none;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+    .wbo-stitch-win-chrome .wbo-stitch-chrome-right > .wbo-stitch-win-close:not(:first-child) {
+        margin-inline-start: 14px !important;
+    }
+
+    .wbo-stitch-win-chrome .wbo-stitch-chrome-right > .wbo-stitch-win-close:not(:first-child)::before {
+        inset-inline-start: -9px;
+    }
 }
 
 .wbo-stitch-win-chrome:active {
@@ -3262,9 +3289,36 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-fs-close {
+    position: relative;
     width: 30px !important;
     height: 30px !important;
     border-radius: 50% !important;
+}
+
+.wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
+    margin-inline-start: 12px !important;
+}
+
+.wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -8px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--wbo-st-fg, var(--wbo-fg)) 18%, transparent);
+    pointer-events: none;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+    .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
+        margin-inline-start: 14px !important;
+    }
+
+    .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child)::before {
+        inset-inline-start: -9px;
+    }
 }
 
 @media (max-width: 767px) {

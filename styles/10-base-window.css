@@ -1930,7 +1930,7 @@
 }
 
 /* 100% theme-immune custom checkboxes & radios inside modals (unmistakable checked vs unchecked!) */
-.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch):not(.wbo-stai-cand-row):not(.wbo-stai-toggle-row) {
+.wbo-modal label:not(.wbo-tool-switch):not(.wbo-scope-card):not(.wbo-ai-pick-row):not(.wbo-stitch-rename-mode):not(.wbo-diffview-inline-switch):not(.wbo-stai-cand-row):not(.wbo-stai-toggle-row):not(.wbo-batch-export-option) {
     background: transparent !important;
     padding: 0 !important;
     border: none !important;

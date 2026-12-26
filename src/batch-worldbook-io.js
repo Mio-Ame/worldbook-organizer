@@ -981,19 +981,46 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     const safeDefault = lowMemory && names.length > 30;
     const { overlay, modal } = createSubModal(title, `
         <div class="wbo-batch-io-export">
-            <div data-batch-export-config${multiple ? '' : ' hidden'}>
-                <p>已选择 ${names.length} 本世界书，请选择导出方式。</p>
-                <div role="radiogroup" aria-label="导出方式">
-                    <label class="wbo-check-line"><input type="radio" name="wbo-export-mode" value="safe" data-export-mode="safe"${safeDefault ? ' checked' : ''}>安全分批导出（推荐）</label>
-                    <label class="wbo-check-line"><input type="radio" name="wbo-export-mode" value="all" data-export-mode="all"${safeDefault ? '' : ' checked'}>一次性全部导出（自动分卷）</label>
+            <div class="wbo-batch-export-config" data-batch-export-config${multiple ? '' : ' hidden'}>
+                <p class="wbo-batch-export-lead">已选择 <strong>${names.length}</strong> 本世界书，请选择导出方式：</p>
+                <div class="wbo-batch-export-modes" role="radiogroup" aria-label="导出方式">
+                    <label class="wbo-batch-export-option${safeDefault ? ' is-selected' : ''}" data-export-option="safe">
+                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="safe" data-export-mode="safe"${safeDefault ? ' checked' : ''}>
+                        <span class="wbo-batch-export-option-body">
+                            <span class="wbo-batch-export-option-head">
+                                <span class="wbo-batch-export-option-title">安全分批导出</span>
+                                <span class="wbo-batch-export-badge">推荐</span>
+                            </span>
+                            <span class="wbo-batch-export-option-desc">按批次打包并逐批释放内存，适合移动端或大批量导出</span>
+                        </span>
+                    </label>
+                    <label class="wbo-batch-export-option${safeDefault ? '' : ' is-selected'}" data-export-option="all">
+                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="all" data-export-mode="all"${safeDefault ? '' : ' checked'}>
+                        <span class="wbo-batch-export-option-body">
+                            <span class="wbo-batch-export-option-head">
+                                <span class="wbo-batch-export-option-title">一次性全部导出</span>
+                                <span class="wbo-batch-export-badge is-neutral">自动分卷</span>
+                            </span>
+                            <span class="wbo-batch-export-option-desc">单次打包全部所选世界书，超限时自动拆分为多个压缩包</span>
+                        </span>
+                    </label>
                 </div>
-                <label class="wbo-check-line">每批数量
-                    <select class="wbo-input" data-export-batch-size aria-label="每批数量">
-                        ${[30, 50, 80].map(n => `<option value="${n}"${n === (lowMemory ? 30 : 50) ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
-                    </select>
-                </label>
-                <label class="wbo-check-line"><input type="checkbox" data-export-compact${lowMemory ? ' checked' : ''}>紧凑格式导出（不缩进，更省内存且兼容酒馆导入）</label>
-                <p class="wbo-card" data-export-risk role="alert" hidden style="color:var(--wbo-danger);border:1px solid currentColor">一次导出 ${names.length} 本世界书内存占用较高，在移动端（尤其 iOS）有较高概率触发白屏或闪退，建议改用「安全分批导出」。</p>
+                <div class="wbo-batch-export-subcard">
+                    <label class="wbo-batch-export-field${safeDefault ? '' : ' is-disabled'}" data-export-batch-row>
+                        <span class="wbo-batch-export-field-label">每批数量</span>
+                        <select class="wbo-input wbo-batch-export-select" data-export-batch-size aria-label="每批数量">
+                            ${[30, 50, 80].map(n => `<option value="${n}"${n === (lowMemory ? 30 : 50) ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
+                        </select>
+                    </label>
+                    <label class="wbo-batch-export-toggle">
+                        <input type="checkbox" data-export-compact${lowMemory ? ' checked' : ''}>
+                        <span class="wbo-batch-export-toggle-text">
+                            <span class="wbo-batch-export-toggle-title">紧凑格式导出</span>
+                            <span class="wbo-batch-export-toggle-desc">去除 JSON 缩进，更省内存且完全兼容酒馆导入</span>
+                        </span>
+                    </label>
+                </div>
+                <p class="wbo-batch-export-risk" data-export-risk role="alert" hidden>一次导出 ${names.length} 本世界书内存占用较高，在移动端（尤其 iOS）有较高概率触发白屏或闪退，建议改用「安全分批导出」。</p>
             </div>
             <div data-batch-export-progress aria-live="polite">${multiple ? '尚未开始导出' : '正在导出'}</div>
             <p data-export-save-status aria-live="polite" hidden></p>
@@ -1034,6 +1061,9 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     const mode = () => find('[data-export-mode="safe"]').checked ? 'safe' : 'all';
     const updateConfig = () => {
         const safe = mode() === 'safe';
+        find('[data-export-option="safe"]')?.classList.toggle('is-selected', safe);
+        find('[data-export-option="all"]')?.classList.toggle('is-selected', !safe);
+        find('[data-export-batch-row]')?.classList.toggle('is-disabled', !safe);
         find('[data-export-risk]').hidden = safe || !(names.length > 100 || (lowMemory && names.length > 30));
         find('[data-export-batch-size]').disabled = !safe;
         const count = sliceWorldbookExportBatches(names, find('[data-export-batch-size]').value).length;

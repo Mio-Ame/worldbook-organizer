@@ -1671,10 +1671,214 @@
     min-width: 0;
 }
 
+.wbo-batch-export-config {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+}
+
+.wbo-batch-export-config[hidden],
+.wbo-batch-export-risk[hidden],
+[data-export-save-status][hidden],
+[data-export-next-note][hidden] {
+    display: none !important;
+}
+
+.wbo-batch-export-lead {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-batch-export-lead strong {
+    color: var(--wbo-fg);
+    font-weight: 600;
+}
+
+.wbo-batch-export-modes {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-batch-export-option {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 !important;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+    cursor: pointer;
+    min-width: 0;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wbo-batch-export-option:hover {
+    border-color: var(--wbo-border-strong, var(--wbo-border));
+    background: var(--wbo-surface-hover, var(--wbo-bg-elevated));
+}
+
+.wbo-batch-export-option.is-selected,
+.wbo-batch-export-option:has(input[type="radio"]:checked) {
+    border-color: var(--wbo-accent);
+    background: color-mix(in srgb, var(--wbo-accent) 9%, var(--wbo-bg-elevated));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--wbo-accent) 22%, transparent);
+}
+
+.wbo-batch-export-radio {
+    margin: 2px 0 0 !important;
+    flex-shrink: 0;
+}
+
+.wbo-batch-export-option-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-batch-export-option-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    line-height: 1.3;
+}
+
+.wbo-batch-export-option-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--wbo-fg);
+}
+
+.wbo-batch-export-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.35;
+    background: color-mix(in srgb, var(--wbo-accent) 14%, transparent);
+    color: var(--wbo-accent);
+}
+
+.wbo-batch-export-badge.is-neutral {
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent);
+    color: var(--wbo-fg-muted);
+    font-weight: 500;
+}
+
+.wbo-batch-export-option-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-batch-export-subcard {
+    display: grid;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-surface);
+    min-width: 0;
+}
+
+.wbo-batch-export-field {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 !important;
+    min-width: 0;
+}
+
+.wbo-batch-export-field.is-disabled {
+    opacity: 0.55;
+}
+
+.wbo-batch-export-field-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--wbo-fg);
+    white-space: nowrap;
+}
+
+.wbo-batch-export-select {
+    width: auto !important;
+    min-width: 118px;
+    max-width: 170px;
+    font-size: 12.5px !important;
+}
+
+.wbo-batch-export-toggle {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 !important;
+    padding-top: 9px !important;
+    border-top: 1px solid var(--wbo-border) !important;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.wbo-batch-export-toggle > input[type="checkbox"] {
+    margin-top: 2px !important;
+    flex-shrink: 0;
+}
+
+.wbo-batch-export-toggle-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-batch-export-toggle-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--wbo-fg);
+}
+
+.wbo-batch-export-toggle-desc {
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-batch-export-risk {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: 9px;
+    border: 1px solid color-mix(in srgb, var(--wbo-danger, #c53030) 28%, transparent);
+    border-left: 3px solid var(--wbo-danger, #c53030);
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 8%, var(--wbo-bg-elevated));
+    color: color-mix(in srgb, var(--wbo-danger, #c53030) 86%, var(--wbo-fg));
+    font-size: 12px;
+    line-height: 1.45;
+}
+
 .wbo-batch-io-progress,
 [data-batch-export-progress] {
     color: var(--wbo-accent);
+    font-size: 12.5px;
     font-weight: 600;
+}
+
+[data-export-save-status],
+[data-export-next-note] {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--wbo-fg-muted);
 }
 
 .wbo-batch-io-details {
