@@ -1,6 +1,6 @@
 /** Modal palette, host contrast and font synchronization. */
 import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
-import { computeContrastAccentFg, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
+import { computeAdaptiveLiquidInk, computeContrastAccentFg, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
 import { detectHostColorScheme, getSettings } from './host.js';
 
 function getEntryGroupsTheme(settings) {
@@ -113,9 +113,14 @@ function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
             }
         }
         const sample = sampleHostEntryGroupsPalette(mode, glass);
+        const accentParsed = parseWegColor(sample.accent);
+        const hostAccentFg = accentParsed
+            ? (wegContrastRatio(accentParsed, [255, 255, 255, 1]) >= wegContrastRatio(accentParsed, [17, 24, 39, 1]) ? '#ffffff' : '#111827')
+            : computeContrastAccentFg(sample.accent);
         modalEl.style.setProperty('--weg-fg', sample.foreground);
         modalEl.style.setProperty('--weg-accent', sample.accent);
         modalEl.style.setProperty('--weg-host-glass-accent', sample.accent);
+        modalEl.style.setProperty('--weg-host-glass-accent-fg', hostAccentFg);
         modalEl.style.setProperty('--weg-bg-elevated-base', sample.background);
         return;
     }
@@ -126,6 +131,7 @@ function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
         else modalEl.style.removeProperty(property);
     }
     modalEl.style.removeProperty('--weg-host-glass-accent');
+    modalEl.style.removeProperty('--weg-host-glass-accent-fg');
     delete modalEl._wegHostSampleSaved;
 }
 
@@ -145,9 +151,11 @@ function applyModalThemeAttributes(modalEl) {
         const customAccent = normalizeLiquidCustomAccent(liquidCustomAccent);
         modalEl.style.setProperty('--weg-custom-glass-accent', customAccent);
         modalEl.style.setProperty('--weg-custom-glass-accent-fg', computeContrastAccentFg(customAccent));
+        modalEl.style.setProperty('--weg-liq-custom-ink', computeAdaptiveLiquidInk(customAccent, mode));
     } else {
         modalEl.style.removeProperty('--weg-custom-glass-accent');
         modalEl.style.removeProperty('--weg-custom-glass-accent-fg');
+        modalEl.style.removeProperty('--weg-liq-custom-ink');
     }
     syncHostModalPaletteSample(modalEl, palette, mode, liquid);
     applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');

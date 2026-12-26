@@ -5,7 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
-import { computeContrastAccentFg, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
+import { computeAdaptiveLiquidInk, computeContrastAccentFg, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -614,11 +614,14 @@ function applyThemeClass(el) {
     if (liquid && theme.liquidPalette === 'custom') {
         const customAccent = normalizeLiquidCustomAccent(theme.liquidCustomAccent);
         const customFg = computeContrastAccentFg(customAccent);
+        const customInk = computeAdaptiveLiquidInk(customAccent, mode);
         el.style.setProperty('--wbo-liquid-custom-accent', customAccent);
         el.style.setProperty('--wbo-liquid-custom-accent-fg', customFg);
+        el.style.setProperty('--wbo-liquid-custom-ink', customInk);
     } else {
         el.style.removeProperty('--wbo-liquid-custom-accent');
         el.style.removeProperty('--wbo-liquid-custom-accent-fg');
+        el.style.removeProperty('--wbo-liquid-custom-ink');
     }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
@@ -1689,6 +1692,8 @@ function wakeHostChatAfterLastOverlayClose(overlay) {
         && !overlay?.hasAttribute?.('data-tt-mobile-surface')) return;
     globalThis.requestAnimationFrame?.(() => {
         if (document.getElementById(MANAGER_OVERLAY_ID) || _subModalStack.length > 0) return;
+        const wegBackdrop = document.getElementById('weg-modal-backdrop');
+        if (wegBackdrop && !wegBackdrop.hidden) return;
         const chat = document.getElementById('chat') || document.getElementById('sheld');
         if (!chat?.isConnected) return;
         const value = chat.style.getPropertyValue('transform');
@@ -1857,9 +1862,12 @@ function closeInlinePrompt() {
     const promptOverlay = document.getElementById(PROMPT_OVERLAY_ID);
     if (promptOverlay) {
         const hostDialog = promptOverlay.closest?.('dialog') || null;
-        cleanupOverlayWindowControls(promptOverlay);
-        promptOverlay.remove();
-        clearSubModalHostMarker(hostDialog);
+        try {
+            cleanupOverlayWindowControls(promptOverlay);
+        } finally {
+            promptOverlay.remove();
+            clearSubModalHostMarker(hostDialog);
+        }
     }
     _inlinePromptOverlay = null;
     _inlinePromptOwnerOverlay = null;
@@ -2019,9 +2027,12 @@ function openInlineTextPrompt({
             promptLifecycle.abort();
             document.removeEventListener('keydown', onEsc, true);
             const hostDialog = overlay.closest?.('dialog') || null;
-            cleanupOverlayWindowControls(overlay);
-            overlay.remove();
-            clearSubModalHostMarker(hostDialog);
+            try {
+                cleanupOverlayWindowControls(overlay);
+            } finally {
+                overlay.remove();
+                clearSubModalHostMarker(hostDialog);
+            }
             resolve(val);
         };
 
@@ -2387,6 +2398,7 @@ export {
     syncOpenPanelUiStyle,
     THEME_PALETTES,
     UNDO_SVG,
+    wakeHostChatAfterLastOverlayClose,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
 };

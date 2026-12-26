@@ -3,6 +3,8 @@ import {
     applyPanelAdaptiveFlags,
     attachModalWindowControls,
     bringOverlayToFront,
+    cleanupOverlayWindowControls,
+    wakeHostChatAfterLastOverlayClose,
     closeSubModal,
     isDesktopAutoFocusAllowed,
 } from '../panel-window.js';
@@ -1893,6 +1895,9 @@ function closeEntryGroupsModal() {
                 subHost.hidden = true;
                 subHost.innerHTML = '';
             }
+            if (!document.querySelector('.wbo-modal-overlay')) {
+                wakeHostChatAfterLastOverlayClose(backdrop);
+            }
         }
     }
 }
@@ -1913,7 +1918,14 @@ export function teardownPanels() {
     }
     _undoStacks.clear();
     if (typeof document !== 'undefined') {
-        document.getElementById(MODAL_BACKDROP_ID)?.remove();
+        const backdropEl = document.getElementById(MODAL_BACKDROP_ID);
+        if (backdropEl) {
+            try {
+                cleanupOverlayWindowControls(backdropEl);
+            } finally {
+                backdropEl.remove();
+            }
+        }
         if (_nativeEntryChoiceOverlay) closeSubModal({ overlay: _nativeEntryChoiceOverlay });
         _nativeEntryChoiceOverlay = null;
         _nativeView?.removeNativeEntryGroups();

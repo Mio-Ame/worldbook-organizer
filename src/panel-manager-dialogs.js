@@ -19,7 +19,6 @@ import {
     GROUP_MGR_OVERLAY_ID,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
-    openConfirmDialog,
     openInlineTextPrompt,
 } from './panel-window.js';
 import {
@@ -948,6 +947,12 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             await confirmAndDeleteWorldbooks(existingBooks, {
                 stack,
                 afterDelete: async (res) => {
+                    if (res?.busy) return;
+                    if ((res?.deleted?.length || 0) === 0 && (res?.failed?.length || 0) > 0) {
+                        showToast('warning', '世界书删除失败，已保留原分组记录');
+                        await onAfterDelete?.(res);
+                        return;
+                    }
                     deleteGroupRecordsOnly(settings, ids, { pushUndo: false });
                     await onAfterDelete?.(res);
                 },

@@ -27,7 +27,6 @@ import {
     esc,
     GROUP_MGR_OVERLAY_ID,
     MANAGER_OVERLAY_ID,
-    openConfirmDialog,
     PROMPT_OVERLAY_ID,
     stableWindowHeight,
     sweepStaleTapLayers,
@@ -409,8 +408,11 @@ function closeFloatingGroupManager() {
     _syncFloatingGroupManager = null;
     const gmOverlay = document.getElementById(GROUP_MGR_OVERLAY_ID);
     if (gmOverlay instanceof HTMLElement) {
-        cleanupOverlayWindowControls(gmOverlay);
-        gmOverlay.remove();
+        try {
+            cleanupOverlayWindowControls(gmOverlay);
+        } finally {
+            gmOverlay.remove();
+        }
     }
 }
 

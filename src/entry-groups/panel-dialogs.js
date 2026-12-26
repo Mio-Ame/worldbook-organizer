@@ -92,7 +92,7 @@ export function createPanelDialogs(panel, {
             <button type="button" class="wbo-btn wbo-btn-primary" data-weg-native-entry-choice="use">确定使用</button>
             <button type="button" class="wbo-btn" data-weg-native-entry-choice="hide">不需要，隐藏入口</button>
         </div>
-    `, { stack: true, prompt: true });
+    `, { stack: true, prompt: true, small: true, autoHeight: true });
         modal.classList.add('wbo-native-entry-choice');
         panel.nativeEntryChoiceOverlay = overlay;
         modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {

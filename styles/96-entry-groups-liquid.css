@@ -12,12 +12,13 @@
     --weg-liq-row-radius: 12px;
     --weg-liq-accent: var(--weg-accent);
     --weg-liq-accent-fg: var(--weg-accent-fg);
-    --weg-liq-title-ink: var(--weg-fg);
-    --weg-liq-icon-ink: var(--weg-fg-muted);
-    --weg-liq-neutral: #0f1014;
-    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 82%, #0a0b0f);
-    --weg-liq-sticky-base: color-mix(in srgb, var(--weg-bg) 78%, var(--weg-liq-neutral));
-    --weg-liq-sticky-tint: 15%;
+    --weg-liq-accent-ink: var(--weg-liq-accent);
+    --weg-liq-title-ink: #f1f5f9;
+    --weg-liq-icon-ink: rgba(226,232,240,0.78);
+    --weg-liq-neutral: #0d0f14;
+    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 78%, #090b0f);
+    --weg-liq-sticky-base: color-mix(in srgb, var(--weg-surface) 92%, #181c24);
+    --weg-liq-sticky-tint: 18%;
     --weg-liq-menu-base: var(--weg-liq-sticky-base);
     --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 97%, transparent);
     --weg-liq-shell-glow: linear-gradient(150deg, rgba(255,255,255,0.04), transparent 65%);
@@ -34,7 +35,7 @@
     --weg-liq-seg-track: rgba(0,0,0,0.28);
     --weg-liq-seg-on-bg: rgba(255,255,255,0.18);
     --weg-liq-seg-on-base: var(--weg-liq-sticky-base);
-    --weg-liq-seg-on-ink: var(--weg-liq-accent);
+    --weg-liq-seg-on-ink: var(--weg-liq-accent-ink);
     --weg-liq-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.18);
     --weg-liq-switch-off: color-mix(in srgb, var(--weg-fg) 18%, transparent);
     --weg-liq-switch-border: color-mix(in srgb, var(--weg-fg) 14%, transparent);
@@ -42,7 +43,7 @@
     --weg-liq-rim-inner: rgba(255,255,255,0.11);
     --weg-liq-hairline: color-mix(in srgb, var(--weg-fg) 12%, transparent);
     --weg-liq-row-divider: var(--weg-liq-hairline);
-    --weg-liq-card-border: color-mix(in srgb, var(--weg-fg) 15%, transparent);
+    --weg-liq-card-border: rgba(255,255,255,0.12);
     --weg-liq-btn-border: color-mix(in srgb, var(--weg-fg) 17%, transparent);
     --weg-liq-icon-hover: color-mix(in srgb, var(--weg-fg) 10%, transparent);
     --weg-liq-selection: color-mix(in srgb, var(--weg-liq-accent) 11%, var(--weg-liq-card-bg-strong));
@@ -57,15 +58,17 @@
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
-    --weg-liq-neutral: #eef1f6;
-    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 48%, #e4eaf2);
-    --weg-liq-sticky-base: color-mix(in srgb, var(--weg-bg) 52%, #eef2f7);
-    --weg-liq-sticky-tint: 9%;
+    --weg-liq-title-ink: #18202c;
+    --weg-liq-icon-ink: rgba(30,41,59,0.68);
+    --weg-liq-neutral: #e6e9f0;
+    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 42%, #e6e9f0);
+    --weg-liq-sticky-base: #f5f7fb;
+    --weg-liq-sticky-tint: 14%;
     --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
-    --weg-liq-header-bg: linear-gradient(180deg, rgba(246,248,252,0.94), color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #e7ecf3));
+    --weg-liq-header-bg: linear-gradient(180deg, rgba(243,246,251,0.95), color-mix(in srgb, var(--weg-liq-canvas-base) 76%, #eef2f7));
     --weg-liq-footer-bg: var(--weg-liq-header-bg);
-    --weg-liq-card-bg: rgba(248,250,253,0.88);
-    --weg-liq-card-bg-strong: rgba(244,247,251,0.94);
+    --weg-liq-card-bg: #f6f8fc;
+    --weg-liq-card-bg-strong: #f4f6fb;
     --weg-liq-row-bg: rgba(247,249,252,0.56);
     --weg-liq-btn-bg: linear-gradient(180deg, rgba(252,253,255,0.82), rgba(238,242,248,0.86));
     --weg-liq-btn-hover: linear-gradient(180deg, rgba(254,255,255,0.9), rgba(242,245,250,0.92));
@@ -76,11 +79,11 @@
     --weg-liq-seg-on-bg: rgba(249,251,254,0.92);
     --weg-liq-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.82), 0 1px 4px rgba(15,23,42,0.08);
     --weg-liq-hairline: color-mix(in srgb, var(--weg-fg) 11%, transparent);
-    --weg-liq-card-border: color-mix(in srgb, var(--weg-fg) 11%, transparent);
-    --weg-liq-btn-border: color-mix(in srgb, var(--weg-fg) 13%, transparent);
-    --weg-liq-rim-top: rgba(255,255,255,0.72);
-    --weg-liq-rim-inner: rgba(255,255,255,0.58);
-    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 8px rgba(15,23,42,0.05);
+    --weg-liq-card-border: rgba(15,23,42,0.11);
+    --weg-liq-btn-border: rgba(15,23,42,0.13);
+    --weg-liq-rim-top: rgba(255,255,255,0.88);
+    --weg-liq-rim-inner: rgba(255,255,255,0.68);
+    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(15,23,42,0.06);
     --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 4px rgba(15,23,42,0.055);
 }
 
@@ -127,22 +130,24 @@
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="host"] {
     --weg-bg: #101116; --weg-surface: #292d36;
     --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: var(--weg-host-glass-accent, #9ebfd2); --weg-accent-fg: #10151b;
+    --weg-accent: var(--weg-host-glass-accent, #9ebfd2); --weg-accent-fg: var(--weg-host-glass-accent-fg, #10151b);
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="host"] {
-    --weg-bg: #edf0f5; --weg-surface: #f5f7fb;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
-    --weg-accent: var(--weg-host-glass-accent, #47768e); --weg-accent-fg: #ffffff;
+    --weg-bg: #e7ebf2; --weg-surface: #f6f8fc;
+    --weg-fg: #18202c; --weg-fg-muted: #556070;
+    --weg-accent: var(--weg-host-glass-accent, #47768e); --weg-accent-fg: var(--weg-host-glass-accent-fg, #ffffff);
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="custom"] {
     --weg-bg: #101218; --weg-surface: #282c36;
     --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
     --weg-accent: var(--weg-custom-glass-accent, #4a78a8); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
+    --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="custom"] {
-    --weg-bg: #edf0f5; --weg-surface: #f5f7fb;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
+    --weg-bg: #e7ebf2; --weg-surface: #f6f8fc;
+    --weg-fg: #18202c; --weg-fg-muted: #556070;
     --weg-accent: var(--weg-custom-glass-accent, #4a78a8); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
+    --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid[data-wbo-liquid-palette]:is(.weg-theme-light, .weg-theme-dark) {

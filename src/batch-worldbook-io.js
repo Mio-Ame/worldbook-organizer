@@ -1240,8 +1240,11 @@ export async function undoBatchWorldbookImport({
     }
 
     if (deleted.length > 0 || removedGroupIds.length > 0) {
-        if (typeof flushRefresh === 'function') await flushRefresh();
-        if (typeof onMutation === 'function') await onMutation({ save: true });
+        try {
+            if (typeof flushRefresh === 'function') await flushRefresh();
+        } finally {
+            if (typeof onMutation === 'function') await onMutation({ save: true });
+        }
     }
 
     return { deleted, failed, removedGroupIds };
@@ -1573,8 +1576,11 @@ export async function openBatchWorldbookImportDialog(files, {
             }
             const successful = summary.success > 0;
             if (successful) {
-                await flushRefresh();
-                await _callbacks.onMutation({ save: true });
+                try {
+                    await flushRefresh();
+                } finally {
+                    await _callbacks.onMutation({ save: true });
+                }
             }
             progress.textContent = `完成：成功 ${summary.success} 本（重命名 ${summary.renamed}），跳过 ${summary.skipped} 本，失败 ${summary.failed} 本`;
             resultsEl.innerHTML = results.map(resultRowHtml).join('');
@@ -1839,7 +1845,7 @@ export async function exportBatchWorldbooks(bookNames, {
                 <ol class="wbo-batch-io-results" data-batch-export-results></ol>
             </details>
             <p data-export-next-note hidden>请先保存本批文件；继续下一批会释放本批文件。</p>
-            <div class="wbo-modal-footer">
+            <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" data-batch-export-close>关闭</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-export-start${multiple ? '' : ' hidden'}>开始导出</button>
             </div>

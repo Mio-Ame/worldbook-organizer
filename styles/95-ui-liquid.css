@@ -9,21 +9,22 @@
     --wbo-liquid-row-radius: 12px;
     --wbo-liquid-accent: var(--wbo-accent);
     --wbo-liquid-accent-fg: var(--wbo-accent-fg);
-    --wbo-liquid-title-ink: var(--wbo-fg);
-    --wbo-liquid-icon-ink: var(--wbo-fg-muted);
-    --wbo-liquid-neutral: #0f1014;
-    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 82%, #0a0b0f);
-    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-bg) 78%, var(--wbo-liquid-neutral));
-    --wbo-liquid-sticky-tint: 15%;
+    --wbo-liquid-accent-ink: var(--wbo-liquid-accent);
+    --wbo-liquid-title-ink: #f1f5f9;
+    --wbo-liquid-icon-ink: rgba(226,232,240,0.78);
+    --wbo-liquid-neutral: #0d0f14;
+    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 78%, #090b0f);
+    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-surface) 92%, #181c24);
+    --wbo-liquid-sticky-tint: 18%;
     --wbo-liquid-menu-base: var(--wbo-liquid-sticky-base);
     --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 97%, transparent);
     --wbo-liquid-shell-glow: linear-gradient(150deg, rgba(255,255,255,0.04), transparent 65%);
     --wbo-liquid-header-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-surface) 80%, var(--wbo-liquid-sticky-base)), var(--wbo-liquid-sticky-base));
     --wbo-liquid-footer-bg: var(--wbo-liquid-header-bg);
-    --wbo-liquid-card-bg: color-mix(in srgb, var(--wbo-surface) 92%, rgba(255,255,255,0.06));
-    --wbo-liquid-card-bg-strong: color-mix(in srgb, var(--wbo-surface) 97%, rgba(255,255,255,0.08));
+    --wbo-liquid-card-bg: color-mix(in srgb, var(--wbo-surface) 94%, rgba(255,255,255,0.07));
+    --wbo-liquid-card-bg-strong: color-mix(in srgb, var(--wbo-surface) 98%, rgba(255,255,255,0.09));
     --wbo-liquid-row-bg: rgba(255,255,255,0.03);
-    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.07));
+    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0.06));
     --wbo-liquid-btn-hover: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
     --wbo-liquid-input-bg: rgba(0,0,0,0.32);
     --wbo-liquid-input-border: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
@@ -31,21 +32,21 @@
     --wbo-liquid-seg-track: rgba(0,0,0,0.28);
     --wbo-liquid-seg-on-bg: rgba(255,255,255,0.18);
     --wbo-liquid-seg-on-base: var(--wbo-liquid-sticky-base);
-    --wbo-liquid-seg-on-ink: var(--wbo-liquid-accent);
+    --wbo-liquid-seg-on-ink: var(--wbo-liquid-accent-ink);
     --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.18);
     --wbo-liquid-switch-off: color-mix(in srgb, var(--wbo-fg) 18%, transparent);
     --wbo-liquid-switch-border: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
-    --wbo-liquid-rim-top: rgba(255,255,255,0.18);
-    --wbo-liquid-rim-inner: rgba(255,255,255,0.11);
-    --wbo-liquid-hairline: color-mix(in srgb, var(--wbo-fg) 12%, transparent);
+    --wbo-liquid-rim-top: rgba(255,255,255,0.2);
+    --wbo-liquid-rim-inner: rgba(255,255,255,0.12);
+    --wbo-liquid-hairline: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
     --wbo-liquid-row-divider: var(--wbo-liquid-hairline);
-    --wbo-liquid-card-border: color-mix(in srgb, var(--wbo-fg) 15%, transparent);
+    --wbo-liquid-card-border: rgba(255,255,255,0.12);
     --wbo-liquid-btn-border: color-mix(in srgb, var(--wbo-fg) 17%, transparent);
     --wbo-liquid-icon-hover: color-mix(in srgb, var(--wbo-fg) 10%, transparent);
     --wbo-liquid-selection: color-mix(in srgb, var(--wbo-liquid-accent) 11%, var(--wbo-liquid-card-bg-strong));
     --wbo-liquid-selected-edge: color-mix(in srgb, var(--wbo-liquid-accent) 38%, var(--wbo-liquid-card-border));
-    --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 16px 40px rgba(0,0,0,0.26);
-    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 3px 10px rgba(0,0,0,0.22);
+    --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 16px 40px rgba(0,0,0,0.28);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 4px 12px rgba(0,0,0,0.26);
     --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 5px rgba(0,0,0,0.2);
     --wbo-track-on: var(--wbo-liquid-accent);
     --wbo-check-on: var(--wbo-liquid-accent);
@@ -53,31 +54,33 @@
     --wbo-accent-soft: color-mix(in srgb, var(--wbo-liquid-accent) 16%, transparent);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light {
-    --wbo-liquid-neutral: #eef1f6;
-    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 48%, #e4eaf2);
-    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-bg) 52%, #eef2f7);
-    --wbo-liquid-sticky-tint: 9%;
+    --wbo-liquid-title-ink: #18202c;
+    --wbo-liquid-icon-ink: rgba(30,41,59,0.68);
+    --wbo-liquid-neutral: #e6e9f0;
+    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 42%, #e6e9f0);
+    --wbo-liquid-sticky-base: #f5f7fb;
+    --wbo-liquid-sticky-tint: 14%;
     --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
-    --wbo-liquid-header-bg: linear-gradient(180deg, rgba(245,247,251,0.94), color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #e7ecf3));
+    --wbo-liquid-header-bg: linear-gradient(180deg, rgba(243,246,251,0.95), color-mix(in srgb, var(--wbo-liquid-canvas-base) 76%, #eef2f7));
     --wbo-liquid-footer-bg: var(--wbo-liquid-header-bg);
-    --wbo-liquid-card-bg: rgba(248,250,253,0.88);
-    --wbo-liquid-card-bg-strong: rgba(244,247,251,0.94);
+    --wbo-liquid-card-bg: #f6f8fc;
+    --wbo-liquid-card-bg-strong: #f4f6fb;
     --wbo-liquid-row-bg: rgba(246,248,252,0.86);
-    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(252,253,255,0.82), rgba(238,242,248,0.86));
-    --wbo-liquid-btn-hover: linear-gradient(180deg, rgba(254,255,255,0.9), rgba(242,245,250,0.92));
-    --wbo-liquid-input-bg: rgba(15,23,42,0.055);
-    --wbo-liquid-input-border: color-mix(in srgb, var(--wbo-fg) 12%, transparent);
-    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.72);
-    --wbo-liquid-seg-track: rgba(15,23,42,0.055);
-    --wbo-liquid-seg-on-bg: rgba(249,251,254,0.92);
-    --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.82), 0 1px 4px rgba(15,23,42,0.08);
-    --wbo-liquid-hairline: color-mix(in srgb, var(--wbo-fg) 11%, transparent);
-    --wbo-liquid-card-border: color-mix(in srgb, var(--wbo-fg) 11%, transparent);
-    --wbo-liquid-btn-border: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
-    --wbo-liquid-rim-top: rgba(255,255,255,0.72);
-    --wbo-liquid-rim-inner: rgba(255,255,255,0.58);
-    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 8px rgba(15,23,42,0.05);
-    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(15,23,42,0.055);
+    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(248,250,254,0.92), rgba(238,242,248,0.9));
+    --wbo-liquid-btn-hover: linear-gradient(180deg, rgba(252,253,255,0.96), rgba(242,245,251,0.94));
+    --wbo-liquid-input-bg: rgba(15,23,42,0.06);
+    --wbo-liquid-input-border: rgba(15,23,42,0.12);
+    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.78);
+    --wbo-liquid-seg-track: rgba(15,23,42,0.06);
+    --wbo-liquid-seg-on-bg: rgba(249,251,254,0.95);
+    --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.88), 0 1px 4px rgba(15,23,42,0.08);
+    --wbo-liquid-hairline: rgba(15,23,42,0.1);
+    --wbo-liquid-card-border: rgba(15,23,42,0.11);
+    --wbo-liquid-btn-border: rgba(15,23,42,0.13);
+    --wbo-liquid-rim-top: rgba(255,255,255,0.88);
+    --wbo-liquid-rim-inner: rgba(255,255,255,0.68);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 6px rgba(15,23,42,0.06);
+    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 3px rgba(15,23,42,0.055);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="frost"] {
     --wbo-bg: #101116; --wbo-surface: #292d36;
@@ -133,11 +136,13 @@
     --wbo-bg: #101218; --wbo-surface: #282c36;
     --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
     --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
+    --wbo-liquid-accent-ink: var(--wbo-liquid-custom-ink, var(--wbo-liquid-accent));
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="custom"] {
-    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
+    --wbo-bg: #e7ebf2; --wbo-surface: #f6f8fc;
+    --wbo-fg: #18202c; --wbo-fg-muted: #556070;
     --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
+    --wbo-liquid-accent-ink: var(--wbo-liquid-custom-ink, var(--wbo-liquid-accent));
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid[data-wbo-liquid-palette]:is(.wbo-theme-light, .wbo-theme-dark) {
@@ -253,9 +258,21 @@
 }
 .wbo-modal.wbo-ui-liquid .wbo-group {
     background: var(--wbo-liquid-card-bg) !important;
-    border-color: var(--wbo-liquid-card-border) !important;
+    border: 1px solid var(--wbo-liquid-card-border) !important;
     border-radius: var(--wbo-r-card);
     box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:not([data-group-id^="__"]) {
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 28%, rgba(15,23,42,0.12)) !important;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) {
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 32%, rgba(255,255,255,0.14)) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
+    --wbo-liquid-sticky-tint: 3%;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
+    --wbo-liquid-sticky-tint: 7%;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header {
     border-left: none !important;
@@ -270,8 +287,15 @@
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-toggle {
     font-weight: 600;
+    color: var(--wbo-liquid-title-ink) !important;
 }
-.wbo-modal.wbo-ui-liquid .wbo-group-toggle .wbo-chevron {
+.wbo-modal.wbo-ui-liquid .wbo-group-name {
+    color: var(--wbo-liquid-title-ink) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-group-count,
+.wbo-modal.wbo-ui-liquid .wbo-group-toggle .wbo-chevron,
+.wbo-modal.wbo-ui-liquid .wbo-group-drag-handle,
+.wbo-modal.wbo-ui-liquid .wbo-group-actions .wbo-icon-btn {
     color: var(--wbo-liquid-icon-ink) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-toggle {
@@ -285,7 +309,7 @@
     border-radius: 50%;
     margin: 0 2px;
     background: var(--wbo-group-accent, var(--wbo-liquid-accent));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 22%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 24%, transparent), inset 0 0 0 0.5px rgba(15,23,42,0.12);
 }
 .wbo-modal.wbo-ui-liquid .wbo-group[data-group-id="__pinned__"] .wbo-group-title-dot {
     display: none !important;
@@ -710,7 +734,7 @@
 .wbo-modal.wbo-ui-liquid .wbo-acc-mini-btn.is-active:not(:disabled) {
     background: var(--wbo-liquid-selection) !important;
     border-color: var(--wbo-liquid-selected-edge) !important;
-    color: var(--wbo-liquid-accent) !important;
+    color: var(--wbo-liquid-accent-ink) !important;
     box-shadow: var(--wbo-liquid-btn-shadow);
 }
 .wbo-modal.wbo-ui-liquid :is(button.wbo-btn, .wbo-acc-mini-btn):disabled {
@@ -809,7 +833,12 @@
 }
 .wbo-modal.wbo-ui-liquid .wbo-batch-export-badge {
     background: color-mix(in srgb, var(--wbo-liquid-accent) 16%, transparent);
-    color: var(--wbo-liquid-accent);
+    color: var(--wbo-liquid-accent-ink);
+}
+.wbo-modal.wbo-ui-liquid .wbo-batch-io-progress,
+.wbo-modal.wbo-ui-liquid [data-batch-export-progress],
+.wbo-modal.wbo-ui-liquid .wbo-batch-import-conflict-tag {
+    color: var(--wbo-liquid-accent-ink) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-batch-export-badge.is-neutral {
     background: var(--wbo-liquid-seg-track);
@@ -869,9 +898,12 @@
 .wbo-modal.wbo-ui-liquid button.wbo-batch-io-volume-btn.is-done,
 .wbo-modal.wbo-ui-liquid button.wbo-btn-primary.wbo-batch-io-volume-btn.is-done {
     background: var(--wbo-accent-soft, transparent) !important;
-    border-color: var(--wbo-liquid-accent) !important;
-    color: var(--wbo-liquid-accent) !important;
+    border-color: var(--wbo-liquid-accent-ink) !important;
+    color: var(--wbo-liquid-accent-ink) !important;
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-es-progress-fill {
+    background: var(--wbo-liquid-accent) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-modal-footer.wbo-batch-import-footer > .wbo-btn {
     min-height: 36px;
