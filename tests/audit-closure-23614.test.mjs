@@ -112,9 +112,9 @@ test('cleaned CSS ranges use semantic variables, isolate native dialogs, wrap mo
     assert.doesNotMatch(excl, /\.wbo-qhub-popover \*/);
 
     const batch = read('src/batch-worldbook-io.js');
-    assert.match(batch, /依次导入 \$\{selected\.length\} 个文件/);
+    assert.match(batch, /共 \$\{readyCount\} 本世界书/);
     assert.doesNotMatch(batch, /串行导入/);
-    assert.match(batch, /data-batch-import-close>关闭<\/button>\s*<button[^>]*data-batch-import-start>开始导入<\/button>/);
+    assert.match(batch, /data-batch-import-close>关闭<\/button>\s*<button[^>]*data-batch-import-start[^>]*>开始导入<\/button>/);
 
     const stai = read('src/panel-stitch-ai.js');
     assert.match(stai, /预设启用顺序/);

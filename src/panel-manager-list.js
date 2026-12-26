@@ -793,6 +793,7 @@ export function createManagerList(panel, {
         if (exportBtn instanceof HTMLButtonElement) {
             exportBtn.hidden = !panel.batchMode;
             exportBtn.disabled = count === 0;
+            exportBtn.classList.toggle('wbo-btn-primary', panel.batchMode && count > 0);
         }
     }
 

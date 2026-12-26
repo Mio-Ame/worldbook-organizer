@@ -1403,7 +1403,18 @@ function openManagerModal() {
                     syncBatchBarUi();
                     renderManagerGroupsListOnly();
                 }
-                showToast('info', '已进入批量模式：勾选世界书后点底部「导出选中」即可打包下载');
+                const batchBar = modal.querySelector('#wbo-batch-bar');
+                const exportBtn = modal.querySelector('#wbo-batch-export-btn');
+                batchBar?.scrollIntoView?.({ block: 'nearest' });
+                if (exportBtn instanceof HTMLElement) {
+                    exportBtn.classList.remove('is-export-spotlight');
+                    void exportBtn.offsetWidth;
+                    exportBtn.classList.add('is-export-spotlight');
+                    clearTimeout(exportBtn._wboSpotlightTimer);
+                    exportBtn._wboSpotlightTimer = setTimeout(() => {
+                        exportBtn.classList.remove('is-export-spotlight');
+                    }, 1650);
+                }
                 break;
             }
             case 'export-all-worldbooks': {
@@ -1412,7 +1423,15 @@ function openManagerModal() {
                     showToast('info', '当前没有可导出的世界书');
                     break;
                 }
-                await exportBatchWorldbooks(allBooks, { title: '导出全部世界书' });
+                const charBookSet = new Set(
+                    Array.from(classification?.characterBooks || [], (b) => String(b?.name ?? b ?? '').trim()).filter(Boolean),
+                );
+                const charBooks = allBooks.filter((name) => charBookSet.has(name));
+                const generalBooks = allBooks.filter((name) => !charBookSet.has(name));
+                await exportBatchWorldbooks(allBooks, {
+                    title: '导出全部世界书',
+                    scopeOptions: charBooks.length > 0 ? { generalBooks, charBooks } : null,
+                });
                 break;
             }
             case 'batch-export': {

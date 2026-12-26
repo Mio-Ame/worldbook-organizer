@@ -1121,3 +1121,123 @@ test('openBatchWorldbookImportDialog auto-selects manifest restore option when Z
         dom.restore();
     }
 });
+
+test('ZIP import with 25 books under lowMemory imports all 25 books without 16-book truncation while keeping per-file guard', async () => {
+    const entries = Array.from({ length: 25 }, (_, i) => ({
+        filename: `Book_${String(i + 1).padStart(2, '0')}.json`,
+        data: JSON.stringify(book(`Book_${String(i + 1).padStart(2, '0')}`)),
+    }));
+    const zipBytes = buildStoredZip(entries);
+    const zipFile = new File([zipBytes], 'many-books.zip', { type: 'application/zip' });
+    const lowMemLimits = getBatchIoLimits(true);
+    assert.equal(lowMemLimits.maxFiles, 16);
+
+    const saved = [];
+    const res = await importWorldbooksSequentially([zipFile], {
+        policy: 'rename',
+        limits: lowMemLimits,
+        existingNames: [],
+        saveWorldbook: async (name) => { saved.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(res.summary.success, 25);
+    assert.equal(res.summary.skipped, 0);
+    assert.equal(res.summary.failed, 0);
+    assert.equal(saved.length, 25);
+
+    // Per-file limit still blocks an oversized entry without truncating valid ones
+    const withOversized = buildStoredZip([
+        { filename: 'Small.json', data: JSON.stringify(book('Small')) },
+        { filename: 'Huge.json', data: JSON.stringify({ name: 'Huge', entries: { 0: { uid: 0, content: 'x'.repeat(2000) } } }) },
+    ]);
+    const overRes = await importWorldbooksSequentially([new File([withOversized], 'mixed.zip', { type: 'application/zip' })], {
+        policy: 'rename',
+        limits: { maxFiles: 1, maxFileBytes: 512, maxTotalBytes: 512 },
+        existingNames: [],
+        saveWorldbook: async (name) => ({ ok: true, name }),
+        yieldBetween: false,
+    });
+    assert.equal(overRes.summary.success, 1);
+    assert.equal(overRes.summary.skipped, 1);
+    assert.match(overRes.results[1].reason, /单文件上限/);
+});
+
+test('exportBatchWorldbooks scope switch defaults to excluding character books and toggles live to all books', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({});
+    panel.bindPanelCallbacks({ getState: () => ({ settings }), onMutation: async () => {} });
+    try {
+        const generalBooks = Array.from({ length: 12 }, (_, i) => `Gen${i + 1}`);
+        const charBooks = Array.from({ length: 40 }, (_, i) => `Char${i + 1}`);
+        const allBooks = [...generalBooks, ...charBooks];
+
+        const dlg = await exportBatchWorldbooks(allBooks, {
+            lowMemory: true,
+            title: '导出全部世界书',
+            scopeOptions: { generalBooks, charBooks },
+        });
+        const scopeGroup = dlg.modal.querySelector('[data-export-scope-group]');
+        const genBtn = dlg.modal.querySelector('[data-export-scope="general"]');
+        const allBtn = dlg.modal.querySelector('[data-export-scope="all"]');
+        const estimate = dlg.modal.querySelector('[data-export-estimate]');
+        const risk = dlg.modal.querySelector('[data-export-risk]');
+
+        assert.ok(scopeGroup);
+        assert.equal(genBtn.classList.contains('is-active'), true);
+        assert.equal(allBtn.classList.contains('is-active'), false);
+        assert.match(estimate.textContent || '', /12/);
+        assert.equal(risk.hidden, true, '12 general books on mobile should not show >30 risk warning');
+
+        // Toggle to include character books (52 total on mobile -> shows risk warning)
+        allBtn.click();
+        assert.equal(allBtn.classList.contains('is-active'), true);
+        assert.equal(genBtn.classList.contains('is-active'), false);
+        assert.match(estimate.textContent || '', /52/);
+        assert.equal(risk.hidden, false);
+        panel.closeSubModal({ all: true, force: true });
+
+        // When no character books exist, scope switch is not rendered
+        const dlgNoChar = await exportBatchWorldbooks(generalBooks, {
+            lowMemory: true,
+            title: '导出全部世界书',
+            scopeOptions: null,
+        });
+        assert.equal(dlgNoChar.modal.querySelector('[data-export-scope-group]'), null);
+        panel.closeSubModal({ all: true, force: true });
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
+});
+
+test('import dialog uses concise summary card and collapsible details; start-batch-export uses spotlight without toast', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({});
+    panel.bindPanelCallbacks({ getState: () => ({ settings }), onMutation: async () => {} });
+    try {
+        const zipFile = new File(
+            [buildStoredZip([{ filename: 'Solo.json', data: JSON.stringify(book('Solo')) }])],
+            'solo.zip',
+            { type: 'application/zip' },
+        );
+        const dlg = await openBatchWorldbookImportDialog([zipFile], { lowMemory: true });
+        const summary = dlg.modal.querySelector('[data-batch-import-summary]');
+        const formCard = dlg.modal.querySelector('[data-batch-import-form]');
+        const details = dlg.modal.querySelector('[data-batch-import-details]');
+        assert.ok(summary);
+        assert.ok(formCard);
+        assert.ok(details);
+        assert.doesNotMatch(dlg.modal.textContent || '', /上限：每批/);
+        assert.doesNotMatch(dlg.modal.textContent || '', /当前按文件名预估/);
+        panel.closeSubModal({ all: true, force: true });
+
+        const pmSrc = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+        assert.doesNotMatch(pmSrc, /已进入批量模式：勾选世界书后点底部/);
+        assert.match(pmSrc, /is-export-spotlight/);
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
+});

@@ -98,10 +98,11 @@ export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
  * Inspect loose JSON files and ZIP archives without decompressing worldbook entries.
  * Only ZIP EOCD/Central Directory and lightweight `_wbo-groups-manifest.json` are read here.
  */
-export async function inspectBatchImportSources(files, limits = getBatchIoLimits()) {
+export async function inspectBatchImportSources(files, limits = getBatchIoLimits(), { autoBatch = false } = {}) {
     const rawFiles = Array.from(files || []);
     const hasZip = rawFiles.some((file) => isZipFile(file));
-    if (!hasZip) {
+    const segmented = Boolean(autoBatch) || hasZip;
+    if (!hasZip && !segmented) {
         const preflight = validateBatchImportFiles(rawFiles, limits);
         return {
             items: preflight.items.map((item) => ({
@@ -119,6 +120,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
             hasGroupManifest: false,
             manifestGroupCount: 0,
             zipCount: 0,
+            autoBatch: false,
         };
     }
 
@@ -135,7 +137,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
             items.push(candidate);
             return;
         }
-        if (index >= limits.maxFiles) {
+        if (!segmented && index >= limits.maxFiles) {
             candidate.status = 'skipped';
             candidate.reason = `超过文件数上限 ${limits.maxFiles}`;
         } else if (!Number.isFinite(Number(candidate.size)) || Number(candidate.size) < 0) {
@@ -144,7 +146,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
         } else if (Number(candidate.size) > limits.maxFileBytes) {
             candidate.status = 'skipped';
             candidate.reason = `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`;
-        } else if (totalBytes + Number(candidate.size) > limits.maxTotalBytes) {
+        } else if (!segmented && totalBytes + Number(candidate.size) > limits.maxTotalBytes) {
             candidate.status = 'skipped';
             candidate.reason = `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
         } else {
@@ -302,6 +304,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
         hasGroupManifest: discoveredGroupNames.size > 0,
         manifestGroupCount: discoveredGroupNames.size,
         zipCount,
+        autoBatch: segmented,
     };
 }
 
@@ -329,7 +332,10 @@ export async function collectBatchOverwriteConflicts(files, existingNames, {
     for (const item of plan.items) {
         if (item.status !== 'ready') continue;
         try {
-            const remaining = Math.min(Number(limits.maxFileBytes) || Infinity, (Number(limits.maxTotalBytes) || Infinity) - actualTotalBytes);
+            const maxFileBytes = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : Infinity;
+            const remaining = plan.autoBatch
+                ? maxFileBytes
+                : Math.min(maxFileBytes, (Number(limits.maxTotalBytes) || Infinity) - actualTotalBytes);
             if (remaining < 0) continue;
             const { payload, byteLength } = await readImportItemPayload(item, { readPayload, maxBytes: remaining });
             actualTotalBytes += byteLength;
@@ -669,6 +675,7 @@ export async function importWorldbooksSequentially(files, {
     existingNames = [],
     groupId = '',
     preflight = null,
+    autoBatch = false,
     readPayload = async (file) => JSON.parse(await file.text()),
     saveWorldbook = saveWorldbookFromImport,
     confirmOverwrite = async () => false,
@@ -678,7 +685,7 @@ export async function importWorldbooksSequentially(files, {
     onProgress = () => {},
     yieldBetween = true,
 } = {}) {
-    const plan = preflight || await inspectBatchImportSources(files, limits);
+    const plan = preflight || await inspectBatchImportSources(files, limits, { autoBatch });
     const reserved = new Set(Array.from(existingNames || [], (name) => String(name ?? '').trim()).filter(Boolean));
     const existingLookup = new Map([...reserved].map((name) => [lowerName(name), name]));
     const results = plan.items.map(({ displayName, filename, status, reason }) => ({
@@ -724,8 +731,10 @@ export async function importWorldbooksSequentially(files, {
         try {
             const maxFileBytes = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : Infinity;
             const maxTotalBytes = Number.isFinite(Number(limits.maxTotalBytes)) ? Number(limits.maxTotalBytes) : Infinity;
-            const remainingBudget = Math.min(maxFileBytes, maxTotalBytes - actualTotalBytes);
-            if (item.kind === 'zip-entry' && remainingBudget < 0) {
+            const remainingBudget = plan.autoBatch
+                ? maxFileBytes
+                : Math.min(maxFileBytes, maxTotalBytes - actualTotalBytes);
+            if (!plan.autoBatch && item.kind === 'zip-entry' && remainingBudget < 0) {
                 result.status = 'skipped';
                 result.reason = `超过批次总体积上限 ${formatBytes(maxTotalBytes)}`;
             }
@@ -821,7 +830,7 @@ export async function importWorldbooksSequentially(files, {
             onProgress({ done, total, currentName: result.name || result.filename, result, results });
             if (yieldBetween) {
                 await new Promise((resolve) => setTimeout(resolve, 0));
-                if (done % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+                if (done % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 30));
             }
         }
     }
@@ -1115,7 +1124,7 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     if (selected.length === 0) return null;
     if (!_callbacks) return null;
     const limits = getBatchIoLimits(lowMemory);
-    const inspection = await inspectBatchImportSources(selected, limits);
+    const inspection = await inspectBatchImportSources(selected, limits, { autoBatch: true });
     const settings = _callbacks.getState()?.settings || {};
     const groups = Array.isArray(settings.groups) ? settings.groups : [];
     const groupOptions = [
@@ -1137,29 +1146,42 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
         }
         return conflicts;
     })();
-    const sourceLead = inspection.zipCount > 0
-        ? `检测到 ${readyCount} 本待导入世界书（来自 ${selected.length} 个文件，含 ${inspection.zipCount} 个 ZIP${inspection.hasGroupManifest ? `，识别到 ${inspection.manifestGroupCount} 个原分组` : ''}）。`
-        : `依次导入 ${selected.length} 个文件。`;
+    const sourceDetailParts = [];
+    if (inspection.zipCount > 0) {
+        sourceDetailParts.push(selected.length === inspection.zipCount ? `来自 ${inspection.zipCount} 个 ZIP` : `来自 ${selected.length} 个文件`);
+    }
+    if (inspection.hasGroupManifest) {
+        sourceDetailParts.push(`含 ${inspection.manifestGroupCount} 个原分组`);
+    }
+    const sourceSuffix = sourceDetailParts.length ? `（${sourceDetailParts.join(' · ')}）` : '';
+    const summaryText = `共 ${readyCount} 本世界书${sourceSuffix}`;
     let running = false;
     const { overlay, modal } = createSubModal('批量导入世界书', `
         <div class="wbo-batch-io-config">
-            <p class="wbo-subtle-tip">${esc(sourceLead)}上限：每批 ${limits.maxFiles} 个、单文件 ${formatBytes(limits.maxFileBytes)}、总计 ${formatBytes(limits.maxTotalBytes)}。超限文件会跳过并记录。</p>
-            <label class="wbo-label">重名处理
-                <select class="wbo-select" data-batch-import-policy>
-                    <option value="rename" selected>自动编号重命名（默认）</option>
-                    <option value="skip">跳过重名</option>
-                    <option value="overwrite">覆盖重名（导入前汇总确认）</option>
-                </select>
-            </label>
-            <label class="wbo-label">导入后分组
-                <select class="wbo-select" data-batch-import-group>${groupOptions}</select>
-            </label>
-            <p class="wbo-subtle-tip">当前按文件名预估 ${conflictCount} 个重名，实际冲突会在逐本读取后复核。</p>
+            <div class="wbo-batch-import-summary" data-batch-import-summary>
+                <span class="wbo-batch-import-summary-main">${esc(summaryText)}</span>
+                ${conflictCount > 0 ? `<span class="wbo-batch-import-conflict-tag">预计 ${conflictCount} 个重名</span>` : ''}
+            </div>
+            <div class="wbo-card wbo-batch-import-card" data-batch-import-form>
+                <label class="wbo-label">重名处理
+                    <select class="wbo-select" data-batch-import-policy>
+                        <option value="rename" selected>自动编号重命名（默认）</option>
+                        <option value="skip">跳过重名</option>
+                        <option value="overwrite">覆盖重名（导入前汇总确认）</option>
+                    </select>
+                </label>
+                <label class="wbo-label">导入后分组
+                    <select class="wbo-select" data-batch-import-group>${groupOptions}</select>
+                </label>
+            </div>
             <div class="wbo-batch-io-progress" data-batch-import-progress hidden></div>
-            <ol class="wbo-batch-io-results" data-batch-import-results hidden></ol>
+            <details class="wbo-batch-io-details" data-batch-import-details hidden>
+                <summary class="wbo-batch-io-details-summary" data-batch-import-details-summary>查看导入明细</summary>
+                <ol class="wbo-batch-io-results" data-batch-import-results></ol>
+            </details>
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
-                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start>开始导入</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${readyCount === 0 && inspection.items.length === 0 ? ' disabled' : ''}>开始导入</button>
             </div>
         </div>
     `, {
@@ -1174,7 +1196,10 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     });
     const start = modal.querySelector('[data-batch-import-start]');
     const close = modal.querySelector('[data-batch-import-close]');
+    const formCard = modal.querySelector('[data-batch-import-form]');
     const progress = modal.querySelector('[data-batch-import-progress]');
+    const details = modal.querySelector('[data-batch-import-details]');
+    const detailsSummary = modal.querySelector('[data-batch-import-details-summary]');
     const resultsEl = modal.querySelector('[data-batch-import-results]');
     const syncClose = () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); };
     let completedSummary = null;
@@ -1188,13 +1213,15 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             const groupId = modal.querySelector('[data-batch-import-group]')?.value || '';
             start.disabled = true;
             close.disabled = true;
+            if (formCard) formCard.hidden = true;
             progress.hidden = false;
-            resultsEl.hidden = false;
+            if (details) details.hidden = true;
             progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits,
                 preflight: inspection,
+                autoBatch: true,
                 existingNames: await fetchLatestWorldbookNamesForConflict() || getWorldNames(),
                 groupId,
                 confirmBatchOverwrite: async (conflicts) => openConfirmDialog({
@@ -1225,9 +1252,10 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                         current.assignments[bookName] = id;
                     }
                 },
-                onProgress: ({ done, total, results: liveResults }) => {
-                    progress.textContent = `正在导入 ${done}/${total}`;
-                    resultsEl.innerHTML = liveResults.map(resultRowHtml).join('');
+                onProgress: ({ done, total, currentName }) => {
+                    progress.textContent = currentName
+                        ? `正在导入 ${done} / ${total} · ${currentName}`
+                        : `正在导入 ${done} / ${total}`;
                 },
                 yieldBetween: true,
             });
@@ -1235,13 +1263,13 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 running = false;
                 start.disabled = false;
                 close.disabled = false;
+                if (formCard) formCard.hidden = false;
                 progress.hidden = true;
-                resultsEl.hidden = true;
+                if (details) details.hidden = true;
                 return;
             }
             const { results, summary } = importResult;
             progress.hidden = false;
-            resultsEl.hidden = false;
             completedSummary = summary;
             completedResults = results;
             const successful = summary.success > 0;
@@ -1251,6 +1279,16 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             }
             progress.textContent = `完成：成功 ${summary.success} 本（重命名 ${summary.renamed}），跳过 ${summary.skipped} 本，失败 ${summary.failed} 本`;
             resultsEl.innerHTML = results.map(resultRowHtml).join('');
+            if (details) {
+                details.hidden = !results.length;
+                details.open = Boolean(summary.failed > 0 || summary.skipped > 0);
+            }
+            if (detailsSummary) {
+                const issues = [];
+                if (summary.failed > 0) issues.push(`失败 ${summary.failed}`);
+                if (summary.skipped > 0) issues.push(`跳过 ${summary.skipped}`);
+                detailsSummary.textContent = `查看 ${results.length} 条导入明细${issues.length ? `（${issues.join(' · ')}）` : ''}`;
+            }
             if (summary.failed > 0 || summary.skipped > 0) {
                 showToast(summary.success > 0 ? 'warning' : 'error', progress.textContent);
             } else if (summary.success > 0) {
@@ -1260,7 +1298,11 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             progress.textContent = completedSummary
                 ? `导入结果：成功 ${completedSummary.success} 本（重命名 ${completedSummary.renamed}），跳过 ${completedSummary.skipped} 本，失败 ${completedSummary.failed} 本；列表刷新或设置保存失败：${String(error?.message || error)}`
                 : `批量导入失败：${String(error?.message || error)}`;
-            if (completedResults.length > 0) resultsEl.innerHTML = completedResults.map(resultRowHtml).join('');
+            if (completedResults.length > 0) {
+                resultsEl.innerHTML = completedResults.map(resultRowHtml).join('');
+                if (details) { details.hidden = false; details.open = true; }
+                if (detailsSummary) detailsSummary.textContent = `查看 ${completedResults.length} 条导入明细`;
+            }
             showToast('warning', progress.textContent);
         } finally {
             running = false;
@@ -1368,22 +1410,48 @@ export function createWorldbookExportSession(bookNames, {
     };
 }
 
-export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMobile(), title = '导出选中世界书' } = {}) {
-    const names = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
-    if (!names.length) return { exported: [], failed: [], error: '请先选择世界书' };
-    const multiple = names.length >= 2;
+export async function exportBatchWorldbooks(bookNames, {
+    lowMemory = isLowMemMobile(),
+    title = '导出选中世界书',
+    scopeOptions = null,
+} = {}) {
+    const allNames = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
+    if (!allNames.length) return { exported: [], failed: [], error: '请先选择世界书' };
+    const generalNames = scopeOptions
+        ? [...new Set(Array.from(scopeOptions.generalBooks || [], name => String(name ?? '').trim()).filter(Boolean))]
+        : allNames;
+    const charNames = scopeOptions
+        ? [...new Set(Array.from(scopeOptions.charBooks || [], name => String(name ?? '').trim()).filter(Boolean))]
+        : [];
+    const hasScopeSwitch = Boolean(scopeOptions) && charNames.length > 0;
+    let currentScope = hasScopeSwitch && generalNames.length > 0 ? 'general' : 'all';
+    const getActiveNames = () => (hasScopeSwitch && currentScope === 'general' ? generalNames : allNames);
+    const initialNames = getActiveNames();
+    const multiple = hasScopeSwitch || allNames.length >= 2;
     let exporting = false;
     let sharing = false;
     let closed = false;
     let session = null;
     let activeVolumes = [];
-    const defaultMode = lowMemory && names.length > 30 ? 'safe' : 'single';
+    const defaultMode = lowMemory && initialNames.length > 30 ? 'safe' : 'single';
     const defaultBatchSize = lowMemory ? 30 : 50;
     const defaultVolumeMb = lowMemory ? 6 : 10;
+    const scopeSwitchHtml = hasScopeSwitch ? `
+                <div class="wbo-batch-export-scope" role="radiogroup" aria-label="导出范围" data-export-scope-group>
+                    <button type="button" class="wbo-batch-export-scope-btn${currentScope === 'general' ? ' is-active' : ''}" data-export-scope="general" aria-pressed="${currentScope === 'general' ? 'true' : 'false'}"${generalNames.length === 0 ? ' disabled' : ''}>
+                        <span class="wbo-batch-export-scope-title">仅通用世界书（不含角色书）</span>
+                        <span class="wbo-batch-export-scope-meta">${generalNames.length} 本</span>
+                    </button>
+                    <button type="button" class="wbo-batch-export-scope-btn${currentScope === 'all' ? ' is-active' : ''}" data-export-scope="all" aria-pressed="${currentScope === 'all' ? 'true' : 'false'}">
+                        <span class="wbo-batch-export-scope-title">全部世界书（含角色书）</span>
+                        <span class="wbo-batch-export-scope-meta">${allNames.length} 本 · 含 ${charNames.length} 本角色书</span>
+                    </button>
+                </div>` : '';
     const { overlay, modal } = createSubModal(title, `
         <div class="wbo-batch-io-export">
             <div class="wbo-batch-export-config" data-batch-export-config${multiple ? '' : ' hidden'}>
-                <p class="wbo-batch-export-lead" data-export-estimate>已选 <strong>${names.length}</strong> 本 · 体积待读取</p>
+                ${scopeSwitchHtml}
+                <p class="wbo-batch-export-lead" data-export-estimate>已选 <strong>${initialNames.length}</strong> 本 · 体积待读取</p>
                 <div class="wbo-batch-export-modes" role="radiogroup" aria-label="导出方式">
                     <label class="wbo-batch-export-option${defaultMode === 'single' ? ' is-selected' : ''}" data-export-option="single">
                         <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="single" data-export-mode="single"${defaultMode === 'single' ? ' checked' : ''}>
@@ -1515,9 +1583,17 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         return Number.isFinite(parsed) && parsed >= 1 ? Math.min(200, Math.floor(parsed)) : defaultVolumeMb;
     };
     const updateConfig = () => {
+        const activeNames = getActiveNames();
         const currentMode = mode();
         const isSafe = currentMode === 'safe';
         const isVolume = currentMode === 'volume';
+        for (const scopeKey of ['general', 'all']) {
+            const btn = find(`[data-export-scope="${scopeKey}"]`);
+            if (btn) {
+                btn.classList.toggle('is-active', currentScope === scopeKey);
+                btn.setAttribute('aria-pressed', currentScope === scopeKey ? 'true' : 'false');
+            }
+        }
         for (const opt of ['single', 'safe', 'volume']) {
             find(`[data-export-option="${opt}"]`)?.classList.toggle('is-selected', currentMode === opt);
         }
@@ -1527,21 +1603,23 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         if (volumeCustom) volumeCustom.hidden = !isVolume || volumeSelect?.value !== 'custom';
         const batchSize = readBatchSize();
         const volumeMb = readVolumeLimitMb();
-        const batchCount = sliceWorldbookExportBatches(names, batchSize).length;
+        const batchCount = sliceWorldbookExportBatches(activeNames, batchSize).length;
         if (estimateEl) {
-            const plan = isSafe
-                ? (batchCount > 1 ? `预计分 ${batchCount} 批导出（每批 ${batchSize} 本）` : '预计 1 批导出')
-                : isVolume
-                    ? `按单卷 ${volumeMb} MB 自动分卷`
-                    : '合并为 1 个 ZIP';
-            estimateEl.innerHTML = `已选 <strong>${names.length}</strong> 本 · 体积待读取 · ${esc(plan)}`;
+            const plan = activeNames.length <= 1
+                ? '单本 JSON 导出'
+                : isSafe
+                    ? (batchCount > 1 ? `预计分 ${batchCount} 批导出（每批 ${batchSize} 本）` : '预计 1 批导出')
+                    : isVolume
+                        ? `按单卷 ${volumeMb} MB 自动分卷`
+                        : '合并为 1 个 ZIP';
+            estimateEl.innerHTML = `已选 <strong>${activeNames.length}</strong> 本 · 体积待读取 · ${esc(plan)}`;
         }
         if (riskEl) {
-            if (lowMemory && !isSafe && names.length > 30) {
+            if (lowMemory && !isSafe && activeNames.length > 30) {
                 riskEl.hidden = false;
                 riskEl.classList.remove('is-info');
-                riskEl.textContent = `一次读取 ${names.length} 本在移动端（尤其 iOS）有较高概率因内存不足触发白屏或闪退，建议改用「按本数分批导出」。`;
-            } else if (!lowMemory && names.length > 200) {
+                riskEl.textContent = `一次读取 ${activeNames.length} 本在移动端（尤其 iOS）有较高概率因内存不足触发白屏或闪退，建议改用「按本数分批导出」。`;
+            } else if (!lowMemory && activeNames.length > 200) {
                 riskEl.hidden = false;
                 riskEl.classList.add('is-info');
                 riskEl.textContent = '数量较多，打包可能需要数秒。';
@@ -1551,8 +1629,18 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                 riskEl.textContent = '';
             }
         }
+        start.disabled = activeNames.length === 0;
         start.textContent = isSafe && batchCount > 1 ? `开始导出第 1 / ${batchCount} 批` : '开始导出';
     };
+    config.addEventListener('click', (ev) => {
+        const scopeBtn = ev.target instanceof Element ? ev.target.closest('[data-export-scope]') : null;
+        if (!scopeBtn || scopeBtn.disabled) return;
+        const nextScope = scopeBtn.getAttribute('data-export-scope');
+        if (nextScope === 'general' || nextScope === 'all') {
+            currentScope = nextScope;
+            updateConfig();
+        }
+    });
     config.addEventListener('change', updateConfig);
     config.addEventListener('input', updateConfig);
     updateConfig();
@@ -1573,14 +1661,16 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         volumesEl.hidden = true;
         details.hidden = true;
         list.innerHTML = '';
-        const selectedMode = multiple ? mode() : 'single';
-        const includeGroupManifest = multiple && Boolean(find('[data-export-include-groups]')?.checked);
+        const activeNames = getActiveNames();
+        const isMultiExport = activeNames.length >= 2;
+        const selectedMode = isMultiExport ? mode() : 'single';
+        const includeGroupManifest = isMultiExport && Boolean(find('[data-export-include-groups]')?.checked);
         const groupMetadata = includeGroupManifest ? (_callbacks?.getState?.()?.settings || null) : null;
-        session ||= createWorldbookExportSession(names, {
+        session ||= createWorldbookExportSession(activeNames, {
             mode: selectedMode,
             batchSize: readBatchSize(),
             volumeLimitMb: readVolumeLimitMb(),
-            compact: multiple && find('[data-export-compact]').checked,
+            compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
             includeGroupManifest,
             groupMetadata,
             limits: getBatchIoLimits(lowMemory),

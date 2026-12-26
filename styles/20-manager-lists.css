@@ -2121,6 +2121,7 @@
     flex: 0 1 auto !important;
 }
 
+.wbo-batch-io-config > .wbo-modal-footer,
 .wbo-batch-io-export > .wbo-modal-footer {
     margin: 4px 0 0;
     padding: 10px 0 0;
@@ -2201,4 +2202,132 @@
     background: var(--wbo-accent-soft, transparent) !important;
     border-color: var(--wbo-accent) !important;
     color: var(--wbo-accent) !important;
+}
+
+.wbo-batch-import-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-surface);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.wbo-batch-import-summary-main {
+    font-weight: 600;
+    color: var(--wbo-fg);
+}
+
+.wbo-batch-import-conflict-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--wbo-accent);
+    background: var(--wbo-accent-soft, color-mix(in srgb, var(--wbo-accent) 12%, transparent));
+}
+
+.wbo-batch-import-card {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-surface);
+}
+
+.wbo-batch-import-card[hidden] {
+    display: none !important;
+}
+
+.wbo-batch-export-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 4px;
+    border-radius: 12px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated, var(--wbo-surface));
+}
+
+.wbo-batch-export-scope-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    min-width: 0;
+}
+
+.wbo-batch-export-scope-btn:hover:not(:disabled):not(.is-active) {
+    color: var(--wbo-fg);
+    background: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
+}
+
+.wbo-batch-export-scope-btn.is-active {
+    background: var(--wbo-surface);
+    border-color: var(--wbo-accent);
+    color: var(--wbo-fg);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.wbo-batch-export-scope-title {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.wbo-batch-export-scope-meta {
+    font-size: 11px;
+    color: var(--wbo-fg-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.wbo-batch-export-scope-btn.is-active .wbo-batch-export-scope-meta {
+    color: var(--wbo-accent);
+}
+
+@media (max-width: 420px) {
+    .wbo-batch-export-scope {
+        grid-template-columns: 1fr;
+    }
+}
+
+@keyframes wbo-export-spotlight-pulse {
+    0% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--wbo-accent) 55%, transparent);
+        border-color: var(--wbo-accent);
+    }
+    40% {
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--wbo-accent) 26%, transparent);
+        border-color: var(--wbo-accent);
+    }
+    75% {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--wbo-accent) 18%, transparent);
+        border-color: var(--wbo-accent);
+    }
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+.wbo-manager-modal #wbo-batch-export-btn.is-export-spotlight {
+    border-color: var(--wbo-accent) !important;
+    color: var(--wbo-accent) !important;
+    opacity: 1 !important;
+    animation: wbo-export-spotlight-pulse 1.6s ease-out 1;
 }

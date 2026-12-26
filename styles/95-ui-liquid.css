@@ -704,6 +704,29 @@
     background: var(--wbo-liquid-seg-track);
     color: var(--wbo-fg-muted);
 }
+.wbo-modal.wbo-ui-liquid .wbo-batch-import-summary,
+.wbo-modal.wbo-ui-liquid .wbo-batch-import-card {
+    background: var(--wbo-liquid-card-bg) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
+    border-radius: var(--wbo-liquid-row-radius) !important;
+    box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-batch-export-scope {
+    background: var(--wbo-liquid-seg-track) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
+    box-shadow: var(--wbo-liquid-input-shadow);
+}
+.wbo-modal.wbo-ui-liquid .wbo-batch-export-scope-btn {
+    border-radius: 9px !important;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-batch-export-scope-btn.is-active {
+    background: var(--wbo-liquid-card-bg-strong) !important;
+    border-color: var(--wbo-liquid-selected-edge) !important;
+    box-shadow: var(--wbo-liquid-seg-on-shadow) !important;
+}
 .wbo-modal.wbo-ui-liquid .wbo-batch-export-subcard {
     background: var(--wbo-liquid-card-bg) !important;
     border-color: var(--wbo-liquid-card-border) !important;
