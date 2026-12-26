@@ -220,16 +220,23 @@
     padding-inline: 8px;
 }
 .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-footer, .wbo-dedup-footer,
-    .wbo-stitch-draft-footer, .wbo-acc-editor-footer, .wbo-ai-footer
+    .wbo-modal-footer, .wbo-footer-pair, .wbo-modal-footer.wbo-pinned-footer,
+    .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer,
+    .wbo-dedup-footer, .wbo-stitch-draft-footer, .wbo-acc-editor-footer, .wbo-ai-footer
+),
+.wbo-modal.wbo-ui-liquid[data-wbo-palette="host"]:is(.wbo-theme-light, .wbo-theme-dark) :is(
+    .wbo-modal-footer.wbo-pinned-footer,
+    .wbo-modal-body:not(.wbo-pinned-body) > .wbo-modal-footer
 ) {
-    background: var(--wbo-liquid-footer-bg) !important;
+    background: transparent !important;
     border-top-color: var(--wbo-liquid-hairline) !important;
-    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    box-shadow: none !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-dedup-topbar, .wbo-stitch-win-chrome
-) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-stitch-win-close) {
+) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-stitch-win-close),
+.wbo-es-overlay .wbo-modal.wbo-ui-liquid .wbo-modal-header .wbo-modal-close,
+.wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max {
     border-radius: 999px !important;
     background: transparent !important;
     border-color: transparent !important;
@@ -239,7 +246,9 @@
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-dedup-topbar, .wbo-stitch-win-chrome
-) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-stitch-win-close):is(:hover, :focus-visible) {
+) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-stitch-win-close):is(:hover, :focus-visible),
+.wbo-es-overlay .wbo-modal.wbo-ui-liquid .wbo-modal-header .wbo-modal-close:is(:hover, :focus-visible),
+.wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max:is(:hover, :focus-visible) {
     background: var(--wbo-liquid-icon-hover) !important;
     color: var(--wbo-liquid-title-ink) !important;
 }
@@ -254,13 +263,45 @@
     border-color: transparent !important;
     box-shadow: none !important;
 }
+/* Class A layout wrappers & Class B nested inner washes -> strictly transparent (3-layer rule) */
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-mgr-subbar, .wbo-mgr-header-tools, .wbo-modal-body,
-    .wbo-dedup-body, .wbo-stitch-projects-body, .wbo-pinned-tabs-bar,
-    .wbo-dedup-root, .wbo-stitch-root, .wbo-diffview-root
+    .wbo-pinned-tabs-bar, .wbo-mgr-es-box, .wbo-entry-search-hint-bar,
+    .wbo-qe-head, .wbo-db-status, .wbo-db-empty, .wbo-db-runtime-hint,
+    .wbo-db-cleanup-preview, .wbo-inline-group-create,
+    .wbo-cov-tab-bar, .wbo-cov-panes, .wbo-cov-table-head, .wbo-cov-multi-tip,
+    .wbo-cov-pane-note, .wbo-cov-orphan-bar, .wbo-cov-shared-note, .wbo-cov-drawer,
+    .wbo-cov-action-strip, .wbo-cov-shared-book-head, .wbo-external-ai-drawer,
+    .wbo-collapse-box, .wbo-preview-group-sec, .wbo-preview-group-head,
+    .wbo-ai-pick-sec-head, .wbo-scan-summary, .wbo-real-hint,
+    .wbo-cmb-live-row, .wbo-cmb-name-bar, .wbo-ai-save-preset-bar,
+    .wbo-diff-table thead, .wbo-cov-unbound-table thead,
+    .wbo-sens-confirm-bar, .wbo-sens-result-bar, .wbo-acc-find-row,
+    .wbo-acc-find-bar, .wbo-acc-meta-details, .wbo-acc-more-bar,
+    .wbo-cmb-pick-list .wbo-cmb-sec-toggle,
+    .wbo-settings-filter-row, .wbo-replace-section-diff, .wbo-replace-section-group,
+    .wbo-replace-stitch-filters, .wbo-replace-pair-list, .wbo-replace-script-secondary-list,
+    .wbo-replace-db-skip-note, .wbo-replace-confirm-choices,
+    .wbo-es-results, .wbo-es-book-meta, .wbo-es-entry-body, .wbo-es-meta-label,
+    .wbo-es-entry-body-scroll, .wbo-tok-filter-group, .wbo-tok-entry-preview,
+    .wbo-dedup-body, .wbo-stitch-projects-body, .wbo-dedup-root, .wbo-stitch-root,
+    .wbo-diffview-root, .wbo-stitch-sel-bar, .wbo-stitch-status-strip,
+    .wbo-stitch-group-body, .wbo-stitch-split-bar, .wbo-diffview-meta-editor,
+    .wbo-diffview-mobile-divider, .wbo-diffview-pending-preview-wrap, .wbo-diffview-col-pick-wrap,
+    .wbo-dedup-sec-bar, .wbo-dedup-rebind-row, .wbo-stitch-proj-list,
+    .wbo-stai-status:not(.is-error), .wbo-stai-empty-note, .wbo-stai-var-section:not(.is-alert),
+    .wbo-stai-toggle-row, .wbo-stai-action-card, .wbo-stai-cand-group,
+    .wbo-acc-item.is-expanded > .wbo-acc-row,
+    .wbo-preview-entry, .wbo-gm-row, .wbo-undo-row, .wbo-ai-prop-row:not(.is-redo),
+    .wbo-eb-row, .wbo-import-conflict-row
 ),
-.wbo-modal.wbo-ui-liquid[data-wbo-palette="host"]:is(.wbo-theme-light, .wbo-theme-dark) :is(.wbo-mgr-subbar, .wbo-pinned-tabs-bar) {
+.wbo-modal.wbo-ui-liquid[data-wbo-palette="host"]:is(.wbo-theme-light, .wbo-theme-dark) :is(
+    .wbo-mgr-subbar, .wbo-pinned-tabs-bar, .wbo-preview-group-head
+),
+.wbo-es-overlay .wbo-modal.wbo-ui-liquid :is(.wbo-es-results, .wbo-es-book-meta, .wbo-es-entry-body-scroll),
+.wbo-modal.wbo-ui-liquid.wbo-replace-confirm-modal .wbo-replace-confirm-choices {
     background: transparent !important;
+    box-shadow: none !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-mgr-subbar, .wbo-acc-toolbar, .wbo-acc-find-bar,
@@ -369,7 +410,7 @@
     border-top: 1px solid var(--wbo-liquid-row-divider) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-row {
-    background: var(--wbo-liquid-row-bg) !important;
+    background: transparent !important;
     border-radius: 0 !important;
     border-color: transparent !important;
     transition: background-color 0.14s ease;
@@ -385,7 +426,9 @@
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-card, .wbo-preview-group, .wbo-bind-card,
-    .wbo-es-book-card, .wbo-es-entry-body-scroll,
+    .wbo-cov-card, .wbo-scope-card, .wbo-db-option-card,
+    .wbo-import-preview-card, .wbo-cov-row-wrap.wbo-cov-shared-card, .wbo-stai-card,
+    .wbo-es-book-card,
     .wbo-tok-book-card, .wbo-tok-summary,
     .wbo-dedup-card, .wbo-diffview-confirm-card,
     .wbo-replace-pair-card, .wbo-replace-content-card, .wbo-replace-setting-card,
@@ -814,7 +857,7 @@
 .wbo-modal.wbo-ui-liquid .wbo-book-preview {
     margin: 0 !important;
     padding: 8px 10px 10px !important;
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 3%, transparent) !important;
+    background: transparent !important;
     border: none !important;
     border-top: 1px solid var(--wbo-liquid-hairline) !important;
     border-radius: 0 !important;
@@ -840,8 +883,9 @@
     box-shadow: inset 0 0 0 1px var(--wbo-liquid-selected-edge) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-batch-bar {
-    background: var(--wbo-liquid-footer-bg) !important;
+    background: transparent !important;
     border-color: var(--wbo-liquid-hairline) !important;
+    box-shadow: none !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-batch-bar button {
     border-radius: var(--wbo-r-control) !important;
