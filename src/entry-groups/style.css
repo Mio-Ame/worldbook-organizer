@@ -2419,7 +2419,7 @@
     background-image: linear-gradient(var(--weg-bg), var(--weg-bg));
     border: 1px solid var(--weg-border-strong);
     border-radius: 12px;
-    box-shadow: 0 12px 32px color-mix(in srgb, var(--weg-fg) 18%, transparent);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.30);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -3593,12 +3593,12 @@
     --weg-liq-icon-ink: #475569;
     --weg-liq-sticky-base: #f8fbfe;
     --weg-liq-sticky-tint: 6%;
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 52%, #f4f7fb);
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 28%, rgba(246, 248, 252, 0.56));
     --weg-liq-shell-glow: linear-gradient(
-        155deg,
-        color-mix(in srgb, var(--weg-liq-accent) 10%, rgba(255, 255, 255, 0.72)) 0%,
-        rgba(255, 255, 255, 0.62) 48%,
-        color-mix(in srgb, var(--weg-liq-accent) 7%, rgba(235, 243, 251, 0.68)) 100%
+        150deg,
+        color-mix(in srgb, var(--weg-liq-accent) 9%, rgba(255, 255, 255, 0.24)) 0%,
+        rgba(255, 255, 255, 0.28) 50%,
+        color-mix(in srgb, var(--weg-liq-accent) 5%, rgba(246, 248, 252, 0.20)) 100%
     );
     --weg-liq-header-bg: linear-gradient(
         180deg,
@@ -3877,3 +3877,42 @@
 .weg-floating-menu.weg-ui-liquid .weg-floating-menu-item:hover {
     background: var(--weg-liq-icon-hover) !important;
 }
+
+/* Chrono-style anti-mistap close separation & frosted glass shell for Entry Groups */
+.weg-header-actions > .weg-close-btn:not(:first-child) {
+    position: relative;
+    margin-inline-start: 10px !important;
+}
+
+.weg-header-actions > .weg-close-btn:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -7px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--weg-fg) 14%, transparent);
+    pointer-events: none;
+}
+
+.weg-modal.weg-ui-liquid {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 52%, rgba(16, 21, 30, 0.72));
+}
+
+.weg-modal.weg-ui-liquid.weg-theme-light {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 28%, rgba(246, 248, 252, 0.56));
+    --weg-liq-card-bg: rgba(255, 255, 255, 0.62);
+    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.76);
+    --weg-liq-row-bg: rgba(255, 255, 255, 0.46);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .weg-modal.weg-ui-liquid,
+    .weg-modal.weg-ui-liquid .weg-submodal-card,
+    .weg-floating-menu.weg-ui-liquid {
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+    }
+}
+

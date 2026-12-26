@@ -123,7 +123,7 @@
     border: 1px solid var(--wbo-border);
     border-radius: 10px;
     background: var(--wbo-surface);
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--wbo-fg) 14%, transparent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 
 .wbo-mgr-tools-menu-items {
@@ -1620,18 +1620,9 @@
     opacity: 1 !important;
 }
 
+/* Chrono-style invisible bottom-right resize hit area: hide visible corner glyph while keeping drag-resize active */
 .wbo-touch-window > .wbo-resize-se::after {
-    content: '';
-    position: absolute;
-    right: 4px;
-    bottom: 4px;
-    width: 10px;
-    height: 10px;
-    border-right: 1px solid currentColor;
-    border-bottom: 1px solid currentColor;
-    border-bottom-right-radius: 3px;
-    color: var(--wbo-fg-muted);
-    pointer-events: none;
+    content: none;
 }
 
 .wbo-touch-window[data-wbo-hide-resize-icon] > .wbo-resize-se::after {
@@ -1749,4 +1740,83 @@
     .wbo-modal:not([data-wbo-phone]) .wbo-group-drag-handle:hover {
         opacity: 1;
     }
+}
+
+.wbo-modal.wbo-theme-dark .wbo-mgr-tools-menu {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+
+/* Prevent Tauri/mobile fullscreen-window surface from stretching compact export/import dialogs */
+.wbo-modal.wbo-batch-io-modal.is-auto-height,
+.wbo-modal.wbo-batch-io-modal.is-auto-height[data-tt-mobile-surface] {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: min(78dvh, 580px) !important;
+}
+
+.wbo-batch-io-modal .wbo-modal-body {
+    flex: 0 1 auto !important;
+}
+
+.wbo-batch-io-export > .wbo-modal-footer {
+    margin: 4px 0 0;
+    padding: 10px 0 0;
+    background: transparent !important;
+    border-top: 1px solid var(--wbo-border);
+    box-shadow: none !important;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.wbo-batch-io-volumes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 30vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+.wbo-batch-io-volume-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-border);
+    background: var(--wbo-surface);
+}
+
+.wbo-batch-io-volume-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.wbo-batch-io-volume-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wbo-fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-batch-io-volume-sub {
+    font-size: 11.5px;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-batch-io-volume-btn {
+    flex-shrink: 0;
+}
+
+.wbo-batch-io-volume-btn.is-done {
+    border-color: var(--wbo-accent) !important;
+    color: var(--wbo-accent) !important;
 }

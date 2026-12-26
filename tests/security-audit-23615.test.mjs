@@ -362,7 +362,7 @@ test('P1-8 & P1-9: single-layer dropdown sticky headers, decoupled enhanced sele
     assert.match(secHeadRule[1], /backdrop-filter:\s*none !important;/);
     assert.doesNotMatch(supportsBlock[1], /\.wbo-mp-popover\[data-wbo-palette="host"\] #wbo-mp-list \.wbo-mp-sec-head/);
 
-    const respLines = read('styles/60-responsive-media.css').split(/\r?\n/).slice(580, 700).join('\n');
+    const respLines = read('styles/60-responsive-media.css').split(/\r?\n/).slice(594, 714).join('\n');
     assert.doesNotMatch(respLines, /\.gr-|#gr-global-dropdown-container/);
     assert.doesNotMatch(respLines, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 

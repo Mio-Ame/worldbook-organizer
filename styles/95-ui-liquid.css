@@ -27,13 +27,13 @@
     --wbo-liquid-seg-on-ink: #f8fafc;
     --wbo-liquid-seg-on-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
-    /* Luminous Obsidian Glass */
-    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-bg) 86%, #0b0e15);
-    --wbo-liquid-shell-glow: radial-gradient(
-        125% 70% at 14% 0%,
-        color-mix(in srgb, var(--wbo-liquid-accent) 20%, transparent) 0%,
-        color-mix(in srgb, var(--wbo-liquid-accent) 7%, transparent) 44%,
-        transparent 76%
+    /* Chrono-inspired Translucent Obsidian Glass */
+    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-bg) 52%, rgba(16, 21, 30, 0.72));
+    --wbo-liquid-shell-glow: linear-gradient(
+        150deg,
+        color-mix(in srgb, var(--wbo-liquid-accent) 16%, rgba(255, 255, 255, 0.06)) 0%,
+        rgba(255, 255, 255, 0.03) 48%,
+        color-mix(in srgb, var(--wbo-liquid-accent) 6%, rgba(10, 14, 22, 0.14)) 100%
     );
     --wbo-liquid-header-bg: linear-gradient(
         180deg,
@@ -91,13 +91,13 @@
     --wbo-liquid-seg-on-ink: var(--wbo-liquid-accent);
     --wbo-liquid-seg-on-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), inset 0 1px 0 #ffffff;
 
-    /* Luminous Crystal Shell */
-    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-bg) 52%, #f4f7fb);
+    /* Chrono-inspired Translucent Crystal Shell */
+    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-bg) 28%, rgba(246, 248, 252, 0.56));
     --wbo-liquid-shell-glow: linear-gradient(
-        155deg,
-        color-mix(in srgb, var(--wbo-liquid-accent) 10%, rgba(255, 255, 255, 0.72)) 0%,
-        rgba(255, 255, 255, 0.62) 48%,
-        color-mix(in srgb, var(--wbo-liquid-accent) 7%, rgba(235, 243, 251, 0.68)) 100%
+        150deg,
+        color-mix(in srgb, var(--wbo-liquid-accent) 9%, rgba(255, 255, 255, 0.24)) 0%,
+        rgba(255, 255, 255, 0.28) 50%,
+        color-mix(in srgb, var(--wbo-liquid-accent) 5%, rgba(246, 248, 252, 0.20)) 100%
     );
     --wbo-liquid-header-bg: linear-gradient(
         180deg,
@@ -109,11 +109,11 @@
         rgba(248, 250, 253, 0.84) 0%,
         rgba(240, 245, 250, 0.94) 100%
     );
-    --wbo-liquid-card-bg: rgba(255, 255, 255, 0.74);
-    --wbo-liquid-card-bg-strong: rgba(255, 255, 255, 0.86);
-    --wbo-liquid-row-bg: rgba(255, 255, 255, 0.56);
-    --wbo-liquid-btn-bg: rgba(255, 255, 255, 0.72);
-    --wbo-liquid-btn-hover: rgba(255, 255, 255, 0.94);
+    --wbo-liquid-card-bg: rgba(255, 255, 255, 0.62);
+    --wbo-liquid-card-bg-strong: rgba(255, 255, 255, 0.76);
+    --wbo-liquid-row-bg: rgba(255, 255, 255, 0.46);
+    --wbo-liquid-btn-bg: rgba(255, 255, 255, 0.64);
+    --wbo-liquid-btn-hover: rgba(255, 255, 255, 0.86);
     --wbo-liquid-input-bg: rgba(15, 23, 42, 0.045);
     --wbo-liquid-input-border: rgba(15, 23, 42, 0.065);
     --wbo-liquid-seg-track: rgba(15, 23, 42, 0.055);
@@ -451,7 +451,7 @@
 
 .wbo-manager-modal.wbo-ui-liquid :is(.wbo-book-row.is-active, .wbo-book-item.is-active > .wbo-book-row) {
     position: relative;
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 10%, var(--wbo-liquid-card-bg-strong)) !important;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 11%, var(--wbo-liquid-card-bg-strong)) !important;
     border-left-color: transparent !important;
     box-shadow: none !important;
 }
@@ -466,8 +466,12 @@
     height: 48%;
     max-height: 20px;
     border-radius: var(--wbo-r-control);
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 68%, var(--wbo-liquid-sticky-base));
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 78%, var(--wbo-liquid-sticky-base));
     pointer-events: none;
+}
+
+.wbo-manager-modal.wbo-ui-liquid .wbo-group .wbo-book-row:hover {
+    background-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 8%, var(--wbo-liquid-card-bg-strong)) !important;
 }
 
 /* Recessed Segmented Control Tracks (Stitch, Replace, Token, Dedup, Settings) */
@@ -789,8 +793,8 @@
 
 /* Expanded book inline entry drawer: eliminate box-in-box grey borders & square sort trigger */
 .wbo-modal.wbo-ui-liquid .wbo-book-preview {
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 4%, var(--wbo-liquid-row-bg)) !important;
-    border-top: 1px solid var(--wbo-liquid-row-divider) !important;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 6%, var(--wbo-liquid-row-bg)) !important;
+    border-top: 1px solid color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 14%, var(--wbo-liquid-row-divider)) !important;
     border-left: none !important;
     border-radius: 0 0 14px 14px !important;
     margin: 0 8px 8px !important;
@@ -845,3 +849,79 @@
 .wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-win-chrome {
     background: var(--wbo-liquid-header-bg) var(--wbo-liquid-sticky-base) !important;
 }
+
+/* ---------- 11. Flush Expanded Entry Headers (No Notched Corners), Group Color Tint & Floating Toolbox ---------- */
+/* Accordion entry cards: clip header flush to 16px card corners so expanded rows never show notched bottom corners */
+.wbo-modal.wbo-ui-liquid .wbo-acc-item {
+    overflow: hidden !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item > .wbo-acc-row {
+    border-radius: 0 !important;
+    border-color: transparent !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item > .wbo-acc-row:hover {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 7%, var(--wbo-liquid-card-bg-strong)) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item.is-expanded {
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 28%, var(--wbo-liquid-card-border)) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item.is-expanded > .wbo-acc-row {
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 11%, var(--wbo-liquid-card-bg-strong)) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 18%, var(--wbo-liquid-hairline)) !important;
+    border-radius: 0 !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item.is-expanded > .wbo-acc-body,
+.wbo-modal.wbo-ui-liquid .wbo-acc-item.is-expanded .wbo-acc-editor {
+    background: transparent !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-item :is(textarea.wbo-textarea, .wbo-acc-textarea) {
+    border-radius: 12px !important;
+    background: var(--wbo-liquid-input-bg) !important;
+    border-color: var(--wbo-liquid-input-border) !important;
+}
+
+/* Stitch expanded entry rows & inline panels: seamless flush join with zero notched corners */
+.wbo-modal.wbo-ui-liquid .wbo-stitch-entry-wrap.is-expanded > .wbo-stitch-entry-row {
+    border-radius: var(--wbo-liquid-row-radius) var(--wbo-liquid-row-radius) 0 0 !important;
+    border-bottom-color: var(--wbo-liquid-hairline) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-stitch-inline-panel {
+    border-radius: 0 0 var(--wbo-liquid-row-radius) var(--wbo-liquid-row-radius) !important;
+    border-top: none !important;
+}
+
+/* Floating toolbox flyout inside Manager: cohesive Liquid Glass surface instead of classic solid box */
+.wbo-manager-modal.wbo-ui-liquid .wbo-mgr-floating-tools {
+    border-radius: 18px !important;
+    border-color: var(--wbo-liquid-card-border) !important;
+    background-color: var(--wbo-liquid-sticky-base) !important;
+    background-image: var(--wbo-liquid-shell-glow) !important;
+    box-shadow: var(--wbo-liquid-window-shadow) !important;
+}
+
+/* ---------- Chrono-style Translucent Frosted Glass Surface & Close Button Separation ---------- */
+.wbo-modal.wbo-ui-liquid .wbo-modal-header-actions > .wbo-modal-close {
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-modal-header-actions > .wbo-modal-close:is(:hover, :active) {
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 15%, transparent) !important;
+    color: var(--wbo-danger, #c53030) !important;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .wbo-modal.wbo-ui-liquid:not(.wbo-mp-popover):not(.wbo-vis-popover),
+    .wbo-modal.wbo-ui-liquid .wbo-mgr-floating-tools,
+    :is(.wbo-diag-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid {
+        backdrop-filter: blur(28px) saturate(185%);
+        -webkit-backdrop-filter: blur(28px) saturate(185%);
+    }
+}
+

@@ -39,6 +39,7 @@ import {
     getActiveGlobalWorldSet,
     getCharactersInMemory,
     getCurrentEditorWorldName,
+    getWorldNames,
     showToast,
 } from './host.js';
 import {
@@ -631,6 +632,14 @@ function openManagerModal() {
                             <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书">
                                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>
                                 <span>导入</span>
+                            </button>
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-export-btn" data-manager-static-tool="export" data-action="start-batch-export" role="menuitem" title="进入批量勾选模式并导出选中的世界书">
+                                <i class="fa-solid fa-file-export" aria-hidden="true"></i>
+                                <span>导出</span>
+                            </button>
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-export-all-btn" data-manager-static-tool="export-all" data-action="export-all-worldbooks" role="menuitem" title="一键导出全部世界书（超限时自动分卷打包）">
+                                <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
+                                <span>导出全部</span>
                             </button>
                             <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关">
                                 ${wboIcon('bar-chart-3', 13)}
@@ -1347,6 +1356,33 @@ function openManagerModal() {
             }
             case 'batch-import': {
                 modal.querySelector('#wbo-batch-import-input')?.click();
+                break;
+            }
+            case 'start-batch-export': {
+                if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('进入批量导出'))) return;
+                if (!_batchMode) {
+                    cancelBatchSelectionDomSync();
+                    _batchMode = true;
+                    _lastModalListSig = null;
+                    syncBatchBarUi();
+                    renderManagerGroupsListOnly();
+                }
+                showToast('info', '已进入批量模式：勾选世界书后点底部「导出选中」即可打包下载');
+                break;
+            }
+            case 'export-all-worldbooks': {
+                const allBooks = [...new Set(Array.from(getWorldNames() || [], (n) => String(n ?? '').trim()).filter(Boolean))];
+                if (allBooks.length === 0) {
+                    showToast('info', '当前没有可导出的世界书');
+                    break;
+                }
+                const ok = await openConfirmDialog({
+                    title: '一键导出全部世界书',
+                    message: `即将导出全部 ${allBooks.length} 本世界书。体积较大时会自动拆分为多个安全大小的 ZIP 分卷以便保存。`,
+                    confirmText: `导出全部（${allBooks.length} 本）`,
+                });
+                if (!ok) break;
+                await exportBatchWorldbooks(allBooks, { title: '导出全部世界书' });
                 break;
             }
             case 'batch-export': {

@@ -549,6 +549,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     existingNames = undefined,
     onProgress = () => {},
     yieldBetween = true,
+    splitVolumes = false,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -559,9 +560,28 @@ export async function exportWorldbooksSequentially(bookNames, {
     const used = new Set();
     const exported = [];
     const failed = [];
+    const volumeBuckets = [];
+    let currentBucket = [];
+    let currentBucketBytes = 0;
+    let currentBucketOverhead = 22;
     let totalBytes = 0;
     let zipOverhead = names.length === 1 ? 0 : 22;
     let zipLimitFailure = '';
+
+    const flushCurrentBucket = () => {
+        if (currentBucket.length === 0) return;
+        const { parts, totalSize } = buildStoredZipParts(currentBucket, { maxBytes: limits.maxZipBytes });
+        volumeBuckets.push({
+            kind: 'zip',
+            blob: new Blob(parts, { type: 'application/zip' }),
+            count: currentBucket.length,
+            bytes: totalSize,
+        });
+        currentBucket = [];
+        currentBucketBytes = 0;
+        currentBucketOverhead = 22;
+    };
+
     for (let index = 0; index < names.length; index += 1) {
         const name = names[index];
         let reservedFilename = '';
@@ -573,29 +593,61 @@ export async function exportWorldbooksSequentially(bookNames, {
             const limit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
             const perFileLimit = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : limit;
             reservedFilename = allocateSafeExportFilename(name, used, '.json');
-            const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + 76 + (utf8ByteLength(reservedFilename) * 2);
-            const archiveBudget = limit - totalBytes - nextZipOverhead;
-            const serializationLimit = Math.min(perFileLimit, archiveBudget);
-            const limitMessage = names.length === 1
-                ? `导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`
-                : archiveBudget < perFileLimit
-                    ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
-                    : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
-            if (serializationLimit < 0) throw new Error(limitMessage);
-            const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage });
-            const bytes = new TextEncoder().encode(text);
-            const nextTotalBytes = totalBytes + bytes.byteLength;
-            if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
-            if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
-            totalBytes = nextTotalBytes;
-            zipOverhead = nextZipOverhead;
-            exported.push({ filename: reservedFilename, data: bytes });
-            reservedFilename = '';
+            const entryOverhead = 76 + (utf8ByteLength(reservedFilename) * 2);
+
+            if (splitVolumes && names.length > 1) {
+                const text = serializeWorldbookJson(payload, {
+                    maxBytes: perFileLimit,
+                    limitMessage: `单本世界书超过上限 ${formatBytes(perFileLimit)}`,
+                });
+                const bytes = new TextEncoder().encode(text);
+                if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
+                const singleEntryZipSize = 22 + entryOverhead + bytes.byteLength;
+                if (singleEntryZipSize > limits.maxZipBytes) {
+                    // Single book exceeds per-ZIP volume cap: emit as standalone JSON volume instead of aborting batch
+                    flushCurrentBucket();
+                    volumeBuckets.push({
+                        kind: 'json',
+                        filename: reservedFilename,
+                        blob: new Blob([bytes], { type: 'application/json' }),
+                        count: 1,
+                        bytes: bytes.byteLength,
+                    });
+                } else {
+                    if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + bytes.byteLength + entryOverhead > limits.maxZipBytes) {
+                        flushCurrentBucket();
+                    }
+                    currentBucket.push({ filename: reservedFilename, data: bytes });
+                    currentBucketBytes += bytes.byteLength;
+                    currentBucketOverhead += entryOverhead;
+                }
+                exported.push({ filename: reservedFilename });
+                reservedFilename = '';
+            } else {
+                const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + entryOverhead;
+                const archiveBudget = limit - totalBytes - nextZipOverhead;
+                const serializationLimit = Math.min(perFileLimit, archiveBudget);
+                const limitMessage = names.length === 1
+                    ? `导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`
+                    : archiveBudget < perFileLimit
+                        ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
+                        : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
+                if (serializationLimit < 0) throw new Error(limitMessage);
+                const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage });
+                const bytes = new TextEncoder().encode(text);
+                const nextTotalBytes = totalBytes + bytes.byteLength;
+                if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
+                if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
+                totalBytes = nextTotalBytes;
+                zipOverhead = nextZipOverhead;
+                exported.push({ filename: reservedFilename, data: bytes });
+                reservedFilename = '';
+            }
         } catch (error) {
             if (reservedFilename) releaseExportFilename(used, reservedFilename);
             const message = String(error?.message || error || '读取失败');
             failed.push({ name, error: message });
-            if (names.length > 1 && message.includes('ZIP 总体积超过上限')) {
+            if (!splitVolumes && names.length > 1 && message.includes('ZIP 总体积超过上限')) {
                 zipLimitFailure = message;
                 break;
             }
@@ -608,11 +660,40 @@ export async function exportWorldbooksSequentially(bookNames, {
     if (zipLimitFailure) return { blob: null, filename: '', exported: [], failed, error: zipLimitFailure };
     if (exported.length === 0) return { blob: null, filename: '', exported: exportManifest, failed, error: failed[0]?.error || '没有可导出的世界书' };
     if (names.length === 1) {
-        return { blob: new Blob([exported[0].data], { type: 'application/json' }), filename: exported[0].filename, exported: exportManifest, failed };
+        const blob = new Blob([exported[0].data], { type: 'application/json' });
+        const volumes = [{ blob, filename: exported[0].filename, count: 1, bytes: blob.size }];
+        return { blob, filename: exported[0].filename, volumes, exported: exportManifest, failed };
+    }
+    if (splitVolumes) {
+        try {
+            flushCurrentBucket();
+            const zipVolumes = volumeBuckets.filter((v) => v.kind === 'zip');
+            let zipIndex = 0;
+            const volumes = volumeBuckets.map((v) => {
+                if (v.kind === 'json') {
+                    return { blob: v.blob, filename: v.filename, count: v.count, bytes: v.bytes };
+                }
+                zipIndex += 1;
+                const filename = zipVolumes.length === 1
+                    ? 'worldbooks.zip'
+                    : `worldbooks-part${zipIndex}of${zipVolumes.length}.zip`;
+                return { blob: v.blob, filename, count: v.count, bytes: v.bytes };
+            });
+            return {
+                blob: volumes[0]?.blob || null,
+                filename: volumes[0]?.filename || 'worldbooks.zip',
+                volumes,
+                exported: exportManifest,
+                failed,
+            };
+        } catch (error) {
+            return { blob: null, filename: '', volumes: [], exported: exportManifest, failed, error: String(error?.message || error) };
+        }
     }
     try {
         const { parts } = buildStoredZipParts(exported, { maxBytes: limits.maxZipBytes });
-        return { blob: new Blob(parts, { type: 'application/zip' }), filename: 'worldbooks.zip', exported: exportManifest, failed };
+        const blob = new Blob(parts, { type: 'application/zip' });
+        return { blob, filename: 'worldbooks.zip', volumes: [{ blob, filename: 'worldbooks.zip', count: exported.length, bytes: blob.size }], exported: exportManifest, failed };
     } catch (error) {
         return { blob: null, filename: '', exported: exportManifest, failed, error: String(error?.message || error) };
     }
@@ -762,14 +843,16 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     return { overlay, modal };
 }
 
-export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMobile() } = {}) {
+export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMobile(), title = '导出选中世界书' } = {}) {
     const limits = getBatchIoLimits(lowMemory);
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { exported: [], failed: [], error: '请先选择世界书' };
     let exporting = true;
-    const { overlay, modal } = createSubModal('导出选中世界书', `
+    let activeVolumes = [];
+    const { overlay, modal } = createSubModal(title, `
         <div class="wbo-batch-io-export">
             <div data-batch-export-progress>正在导出 0/${names.length}</div>
+            <div class="wbo-batch-io-volumes" data-batch-export-volumes hidden></div>
             <ol class="wbo-batch-io-results" data-batch-export-results></ol>
             <div class="wbo-modal-footer"><button type="button" class="wbo-btn" data-batch-export-close disabled>关闭</button></div>
         </div>
@@ -778,12 +861,14 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         autoHeight: true,
         stack: true,
         windowClass: 'wbo-batch-io-modal',
+        onCleanup: () => { activeVolumes = []; },
         closeProtection: {
             isProtected: () => exporting,
             requestClose: () => { if (!exporting && overlay.isConnected) closeSubModal({ overlay }); },
         },
     });
     const progress = modal.querySelector('[data-batch-export-progress]');
+    const volumesEl = modal.querySelector('[data-batch-export-volumes]');
     const list = modal.querySelector('[data-batch-export-results]');
     const close = modal.querySelector('[data-batch-export-close]');
     let downloaded = false;
@@ -794,16 +879,51 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         result = await exportWorldbooksSequentially(names, {
             limits,
             existingNames: directoryNames,
+            splitVolumes: true,
             onProgress: ({ done, total, currentName }) => { progress.textContent = `正在导出 ${done}/${total} · ${currentName}`; },
         });
-        if (result.blob) {
+        const volumes = Array.isArray(result.volumes) && result.volumes.length > 0
+            ? result.volumes
+            : (result.blob ? [{ blob: result.blob, filename: result.filename, count: result.exported.length, bytes: result.blob.size }] : []);
+        activeVolumes = volumes;
+        if (volumes.length > 0) {
             try {
-                triggerBlobDownload(result.blob, result.filename);
+                triggerBlobDownload(volumes[0].blob, volumes[0].filename);
                 downloaded = true;
-                progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
+                if (volumes.length > 1) {
+                    progress.textContent = `已打包 ${result.exported.length} 本为 ${volumes.length} 个分卷（第 1 卷已开始下载，请依次点击下方分卷保存）${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
+                } else {
+                    progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
+                }
             } catch (error) {
                 result.error = String(error?.message || error || '下载失败');
                 progress.textContent = result.error;
+            }
+            if (volumesEl && volumes.length > 1) {
+                volumesEl.hidden = false;
+                volumesEl.innerHTML = volumes.map((vol, idx) => `
+                    <div class="wbo-batch-io-volume-row">
+                        <div class="wbo-batch-io-volume-meta">
+                            <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
+                            <span class="wbo-batch-io-volume-sub">第 ${idx + 1}/${volumes.length} 卷 · ${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
+                        </div>
+                        <button type="button" class="wbo-btn wbo-batch-io-volume-btn${idx === 0 && downloaded ? ' is-done' : ''}" data-volume-idx="${idx}">${idx === 0 && downloaded ? '重新下载' : '下载'}</button>
+                    </div>
+                `).join('');
+                volumesEl.addEventListener('click', (ev) => {
+                    const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
+                    if (!btn) return;
+                    const idx = Number(btn.getAttribute('data-volume-idx'));
+                    const vol = activeVolumes[idx];
+                    if (!vol?.blob) return;
+                    try {
+                        triggerBlobDownload(vol.blob, vol.filename);
+                        btn.classList.add('is-done');
+                        btn.textContent = '已下载';
+                    } catch (err) {
+                        showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
+                    }
+                });
             }
         } else {
             progress.textContent = result.error || '导出失败';
@@ -821,6 +941,7 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         }
         list.innerHTML = rows.map(resultRowHtml).join('');
         if (result.failed.length > 0 || result.error) showToast(downloaded && result.exported.length > 0 ? 'warning' : 'error', result.error || `导出 ${result.exported.length} 本，失败 ${result.failed.length} 本：${result.failed[0]?.error || ''}`);
+        else if (volumes.length > 1) showToast('success', `已拆分为 ${volumes.length} 个分卷（共 ${result.exported.length} 本），第 1 卷已开始下载`);
         else showToast('success', result.exported.length === 1 ? `已下载 ${result.filename}` : `已下载 ZIP，共 ${result.exported.length} 本`);
         return result;
     } catch (error) {
