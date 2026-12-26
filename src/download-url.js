@@ -102,8 +102,7 @@ export async function shareFiles(volumes) {
             if (!vol?.blob) continue;
             const name = String(vol.filename || 'worldbooks.zip');
             const blob = vol.blob;
-            const bytes = new Uint8Array(await blob.arrayBuffer());
-            files.push(new File([bytes], name, { type: blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip') }));
+            files.push(new File([blob], name, { type: blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip') }));
         }
         if (!files.length) return { shared: false, unsupported: true };
         await nav.share({ files, title: files[0].name });

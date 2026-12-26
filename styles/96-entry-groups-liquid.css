@@ -255,7 +255,7 @@
     .weg-btn.weg-btn-primary,
     .weg-filter-pill:is(.is-active, [aria-pressed="true"]),
     .weg-group-nav-pill.is-active
-):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
+):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
     background: var(--weg-liq-accent) !important;
     background-image: none !important;
     border-color: transparent !important;

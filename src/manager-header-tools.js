@@ -116,9 +116,27 @@ export function bindManagerHeaderMenu(modal) {
         }
     };
 
-    const onReposition = () => positionPortalledMenu();
+    let repositionRafId = 0;
+    const cancelPendingReposition = () => {
+        if (!repositionRafId) return;
+        globalThis.cancelAnimationFrame?.(repositionRafId);
+        repositionRafId = 0;
+    };
+    const onReposition = () => {
+        if (!portalled || menu.hidden) return;
+        if (typeof globalThis.requestAnimationFrame !== 'function') {
+            positionPortalledMenu();
+            return;
+        }
+        if (repositionRafId) return;
+        repositionRafId = globalThis.requestAnimationFrame(() => {
+            repositionRafId = 0;
+            positionPortalledMenu();
+        });
+    };
 
     const close = () => {
+        cancelPendingReposition();
         if (menu.hidden && !listening && !portalled) return;
         menu.hidden = true;
         trigger.setAttribute('aria-expanded', 'false');

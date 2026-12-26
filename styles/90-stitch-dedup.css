@@ -4577,6 +4577,23 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     touch-action: none;
 }
 
+.wbo-dedup-topbar > [data-dedup-close]:not(:first-child) {
+    position: relative;
+    margin-inline-start: 10px !important;
+}
+
+.wbo-dedup-topbar > [data-dedup-close]:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -7px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--wbo-st-fg, var(--wbo-fg)) 18%, transparent);
+    pointer-events: none;
+}
+
 .wbo-dedup-topbar-left {
     display: flex;
     flex-wrap: wrap;

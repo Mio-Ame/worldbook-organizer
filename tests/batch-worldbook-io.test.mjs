@@ -685,8 +685,8 @@ test('mobile export uses native File share sheet with real filenames instead of 
         const dialog = await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
         await dialog.runNext();
         const modal = dom.doc.querySelector('.wbo-batch-io-modal');
-        const shareBtn = modal?.querySelector('[data-share-volume]');
-        assert.ok(shareBtn, 'mobile share-capable export renders primary save-to-files button');
+        const shareBtn = modal?.querySelector('[data-save-volume]');
+        assert.ok(shareBtn, 'mobile export renders primary save button');
         shareBtn.click();
         await new Promise(resolve => setTimeout(resolve, 20));
         assert.deepEqual(sharedBatches, [['worldbooks.zip']], 'shares real File.name rather than blob UUID');
@@ -797,23 +797,34 @@ test('mobile export config defers reads, warns on all mode and retains only the 
     try {
         const dialog = await exportBatchWorldbooks(names, { lowMemory: true });
         const {modal} = dialog;
+        const single = modal.querySelector('[data-export-mode="single"]');
         const safe = modal.querySelector('[data-export-mode="safe"]');
-        const all = modal.querySelector('[data-export-mode="all"]');
+        const volume = modal.querySelector('[data-export-mode="volume"]');
         const compact = modal.querySelector('[data-export-compact]');
         assert.equal(reads.length, 0);
         assert.equal(safe.checked, true);
         assert.equal(compact.checked, true);
+        assert.equal(modal.querySelector('[data-batch-export-progress]').hidden, true);
+        assert.equal(modal.querySelector('[data-export-batch-row]').hidden, false);
+        assert.equal(modal.querySelector('[data-export-volume-row]').hidden, true);
         assert.equal(modal.querySelector('[data-export-batch-size]').value, '30');
-        safe.checked = false; all.checked = true;
-        all.dispatchEvent(new Event('change', {bubbles: true}));
+        safe.checked = false; single.checked = true;
+        single.dispatchEvent(new Event('change', {bubbles: true}));
         assert.equal(modal.querySelector('[data-export-risk]').hidden, false);
-        safe.checked = true; all.checked = false;
+        assert.equal(modal.querySelector('[data-export-batch-row]').hidden, true);
+        assert.equal(modal.querySelector('[data-export-volume-row]').hidden, true);
+        single.checked = false; volume.checked = true;
+        volume.dispatchEvent(new Event('change', {bubbles: true}));
+        assert.equal(modal.querySelector('[data-export-risk]').hidden, false);
+        assert.equal(modal.querySelector('[data-export-volume-row]').hidden, false);
+        volume.checked = false; safe.checked = true;
         safe.dispatchEvent(new Event('change', {bubbles: true}));
         assert.equal(modal.querySelector('[data-export-risk]').hidden, true);
         const first = await dialog.runNext();
         assert.equal(reads.length, 30);
         assert.match(modal.querySelector('[data-batch-export-start]').textContent, /第 2 \/ 3 批/);
-        modal.querySelector('[data-volume-idx]').click();
+        modal.querySelector('[data-save-volume]').click();
+        await new Promise(resolve => setTimeout(resolve, 10));
         const second = await dialog.runNext();
         assert.deepEqual(revoked, ['blob:previous-batch']);
         assert.equal(first.blob, null);
@@ -836,7 +847,7 @@ test('native share uses bytes and a filename title; failures are visible, logged
     const NativeFile = globalThis.File;
     t.mock.method(globalThis, 'File', class extends NativeFile {
         constructor(parts, name, options) {
-            assert.ok(parts[0] instanceof Uint8Array, 'native share constructs File directly from bytes');
+            assert.ok(parts[0] instanceof Blob, 'native share wraps Blob directly without double-copying via arrayBuffer');
             super(parts, name, options);
         }
     });
@@ -858,5 +869,39 @@ test('native share uses bytes and a filename title; failures are visible, logged
         assert.equal(warnings.length, 1, 'user cancellation is quiet');
     } finally {
         if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator;
+    }
+});
+
+test('desktop export defaults to single ZIP with no iOS warning, left Close / right Start, and omits 1/1 batch text', async t => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const names = Array.from({ length: 45 }, (_, i) => `D${i}`);
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => ({ getRequestHeaders: () => ({}) }) };
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (String(url).includes('/list')) return { ok: true, json: async () => names.map(file_id => ({ file_id })) };
+        const name = JSON.parse(options.body).name;
+        return { ok: true, json: async () => book(name) };
+    });
+    try {
+        const dialog = await exportBatchWorldbooks(names, { lowMemory: false });
+        const { modal } = dialog;
+        assert.equal(modal.querySelector('[data-export-mode="single"]').checked, true);
+        assert.equal(modal.querySelector('[data-export-risk]').hidden, true, 'desktop never shows mobile iOS warning');
+        assert.equal(modal.querySelector('[data-batch-export-progress]').hidden, true);
+        const footerBtns = [...modal.querySelectorAll('.wbo-modal-footer button')];
+        assert.equal(footerBtns[0].hasAttribute('data-batch-export-close'), true, 'Close button is on the left');
+        assert.equal(footerBtns[1].hasAttribute('data-batch-export-start'), true, 'Start button is on the right');
+        await dialog.runNext();
+        const progressText = modal.querySelector('[data-batch-export-progress]').textContent;
+        assert.doesNotMatch(progressText, /第\s*1\s*\/\s*1\s*批/);
+        assert.match(progressText, /已导出 45 本/);
+        const volBtns = [...modal.querySelectorAll('.wbo-batch-io-volume-row button')];
+        assert.equal(volBtns.length, 1, 'desktop volume card renders single compact download button');
+        assert.equal(volBtns[0].textContent.trim(), '下载');
+        modal.querySelector('[data-batch-export-close]').click();
+    } finally {
+        cleanupBatchWorldbookExportUrls();
+        globalThis.SillyTavern = previousTavern;
+        dom.restore();
     }
 });

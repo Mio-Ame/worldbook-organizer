@@ -552,15 +552,23 @@ const PANEL_UI_STYLE_ROOTS = [
 ].join(', ');
 
 function syncOpenPanelUiStyle() {
-    const liquid = _callbacks?.getState?.()?.settings?.uiStyle === 'liquid';
+    const settings = _callbacks?.getState?.()?.settings;
+    const liquid = settings?.uiStyle === 'liquid';
+    const liquidPalette = resolveLiquidPalette(settings?.liquidPalette);
     syncLiquidStyleSheets(liquid);
+    let touchedWeg = false;
     for (const root of document.querySelectorAll(PANEL_UI_STYLE_ROOTS)) {
         root.classList.toggle('wbo-ui-liquid', liquid);
-        if (liquid) root.setAttribute('data-wbo-liquid-palette', resolveLiquidPalette(_callbacks?.getState?.()?.settings?.liquidPalette));
+        if (liquid) root.setAttribute('data-wbo-liquid-palette', liquidPalette);
         else root.removeAttribute('data-wbo-liquid-palette');
         if (root.classList.contains('weg-modal') || root.classList.contains('weg-floating-menu')) {
             root.classList.toggle('weg-ui-liquid', liquid);
+            if (liquid) root.setAttribute('data-weg-palette', liquidPalette);
+            touchedWeg = true;
         }
+    }
+    if (touchedWeg) {
+        globalThis.window?.dispatchEvent?.(new Event('wbo:panel-theme-changed'));
     }
 }
 
@@ -1664,15 +1672,50 @@ function clearSubModalHostMarker(dialog) {
     }
 }
 
+function wakeHostChatAfterLastOverlayClose(overlay) {
+    const nav = globalThis.navigator;
+    const ios = /iPhone|iPad|iPod/i.test(nav?.userAgent || '')
+        || (/Mac/i.test(nav?.platform || '') && nav?.maxTouchPoints > 1);
+    if (!ios && !globalThis.__TAURITAVERN_HOST__
+        && !overlay?.hasAttribute?.('data-tt-mobile-surface')) return;
+    globalThis.requestAnimationFrame?.(() => {
+        if (document.getElementById(MANAGER_OVERLAY_ID) || _subModalStack.length > 0) return;
+        const chat = document.getElementById('chat') || document.getElementById('sheld');
+        if (!chat?.isConnected) return;
+        const value = chat.style.getPropertyValue('transform');
+        const priority = chat.style.getPropertyPriority('transform');
+        const top = chat.scrollTop;
+        const left = chat.scrollLeft;
+        chat.style.setProperty('transform', `${value && value !== 'none' ? value : ''} translateZ(0)`, 'important');
+        void chat.offsetHeight;
+        if (value) chat.style.setProperty('transform', value, priority);
+        else chat.style.removeProperty('transform');
+        if (chat.scrollTop !== top) chat.scrollTop = top;
+        if (chat.scrollLeft !== left) chat.scrollLeft = left;
+    });
+}
+
 function removeSubModalOverlay(overlay) {
     if (!(overlay instanceof HTMLElement)) return;
     const hostDialog = overlay.closest?.('dialog') || null;
     const index = _subModalStack.indexOf(overlay);
     if (index >= 0) _subModalStack.splice(index, 1);
-    cleanupOverlayWindowControls(overlay);
-    unlinkSubModal(overlay);
-    overlay.remove();
-    clearSubModalHostMarker(hostDialog);
+    try {
+        cleanupOverlayWindowControls(overlay);
+    } finally {
+        try {
+            unlinkSubModal(overlay);
+        } finally {
+            try {
+                overlay.remove();
+            } finally {
+                clearSubModalHostMarker(hostDialog);
+                if (!document.getElementById(MANAGER_OVERLAY_ID) && _subModalStack.length === 0) {
+                    wakeHostChatAfterLastOverlayClose(overlay);
+                }
+            }
+        }
+    }
 }
 
 function bindPromptViewportHeight(overlay) {
@@ -1746,8 +1789,7 @@ function cleanupOverlayWindowControls(overlayEl) {
         }
         const fn = _modalWindowCleanupMap.get(m);
         if (typeof fn === 'function') {
-            fn();
-            _modalWindowCleanupMap.delete(m);
+            try { fn(); } finally { _modalWindowCleanupMap.delete(m); }
         }
     }
 }

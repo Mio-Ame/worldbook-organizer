@@ -14,7 +14,6 @@ import {
     excludeCountText,
     openConfirmDialog,
     syncAllOpenModalsTheme,
-    syncOpenPanelUiStyle,
     syncExcludeChip,
     THEME_PALETTES,
 } from './panel-window.js';

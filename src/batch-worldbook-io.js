@@ -902,7 +902,8 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
 /** Only names are sliced; payloads are fetched on the user's next-batch gesture. */
 export function sliceWorldbookExportBatches(bookNames, batchSize = 30) {
     const names = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
-    const size = [30, 50, 80].includes(Number(batchSize)) ? Number(batchSize) : 30;
+    const parsed = Number(batchSize);
+    const size = Number.isFinite(parsed) && parsed >= 1 ? Math.min(500, Math.floor(parsed)) : 30;
     const batches = [];
     for (let i = 0; i < names.length; i += size) batches.push(names.slice(i, i + size));
     return batches;
@@ -917,13 +918,14 @@ function releaseExportResult(result) {
 
 /** Own exactly one batch result, including when a forced close races an in-flight read. */
 export function createWorldbookExportSession(bookNames, {
-    batchSize = 30, mode = 'safe', compact = false,
+    batchSize = 30, mode = 'safe', compact = false, volumeLimitMb = 10,
     exportBatch = exportWorldbooksSequentially,
     cleanupUrls = cleanupBatchWorldbookExportUrls,
     ...exportOptions
 } = {}) {
+    const normalizedMode = mode === 'safe' || mode === 'volume' || mode === 'single' || mode === 'all' ? mode : 'safe';
     const batches = sliceWorldbookExportBatches(bookNames, batchSize);
-    if (mode === 'all' && batches.length > 1) batches.splice(0, batches.length, batches.flat());
+    if (normalizedMode !== 'safe' && batches.length > 1) batches.splice(0, batches.length, batches.flat());
     let current = null;
     let index = -1;
     let busy = false;
@@ -933,7 +935,22 @@ export function createWorldbookExportSession(bookNames, {
         releaseExportResult(current);
         current = null;
     };
+    const resolveLimits = () => {
+        const base = exportOptions.limits || getBatchIoLimits();
+        if (normalizedMode === 'volume') {
+            const mb = Number.isFinite(Number(volumeLimitMb)) && Number(volumeLimitMb) >= 1
+                ? Math.min(200, Number(volumeLimitMb))
+                : 10;
+            return { ...base, maxZipBytes: Math.round(mb * 1024 * 1024) };
+        }
+        if (normalizedMode === 'single') {
+            return { ...base, maxZipBytes: Math.max(Number(base.maxZipBytes) || 0, Number(base.maxTotalBytes) || 64 * 1024 * 1024) };
+        }
+        return base;
+    };
+    const shouldSplitVolumes = normalizedMode !== 'single';
     return {
+        get mode() { return normalizedMode; },
         get batchCount() { return batches.length; },
         get batchIndex() { return index; },
         get busy() { return busy; },
@@ -944,10 +961,16 @@ export function createWorldbookExportSession(bookNames, {
             release(); // Revoke URLs and drop Blob references BEFORE reading another book.
             index += 1;
             try {
-                const result = await exportBatch(batches[index], { ...exportOptions, compact, splitVolumes: true, onProgress });
+                const result = await exportBatch(batches[index], {
+                    ...exportOptions,
+                    limits: resolveLimits(),
+                    compact,
+                    splitVolumes: shouldSplitVolumes,
+                    onProgress,
+                });
                 if (disposed) { releaseExportResult(result); return null; }
                 current = result;
-                if (mode === 'safe') {
+                if (normalizedMode === 'safe' && batches.length > 1) {
                     const zipCount = (result.volumes || []).filter(v => /\.zip$/i.test(v.filename)).length;
                     let part = 0;
                     for (const volume of result.volumes || []) {
@@ -978,40 +1001,66 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     let closed = false;
     let session = null;
     let activeVolumes = [];
-    const safeDefault = lowMemory && names.length > 30;
+    const defaultMode = lowMemory && names.length > 30 ? 'safe' : 'single';
+    const defaultBatchSize = lowMemory ? 30 : 50;
+    const defaultVolumeMb = lowMemory ? 6 : 10;
     const { overlay, modal } = createSubModal(title, `
         <div class="wbo-batch-io-export">
             <div class="wbo-batch-export-config" data-batch-export-config${multiple ? '' : ' hidden'}>
-                <p class="wbo-batch-export-lead">已选择 <strong>${names.length}</strong> 本世界书，请选择导出方式：</p>
+                <p class="wbo-batch-export-lead" data-export-estimate>已选 <strong>${names.length}</strong> 本 · 体积待读取</p>
                 <div class="wbo-batch-export-modes" role="radiogroup" aria-label="导出方式">
-                    <label class="wbo-batch-export-option${safeDefault ? ' is-selected' : ''}" data-export-option="safe">
-                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="safe" data-export-mode="safe"${safeDefault ? ' checked' : ''}>
+                    <label class="wbo-batch-export-option${defaultMode === 'single' ? ' is-selected' : ''}" data-export-option="single">
+                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="single" data-export-mode="single"${defaultMode === 'single' ? ' checked' : ''}>
                         <span class="wbo-batch-export-option-body">
                             <span class="wbo-batch-export-option-head">
-                                <span class="wbo-batch-export-option-title">安全分批导出</span>
-                                <span class="wbo-batch-export-badge">推荐</span>
+                                <span class="wbo-batch-export-option-title">合并为单个 ZIP（不拆分）</span>
+                                ${!lowMemory ? '<span class="wbo-batch-export-badge">默认</span>' : ''}
                             </span>
-                            <span class="wbo-batch-export-option-desc">按批次打包并逐批释放内存，适合移动端或大批量导出</span>
+                            <span class="wbo-batch-export-option-desc">全部打包进同一个压缩包，方便电脑端一次性保存或备份</span>
                         </span>
                     </label>
-                    <label class="wbo-batch-export-option${safeDefault ? '' : ' is-selected'}" data-export-option="all">
-                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="all" data-export-mode="all"${safeDefault ? '' : ' checked'}>
+                    <label class="wbo-batch-export-option${defaultMode === 'safe' ? ' is-selected' : ''}" data-export-option="safe">
+                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="safe" data-export-mode="safe"${defaultMode === 'safe' ? ' checked' : ''}>
                         <span class="wbo-batch-export-option-body">
                             <span class="wbo-batch-export-option-head">
-                                <span class="wbo-batch-export-option-title">一次性全部导出</span>
-                                <span class="wbo-batch-export-badge is-neutral">自动分卷</span>
+                                <span class="wbo-batch-export-option-title">按本数分批导出</span>
+                                <span class="wbo-batch-export-badge">推荐 · 省内存</span>
                             </span>
-                            <span class="wbo-batch-export-option-desc">单次打包全部所选世界书，超限时自动拆分为多个压缩包</span>
+                            <span class="wbo-batch-export-option-desc">逐批读取并释放上一批内存，大批量或移动端导出更稳妥</span>
+                        </span>
+                    </label>
+                    <label class="wbo-batch-export-option${defaultMode === 'volume' ? ' is-selected' : ''}" data-export-option="volume">
+                        <input class="wbo-batch-export-radio" type="radio" name="wbo-export-mode" value="volume" data-export-mode="volume"${defaultMode === 'volume' ? ' checked' : ''}>
+                        <span class="wbo-batch-export-option-body">
+                            <span class="wbo-batch-export-option-head">
+                                <span class="wbo-batch-export-option-title">按体积分卷导出</span>
+                                <span class="wbo-batch-export-badge is-neutral">自动切分</span>
+                            </span>
+                            <span class="wbo-batch-export-option-desc">一次读取并按单卷体积上限自动拆分为多个 ZIP 分卷</span>
                         </span>
                     </label>
                 </div>
                 <div class="wbo-batch-export-subcard">
-                    <label class="wbo-batch-export-field${safeDefault ? '' : ' is-disabled'}" data-export-batch-row>
-                        <span class="wbo-batch-export-field-label">每批数量</span>
-                        <select class="wbo-input wbo-batch-export-select" data-export-batch-size aria-label="每批数量">
-                            ${[30, 50, 80].map(n => `<option value="${n}"${n === (lowMemory ? 30 : 50) ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
-                        </select>
-                    </label>
+                    <div class="wbo-batch-export-field" data-export-batch-row${defaultMode === 'safe' ? '' : ' hidden'}>
+                        <span class="wbo-batch-export-field-label">每批上限</span>
+                        <div class="wbo-batch-export-field-control">
+                            <select class="wbo-input wbo-batch-export-select" data-export-batch-size aria-label="每批上限">
+                                ${[30, 50, 80].map(n => `<option value="${n}"${n === defaultBatchSize ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
+                                <option value="custom">自定义…</option>
+                            </select>
+                            <input type="number" class="wbo-input wbo-batch-export-custom" data-export-batch-custom min="1" max="500" step="1" value="${defaultBatchSize}" aria-label="自定义每批本数" hidden>
+                        </div>
+                    </div>
+                    <div class="wbo-batch-export-field" data-export-volume-row${defaultMode === 'volume' ? '' : ' hidden'}>
+                        <span class="wbo-batch-export-field-label">单卷上限</span>
+                        <div class="wbo-batch-export-field-control">
+                            <select class="wbo-input wbo-batch-export-select" data-export-volume-limit aria-label="单卷上限">
+                                ${[6, 10, 16].map(mb => `<option value="${mb}"${mb === defaultVolumeMb ? ' selected' : ''}>每卷 ${mb} MB</option>`).join('')}
+                                <option value="custom">自定义…</option>
+                            </select>
+                            <input type="number" class="wbo-input wbo-batch-export-custom" data-export-volume-custom min="1" max="200" step="1" value="${defaultVolumeMb}" aria-label="自定义单卷 MB 上限" hidden>
+                        </div>
+                    </div>
                     <label class="wbo-batch-export-toggle">
                         <input type="checkbox" data-export-compact${lowMemory ? ' checked' : ''}>
                         <span class="wbo-batch-export-toggle-text">
@@ -1020,9 +1069,9 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                         </span>
                     </label>
                 </div>
-                <p class="wbo-batch-export-risk" data-export-risk role="alert" hidden>一次导出 ${names.length} 本世界书内存占用较高，在移动端（尤其 iOS）有较高概率触发白屏或闪退，建议改用「安全分批导出」。</p>
+                <p class="wbo-batch-export-risk" data-export-risk role="alert" hidden></p>
             </div>
-            <div data-batch-export-progress aria-live="polite">${multiple ? '尚未开始导出' : '正在导出'}</div>
+            <div data-batch-export-progress aria-live="polite"${multiple ? ' hidden' : ''}>${multiple ? '' : '正在导出'}</div>
             <p data-export-save-status aria-live="polite" hidden></p>
             <div class="wbo-batch-io-volumes" data-batch-export-volumes hidden></div>
             <details class="wbo-batch-io-details" data-batch-export-details hidden>
@@ -1031,8 +1080,8 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
             </details>
             <p data-export-next-note hidden>请先保存本批文件；继续下一批会释放本批文件。</p>
             <div class="wbo-modal-footer">
-                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-export-start${multiple ? '' : ' hidden'}>开始导出</button>
                 <button type="button" class="wbo-btn" data-batch-export-close>关闭</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-export-start${multiple ? '' : ' hidden'}>开始导出</button>
             </div>
         </div>
     `, {
@@ -1058,18 +1107,71 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     const details = find('[data-batch-export-details]');
     const summary = find('[data-batch-export-details-summary]');
     const list = find('[data-batch-export-results]');
-    const mode = () => find('[data-export-mode="safe"]').checked ? 'safe' : 'all';
+    const estimateEl = find('[data-export-estimate]');
+    const riskEl = find('[data-export-risk]');
+    const batchRow = find('[data-export-batch-row]');
+    const batchSelect = find('[data-export-batch-size]');
+    const batchCustom = find('[data-export-batch-custom]');
+    const volumeRow = find('[data-export-volume-row]');
+    const volumeSelect = find('[data-export-volume-limit]');
+    const volumeCustom = find('[data-export-volume-custom]');
+
+    const mode = () => {
+        if (find('[data-export-mode="safe"]')?.checked) return 'safe';
+        if (find('[data-export-mode="volume"]')?.checked) return 'volume';
+        return 'single';
+    };
+    const readBatchSize = () => {
+        const raw = batchSelect?.value === 'custom' ? batchCustom?.value : batchSelect?.value;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed >= 1 ? Math.min(500, Math.floor(parsed)) : defaultBatchSize;
+    };
+    const readVolumeLimitMb = () => {
+        const raw = volumeSelect?.value === 'custom' ? volumeCustom?.value : volumeSelect?.value;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed >= 1 ? Math.min(200, Math.floor(parsed)) : defaultVolumeMb;
+    };
     const updateConfig = () => {
-        const safe = mode() === 'safe';
-        find('[data-export-option="safe"]')?.classList.toggle('is-selected', safe);
-        find('[data-export-option="all"]')?.classList.toggle('is-selected', !safe);
-        find('[data-export-batch-row]')?.classList.toggle('is-disabled', !safe);
-        find('[data-export-risk]').hidden = safe || !(names.length > 100 || (lowMemory && names.length > 30));
-        find('[data-export-batch-size]').disabled = !safe;
-        const count = sliceWorldbookExportBatches(names, find('[data-export-batch-size]').value).length;
-        start.textContent = safe ? `开始导出第 1 / ${count} 批` : '开始全部导出';
+        const currentMode = mode();
+        const isSafe = currentMode === 'safe';
+        const isVolume = currentMode === 'volume';
+        for (const opt of ['single', 'safe', 'volume']) {
+            find(`[data-export-option="${opt}"]`)?.classList.toggle('is-selected', currentMode === opt);
+        }
+        if (batchRow) batchRow.hidden = !isSafe;
+        if (volumeRow) volumeRow.hidden = !isVolume;
+        if (batchCustom) batchCustom.hidden = !isSafe || batchSelect?.value !== 'custom';
+        if (volumeCustom) volumeCustom.hidden = !isVolume || volumeSelect?.value !== 'custom';
+        const batchSize = readBatchSize();
+        const volumeMb = readVolumeLimitMb();
+        const batchCount = sliceWorldbookExportBatches(names, batchSize).length;
+        if (estimateEl) {
+            const plan = isSafe
+                ? (batchCount > 1 ? `预计分 ${batchCount} 批导出（每批 ${batchSize} 本）` : '预计 1 批导出')
+                : isVolume
+                    ? `按单卷 ${volumeMb} MB 自动分卷`
+                    : '合并为 1 个 ZIP';
+            estimateEl.innerHTML = `已选 <strong>${names.length}</strong> 本 · 体积待读取 · ${esc(plan)}`;
+        }
+        if (riskEl) {
+            if (lowMemory && !isSafe && names.length > 30) {
+                riskEl.hidden = false;
+                riskEl.classList.remove('is-info');
+                riskEl.textContent = `一次读取 ${names.length} 本在移动端（尤其 iOS）有较高概率因内存不足触发白屏或闪退，建议改用「按本数分批导出」。`;
+            } else if (!lowMemory && names.length > 200) {
+                riskEl.hidden = false;
+                riskEl.classList.add('is-info');
+                riskEl.textContent = '数量较多，打包可能需要数秒。';
+            } else {
+                riskEl.hidden = true;
+                riskEl.classList.remove('is-info');
+                riskEl.textContent = '';
+            }
+        }
+        start.textContent = isSafe && batchCount > 1 ? `开始导出第 1 / ${batchCount} 批` : '开始导出';
     };
     config.addEventListener('change', updateConfig);
+    config.addEventListener('input', updateConfig);
     updateConfig();
     close.addEventListener('click', () => { if (!exporting && !sharing) closeSubModal({ overlay }); });
 
@@ -1079,6 +1181,7 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         start.disabled = true;
         close.disabled = true;
         config.hidden = true;
+        progress.hidden = false;
         saveStatus.hidden = true;
         find('[data-export-next-note]').hidden = true;
         // Empty the DOM and local volume owner before the session releases its result.
@@ -1087,9 +1190,11 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         volumesEl.hidden = true;
         details.hidden = true;
         list.innerHTML = '';
+        const selectedMode = multiple ? mode() : 'single';
         session ||= createWorldbookExportSession(names, {
-            mode: multiple ? mode() : 'all',
-            batchSize: Number(find('[data-export-batch-size]').value),
+            mode: selectedMode,
+            batchSize: readBatchSize(),
+            volumeLimitMb: readVolumeLimitMb(),
             compact: multiple && find('[data-export-compact]').checked,
             limits: getBatchIoLimits(lowMemory),
             exportBatch: async (batch, options) => {
@@ -1101,19 +1206,36 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         let result;
         try {
             result = await session.next({ onProgress: ({ done, total, currentName }) => {
-                if (!closed) progress.textContent = `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · 本批 ${total} 本 · 总计 ${names.length} 本：${done}/${total} · ${currentName}`;
+                if (closed) return;
+                const prefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '正在导出 · ';
+                progress.textContent = `${prefix}${done}/${total} · ${currentName}`;
             } });
             if (closed || !result) return null;
             activeVolumes = result.volumes || [];
-            progress.textContent = `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · 成功 ${result.exported.length} 本 · 失败 ${result.failed.length} 本 · 总计 ${names.length} 本${result.error ? `：${result.error}` : ''}`;
+            const batchPrefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '';
+            const totalVolBytes = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
+            if (result.failed.length === 0 && !result.error) {
+                const volSummary = activeVolumes.length > 1
+                    ? `共 ${activeVolumes.length} 个分卷`
+                    : formatBytes(totalVolBytes);
+                progress.textContent = `${batchPrefix}已导出 ${result.exported.length} 本（${volSummary}）`;
+            } else {
+                progress.textContent = `${batchPrefix}已导出 ${result.exported.length} 本 · 失败 ${result.failed.length} 本${result.error ? `：${result.error}` : ''}`;
+            }
             if (activeVolumes.length) {
                 volumesEl.hidden = false;
                 volumesEl.innerHTML = activeVolumes.map((vol, idx) => `
-                    <div class="wbo-batch-io-volume-row" style="flex-wrap:wrap">
-                        <div class="wbo-batch-io-volume-meta" style="flex-basis:100%"><span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span><small>${vol.count} 本 · ${esc(formatBytes(vol.blob.size))}</small></div>
-                        ${lowMemory && canShareFiles([vol]) ? `<button type="button" class="wbo-btn wbo-btn-primary" data-share-volume="${idx}">保存到文件</button>` : ''}
-                        <button type="button" class="wbo-btn" data-volume-idx="${idx}">直接下载</button>
-                        <button type="button" class="wbo-btn" data-copy-volume="${idx}">复制建议文件名</button>
+                    <div class="wbo-batch-io-volume-row">
+                        <div class="wbo-batch-io-volume-meta">
+                            <span class="wbo-batch-io-volume-name" title="${esc(vol.filename)}">${esc(vol.filename)}</span>
+                            <small class="wbo-batch-io-volume-sub">${vol.count} 本 · ${esc(formatBytes(vol.blob.size))}</small>
+                        </div>
+                        <div class="wbo-batch-io-volume-actions">
+                            ${lowMemory
+                                ? `<button type="button" class="wbo-btn wbo-btn-primary wbo-batch-io-volume-btn" data-save-volume="${idx}">保存</button>
+                                   <button type="button" class="wbo-btn wbo-batch-io-volume-btn" data-copy-volume="${idx}">复制名</button>`
+                                : `<button type="button" class="wbo-btn wbo-batch-io-volume-btn" data-volume-idx="${idx}">下载</button>`}
+                        </div>
                     </div>`).join('');
                 if (!multiple) triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
             }
@@ -1140,7 +1262,9 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                 start.disabled = false;
                 start.hidden = !session.hasNext;
                 find('[data-export-next-note]').hidden = !session.hasNext || !activeVolumes.length;
-                start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
+                if (session.hasNext) {
+                    start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
+                }
             }
         }
     };
@@ -1149,30 +1273,43 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     volumesEl.addEventListener('click', async ev => {
         const button = ev.target instanceof Element ? ev.target.closest('button') : null;
         if (!button || exporting || sharing || closed) return;
-        const sharingIndex = button.getAttribute('data-share-volume');
+        const savingIndex = button.getAttribute('data-save-volume');
         const copyingIndex = button.getAttribute('data-copy-volume');
-        const index = Number(sharingIndex ?? copyingIndex ?? button.getAttribute('data-volume-idx'));
+        const index = Number(savingIndex ?? copyingIndex ?? button.getAttribute('data-volume-idx'));
         const volume = activeVolumes[index];
         if (!volume?.blob) return;
         sharing = true;
         start.disabled = close.disabled = true;
         button.disabled = true;
         try {
-            if (sharingIndex !== null) {
-                const response = await shareFiles([volume]); // Never send multiple archives on mobile.
-                if (closed || response.cancelled) return;
-                saveStatus.hidden = false;
-                saveStatus.textContent = response.shared
-                    ? '已提交系统分享面板。若系统未保留文件名，可复制建议文件名后重命名。'
-                    : `系统分享未成功（${response.error?.name || 'Unsupported'}：${response.error?.message || '当前环境不支持文件分享'}）。可尝试「直接下载」，并复制建议文件名后重命名。`;
-                // No silent fallback: downloading requires a separate explicit gesture.
+            if (savingIndex !== null) {
+                if (canShareFiles([volume])) {
+                    const response = await shareFiles([volume]); // Never send multiple archives on mobile.
+                    if (closed || response.cancelled) return;
+                    if (response.shared) {
+                        saveStatus.hidden = false;
+                        saveStatus.textContent = '已提交系统分享面板。若系统未保留文件名，可点「复制名」后重命名。';
+                        button.classList.add('is-done');
+                        return;
+                    }
+                }
+                triggerBlobDownload(volume.blob, volume.filename);
+                if (!closed) {
+                    saveStatus.hidden = false;
+                    saveStatus.textContent = '已触发直接下载。若系统未保留文件名，可点「复制名」后重命名。';
+                    button.classList.add('is-done');
+                }
             } else if (copyingIndex !== null) {
                 if (!globalThis.navigator?.clipboard?.writeText) throw new Error(`无法访问剪贴板，请手动复制：${volume.filename}`);
                 await navigator.clipboard.writeText(volume.filename);
-                if (!closed) button.textContent = '已复制文件名';
+                if (!closed) {
+                    button.textContent = '已复制';
+                    button.classList.add('is-done');
+                }
             } else {
                 triggerBlobDownload(volume.blob, volume.filename);
-                button.textContent = '重新下载';
+                button.textContent = '已下载';
+                button.classList.add('is-done');
             }
         } catch (error) {
             if (!closed) { saveStatus.hidden = false; saveStatus.textContent = String(error?.message || error); }

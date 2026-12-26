@@ -1412,12 +1412,6 @@ function openManagerModal() {
                     showToast('info', '当前没有可导出的世界书');
                     break;
                 }
-                const ok = await openConfirmDialog({
-                    title: '一键导出全部世界书',
-                    message: `即将导出全部 ${allBooks.length} 本世界书。体积较大时会自动拆分为多个安全大小的 ZIP 分卷以便保存。`,
-                    confirmText: `导出全部（${allBooks.length} 本）`,
-                });
-                if (!ok) break;
                 await exportBatchWorldbooks(allBooks, { title: '导出全部世界书' });
                 break;
             }

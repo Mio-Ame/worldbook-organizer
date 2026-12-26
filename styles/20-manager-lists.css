@@ -1678,7 +1678,10 @@
 }
 
 .wbo-batch-export-config[hidden],
+.wbo-batch-export-field[hidden],
+.wbo-batch-export-custom[hidden],
 .wbo-batch-export-risk[hidden],
+[data-batch-export-progress][hidden],
 [data-export-save-status][hidden],
 [data-export-next-note][hidden] {
     display: none !important;
@@ -1808,13 +1811,29 @@
     font-weight: 500;
     color: var(--wbo-fg);
     white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.wbo-batch-export-field-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-shrink: 0;
 }
 
 .wbo-batch-export-select {
     width: auto !important;
-    min-width: 118px;
-    max-width: 170px;
+    min-width: 112px;
+    max-width: 160px;
     font-size: 12.5px !important;
+}
+
+.wbo-batch-export-custom {
+    width: 68px !important;
+    min-width: 60px;
+    font-size: 12.5px !important;
+    text-align: center;
 }
 
 .wbo-batch-export-toggle {
@@ -1826,6 +1845,11 @@
     border-top: 1px solid var(--wbo-border) !important;
     cursor: pointer;
     min-width: 0;
+}
+
+.wbo-batch-export-subcard:not(:has(.wbo-batch-export-field:not([hidden]))) .wbo-batch-export-toggle {
+    padding-top: 0 !important;
+    border-top: none !important;
 }
 
 .wbo-batch-export-toggle > input[type="checkbox"] {
@@ -1864,6 +1888,13 @@
     color: color-mix(in srgb, var(--wbo-danger, #c53030) 86%, var(--wbo-fg));
     font-size: 12px;
     line-height: 1.45;
+}
+
+.wbo-batch-export-risk.is-info {
+    border-color: color-mix(in srgb, var(--wbo-accent) 28%, transparent);
+    border-left-color: var(--wbo-accent);
+    background: color-mix(in srgb, var(--wbo-accent) 8%, var(--wbo-bg-elevated));
+    color: var(--wbo-fg);
 }
 
 .wbo-batch-io-progress,
@@ -2107,8 +2138,10 @@
     flex-direction: column;
     gap: 6px;
     max-height: 30vh;
+    padding-bottom: 16px;
     overflow-y: auto;
     overflow-x: hidden;
+    box-sizing: border-box;
 }
 
 .wbo-batch-io-volume-row {
@@ -2116,10 +2149,25 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border-radius: 10px;
     border: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
+    min-width: 0;
+}
+
+.wbo-batch-io-volume-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.wbo-batch-io-volume-btn {
+    padding: 4px 10px !important;
+    min-height: 28px !important;
+    font-size: 12px !important;
+    white-space: nowrap;
 }
 
 .wbo-batch-io-volume-meta {
