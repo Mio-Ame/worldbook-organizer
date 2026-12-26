@@ -25,6 +25,7 @@
     --wbo-liquid-card-bg-strong: rgba(255,255,255,0.095);
     --wbo-liquid-tile-soft: rgba(255,255,255,0.048);
     --wbo-liquid-row-bg: rgba(255,255,255,0.028);
+    --wbo-liquid-book-row-bg: #1a1c24;
     --wbo-liquid-btn-bg: rgba(255,255,255,0.078);
     --wbo-liquid-btn-hover: rgba(255,255,255,0.125);
     --wbo-liquid-input-bg: rgba(0,0,0,0.30);
@@ -69,6 +70,7 @@
     --wbo-liquid-card-bg-strong: color-mix(in srgb, var(--wbo-liquid-sticky-base) 86%, var(--wbo-liquid-canvas-base));
     --wbo-liquid-tile-soft: color-mix(in srgb, var(--wbo-liquid-sticky-base) 72%, var(--wbo-liquid-canvas-base));
     --wbo-liquid-row-bg: color-mix(in srgb, var(--wbo-liquid-sticky-base) 88%, transparent);
+    --wbo-liquid-book-row-bg: #f8f9fc;
     --wbo-liquid-btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #ffffff), color-mix(in srgb, var(--wbo-liquid-sticky-base) 90%, var(--wbo-liquid-canvas-base)));
     --wbo-liquid-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 98%, #ffffff), var(--wbo-liquid-sticky-base));
     --wbo-liquid-input-bg: color-mix(in srgb, var(--wbo-liquid-sticky-base) 94%, transparent);
@@ -328,58 +330,63 @@
     box-shadow: var(--wbo-liquid-card-shadow) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:not([data-group-id^="__"]) {
-    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 13%, var(--wbo-liquid-card-bg)) !important;
     border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 30%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:not([data-group-id^="__"]) .wbo-group-header {
     --wbo-liquid-sticky-tint: 14%;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) {
-    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 9.5%, var(--wbo-liquid-sticky-base)) !important;
     border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 30%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) .wbo-group-header {
     --wbo-liquid-sticky-tint: 10%;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__pinned__"] {
-    background: color-mix(in srgb, var(--wbo-group-accent, #d97706) 12%, var(--wbo-liquid-card-bg)) !important;
     border-color: color-mix(in srgb, var(--wbo-group-accent, #d97706) 28%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__pinned__"] .wbo-group-header {
     --wbo-liquid-sticky-tint: 13%;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__pinned__"] {
-    background: color-mix(in srgb, #e5a93c 8%, var(--wbo-liquid-sticky-base)) !important;
     border-color: color-mix(in srgb, #e5a93c 28%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__pinned__"] .wbo-group-header {
     --wbo-group-accent: #e5a93c;
     --wbo-liquid-sticky-tint: 8%;
 }
-.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__current_char__"]) {
-    border-color: rgba(15, 23, 42, 0.16) !important;
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__char__"]) {
+    border-color: rgba(15, 23, 42, 0.20) !important;
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(15, 23, 42, 0.07) !important;
 }
-.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__active_global__"] {
-    border-color: color-mix(in srgb, var(--wbo-success, #3d8b68) 28%, rgba(15, 23, 42, 0.16)) !important;
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__active_globals__"] {
+    border-color: rgba(45, 98, 88, 0.32) !important;
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(15, 23, 42, 0.07) !important;
 }
-.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__current_char__"]) {
-    border-color: rgba(255, 255, 255, 0.18) !important;
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__current_char_book__"] {
+    border-color: rgba(132, 82, 168, 0.32) !important;
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(15, 23, 42, 0.07) !important;
 }
-.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__active_global__"] {
-    border-color: color-mix(in srgb, var(--wbo-success, #52b788) 28%, rgba(255, 255, 255, 0.18)) !important;
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__char__"]) {
+    border-color: rgba(255, 255, 255, 0.16) !important;
 }
-.wbo-modal.wbo-ui-liquid .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__active_globals__"] {
+    border-color: rgba(110, 190, 172, 0.28) !important;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__current_char_book__"] {
+    border-color: rgba(198, 156, 232, 0.30) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__char__"]) .wbo-group-header {
     --wbo-liquid-sticky-tint: 0%;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header {
     border-left: none !important;
     border-bottom: 1px solid var(--wbo-liquid-hairline) !important;
     border-radius: var(--wbo-r-card) var(--wbo-r-card) 0 0;
-    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
     padding: 9px 12px;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group.is-collapsed .wbo-group-header {
-    border-bottom-color: transparent !important;
+    border-bottom: none !important;
     border-radius: var(--wbo-r-card);
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-toggle {
@@ -412,20 +419,26 @@
     display: none !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-body {
-    background: transparent !important;
+    background: var(--wbo-liquid-book-row-bg) !important;
+    border-top: none !important;
     border-radius: 0 0 var(--wbo-r-card) var(--wbo-r-card);
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-item {
-    background: transparent !important;
-    border-color: var(--wbo-liquid-row-divider) !important;
+    background: var(--wbo-liquid-book-row-bg) !important;
+    border-top: none !important;
+    border-bottom: none !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-book-item:first-child,
+.wbo-modal.wbo-ui-liquid .wbo-book-row:first-child {
+    border-top: none !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-item + .wbo-book-item {
     border-top: 1px solid var(--wbo-liquid-row-divider) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-row {
-    background: transparent !important;
+    background: var(--wbo-liquid-book-row-bg) !important;
+    border: none !important;
     border-radius: 0 !important;
-    border-color: transparent !important;
     transition: background-color 0.14s ease;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-actions, .wbo-book-row) .wbo-icon-btn {
@@ -488,7 +501,7 @@
     );
     background: linear-gradient(var(--wbo-liquid-sticky-wash), var(--wbo-liquid-sticky-wash)) var(--wbo-liquid-neutral) !important;
     border-bottom-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 18%, var(--wbo-liquid-hairline)) !important;
-    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-stitch-entry-row, .wbo-dedup-book-row, .wbo-tok-entry-row,
@@ -507,15 +520,12 @@
 }
 .wbo-manager-modal.wbo-ui-liquid :is(.wbo-book-row.is-active, .wbo-book-item.is-active > .wbo-book-row) {
     position: relative;
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 11%, var(--wbo-liquid-card-bg-strong)) !important;
-    border-left-color: transparent !important;
-    box-shadow: none !important;
-}
-.wbo-manager-modal.wbo-ui-liquid.wbo-theme-light :is(.wbo-book-row.is-active, .wbo-book-item.is-active > .wbo-book-row) {
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 5%, var(--wbo-liquid-card-bg)) !important;
+    background: var(--wbo-liquid-book-row-bg) !important;
+    border: none !important;
+    box-shadow: inset 3px 0 0 var(--wbo-liquid-accent) !important;
 }
 .wbo-manager-modal.wbo-ui-liquid .wbo-group .wbo-book-row:hover {
-    background-color: color-mix(in srgb, var(--wbo-liquid-accent) 8%, var(--wbo-liquid-card-bg-strong)) !important;
+    background-color: color-mix(in srgb, var(--wbo-liquid-accent) 6%, var(--wbo-liquid-book-row-bg)) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-mode-group, #wbo-settings-tabs .wbo-tabs, .wbo-stitch-kind-seg, .wbo-stitch-toolbox-kind-seg,
@@ -1120,4 +1130,24 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
             -webkit-backdrop-filter: none !important;
         }
     }
+}
+
+/* Layer 5 · Sub-modal & overlay backdrop scrim, anti-bleed opaque surface & 3D floating elevation */
+.wbo-modal-overlay:is(.wbo-submodal-overlay:not(.wbo-floating-overlay), .wbo-prompt-overlay, .wbo-gm-floating-overlay):has(> .wbo-modal.wbo-ui-liquid.wbo-theme-light) {
+    background: rgba(15, 23, 42, 0.30) !important;
+}
+.wbo-modal-overlay:is(.wbo-submodal-overlay:not(.wbo-floating-overlay), .wbo-prompt-overlay, .wbo-gm-floating-overlay):has(> .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light)) {
+    background: rgba(0, 0, 0, 0.55) !important;
+}
+:is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid {
+    --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
+    background-color: var(--wbo-liquid-canvas-base) !important;
+}
+:is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid.wbo-theme-light {
+    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.20), 0 4px 12px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+:is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) {
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62), 0 6px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
 }

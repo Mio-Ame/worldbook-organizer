@@ -480,3 +480,23 @@
 .weg-modal.weg-ui-liquid :is(.weg-header-stats, .weg-group-count, .weg-filter-pill-count, .weg-db-derived-count, .weg-acc-counter) {
     font-variant-numeric: tabular-nums;
 }
+
+/* Submodal backdrop scrim, anti-bleed opaque surface & 3D floating elevation */
+.weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-host {
+    background: rgba(15, 23, 42, 0.30) !important;
+}
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-submodal-host {
+    background: rgba(0, 0, 0, 0.55) !important;
+}
+.weg-modal.weg-ui-liquid .weg-submodal-card {
+    --weg-liq-shell-bg: var(--weg-liq-canvas-base);
+    background-color: var(--weg-liq-canvas-base) !important;
+}
+.weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card {
+    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.20), 0 4px 12px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-submodal-card {
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62), 0 6px 16px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}

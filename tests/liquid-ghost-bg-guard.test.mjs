@@ -163,13 +163,47 @@ test('Polish: sakura light rose pink accent, Token filter segmented pill track, 
     assert.match(css95, /\.wbo-tok-tabs,\s*\.wbo-tok-filter-group/);
     assert.match(css95, /\.wbo-tok-filter-group > button\.wbo-tok-seg:is\(\.is-active, \.is-blue\.is-active, \.is-green\.is-active\)/);
 
-    // 2. Neutral group cards have crisp borders in light & dark liquid glass
-    assert.match(css95, /\.wbo-theme-light \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__character__"\], \[data-group-id="__current_char__"\]\)[\s\S]*border-color:\s*rgba\(15, 23, 42, 0\.16\) !important;/);
-    assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__active_global__"\]\s*\{[\s\S]*border-color:\s*color-mix\(/);
-    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__character__"\], \[data-group-id="__current_char__"\]\)[\s\S]*border-color:\s*rgba\(255, 255, 255, 0\.18\) !important;/);
+    // 2. Special group cards use real DOM data-group-id values with crisp borders in light & dark liquid glass
+    assert.match(css95, /\.wbo-theme-light \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\]\)\s*\{[^}]*border-color:\s*rgba\(15, 23, 42, 0\.20\) !important;[^}]*0 1px 4px rgba\(15, 23, 42, 0\.07\) !important;/s);
+    assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__active_globals__"\]\s*\{[^}]*border-color:\s*rgba\(45, 98, 88, 0\.32\) !important;/s);
+    assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__current_char_book__"\]\s*\{[^}]*border-color:\s*rgba\(132, 82, 168, 0\.32\) !important;/s);
+    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\]\)\s*\{[^}]*border-color:\s*rgba\(255, 255, 255, 0\.16\) !important;/s);
+    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group\[data-group-id="__active_globals__"\]\s*\{[^}]*border-color:\s*rgba\(110, 190, 172, 0\.28\) !important;/s);
+    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group\[data-group-id="__current_char_book__"\]\s*\{[^}]*border-color:\s*rgba\(198, 156, 232, 0\.30\) !important;/s);
 
     // 3. 四合一 UI copy updated while preserving 'merged' enum value
     assert.match(settingsJs, /\{\s*id:\s*'merged',\s*label:\s*'四合一按钮'\s*\}/);
     assert.match(settingsJs, /四合一包含组合、排除分组、搜条目和 Token 占用。/);
     assert.doesNotMatch(settingsJs, /三合一/);
+});
+
+test('Liquid glass expanded book rows stay clean neutral without double borders, submodals elevate with scrim, and glacier is first/default', () => {
+    const liquidCss = read('styles/95-ui-liquid.css');
+    const wegLiquidCss = read('styles/96-entry-groups-liquid.css');
+    const palettesJs = read('src/liquid-palettes.js');
+    const settingsJs = read('src/core/settings.js');
+
+    // 1. Clean neutral book row surface (light #f8f9fc / dark #1a1c24) without group-color background slab or active patchwork
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#1a1c24/);
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#f8f9fc/);
+    assert.match(liquidCss, /\.wbo-group-body\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border-top:\s*none\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-book-row\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border:\s*none\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-book-row\.is-active[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*box-shadow:\s*inset 3px 0 0 var\(--wbo-liquid-accent\)\s*!important;/s);
+    // Custom group & pinned group outer wrappers must not paint colored backgrounds over the expanded list
+    assert.doesNotMatch(liquidCss, /\.wbo-group:not\(\[data-group-id\^="__"\]\)\s*\{[^}]*background:/s);
+    assert.doesNotMatch(liquidCss, /\.wbo-group\[data-group-id="__pinned__"\]\s*\{[^}]*background:/s);
+
+    // 2. Single divider under .wbo-group-header (legacy 0 1px 0 box-shadow suppressed with !important)
+    assert.match(liquidCss, /\.wbo-group-header\s*\{[^}]*box-shadow:\s*inset 0 1px 0 var\(--wbo-liquid-rim-top\)\s*!important;/s);
+
+    // 3. Sub-modal backdrop scrim, anti-bleed opaque surface & floating shadow/border in WBO + WEG
+    assert.match(liquidCss, /\.wbo-modal-overlay:is\(\.wbo-submodal-overlay:not\(\.wbo-floating-overlay\), \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\):has\(> \.wbo-modal\.wbo-ui-liquid\.wbo-theme-light\)\s*\{[^}]*rgba\(15, 23, 42, 0\.30\)/s);
+    assert.match(liquidCss, /\.wbo-modal-overlay:is\(\.wbo-submodal-overlay:not\(\.wbo-floating-overlay\), \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\):has\(> \.wbo-modal\.wbo-ui-liquid:not\(\.wbo-theme-light\)\)\s*\{[^}]*rgba\(0, 0, 0, 0\.55\)/s);
+    assert.match(liquidCss, /:is\(\.wbo-submodal-overlay, \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\) > \.wbo-modal\.wbo-ui-liquid\.wbo-theme-light\s*\{[^}]*border:\s*1px solid rgba\(15, 23, 42, 0\.14\)\s*!important;[^}]*box-shadow:\s*0 20px 48px rgba\(15, 23, 42, 0\.20\)/s);
+    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-host\s*\{[^}]*rgba\(15, 23, 42, 0\.30\)/s);
+    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid rgba\(15, 23, 42, 0\.14\)\s*!important;/s);
+
+    // 4. Default liquid palette is glacier (冰川雾蓝) and listed first in LIQUID_PALETTES
+    assert.match(settingsJs, /liquidPalette:\s*'glacier'/);
+    assert.match(palettesJs, /LIQUID_PALETTES\s*=\s*Object\.freeze\(\[\s*\{\s*id:\s*'glacier',\s*label:\s*'冰川雾蓝'/s);
 });

@@ -124,8 +124,8 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
     assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*--wbo-liquid-shell-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\) 98%, transparent\)/);
     assert.match(css96, /@supports \(-webkit-touch-callout: none\)[\s\S]*--weg-liq-shell-bg:\s*color-mix\(in srgb, var\(--weg-liq-canvas-base\) 98%, transparent\)/);
 
-    // Pinned dark amber capped at 8% (7%-9%)
-    assert.match(css95, /\[data-group-id="__pinned__"\]\s*\{[\s\S]*color-mix\(in srgb, #e5a93c 8%, var\(--wbo-liquid-sticky-base\)\)/);
+    // Pinned dark amber header tint capped at 8% (7%-9%) while outer group stays clean neutral
+    assert.match(css95, /\[data-group-id="__pinned__"\] \.wbo-group-header\s*\{[^}]*--wbo-group-accent:\s*#e5a93c;[^}]*--wbo-liquid-sticky-tint:\s*8%;/s);
 
     // Stitch list tray & harmonized pane top indicator
     assert.match(css95, /--wbo-st-tray:\s*var\(--wbo-liquid-tile-soft\);/);

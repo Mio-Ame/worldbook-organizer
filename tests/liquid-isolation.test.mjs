@@ -104,7 +104,7 @@ test('liquid palette labels are all 4 chars and custom accent persists with stri
     assert.equal(LIQUID_PALETTES.length, 6);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.label),
-        ['霜银曜石', '冰川雾蓝', '鼠尾草绿', '雾粉紫烟', '跟随酒馆', '自定义色'],
+        ['冰川雾蓝', '霜银曜石', '鼠尾草绿', '雾粉紫烟', '自定义色', '跟随酒馆'],
     );
     assert.ok(LIQUID_PALETTES.every((p) => [...p.label].length === 4));
 
