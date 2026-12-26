@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { installMockNativeFilterDom } from './core-prelude.mjs';
+import { installMockNativeFilterDom, normalizeSettings } from './core-prelude.mjs';
 import {
+    BATCH_IMPORT_RESTORE_GROUP_ID,
     buildStoredZip,
     createWorldbookExportSession,
     sliceWorldbookExportBatches,
@@ -13,10 +15,19 @@ import {
     exportWorldbooksSequentially,
     getBatchIoLimits,
     importWorldbooksSequentially,
+    inspectBatchImportSources,
+    openBatchWorldbookImportDialog,
     sanitizeExportFilename,
     scheduleBatchWorldbookExportUrlCleanup,
     validateBatchImportFiles,
 } from '../src/batch-worldbook-io.js';
+import {
+    WBO_GROUPS_MANIFEST_FILENAME,
+    WBO_GROUPS_MANIFEST_FORMAT,
+    parseWboGroupsManifest,
+    readZipDirectory,
+    readZipEntryBytes,
+} from '../src/zip-reader.js';
 import { validateWorldbookFileName } from '../src/core/worldbook-name.js';
 import * as host from '../src/host.js';
 
@@ -902,6 +913,211 @@ test('desktop export defaults to single ZIP with no iOS warning, left Close / ri
     } finally {
         cleanupBatchWorldbookExportUrls();
         globalThis.SillyTavern = previousTavern;
+        dom.restore();
+    }
+});
+
+test('export with includeGroupManifest writes manifest without inflating book count and restores groups on ZIP import', async () => {
+    const books = {
+        LoreA: book('LoreA'),
+        LoreB: book('LoreB'),
+        LooseC: book('LooseC'),
+    };
+    const exportSettings = {
+        groups: [
+            { id: 'grp_world', name: '世界观', color: '#4f7cff' },
+            { id: 'grp_style', name: '文风设定', color: '#e06c75' },
+            { id: 'grp_unused', name: '未用到分组', color: '#98c379' },
+        ],
+        assignments: {
+            LoreA: 'grp_world',
+            LoreB: 'grp_style',
+            LooseC: 'grp_nonexistent',
+        },
+    };
+
+    const exported = await exportWorldbooksSequentially(['LoreA', 'LoreB', 'LooseC'], {
+        loadWorldbook: async (name) => books[name],
+        yieldBetween: false,
+        includeGroupManifest: true,
+        groupMetadata: exportSettings,
+    });
+    assert.equal(exported.error, undefined);
+    assert.equal(exported.exported.length, 3);
+    assert.equal(exported.volumes[0].count, 3, 'manifest must not count as a worldbook');
+
+    const dir = await readZipDirectory(exported.blob);
+    assert.equal(dir.entries.length, 3);
+    assert.equal(dir.manifestEntry?.basename, WBO_GROUPS_MANIFEST_FILENAME);
+    const manifestBytes = await readZipEntryBytes(exported.blob, dir.manifestEntry);
+    const manifest = parseWboGroupsManifest(manifestBytes);
+    assert.equal(manifest.format, WBO_GROUPS_MANIFEST_FORMAT);
+    assert.deepEqual(manifest.groups.map((g) => g.name), ['世界观', '文风设定']);
+    assert.equal(manifest.books['LooseC.json'], undefined);
+
+    const zipFile = new File([exported.blob], 'worldbooks.zip', { type: 'application/zip' });
+    const targetSettings = {
+        groups: [{ id: 'existing_world', name: ' 世界观 ', color: '#111111' }],
+        assignments: {},
+        sectionOrder: [],
+    };
+    const savedBooks = [];
+    const imported = await importWorldbooksSequentially([zipFile], {
+        policy: 'rename',
+        existingNames: [],
+        groupId: BATCH_IMPORT_RESTORE_GROUP_ID,
+        saveWorldbook: async (name, payload) => { savedBooks.push({ name, payload }); return { ok: true, name }; },
+        ensureManifestGroup: (mg) => {
+            const existing = targetSettings.groups.find((g) => g.name.trim().toLowerCase() === mg.name.trim().toLowerCase());
+            if (existing) return existing.id;
+            const created = { id: `new_${targetSettings.groups.length}`, name: mg.name, color: mg.color };
+            targetSettings.groups.push(created);
+            return created.id;
+        },
+        assignGroup: (name, gid) => { targetSettings.assignments[name] = gid; },
+        yieldBetween: false,
+    });
+
+    assert.equal(imported.summary.success, 3);
+    assert.equal(imported.summary.failed, 0);
+    assert.deepEqual(savedBooks.map((b) => b.name), ['LoreA', 'LoreB', 'LooseC']);
+    assert.equal(targetSettings.assignments.LoreA, 'existing_world');
+    const createdStyle = targetSettings.groups.find((g) => g.name === '文风设定');
+    assert.ok(createdStyle);
+    assert.equal(createdStyle.color, '#e06c75');
+    assert.equal(targetSettings.assignments.LoreB, createdStyle.id);
+    assert.equal(targetSettings.assignments.LooseC, undefined);
+});
+
+test('splitVolumes with includeGroupManifest embeds independent per-volume subset manifests', async () => {
+    const big = (name, ch) => ({
+        name,
+        entries: { 0: { uid: 0, comment: name, content: ch.repeat(1800) } },
+    });
+    const books = {
+        PartA: big('PartA', 'a'),
+        PartB: big('PartB', 'b'),
+    };
+    const groupMetadata = {
+        groups: [
+            { id: 'ga', name: '分组A', color: '#3b82f6' },
+            { id: 'gb', name: '分组B', color: '#10b981' },
+        ],
+        assignments: { PartA: 'ga', PartB: 'gb' },
+    };
+
+    const exported = await exportWorldbooksSequentially(['PartA', 'PartB'], {
+        loadWorldbook: async (name) => books[name],
+        compress: false,
+        splitVolumes: true,
+        includeGroupManifest: true,
+        groupMetadata,
+        limits: { maxFiles: 10, maxFileBytes: 10 * 1024, maxTotalBytes: 20 * 1024, maxZipBytes: 3200 },
+        yieldBetween: false,
+    });
+    assert.equal(exported.volumes.length, 2);
+    assert.equal(exported.volumes[0].count, 1);
+    assert.equal(exported.volumes[1].count, 1);
+
+    const dir0 = await readZipDirectory(exported.volumes[0].blob);
+    const dir1 = await readZipDirectory(exported.volumes[1].blob);
+    assert.ok(dir0.manifestEntry);
+    assert.ok(dir1.manifestEntry);
+    const m0 = parseWboGroupsManifest(await readZipEntryBytes(exported.volumes[0].blob, dir0.manifestEntry));
+    const m1 = parseWboGroupsManifest(await readZipEntryBytes(exported.volumes[1].blob, dir1.manifestEntry));
+    assert.deepEqual(m0.groups.map((g) => g.name), ['分组A']);
+    assert.deepEqual(m1.groups.map((g) => g.name), ['分组B']);
+});
+
+test('plain external ZIP without manifest imports cleanly with rename, skip, and batch overwrite policies', async () => {
+    const zipBytes = buildStoredZip([
+        { filename: 'Alpha.json', data: JSON.stringify(book('Alpha')) },
+        { filename: 'Beta.json', data: JSON.stringify(book('Beta')) },
+    ]);
+    const zipFile = new File([zipBytes], 'external.zip', { type: 'application/zip' });
+
+    const inspection = await inspectBatchImportSources([zipFile]);
+    assert.equal(inspection.hasGroupManifest, false);
+    assert.equal(inspection.zipCount, 1);
+    assert.equal(inspection.items.length, 2);
+
+    const renamedWrites = [];
+    const renameRes = await importWorldbooksSequentially([zipFile], {
+        policy: 'rename',
+        existingNames: ['Alpha'],
+        saveWorldbook: async (name) => { renamedWrites.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(renameRes.summary.success, 2);
+    assert.equal(renameRes.summary.renamed, 1);
+    assert.deepEqual(renamedWrites, ['Alpha (1)', 'Beta']);
+
+    const skipWrites = [];
+    const skipRes = await importWorldbooksSequentially([zipFile], {
+        policy: 'skip',
+        existingNames: ['Alpha'],
+        saveWorldbook: async (name) => { skipWrites.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(skipRes.summary.success, 1);
+    assert.equal(skipRes.summary.skipped, 1);
+    assert.deepEqual(skipWrites, ['Beta']);
+
+    const overwriteWrites = [];
+    let seenConflicts = [];
+    const overwriteRes = await importWorldbooksSequentially([zipFile], {
+        policy: 'overwrite',
+        existingNames: ['Alpha'],
+        confirmBatchOverwrite: async (conflicts) => { seenConflicts = conflicts; return true; },
+        saveWorldbook: async (name) => { overwriteWrites.push(name); return { ok: true, name }; },
+        yieldBetween: false,
+    });
+    assert.equal(seenConflicts.length, 1);
+    assert.equal(seenConflicts[0].targetName, 'Alpha');
+    assert.equal(overwriteRes.summary.success, 2);
+    assert.deepEqual(overwriteWrites, ['Alpha', 'Beta']);
+});
+
+test('openBatchWorldbookImportDialog auto-selects manifest restore option when ZIP has manifest, and panel accepts .zip', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({
+        groups: [{ id: 'g_keep', name: '已有分组', color: '#4f7cff' }],
+        assignments: { BookOne: 'g_keep' },
+    });
+    panel.bindPanelCallbacks({
+        getState: () => ({ settings }),
+        onMutation: async () => {},
+    });
+    try {
+        const exportedWithManifest = await exportWorldbooksSequentially(['BookOne', 'BookTwo'], {
+            loadWorldbook: async (name) => book(name),
+            includeGroupManifest: true,
+            groupMetadata: settings,
+            yieldBetween: false,
+        });
+        const zipWithManifest = new File([exportedWithManifest.blob], 'with-groups.zip', { type: 'application/zip' });
+        const dlg1 = await openBatchWorldbookImportDialog([zipWithManifest], { lowMemory: false });
+        const select1 = dlg1.modal.querySelector('[data-batch-import-group]');
+        assert.equal(select1.value, BATCH_IMPORT_RESTORE_GROUP_ID);
+        assert.match(select1.textContent || '', /按压缩包原分组还原/);
+        panel.closeSubModal({ all: true, force: true });
+
+        const plainZip = new File(
+            [buildStoredZip([{ filename: 'Plain.json', data: JSON.stringify(book('Plain')) }])],
+            'plain.zip',
+            { type: 'application/zip' },
+        );
+        const dlg2 = await openBatchWorldbookImportDialog([plainZip], { lowMemory: false });
+        const select2 = dlg2.modal.querySelector('[data-batch-import-group]');
+        assert.equal(select2.value, '');
+        assert.doesNotMatch(select2.textContent || '', /按压缩包原分组还原/);
+        panel.closeSubModal({ all: true, force: true });
+
+        const panelManagerSrc = readFileSync(new URL('../src/panel-manager.js', import.meta.url), 'utf8');
+        assert.match(panelManagerSrc, /id="wbo-batch-import-input"[^>]*accept="\.json,\.zip,application\/json,application\/zip"/);
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
         dom.restore();
     }
 });

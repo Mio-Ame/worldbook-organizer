@@ -751,7 +751,7 @@ function openManagerModal() {
                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
             </div>
         </div>
-        <input type="file" id="wbo-batch-import-input" multiple accept=".json,application/json" hidden>
+        <input type="file" id="wbo-batch-import-input" multiple accept=".json,.zip,application/json,application/zip" hidden>
         <div class="wbo-groups-list wbo-mgr-list" id="wbo-mgr-groups-list" title="拖动分组或世界书可调整顺序与归组"></div>
     </div><div class="wbo-mgr-floating-tools" id="wbo-mgr-floating-tools" role="region" aria-label="世界书工具" hidden></div>`;
 

@@ -15,7 +15,15 @@ import {
     saveWorldbookFromImport,
     showToast,
 } from './host.js';
-import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
+import { addCustomGroup, extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
+import {
+    WBO_GROUPS_MANIFEST_FILENAME,
+    WBO_GROUPS_MANIFEST_FORMAT,
+    isZipFile,
+    parseWboGroupsManifest,
+    readZipDirectory,
+    readZipEntryBytes,
+} from './zip-reader.js';
 import { isReservedWindowsDeviceName, validateWorldbookFileName } from './core/worldbook-name.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { isLowMemMobile } from './core/env.js';
@@ -24,6 +32,10 @@ export {
     cleanupDownloadUrls as cleanupBatchWorldbookExportUrls,
     scheduleDownloadUrlCleanup as scheduleBatchWorldbookExportUrlCleanup,
 } from './download-url.js';
+
+export const BATCH_IMPORT_RESTORE_GROUP_ID = '__wbo_restore_manifest__';
+const ZIP_MANIFEST_MAX_BYTES = 2 * 1024 * 1024;
+const UTF8_DECODER = new TextDecoder('utf-8');
 
 export const BATCH_IO_LIMITS = Object.freeze({
     desktop: Object.freeze({ maxFiles: 50, maxFileBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxZipBytes: 160 * 1024 * 1024 }),
@@ -59,44 +71,275 @@ export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
     let totalBytes = 0;
     for (const item of items) {
         const file = item.file;
+        const zip = isZipFile(file);
         if (item.index >= limits.maxFiles) {
             item.status = 'skipped';
             item.reason = `超过文件数上限 ${limits.maxFiles}`;
-        } else if (!/\.json$/i.test(String(file?.name || ''))) {
+        } else if (!zip && !/\.json$/i.test(String(file?.name || ''))) {
             item.status = 'skipped';
-            item.reason = '仅支持 .json 文件';
+            item.reason = '仅支持 .json 或 .zip 文件';
         } else if (!Number.isFinite(Number(file?.size)) || Number(file.size) < 0) {
             item.status = 'skipped';
             item.reason = '文件大小不可用';
-        } else if (Number(file.size) > limits.maxFileBytes) {
+        } else if (!zip && Number(file.size) > limits.maxFileBytes) {
             item.status = 'skipped';
             item.reason = `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`;
-        } else if (totalBytes + Number(file.size) > limits.maxTotalBytes) {
+        } else if (!zip && totalBytes + Number(file.size) > limits.maxTotalBytes) {
             item.status = 'skipped';
             item.reason = `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
-        } else {
+        } else if (!zip) {
             totalBytes += Number(file.size);
         }
     }
     return { items, totalBytes };
 }
 
+/**
+ * Inspect loose JSON files and ZIP archives without decompressing worldbook entries.
+ * Only ZIP EOCD/Central Directory and lightweight `_wbo-groups-manifest.json` are read here.
+ */
+export async function inspectBatchImportSources(files, limits = getBatchIoLimits()) {
+    const rawFiles = Array.from(files || []);
+    const hasZip = rawFiles.some((file) => isZipFile(file));
+    if (!hasZip) {
+        const preflight = validateBatchImportFiles(rawFiles, limits);
+        return {
+            items: preflight.items.map((item) => ({
+                kind: 'json',
+                file: item.file,
+                filename: String(item.file?.name || ''),
+                displayName: String(item.file?.name || ''),
+                size: Number(item.file?.size) || 0,
+                status: item.status,
+                reason: item.reason,
+                manifest: null,
+                manifestGroup: null,
+            })),
+            totalBytes: preflight.totalBytes,
+            hasGroupManifest: false,
+            manifestGroupCount: 0,
+            zipCount: 0,
+        };
+    }
+
+    const items = [];
+    let totalBytes = 0;
+    let bookCount = 0;
+    let zipCount = 0;
+    const discoveredGroupNames = new Set();
+
+    const pushBookCandidate = (candidate) => {
+        const index = bookCount;
+        bookCount += 1;
+        if (candidate.status !== 'ready') {
+            items.push(candidate);
+            return;
+        }
+        if (index >= limits.maxFiles) {
+            candidate.status = 'skipped';
+            candidate.reason = `超过文件数上限 ${limits.maxFiles}`;
+        } else if (!Number.isFinite(Number(candidate.size)) || Number(candidate.size) < 0) {
+            candidate.status = 'skipped';
+            candidate.reason = '文件大小不可用';
+        } else if (Number(candidate.size) > limits.maxFileBytes) {
+            candidate.status = 'skipped';
+            candidate.reason = `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`;
+        } else if (totalBytes + Number(candidate.size) > limits.maxTotalBytes) {
+            candidate.status = 'skipped';
+            candidate.reason = `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
+        } else {
+            totalBytes += Number(candidate.size);
+        }
+        items.push(candidate);
+    };
+
+    for (const file of rawFiles) {
+        const filename = String(file?.name || '');
+        if (!isZipFile(file)) {
+            if (!/\.json$/i.test(filename)) {
+                pushBookCandidate({
+                    kind: 'json',
+                    file,
+                    filename,
+                    displayName: filename,
+                    size: Number(file?.size) || 0,
+                    status: 'skipped',
+                    reason: '仅支持 .json 或 .zip 文件',
+                    manifest: null,
+                    manifestGroup: null,
+                });
+            } else {
+                pushBookCandidate({
+                    kind: 'json',
+                    file,
+                    filename,
+                    displayName: filename,
+                    size: Number(file?.size) || 0,
+                    status: 'ready',
+                    reason: '',
+                    manifest: null,
+                    manifestGroup: null,
+                });
+            }
+            continue;
+        }
+
+        zipCount += 1;
+        let dir;
+        try {
+            dir = await readZipDirectory(file);
+        } catch (error) {
+            items.push({
+                kind: 'error',
+                file,
+                filename,
+                displayName: filename,
+                size: 0,
+                status: 'failed',
+                reason: String(error?.message || error || 'ZIP 解析失败'),
+                manifest: null,
+                manifestGroup: null,
+            });
+            continue;
+        }
+
+        let manifest = null;
+        if (dir.manifestEntry && !dir.manifestEntry.encrypted && (dir.manifestEntry.method === 0 || dir.manifestEntry.method === 8)) {
+            try {
+                const manifestBytes = await readZipEntryBytes(file, dir.manifestEntry, {
+                    maxBytes: Math.min(ZIP_MANIFEST_MAX_BYTES, Number(limits.maxFileBytes) || ZIP_MANIFEST_MAX_BYTES),
+                });
+                manifest = parseWboGroupsManifest(manifestBytes);
+                if (manifest) {
+                    for (const grp of manifest.groups) discoveredGroupNames.add(lowerName(grp.name));
+                }
+            } catch {
+                manifest = null;
+            }
+        }
+
+        for (const rejected of dir.rejectedEntries) {
+            items.push({
+                kind: 'rejected',
+                file: null,
+                filename: `${filename}/${rejected.rawName}`,
+                displayName: `${filename}/${rejected.rawName}`,
+                size: 0,
+                status: 'skipped',
+                reason: rejected.reason,
+                manifest: null,
+                manifestGroup: null,
+            });
+        }
+
+        if (dir.entries.length === 0 && dir.rejectedEntries.length === 0) {
+            items.push({
+                kind: 'empty-zip',
+                file,
+                filename,
+                displayName: filename,
+                size: 0,
+                status: 'skipped',
+                reason: '压缩包内未找到可导入的 .json 世界书',
+                manifest: null,
+                manifestGroup: null,
+            });
+            continue;
+        }
+
+        for (const entry of dir.entries) {
+            const entryDisplay = `${filename}/${entry.basename}`;
+            const manifestHit = manifest?.booksByFilename.get(lowerName(entry.basename)) || null;
+            if (entry.encrypted) {
+                pushBookCandidate({
+                    kind: 'zip-entry',
+                    archiveFile: file,
+                    archiveName: filename,
+                    entry,
+                    filename: entry.basename,
+                    displayName: entryDisplay,
+                    size: entry.uncompressedSize,
+                    status: 'skipped',
+                    reason: 'ZIP 条目已加密，暂不支持读取',
+                    manifest,
+                    manifestGroup: manifestHit?.group || null,
+                });
+            } else if (entry.method !== 0 && entry.method !== 8) {
+                pushBookCandidate({
+                    kind: 'zip-entry',
+                    archiveFile: file,
+                    archiveName: filename,
+                    entry,
+                    filename: entry.basename,
+                    displayName: entryDisplay,
+                    size: entry.uncompressedSize,
+                    status: 'skipped',
+                    reason: `不支持的 ZIP 压缩算法（method ${entry.method}）`,
+                    manifest,
+                    manifestGroup: manifestHit?.group || null,
+                });
+            } else {
+                pushBookCandidate({
+                    kind: 'zip-entry',
+                    archiveFile: file,
+                    archiveName: filename,
+                    entry,
+                    filename: entry.basename,
+                    displayName: entryDisplay,
+                    size: entry.uncompressedSize,
+                    status: 'ready',
+                    reason: '',
+                    manifest,
+                    manifestGroup: manifestHit?.group || null,
+                });
+            }
+        }
+    }
+
+    return {
+        items,
+        totalBytes,
+        hasGroupManifest: discoveredGroupNames.size > 0,
+        manifestGroupCount: discoveredGroupNames.size,
+        zipCount,
+    };
+}
+
+async function readImportItemPayload(item, { readPayload, maxBytes }) {
+    if (item.kind === 'zip-entry') {
+        const bytes = await readZipEntryBytes(item.archiveFile, item.entry, { maxBytes });
+        const byteLength = bytes.byteLength;
+        const text = UTF8_DECODER.decode(bytes);
+        return { payload: JSON.parse(text), byteLength };
+    }
+    const payload = await readPayload(item.file);
+    return { payload, byteLength: Number(item.size) || 0 };
+}
+
 /** Read candidate names without retaining parsed books, so overwrite can be confirmed once before writes. */
-export async function collectBatchOverwriteConflicts(files, existingNames, { limits = getBatchIoLimits(), readPayload = async (file) => JSON.parse(await file.text()) } = {}) {
-    const preflight = validateBatchImportFiles(files, limits);
+export async function collectBatchOverwriteConflicts(files, existingNames, {
+    limits = getBatchIoLimits(),
+    readPayload = async (file) => JSON.parse(await file.text()),
+    preflight = null,
+} = {}) {
+    const plan = preflight || await inspectBatchImportSources(files, limits);
     const lookup = new Map(Array.from(existingNames || [], (name) => String(name ?? '').trim()).filter(Boolean).map(name => [lowerName(name), name]));
     const conflicts = [];
-    for (const item of preflight.items) {
+    let actualTotalBytes = 0;
+    for (const item of plan.items) {
         if (item.status !== 'ready') continue;
         try {
-            const payload = await readPayload(item.file);
+            const remaining = Math.min(Number(limits.maxFileBytes) || Infinity, (Number(limits.maxTotalBytes) || Infinity) - actualTotalBytes);
+            if (remaining < 0) continue;
+            const { payload, byteLength } = await readImportItemPayload(item, { readPayload, maxBytes: remaining });
+            actualTotalBytes += byteLength;
             if (!isValidWorldbookJson(payload)) continue;
-            const valid = validateWorldbookFileName(importBaseName(payload, item.file.name));
+            const valid = validateWorldbookFileName(importBaseName(payload, item.filename));
             if (!valid.ok) continue;
             const normalized = lowerName(valid.clean);
             const matched = lookup.get(normalized);
             if (matched) {
-                conflicts.push({ targetName: matched, filename: String(item.file?.name || ''), incomingName: valid.clean });
+                conflicts.push({ targetName: matched, filename: item.displayName || item.filename, incomingName: valid.clean });
             } else {
                 lookup.set(normalized, valid.clean);
             }
@@ -425,23 +668,27 @@ export async function importWorldbooksSequentially(files, {
     limits = getBatchIoLimits(),
     existingNames = [],
     groupId = '',
+    preflight = null,
     readPayload = async (file) => JSON.parse(await file.text()),
     saveWorldbook = saveWorldbookFromImport,
     confirmOverwrite = async () => false,
     confirmBatchOverwrite = null,
     assignGroup = () => {},
+    ensureManifestGroup = null,
     onProgress = () => {},
     yieldBetween = true,
 } = {}) {
-    const preflight = validateBatchImportFiles(files, limits);
+    const plan = preflight || await inspectBatchImportSources(files, limits);
     const reserved = new Set(Array.from(existingNames || [], (name) => String(name ?? '').trim()).filter(Boolean));
     const existingLookup = new Map([...reserved].map((name) => [lowerName(name), name]));
-    const results = preflight.items.map(({ file, status, reason }) => ({
-        filename: String(file?.name || ''), status: status === 'ready' ? 'pending' : 'skipped', reason,
+    const results = plan.items.map(({ displayName, filename, status, reason }) => ({
+        filename: String(displayName || filename || ''),
+        status: status === 'ready' ? 'pending' : (status === 'failed' ? 'failed' : 'skipped'),
+        reason,
     }));
     let approvedBatchOverwriteKeys = null;
     if (policy === 'overwrite' && typeof confirmBatchOverwrite === 'function') {
-        const conflicts = await collectBatchOverwriteConflicts(files, [...reserved], { limits, readPayload });
+        const conflicts = await collectBatchOverwriteConflicts(files, [...reserved], { limits, readPayload, preflight: plan });
         if (conflicts.length) {
             const approved = await confirmBatchOverwrite(conflicts);
             if (!approved) {
@@ -464,9 +711,10 @@ export async function importWorldbooksSequentially(files, {
         }
     }
     let done = 0;
+    let actualTotalBytes = 0;
     const total = results.length;
-    for (let index = 0; index < preflight.items.length; index += 1) {
-        const item = preflight.items[index];
+    for (let index = 0; index < plan.items.length; index += 1) {
+        const item = plan.items[index];
         const result = results[index];
         if (result.status !== 'pending') {
             done += 1;
@@ -474,74 +722,95 @@ export async function importWorldbooksSequentially(files, {
             continue;
         }
         try {
-            const payload = await readPayload(item.file);
-            if (!isValidWorldbookJson(payload)) throw new Error('缺少有效的 entries 字段');
-            const requestedName = importBaseName(payload, item.file.name);
-            const valid = validateWorldbookFileName(requestedName);
-            if (!valid.ok) throw new Error(valid.error);
-            const baseName = valid.clean;
-            const matchedName = existingLookup.get(lowerName(baseName)) || '';
-            let targetName = baseName;
-            if (matchedName && policy === 'skip') {
+            const maxFileBytes = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : Infinity;
+            const maxTotalBytes = Number.isFinite(Number(limits.maxTotalBytes)) ? Number(limits.maxTotalBytes) : Infinity;
+            const remainingBudget = Math.min(maxFileBytes, maxTotalBytes - actualTotalBytes);
+            if (item.kind === 'zip-entry' && remainingBudget < 0) {
                 result.status = 'skipped';
-                result.reason = `同名世界书「${matchedName}」已存在`;
-            } else if (matchedName && policy === 'overwrite') {
-                const allowed = approvedBatchOverwriteKeys
-                    ? approvedBatchOverwriteKeys.has(`${lowerName(matchedName)}\u0000${String(item.file?.name || '')}`)
-                    : await confirmOverwrite({ targetName: matchedName, filename: item.file.name });
-                if (!allowed) {
-                    result.status = 'skipped';
-                    result.reason = '未确认覆盖';
-                } else {
-                    targetName = matchedName;
-                }
-            } else if (matchedName || policy === 'rename') {
-                targetName = uniqueCaseInsensitiveName(baseName, reserved);
+                result.reason = `超过批次总体积上限 ${formatBytes(maxTotalBytes)}`;
             }
-
             if (result.status === 'pending') {
-                const expectedExistingName = matchedName && policy === 'overwrite' ? targetName : '';
-                let saved = await saveWorldbook(targetName, payload, {
-                    deferRefresh: true,
-                    batchConflictCheck: true,
-                    expectedExistingName,
-                });
-                if (saved?.conflict && policy === 'skip') {
+                const { payload, byteLength } = await readImportItemPayload(item, { readPayload, maxBytes: remainingBudget });
+                actualTotalBytes += byteLength;
+                if (!isValidWorldbookJson(payload)) throw new Error('缺少有效的 entries 字段');
+                const requestedName = importBaseName(payload, item.filename);
+                const valid = validateWorldbookFileName(requestedName);
+                if (!valid.ok) throw new Error(valid.error);
+                const baseName = valid.clean;
+                const matchedName = existingLookup.get(lowerName(baseName)) || '';
+                const conflictFileKey = item.displayName || item.filename;
+                let targetName = baseName;
+                if (matchedName && policy === 'skip') {
                     result.status = 'skipped';
-                    result.reason = `同名世界书「${saved.conflictName || targetName}」在导入期间出现`;
-                } else if (saved?.conflict && policy === 'rename') {
-                    for (let attempt = 0; attempt < 8 && saved?.conflict; attempt += 1) {
-                        if (Array.isArray(saved.directoryNames)) {
-                            for (const dirName of saved.directoryNames) {
-                                const cleanDir = String(dirName ?? '').trim();
-                                if (cleanDir) reserved.add(cleanDir);
-                            }
-                        }
-                        if (saved.conflictName) reserved.add(saved.conflictName);
-                        reserved.add(targetName);
-                        const nextName = uniqueCaseInsensitiveName(baseName, reserved);
-                        if (!nextName || lowerName(nextName) === lowerName(targetName)) break;
-                        targetName = nextName;
-                        saved = await saveWorldbook(targetName, payload, {
-                            deferRefresh: true,
-                            batchConflictCheck: true,
-                            expectedExistingName: '',
-                        });
+                    result.reason = `同名世界书「${matchedName}」已存在`;
+                } else if (matchedName && policy === 'overwrite') {
+                    const allowed = approvedBatchOverwriteKeys
+                        ? approvedBatchOverwriteKeys.has(`${lowerName(matchedName)}\u0000${conflictFileKey}`)
+                        : await confirmOverwrite({ targetName: matchedName, filename: conflictFileKey });
+                    if (!allowed) {
+                        result.status = 'skipped';
+                        result.reason = '未确认覆盖';
+                    } else {
+                        targetName = matchedName;
                     }
+                } else if (matchedName || policy === 'rename') {
+                    targetName = uniqueCaseInsensitiveName(baseName, reserved);
                 }
-                if (result.status !== 'pending') {
-                    // A concurrent disk conflict resolved to a skip policy.
-                } else if (!saved?.ok) {
-                    throw new Error(saved?.error || '宿主保存失败');
-                }
+
                 if (result.status === 'pending') {
-                    const savedName = String(saved.name || targetName).trim();
-                    result.status = matchedName && policy === 'overwrite' ? 'overwritten' : (savedName !== baseName ? 'renamed' : 'imported');
-                    result.name = savedName;
-                    result.reason = '';
-                    reserved.add(savedName);
-                    existingLookup.set(lowerName(savedName), savedName);
-                    if (groupId) assignGroup(savedName, groupId);
+                    const expectedExistingName = matchedName && policy === 'overwrite' ? targetName : '';
+                    let saved = await saveWorldbook(targetName, payload, {
+                        deferRefresh: true,
+                        batchConflictCheck: true,
+                        expectedExistingName,
+                    });
+                    if (saved?.conflict && policy === 'skip') {
+                        result.status = 'skipped';
+                        result.reason = `同名世界书「${saved.conflictName || targetName}」在导入期间出现`;
+                    } else if (saved?.conflict && policy === 'rename') {
+                        for (let attempt = 0; attempt < 8 && saved?.conflict; attempt += 1) {
+                            if (Array.isArray(saved.directoryNames)) {
+                                for (const dirName of saved.directoryNames) {
+                                    const cleanDir = String(dirName ?? '').trim();
+                                    if (cleanDir) reserved.add(cleanDir);
+                                }
+                            }
+                            if (saved.conflictName) reserved.add(saved.conflictName);
+                            reserved.add(targetName);
+                            const nextName = uniqueCaseInsensitiveName(baseName, reserved);
+                            if (!nextName || lowerName(nextName) === lowerName(targetName)) break;
+                            targetName = nextName;
+                            saved = await saveWorldbook(targetName, payload, {
+                                deferRefresh: true,
+                                batchConflictCheck: true,
+                                expectedExistingName: '',
+                            });
+                        }
+                    }
+                    if (result.status !== 'pending') {
+                        // A concurrent disk conflict resolved to a skip policy.
+                    } else if (!saved?.ok) {
+                        throw new Error(saved?.error || '宿主保存失败');
+                    }
+                    if (result.status === 'pending') {
+                        const savedName = String(saved.name || targetName).trim();
+                        result.status = matchedName && policy === 'overwrite' ? 'overwritten' : (savedName !== baseName ? 'renamed' : 'imported');
+                        result.name = savedName;
+                        result.reason = '';
+                        reserved.add(savedName);
+                        existingLookup.set(lowerName(savedName), savedName);
+                        if (groupId === BATCH_IMPORT_RESTORE_GROUP_ID) {
+                            const manifestGroup = item.manifestGroup
+                                || item.manifest?.booksByName.get(lowerName(baseName))?.group
+                                || null;
+                            if (manifestGroup && typeof ensureManifestGroup === 'function') {
+                                const resolvedGroupId = ensureManifestGroup(manifestGroup);
+                                if (resolvedGroupId) assignGroup(savedName, resolvedGroupId);
+                            }
+                        } else if (groupId) {
+                            assignGroup(savedName, groupId);
+                        }
+                    }
                 }
             }
         } catch (error) {
@@ -550,7 +819,10 @@ export async function importWorldbooksSequentially(files, {
         } finally {
             done += 1;
             onProgress({ done, total, currentName: result.name || result.filename, result, results });
-            if (yieldBetween) await new Promise((resolve) => setTimeout(resolve, 0));
+            if (yieldBetween) {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                if (done % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+            }
         }
     }
     const summary = results.reduce((count, item) => {
@@ -560,7 +832,45 @@ export async function importWorldbooksSequentially(files, {
         else if (item.status === 'failed') count.failed += 1;
         return count;
     }, { success: 0, skipped: 0, renamed: 0, failed: 0 });
-    return { results, summary, totalBytes: preflight.totalBytes };
+    return { results, summary, totalBytes: plan.totalBytes };
+}
+
+function buildGroupsManifestPayload(bookRecords, groupMetadata) {
+    if (!groupMetadata || typeof groupMetadata !== 'object') return null;
+    const rawGroups = Array.isArray(groupMetadata.groups) ? groupMetadata.groups : [];
+    const assignments = groupMetadata.assignments && typeof groupMetadata.assignments === 'object'
+        ? groupMetadata.assignments
+        : {};
+    const validGroupsById = new Map();
+    for (const grp of rawGroups) {
+        const id = String(grp?.id ?? '').trim();
+        const name = String(grp?.name ?? '').trim();
+        if (!id || !name || validGroupsById.has(id)) continue;
+        validGroupsById.set(id, { id, name, color: String(grp?.color ?? '').trim() });
+    }
+    if (validGroupsById.size === 0) return null;
+    const usedGroupIds = new Set();
+    const books = {};
+    for (const rec of bookRecords || []) {
+        const bookName = String(rec?.bookName ?? '').trim();
+        const filename = String(rec?.filename ?? '').trim();
+        if (!bookName || !filename) continue;
+        const gid = String(assignments[bookName] ?? '').trim();
+        if (!gid || !validGroupsById.has(gid)) continue;
+        usedGroupIds.add(gid);
+        books[filename] = { name: bookName, groupId: gid };
+    }
+    if (usedGroupIds.size === 0) return null;
+    const groups = [];
+    for (const [id, grp] of validGroupsById) {
+        if (usedGroupIds.has(id)) groups.push(grp);
+    }
+    return {
+        format: WBO_GROUPS_MANIFEST_FORMAT,
+        exportedAt: new Date().toISOString(),
+        groups,
+        books,
+    };
 }
 
 export async function exportWorldbooksSequentially(bookNames, {
@@ -572,6 +882,8 @@ export async function exportWorldbooksSequentially(bookNames, {
     splitVolumes = false,
     compress = true,
     compact = false,
+    includeGroupManifest = false,
+    groupMetadata = null,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -579,7 +891,10 @@ export async function exportWorldbooksSequentially(bookNames, {
         const error = '无法取得世界书目录，无法确认导出目标';
         return { blob: null, filename: '', exported: [], failed: names.map((name) => ({ name, error })), error };
     }
+    const wantManifest = Boolean(includeGroupManifest) && names.length > 1 && Boolean(groupMetadata);
     const used = new Set();
+    if (wantManifest) used.add(lowerName(WBO_GROUPS_MANIFEST_FILENAME));
+    const manifestEntryOverhead = 76 + (utf8ByteLength(WBO_GROUPS_MANIFEST_FILENAME) * 2);
     const exported = [];
     const failed = [];
     const volumeBuckets = [];
@@ -590,9 +905,35 @@ export async function exportWorldbooksSequentially(bookNames, {
     let zipOverhead = names.length === 1 ? 0 : 22;
     let zipLimitFailure = '';
 
-    const flushCurrentBucket = () => {
+    const estimateManifestBudget = (bucketRecords) => {
+        if (!wantManifest) return 0;
+        const payload = buildGroupsManifestPayload(bucketRecords, groupMetadata);
+        if (!payload) return 0;
+        const jsonText = JSON.stringify(payload, null, compact ? undefined : 2);
+        return utf8ByteLength(jsonText) + manifestEntryOverhead;
+    };
+
+    const packManifestEntry = async (bucketRecords) => {
+        if (!wantManifest) return null;
+        const payload = buildGroupsManifestPayload(bucketRecords, groupMetadata);
+        if (!payload) return null;
+        const rawBytes = new TextEncoder().encode(JSON.stringify(payload, null, compact ? undefined : 2));
+        const rawCrc = crc32(rawBytes);
+        const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
+        return {
+            filename: WBO_GROUPS_MANIFEST_FILENAME,
+            data: packed.data,
+            method: packed.method,
+            uncompressedSize: rawBytes.byteLength,
+            crc: rawCrc,
+        };
+    };
+
+    const flushCurrentBucket = async () => {
         if (currentBucket.length === 0) return;
-        const { parts } = buildStoredZipParts(currentBucket, { maxBytes: limits.maxZipBytes });
+        const manifestEntry = await packManifestEntry(currentBucket);
+        const zipEntries = manifestEntry ? [...currentBucket, manifestEntry] : currentBucket;
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: limits.maxZipBytes });
         const blob = new Blob(parts, { type: 'application/zip' });
         volumeBuckets.push({
             kind: 'zip',
@@ -629,10 +970,19 @@ export async function exportWorldbooksSequentially(bookNames, {
                 const rawCrc = crc32(rawBytes);
                 const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
                 const entryBytes = packed.data;
-                const singleEntryZipSize = 22 + entryOverhead + entryBytes.byteLength;
+                const nextEntryRecord = {
+                    bookName: name,
+                    filename: reservedFilename,
+                    data: entryBytes,
+                    method: packed.method,
+                    uncompressedSize: rawBytes.byteLength,
+                    crc: rawCrc,
+                };
+                const singleManifestBudget = estimateManifestBudget([nextEntryRecord]);
+                const singleEntryZipSize = 22 + entryOverhead + entryBytes.byteLength + singleManifestBudget;
                 if (singleEntryZipSize > limits.maxZipBytes) {
                     // Single book exceeds per-ZIP volume cap: emit as standalone JSON volume instead of aborting batch
-                    flushCurrentBucket();
+                    await flushCurrentBucket();
                     const blob = new Blob([rawBytes], { type: 'application/json' });
                     volumeBuckets.push({
                         kind: 'json',
@@ -642,20 +992,15 @@ export async function exportWorldbooksSequentially(bookNames, {
                         bytes: blob.size,
                     });
                 } else {
-                    if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + entryBytes.byteLength + entryOverhead > limits.maxZipBytes) {
-                        flushCurrentBucket();
+                    const projectedManifestBudget = estimateManifestBudget([...currentBucket, nextEntryRecord]);
+                    if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + entryBytes.byteLength + entryOverhead + projectedManifestBudget > limits.maxZipBytes) {
+                        await flushCurrentBucket();
                     }
-                    currentBucket.push({
-                        filename: reservedFilename,
-                        data: entryBytes,
-                        method: packed.method,
-                        uncompressedSize: rawBytes.byteLength,
-                        crc: rawCrc,
-                    });
+                    currentBucket.push(nextEntryRecord);
                     currentBucketBytes += entryBytes.byteLength;
                     currentBucketOverhead += entryOverhead;
                 }
-                exported.push({ filename: reservedFilename });
+                exported.push({ filename: reservedFilename, bookName: name });
                 reservedFilename = '';
             } else {
                 const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + entryOverhead;
@@ -683,6 +1028,7 @@ export async function exportWorldbooksSequentially(bookNames, {
                     totalBytes = nextTotalBytes;
                     zipOverhead = nextZipOverhead;
                     exported.push({
+                        bookName: name,
                         filename: reservedFilename,
                         data: entryBytes,
                         method: packed.method,
@@ -718,7 +1064,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     }
     if (splitVolumes) {
         try {
-            flushCurrentBucket();
+            await flushCurrentBucket();
             const zipVolumes = volumeBuckets.filter((v) => v.kind === 'zip');
             let zipIndex = 0;
             const volumes = volumeBuckets.map((v) => {
@@ -744,7 +1090,9 @@ export async function exportWorldbooksSequentially(bookNames, {
         }
     }
     try {
-        const { parts } = buildStoredZipParts(exported, { maxBytes: limits.maxZipBytes });
+        const manifestEntry = await packManifestEntry(exported);
+        const zipEntries = manifestEntry ? [...exported, manifestEntry] : exported;
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: limits.maxZipBytes });
         const blob = new Blob(parts, { type: 'application/zip' });
         return { blob, filename: 'worldbooks.zip', volumes: [{ blob, filename: 'worldbooks.zip', count: exported.length, bytes: blob.size }], exported: exportManifest, failed };
     } catch (error) {
@@ -767,23 +1115,35 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     if (selected.length === 0) return null;
     if (!_callbacks) return null;
     const limits = getBatchIoLimits(lowMemory);
+    const inspection = await inspectBatchImportSources(selected, limits);
     const settings = _callbacks.getState()?.settings || {};
     const groups = Array.isArray(settings.groups) ? settings.groups : [];
-    const groupOptions = ['<option value="">不自动归组</option>', ...groups.map((group) => `<option value="${esc(group.id)}">${esc(group.name)}</option>`) ].join('');
+    const groupOptions = [
+        ...(inspection.hasGroupManifest
+            ? [`<option value="${BATCH_IMPORT_RESTORE_GROUP_ID}" selected>按压缩包原分组还原（缺失分组自动新建）</option>`]
+            : []),
+        '<option value="">不自动归组</option>',
+        ...groups.map((group) => `<option value="${esc(group.id)}">${esc(group.name)}</option>`),
+    ].join('');
+    const readyCount = inspection.items.filter((item) => item.status === 'ready').length;
     const conflictCount = (() => {
         const names = new Set(Array.from(getWorldNames(), lowerName));
         let conflicts = 0;
-        for (const file of selected) {
-            const base = extractWorldbookJsonBaseName(file?.name);
+        for (const item of inspection.items) {
+            if (item.status !== 'ready') continue;
+            const base = extractWorldbookJsonBaseName(item.filename);
             if (base && names.has(lowerName(base))) conflicts += 1;
             if (base) names.add(lowerName(base));
         }
         return conflicts;
     })();
+    const sourceLead = inspection.zipCount > 0
+        ? `检测到 ${readyCount} 本待导入世界书（来自 ${selected.length} 个文件，含 ${inspection.zipCount} 个 ZIP${inspection.hasGroupManifest ? `，识别到 ${inspection.manifestGroupCount} 个原分组` : ''}）。`
+        : `依次导入 ${selected.length} 个文件。`;
     let running = false;
     const { overlay, modal } = createSubModal('批量导入世界书', `
         <div class="wbo-batch-io-config">
-            <p class="wbo-subtle-tip">依次导入 ${selected.length} 个文件。上限：每批 ${limits.maxFiles} 个、单文件 ${formatBytes(limits.maxFileBytes)}、总计 ${formatBytes(limits.maxTotalBytes)}。超限文件会跳过并记录。</p>
+            <p class="wbo-subtle-tip">${esc(sourceLead)}上限：每批 ${limits.maxFiles} 个、单文件 ${formatBytes(limits.maxFileBytes)}、总计 ${formatBytes(limits.maxTotalBytes)}。超限文件会跳过并记录。</p>
             <label class="wbo-label">重名处理
                 <select class="wbo-select" data-batch-import-policy>
                     <option value="rename" selected>自动编号重命名（默认）</option>
@@ -834,6 +1194,7 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits,
+                preflight: inspection,
                 existingNames: await fetchLatestWorldbookNamesForConflict() || getWorldNames(),
                 groupId,
                 confirmBatchOverwrite: async (conflicts) => openConfirmDialog({
@@ -842,6 +1203,21 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                     confirmText: '确认覆盖',
                     danger: true,
                 }),
+                ensureManifestGroup: (manifestGroup) => {
+                    const current = _callbacks.getState()?.settings;
+                    if (!current) return '';
+                    const cleanName = String(manifestGroup?.name ?? '').trim();
+                    if (!cleanName) return '';
+                    const existing = Array.isArray(current.groups)
+                        ? current.groups.find((group) => lowerName(group?.name) === lowerName(cleanName))
+                        : null;
+                    if (existing) return existing.id;
+                    const created = addCustomGroup(current, {
+                        name: cleanName,
+                        color: manifestGroup?.color || undefined,
+                    });
+                    return created?.id || '';
+                },
                 assignGroup: (bookName, id) => {
                     const current = _callbacks.getState()?.settings;
                     if (current?.groups?.some((group) => group.id === id)) {
@@ -1068,6 +1444,13 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                             <span class="wbo-batch-export-toggle-desc">去除 JSON 缩进，更省内存且完全兼容酒馆导入</span>
                         </span>
                     </label>
+                    <label class="wbo-batch-export-toggle">
+                        <input type="checkbox" data-export-include-groups>
+                        <span class="wbo-batch-export-toggle-text">
+                            <span class="wbo-batch-export-toggle-title">附带分组信息</span>
+                            <span class="wbo-batch-export-toggle-desc">导入回本插件时可按原分组还原，不影响原生酒馆解压</span>
+                        </span>
+                    </label>
                 </div>
                 <p class="wbo-batch-export-risk" data-export-risk role="alert" hidden></p>
             </div>
@@ -1191,11 +1574,15 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         details.hidden = true;
         list.innerHTML = '';
         const selectedMode = multiple ? mode() : 'single';
+        const includeGroupManifest = multiple && Boolean(find('[data-export-include-groups]')?.checked);
+        const groupMetadata = includeGroupManifest ? (_callbacks?.getState?.()?.settings || null) : null;
         session ||= createWorldbookExportSession(names, {
             mode: selectedMode,
             batchSize: readBatchSize(),
             volumeLimitMb: readVolumeLimitMb(),
             compact: multiple && find('[data-export-compact]').checked,
+            includeGroupManifest,
+            groupMetadata,
             limits: getBatchIoLimits(lowMemory),
             exportBatch: async (batch, options) => {
                 const existingNames = await fetchWorldbookDirectoryNames();
