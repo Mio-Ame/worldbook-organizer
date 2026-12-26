@@ -1289,6 +1289,7 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                     if (response.shared) {
                         saveStatus.hidden = false;
                         saveStatus.textContent = '已提交系统分享面板。若系统未保留文件名，可点「复制名」后重命名。';
+                        button.textContent = '已保存';
                         button.classList.add('is-done');
                         return;
                     }
@@ -1297,6 +1298,7 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
                 if (!closed) {
                     saveStatus.hidden = false;
                     saveStatus.textContent = '已触发直接下载。若系统未保留文件名，可点「复制名」后重命名。';
+                    button.textContent = '已保存';
                     button.classList.add('is-done');
                 }
             } else if (copyingIndex !== null) {

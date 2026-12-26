@@ -2196,7 +2196,9 @@
     flex-shrink: 0;
 }
 
-.wbo-batch-io-volume-btn.is-done {
+.wbo-batch-io-volume-btn.is-done,
+.wbo-btn-primary.wbo-batch-io-volume-btn.is-done {
+    background: var(--wbo-accent-soft, transparent) !important;
     border-color: var(--wbo-accent) !important;
     color: var(--wbo-accent) !important;
 }
