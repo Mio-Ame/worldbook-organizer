@@ -134,11 +134,18 @@
 }
 
 .wbo-mgr-tools-menu-items > .wbo-tool-btn {
-    justify-content: flex-start;
-    width: 100%;
+    justify-content: flex-start !important;
+    width: 100% !important;
     min-width: 0 !important;
-    padding-inline: 8px !important;
-    text-align: left;
+    padding-inline: 10px !important;
+    text-align: left !important;
+}
+
+.wbo-mgr-tools-menu.is-floating-portal {
+    position: absolute;
+    z-index: 10100;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .wbo-header-tool-toggles {

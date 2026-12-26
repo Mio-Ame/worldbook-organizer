@@ -499,6 +499,7 @@ export function createManagerList(panel, {
 
         const close = () => {
             if (flyout.hidden) return;
+            modal._wboManagerHeaderMenuController?.close();
             const top = scrollHost.scrollTop;
             for (const [placeholder, controls] of locations) placeholder.replaceWith(controls);
             locations = [];

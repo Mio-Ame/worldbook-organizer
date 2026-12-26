@@ -1344,9 +1344,10 @@ function openManagerModal() {
         const action = target.getAttribute('data-action');
         const { settings, classification } = _callbacks.getState();
 
-        if (target.closest('#wbo-mgr-floating-tools') && [
+        if ((target.closest('#wbo-mgr-floating-tools') || target.closest('#wbo-mgr-tools-menu.is-floating-portal')) && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
             'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
+            'batch-import', 'start-batch-export', 'open-token-inspector',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {

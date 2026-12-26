@@ -3926,44 +3926,67 @@
     ) var(--weg-liq-row-bg) !important;
 }
 
-/* High-opacity soft-glow fallback when no-blur is active or frosted glass is unsupported */
-.weg-modal.weg-ui-liquid.weg-theme-light {
-    --weg-liq-card-bg: rgba(255, 255, 255, 0.62);
-    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.76);
-    --weg-liq-row-bg: rgba(255, 255, 255, 0.46);
+/* High-opacity soft-glow crystal base for mobile/touch/no-blur; frosted translucency upgrades on desktop fine-pointer only */
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 40%, #101620);
+}
+
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:is(:not([data-weg-palette]), [data-weg-palette="classic"]) {
+    --weg-liq-accent: #74b0f0;
+    --weg-liq-accent-fg: #0f172a;
+}
+
+.weg-modal.weg-ui-liquid.weg-theme-light,
+.weg-floating-menu.weg-ui-liquid.weg-theme-light {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc);
+    --weg-liq-card-bg: rgba(255, 255, 255, 0.88);
+    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.95);
+    --weg-liq-row-bg: rgba(255, 255, 255, 0.78);
+}
+
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is(
+    :not([data-weg-palette]), [data-weg-palette="classic"], [data-weg-palette="host"]
+) {
+    --weg-liq-accent: #2d6fb8;
+    --weg-liq-accent-fg: #ffffff;
 }
 
 body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid,
-body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card {
-    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 96%, transparent);
+body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card,
+.weg-modal.weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 40%, #101620);
     background-color: var(--weg-liq-shell-bg) !important;
 }
 
 body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light,
-body.no-blur .weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card {
-    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 95%, transparent);
+body.no-blur .weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card,
+.weg-modal.weg-ui-liquid.weg-theme-light:is(.wbo-touch-window, [data-tt-mobile-surface]) {
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc);
     background-color: var(--weg-liq-shell-bg) !important;
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
-        --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 82%, transparent);
-    }
+    @media (hover: hover) and (pointer: fine) {
+        body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]) {
+            --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 40%, #101620) 82%, transparent);
+        }
 
-    body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
-        --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 78%, transparent);
-    }
+        body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:not(.wbo-touch-window):not([data-tt-mobile-surface]) {
+            --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc) 80%, transparent);
+        }
 
-    body:not(.no-blur) .weg-modal.weg-ui-liquid,
-    body:not(.no-blur) .weg-modal.weg-ui-liquid .weg-submodal-card,
-    body:not(.no-blur) .weg-floating-menu.weg-ui-liquid {
-        backdrop-filter: blur(24px) saturate(180%);
-        -webkit-backdrop-filter: blur(24px) saturate(180%);
+        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]),
+        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]) .weg-submodal-card,
+        body:not(.no-blur) .weg-floating-menu.weg-ui-liquid {
+            backdrop-filter: blur(24px) saturate(180%);
+            -webkit-backdrop-filter: blur(24px) saturate(180%);
+        }
     }
 
     body.no-blur .weg-modal.weg-ui-liquid,
     body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card,
-    body.no-blur .weg-floating-menu.weg-ui-liquid {
+    body.no-blur .weg-floating-menu.weg-ui-liquid,
+    .weg-modal.weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }

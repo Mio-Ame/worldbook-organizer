@@ -2622,23 +2622,38 @@ body.no-blur :is(
 .wbo-modal.wbo-settings-font-surface .wbo-header-tool-toggles .wbo-check-line input[type="checkbox"][data-header-tool-toggle]:not([hidden]):checked::after {
     transform: translate(10px, -50%) scale(1) !important;
 }
+.wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+.wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs::-webkit-scrollbar {
+    display: none;
+}
 .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
-    flex: 1 1 auto;
-    padding: 0 8px !important;
+    flex: 1 0 auto;
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    padding: 0 10px !important;
 }
 @media (max-width: 680px) {
     .wbo-settings-font-surface #wbo-settings-tabs {
         padding: 8px 10px;
     }
     .wbo-settings-font-surface #wbo-settings-tabs .wbo-tabs {
-        gap: 2px;
+        justify-content: flex-start;
+        gap: 3px;
         padding: 3px;
     }
     .wbo-settings-font-surface #wbo-settings-tabs .wbo-tab {
-        flex: 1 1 auto;
-        min-width: 0;
-        padding: 0 5px !important;
-        font-size: 11.5px !important;
+        flex: 0 0 auto;
+        min-width: max-content;
+        padding: 0 11px !important;
+        font-size: 12px !important;
     }
 }
 .wbo-modal.is-resized,

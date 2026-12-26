@@ -75,17 +75,62 @@ export function syncManagerHeaderToolPlacement(modal, settings, hasCustomGroups)
 
 export function bindManagerHeaderMenu(modal) {
     const menu = modal?.querySelector('#wbo-mgr-tools-menu');
+    const menuWrap = modal?.querySelector('.wbo-mgr-tools-menu-wrap');
     const trigger = modal?.querySelector('.wbo-mgr-tools-menu-trigger');
     if (!menu || !trigger) return { toggle() {}, close() {}, dispose() {} };
 
     let listening = false;
+    let portalled = false;
+    let floatingScrollHost = null;
+
+    const clearPortalPlacement = () => {
+        menu.classList.remove('is-floating-portal');
+        menu.style.top = '';
+        menu.style.right = '';
+        menu.style.bottom = '';
+        menu.style.maxHeight = '';
+        if (portalled && menuWrap && menu.parentElement !== menuWrap) {
+            menuWrap.appendChild(menu);
+        }
+        portalled = false;
+    };
+
+    const positionPortalledMenu = () => {
+        if (!portalled || menu.hidden) return;
+        const modalRect = modal.getBoundingClientRect?.();
+        const triggerRect = trigger.getBoundingClientRect?.();
+        if (!modalRect || !triggerRect || (modalRect.width <= 0 && modalRect.height <= 0)) return;
+        const pad = 8;
+        const spaceBelow = Math.max(0, modalRect.bottom - triggerRect.bottom - pad - 4);
+        const spaceAbove = Math.max(0, triggerRect.top - modalRect.top - pad - 4);
+        const rightPx = Math.max(pad, Math.round(modalRect.right - triggerRect.right));
+        menu.style.right = `${rightPx}px`;
+        if (spaceBelow >= 180 || spaceBelow >= spaceAbove) {
+            menu.style.top = `${Math.max(pad, Math.round(triggerRect.bottom - modalRect.top + 4))}px`;
+            menu.style.bottom = '';
+            menu.style.maxHeight = `${Math.max(120, Math.floor(spaceBelow))}px`;
+        } else {
+            menu.style.top = '';
+            menu.style.bottom = `${Math.max(pad, Math.round(modalRect.bottom - triggerRect.top + 4))}px`;
+            menu.style.maxHeight = `${Math.max(120, Math.floor(spaceAbove))}px`;
+        }
+    };
+
+    const onReposition = () => positionPortalledMenu();
+
     const close = () => {
-        if (menu.hidden && !listening) return;
+        if (menu.hidden && !listening && !portalled) return;
         menu.hidden = true;
         trigger.setAttribute('aria-expanded', 'false');
+        clearPortalPlacement();
         if (listening) {
             document.removeEventListener('pointerdown', onOutsidePointerDown, true);
             document.removeEventListener('keydown', onEscape, true);
+            window.removeEventListener('resize', onReposition);
+            if (floatingScrollHost) {
+                floatingScrollHost.removeEventListener('scroll', onReposition);
+                floatingScrollHost = null;
+            }
             listening = false;
         }
     };
@@ -103,11 +148,23 @@ export function bindManagerHeaderMenu(modal) {
     const open = () => {
         if (menu.hidden === false) return close();
         if (menu.querySelectorAll('[data-manager-static-tool], [data-header-tool]').length === 0) return;
+        const flyout = trigger.closest?.('#wbo-mgr-floating-tools');
+        if (flyout && modal) {
+            modal.appendChild(menu);
+            menu.classList.add('is-floating-portal');
+            portalled = true;
+            floatingScrollHost = flyout;
+        }
         menu.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
+        if (portalled) positionPortalledMenu();
         if (!listening) {
             document.addEventListener('pointerdown', onOutsidePointerDown, true);
             document.addEventListener('keydown', onEscape, true);
+            window.addEventListener('resize', onReposition);
+            if (floatingScrollHost) {
+                floatingScrollHost.addEventListener('scroll', onReposition, { passive: true });
+            }
             listening = true;
         }
     };
