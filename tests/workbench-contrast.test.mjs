@@ -36,7 +36,7 @@ test('R41/R43: lazy styles share readiness, wait for all assets and retry a fail
     t.after(() => { if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument; });
     const links = [];
     globalThis.document = {
-        head: { append(link) { links.push(link); } },
+        head: { querySelector() { return null; }, append(link) { links.push(link); } },
         createElement() {
             const handlers = new Map();
             return { dataset: {}, addEventListener(type, fn) { handlers.set(type, fn); },

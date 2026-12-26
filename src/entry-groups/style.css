@@ -3532,129 +3532,73 @@
    - Never sets overflow: hidden on .weg-group-card (preserves mobile sticky)
    ========================================================================== */
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
+    --weg-r-window: 24px;
+    --weg-r-card: 16px;
+    --weg-r-control: 999px;
+    --weg-liq-input-radius: 14px;
+    --weg-liq-row-radius: 12px;
     --weg-liq-accent: var(--weg-accent);
     --weg-liq-accent-fg: var(--weg-accent-fg);
-    --weg-liq-title-ink: #f1f5f9;
-    --weg-liq-icon-ink: #cbd5e1;
-    --weg-liq-sticky-base: #1b222d;
-    --weg-liq-sticky-tint: 10%;
-    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 96%, transparent);
-    --weg-liq-shell-glow: radial-gradient(
-        125% 70% at 14% 0%,
-        color-mix(in srgb, var(--weg-liq-accent) 20%, transparent) 0%,
-        color-mix(in srgb, var(--weg-liq-accent) 7%, transparent) 44%,
-        transparent 76%
-    );
-    --weg-liq-header-bg: linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--weg-liq-accent) 15%, #232e3d) 0%,
-        color-mix(in srgb, var(--weg-liq-accent) 7%, #1b222d) 100%
-    );
-    --weg-liq-footer-bg: linear-gradient(
-        180deg,
-        rgba(22, 25, 34, 0.78) 0%,
-        rgba(18, 20, 28, 0.92) 100%
-    );
-    --weg-liq-card-bg: rgba(255, 255, 255, 0.055);
-    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.085);
-    --weg-liq-row-bg: rgba(255, 255, 255, 0.025);
-    --weg-liq-btn-bg: rgba(255, 255, 255, 0.075);
-    --weg-liq-btn-hover: rgba(255, 255, 255, 0.13);
-    --weg-liq-input-bg: rgba(0, 0, 0, 0.24);
-    --weg-liq-input-border: rgba(255, 255, 255, 0.10);
-    --weg-liq-seg-track: rgba(0, 0, 0, 0.26);
-    --weg-liq-seg-on-bg: rgba(255, 255, 255, 0.16);
-    --weg-liq-seg-on-base: #263345;
-    --weg-liq-seg-on-ink: #f8fafc;
-    --weg-liq-seg-on-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-    --weg-liq-switch-off: rgba(255, 255, 255, 0.18);
-    --weg-liq-switch-border: rgba(255, 255, 255, 0.14);
-    --weg-liq-rim-top: rgba(255, 255, 255, 0.15);
-    --weg-liq-rim-inner: rgba(255, 255, 255, 0.10);
-    --weg-liq-hairline: rgba(255, 255, 255, 0.08);
-    --weg-liq-card-border: rgba(255, 255, 255, 0.11);
-    --weg-liq-btn-border: rgba(255, 255, 255, 0.12);
-    --weg-liq-icon-hover: rgba(255, 255, 255, 0.10);
-    --weg-liq-window-shadow:
-        inset 0 1px 0 var(--weg-liq-rim-top),
-        inset 0 0 0 1px var(--weg-liq-rim-inner),
-        0 20px 52px rgba(0, 0, 0, 0.48),
-        0 4px 14px rgba(0, 0, 0, 0.28);
-    --weg-liq-card-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.09),
-        0 2px 10px rgba(0, 0, 0, 0.18);
-    --weg-liq-btn-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.10),
-        0 1px 3px rgba(0, 0, 0, 0.20);
+    --weg-liq-title-ink: var(--weg-fg);
+    --weg-liq-icon-ink: var(--weg-fg-muted);
+    --weg-liq-neutral: #0f1014;
+    --weg-liq-sticky-base: color-mix(in srgb, var(--weg-bg) 80%, var(--weg-liq-neutral));
+    --weg-liq-sticky-tint: 3%;
+    --weg-liq-menu-base: var(--weg-liq-sticky-base);
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 96%, transparent);
+    --weg-liq-shell-glow: linear-gradient(150deg, rgba(255,255,255,0.04), transparent 65%);
+    --weg-liq-header-bg: linear-gradient(180deg, color-mix(in srgb, var(--weg-surface) 80%, var(--weg-liq-sticky-base)), var(--weg-liq-sticky-base));
+    --weg-liq-footer-bg: var(--weg-liq-header-bg);
+    --weg-liq-card-bg: rgba(255,255,255,0.055);
+    --weg-liq-card-bg-strong: rgba(255,255,255,0.085);
+    --weg-liq-row-bg: rgba(255,255,255,0.025);
+    --weg-liq-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.06));
+    --weg-liq-btn-hover: color-mix(in srgb, var(--weg-fg) 12%, transparent);
+    --weg-liq-input-bg: rgba(0,0,0,0.24);
+    --weg-liq-input-border: color-mix(in srgb, var(--weg-fg) 13%, transparent);
+    --weg-liq-seg-track: color-mix(in srgb, var(--weg-fg) 7%, transparent);
+    --weg-liq-seg-on-bg: rgba(255,255,255,0.16);
+    --weg-liq-seg-on-base: var(--weg-liq-sticky-base);
+    --weg-liq-seg-on-ink: var(--weg-liq-accent);
+    --weg-liq-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 2px 6px rgba(0,0,0,0.14);
+    --weg-liq-switch-off: color-mix(in srgb, var(--weg-fg) 18%, transparent);
+    --weg-liq-switch-border: color-mix(in srgb, var(--weg-fg) 14%, transparent);
+    --weg-liq-rim-top: rgba(255,255,255,0.16);
+    --weg-liq-rim-inner: rgba(255,255,255,0.1);
+    --weg-liq-hairline: color-mix(in srgb, var(--weg-fg) 9%, transparent);
+    --weg-liq-row-divider: var(--weg-liq-hairline);
+    --weg-liq-card-border: color-mix(in srgb, var(--weg-fg) 11%, transparent);
+    --weg-liq-btn-border: color-mix(in srgb, var(--weg-fg) 13%, transparent);
+    --weg-liq-icon-hover: color-mix(in srgb, var(--weg-fg) 9%, transparent);
+    --weg-liq-selection: color-mix(in srgb, var(--weg-liq-accent) 11%, var(--weg-liq-card-bg-strong));
+    --weg-liq-selected-edge: color-mix(in srgb, var(--weg-liq-accent) 38%, var(--weg-liq-card-border));
+    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 16px 40px rgba(0,0,0,0.22);
+    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 8px rgba(0,0,0,0.06);
+    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.12);
+    --weg-track-on: var(--weg-liq-accent);
+    --weg-check-on: var(--weg-liq-accent);
+    --weg-row-active-bar: var(--weg-liq-accent);
+    --weg-accent-soft: color-mix(in srgb, var(--weg-liq-accent) 16%, transparent);
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
-    --weg-liq-title-ink: #1e293b;
-    --weg-liq-icon-ink: #475569;
-    --weg-liq-sticky-base: #f8fbfe;
-    --weg-liq-sticky-tint: 6%;
-    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 95%, transparent);
-    --weg-liq-shell-glow: linear-gradient(
-        150deg,
-        color-mix(in srgb, var(--weg-liq-accent) 9%, rgba(255, 255, 255, 0.24)) 0%,
-        rgba(255, 255, 255, 0.28) 50%,
-        color-mix(in srgb, var(--weg-liq-accent) 5%, rgba(246, 248, 252, 0.20)) 100%
-    );
-    --weg-liq-header-bg: linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--weg-liq-accent) 22%, #f4f8fc) 0%,
-        color-mix(in srgb, var(--weg-liq-accent) 11%, #f8fbfe) 100%
-    );
-    --weg-liq-footer-bg: linear-gradient(
-        180deg,
-        rgba(248, 250, 253, 0.86) 0%,
-        rgba(240, 245, 250, 0.96) 100%
-    );
-    --weg-liq-card-bg: rgba(255, 255, 255, 0.74);
-    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.86);
-    --weg-liq-row-bg: rgba(255, 255, 255, 0.56);
-    --weg-liq-btn-bg: rgba(255, 255, 255, 0.72);
-    --weg-liq-btn-hover: rgba(255, 255, 255, 0.94);
-    --weg-liq-input-bg: rgba(15, 23, 42, 0.045);
-    --weg-liq-input-border: rgba(15, 23, 42, 0.065);
-    --weg-liq-seg-track: rgba(15, 23, 42, 0.055);
-    --weg-liq-seg-on-bg: rgba(255, 255, 255, 0.94);
-    --weg-liq-seg-on-base: transparent;
-    --weg-liq-seg-on-ink: var(--weg-liq-accent);
-    --weg-liq-seg-on-shadow: 0 2px 6px rgba(15, 23, 42, 0.08), inset 0 1px 0 #ffffff;
-    --weg-liq-switch-off: rgba(15, 23, 42, 0.14);
-    --weg-liq-switch-border: rgba(15, 23, 42, 0.10);
-    --weg-liq-rim-top: rgba(255, 255, 255, 0.96);
-    --weg-liq-rim-inner: rgba(255, 255, 255, 0.72);
-    --weg-liq-hairline: rgba(15, 23, 42, 0.065);
-    --weg-liq-card-border: rgba(255, 255, 255, 0.86);
-    --weg-liq-btn-border: rgba(15, 23, 42, 0.075);
-    --weg-liq-icon-hover: rgba(15, 23, 42, 0.06);
-    --weg-liq-window-shadow:
-        inset 0 1px 0 var(--weg-liq-rim-top),
-        inset 0 0 0 1px var(--weg-liq-rim-inner),
-        0 18px 46px rgba(15, 23, 42, 0.12),
-        0 3px 10px rgba(15, 23, 42, 0.05);
-    --weg-liq-card-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.94),
-        0 0 0 1px rgba(15, 23, 42, 0.04),
-        0 2px 10px rgba(15, 23, 42, 0.045);
-    --weg-liq-btn-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.94),
-        0 1px 4px rgba(15, 23, 42, 0.045);
+    --weg-liq-neutral: #ffffff;
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 95%, transparent);
+    --weg-liq-card-bg: rgba(255,255,255,0.75);
+    --weg-liq-card-bg-strong: rgba(255,255,255,0.86);
+    --weg-liq-row-bg: rgba(255,255,255,0.36);
+    --weg-liq-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.92), color-mix(in srgb, var(--weg-bg) 52%, rgba(255,255,255,0.72)));
+    --weg-liq-input-bg: color-mix(in srgb, var(--weg-fg) 4.5%, transparent);
+    --weg-liq-seg-on-bg: rgba(255,255,255,0.94);
+    --weg-liq-rim-top: rgba(255,255,255,0.96);
+    --weg-liq-rim-inner: rgba(255,255,255,0.72);
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is(
-    :not([data-weg-palette]), [data-weg-palette="paper"], [data-weg-palette="host"]
+    [data-weg-palette="host"]
 ) {
     --weg-liq-accent: #475569;
     --weg-liq-accent-fg: #ffffff;
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is(
-    [data-weg-palette="warm"], [data-weg-palette="sakura"]
-) {
-    --weg-liq-accent: color-mix(in srgb, var(--weg-accent) 83%, #1e293b);
 }
 
 /* Shell, Header & Footer */
@@ -3750,7 +3694,7 @@
 /* Frosted Pill Toolbar Buttons & Filter Chips */
 .weg-modal.weg-ui-liquid :is(
     .weg-btn, .weg-mini-btn, .weg-filter-pill, .weg-group-nav-pill, .weg-badge, .weg-undo-btn, .weg-preset-undo
-):not(.weg-page-tabs .weg-filter-pill) {
+):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
     border-radius: 999px !important;
 }
 
@@ -3760,9 +3704,8 @@
     .weg-filter-pill:not(.is-active):not([aria-pressed="true"]),
     .weg-group-nav-pill:not(.is-active),
     .weg-book-bar > .weg-icon-btn
-):not(.weg-page-tabs .weg-filter-pill) {
+):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
     background: var(--weg-liq-btn-bg) !important;
-    background-image: none !important;
     border-color: var(--weg-liq-btn-border) !important;
     box-shadow: var(--weg-liq-btn-shadow) !important;
     color: var(--weg-fg) !important;
@@ -3782,7 +3725,7 @@
     .weg-btn.weg-btn-primary,
     .weg-filter-pill:is(.is-active, [aria-pressed="true"]),
     .weg-group-nav-pill.is-active
-):not(.weg-page-tabs .weg-filter-pill) {
+):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
     background: var(--weg-liq-accent) !important;
     background-image: none !important;
     border-color: transparent !important;
@@ -3822,7 +3765,7 @@
 /* Sticky group headers stay 100% opaque tinted solid so scrolled text never bleeds through */
 .weg-modal.weg-ui-liquid .weg-group-header {
     --weg-liq-sticky-wash: color-mix(in srgb, var(--weg-liq-accent) var(--weg-liq-sticky-tint), var(--weg-liq-sticky-base));
-    background: linear-gradient(var(--weg-liq-sticky-wash), var(--weg-liq-sticky-wash)) var(--weg-liq-sticky-base) !important;
+    background: linear-gradient(var(--weg-liq-sticky-wash), var(--weg-liq-sticky-wash)) var(--weg-liq-neutral) !important;
     border-bottom: 1px solid var(--weg-liq-hairline) !important;
     border-radius: 16px 16px 0 0 !important;
     box-shadow: inset 0 1px 0 var(--weg-liq-rim-top) !important;
@@ -3863,7 +3806,7 @@
 /* Floating Context Menus */
 .weg-floating-menu.weg-ui-liquid {
     background-color: var(--weg-liq-sticky-base) !important;
-    background-image: linear-gradient(var(--weg-liq-btn-bg), var(--weg-liq-btn-bg)) !important;
+    background-image: var(--weg-liq-btn-bg) !important;
     border-color: var(--weg-liq-card-border) !important;
     border-radius: 16px !important;
     box-shadow: var(--weg-liq-window-shadow) !important;
@@ -3926,69 +3869,38 @@
     ) var(--weg-liq-row-bg) !important;
 }
 
-/* High-opacity soft-glow crystal base for mobile/touch/no-blur; frosted translucency upgrades on desktop fine-pointer only */
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 40%, #101620);
-}
 
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:is(:not([data-weg-palette]), [data-weg-palette="classic"]) {
-    --weg-liq-accent: #74b0f0;
-    --weg-liq-accent-fg: #0f172a;
+.weg-modal.weg-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full], [data-tt-mobile-surface]) {
+    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top);
 }
-
-.weg-modal.weg-ui-liquid.weg-theme-light,
-.weg-floating-menu.weg-ui-liquid.weg-theme-light {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc);
-    --weg-liq-card-bg: rgba(255, 255, 255, 0.88);
-    --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.95);
-    --weg-liq-row-bg: rgba(255, 255, 255, 0.78);
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is(
-    :not([data-weg-palette]), [data-weg-palette="classic"], [data-weg-palette="host"]
-) {
-    --weg-liq-accent: #2d6fb8;
-    --weg-liq-accent-fg: #ffffff;
-}
-
-body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid,
-body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card,
-.weg-modal.weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 40%, #101620);
-    background-color: var(--weg-liq-shell-bg) !important;
-}
-
-body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light,
-body.no-blur .weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card,
-.weg-modal.weg-ui-liquid.weg-theme-light:is(.wbo-touch-window, [data-tt-mobile-surface]) {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc);
-    background-color: var(--weg-liq-shell-bg) !important;
-}
-
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    @media (hover: hover) and (pointer: fine) {
-        body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]) {
-            --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 40%, #101620) 82%, transparent);
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
+        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
+            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 88%, transparent);
         }
-
-        body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:not(.wbo-touch-window):not([data-tt-mobile-surface]) {
-            --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 34%, #f2f6fc) 80%, transparent);
-        }
-
-        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]),
-        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window):not([data-tt-mobile-surface]) .weg-submodal-card,
-        body:not(.no-blur) .weg-floating-menu.weg-ui-liquid {
-            backdrop-filter: blur(24px) saturate(180%);
-            -webkit-backdrop-filter: blur(24px) saturate(180%);
+        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal),
+        body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) .weg-submodal-card,
+        body:not(.no-blur) :is(.weg-floating-menu).weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
+            backdrop-filter: blur(18px) saturate(140%);
+            -webkit-backdrop-filter: blur(18px) saturate(140%);
         }
     }
-
-    body.no-blur .weg-modal.weg-ui-liquid,
-    body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card,
-    body.no-blur .weg-floating-menu.weg-ui-liquid,
-    .weg-modal.weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) {
+    body.no-blur .weg-ui-liquid,
+    body.no-blur .weg-ui-liquid *,
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
+    @supports (-webkit-touch-callout: none) {
+        .weg-ui-liquid,
+        .weg-ui-liquid * {
+            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 96%, transparent);
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+        .weg-ui-liquid.weg-theme-light {
+            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 95%, transparent);
+        }
+    }
 }
-

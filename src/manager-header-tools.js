@@ -168,7 +168,7 @@ export function bindManagerHeaderMenu(modal) {
             listening = true;
         }
     };
-    const onMenuClick = () => close();
+    const onMenuClick = () => queueMicrotask(close);
     menu.addEventListener('click', onMenuClick);
     const controller = {
         toggle: open,

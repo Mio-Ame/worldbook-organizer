@@ -268,6 +268,8 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         assert.equal(menu.hidden, false);
         menu.querySelector('[data-action="batch-import"]').click();
         assert.equal(importClicks, 1, 'menu Import triggers the existing file-input action');
+        assert.equal(menu.hidden, false, 'portal remains mounted throughout event delegation');
+        await Promise.resolve();
         assert.equal(menu.hidden, true, 'selecting a menu item closes the menu');
         menuTrigger.click();
         dom.doc.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));

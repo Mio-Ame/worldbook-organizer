@@ -463,6 +463,33 @@ function minimizeManagerModal() {
     syncRestorePill();
 }
 
+// WKWebView may discard the covered chat backing store. Invalidate only its paint,
+// without scrolling, changing geometry or leaving a compositing hint behind.
+function wakeHostChatAfterManagerClose(overlay) {
+    const nav = globalThis.navigator;
+    const ios = /iPhone|iPad|iPod/i.test(nav?.userAgent || '')
+        || (/Mac/i.test(nav?.platform || '') && nav?.maxTouchPoints > 1);
+    if (!ios && !globalThis.__TAURITAVERN_HOST__
+        && !overlay.hasAttribute('data-tt-mobile-surface')) return;
+    globalThis.requestAnimationFrame?.(() => {
+        // A rapid reopen covers the host again; do not touch it in that case.
+        if (document.getElementById(MANAGER_OVERLAY_ID)) return;
+        const chat = document.getElementById('chat') || document.getElementById('sheld');
+        if (!chat?.isConnected) return;
+        const value = chat.style.getPropertyValue('transform');
+        const priority = chat.style.getPropertyPriority('transform');
+        const top = chat.scrollTop;
+        const left = chat.scrollLeft;
+        chat.style.setProperty('transform', `${value && value !== 'none' ? value : ''} translateZ(0)`, 'important');
+        // Commit the temporary layer before restoring it, all within one frame.
+        void chat.offsetHeight;
+        if (value) chat.style.setProperty('transform', value, priority);
+        else chat.style.removeProperty('transform');
+        if (chat.scrollTop !== top) chat.scrollTop = top;
+        if (chat.scrollLeft !== left) chat.scrollLeft = left;
+    });
+}
+
 function closeManagerModal() {
     flushHostScrollGuard();
     cancelBatchSelectionDomSync();
@@ -491,9 +518,17 @@ function closeManagerModal() {
     _lastRenderedSearchQuery = '';
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
     if (overlay) {
-        cleanupOverlayWindowControls(overlay);
-        overlay._wboRestorePillSyncCleanup?.();
-        overlay.remove();
+        // Each cleanup must run even if its sibling fails; removal is unconditional.
+        try {
+            cleanupOverlayWindowControls(overlay);
+        } finally {
+            try {
+                overlay._wboRestorePillSyncCleanup?.();
+            } finally {
+                overlay.remove();
+                wakeHostChatAfterManagerClose(overlay);
+            }
+        }
     }
 }
 
@@ -1347,7 +1382,7 @@ function openManagerModal() {
         if ((target.closest('#wbo-mgr-floating-tools') || target.closest('#wbo-mgr-tools-menu.is-floating-portal')) && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
             'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
-            'batch-import', 'start-batch-export', 'open-token-inspector',
+            'batch-import', 'start-batch-export', 'export-all-worldbooks', 'open-token-inspector',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {

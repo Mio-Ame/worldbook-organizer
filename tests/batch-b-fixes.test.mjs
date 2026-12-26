@@ -14,6 +14,7 @@ test('B6: loadWorkbenchStyles re-injects sheets after onDisable detaches existin
     const links = [];
     globalThis.document = {
         head: {
+            querySelector() { return null; },
             append(link) {
                 link.isConnected = true;
                 links.push(link);

@@ -22,7 +22,9 @@ export function loadWorkbenchStyles() {
             link.dataset.wboWorkbenchStyle = '';
             link.addEventListener('load', () => resolve(true), { once: true });
             link.addEventListener('error', () => resolve(false), { once: true });
-            document.head.append(link);
+            const liquidLink = document.head.querySelector('link[href*="95-ui-liquid.css"]');
+            if (liquidLink) document.head.insertBefore(link, liquidLink);
+            else document.head.append(link);
         }))).then((loaded) => {
             if (loaded.every(Boolean)) return;
             // Retry the group together after an asset failure, without duplicating successful links.
