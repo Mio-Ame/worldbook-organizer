@@ -183,12 +183,22 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     const palettesJs = read('src/liquid-palettes.js');
     const settingsJs = read('src/core/settings.js');
 
-    // 1. Clean neutral book row surface (light #f8f9fc / dark #1a1c24) without group-color background slab or active patchwork
-    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#1a1c24/);
-    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#f8f9fc/);
+    // 1. Clean neutral book row & preview drawer surfaces (zero cold-blue cast, zero left accent bar, neutral hover)
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#1b1c1e/);
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#fbfbfb/);
+    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*#17181a/);
+    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*#f6f6f7/);
+    assert.doesNotMatch(liquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
+    assert.doesNotMatch(wegLiquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
     assert.match(liquidCss, /\.wbo-group-body\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border-top:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-book-row\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border:\s*none\s*!important;/s);
-    assert.match(liquidCss, /\.wbo-book-row\.is-active[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*box-shadow:\s*inset 3px 0 0 var\(--wbo-liquid-accent\)\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-book-row\.is-active[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*box-shadow:\s*none\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-book-preview\s*\{[^}]*background:\s*var\(--wbo-liquid-preview-bg\)\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-theme-light \.wbo-book-preview \.wbo-acc-item\s*\{[^}]*background-color:\s*#ffffff\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-theme-light \.wbo-group \.wbo-book-row:hover\s*\{[^}]*rgba\(15, 23, 42, 0\.035\)\s*!important;/s);
+    assert.match(liquidCss, /:not\(\.wbo-theme-light\) \.wbo-group \.wbo-book-row:hover\s*\{[^}]*rgba\(255, 255, 255, 0\.05\)\s*!important;/s);
+    assert.match(wegLiquidCss, /\.weg-theme-light \.weg-entry-row:hover\s*\{[^}]*rgba\(15, 23, 42, 0\.035\)\s*!important;/s);
+    assert.match(wegLiquidCss, /:not\(\.weg-theme-light\) \.weg-entry-row:hover\s*\{[^}]*rgba\(255, 255, 255, 0\.05\)\s*!important;/s);
     // Custom group & pinned group outer wrappers must not paint colored backgrounds over the expanded list
     assert.doesNotMatch(liquidCss, /\.wbo-group:not\(\[data-group-id\^="__"\]\)\s*\{[^}]*background:/s);
     assert.doesNotMatch(liquidCss, /\.wbo-group\[data-group-id="__pinned__"\]\s*\{[^}]*background:/s);

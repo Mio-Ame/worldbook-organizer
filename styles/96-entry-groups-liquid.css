@@ -356,8 +356,11 @@
     border-color: var(--weg-liq-hairline) !important;
 }
 
-.weg-modal.weg-ui-liquid .weg-entry-row:hover {
-    background: color-mix(in srgb, var(--weg-liq-accent) 9%, var(--weg-liq-card-bg-strong)) !important;
+.weg-modal.weg-ui-liquid.weg-theme-light .weg-entry-row:hover {
+    background: rgba(15, 23, 42, 0.035) !important;
+}
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-entry-row:hover {
+    background: rgba(255, 255, 255, 0.05) !important;
 }
 
 /* Clean Liquid Glass Switches in Entry Groups (replaces harsh black toggles) */
