@@ -819,6 +819,7 @@ export function openWorldbookStitchModal({
             `, {
                 stack: true,
                 prompt: true,
+                small: true,
                 autoHeight: true,
                 onCleanup: () => {
                     document.removeEventListener('keydown', onEsc, true);
@@ -3093,6 +3094,7 @@ function showFavUndoToast(message, record, index) {
             `, {
                 stack: true,
                 prompt: true,
+                small: true,
                 autoHeight: true,
                 windowClass: 'wbo-stitch-conflict-modal',
                 onCleanup: () => {
@@ -3224,6 +3226,7 @@ function showFavUndoToast(message, record, index) {
             `, {
                 stack: true,
                 prompt: true,
+                small: true,
                 autoHeight: true,
                 windowClass: 'wbo-stitch-conflict-modal',
                 onCleanup: () => {

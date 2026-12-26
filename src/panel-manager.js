@@ -183,6 +183,7 @@ const {
 const {
     assignBookToGroup,
     confirmAndDeleteWorldbooks,
+    confirmDeleteGroups,
     openAliasNoteModal,
     openBatchMoveModal,
     openCreateOrRenameGroupModal,
@@ -1565,28 +1566,8 @@ function openManagerModal() {
             }
             case 'delete-group': {
                 const gid = target.getAttribute('data-group-id');
-                const grp = settings.groups.find((g) => g.id === gid);
-                if (!grp) return;
-                if (!(await openConfirmDialog({
-                    title: '删除分组',
-                    message: `删除分组「${grp.name}」？世界书本体不会被删除。`,
-                    confirmText: '删除',
-                    danger: true,
-                }))) return;
-                const affectedCount = Object.values(settings.assignments || {}).filter((assigned) => assigned === gid).length;
-                pushUndoSnapshot(settings, { count: affectedCount, label: '删除分组' });
-                settings.groups = settings.groups.filter((g) => g.id !== gid);
-                for (const [book, assigned] of Object.entries(settings.assignments)) {
-                    if (assigned === gid) delete settings.assignments[book];
-                }
-                if (settings.bookOrders && typeof settings.bookOrders === 'object') {
-                    delete settings.bookOrders[gid];
-                }
-                if (settings.activeFilterGroupId === gid) {
-                    settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-                }
-                await _callbacks.onMutation({ save: true });
-                showToast('info', `已删除分组「${grp.name}」（可在「整理世界书」内撤销）`);
+                if (!gid) return;
+                await confirmDeleteGroups([gid], { stack: true, pushUndo: true });
                 break;
             }
             case 'toggle-global': {

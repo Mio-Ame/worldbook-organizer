@@ -53,29 +53,31 @@
     --wbo-accent-soft: color-mix(in srgb, var(--wbo-liquid-accent) 16%, transparent);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light {
-    --wbo-liquid-neutral: #ffffff;
-    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 52%, #e4e9f1);
-    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-bg) 35%, #ffffff);
+    --wbo-liquid-neutral: #eef1f6;
+    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 48%, #e4eaf2);
+    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-bg) 52%, #eef2f7);
     --wbo-liquid-sticky-tint: 9%;
     --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
-    --wbo-liquid-card-bg: rgba(255,255,255,0.92);
-    --wbo-liquid-card-bg-strong: rgba(255,255,255,0.96);
-    --wbo-liquid-row-bg: rgba(255,255,255,0.56);
-    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.96), rgba(255,255,255,0.88));
-    --wbo-liquid-btn-hover: rgba(255,255,255,0.99);
+    --wbo-liquid-header-bg: linear-gradient(180deg, rgba(246,248,252,0.94), color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #e7ecf3));
+    --wbo-liquid-footer-bg: var(--wbo-liquid-header-bg);
+    --wbo-liquid-card-bg: rgba(248,250,253,0.88);
+    --wbo-liquid-card-bg-strong: rgba(244,247,251,0.94);
+    --wbo-liquid-row-bg: rgba(247,249,252,0.56);
+    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(252,253,255,0.82), rgba(238,242,248,0.86));
+    --wbo-liquid-btn-hover: linear-gradient(180deg, rgba(254,255,255,0.9), rgba(242,245,250,0.92));
     --wbo-liquid-input-bg: rgba(15,23,42,0.055);
     --wbo-liquid-input-border: color-mix(in srgb, var(--wbo-fg) 12%, transparent);
-    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.85);
+    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.72);
     --wbo-liquid-seg-track: rgba(15,23,42,0.055);
-    --wbo-liquid-seg-on-bg: rgba(255,255,255,0.96);
-    --wbo-liquid-seg-on-shadow: inset 0 1px 0 #ffffff, 0 1px 4px rgba(15,23,42,0.09);
+    --wbo-liquid-seg-on-bg: rgba(249,251,254,0.92);
+    --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.82), 0 1px 4px rgba(15,23,42,0.08);
     --wbo-liquid-hairline: color-mix(in srgb, var(--wbo-fg) 11%, transparent);
-    --wbo-liquid-card-border: color-mix(in srgb, var(--wbo-fg) 12%, transparent);
+    --wbo-liquid-card-border: color-mix(in srgb, var(--wbo-fg) 11%, transparent);
     --wbo-liquid-btn-border: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
-    --wbo-liquid-rim-top: rgba(255,255,255,0.98);
-    --wbo-liquid-rim-inner: rgba(255,255,255,0.8);
-    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 8px rgba(15,23,42,0.055);
-    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 6px rgba(15,23,42,0.055);
+    --wbo-liquid-rim-top: rgba(255,255,255,0.72);
+    --wbo-liquid-rim-inner: rgba(255,255,255,0.58);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 8px rgba(15,23,42,0.05);
+    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(15,23,42,0.055);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="frost"] {
     --wbo-bg: #101116; --wbo-surface: #292d36;
@@ -83,7 +85,7 @@
     --wbo-accent: #c4cddb; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="frost"] {
-    --wbo-bg: #f2f3f6; --wbo-surface: #ffffff;
+    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
     --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
     --wbo-accent: #525e6f; --wbo-accent-fg: #ffffff;
 }
@@ -93,7 +95,7 @@
     --wbo-accent: #92bed9; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="glacier"] {
-    --wbo-bg: #edf4f9; --wbo-surface: #f9fcff;
+    --wbo-bg: #e9f1f7; --wbo-surface: #f4f8fc;
     --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
     --wbo-accent: #39759b; --wbo-accent-fg: #ffffff;
 }
@@ -103,7 +105,7 @@
     --wbo-accent: #9bc8af; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sage"] {
-    --wbo-bg: #edf5f0; --wbo-surface: #f8fcf9;
+    --wbo-bg: #eaf3ee; --wbo-surface: #f3f9f6;
     --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
     --wbo-accent: #39775f; --wbo-accent-fg: #ffffff;
 }
@@ -113,7 +115,7 @@
     --wbo-accent: #dbadc9; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] {
-    --wbo-bg: #f8eff5; --wbo-surface: #fffafd;
+    --wbo-bg: #f3ebf1; --wbo-surface: #f9f3f7;
     --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
     --wbo-accent: #a65b87; --wbo-accent-fg: #ffffff;
 }
@@ -123,9 +125,19 @@
     --wbo-accent: var(--wbo-liquid-host-accent, #9ebfd2); --wbo-accent-fg: var(--wbo-liquid-host-accent-fg, #10151b);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="host"] {
-    --wbo-bg: #f2f3f6; --wbo-surface: #ffffff;
+    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
     --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
     --wbo-accent: var(--wbo-liquid-host-accent, #47768e); --wbo-accent-fg: var(--wbo-liquid-host-accent-fg, #ffffff);
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="custom"] {
+    --wbo-bg: #101218; --wbo-surface: #282c36;
+    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
+    --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="custom"] {
+    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
+    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
+    --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid[data-wbo-liquid-palette]:is(.wbo-theme-light, .wbo-theme-dark) {
@@ -262,16 +274,21 @@
 .wbo-modal.wbo-ui-liquid .wbo-group-toggle .wbo-chevron {
     color: var(--wbo-liquid-icon-ink) !important;
 }
-.wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-name::before {
-    content: '';
+.wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-toggle {
+    padding-inline-start: 2px !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-title-dot {
     display: inline-block;
     width: 8px;
     height: 8px;
-    border-radius: 999px;
-    margin-inline-end: 6px;
-    vertical-align: 0.5px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    margin: 0 2px;
     background: var(--wbo-group-accent, var(--wbo-liquid-accent));
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 22%, transparent);
+}
+.wbo-modal.wbo-ui-liquid .wbo-group[data-group-id="__pinned__"] .wbo-group-title-dot {
+    display: none !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-body {
     background: transparent !important;
@@ -509,12 +526,103 @@
     :is(.wbo-stitch-multi-glyph, .wbo-stitch-multi-label) {
     color: inherit !important;
 }
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+}
+@media (max-width: 319px) {
+    .wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.wbo-settings-font-surface.wbo-ui-liquid button.wbo-palette-chip {
+    width: 100%;
+    justify-content: center !important;
+    padding: 0 8px !important;
+    white-space: nowrap;
+    background: var(--wbo-liquid-btn-bg) !important;
+    border-color: var(--wbo-liquid-btn-border) !important;
+    box-shadow: var(--wbo-liquid-btn-shadow) !important;
+}
+.wbo-settings-font-surface.wbo-ui-liquid button.wbo-palette-chip:hover {
+    background: var(--wbo-liquid-btn-hover) !important;
+}
 .wbo-settings-font-surface.wbo-ui-liquid button.wbo-palette-chip.is-active {
     background: color-mix(in srgb, var(--wbo-liquid-accent) 10%, var(--wbo-liquid-sticky-base)) !important;
     border: 1.5px solid color-mix(in srgb, var(--wbo-liquid-accent) 48%, var(--wbo-liquid-sticky-base)) !important;
     color: color-mix(in srgb, var(--wbo-liquid-seg-on-ink) 85%, var(--wbo-liquid-title-ink)) !important;
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top),
         0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 12%, transparent) !important;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-custom-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 12px;
+    background: var(--wbo-liquid-seg-track);
+    border: 1px solid var(--wbo-liquid-hairline);
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-custom-bar[hidden] {
+    display: none !important;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-picker-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1.5px solid var(--wbo-liquid-btn-border);
+    box-shadow: var(--wbo-liquid-btn-shadow);
+    cursor: pointer;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-picker {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: -6px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-hex {
+    width: 82px !important;
+    min-width: 74px !important;
+    height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 12px !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    text-transform: lowercase;
+    flex: 0 0 auto;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    flex-wrap: wrap;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dot {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 50% !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.7) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18) !important;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dot.is-active {
+    transform: scale(1.14);
+    box-shadow: 0 0 0 2px var(--wbo-liquid-accent), 0 1px 4px rgba(15, 23, 42, 0.22) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track,
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
@@ -538,7 +646,7 @@
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
 ) {
-    --wbo-accent-fg: #ffffff;
+    --wbo-accent-fg: var(--wbo-liquid-accent-fg, #ffffff);
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:not(:where(
     .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
@@ -764,6 +872,34 @@
 }
 .wbo-modal.wbo-ui-liquid .wbo-pinned-tabs-bar {
     border-bottom-color: var(--wbo-liquid-hairline) !important;
+}
+.wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
+body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
+    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
+}
+.wbo-modal.wbo-ui-liquid .wbo-del-list-card {
+    background: var(--wbo-liquid-card-bg) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
+    border-radius: var(--wbo-liquid-row-radius) !important;
+    box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-cov-list.wbo-del-book-list > li {
+    border-bottom-color: var(--wbo-liquid-row-divider) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-del-status {
+    background: var(--wbo-liquid-card-bg-strong) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
+    border-radius: 10px !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt {
+    border-radius: var(--wbo-liquid-row-radius) !important;
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 7%, var(--wbo-liquid-card-bg)) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger, #c53030) 30%, var(--wbo-liquid-card-border)) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt.is-checked,
+.wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt:has(input[type="checkbox"]:checked) {
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 13%, var(--wbo-liquid-card-bg-strong)) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger, #c53030) 56%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-count, .wbo-pill-count, .wbo-tool-badge, .wbo-entry-badge, .wbo-es-summary, .wbo-dedup-count-tag, .wbo-tok-total-num, .wbo-tok-entry-num) {
     font-variant-numeric: tabular-nums;

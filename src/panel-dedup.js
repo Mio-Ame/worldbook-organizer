@@ -934,18 +934,21 @@ async function openPairCompareDiff(bookA, bookB) {
             </div>
             <div class="wbo-refusal-box" data-dedup-card-cleanup-warning hidden>保留书未绑定角色 / 角色名不同，请确认不是唯一角色卡或不同分支卡。</div>
         ` : '';
-        const previewNames = targets.slice(0, 8).map((name) => `<li>${esc(name)}</li>`).join('');
-        const moreNames = targets.length > 8 ? `<li>…等共 ${targets.length} 本</li>` : '';
+        const listItemsHtml = targets.map((name) => `<li title="${esc(name)}">${esc(name)}</li>`).join('');
         let deleting = false;
         let confirmOverlay = null;
         const createdConfirm = createSubModal(
             `确认删除 ${targets.length} 本世界书`,
             `
-                <div class="wbo-label">以下世界书文件将永久删除（无法撤销）：</div>
-                <ul class="wbo-cov-list">${previewNames}${moreNames}</ul>
-                ${buildDedupDeleteBindingWarning(targets)}
-                ${cardOptionsHtml}
-                <div class="wbo-ai-status" data-dedup-delete-status></div>
+                <div class="wbo-del-confirm-body">
+                    <div class="wbo-label">以下 ${targets.length} 本世界书文件将永久删除（无法撤销）：</div>
+                    <div class="wbo-card wbo-del-list-card">
+                        <ul class="wbo-cov-list wbo-del-book-list">${listItemsHtml}</ul>
+                    </div>
+                    ${buildDedupDeleteBindingWarning(targets)}
+                    ${cardOptionsHtml}
+                    <div class="wbo-ai-status wbo-del-status" data-dedup-delete-status></div>
+                </div>
                 <div class="wbo-modal-footer wbo-footer-pair">
                     <button type="button" class="wbo-btn" data-dedup-cancel-delete>取消</button>
                     <button type="button" class="wbo-btn wbo-btn-danger" data-dedup-confirm-delete>确认删除</button>
@@ -953,6 +956,8 @@ async function openPairCompareDiff(bookA, bookB) {
             `,
             {
                 stack: true,
+                small: true,
+                autoHeight: true,
                 windowClass: 'wbo-dedup-delete-confirm-modal',
                 closeProtection: {
                     isProtected: () => deleting,

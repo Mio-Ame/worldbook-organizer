@@ -1,4 +1,4 @@
-import { LIQUID_PALETTES, resolveLiquidPalette } from './liquid-palettes.js';
+import { LIQUID_CUSTOM_ACCENT_PRESETS, LIQUID_PALETTES, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
 /** Organizer settings and configuration import/export. */
 
 import { triggerBlobDownload } from './download-url.js';
@@ -285,14 +285,27 @@ function openSettingsModal() {
             `).join('');
     };
 
-    const paletteButtonsHtml = [...THEME_PALETTES.map(p => ({ ...p, field: 'theme' })), ...LIQUID_PALETTES.map(p => ({ ...p, field: 'liquid' }))].map((p) => `
+    const initialCustomAccent = normalizeLiquidCustomAccent(settings.liquidCustomAccent);
+    const paletteButtonsHtml = [...THEME_PALETTES.map(p => ({ ...p, field: 'theme' })), ...LIQUID_PALETTES.map(p => ({ ...p, field: 'liquid' }))].map((p) => {
+        const accentColor = p.field === 'liquid' && p.id === 'custom' ? initialCustomAccent : p.accent;
+        return `
         <button type="button"
             class="wbo-palette-chip${(p.field === 'liquid' ? resolveLiquidPalette(settings.liquidPalette) : settings.themePalette) === p.id ? ' is-active' : ''}"
             data-${p.field}-palette="${esc(p.id)}"${(p.field === 'liquid') !== (settings.uiStyle === 'liquid') ? ' hidden' : ''}>
-            <span class="wbo-palette-swatch" style="background:linear-gradient(135deg, ${p.lightBg} 48%, ${p.accent} 52%)"></span>
+            <span class="wbo-palette-swatch"${p.field === 'liquid' && p.id === 'custom' ? ' data-liquid-custom-swatch' : ''} style="background:linear-gradient(135deg, ${p.lightBg} 48%, ${accentColor} 52%)"></span>
             <span>${esc(p.label)}</span>
         </button>
+    `;
+    }).join('');
+    const customAccentDotsHtml = LIQUID_CUSTOM_ACCENT_PRESETS.map((hex) => `
+        <button type="button"
+            class="wbo-liquid-color-dot${initialCustomAccent === hex ? ' is-active' : ''}"
+            data-liquid-custom-preset="${esc(hex)}"
+            style="background:${esc(hex)}"
+            title="${esc(hex)}"
+            aria-label="预设强调色 ${esc(hex)}"></button>
     `).join('');
+    const showCustomBarInitially = settings.uiStyle === 'liquid' && resolveLiquidPalette(settings.liquidPalette) === 'custom';
 
     const modeButtonsHtml = [
         { id: 'auto', label: '跟随酒馆' },
@@ -378,7 +391,14 @@ function openSettingsModal() {
                 </div>
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>面板配色</span></div>
-                    <div class="wbo-palette-grid">${paletteButtonsHtml}</div>
+                    <div class="wbo-palette-grid" data-wbo-palette-grid>${paletteButtonsHtml}</div>
+                    <div class="wbo-liquid-custom-bar" data-liquid-custom-bar${showCustomBarInitially ? '' : ' hidden'}>
+                        <label class="wbo-liquid-color-picker-wrap" title="取色器">
+                            <input type="color" class="wbo-liquid-color-picker" spellcheck="false" data-liquid-custom-color value="${esc(initialCustomAccent)}" aria-label="选择自定义强调色">
+                        </label>
+                        <input type="text" class="wbo-input wbo-liquid-color-hex" data-liquid-custom-hex value="${esc(initialCustomAccent)}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="自定义强调色十六进制值">
+                        <div class="wbo-liquid-color-dots" role="group" aria-label="精选低饱和快捷色">${customAccentDotsHtml}</div>
+                    </div>
                     <div class="wbo-subtle-tip" data-liquid-palette-tip${settings.uiStyle === 'liquid' ? '' : ' hidden'}>玻璃色板与经典配色独立保存，切换风格不会覆盖原版配色。</div>
                     <div class="wbo-setting-inline-row wbo-setting-theme-mode-row">
                         <span class="wbo-setting-subhead">明暗模式</span>
@@ -979,9 +999,26 @@ function openSettingsModal() {
     });
 
     const liquidPaletteTip = modal.querySelector('[data-liquid-palette-tip]');
+    const liquidCustomBar = modal.querySelector('[data-liquid-custom-bar]');
+    const liquidCustomColorInput = modal.querySelector('[data-liquid-custom-color]');
+    const liquidCustomHexInput = modal.querySelector('[data-liquid-custom-hex]');
+    const liquidCustomSwatch = modal.querySelector('[data-liquid-custom-swatch]');
+    const syncLiquidCustomUi = () => {
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        const hex = normalizeLiquidCustomAccent(cur.liquidCustomAccent);
+        const visible = cur.uiStyle === 'liquid' && resolveLiquidPalette(cur.liquidPalette) === 'custom';
+        if (liquidCustomBar) liquidCustomBar.hidden = !visible;
+        if (liquidCustomColorInput && liquidCustomColorInput.value !== hex) liquidCustomColorInput.value = hex;
+        if (liquidCustomHexInput && document.activeElement !== liquidCustomHexInput) liquidCustomHexInput.value = hex;
+        if (liquidCustomSwatch) liquidCustomSwatch.style.background = `linear-gradient(135deg, #eef1f6 48%, ${hex} 52%)`;
+        modal.querySelectorAll('[data-liquid-custom-preset]').forEach((dot) => {
+            dot.classList.toggle('is-active', dot.getAttribute('data-liquid-custom-preset') === hex);
+        });
+    };
     const syncLiquidPaletteTip = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        liquidPaletteTip.hidden = cur.uiStyle !== 'liquid';
+        if (liquidPaletteTip) liquidPaletteTip.hidden = cur.uiStyle !== 'liquid';
+        syncLiquidCustomUi();
     };
     const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');
     const syncUiStyleChips = () => {
@@ -1042,6 +1079,48 @@ function openSettingsModal() {
             syncThemeChips();
             syncAllOpenModalsTheme();
             await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
+    });
+
+    const applyCustomLiquidAccent = async (rawHex, { persist = false } = {}) => {
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur) return;
+        const normalized = normalizeLiquidCustomAccent(rawHex);
+        cur.liquidCustomAccent = normalized;
+        if (cur.liquidPalette !== 'custom') cur.liquidPalette = 'custom';
+        syncThemeChips();
+        syncAllOpenModalsTheme();
+        if (persist) {
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        }
+    };
+    liquidCustomColorInput?.addEventListener('input', () => {
+        if (liquidCustomHexInput) liquidCustomHexInput.value = liquidCustomColorInput.value.toLowerCase();
+        applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: false });
+    });
+    liquidCustomColorInput?.addEventListener('change', () => {
+        applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: true });
+    });
+    liquidCustomHexInput?.addEventListener('input', () => {
+        const raw = String(liquidCustomHexInput.value || '').trim();
+        const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+        if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(candidate)) {
+            applyCustomLiquidAccent(candidate, { persist: false });
+        }
+    });
+    liquidCustomHexInput?.addEventListener('change', () => {
+        const raw = String(liquidCustomHexInput.value || '').trim();
+        const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+        const normalized = normalizeLiquidCustomAccent(candidate);
+        liquidCustomHexInput.value = normalized;
+        applyCustomLiquidAccent(normalized, { persist: true });
+    });
+    modal.querySelectorAll('[data-liquid-custom-preset]').forEach((dot) => {
+        dot.addEventListener('click', () => {
+            const hex = dot.getAttribute('data-liquid-custom-preset');
+            if (!hex) return;
+            if (liquidCustomHexInput) liquidCustomHexInput.value = hex;
+            applyCustomLiquidAccent(hex, { persist: true });
         });
     });
 

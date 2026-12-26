@@ -9,6 +9,7 @@ import { createGroupId } from './bindings.js';
 import { isPotentiallySensitiveTitle } from './classify.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
 import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
+import { DEFAULT_LIQUID_CUSTOM_ACCENT, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
 
 export const MODULE_NAME = 'worldbook_organizer';
 
@@ -167,6 +168,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'host'
     liquidPalette: 'glacier',           // Independent glass material palette
+    liquidCustomAccent: DEFAULT_LIQUID_CUSTOM_ACCENT,
     uiStyle: 'classic',                 // 'classic' | 'liquid'
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
@@ -400,9 +402,10 @@ export function normalizeSettings(raw) {
     if (!['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'host'].includes(merged.themePalette)) {
         merged.themePalette = DEFAULT_SETTINGS.themePalette;
     }
-    if (!['frost', 'glacier', 'sage', 'sakura', 'host'].includes(merged.liquidPalette)) {
+    if (!['frost', 'glacier', 'sage', 'sakura', 'host', 'custom'].includes(merged.liquidPalette)) {
         merged.liquidPalette = DEFAULT_SETTINGS.liquidPalette;
     }
+    merged.liquidCustomAccent = normalizeLiquidCustomAccent(merged.liquidCustomAccent);
     if (!['classic', 'liquid'].includes(merged.uiStyle)) {
         merged.uiStyle = DEFAULT_SETTINGS.uiStyle;
     }

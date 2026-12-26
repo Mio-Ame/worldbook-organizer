@@ -947,7 +947,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
             <button type="button" class="wbo-btn wbo-btn-primary wbo-db-memory-done" data-db-memory-done>完成</button>
         </div>
     `, {
-        stack: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal',
+        stack: true, small: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal',
         closeProtection: {
             isProtected: () => actionInFlight,
             requestClose: () => {
@@ -1112,7 +1112,7 @@ export function openDatabaseMemoryDuplicateDialog(existingBooks, { toast = showT
                 <button type="button" class="wbo-btn wbo-btn-primary" data-db-memory-duplicate-continue>仍要新建</button>
             </div>
         `, {
-            stack: true, autoHeight: true, windowClass: 'wbo-db-memory-duplicate-modal',
+            stack: true, small: true, autoHeight: true, windowClass: 'wbo-db-memory-duplicate-modal',
             onCleanup: () => {
                 if (copyFeedbackTimer) {
                     clearTimeout(copyFeedbackTimer);

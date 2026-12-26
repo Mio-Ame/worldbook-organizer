@@ -39,8 +39,97 @@ import {
     GROUP_COLOR_PALETTE,
     moveSectionOrder,
     partitionGroupPickerBooks,
+    pushUndoSnapshot,
     SPECIAL_GROUPS,
 } from './core.js';
+
+/**
+ * Return deduplicated list of existing worldbook names belonging to the given custom group IDs.
+ * Excludes stale/non-existent assignment references.
+ */
+export function collectExistingGroupBookNames(classification, groupIds) {
+    const idSet = new Set(Array.isArray(groupIds) ? groupIds : []);
+    if (idSet.size === 0) return [];
+    const seen = new Set();
+    const out = [];
+    for (const grp of classification?.customGroups || []) {
+        if (!idSet.has(grp?.id)) continue;
+        for (const book of grp.books || []) {
+            const name = String(book?.realName ?? '').trim();
+            if (!name || seen.has(name)) continue;
+            seen.add(name);
+            out.push(name);
+        }
+    }
+    return out;
+}
+
+/**
+ * Remove custom group records from settings only (moving any remaining books to ungrouped).
+ */
+export function deleteGroupRecordsOnly(settings, groupIds, { pushUndo = false, undoLabel = '删除分组' } = {}) {
+    const idSet = new Set(Array.isArray(groupIds) ? groupIds : []);
+    if (!settings || idSet.size === 0) return { removedNames: [], affectedCount: 0 };
+    const removedNames = (settings.groups || []).filter((g) => idSet.has(g.id)).map((g) => g.name);
+    if (removedNames.length === 0) return { removedNames: [], affectedCount: 0 };
+    const affectedCount = Object.values(settings.assignments || {}).filter((assigned) => idSet.has(assigned)).length;
+    if (pushUndo) {
+        pushUndoSnapshot(settings, { count: affectedCount, label: undoLabel });
+    }
+    settings.groups = (settings.groups || []).filter((g) => !idSet.has(g.id));
+    for (const [book, assigned] of Object.entries(settings.assignments || {})) {
+        if (idSet.has(assigned)) delete settings.assignments[book];
+    }
+    if (settings.bookOrders && typeof settings.bookOrders === 'object') {
+        for (const id of idSet) delete settings.bookOrders[id];
+    }
+    if (idSet.has(settings.activeFilterGroupId)) {
+        settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+    }
+    return { removedNames, affectedCount };
+}
+
+/**
+ * Execute group deletion with optional serial permanent deletion of existing books in those groups.
+ */
+export async function executeDeleteGroups({
+    settings,
+    classification,
+    groupIds,
+    deleteBooks = false,
+    deleteWorldbooks = deleteWorldbooksFromHost,
+    cleanupDeleted = cleanupDeletedWorldSettings,
+    onMutation = null,
+    pushUndo = true,
+} = {}) {
+    const idSet = new Set(Array.isArray(groupIds) ? groupIds : []);
+    const existingBooks = collectExistingGroupBookNames(classification, [...idSet]);
+    let deletedBooks = [];
+    let failedBooks = [];
+    const shouldDeleteBooks = Boolean(deleteBooks) && existingBooks.length > 0;
+    if (shouldDeleteBooks) {
+        const res = await deleteWorldbooks(existingBooks);
+        deletedBooks = Array.isArray(res?.deleted) ? res.deleted : [];
+        failedBooks = Array.isArray(res?.failed) ? res.failed : [];
+        if (deletedBooks.length > 0) {
+            cleanupDeleted(settings, deletedBooks);
+        }
+    }
+    const { removedNames, affectedCount } = deleteGroupRecordsOnly(settings, [...idSet], {
+        pushUndo: pushUndo && !shouldDeleteBooks,
+        undoLabel: '删除分组',
+    });
+    if (typeof onMutation === 'function') {
+        await onMutation({ save: true });
+    }
+    return {
+        removedNames,
+        affectedCount,
+        deletedBooks,
+        failedBooks,
+        deletedWithBooks: shouldDeleteBooks,
+    };
+}
 
 export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroupManager }) {
     function openInlineGroupCreateRow(container) {
@@ -333,32 +422,14 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         const deleteGroupsByIds = async (ids) => {
             if (!ids.length) return;
-            const { settings } = _callbacks.getState();
-            const idSet = new Set(ids);
-            const names = settings.groups.filter((g) => idSet.has(g.id)).map((g) => g.name);
-            if (names.length === 0) return;
-            const label = names.length === 1 ? `「${names[0]}」` : `这 ${names.length} 个分组（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`;
-            if (!(await openConfirmDialog({
-                title: '删除分组',
-                message: `确认解除并删除${label}？世界书本体不会被删除，将回到未分组。`,
-                confirmText: '删除',
-                danger: true,
-            }))) return;
-
-            settings.groups = settings.groups.filter((g) => !idSet.has(g.id));
-            for (const [book, assigned] of Object.entries(settings.assignments || {})) {
-                if (idSet.has(assigned)) delete settings.assignments[book];
-            }
-            if (settings.bookOrders && typeof settings.bookOrders === 'object') {
-                for (const id of idSet) delete settings.bookOrders[id];
-            }
-            if (idSet.has(settings.activeFilterGroupId)) {
-                settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
-            }
-            for (const id of ids) selectedGroupIds.delete(id);
-            await _callbacks.onMutation({ save: true });
-            renderList();
-            showToast('success', names.length === 1 ? `已删除分组「${names[0]}」` : `已解除并删除 ${names.length} 个分组`);
+            await confirmDeleteGroups(ids, {
+                stack: true,
+                pushUndo: false,
+                onAfterDelete: () => {
+                    for (const id of ids) selectedGroupIds.delete(id);
+                    renderList();
+                },
+            });
         };
 
         listEl?.addEventListener('change', (ev) => {
@@ -556,6 +627,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
             </div>
         `,
+            { small: true, autoHeight: true },
         );
 
         modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
@@ -645,8 +717,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             }
         }
 
-        const previewNames = bookNames.slice(0, 8).map((n) => `<li>${esc(n)}</li>`).join('');
-        const moreNames = bookNames.length > 8 ? `<li>…等共 ${bookNames.length} 本</li>` : '';
+        const listItemsHtml = bookNames.map((n) => `<li title="${esc(n)}">${esc(n)}</li>`).join('');
         const warnHtml = boundWarnings.length > 0
             ? `<div class="wbo-refusal-box"><b>注意：其中 ${boundWarnings.length} 本正绑定在角色卡或人设上</b><br>${esc(boundWarnings.slice(0, 5).join('；'))}${boundWarnings.length > 5 ? ' 等' : ''}</div>`
             : '';
@@ -679,18 +750,25 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const { modal, overlay } = createSubModal(
             `确认删除 ${bookNames.length} 本世界书`,
             `
-            <div class="wbo-label">以下酒馆世界书文件将永久删除（无法撤销）：</div>
-            <ul class="wbo-cov-list">${previewNames}${moreNames}</ul>
-            ${warnHtml}
-            ${embeddedHtml}
-            <div class="wbo-ai-status" id="wbo-del-status"></div>
+            <div class="wbo-del-confirm-body">
+                <div class="wbo-label">以下 ${bookNames.length} 本酒馆世界书文件将永久删除（无法撤销）：</div>
+                <div class="wbo-card wbo-del-list-card">
+                    <ul class="wbo-cov-list wbo-del-book-list">${listItemsHtml}</ul>
+                </div>
+                ${warnHtml}
+                ${embeddedHtml}
+                <div class="wbo-ai-status wbo-del-status" id="wbo-del-status"></div>
+            </div>
             <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-confirm-del-btn">确认永久删除</button>
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+                <button type="button" class="wbo-btn wbo-btn-danger" id="wbo-confirm-del-btn">确认永久删除</button>
             </div>
         `,
             {
                 stack,
+                small: true,
+                autoHeight: true,
+                windowClass: 'wbo-del-confirm-modal',
                 closeProtection: {
                     isProtected: () => deleting,
                     requestClose: () => {
@@ -746,6 +824,135 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 }
             }
         });
+    }
+
+    /**
+     * Confirm deleting one or more custom groups, with optional permanent deletion of existing books inside.
+     * Always preserves a clear "取消" button to prevent accidental deletion.
+     */
+    async function confirmDeleteGroups(groupIds, { stack = true, pushUndo = true, onAfterDelete = null } = {}) {
+        if (!_callbacks) return null;
+        const ids = Array.isArray(groupIds) ? [...new Set(groupIds.filter(Boolean))] : [];
+        if (ids.length === 0) return null;
+        const { settings, classification } = _callbacks.getState();
+        const idSet = new Set(ids);
+        const names = (settings.groups || []).filter((g) => idSet.has(g.id)).map((g) => g.name);
+        if (names.length === 0) return null;
+
+        const existingBooks = collectExistingGroupBookNames(classification, ids);
+        const bookCount = existingBooks.length;
+        const label = names.length === 1
+            ? `「${names[0]}」`
+            : `这 ${names.length} 个分组（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`;
+        const message = bookCount > 0
+            ? `确认删除分组${label}？默认仅删除分组，世界书本体不会被删除并会回到未分组。`
+            : `确认删除空分组${label}？`;
+        const deleteBooksOptionHtml = bookCount > 0
+            ? `
+                <label class="wbo-del-group-books-opt" data-delete-group-books-opt>
+                    <input type="checkbox" data-delete-group-books-check>
+                    <span>同时永久删除该分组内的 ${bookCount} 本世界书（不可撤销）</span>
+                </label>
+            `
+            : '';
+
+        const choice = await new Promise((resolve) => {
+            let settled = false;
+            let dlgOverlay = null;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                document.removeEventListener('keydown', onEsc, true);
+                if (dlgOverlay?.isConnected) closeSubModal({ overlay: dlgOverlay });
+                resolve(val);
+            };
+            const onEsc = (ev) => {
+                if (ev.key === 'Escape') {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    finish(null);
+                }
+            };
+            const dlg = createSubModal(
+                '删除分组',
+                `
+                <div class="wbo-confirm-body">
+                    <p class="wbo-confirm-msg">${esc(message)}</p>
+                    ${deleteBooksOptionHtml}
+                    <div class="wbo-modal-footer wbo-footer-pair">
+                        <button type="button" class="wbo-btn" data-wbo-confirm-cancel>取消</button>
+                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-confirm-ok>删除分组</button>
+                    </div>
+                </div>
+                `,
+                {
+                    stack,
+                    prompt: true,
+                    small: true,
+                    autoHeight: true,
+                    windowClass: 'wbo-confirm-modal wbo-delete-group-modal',
+                    onCleanup: () => {
+                        document.removeEventListener('keydown', onEsc, true);
+                        if (!settled) {
+                            settled = true;
+                            resolve(null);
+                        }
+                    },
+                },
+            );
+            dlgOverlay = dlg?.overlay || null;
+            const dlgModal = dlg?.modal || null;
+            if (!dlgModal) {
+                resolve(null);
+                return;
+            }
+            const okBtn = dlgModal.querySelector('[data-wbo-confirm-ok]');
+            const cancelBtn = dlgModal.querySelector('[data-wbo-confirm-cancel]');
+            const checkEl = dlgModal.querySelector('[data-delete-group-books-check]');
+            const optEl = dlgModal.querySelector('[data-delete-group-books-opt]');
+            const syncButtonState = () => {
+                const withBooks = Boolean(checkEl?.checked) && bookCount > 0;
+                optEl?.classList.toggle('is-checked', withBooks);
+                if (okBtn) {
+                    okBtn.classList.toggle('wbo-btn-danger', withBooks);
+                    okBtn.classList.toggle('wbo-btn-danger-ghost', !withBooks);
+                    okBtn.textContent = withBooks
+                        ? `删除分组并永久删除 ${bookCount} 本书`
+                        : '删除分组';
+                }
+            };
+            checkEl?.addEventListener('change', syncButtonState);
+            syncButtonState();
+            document.addEventListener('keydown', onEsc, true);
+            dlgOverlay?.addEventListener('click', (ev) => {
+                if (ev.target === dlgOverlay) finish(null);
+            });
+            cancelBtn?.addEventListener('click', () => finish(null));
+            okBtn?.addEventListener('click', () => finish({ deleteBooks: Boolean(checkEl?.checked) && bookCount > 0 }));
+        });
+
+        if (!choice) return null;
+
+        if (choice.deleteBooks && existingBooks.length > 0) {
+            await confirmAndDeleteWorldbooks(existingBooks, {
+                stack,
+                afterDelete: async (res) => {
+                    deleteGroupRecordsOnly(settings, ids, { pushUndo: false });
+                    await onAfterDelete?.(res);
+                },
+            });
+            return { deletedWithBooks: true, groupIds: ids, bookCount: existingBooks.length };
+        }
+
+        const { removedNames } = deleteGroupRecordsOnly(settings, ids, { pushUndo, undoLabel: '删除分组' });
+        await _callbacks.onMutation({ save: true });
+        await onAfterDelete?.();
+        if (pushUndo && removedNames.length === 1) {
+            showToast('info', `已删除分组「${removedNames[0]}」（可在「整理世界书」内撤销）`);
+        } else {
+            showToast('success', removedNames.length === 1 ? `已删除分组「${removedNames[0]}」` : `已解除并删除 ${removedNames.length} 个分组`);
+        }
+        return { deletedWithBooks: false, groupIds: ids, bookCount: 0 };
     }
 
     /**
@@ -1235,6 +1442,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
             </div>
         `,
+            { small: true, autoHeight: true },
         );
 
         const aliasInput = modal.querySelector('#wbo-alias-input');
@@ -1418,6 +1626,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">关闭</button>
             </div>
         `,
+            { small: true, autoHeight: true },
         );
 
         modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
@@ -1441,6 +1650,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
     return {
         assignBookToGroup,
         confirmAndDeleteWorldbooks,
+        confirmDeleteGroups,
         openAliasNoteModal,
         openBatchMoveModal,
         openCreateOrRenameGroupModal,

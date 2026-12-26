@@ -5,7 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
-import { resolveLiquidPalette } from './liquid-palettes.js';
+import { computeContrastAccentFg, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -611,6 +611,15 @@ function applyThemeClass(el) {
         el.style.removeProperty('--wbo-liquid-host-accent');
         el.style.removeProperty('--wbo-liquid-host-accent-fg');
     }
+    if (liquid && theme.liquidPalette === 'custom') {
+        const customAccent = normalizeLiquidCustomAccent(theme.liquidCustomAccent);
+        const customFg = computeContrastAccentFg(customAccent);
+        el.style.setProperty('--wbo-liquid-custom-accent', customAccent);
+        el.style.setProperty('--wbo-liquid-custom-accent-fg', customFg);
+    } else {
+        el.style.removeProperty('--wbo-liquid-custom-accent');
+        el.style.removeProperty('--wbo-liquid-custom-accent-fg');
+    }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');
@@ -627,7 +636,7 @@ function getPanelTheme() {
         ? preference
         : (detectHostThemeClass() === 'wbo-theme-light' ? 'light' : 'dark');
     const uiStyle = settings?.uiStyle === 'liquid' ? 'liquid' : 'classic';
-    return { mode, palette, uiStyle, liquidPalette: resolveLiquidPalette(settings?.liquidPalette) };
+    return { mode, palette, uiStyle, liquidPalette: resolveLiquidPalette(settings?.liquidPalette), liquidCustomAccent: normalizeLiquidCustomAccent(settings?.liquidCustomAccent) };
 }
 
 /**
@@ -2166,6 +2175,7 @@ function openConfirmDialog({
         `, {
             stack: true,
             prompt: true,
+            small: true,
             autoHeight: true,
             windowClass: 'wbo-confirm-modal',
             mountRoot,

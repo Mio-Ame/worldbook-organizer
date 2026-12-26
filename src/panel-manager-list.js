@@ -455,10 +455,13 @@ export function createManagerList(panel, {
             ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`
             : '';
 
+        const showTitleDot = id !== SPECIAL_GROUPS.PINNED && !String(name || '').trim().startsWith('★');
+        const titleDotHtml = showTitleDot ? '<span class="wbo-group-title-dot" aria-hidden="true"></span>' : '';
         const titleNode = isSingleView
             ? `
             ${batchGroupCheckHtml}
             <div class="wbo-group-toggle is-static">
+                ${titleDotHtml}
                 <span class="wbo-group-name">${esc(name)}</span>
                 <span class="wbo-group-count">${esc(countLabel)}</span>
             </div>
@@ -468,6 +471,7 @@ export function createManagerList(panel, {
             ${batchGroupCheckHtml}
             <button type="button" class="wbo-group-toggle" data-action="toggle-group-collapse" data-group-id="${esc(id)}" aria-expanded="${!collapsed}">
                 <i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>
+                ${titleDotHtml}
                 <span class="wbo-group-name">${esc(name)}</span>
                 <span class="wbo-group-count">${esc(countLabel)}</span>
             </button>

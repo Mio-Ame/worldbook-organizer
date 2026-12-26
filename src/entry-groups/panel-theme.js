@@ -1,5 +1,6 @@
 /** Modal palette, host contrast and font synchronization. */
 import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
+import { computeContrastAccentFg, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
 import { detectHostColorScheme, getSettings } from './host.js';
 
 function getEntryGroupsTheme(settings) {
@@ -13,6 +14,7 @@ function getEntryGroupsTheme(settings) {
         palette: main.uiStyle === 'liquid' ? main.liquidPalette : (followsPalette ? (main.palette === 'classic' ? 'paper' : main.palette) : palette),
         mode: modePref === 'auto' ? detectHostColorScheme() : modePref,
         uiStyle: main.uiStyle === 'liquid' ? 'liquid' : 'classic',
+        liquidCustomAccent: normalizeLiquidCustomAccent(main.liquidCustomAccent),
     };
 }
 
@@ -130,7 +132,7 @@ function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
     const settings = getSettings();
-    const { palette, mode, uiStyle } = getEntryGroupsTheme(settings);
+    const { palette, mode, uiStyle, liquidCustomAccent } = getEntryGroupsTheme(settings);
     const liquid = uiStyle === 'liquid';
     modalEl.setAttribute('data-weg-palette', palette);
     if (liquid) modalEl.setAttribute('data-wbo-liquid-palette', palette);
@@ -139,6 +141,14 @@ function applyModalThemeAttributes(modalEl) {
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
     modalEl.classList.toggle('wbo-ui-liquid', liquid);
     modalEl.classList.toggle('weg-ui-liquid', liquid);
+    if (liquid && palette === 'custom') {
+        const customAccent = normalizeLiquidCustomAccent(liquidCustomAccent);
+        modalEl.style.setProperty('--weg-custom-glass-accent', customAccent);
+        modalEl.style.setProperty('--weg-custom-glass-accent-fg', computeContrastAccentFg(customAccent));
+    } else {
+        modalEl.style.removeProperty('--weg-custom-glass-accent');
+        modalEl.style.removeProperty('--weg-custom-glass-accent-fg');
+    }
     syncHostModalPaletteSample(modalEl, palette, mode, liquid);
     applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
 }
