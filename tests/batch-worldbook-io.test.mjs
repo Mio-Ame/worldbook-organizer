@@ -17,6 +17,7 @@ import {
     importWorldbooksSequentially,
     inspectBatchImportSources,
     openBatchWorldbookImportDialog,
+    undoBatchWorldbookImport,
     sanitizeExportFilename,
     scheduleBatchWorldbookExportUrlCleanup,
     validateBatchImportFiles,
@@ -1240,4 +1241,230 @@ test('import dialog uses concise summary card and collapsible details; start-bat
         panel.closeSubModal({ all: true, force: true });
         dom.restore();
     }
+});
+
+test('batch import undo deletes only newly created (imported/renamed) books and never deletes overwritten books', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({});
+    let mutationCalls = 0;
+    panel.bindPanelCallbacks({
+        getState: () => ({ settings }),
+        onMutation: async () => { mutationCalls += 1; },
+    });
+    try {
+        const existingNames = ['ExistingBook'];
+        const files = [
+            new File([JSON.stringify(book('ExistingBook'))], 'ExistingBook.json', { type: 'application/json' }),
+            new File([JSON.stringify(book('BrandNew'))], 'BrandNew.json', { type: 'application/json' }),
+            new File([JSON.stringify(book('AnotherNew'))], 'AnotherNew.json', { type: 'application/json' }),
+        ];
+        const confirmMessages = [];
+        const deletedCalls = [];
+        let flushCalls = 0;
+
+        // First: overwrite policy -> ExistingBook is overwritten, BrandNew is imported, AnotherNew is renamed by host
+        const dlg = await openBatchWorldbookImportDialog(files, {
+            lowMemory: true,
+            fetchExistingNames: async () => [...existingNames],
+            saveWorldbook: async (name, _payload, opts) => {
+                if (opts?.expectedExistingName) return { ok: true, name: opts.expectedExistingName };
+                if (name === 'AnotherNew') return { ok: true, name: 'AnotherNew (1)' };
+                return { ok: true, name };
+            },
+            deleteWorldbooks: async (names) => {
+                deletedCalls.push([...names]);
+                return { deleted: [...names], failed: [] };
+            },
+            flushRefresh: async () => { flushCalls += 1; },
+            confirmDialog: async (opts) => {
+                confirmMessages.push(opts?.message || '');
+                return true;
+            },
+            yieldBetween: false,
+        });
+
+        const policySelect = dlg.modal.querySelector('[data-batch-import-policy]');
+        policySelect.value = 'overwrite';
+        const startBtn = dlg.modal.querySelector('[data-batch-import-start]');
+        const undoBtn = dlg.modal.querySelector('[data-batch-import-undo]');
+        assert.equal(undoBtn.hidden, true);
+
+        startBtn.click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        assert.equal(undoBtn.hidden, false, 'undo button appears when createdBooks.length > 0');
+        assert.equal(confirmMessages.length, 1, 'overwrite batch confirmation was shown');
+
+        undoBtn.click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        assert.equal(confirmMessages.length, 2, 'undo confirmation was shown');
+        assert.match(confirmMessages[1], /本次覆盖写入的 1 本已有世界书不会被还原，仅删除新建的 2 本/);
+        assert.deepEqual(deletedCalls, [['BrandNew'], ['AnotherNew (1)']]);
+        assert.equal(deletedCalls.flat().includes('ExistingBook'), false, 'overwritten existing book must never be deleted');
+        assert.equal(undoBtn.hidden, true, 'undo button hides after completion');
+        assert.equal(flushCalls, 2, 'flushRefresh runs once after import and once after undo');
+        assert.equal(mutationCalls, 2, 'onMutation runs once after import and once after undo');
+        panel.closeSubModal({ all: true, force: true });
+
+        // Second: when ALL imported files are overwritten (0 newly created books), undo button stays hidden
+        const overwriteOnlyDlg = await openBatchWorldbookImportDialog([
+            new File([JSON.stringify(book('ExistingBook'))], 'ExistingBook.json', { type: 'application/json' }),
+        ], {
+            lowMemory: true,
+            fetchExistingNames: async () => ['ExistingBook'],
+            saveWorldbook: async (name) => ({ ok: true, name }),
+            flushRefresh: async () => {},
+            confirmDialog: async () => true,
+            yieldBetween: false,
+        });
+        overwriteOnlyDlg.modal.querySelector('[data-batch-import-policy]').value = 'overwrite';
+        overwriteOnlyDlg.modal.querySelector('[data-batch-import-start]').click();
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(overwriteOnlyDlg.modal.querySelector('[data-batch-import-undo]').hidden, true);
+        panel.closeSubModal({ all: true, force: true });
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
+});
+
+test('batch import undo cleans only newly created empty groups and preserves pre-existing or non-empty groups', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({
+        groups: [{ id: 'g_existing', name: '既有分组', color: '#3b82f6' }],
+        assignments: { OldBook: 'g_existing' },
+    });
+    panel.bindPanelCallbacks({
+        getState: () => ({ settings }),
+        onMutation: async () => {},
+    });
+    try {
+        const manifest = {
+            format: 'wbo-batch-groups-v1',
+            exportedAt: '2026-12-26T00:00:00.000Z',
+            groups: [
+                { id: 'm1', name: '既有分组', color: '#3b82f6' },
+                { id: 'm2', name: '全新空分组', color: '#10b981' },
+                { id: 'm3', name: '全新占用分组', color: '#f59e0b' },
+            ],
+            books: {
+                'BookA.json': { name: 'BookA', groupId: 'm1' },
+                'BookB.json': { name: 'BookB', groupId: 'm2' },
+                'BookC.json': { name: 'BookC', groupId: 'm3' },
+            },
+        };
+        const zipFile = new File(
+            [buildStoredZip([
+                { filename: 'BookA.json', data: JSON.stringify(book('BookA')) },
+                { filename: 'BookB.json', data: JSON.stringify(book('BookB')) },
+                { filename: 'BookC.json', data: JSON.stringify(book('BookC')) },
+                { filename: '_wbo-groups-manifest.json', data: JSON.stringify(manifest) },
+            ])],
+            'manifest-undo.zip',
+            { type: 'application/zip' },
+        );
+        const deletedNames = [];
+        const confirmMessages = [];
+        const dlg = await openBatchWorldbookImportDialog([zipFile], {
+            lowMemory: true,
+            fetchExistingNames: async () => ['OldBook'],
+            saveWorldbook: async (name) => ({ ok: true, name }),
+            deleteWorldbooks: async (names) => {
+                deletedNames.push(...names);
+                return { deleted: [...names], failed: [] };
+            },
+            flushRefresh: async () => {},
+            confirmDialog: async (opts) => {
+                confirmMessages.push(opts?.message || '');
+                return true;
+            },
+            yieldBetween: false,
+        });
+
+        dlg.modal.querySelector('[data-batch-import-start]').click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        const occupiedGroup = settings.groups.find((g) => g.name === '全新占用分组');
+        const emptyNewGroup = settings.groups.find((g) => g.name === '全新空分组');
+        assert.ok(occupiedGroup && emptyNewGroup, 'both missing manifest groups were created');
+
+        // Simulate another worldbook being assigned to 全新占用分组 before undo
+        settings.assignments.OtherBook = occupiedGroup.id;
+
+        dlg.modal.querySelector('[data-batch-import-undo]').click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        assert.deepEqual(deletedNames, ['BookA', 'BookB', 'BookC']);
+        assert.match(confirmMessages[0], /清理本次新建且无其他世界书的 1 个分组/);
+        assert.equal(settings.groups.some((g) => g.id === 'g_existing'), true, 'pre-existing group must be kept');
+        assert.equal(settings.groups.some((g) => g.id === occupiedGroup.id), true, 'non-empty newly created group must be kept');
+        assert.equal(settings.groups.some((g) => g.id === emptyNewGroup.id), false, 'empty newly created group must be removed');
+        assert.equal(settings.assignments.BookA, undefined);
+        assert.equal(settings.assignments.BookB, undefined);
+        assert.equal(settings.assignments.BookC, undefined);
+        assert.equal(settings.assignments.OtherBook, occupiedGroup.id);
+        assert.match(dlg.modal.querySelector('[data-batch-import-progress]').textContent || '', /删除 3 本新建世界书，清理 1 个新建分组/);
+        panel.closeSubModal({ all: true, force: true });
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
+});
+
+test('undoBatchWorldbookImport deletes strictly serially, reports progress, and keeps group when a member delete fails', async () => {
+    const settings = normalizeSettings({
+        groups: [
+            { id: 'g_new_ok', name: '可清理组' },
+            { id: 'g_new_fail', name: '有失败书组' },
+        ],
+        assignments: {
+            B1: 'g_new_ok',
+            B2: 'g_new_fail',
+            B3: 'g_new_ok',
+        },
+    });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const callOrder = [];
+    const progressLog = [];
+    let flushCount = 0;
+    let mutationCount = 0;
+
+    const res = await undoBatchWorldbookImport({
+        createdBooks: ['B1', 'B2', 'B3'],
+        createdGroupIds: ['g_new_ok', 'g_new_fail'],
+        settings,
+        deleteWorldbooks: async (names) => {
+            assert.equal(names.length, 1, 'undo must delete one book per serial call');
+            inFlight += 1;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            callOrder.push(names[0]);
+            await new Promise((r) => setTimeout(r, 5));
+            inFlight -= 1;
+            if (names[0] === 'B2') return { deleted: [], failed: [{ name: 'B2', error: '磁盘忙' }] };
+            return { deleted: [names[0]], failed: [] };
+        },
+        flushRefresh: async () => { flushCount += 1; },
+        onMutation: async () => { mutationCount += 1; },
+        onProgress: ({ done, total, currentName }) => {
+            progressLog.push(`${done}/${total}:${currentName}`);
+        },
+        yieldBetween: false,
+    });
+
+    assert.equal(maxInFlight, 1, 'deletions must never run concurrently');
+    assert.deepEqual(callOrder, ['B1', 'B2', 'B3']);
+    assert.deepEqual(res.deleted, ['B1', 'B3']);
+    assert.deepEqual(res.failed, [{ name: 'B2', error: '磁盘忙' }]);
+    assert.deepEqual(res.removedGroupIds, ['g_new_ok']);
+    assert.equal(settings.groups.some((g) => g.id === 'g_new_ok'), false);
+    assert.equal(settings.groups.some((g) => g.id === 'g_new_fail'), true, 'group with undeleted book stays intact');
+    assert.equal(settings.assignments.B2, 'g_new_fail');
+    assert.equal(flushCount, 1);
+    assert.equal(mutationCount, 1);
+    assert.equal(progressLog.includes('1/3:B1'), true);
+    assert.equal(progressLog.includes('3/3:B3'), true);
 });

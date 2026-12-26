@@ -7,6 +7,7 @@ import {
     openConfirmDialog,
 } from './panel-window.js';
 import {
+    deleteWorldbooksFromHost,
     fetchLatestWorldbookNamesForConflict,
     fetchWorldbookDirectoryNames,
     fetchWorldInfoUncached,
@@ -15,7 +16,7 @@ import {
     saveWorldbookFromImport,
     showToast,
 } from './host.js';
-import { addCustomGroup, extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
+import { SPECIAL_GROUPS, addCustomGroup, cleanupDeletedWorldSettings, extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
 import {
     WBO_GROUPS_MANIFEST_FILENAME,
     WBO_GROUPS_MANIFEST_FORMAT,
@@ -1119,7 +1120,118 @@ function resultRowHtml(result) {
     return `<li class="wbo-batch-io-result is-${esc(result.status)}"><span class="wbo-batch-io-result-pill"><span class="wbo-batch-io-status-dot" aria-hidden="true"></span>${esc(label)}</span><span class="wbo-batch-io-result-sep" aria-hidden="true"> · </span><span class="wbo-batch-io-result-main"><span class="wbo-batch-io-result-name">${esc(result.filename || result.name || '')}</span>${targetText}${reasonText}</span></li>`;
 }
 
-export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowMemMobile() } = {}) {
+function countRemovableCreatedGroups(settings, createdGroupIds, createdBooks) {
+    if (!settings || !Array.isArray(settings.groups) || !Array.isArray(createdGroupIds) || createdGroupIds.length === 0) {
+        return 0;
+    }
+    const removedBookSet = new Set(Array.from(createdBooks || [], (n) => String(n ?? '').trim()).filter(Boolean));
+    const assignments = settings.assignments && typeof settings.assignments === 'object' ? settings.assignments : {};
+    const occupiedByOthers = new Set();
+    for (const [bookName, gid] of Object.entries(assignments)) {
+        if (removedBookSet.has(String(bookName ?? '').trim())) continue;
+        const cleanGid = String(gid ?? '').trim();
+        if (cleanGid) occupiedByOthers.add(cleanGid);
+    }
+    const seen = new Set();
+    let count = 0;
+    for (const rawId of createdGroupIds) {
+        const gid = String(rawId ?? '').trim();
+        if (!gid || seen.has(gid)) continue;
+        seen.add(gid);
+        if (!occupiedByOthers.has(gid) && settings.groups.some((g) => g?.id === gid)) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/**
+ * Serially undo newly created worldbooks and empty newly created manifest groups
+ * from a single batch import session without retaining any worldbook JSON payloads.
+ */
+export async function undoBatchWorldbookImport({
+    createdBooks = [],
+    createdGroupIds = [],
+    settings = null,
+    deleteWorldbooks = deleteWorldbooksFromHost,
+    flushRefresh = flushWorldInfoListRefresh,
+    onMutation = null,
+    onProgress = () => {},
+    yieldBetween = true,
+} = {}) {
+    const targets = [...new Set(Array.from(createdBooks || [], (n) => String(n ?? '').trim()).filter(Boolean))];
+    const deleted = [];
+    const failed = [];
+    for (let index = 0; index < targets.length; index += 1) {
+        const bookName = targets[index];
+        onProgress({ done: index, total: targets.length, currentName: bookName });
+        try {
+            const res = await deleteWorldbooks([bookName]);
+            if (res?.busy) {
+                failed.push({ name: bookName, error: res.failed?.[0]?.error || '上一次删除还没结束' });
+            } else if (Array.isArray(res?.deleted) && res.deleted.includes(bookName)) {
+                deleted.push(bookName);
+            } else {
+                failed.push({ name: bookName, error: res?.failed?.[0]?.error || '宿主删除失败' });
+            }
+        } catch (err) {
+            failed.push({ name: bookName, error: String(err?.message || err || '删除失败') });
+        }
+        onProgress({ done: index + 1, total: targets.length, currentName: bookName });
+        if (yieldBetween && index + 1 < targets.length && (index + 1) % 15 === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+    }
+
+    if (settings && deleted.length > 0) {
+        cleanupDeletedWorldSettings(settings, deleted);
+    }
+
+    const removedGroupIds = [];
+    const candidateGroupIds = [...new Set(Array.from(createdGroupIds || [], (id) => String(id ?? '').trim()).filter(Boolean))];
+    if (settings && Array.isArray(settings.groups) && candidateGroupIds.length > 0) {
+        const assignments = settings.assignments && typeof settings.assignments === 'object' ? settings.assignments : {};
+        const occupiedGroupIds = new Set(
+            Object.values(assignments).map((v) => String(v ?? '').trim()).filter(Boolean),
+        );
+        const toRemoveSet = new Set();
+        for (const gid of candidateGroupIds) {
+            if (!occupiedGroupIds.has(gid) && settings.groups.some((g) => g?.id === gid)) {
+                toRemoveSet.add(gid);
+                removedGroupIds.push(gid);
+            }
+        }
+        if (toRemoveSet.size > 0) {
+            settings.groups = settings.groups.filter((g) => !toRemoveSet.has(g?.id));
+            if (settings.bookOrders && typeof settings.bookOrders === 'object') {
+                for (const gid of toRemoveSet) delete settings.bookOrders[gid];
+            }
+            if (Array.isArray(settings.sectionOrder)) {
+                settings.sectionOrder = settings.sectionOrder.filter((id) => !toRemoveSet.has(id));
+            }
+            if (toRemoveSet.has(settings.activeFilterGroupId)) {
+                settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
+            }
+        }
+    }
+
+    if (deleted.length > 0 || removedGroupIds.length > 0) {
+        if (typeof flushRefresh === 'function') await flushRefresh();
+        if (typeof onMutation === 'function') await onMutation({ save: true });
+    }
+
+    return { deleted, failed, removedGroupIds };
+}
+
+export async function openBatchWorldbookImportDialog(files, {
+    lowMemory = isLowMemMobile(),
+    saveWorldbook = saveWorldbookFromImport,
+    deleteWorldbooks = deleteWorldbooksFromHost,
+    fetchExistingNames = fetchLatestWorldbookNamesForConflict,
+    flushRefresh = flushWorldInfoListRefresh,
+    confirmDialog = openConfirmDialog,
+    yieldBetween = true,
+} = {}) {
     const selected = Array.from(files || []);
     if (selected.length === 0) return null;
     if (!_callbacks) return null;
@@ -1156,6 +1268,12 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     const sourceSuffix = sourceDetailParts.length ? `（${sourceDetailParts.join(' · ')}）` : '';
     const summaryText = `共 ${readyCount} 本世界书${sourceSuffix}`;
     let running = false;
+    const createdBooks = [];
+    const createdGroupIds = [];
+    let overwrittenCount = 0;
+    let undoCompleted = false;
+    let completedSummary = null;
+    let completedResults = [];
     const { overlay, modal } = createSubModal('批量导入世界书', `
         <div class="wbo-batch-io-config">
             <div class="wbo-batch-import-summary" data-batch-import-summary>
@@ -1182,6 +1300,7 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${readyCount === 0 && inspection.items.length === 0 ? ' disabled' : ''}>开始导入</button>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-batch-import-undo hidden>撤销本次导入</button>
             </div>
         </div>
     `, {
@@ -1193,26 +1312,118 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             isProtected: () => running,
             requestClose: () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); },
         },
+        onCleanup: () => {
+            createdBooks.length = 0;
+            createdGroupIds.length = 0;
+            completedResults.length = 0;
+            completedSummary = null;
+        },
     });
     const start = modal.querySelector('[data-batch-import-start]');
     const close = modal.querySelector('[data-batch-import-close]');
+    const undoBtn = modal.querySelector('[data-batch-import-undo]');
     const formCard = modal.querySelector('[data-batch-import-form]');
     const progress = modal.querySelector('[data-batch-import-progress]');
     const details = modal.querySelector('[data-batch-import-details]');
     const detailsSummary = modal.querySelector('[data-batch-import-details-summary]');
     const resultsEl = modal.querySelector('[data-batch-import-results]');
     const syncClose = () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); };
-    let completedSummary = null;
-    let completedResults = [];
     close?.addEventListener('click', syncClose);
+    undoBtn?.addEventListener('click', async () => {
+        if (running || undoCompleted || createdBooks.length === 0) return;
+        const currentSettings = _callbacks.getState()?.settings || null;
+        const removableGroupCount = countRemovableCreatedGroups(currentSettings, createdGroupIds, createdBooks);
+        const messageLines = [
+            removableGroupCount > 0
+                ? `将删除刚新建的 ${createdBooks.length} 本世界书，并清理本次新建且无其他世界书的 ${removableGroupCount} 个分组。`
+                : `将删除刚新建的 ${createdBooks.length} 本世界书。`,
+        ];
+        if (overwrittenCount > 0) {
+            messageLines.push(`本次覆盖写入的 ${overwrittenCount} 本已有世界书不会被还原，仅删除新建的 ${createdBooks.length} 本。`);
+        }
+        messageLines.push('确认撤销本次导入吗？');
+        const confirmed = await confirmDialog({
+            title: '撤销本次导入',
+            message: messageLines.join('\n'),
+            confirmText: '确认撤销',
+            danger: true,
+        });
+        if (!confirmed || !overlay.isConnected) return;
+        running = true;
+        undoBtn.disabled = true;
+        close.disabled = true;
+        progress.hidden = false;
+        progress.textContent = `正在撤销 0 / ${createdBooks.length}…`;
+        try {
+            const undoRes = await undoBatchWorldbookImport({
+                createdBooks: [...createdBooks],
+                createdGroupIds: [...createdGroupIds],
+                settings: _callbacks.getState()?.settings || null,
+                deleteWorldbooks,
+                flushRefresh,
+                onMutation: _callbacks.onMutation,
+                yieldBetween,
+                onProgress: ({ done, total, currentName }) => {
+                    progress.textContent = currentName
+                        ? `正在撤销 ${done} / ${total} · ${currentName}`
+                        : `正在撤销 ${done} / ${total}`;
+                },
+            });
+            undoCompleted = true;
+            createdBooks.length = 0;
+            createdGroupIds.length = 0;
+            const summaryParts = [`删除 ${undoRes.deleted.length} 本新建世界书`];
+            if (undoRes.removedGroupIds.length > 0) {
+                summaryParts.push(`清理 ${undoRes.removedGroupIds.length} 个新建分组`);
+            }
+            if (undoRes.failed.length > 0) {
+                summaryParts.push(`失败 ${undoRes.failed.length} 本`);
+            }
+            progress.textContent = `已撤销：${summaryParts.join('，')}`;
+            if (undoRes.failed.length > 0) {
+                resultsEl.innerHTML = undoRes.failed
+                    .map((item) => resultRowHtml({ filename: item.name, status: 'failed', reason: item.error }))
+                    .join('');
+                if (details) {
+                    details.hidden = false;
+                    details.open = true;
+                }
+                if (detailsSummary) {
+                    detailsSummary.textContent = `查看 ${undoRes.failed.length} 条撤销失败明细`;
+                }
+                showToast('warning', progress.textContent);
+            } else {
+                if (details) {
+                    details.hidden = true;
+                    details.open = false;
+                }
+                showToast('success', progress.textContent);
+            }
+        } catch (error) {
+            progress.textContent = `撤销导入失败：${String(error?.message || error)}`;
+            showToast('error', progress.textContent);
+        } finally {
+            running = false;
+            close.disabled = false;
+            if (undoBtn) {
+                undoBtn.disabled = undoCompleted;
+                undoBtn.hidden = undoCompleted || createdBooks.length === 0;
+            }
+        }
+    });
     start?.addEventListener('click', async () => {
         if (running) return;
         running = true;
+        createdBooks.length = 0;
+        createdGroupIds.length = 0;
+        overwrittenCount = 0;
+        undoCompleted = false;
         try {
             const policy = modal.querySelector('[data-batch-import-policy]')?.value || 'rename';
             const groupId = modal.querySelector('[data-batch-import-group]')?.value || '';
             start.disabled = true;
             close.disabled = true;
+            if (undoBtn) undoBtn.hidden = true;
             if (formCard) formCard.hidden = true;
             progress.hidden = false;
             if (details) details.hidden = true;
@@ -1222,9 +1433,10 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                 limits,
                 preflight: inspection,
                 autoBatch: true,
-                existingNames: await fetchLatestWorldbookNamesForConflict() || getWorldNames(),
+                existingNames: await fetchExistingNames() || getWorldNames(),
+                saveWorldbook,
                 groupId,
-                confirmBatchOverwrite: async (conflicts) => openConfirmDialog({
+                confirmBatchOverwrite: async (conflicts) => confirmDialog({
                     title: '确认批量覆盖世界书',
                     message: `以下文件将覆盖同名世界书：\n${conflicts.slice(0, 8).map(item => `• ${item.filename} → ${item.targetName}`).join('\n')}${conflicts.length > 8 ? `\n等共 ${conflicts.length} 本` : ''}\n此操作无法撤销，确认覆盖并开始导入吗？`,
                     confirmText: '确认覆盖',
@@ -1243,6 +1455,9 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                         name: cleanName,
                         color: manifestGroup?.color || undefined,
                     });
+                    if (created?.id && !createdGroupIds.includes(created.id)) {
+                        createdGroupIds.push(created.id);
+                    }
                     return created?.id || '';
                 },
                 assignGroup: (bookName, id) => {
@@ -1257,9 +1472,12 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
                         ? `正在导入 ${done} / ${total} · ${currentName}`
                         : `正在导入 ${done} / ${total}`;
                 },
-                yieldBetween: true,
+                yieldBetween,
             });
             if (importResult.cancelled) {
+                createdBooks.length = 0;
+                createdGroupIds.length = 0;
+                overwrittenCount = 0;
                 running = false;
                 start.disabled = false;
                 close.disabled = false;
@@ -1272,9 +1490,21 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             progress.hidden = false;
             completedSummary = summary;
             completedResults = results;
+            const seenCreated = new Set();
+            for (const item of results) {
+                if (item.status === 'imported' || item.status === 'renamed') {
+                    const name = String(item.name || '').trim();
+                    if (name && !seenCreated.has(name)) {
+                        seenCreated.add(name);
+                        createdBooks.push(name);
+                    }
+                } else if (item.status === 'overwritten') {
+                    overwrittenCount += 1;
+                }
+            }
             const successful = summary.success > 0;
             if (successful) {
-                await flushWorldInfoListRefresh();
+                await flushRefresh();
                 await _callbacks.onMutation({ save: true });
             }
             progress.textContent = `完成：成功 ${summary.success} 本（重命名 ${summary.renamed}），跳过 ${summary.skipped} 本，失败 ${summary.failed} 本`;
@@ -1311,11 +1541,14 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
             if (!progress.hidden) {
                 start.hidden = true;
             }
+            if (undoBtn) {
+                undoBtn.hidden = !(createdBooks.length > 0 && !undoCompleted);
+                undoBtn.disabled = undoCompleted;
+            }
         }
     });
     return { overlay, modal };
 }
-
 
 /** Only names are sliced; payloads are fetched on the user's next-batch gesture. */
 export function sliceWorldbookExportBatches(bookNames, batchSize = 30) {
