@@ -53,6 +53,8 @@
     --wbo-liquid-input-bg: rgba(0, 0, 0, 0.24);
     --wbo-liquid-input-border: rgba(255, 255, 255, 0.10);
     --wbo-liquid-seg-track: rgba(0, 0, 0, 0.26);
+    --wbo-liquid-switch-off: rgba(255, 255, 255, 0.18);
+    --wbo-liquid-switch-border: rgba(255, 255, 255, 0.14);
 
     --wbo-liquid-rim-top: rgba(255, 255, 255, 0.15);
     --wbo-liquid-rim-inner: rgba(255, 255, 255, 0.10);
@@ -115,6 +117,8 @@
     --wbo-liquid-input-bg: rgba(15, 23, 42, 0.045);
     --wbo-liquid-input-border: rgba(15, 23, 42, 0.065);
     --wbo-liquid-seg-track: rgba(15, 23, 42, 0.055);
+    --wbo-liquid-switch-off: rgba(15, 23, 42, 0.14);
+    --wbo-liquid-switch-border: rgba(15, 23, 42, 0.10);
 
     --wbo-liquid-rim-top: rgba(255, 255, 255, 0.96);
     --wbo-liquid-rim-inner: rgba(255, 255, 255, 0.72);
@@ -389,7 +393,7 @@
     .wbo-replace-pair-card, .wbo-replace-content-card, .wbo-replace-setting-card,
     .wbo-replace-script-card, .wbo-replace-comparison-box, .wbo-replace-expand-card,
     .wbo-replace-reading-pane,
-    .wbo-stitch-pane, .wbo-stitch-list-tray, .wbo-stitch-inline-panel,
+    .wbo-stitch-pane, .wbo-stitch-inline-panel,
     .wbo-stitch-proj-item, .wbo-stitch-proj-save-card, .wbo-stitch-compat-item,
     .wbo-diffview-col, .wbo-acc-item
 ) {
@@ -527,7 +531,7 @@
 }
 
 :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid :is(
-    button.wbo-btn:not(.wbo-btn-primary):not(.wbo-btn-danger-ghost),
+    button.wbo-btn:not(.wbo-btn-primary):not(.wbo-btn-danger):not(.wbo-btn-danger-ghost),
     button.wbo-pill:not(.is-active),
     button.wbo-pill-expand-btn,
     button.wbo-tool-btn,
@@ -547,7 +551,7 @@
 }
 
 :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid :is(
-    button.wbo-btn:not(.wbo-btn-primary):not(.wbo-btn-danger-ghost),
+    button.wbo-btn:not(.wbo-btn-primary):not(.wbo-btn-danger):not(.wbo-btn-danger-ghost),
     button.wbo-pill:not(.is-active),
     button.wbo-pill-expand-btn,
     button.wbo-tool-btn,
@@ -622,30 +626,52 @@
         0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 12%, transparent) !important;
 }
 
-/* Keep the existing switch geometry and thumb movement. */
-.wbo-manager-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track,
+/* Unified Liquid Glass switches across all modals (clean track, no top-rim white scratch) */
+.wbo-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track,
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
 ) {
-    --wbo-track-off: var(--wbo-liquid-seg-track);
+    --wbo-track-off: var(--wbo-liquid-switch-off);
     --wbo-track-on: var(--wbo-liquid-accent);
-    box-shadow: inset 0 0 0 1px var(--wbo-liquid-btn-border), inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 0 0 1px var(--wbo-liquid-switch-border) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-tool-switch > input:checked + .wbo-switch-track,
+.wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
+    [data-setting], [data-entry-native-button], [data-header-tool-toggle]
+):checked {
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
+        0 1px 4px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track::after {
+    background: #ffffff !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24), 0 0 0 0.5px rgba(15, 23, 42, 0.08) !important;
 }
 
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
 ) {
-    --wbo-accent-fg: var(--wbo-liquid-accent-fg);
+    --wbo-accent-fg: #ffffff;
 }
 
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:not(:where(
     .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
     .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *
 )) {
-    --wbo-st-switch-off: var(--wbo-liquid-seg-track);
+    --wbo-st-switch-off: var(--wbo-liquid-switch-off);
     --wbo-st-switch-on: var(--wbo-liquid-accent);
-    --wbo-st-switch-thumb-on: var(--wbo-liquid-accent-fg);
-    box-shadow: inset 0 0 0 1px var(--wbo-liquid-btn-border), inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
+    --wbo-st-switch-thumb-off: #ffffff;
+    --wbo-st-switch-thumb-on: #ffffff;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 0 0 1px var(--wbo-liquid-switch-border) !important;
+}
+
+.wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:is(.is-on, [aria-checked="true"]):not(:where(
+    .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
+    .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *
+)) {
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
+        0 1px 4px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
 }
 
 /* ---------- 8. Recessed Frosted Search Bars & Inputs ---------- */
@@ -697,4 +723,125 @@
     background: var(--wbo-liquid-card-bg-strong) !important;
     border-color: var(--wbo-liquid-card-border) !important;
     box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+
+/* ---------- 10. Danger Buttons, Manage Groups, Expanded Book Preview & Stitch Polish ---------- */
+/* Preserve crisp crimson fill on danger buttons & keep disabled state clearly legible */
+.wbo-modal.wbo-ui-liquid button.wbo-btn.wbo-btn-danger:not(:where(
+    .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
+    .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *
+)) {
+    background: var(--wbo-danger-solid, #c43b3b) !important;
+    border-color: transparent !important;
+    color: var(--wbo-danger-on, #ffffff) !important;
+    font-weight: 600 !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        0 2px 8px color-mix(in srgb, var(--wbo-danger-solid, #c43b3b) 28%, transparent) !important;
+}
+
+.wbo-modal.wbo-ui-liquid button.wbo-btn.wbo-btn-danger:hover:not(:disabled) {
+    background: var(--wbo-danger-solid-hover, #a92f2f) !important;
+}
+
+.wbo-modal.wbo-ui-liquid button.wbo-btn.wbo-btn-danger:disabled,
+.wbo-modal.wbo-ui-liquid button.wbo-btn.wbo-btn-primary:disabled {
+    background: var(--wbo-liquid-seg-track) !important;
+    border: 1px solid var(--wbo-liquid-btn-border) !important;
+    color: var(--wbo-fg-muted) !important;
+    box-shadow: none !important;
+    opacity: 0.82 !important;
+}
+
+/* Manage Groups modal: glass rows, pill toggle-all & rounded count tags */
+.wbo-modal.wbo-ui-liquid .wbo-gm-row {
+    border-radius: 14px !important;
+    background: var(--wbo-liquid-card-bg) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
+    box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-gm-row:hover {
+    background: var(--wbo-liquid-card-bg-strong) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-gm-row.is-selected {
+    background: var(--wbo-liquid-selection) !important;
+    border-color: var(--wbo-liquid-selected-edge) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-gm-toolbar .wbo-link-btn,
+.wbo-modal.wbo-ui-liquid :is(.wbo-gm-row .wbo-tag, .wbo-tag) {
+    border-radius: 999px !important;
+    background: var(--wbo-liquid-btn-bg) !important;
+    border: 1px solid var(--wbo-liquid-btn-border) !important;
+    box-shadow: var(--wbo-liquid-btn-shadow) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-gm-toolbar .wbo-link-btn {
+    padding: 3px 11px !important;
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-gm-row .wbo-tag, .wbo-tag) {
+    padding: 2px 9px !important;
+    background: var(--wbo-liquid-seg-track) !important;
+    box-shadow: none !important;
+}
+
+/* Expanded book inline entry drawer: eliminate box-in-box grey borders & square sort trigger */
+.wbo-modal.wbo-ui-liquid .wbo-book-preview {
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 4%, var(--wbo-liquid-row-bg)) !important;
+    border-top: 1px solid var(--wbo-liquid-row-divider) !important;
+    border-left: none !important;
+    border-radius: 0 0 14px 14px !important;
+    margin: 0 8px 8px !important;
+    padding: 8px 10px 10px !important;
+    gap: 8px !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-book-preview :is(.wbo-preview-head, .wbo-acc-head) {
+    background: transparent !important;
+    border-bottom-color: transparent !important;
+    box-shadow: none !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-book-preview .wbo-acc-list {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    gap: 6px !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-sort-control .wbo-acc-sort-select {
+    border-radius: 999px !important;
+    background: var(--wbo-liquid-btn-bg) !important;
+    border-color: var(--wbo-liquid-btn-border) !important;
+    box-shadow: var(--wbo-liquid-btn-shadow) !important;
+    color: var(--wbo-fg) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-acc-toolbar {
+    border-bottom: none !important;
+}
+
+/* Stitch panes & empty state: translucent glass tint instead of stark white slabs */
+.wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-pane {
+    background-color: color-mix(in srgb, var(--wbo-liquid-accent) 4%, var(--wbo-liquid-card-bg)) !important;
+}
+
+.wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-list-tray {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-stitch-root, .wbo-dedup-root) .wbo-empty-state {
+    border-radius: 14px !important;
+    border: 1px dashed color-mix(in srgb, var(--wbo-liquid-accent) 30%, var(--wbo-liquid-btn-border)) !important;
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 4%, var(--wbo-liquid-row-bg)) !important;
+    color: var(--wbo-fg-muted) !important;
+}
+
+.wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-win-chrome {
+    background: var(--wbo-liquid-header-bg) var(--wbo-liquid-sticky-base) !important;
 }

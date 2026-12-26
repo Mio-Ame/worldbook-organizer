@@ -12,6 +12,7 @@ function getEntryGroupsTheme(settings) {
     return {
         palette: followsPalette ? (main.palette === 'classic' ? 'paper' : main.palette) : palette,
         mode: modePref === 'auto' ? detectHostColorScheme() : modePref,
+        uiStyle: main.uiStyle === 'liquid' ? 'liquid' : 'classic',
     };
 }
 
@@ -122,10 +123,13 @@ function syncHostModalPaletteSample(modalEl, palette, mode) {
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
     const settings = getSettings();
-    const { palette, mode } = getEntryGroupsTheme(settings);
+    const { palette, mode, uiStyle } = getEntryGroupsTheme(settings);
+    const liquid = uiStyle === 'liquid';
     modalEl.setAttribute('data-weg-palette', palette);
     modalEl.classList.toggle('weg-theme-light', mode === 'light');
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
+    modalEl.classList.toggle('wbo-ui-liquid', liquid);
+    modalEl.classList.toggle('weg-ui-liquid', liquid);
     syncHostModalPaletteSample(modalEl, palette, mode);
     applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
 }

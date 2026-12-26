@@ -543,12 +543,17 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
 const PANEL_UI_STYLE_ROOTS = [
     '.wbo-modal:not(.wbo-mp-popover, .wbo-qhub-popover)',
     '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox)',
+    '.weg-modal',
+    '.weg-floating-menu',
 ].join(', ');
 
 function syncOpenPanelUiStyle() {
     const liquid = _callbacks?.getState?.()?.settings?.uiStyle === 'liquid';
     for (const root of document.querySelectorAll(PANEL_UI_STYLE_ROOTS)) {
         root.classList.toggle('wbo-ui-liquid', liquid);
+        if (root.classList.contains('weg-modal') || root.classList.contains('weg-floating-menu')) {
+            root.classList.toggle('weg-ui-liquid', liquid);
+        }
     }
 }
 
@@ -585,7 +590,8 @@ function getPanelTheme() {
     const mode = preference === 'light' || preference === 'dark'
         ? preference
         : (detectHostThemeClass() === 'wbo-theme-light' ? 'light' : 'dark');
-    return { mode, palette };
+    const uiStyle = settings?.uiStyle === 'liquid' ? 'liquid' : 'classic';
+    return { mode, palette, uiStyle };
 }
 
 /**
