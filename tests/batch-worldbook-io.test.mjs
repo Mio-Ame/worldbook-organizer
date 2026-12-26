@@ -339,7 +339,7 @@ test('single export is JSON and multi export is a STORE ZIP with valid CRC32 rec
     assert.equal(single.blob.type, 'application/json');
     assert.equal(JSON.parse(await single.blob.text()).name, 'one');
 
-    const multi = await exportWorldbooksSequentially(['one', 'two'], { loadWorldbook, yieldBetween: false });
+    const multi = await exportWorldbooksSequentially(['one', 'two'], { loadWorldbook, yieldBetween: false, compress: false });
     assert.equal(multi.filename, 'worldbooks.zip');
     assert.equal(multi.blob.type, 'application/zip');
     assert.equal(multi.exported[0].data, undefined, 'returned export summary releases retained entry buffers');
@@ -354,7 +354,7 @@ test('single export is JSON and multi export is a STORE ZIP with valid CRC32 rec
         const extraLength = view.getUint16(offset + 28, true);
         const dataStart = offset + 30 + nameLength + extraLength;
         const entryBytes = bytes.slice(dataStart, dataStart + size);
-        assert.equal(view.getUint16(offset + 8, true), 0, 'ZIP entries use STORE without compression');
+        assert.equal(view.getUint16(offset + 8, true), 0, 'compress: false uses STORE without compression');
         assert.equal(view.getUint16(offset + 12, true), 33, 'ZIP local records use a valid DOS date');
         assert.equal(crc32(entryBytes), crc);
         localCount += 1;
@@ -414,8 +414,8 @@ test('export treats an unavailable directory as unavailable and rejects an empty
 });
 
 test('low-memory ZIP cap limits buffer amplification and page lifecycle revokes download URLs', async (t) => {
-    assert.equal(getBatchIoLimits(true).maxZipBytes, 6 * 1024 * 1024);
-    assert.ok(getBatchIoLimits(true).maxZipBytes * 3 <= 18 * 1024 * 1024);
+    assert.equal(getBatchIoLimits(true).maxZipBytes, 16 * 1024 * 1024);
+    assert.ok(getBatchIoLimits(true).maxZipBytes < getBatchIoLimits(false).maxZipBytes);
 
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     const handlers = new Map();
@@ -547,6 +547,7 @@ test('splitVolumes writes real blob.size to every volume bytes and never reports
         loadWorldbook: async (name) => big(name),
         limits: { maxFiles: 10, maxFileBytes: 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024, maxZipBytes: 4000 },
         splitVolumes: true,
+        compress: false,
         yieldBetween: false,
     });
     assert.ok(Array.isArray(result.volumes) && result.volumes.length >= 2, 'should split into multiple volumes');
@@ -611,6 +612,83 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
         globalThis.SillyTavern = previousTavern;
         URL.createObjectURL = previousCreateObjectURL;
         URL.revokeObjectURL = previousRevokeObjectURL;
+        dom.restore();
+    }
+});
+
+test('DEFLATE compression shrinks repetitive worldbooks into 1 volume and round-trips valid ZIP records', async () => {
+    const big = (label) => ({
+        name: label,
+        entries: {
+            0: { uid: 0, key: [label], comment: label, content: `${label} 世界书正文内容 `.repeat(400) },
+        },
+    });
+    const result = await exportWorldbooksSequentially(['Book1', 'Book2', 'Book3', 'Book4'], {
+        loadWorldbook: async (name) => big(name),
+        limits: { maxFiles: 10, maxFileBytes: 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024, maxZipBytes: 8000 },
+        splitVolumes: true,
+        compress: true,
+        yieldBetween: false,
+    });
+    assert.equal(result.volumes.length, 1, 'DEFLATE packs ~40KB raw JSON into 1 compact volume');
+    assert.ok(result.blob.size < 4000, `compressed ZIP (${result.blob.size} B) should be much smaller than raw JSON`);
+    const bytes = new Uint8Array(await result.blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    let offset = 0;
+    let decodedCount = 0;
+    while (view.getUint32(offset, true) === 0x04034b50) {
+        const method = view.getUint16(offset + 8, true);
+        const crc = view.getUint32(offset + 14, true);
+        const compSize = view.getUint32(offset + 18, true);
+        const rawSize = view.getUint32(offset + 22, true);
+        const nameLen = view.getUint16(offset + 26, true);
+        const extraLen = view.getUint16(offset + 28, true);
+        const dataStart = offset + 30 + nameLen + extraLen;
+        const compBytes = bytes.slice(dataStart, dataStart + compSize);
+        assert.equal(method, 8, 'large repetitive entries should use DEFLATE (method 8)');
+        const inflated = new Uint8Array(await new Response(new Blob([compBytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+        assert.equal(inflated.byteLength, rawSize);
+        assert.equal(crc32(inflated), crc);
+        assert.ok(JSON.parse(new TextDecoder().decode(inflated)).entries);
+        decodedCount += 1;
+        offset = dataStart + compSize;
+    }
+    assert.equal(decodedCount, 4);
+});
+
+test('mobile export uses native File share sheet with real filenames instead of blob UUIDs', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const previousFetch = globalThis.fetch;
+    const previousTavern = globalThis.SillyTavern;
+    const previousNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const sharedBatches = [];
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+            canShare: ({ files }) => Array.isArray(files) && files.length > 0 && files.every((f) => f instanceof File),
+            share: async ({ files }) => { sharedBatches.push(files.map((f) => f.name)); },
+        },
+    });
+    globalThis.SillyTavern = { getContext: () => ({ getRequestHeaders: () => ({}) }) };
+    globalThis.fetch = async (url) => {
+        const path = String(url);
+        if (path.includes('/api/worldinfo/list')) return { ok: true, json: async () => [{ file_id: 'BookA' }, { file_id: 'BookB' }] };
+        if (path.includes('/api/worldinfo/get')) return { ok: true, json: async () => book('Book') };
+        throw new Error(`Unexpected request: ${path}`);
+    };
+    try {
+        await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        const modal = dom.doc.querySelector('.wbo-batch-io-modal');
+        const shareBtn = modal?.querySelector('[data-share-all]');
+        assert.ok(shareBtn, 'mobile share-capable export renders primary save-to-files button');
+        await shareBtn.click();
+        assert.deepEqual(sharedBatches, [['worldbooks.zip']], 'shares real File.name rather than blob UUID');
+        modal?.querySelector('[data-batch-export-close]')?.click();
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousTavern;
+        if (previousNav) Object.defineProperty(globalThis, 'navigator', previousNav);
+        else delete globalThis.navigator;
         dom.restore();
     }
 });

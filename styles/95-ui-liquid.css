@@ -964,7 +964,7 @@
 
 /* ---------- 12. Unified Liquid Glass Checkboxes & Selected Row Tint ---------- */
 :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover).wbo-ui-liquid
-    input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):not(:where(
+    input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not(.wbo-batch-check):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):not(:where(
         .wbo-tool-switch > input, .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *
     )),
 .wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check,
@@ -998,7 +998,7 @@
     input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):is(:checked, :indeterminate):not(:where(
         .wbo-tool-switch > input, .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *
     )),
-.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:is(:checked, :indeterminate),
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:is(:checked, :indeterminate, [data-batch-indeterminate="1"]),
 .wbo-modal.wbo-ui-liquid :is(.wbo-dedup-root, .wbo-stitch-root, .wbo-diffview-root, .wbo-stai-root) input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):is(:checked, :indeterminate),
 .wbo-modal.wbo-ui-liquid .wbo-dedup-book-row input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):is(:checked, :indeterminate),
 .wbo-modal.wbo-ui-liquid .wbo-replace-keep-avatar input[type="checkbox"].wbo-stitch-checkbox:is(:checked, :indeterminate) {
@@ -1008,10 +1008,9 @@
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover).wbo-ui-liquid
-    input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):checked:not(:where(
+    input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not(.wbo-batch-check):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):checked:not(:where(
         .wbo-tool-switch > input, .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *
     ))::after,
-.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:checked::after,
 .wbo-modal.wbo-ui-liquid :is(.wbo-dedup-root, .wbo-stitch-root, .wbo-diffview-root, .wbo-stai-root) input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal.wbo-ui-liquid .wbo-dedup-book-row input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
 .wbo-modal.wbo-ui-liquid .wbo-replace-keep-avatar input[type="checkbox"].wbo-stitch-checkbox:checked::after {
@@ -1029,7 +1028,7 @@
 }
 
 .wbo-modal.wbo-ui-liquid input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([data-setting]):not([data-entry-native-button]):not([data-header-tool-toggle]):not([hidden]):indeterminate::after,
-.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:indeterminate::after {
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:is(:indeterminate, [data-batch-indeterminate="1"])::after {
     content: '' !important;
     position: absolute !important;
     top: 50% !important;
@@ -1468,3 +1467,25 @@ body.no-blur :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid.wbo-theme-light,
     }
 }
 
+/* Zero-flicker synchronous pure-CSS checkmark for batch checkboxes on group collapse/expand */
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable),
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::after {
+    transition: none !important;
+}
+
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:checked::after {
+    width: 5px !important;
+    height: 9px !important;
+    background-color: transparent !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    border-right: 2px solid #ffffff !important;
+    border-bottom: 2px solid #ffffff !important;
+    transform: translate(-50%, -58%) rotate(45deg) !important;
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-batch-io-share-all {
+    width: 100%;
+    justify-content: center;
+    margin-bottom: 8px;
+}

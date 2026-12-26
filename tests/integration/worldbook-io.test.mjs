@@ -204,12 +204,14 @@ test('single JSON and multi-file ZIP accept the exact export byte ceiling and re
     const zipExact = await io.exportWorldbooksSequentially(['One', 'Two'], {
         loadWorldbook: load,
         limits: { maxFiles: 2, maxFileBytes: archiveBytes, maxTotalBytes: archiveBytes, maxZipBytes: archiveBytes },
+        compress: false,
         yieldBetween: false,
     });
     assert.equal(zipExact.blob.size, archiveBytes);
     const zipUnder = await io.exportWorldbooksSequentially(['One', 'Two'], {
         loadWorldbook: load,
         limits: { maxFiles: 2, maxFileBytes: archiveBytes, maxTotalBytes: archiveBytes, maxZipBytes: archiveBytes - 1 },
+        compress: false,
         yieldBetween: false,
     });
     assert.equal(zipUnder.blob, null);

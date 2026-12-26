@@ -19,7 +19,7 @@ import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core
 import { isReservedWindowsDeviceName, validateWorldbookFileName } from './core/worldbook-name.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { isLowMemMobile } from './core/env.js';
-import { triggerBlobDownload } from './download-url.js';
+import { canShareFiles, shareFiles, triggerBlobDownload } from './download-url.js';
 export {
     cleanupDownloadUrls as cleanupBatchWorldbookExportUrls,
     scheduleDownloadUrlCleanup as scheduleBatchWorldbookExportUrlCleanup,
@@ -27,7 +27,7 @@ export {
 
 export const BATCH_IO_LIMITS = Object.freeze({
     desktop: Object.freeze({ maxFiles: 50, maxFileBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxZipBytes: 160 * 1024 * 1024 }),
-    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 6 * 1024 * 1024 }),
+    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 16 * 1024 * 1024 }),
 });
 
 export function getBatchIoLimits(lowMemory = isLowMemMobile()) {
@@ -317,7 +317,25 @@ function asBytes(data) {
 function writeU16(view, offset, value) { view.setUint16(offset, value, true); }
 function writeU32(view, offset, value) { view.setUint32(offset, value >>> 0, true); }
 
-/** Build ZIP record parts with the STORE method so browsers can form a Blob without a flat copy. */
+/** Compress UTF-8 bytes with native raw DEFLATE when supported; fall back to STORE otherwise. */
+export async function compressZipEntryBytes(rawBytes) {
+    const input = asBytes(rawBytes);
+    if (typeof globalThis.CompressionStream !== 'function' || input.byteLength < 64) {
+        return { data: input, method: 0 };
+    }
+    try {
+        const stream = new Blob([input]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+        const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
+        if (compressed.byteLength > 0 && compressed.byteLength < input.byteLength) {
+            return { data: compressed, method: 8 };
+        }
+    } catch {
+        // Older WebViews without deflate-raw fall back cleanly to STORE.
+    }
+    return { data: input, method: 0 };
+}
+
+/** Build ZIP record parts (STORE or pre-compressed DEFLATE) without a flat full-archive copy. */
 export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
     if (!Array.isArray(entries) || entries.length === 0) throw new Error('没有可导出的世界书');
     if (entries.length > 0xffff) throw new Error('ZIP 文件数超过格式上限');
@@ -333,18 +351,20 @@ export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
         const filename = sanitizeExportFilename(entry.filename, used, '.json');
         const nameBytes = encoder.encode(filename);
         const data = asBytes(entry.data);
-        if (nameBytes.length > 0xffff || data.byteLength > 0xffffffff) throw new Error('ZIP 条目超过格式上限');
-        const crc = crc32(data);
+        const method = entry.method === 8 ? 8 : 0;
+        const uncompressedSize = Number.isFinite(Number(entry.uncompressedSize)) ? Number(entry.uncompressedSize) : data.byteLength;
+        if (nameBytes.length > 0xffff || data.byteLength > 0xffffffff || uncompressedSize > 0xffffffff) throw new Error('ZIP 条目超过格式上限');
+        const crc = Number.isFinite(Number(entry.crc)) ? (Number(entry.crc) >>> 0) : crc32(data);
         const local = new Uint8Array(30 + nameBytes.length);
         const localView = new DataView(local.buffer);
         writeU32(localView, 0, 0x04034b50);
         writeU16(localView, 4, 20);
         writeU16(localView, 6, 0x0800);
-        writeU16(localView, 8, 0);
+        writeU16(localView, 8, method);
         writeU16(localView, 12, 33);
         writeU32(localView, 14, crc);
         writeU32(localView, 18, data.byteLength);
-        writeU32(localView, 22, data.byteLength);
+        writeU32(localView, 22, uncompressedSize);
         writeU16(localView, 26, nameBytes.length);
         local.set(nameBytes, 30);
         localParts.push(local, data);
@@ -356,11 +376,11 @@ export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
         writeU16(centralView, 4, 20);
         writeU16(centralView, 6, 20);
         writeU16(centralView, 8, 0x0800);
-        writeU16(centralView, 10, 0);
+        writeU16(centralView, 10, method);
         writeU16(centralView, 14, 33);
         writeU32(centralView, 16, crc);
         writeU32(centralView, 20, data.byteLength);
-        writeU32(centralView, 24, data.byteLength);
+        writeU32(centralView, 24, uncompressedSize);
         writeU16(centralView, 28, nameBytes.length);
         writeU32(centralView, 42, localSize - local.byteLength - data.byteLength);
         central.set(nameBytes, 46);
@@ -550,6 +570,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     onProgress = () => {},
     yieldBetween = true,
     splitVolumes = false,
+    compress = true,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -601,13 +622,16 @@ export async function exportWorldbooksSequentially(bookNames, {
                     maxBytes: perFileLimit,
                     limitMessage: `单本世界书超过上限 ${formatBytes(perFileLimit)}`,
                 });
-                const bytes = new TextEncoder().encode(text);
-                if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
-                const singleEntryZipSize = 22 + entryOverhead + bytes.byteLength;
+                const rawBytes = new TextEncoder().encode(text);
+                if (rawBytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
+                const rawCrc = crc32(rawBytes);
+                const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
+                const entryBytes = packed.data;
+                const singleEntryZipSize = 22 + entryOverhead + entryBytes.byteLength;
                 if (singleEntryZipSize > limits.maxZipBytes) {
                     // Single book exceeds per-ZIP volume cap: emit as standalone JSON volume instead of aborting batch
                     flushCurrentBucket();
-                    const blob = new Blob([bytes], { type: 'application/json' });
+                    const blob = new Blob([rawBytes], { type: 'application/json' });
                     volumeBuckets.push({
                         kind: 'json',
                         filename: reservedFilename,
@@ -616,11 +640,17 @@ export async function exportWorldbooksSequentially(bookNames, {
                         bytes: blob.size,
                     });
                 } else {
-                    if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + bytes.byteLength + entryOverhead > limits.maxZipBytes) {
+                    if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + entryBytes.byteLength + entryOverhead > limits.maxZipBytes) {
                         flushCurrentBucket();
                     }
-                    currentBucket.push({ filename: reservedFilename, data: bytes });
-                    currentBucketBytes += bytes.byteLength;
+                    currentBucket.push({
+                        filename: reservedFilename,
+                        data: entryBytes,
+                        method: packed.method,
+                        uncompressedSize: rawBytes.byteLength,
+                        crc: rawCrc,
+                    });
+                    currentBucketBytes += entryBytes.byteLength;
                     currentBucketOverhead += entryOverhead;
                 }
                 exported.push({ filename: reservedFilename });
@@ -628,21 +658,36 @@ export async function exportWorldbooksSequentially(bookNames, {
             } else {
                 const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + entryOverhead;
                 const archiveBudget = limit - totalBytes - nextZipOverhead;
-                const serializationLimit = Math.min(perFileLimit, archiveBudget);
+                const serializationLimit = names.length === 1 || !compress ? Math.min(perFileLimit, archiveBudget) : perFileLimit;
                 const limitMessage = names.length === 1
                     ? `导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`
-                    : archiveBudget < perFileLimit
+                    : archiveBudget < perFileLimit && !compress
                         ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
                         : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
                 if (serializationLimit < 0) throw new Error(limitMessage);
                 const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage });
-                const bytes = new TextEncoder().encode(text);
-                const nextTotalBytes = totalBytes + bytes.byteLength;
-                if (bytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
-                if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
-                totalBytes = nextTotalBytes;
-                zipOverhead = nextZipOverhead;
-                exported.push({ filename: reservedFilename, data: bytes });
+                const rawBytes = new TextEncoder().encode(text);
+                if (rawBytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
+                if (names.length === 1) {
+                    if (totalBytes + rawBytes.byteLength > limit) throw new Error(`导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`);
+                    totalBytes += rawBytes.byteLength;
+                    exported.push({ filename: reservedFilename, data: rawBytes });
+                } else {
+                    const rawCrc = crc32(rawBytes);
+                    const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
+                    const entryBytes = packed.data;
+                    const nextTotalBytes = totalBytes + entryBytes.byteLength;
+                    if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
+                    totalBytes = nextTotalBytes;
+                    zipOverhead = nextZipOverhead;
+                    exported.push({
+                        filename: reservedFilename,
+                        data: entryBytes,
+                        method: packed.method,
+                        uncompressedSize: rawBytes.byteLength,
+                        crc: rawCrc,
+                    });
+                }
                 reservedFilename = '';
             }
         } catch (error) {
@@ -897,43 +942,108 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
             : (result.blob ? [{ blob: result.blob, filename: result.filename, count: result.exported.length, bytes: result.blob.size }] : []);
         activeVolumes = volumes;
         if (volumes.length > 0) {
-            try {
-                triggerBlobDownload(volumes[0].blob, volumes[0].filename);
+            const supportsMobileShare = lowMemory && canShareFiles(volumes);
+            if (supportsMobileShare) {
                 downloaded = true;
-                if (volumes.length > 1) {
-                    progress.textContent = `已打包 ${result.exported.length} 本为 ${volumes.length} 个分卷（第 1 卷已开始下载，请依次点击下方分卷保存）${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
-                } else {
-                    progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
-                }
-            } catch (error) {
-                result.error = String(error?.message || error || '下载失败');
-                progress.textContent = result.error;
-            }
-            if (volumesEl && volumes.length > 1) {
-                volumesEl.hidden = false;
-                volumesEl.innerHTML = volumes.map((vol, idx) => `
-                    <div class="wbo-batch-io-volume-row">
-                        <div class="wbo-batch-io-volume-meta">
-                            <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
-                            <span class="wbo-batch-io-volume-sub">第 ${idx + 1}/${volumes.length} 卷 · ${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
+                progress.textContent = volumes.length > 1
+                    ? `已压缩打包 ${result.exported.length} 本为 ${volumes.length} 个分卷，点击下方按钮可一次性保存全部分卷${result.failed.length ? `（失败 ${result.failed.length} 本）` : ''}`
+                    : `已压缩打包 ${result.exported.length} 本（${formatBytes(volumes[0].bytes)}），点击下方「保存到文件」保存${result.failed.length ? `（失败 ${result.failed.length} 本）` : ''}`;
+                if (volumesEl) {
+                    volumesEl.hidden = false;
+                    const shareAllLabel = volumes.length > 1
+                        ? `一次保存全部 ${volumes.length} 个分卷`
+                        : `保存到文件（${esc(volumes[0].filename)}）`;
+                    const volumeRowsHtml = volumes.map((vol, idx) => `
+                        <div class="wbo-batch-io-volume-row">
+                            <div class="wbo-batch-io-volume-meta">
+                                <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
+                                <span class="wbo-batch-io-volume-sub">${volumes.length > 1 ? `第 ${idx + 1}/${volumes.length} 卷 · ` : ''}${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
+                            </div>
+                            <button type="button" class="wbo-btn wbo-batch-io-volume-btn" data-volume-idx="${idx}">${volumes.length > 1 ? '单独保存' : '直接下载'}</button>
                         </div>
-                        <button type="button" class="wbo-btn wbo-batch-io-volume-btn${idx === 0 && downloaded ? ' is-done' : ''}" data-volume-idx="${idx}">${idx === 0 && downloaded ? '重新下载' : '下载'}</button>
-                    </div>
-                `).join('');
-                volumesEl.addEventListener('click', (ev) => {
-                    const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
-                    if (!btn) return;
-                    const idx = Number(btn.getAttribute('data-volume-idx'));
-                    const vol = activeVolumes[idx];
-                    if (!vol?.blob) return;
-                    try {
-                        triggerBlobDownload(vol.blob, vol.filename);
-                        btn.classList.add('is-done');
-                        btn.textContent = '已下载';
-                    } catch (err) {
-                        showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
+                    `).join('');
+                    volumesEl.innerHTML = `
+                        <button type="button" class="wbo-btn wbo-btn-primary wbo-batch-io-share-all" data-share-all="1">${shareAllLabel}</button>
+                        ${volumeRowsHtml}
+                    `;
+                    volumesEl.addEventListener('click', async (ev) => {
+                        const shareBtn = ev.target instanceof Element ? ev.target.closest('[data-share-all]') : null;
+                        if (shareBtn) {
+                            const res = await shareFiles(activeVolumes);
+                            if (res.shared) {
+                                shareBtn.textContent = volumes.length > 1 ? `已保存全部 ${volumes.length} 个分卷（点击再次保存）` : '已保存（点击再次保存）';
+                                volumesEl.querySelectorAll('[data-volume-idx]').forEach((b) => { b.classList.add('is-done'); });
+                            } else if (!res.cancelled) {
+                                try {
+                                    triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
+                                } catch (err) {
+                                    showToast('error', `保存失败：${String(err?.message || err)}`);
+                                }
+                            }
+                            return;
+                        }
+                        const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
+                        if (!btn) return;
+                        const idx = Number(btn.getAttribute('data-volume-idx'));
+                        const vol = activeVolumes[idx];
+                        if (!vol?.blob) return;
+                        if (volumes.length > 1 && canShareFiles([vol])) {
+                            const res = await shareFiles([vol]);
+                            if (res.shared) {
+                                btn.classList.add('is-done');
+                                btn.textContent = '已保存';
+                                return;
+                            }
+                            if (res.cancelled) return;
+                        }
+                        try {
+                            triggerBlobDownload(vol.blob, vol.filename);
+                            btn.classList.add('is-done');
+                            btn.textContent = '已下载';
+                        } catch (err) {
+                            showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
+                        }
+                    });
+                }
+            } else {
+                try {
+                    triggerBlobDownload(volumes[0].blob, volumes[0].filename);
+                    downloaded = true;
+                    if (volumes.length > 1) {
+                        progress.textContent = `已打包 ${result.exported.length} 本为 ${volumes.length} 个分卷（第 1 卷已开始下载，请依次点击下方分卷保存）${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
+                    } else {
+                        progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
                     }
-                });
+                } catch (error) {
+                    result.error = String(error?.message || error || '下载失败');
+                    progress.textContent = result.error;
+                }
+                if (volumesEl && volumes.length > 1) {
+                    volumesEl.hidden = false;
+                    volumesEl.innerHTML = volumes.map((vol, idx) => `
+                        <div class="wbo-batch-io-volume-row">
+                            <div class="wbo-batch-io-volume-meta">
+                                <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
+                                <span class="wbo-batch-io-volume-sub">第 ${idx + 1}/${volumes.length} 卷 · ${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
+                            </div>
+                            <button type="button" class="wbo-btn wbo-batch-io-volume-btn${idx === 0 && downloaded ? ' is-done' : ''}" data-volume-idx="${idx}">${idx === 0 && downloaded ? '重新下载' : '下载'}</button>
+                        </div>
+                    `).join('');
+                    volumesEl.addEventListener('click', (ev) => {
+                        const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
+                        if (!btn) return;
+                        const idx = Number(btn.getAttribute('data-volume-idx'));
+                        const vol = activeVolumes[idx];
+                        if (!vol?.blob) return;
+                        try {
+                            triggerBlobDownload(vol.blob, vol.filename);
+                            btn.classList.add('is-done');
+                            btn.textContent = '已下载';
+                        } catch (err) {
+                            showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
+                        }
+                    });
+                }
             }
         } else {
             progress.textContent = result.error || '导出失败';

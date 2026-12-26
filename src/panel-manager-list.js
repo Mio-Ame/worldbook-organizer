@@ -446,8 +446,13 @@ export function createManagerList(panel, {
             ? `<div class="wbo-group-body${pendingRows ? ' wbo-group-body-deferred' : ''}"${pendingRows ? ` data-wbo-defer-group="${esc(id)}"` : ''}>${visibleBooks.map((book) => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`
             : '<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>';
 
+        const groupSelectedCount = panel.batchMode
+            ? books.reduce((acc, b) => acc + (_batchSelected.has(b.realName) ? 1 : 0), 0)
+            : 0;
+        const groupAllSelected = books.length > 0 && groupSelectedCount === books.length;
+        const groupPartialSelected = groupSelectedCount > 0 && groupSelectedCount < books.length;
         const batchGroupCheckHtml = panel.batchMode
-            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}>`
+            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`
             : '';
 
         const titleNode = isSingleView
@@ -762,8 +767,11 @@ export function createManagerList(panel, {
             const grpCheck = groupEl.querySelector('.wbo-batch-group-check');
             if (grpCheck instanceof HTMLInputElement) {
                 const selectedInGroup = names.filter((n) => _batchSelected.has(n)).length;
-                grpCheck.checked = names.length > 0 && selectedInGroup === names.length;
-                grpCheck.indeterminate = selectedInGroup > 0 && selectedInGroup < names.length;
+                const isAll = names.length > 0 && selectedInGroup === names.length;
+                const isPartial = selectedInGroup > 0 && selectedInGroup < names.length;
+                grpCheck.checked = isAll;
+                grpCheck.indeterminate = isPartial;
+                if (isPartial) grpCheck.setAttribute('data-batch-indeterminate', '1'); else grpCheck.removeAttribute('data-batch-indeterminate');
             }
         });
 

@@ -100,17 +100,43 @@ details[open] > summary .wbo-details-chev {
     transition: transform 0.14s ease;
 }
 
-.wbo-modal input[type="checkbox"].wbo-batch-check {
+.wbo-modal input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable) {
     width: 15px !important;
     height: 15px !important;
     min-width: 15px !important;
     min-height: 15px !important;
     border-radius: 4px !important;
+    transition: none !important;
 }
 
-.wbo-modal input[type="checkbox"].wbo-batch-check::after {
-    width: 4px !important;
-    height: 7.5px !important;
+.wbo-modal input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::after {
+    transition: none !important;
+    -webkit-mask: none !important;
+    mask: none !important;
+    background-color: transparent !important;
+    border: none !important;
+    transform: none !important;
+}
+
+.wbo-modal input[type="checkbox"].wbo-batch-check:checked::after {
+    width: 4.5px !important;
+    height: 8.5px !important;
+    border-right: 2px solid var(--wbo-accent-fg, #ffffff) !important;
+    border-bottom: 2px solid var(--wbo-accent-fg, #ffffff) !important;
+    transform: translate(-50%, -58%) rotate(45deg) !important;
+}
+
+.wbo-modal input[type="checkbox"].wbo-batch-check:is(:indeterminate, [data-batch-indeterminate="1"]) {
+    background: var(--wbo-check-on, #5E6470) !important;
+    border-color: var(--wbo-check-on, #5E6470) !important;
+}
+
+.wbo-modal input[type="checkbox"].wbo-batch-check:is(:indeterminate, [data-batch-indeterminate="1"])::after {
+    width: 8px !important;
+    height: 2px !important;
+    border-radius: 1px !important;
+    background-color: var(--wbo-accent-fg, #ffffff) !important;
+    transform: translate(-50%, -50%) !important;
 }
 
 /* Preset prompt chips in AI Organize (equal-width 3-col desktop / 2-col narrow CSS Grid) */

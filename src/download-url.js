@@ -62,3 +62,45 @@ export function triggerBlobDownload(blob, filename, delayMs = 1200) {
         anchor?.remove();
     }
 }
+
+/** Build File instances carrying real filenames so iOS Share Sheet does not show blob UUIDs. */
+export function buildShareFiles(volumes) {
+    if (typeof File !== 'function' || !Array.isArray(volumes) || volumes.length === 0) return null;
+    const files = [];
+    for (const vol of volumes) {
+        if (!vol?.blob) continue;
+        const name = String(vol.filename || 'worldbooks.zip').trim() || 'worldbooks.zip';
+        const type = vol.blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip');
+        files.push(new File([vol.blob], name, { type }));
+    }
+    return files.length > 0 ? files : null;
+}
+
+/** Check whether the current browser/WebView supports sharing File objects via the native share sheet. */
+export function canShareFiles(volumes) {
+    try {
+        const nav = globalThis.navigator;
+        if (!nav || typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false;
+        const files = buildShareFiles(volumes);
+        return Boolean(files && nav.canShare({ files }));
+    } catch {
+        return false;
+    }
+}
+
+/** Share one or more exported files through the OS share sheet with real filenames intact. */
+export async function shareFiles(volumes) {
+    const nav = globalThis.navigator;
+    const files = buildShareFiles(volumes);
+    if (!nav || typeof nav.share !== 'function' || !files) {
+        return { shared: false, unsupported: true };
+    }
+    try {
+        await nav.share({ files });
+        return { shared: true };
+    } catch (error) {
+        if (error?.name === 'AbortError') return { shared: false, cancelled: true };
+        if (error?.name === 'NotAllowedError') return { shared: false, notAllowed: true, error };
+        return { shared: false, error };
+    }
+}
