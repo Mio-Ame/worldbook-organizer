@@ -108,14 +108,14 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
     const mgrDlgJs = read('src/panel-manager-dialogs.js');
     const batchIoJs = read('src/batch-worldbook-io.js');
 
-    // Part A: 3-level luminance ladder, colored group borders, title/icon ink
-    assert.match(css95, /--wbo-liquid-card-bg:\s*#f6f8fc;/);
-    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(15,23,42,0\.11\);/);
-    assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,0\.88\);/);
-    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.12\);/);
-    assert.match(css95, /color-mix\(in srgb, var\(--wbo-group-accent, var\(--wbo-liquid-accent\)\) 28%, rgba\(15,23,42,0\.12\)\)/);
-    assert.match(css95, /--wbo-liquid-title-ink:\s*#18202c;/);
-    assert.match(css95, /--wbo-liquid-icon-ink:\s*rgba\(30,41,59,0\.68\);/);
+    // Part A: single-hue ambient luminance ladder, colored group borders, title/icon ink
+    assert.match(css95, /--wbo-liquid-card-bg:\s*var\(--wbo-surface,\s*#f9f9f9\);/);
+    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(61,61,61,0\.105\);/);
+    assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,0\.85\);/);
+    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.10\);/);
+    assert.match(css95, /color-mix\(in srgb, var\(--wbo-group-accent, var\(--wbo-liquid-accent\)\) 30%, var\(--wbo-liquid-card-border\)\)/);
+    assert.match(css95, /--wbo-liquid-title-ink:\s*#242424;/);
+    assert.match(css95, /--wbo-liquid-icon-ink:\s*rgba\(46,46,46,0\.68\);/);
 
     // P1-3: adaptive custom ink wired in CSS
     assert.match(css95, /--wbo-liquid-accent-ink:\s*var\(--wbo-liquid-custom-ink/);

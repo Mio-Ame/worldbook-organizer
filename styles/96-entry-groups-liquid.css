@@ -13,140 +13,142 @@
     --weg-liq-accent: var(--weg-accent);
     --weg-liq-accent-fg: var(--weg-accent-fg);
     --weg-liq-accent-ink: var(--weg-liq-accent);
-    --weg-liq-title-ink: #f1f5f9;
-    --weg-liq-icon-ink: rgba(226,232,240,0.78);
-    --weg-liq-neutral: #0d0f14;
-    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 78%, #090b0f);
-    --weg-liq-sticky-base: color-mix(in srgb, var(--weg-surface) 92%, #181c24);
-    --weg-liq-sticky-tint: 18%;
+    --weg-liq-title-ink: #f0f0f0;
+    --weg-liq-icon-ink: rgba(230,230,230,0.76);
+    --weg-liq-neutral: #161616;
+    --weg-liq-canvas-base: var(--weg-bg, #161616);
+    --weg-liq-sticky-base: var(--weg-surface, #262626);
+    --weg-liq-sticky-tint: 10%;
     --weg-liq-menu-base: var(--weg-liq-sticky-base);
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 97%, transparent);
-    --weg-liq-shell-glow: linear-gradient(150deg, rgba(255,255,255,0.04), transparent 65%);
-    --weg-liq-header-bg: linear-gradient(180deg, color-mix(in srgb, var(--weg-surface) 80%, var(--weg-liq-sticky-base)), var(--weg-liq-sticky-base));
+    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
+    --weg-liq-shell-glow: none;
+    --weg-liq-header-bg: var(--weg-liq-sticky-base);
     --weg-liq-footer-bg: var(--weg-liq-header-bg);
-    --weg-liq-card-bg: color-mix(in srgb, var(--weg-surface) 92%, rgba(255,255,255,0.06));
-    --weg-liq-card-bg-strong: color-mix(in srgb, var(--weg-surface) 97%, rgba(255,255,255,0.08));
-    --weg-liq-row-bg: rgba(255,255,255,0.03);
-    --weg-liq-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(255,255,255,0.07));
-    --weg-liq-btn-hover: color-mix(in srgb, var(--weg-fg) 14%, transparent);
-    --weg-liq-input-bg: rgba(0,0,0,0.32);
-    --weg-liq-input-border: color-mix(in srgb, var(--weg-fg) 14%, transparent);
-    --weg-liq-input-shadow: inset 0 1px 3px rgba(0,0,0,0.28), 0 1px 0 rgba(255,255,255,0.06);
+    --weg-liq-card-bg: rgba(255,255,255,0.075);
+    --weg-liq-card-bg-strong: rgba(255,255,255,0.095);
+    --weg-liq-tile-soft: rgba(255,255,255,0.048);
+    --weg-liq-row-bg: rgba(255,255,255,0.028);
+    --weg-liq-btn-bg: rgba(255,255,255,0.078);
+    --weg-liq-btn-hover: rgba(255,255,255,0.125);
+    --weg-liq-input-bg: rgba(0,0,0,0.30);
+    --weg-liq-input-border: var(--weg-liq-card-border);
+    --weg-liq-input-shadow: inset 0 1px 2px rgba(0,0,0,0.24);
     --weg-liq-seg-track: rgba(0,0,0,0.28);
-    --weg-liq-seg-on-bg: rgba(255,255,255,0.18);
+    --weg-liq-seg-on-bg: rgba(255,255,255,0.14);
     --weg-liq-seg-on-base: var(--weg-liq-sticky-base);
     --weg-liq-seg-on-ink: var(--weg-liq-accent-ink);
-    --weg-liq-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.18);
+    --weg-liq-seg-on-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.20);
     --weg-liq-switch-off: color-mix(in srgb, var(--weg-fg) 18%, transparent);
-    --weg-liq-switch-border: color-mix(in srgb, var(--weg-fg) 14%, transparent);
-    --weg-liq-rim-top: rgba(255,255,255,0.18);
-    --weg-liq-rim-inner: rgba(255,255,255,0.11);
-    --weg-liq-hairline: color-mix(in srgb, var(--weg-fg) 12%, transparent);
+    --weg-liq-switch-border: var(--weg-liq-hairline);
+    --weg-liq-rim-top: rgba(255,255,255,0.12);
+    --weg-liq-rim-inner: rgba(255,255,255,0.08);
+    --weg-liq-hairline: rgba(255,255,255,0.09);
     --weg-liq-row-divider: var(--weg-liq-hairline);
-    --weg-liq-card-border: rgba(255,255,255,0.12);
-    --weg-liq-btn-border: color-mix(in srgb, var(--weg-fg) 17%, transparent);
+    --weg-liq-card-border: rgba(255,255,255,0.10);
+    --weg-liq-btn-border: rgba(255,255,255,0.11);
     --weg-liq-icon-hover: color-mix(in srgb, var(--weg-fg) 10%, transparent);
-    --weg-liq-selection: color-mix(in srgb, var(--weg-liq-accent) 11%, var(--weg-liq-card-bg-strong));
-    --weg-liq-selected-edge: color-mix(in srgb, var(--weg-liq-accent) 38%, var(--weg-liq-card-border));
-    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 16px 40px rgba(0,0,0,0.26);
+    --weg-liq-selection: color-mix(in srgb, var(--weg-liq-accent) 11%, var(--weg-liq-sticky-base));
+    --weg-liq-selected-edge: color-mix(in srgb, var(--weg-liq-accent) 36%, var(--weg-liq-card-border));
+    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 16px 40px rgba(0,0,0,0.32);
     --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 3px 10px rgba(0,0,0,0.22);
-    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 5px rgba(0,0,0,0.2);
+    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.18);
     --weg-track-on: var(--weg-liq-accent);
     --weg-check-on: var(--weg-liq-accent);
     --weg-row-active-bar: var(--weg-liq-accent);
-    --weg-accent-soft: color-mix(in srgb, var(--weg-liq-accent) 16%, transparent);
+    --weg-accent-soft: color-mix(in srgb, var(--weg-liq-accent) 15%, transparent);
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
-    --weg-liq-title-ink: #18202c;
-    --weg-liq-icon-ink: rgba(30,41,59,0.68);
-    --weg-liq-neutral: #e6e9f0;
-    --weg-liq-canvas-base: color-mix(in srgb, var(--weg-bg) 42%, #e6e9f0);
-    --weg-liq-sticky-base: #f5f7fb;
-    --weg-liq-sticky-tint: 14%;
+    --weg-liq-title-ink: #242424;
+    --weg-liq-icon-ink: rgba(46,46,46,0.68);
+    --weg-liq-neutral: #f5f5f5;
+    --weg-liq-canvas-base: var(--weg-bg, #f5f5f5);
+    --weg-liq-sticky-base: var(--weg-surface, #f9f9f9);
+    --weg-liq-sticky-tint: 13%;
     --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
-    --weg-liq-header-bg: linear-gradient(180deg, rgba(243,246,251,0.95), color-mix(in srgb, var(--weg-liq-canvas-base) 76%, #eef2f7));
+    --weg-liq-header-bg: linear-gradient(180deg, var(--weg-liq-sticky-base), color-mix(in srgb, var(--weg-liq-canvas-base) 45%, var(--weg-liq-sticky-base)));
     --weg-liq-footer-bg: var(--weg-liq-header-bg);
-    --weg-liq-card-bg: #f6f8fc;
-    --weg-liq-card-bg-strong: #f4f6fb;
-    --weg-liq-row-bg: rgba(247,249,252,0.56);
-    --weg-liq-btn-bg: linear-gradient(180deg, rgba(252,253,255,0.82), rgba(238,242,248,0.86));
-    --weg-liq-btn-hover: linear-gradient(180deg, rgba(254,255,255,0.9), rgba(242,245,250,0.92));
-    --weg-liq-input-bg: rgba(15,23,42,0.055);
-    --weg-liq-input-border: color-mix(in srgb, var(--weg-fg) 12%, transparent);
-    --weg-liq-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.72);
-    --weg-liq-seg-track: rgba(15,23,42,0.055);
-    --weg-liq-seg-on-bg: rgba(249,251,254,0.92);
-    --weg-liq-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.82), 0 1px 4px rgba(15,23,42,0.08);
-    --weg-liq-hairline: color-mix(in srgb, var(--weg-fg) 11%, transparent);
-    --weg-liq-card-border: rgba(15,23,42,0.11);
-    --weg-liq-btn-border: rgba(15,23,42,0.13);
-    --weg-liq-rim-top: rgba(255,255,255,0.88);
+    --weg-liq-card-bg: var(--weg-surface, #f9f9f9);
+    --weg-liq-card-bg-strong: color-mix(in srgb, var(--weg-liq-sticky-base) 86%, var(--weg-liq-canvas-base));
+    --weg-liq-tile-soft: color-mix(in srgb, var(--weg-liq-sticky-base) 72%, var(--weg-liq-canvas-base));
+    --weg-liq-row-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 88%, transparent);
+    --weg-liq-btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #ffffff), color-mix(in srgb, var(--weg-liq-sticky-base) 90%, var(--weg-liq-canvas-base)));
+    --weg-liq-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--weg-liq-sticky-base) 98%, #ffffff), var(--weg-liq-sticky-base));
+    --weg-liq-input-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 94%, transparent);
+    --weg-liq-input-border: var(--weg-liq-card-border);
+    --weg-liq-input-shadow: inset 0 1px 2px rgba(0,0,0,0.055), 0 1px 0 rgba(255,255,255,0.78);
+    --weg-liq-seg-track: rgba(61,61,61,0.055);
+    --weg-liq-seg-on-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #ffffff);
+    --weg-liq-seg-on-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 4px rgba(0,0,0,0.07);
+    --weg-liq-hairline: rgba(61,61,61,0.095);
+    --weg-liq-card-border: rgba(61,61,61,0.105);
+    --weg-liq-btn-border: rgba(61,61,61,0.125);
+    --weg-liq-rim-top: rgba(255,255,255,0.85);
     --weg-liq-rim-inner: rgba(255,255,255,0.68);
-    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(15,23,42,0.06);
-    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 4px rgba(15,23,42,0.055);
+    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.05);
+    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.045);
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="frost"] {
-    --weg-bg: #101116; --weg-surface: #292d36;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: #c4cddb; --weg-accent-fg: #10151b;
+    --weg-bg: #161616; --weg-surface: #262626;
+    --weg-fg: #f0f0f0; --weg-fg-muted: #b0b0b0;
+    --weg-accent: #b8b8b8; --weg-accent-fg: #10151b;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="frost"] {
-    --weg-bg: #edf0f5; --weg-surface: #f5f7fb;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
-    --weg-accent: #525e6f; --weg-accent-fg: #ffffff;
+    --weg-bg: #f5f5f5; --weg-surface: #f9f9f9;
+    --weg-fg: #242424; --weg-fg-muted: #666666;
+    --weg-accent: #525252; --weg-accent-fg: #ffffff;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="glacier"] {
-    --weg-bg: #101720; --weg-surface: #253443;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: #92bed9; --weg-accent-fg: #10151b;
+    --weg-bg: #131618; --weg-surface: #22262a;
+    --weg-fg: #eef1f3; --weg-fg-muted: #a9b1b8;
+    --weg-accent: #85b3cf; --weg-accent-fg: #10151b;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="glacier"] {
-    --weg-bg: #e9f1f7; --weg-surface: #f4f8fc;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
-    --weg-accent: #39759b; --weg-accent-fg: #ffffff;
+    --weg-bg: #eff3f6; --weg-surface: #f7f9fb;
+    --weg-fg: #202428; --weg-fg-muted: #5d666e;
+    --weg-accent: #366f93; --weg-accent-fg: #ffffff;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="sage"] {
-    --weg-bg: #101a16; --weg-surface: #283b32;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: #9bc8af; --weg-accent-fg: #10151b;
+    --weg-bg: #131816; --weg-surface: #222a26;
+    --weg-fg: #eef2f0; --weg-fg-muted: #a9b6b0;
+    --weg-accent: #89bfa5; --weg-accent-fg: #10151b;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sage"] {
-    --weg-bg: #eaf3ee; --weg-surface: #f3f9f6;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
-    --weg-accent: #39775f; --weg-accent-fg: #ffffff;
+    --weg-bg: #eff5f2; --weg-surface: #f7faf8;
+    --weg-fg: #202724; --weg-fg-muted: #5d6c65;
+    --weg-accent: #347059; --weg-accent-fg: #ffffff;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="sakura"] {
-    --weg-bg: #1b141e; --weg-surface: #3c2c40;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: #dbadc9; --weg-accent-fg: #10151b;
+    --weg-bg: #171416; --weg-surface: #272225;
+    --weg-fg: #f2eef0; --weg-fg-muted: #b6aab1;
+    --weg-accent: #cfa0bc; --weg-accent-fg: #10151b;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] {
-    --weg-bg: #f3ebf1; --weg-surface: #f9f3f7;
-    --weg-fg: #242a32; --weg-fg-muted: #656d7a;
-    --weg-accent: #a65b87; --weg-accent-fg: #ffffff;
+    --weg-bg: #f5eef2; --weg-surface: #fbf7f9;
+    --weg-fg: #272024; --weg-fg-muted: #6c5e66;
+    --weg-accent: #9b517c; --weg-accent-fg: #ffffff;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="host"] {
-    --weg-bg: #101116; --weg-surface: #292d36;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
+    --weg-bg: #141517; --weg-surface: #232528;
+    --weg-fg: #eff0f2; --weg-fg-muted: #acb0b7;
     --weg-accent: var(--weg-host-glass-accent, #9ebfd2); --weg-accent-fg: var(--weg-host-glass-accent-fg, #10151b);
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="host"] {
-    --weg-bg: #e7ebf2; --weg-surface: #f6f8fc;
-    --weg-fg: #18202c; --weg-fg-muted: #556070;
+    --weg-bg: #f0f2f5; --weg-surface: #f8f9fb;
+    --weg-fg: #212428; --weg-fg-muted: #60666f;
     --weg-accent: var(--weg-host-glass-accent, #47768e); --weg-accent-fg: var(--weg-host-glass-accent-fg, #ffffff);
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="custom"] {
-    --weg-bg: #101218; --weg-surface: #282c36;
-    --weg-fg: #eef2f7; --weg-fg-muted: #acb4c3;
-    --weg-accent: var(--weg-custom-glass-accent, #4a78a8); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
+    --weg-bg: #141518; --weg-surface: #24262a;
+    --weg-fg: #eff1f3; --weg-fg-muted: #acb1b8;
+    --weg-accent: var(--weg-custom-glass-accent, #8ab0d4); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #10151b);
     --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="custom"] {
-    --weg-bg: #e7ebf2; --weg-surface: #f6f8fc;
-    --weg-fg: #18202c; --weg-fg-muted: #556070;
-    --weg-accent: var(--weg-custom-glass-accent, #4a78a8); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
+    --weg-bg: #eff2f6; --weg-surface: #f7f9fb;
+    --weg-fg: #202428; --weg-fg-muted: #5d666e;
+    --weg-accent: var(--weg-custom-glass-accent, #416c99); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
     --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
 }
 
@@ -157,7 +159,7 @@
     --weg-surface-hover: color-mix(in srgb, var(--weg-accent) 8%, var(--weg-surface));
     --weg-surface-active: color-mix(in srgb, var(--weg-accent) 13%, var(--weg-surface));
     --weg-accent-hover: color-mix(in srgb, var(--weg-accent) 88%, var(--weg-fg));
-    --weg-accent-soft: color-mix(in srgb, var(--weg-accent) 16%, transparent);
+    --weg-accent-soft: color-mix(in srgb, var(--weg-accent) 15%, transparent);
     --weg-on-bg: var(--weg-accent); --weg-on-fg: var(--weg-accent-fg);
     --weg-row-active-bg: var(--weg-liq-selection); --weg-row-active-bar: var(--weg-accent);
     --weg-track-off: var(--weg-liq-switch-off); --weg-track-on: var(--weg-accent); --weg-check-on: var(--weg-accent);
@@ -435,18 +437,16 @@
     body.no-blur .weg-ui-liquid *,
     .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
     .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
+        --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     @supports (-webkit-touch-callout: none) {
         .weg-ui-liquid,
         .weg-ui-liquid * {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 97%, transparent);
+            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-        }
-        .weg-ui-liquid.weg-theme-light {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
         }
     }
 }

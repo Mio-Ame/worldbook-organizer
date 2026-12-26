@@ -1,6 +1,6 @@
 /* Liquid material is independent of palette. Existing sheets own geometry.
    Only declarations competing with legacy important rules retain that priority. */
-/* Layer 1 · Neutral material tokens */
+/* Layer 1 · Single-hue ambient material tokens (Chrono-style derivation) */
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid {
     --wbo-r-window: 24px;
     --wbo-r-card: 16px;
@@ -10,138 +10,142 @@
     --wbo-liquid-accent: var(--wbo-accent);
     --wbo-liquid-accent-fg: var(--wbo-accent-fg);
     --wbo-liquid-accent-ink: var(--wbo-liquid-accent);
-    --wbo-liquid-title-ink: #f1f5f9;
-    --wbo-liquid-icon-ink: rgba(226,232,240,0.78);
-    --wbo-liquid-neutral: #0d0f14;
-    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 78%, #090b0f);
-    --wbo-liquid-sticky-base: color-mix(in srgb, var(--wbo-surface) 92%, #181c24);
-    --wbo-liquid-sticky-tint: 18%;
+    --wbo-liquid-title-ink: #f0f0f0;
+    --wbo-liquid-icon-ink: rgba(230,230,230,0.76);
+    --wbo-liquid-neutral: #161616;
+    --wbo-liquid-canvas-base: var(--wbo-bg, #161616);
+    --wbo-liquid-sticky-base: var(--wbo-surface, #262626);
+    --wbo-liquid-sticky-tint: 10%;
     --wbo-liquid-menu-base: var(--wbo-liquid-sticky-base);
-    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 97%, transparent);
-    --wbo-liquid-shell-glow: linear-gradient(150deg, rgba(255,255,255,0.04), transparent 65%);
-    --wbo-liquid-header-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-surface) 80%, var(--wbo-liquid-sticky-base)), var(--wbo-liquid-sticky-base));
+    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
+    --wbo-liquid-shell-glow: none;
+    --wbo-liquid-header-bg: var(--wbo-liquid-sticky-base);
     --wbo-liquid-footer-bg: var(--wbo-liquid-header-bg);
-    --wbo-liquid-card-bg: color-mix(in srgb, var(--wbo-surface) 94%, rgba(255,255,255,0.07));
-    --wbo-liquid-card-bg-strong: color-mix(in srgb, var(--wbo-surface) 98%, rgba(255,255,255,0.09));
-    --wbo-liquid-row-bg: rgba(255,255,255,0.03);
-    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0.06));
-    --wbo-liquid-btn-hover: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
-    --wbo-liquid-input-bg: rgba(0,0,0,0.32);
-    --wbo-liquid-input-border: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
-    --wbo-liquid-input-shadow: inset 0 1px 3px rgba(0,0,0,0.28), 0 1px 0 rgba(255,255,255,0.06);
+    --wbo-liquid-card-bg: rgba(255,255,255,0.075);
+    --wbo-liquid-card-bg-strong: rgba(255,255,255,0.095);
+    --wbo-liquid-tile-soft: rgba(255,255,255,0.048);
+    --wbo-liquid-row-bg: rgba(255,255,255,0.028);
+    --wbo-liquid-btn-bg: rgba(255,255,255,0.078);
+    --wbo-liquid-btn-hover: rgba(255,255,255,0.125);
+    --wbo-liquid-input-bg: rgba(0,0,0,0.30);
+    --wbo-liquid-input-border: var(--wbo-liquid-card-border);
+    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(0,0,0,0.24);
     --wbo-liquid-seg-track: rgba(0,0,0,0.28);
-    --wbo-liquid-seg-on-bg: rgba(255,255,255,0.18);
+    --wbo-liquid-seg-on-bg: rgba(255,255,255,0.14);
     --wbo-liquid-seg-on-base: var(--wbo-liquid-sticky-base);
     --wbo-liquid-seg-on-ink: var(--wbo-liquid-accent-ink);
-    --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 6px rgba(0,0,0,0.18);
+    --wbo-liquid-seg-on-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 6px rgba(0,0,0,0.20);
     --wbo-liquid-switch-off: color-mix(in srgb, var(--wbo-fg) 18%, transparent);
-    --wbo-liquid-switch-border: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
-    --wbo-liquid-rim-top: rgba(255,255,255,0.2);
-    --wbo-liquid-rim-inner: rgba(255,255,255,0.12);
-    --wbo-liquid-hairline: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
+    --wbo-liquid-switch-border: var(--wbo-liquid-hairline);
+    --wbo-liquid-rim-top: rgba(255,255,255,0.12);
+    --wbo-liquid-rim-inner: rgba(255,255,255,0.08);
+    --wbo-liquid-hairline: rgba(255,255,255,0.09);
     --wbo-liquid-row-divider: var(--wbo-liquid-hairline);
-    --wbo-liquid-card-border: rgba(255,255,255,0.12);
-    --wbo-liquid-btn-border: color-mix(in srgb, var(--wbo-fg) 17%, transparent);
+    --wbo-liquid-card-border: rgba(255,255,255,0.10);
+    --wbo-liquid-btn-border: rgba(255,255,255,0.11);
     --wbo-liquid-icon-hover: color-mix(in srgb, var(--wbo-fg) 10%, transparent);
-    --wbo-liquid-selection: color-mix(in srgb, var(--wbo-liquid-accent) 11%, var(--wbo-liquid-card-bg-strong));
-    --wbo-liquid-selected-edge: color-mix(in srgb, var(--wbo-liquid-accent) 38%, var(--wbo-liquid-card-border));
-    --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 16px 40px rgba(0,0,0,0.28);
-    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 4px 12px rgba(0,0,0,0.26);
-    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 5px rgba(0,0,0,0.2);
+    --wbo-liquid-selection: color-mix(in srgb, var(--wbo-liquid-accent) 11%, var(--wbo-liquid-sticky-base));
+    --wbo-liquid-selected-edge: color-mix(in srgb, var(--wbo-liquid-accent) 36%, var(--wbo-liquid-card-border));
+    --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 16px 40px rgba(0,0,0,0.32);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 3px 10px rgba(0,0,0,0.22);
+    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 3px rgba(0,0,0,0.18);
+    --wbo-liquid-stitch-indicator: color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent);
     --wbo-track-on: var(--wbo-liquid-accent);
     --wbo-check-on: var(--wbo-liquid-accent);
     --wbo-row-active-bar: var(--wbo-liquid-accent);
-    --wbo-accent-soft: color-mix(in srgb, var(--wbo-liquid-accent) 16%, transparent);
+    --wbo-accent-soft: color-mix(in srgb, var(--wbo-liquid-accent) 15%, transparent);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light {
-    --wbo-liquid-title-ink: #18202c;
-    --wbo-liquid-icon-ink: rgba(30,41,59,0.68);
-    --wbo-liquid-neutral: #e6e9f0;
-    --wbo-liquid-canvas-base: color-mix(in srgb, var(--wbo-bg) 42%, #e6e9f0);
-    --wbo-liquid-sticky-base: #f5f7fb;
-    --wbo-liquid-sticky-tint: 14%;
+    --wbo-liquid-title-ink: #242424;
+    --wbo-liquid-icon-ink: rgba(46,46,46,0.68);
+    --wbo-liquid-neutral: #f5f5f5;
+    --wbo-liquid-canvas-base: var(--wbo-bg, #f5f5f5);
+    --wbo-liquid-sticky-base: var(--wbo-surface, #f9f9f9);
+    --wbo-liquid-sticky-tint: 13%;
     --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
-    --wbo-liquid-header-bg: linear-gradient(180deg, rgba(243,246,251,0.95), color-mix(in srgb, var(--wbo-liquid-canvas-base) 76%, #eef2f7));
+    --wbo-liquid-header-bg: linear-gradient(180deg, var(--wbo-liquid-sticky-base), color-mix(in srgb, var(--wbo-liquid-canvas-base) 45%, var(--wbo-liquid-sticky-base)));
     --wbo-liquid-footer-bg: var(--wbo-liquid-header-bg);
-    --wbo-liquid-card-bg: #f6f8fc;
-    --wbo-liquid-card-bg-strong: #f4f6fb;
-    --wbo-liquid-row-bg: rgba(246,248,252,0.86);
-    --wbo-liquid-btn-bg: linear-gradient(180deg, rgba(248,250,254,0.92), rgba(238,242,248,0.9));
-    --wbo-liquid-btn-hover: linear-gradient(180deg, rgba(252,253,255,0.96), rgba(242,245,251,0.94));
-    --wbo-liquid-input-bg: rgba(15,23,42,0.06);
-    --wbo-liquid-input-border: rgba(15,23,42,0.12);
-    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(15,23,42,0.075), 0 1px 0 rgba(255,255,255,0.78);
-    --wbo-liquid-seg-track: rgba(15,23,42,0.06);
-    --wbo-liquid-seg-on-bg: rgba(249,251,254,0.95);
-    --wbo-liquid-seg-on-shadow: inset 0 1px 0 rgba(255,255,255,0.88), 0 1px 4px rgba(15,23,42,0.08);
-    --wbo-liquid-hairline: rgba(15,23,42,0.1);
-    --wbo-liquid-card-border: rgba(15,23,42,0.11);
-    --wbo-liquid-btn-border: rgba(15,23,42,0.13);
-    --wbo-liquid-rim-top: rgba(255,255,255,0.88);
+    --wbo-liquid-card-bg: var(--wbo-surface, #f9f9f9);
+    --wbo-liquid-card-bg-strong: color-mix(in srgb, var(--wbo-liquid-sticky-base) 86%, var(--wbo-liquid-canvas-base));
+    --wbo-liquid-tile-soft: color-mix(in srgb, var(--wbo-liquid-sticky-base) 72%, var(--wbo-liquid-canvas-base));
+    --wbo-liquid-row-bg: color-mix(in srgb, var(--wbo-liquid-sticky-base) 88%, transparent);
+    --wbo-liquid-btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #ffffff), color-mix(in srgb, var(--wbo-liquid-sticky-base) 90%, var(--wbo-liquid-canvas-base)));
+    --wbo-liquid-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 98%, #ffffff), var(--wbo-liquid-sticky-base));
+    --wbo-liquid-input-bg: color-mix(in srgb, var(--wbo-liquid-sticky-base) 94%, transparent);
+    --wbo-liquid-input-border: var(--wbo-liquid-card-border);
+    --wbo-liquid-input-shadow: inset 0 1px 2px rgba(0,0,0,0.055), 0 1px 0 rgba(255,255,255,0.78);
+    --wbo-liquid-seg-track: rgba(61,61,61,0.055);
+    --wbo-liquid-seg-on-bg: color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #ffffff);
+    --wbo-liquid-seg-on-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 4px rgba(0,0,0,0.07);
+    --wbo-liquid-hairline: rgba(61,61,61,0.095);
+    --wbo-liquid-card-border: rgba(61,61,61,0.105);
+    --wbo-liquid-btn-border: rgba(61,61,61,0.125);
+    --wbo-liquid-rim-top: rgba(255,255,255,0.85);
     --wbo-liquid-rim-inner: rgba(255,255,255,0.68);
-    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 6px rgba(15,23,42,0.06);
-    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 3px rgba(15,23,42,0.055);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 2px 6px rgba(0,0,0,0.05);
+    --wbo-liquid-btn-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 3px rgba(0,0,0,0.045);
+    --wbo-liquid-stitch-indicator: color-mix(in srgb, var(--wbo-liquid-accent) 30%, transparent);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="frost"] {
-    --wbo-bg: #101116; --wbo-surface: #292d36;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
-    --wbo-accent: #c4cddb; --wbo-accent-fg: #10151b;
+    --wbo-bg: #161616; --wbo-surface: #262626;
+    --wbo-fg: #f0f0f0; --wbo-fg-muted: #b0b0b0;
+    --wbo-accent: #b8b8b8; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="frost"] {
-    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
-    --wbo-accent: #525e6f; --wbo-accent-fg: #ffffff;
+    --wbo-bg: #f5f5f5; --wbo-surface: #f9f9f9;
+    --wbo-fg: #242424; --wbo-fg-muted: #666666;
+    --wbo-accent: #525252; --wbo-accent-fg: #ffffff;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="glacier"] {
-    --wbo-bg: #101720; --wbo-surface: #253443;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
-    --wbo-accent: #92bed9; --wbo-accent-fg: #10151b;
+    --wbo-bg: #131618; --wbo-surface: #22262a;
+    --wbo-fg: #eef1f3; --wbo-fg-muted: #a9b1b8;
+    --wbo-accent: #85b3cf; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="glacier"] {
-    --wbo-bg: #e9f1f7; --wbo-surface: #f4f8fc;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
-    --wbo-accent: #39759b; --wbo-accent-fg: #ffffff;
+    --wbo-bg: #eff3f6; --wbo-surface: #f7f9fb;
+    --wbo-fg: #202428; --wbo-fg-muted: #5d666e;
+    --wbo-accent: #366f93; --wbo-accent-fg: #ffffff;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="sage"] {
-    --wbo-bg: #101a16; --wbo-surface: #283b32;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
-    --wbo-accent: #9bc8af; --wbo-accent-fg: #10151b;
+    --wbo-bg: #131816; --wbo-surface: #222a26;
+    --wbo-fg: #eef2f0; --wbo-fg-muted: #a9b6b0;
+    --wbo-accent: #89bfa5; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sage"] {
-    --wbo-bg: #eaf3ee; --wbo-surface: #f3f9f6;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
-    --wbo-accent: #39775f; --wbo-accent-fg: #ffffff;
+    --wbo-bg: #eff5f2; --wbo-surface: #f7faf8;
+    --wbo-fg: #202724; --wbo-fg-muted: #5d6c65;
+    --wbo-accent: #347059; --wbo-accent-fg: #ffffff;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="sakura"] {
-    --wbo-bg: #1b141e; --wbo-surface: #3c2c40;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
-    --wbo-accent: #dbadc9; --wbo-accent-fg: #10151b;
+    --wbo-bg: #171416; --wbo-surface: #272225;
+    --wbo-fg: #f2eef0; --wbo-fg-muted: #b6aab1;
+    --wbo-accent: #cfa0bc; --wbo-accent-fg: #10151b;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] {
-    --wbo-bg: #f3ebf1; --wbo-surface: #f9f3f7;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
-    --wbo-accent: #a65b87; --wbo-accent-fg: #ffffff;
+    --wbo-bg: #f5eef2; --wbo-surface: #fbf7f9;
+    --wbo-fg: #272024; --wbo-fg-muted: #6c5e66;
+    --wbo-accent: #9b517c; --wbo-accent-fg: #ffffff;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="host"] {
-    --wbo-bg: #101116; --wbo-surface: #292d36;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
+    --wbo-bg: #141517; --wbo-surface: #232528;
+    --wbo-fg: #eff0f2; --wbo-fg-muted: #acb0b7;
     --wbo-accent: var(--wbo-liquid-host-accent, #9ebfd2); --wbo-accent-fg: var(--wbo-liquid-host-accent-fg, #10151b);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="host"] {
-    --wbo-bg: #edf0f5; --wbo-surface: #f5f7fb;
-    --wbo-fg: #242a32; --wbo-fg-muted: #656d7a;
+    --wbo-bg: #f0f2f5; --wbo-surface: #f8f9fb;
+    --wbo-fg: #212428; --wbo-fg-muted: #60666f;
     --wbo-accent: var(--wbo-liquid-host-accent, #47768e); --wbo-accent-fg: var(--wbo-liquid-host-accent-fg, #ffffff);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="custom"] {
-    --wbo-bg: #101218; --wbo-surface: #282c36;
-    --wbo-fg: #eef2f7; --wbo-fg-muted: #acb4c3;
-    --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
+    --wbo-bg: #141518; --wbo-surface: #24262a;
+    --wbo-fg: #eff1f3; --wbo-fg-muted: #acb1b8;
+    --wbo-accent: var(--wbo-liquid-custom-accent, #8ab0d4); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #10151b);
     --wbo-liquid-accent-ink: var(--wbo-liquid-custom-ink, var(--wbo-liquid-accent));
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="custom"] {
-    --wbo-bg: #e7ebf2; --wbo-surface: #f6f8fc;
-    --wbo-fg: #18202c; --wbo-fg-muted: #556070;
-    --wbo-accent: var(--wbo-liquid-custom-accent, #4a78a8); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
+    --wbo-bg: #eff2f6; --wbo-surface: #f7f9fb;
+    --wbo-fg: #202428; --wbo-fg-muted: #5d666e;
+    --wbo-accent: var(--wbo-liquid-custom-accent, #416c99); --wbo-accent-fg: var(--wbo-liquid-custom-accent-fg, #ffffff);
     --wbo-liquid-accent-ink: var(--wbo-liquid-custom-ink, var(--wbo-liquid-accent));
 }
 
@@ -151,10 +155,29 @@
     --wbo-surface-hover: color-mix(in srgb, var(--wbo-accent) 8%, var(--wbo-surface));
     --wbo-surface-active: color-mix(in srgb, var(--wbo-accent) 13%, var(--wbo-surface));
     --wbo-accent-hover: color-mix(in srgb, var(--wbo-accent) 88%, var(--wbo-fg));
-    --wbo-accent-soft: color-mix(in srgb, var(--wbo-accent) 16%, transparent);
+    --wbo-accent-soft: color-mix(in srgb, var(--wbo-accent) 15%, transparent);
     --wbo-on-bg: var(--wbo-accent); --wbo-on-fg: var(--wbo-accent-fg);
     --wbo-row-active-bg: var(--wbo-liquid-selection); --wbo-row-active-bar: var(--wbo-accent);
     --wbo-track-off: var(--wbo-liquid-switch-off); --wbo-track-on: var(--wbo-accent); --wbo-check-on: var(--wbo-accent);
+}
+:is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-projects-modal, .wbo-stitch-portal-popover, .wbo-stitch-pane-toolbox).wbo-ui-liquid {
+    --wbo-st-canvas: var(--wbo-liquid-shell-bg);
+    --wbo-st-pane-bg: var(--wbo-liquid-card-bg);
+    --wbo-st-pane-border: var(--wbo-liquid-card-border);
+    --wbo-st-head-bg: var(--wbo-liquid-card-bg-strong);
+    --wbo-st-head-divider: var(--wbo-liquid-hairline);
+    --wbo-st-tray: var(--wbo-liquid-tile-soft);
+    --wbo-st-seg-track: var(--wbo-liquid-seg-track);
+    --wbo-st-seg-active-bg: var(--wbo-liquid-seg-on-bg);
+    --wbo-st-seg-active-fg: var(--wbo-liquid-seg-on-ink);
+    --wbo-st-card-on: var(--wbo-liquid-card-bg);
+    --wbo-st-card-on-border: var(--wbo-liquid-card-border);
+    --wbo-st-card-off: var(--wbo-liquid-tile-soft);
+    --wbo-st-card-off-border: var(--wbo-liquid-hairline);
+    --wbo-st-active: var(--wbo-liquid-accent);
+    --wbo-st-active-fg: var(--wbo-liquid-accent-fg);
+    --wbo-st-border: var(--wbo-liquid-hairline);
+    --wbo-st-hover: var(--wbo-liquid-btn-hover);
 }
 /* Layer 2 · Transparent containers and opaque sticky headers */
 :is(
@@ -263,16 +286,36 @@
     box-shadow: var(--wbo-liquid-card-shadow) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:not([data-group-id^="__"]) {
-    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 28%, rgba(15,23,42,0.12)) !important;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 13%, var(--wbo-liquid-card-bg)) !important;
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 30%, var(--wbo-liquid-card-border)) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:not([data-group-id^="__"]) .wbo-group-header {
+    --wbo-liquid-sticky-tint: 14%;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) {
-    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 32%, rgba(255,255,255,0.14)) !important;
+    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 9.5%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 30%, var(--wbo-liquid-card-border)) !important;
 }
-.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
-    --wbo-liquid-sticky-tint: 3%;
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) .wbo-group-header {
+    --wbo-liquid-sticky-tint: 10%;
 }
-.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
-    --wbo-liquid-sticky-tint: 7%;
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__pinned__"] {
+    background: color-mix(in srgb, var(--wbo-group-accent, #d97706) 12%, var(--wbo-liquid-card-bg)) !important;
+    border-color: color-mix(in srgb, var(--wbo-group-accent, #d97706) 28%, var(--wbo-liquid-card-border)) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__pinned__"] .wbo-group-header {
+    --wbo-liquid-sticky-tint: 13%;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__pinned__"] {
+    background: color-mix(in srgb, #e5a93c 8%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, #e5a93c 28%, var(--wbo-liquid-card-border)) !important;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__pinned__"] .wbo-group-header {
+    --wbo-group-accent: #e5a93c;
+    --wbo-liquid-sticky-tint: 8%;
+}
+.wbo-modal.wbo-ui-liquid .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
+    --wbo-liquid-sticky-tint: 0%;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header {
     border-left: none !important;
@@ -369,8 +412,19 @@
 }
 .wbo-modal.wbo-ui-liquid .wbo-stitch-pane > .wbo-stitch-pane-head {
     background: var(--wbo-liquid-card-bg-strong) !important;
+    border-top: 2px solid var(--wbo-liquid-stitch-indicator, color-mix(in srgb, var(--wbo-liquid-accent) 26%, transparent)) !important;
     border-bottom-color: var(--wbo-liquid-hairline) !important;
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+}
+.wbo-modal.wbo-ui-liquid .wbo-stitch-list-tray {
+    background: var(--wbo-liquid-tile-soft) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-stitch-pane.is-drop-target {
+    box-shadow: inset 0 0 0 2px var(--wbo-liquid-accent) !important;
+}
+.wbo-modal.wbo-ui-liquid :is(.wbo-empty, .wbo-empty-state, .wbo-stitch-empty, .wbo-stitch-empty-drop-hint) {
+    background: var(--wbo-liquid-tile-soft) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-header, .wbo-stitch-group-head-bar, .wbo-es-book-head) {
     --wbo-liquid-sticky-wash: color-mix(
@@ -706,7 +760,8 @@
 }
 .wbo-modal.wbo-ui-liquid :is(
     input.wbo-input:is([type="text"], [type="search"], [type="number"], :not([type])),
-    input.wbo-stitch-filter-input, textarea.wbo-textarea, textarea.wbo-acc-textarea
+    input.wbo-stitch-filter-input, textarea.wbo-textarea, textarea.wbo-acc-textarea,
+    select.wbo-select:not(.wbo-popup-select-trigger), select.wbo-stitch-policy-select
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
              .wbo-search-wrap *, .wbo-acc-search-wrap *, .wbo-tok-search-wrap *)) {
@@ -714,6 +769,7 @@
     background: var(--wbo-liquid-input-bg) !important;
     border-color: var(--wbo-liquid-input-border) !important;
     box-shadow: var(--wbo-liquid-input-shadow) !important;
+    color: var(--wbo-fg);
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg, .wbo-mode-group, .wbo-stitch-kind-seg, .wbo-tok-tabs, .wbo-replace-segment-tabs) {
     background: var(--wbo-liquid-seg-track) !important;
@@ -948,35 +1004,34 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-count, .wbo-pill-count, .wbo-tool-badge, .wbo-entry-badge, .wbo-es-summary, .wbo-dedup-count-tag, .wbo-tok-total-num, .wbo-tok-entry-num) {
     font-variant-numeric: tabular-nums;
 }
-/* Layer 4 · Progressive desktop frosting; fallback tokens above stay opaque. */
+/* Layer 4 · Progressive desktop frosting; no-blur & manager-glass-off stay 0.98 opaque. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
-        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
+        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]):not(.wbo-manager-modal:not([data-wbo-manager-glass])) {
             --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 90%, transparent);
         }
-        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal),
+        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal):not(.wbo-manager-modal:not([data-wbo-manager-glass])),
         body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) .wbo-mgr-floating-tools,
         body:not(.no-blur) :is(.wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
             backdrop-filter: blur(18px) saturate(140%);
             -webkit-backdrop-filter: blur(18px) saturate(140%);
         }
     }
+    .wbo-modal.wbo-ui-liquid.wbo-manager-modal:not([data-wbo-manager-glass]),
     body.no-blur .wbo-ui-liquid,
     body.no-blur .wbo-ui-liquid *,
     .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
     .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
+        --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     @supports (-webkit-touch-callout: none) {
         .wbo-ui-liquid,
         .wbo-ui-liquid * {
-            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 97%, transparent);
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-        }
-        .wbo-ui-liquid.wbo-theme-light {
-            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
         }
     }
 }

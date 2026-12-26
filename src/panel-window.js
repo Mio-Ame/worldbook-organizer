@@ -5,7 +5,7 @@ import {
     showToast,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
-import { computeAdaptiveLiquidInk, computeContrastAccentFg, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
+import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -555,13 +555,26 @@ function syncOpenPanelUiStyle() {
     const settings = _callbacks?.getState?.()?.settings;
     const liquid = settings?.uiStyle === 'liquid';
     const liquidPalette = resolveLiquidPalette(settings?.liquidPalette);
+    const theme = getPanelTheme();
     syncLiquidStyleSheets(liquid);
     let touchedWeg = false;
     for (const root of document.querySelectorAll(PANEL_UI_STYLE_ROOTS)) {
+        const isWeg = root.classList.contains('weg-modal') || root.classList.contains('weg-floating-menu');
         root.classList.toggle('wbo-ui-liquid', liquid);
-        if (liquid) root.setAttribute('data-wbo-liquid-palette', liquidPalette);
-        else root.removeAttribute('data-wbo-liquid-palette');
-        if (root.classList.contains('weg-modal') || root.classList.contains('weg-floating-menu')) {
+        if (liquid) {
+            root.setAttribute('data-wbo-liquid-palette', liquidPalette);
+            if (!isWeg) {
+                const hostRaw = liquidPalette === 'host'
+                    ? (globalThis.getComputedStyle?.(root)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '')
+                    : '';
+                const { seed, neutral } = getLiquidPaletteSeed(liquidPalette, theme.liquidCustomAccent, hostRaw);
+                applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral }), 'wbo');
+            }
+        } else {
+            root.removeAttribute('data-wbo-liquid-palette');
+            clearAmbientLiquidVars(root, isWeg ? 'weg' : 'wbo');
+        }
+        if (isWeg) {
             root.classList.toggle('weg-ui-liquid', liquid);
             if (liquid) root.setAttribute('data-weg-palette', liquidPalette);
             touchedWeg = true;
@@ -593,35 +606,40 @@ function applyThemeClass(el) {
     if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover')) {
         el.dataset.wboMainPanelFont = panelFont;
     }
+    if (!liquid) {
+        clearAmbientLiquidVars(el, 'wbo');
+    }
     if (palette === 'host' && !liquid) {
         el.style.setProperty('--wbo-accent-fg', resolveHostAccentFg(el, mode));
-    } else {
+    } else if (!liquid) {
         el.style.removeProperty('--wbo-accent-fg');
     }
+    let hostLiquidRaw = '';
     if (liquid && theme.liquidPalette === 'host') {
-        const raw = globalThis.getComputedStyle?.(el)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '';
-        const lum = parseCssColorLuminance(raw);
-        const opaque = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) || /^rgb\([^/]+\)$/.test(raw);
-        const baseLum = mode === 'dark' ? 0.006 : 0.90;
-        const contrast = lum === null ? 0 : (Math.max(lum, baseLum) + 0.05) / (Math.min(lum, baseLum) + 0.05);
-        const usable = opaque && contrast >= 4.5;
-        el.style.setProperty('--wbo-liquid-host-accent', usable ? raw : (mode === 'dark' ? '#9ebfd2' : '#47768e'));
-        el.style.setProperty('--wbo-liquid-host-accent-fg', usable ? resolveHostAccentFg(el, mode) : (mode === 'dark' ? '#10151b' : '#ffffff'));
+        hostLiquidRaw = globalThis.getComputedStyle?.(el)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '';
+        const { seed, neutral } = getLiquidPaletteSeed('host', theme.liquidCustomAccent, hostLiquidRaw);
+        const hostAmbient = deriveAmbientLiquidPalette(seed, mode, { neutral });
+        el.style.setProperty('--wbo-liquid-host-accent', hostAmbient.cta);
+        el.style.setProperty('--wbo-liquid-host-accent-fg', hostAmbient.ctaFg);
     } else {
         el.style.removeProperty('--wbo-liquid-host-accent');
         el.style.removeProperty('--wbo-liquid-host-accent-fg');
     }
     if (liquid && theme.liquidPalette === 'custom') {
         const customAccent = normalizeLiquidCustomAccent(theme.liquidCustomAccent);
-        const customFg = computeContrastAccentFg(customAccent);
-        const customInk = computeAdaptiveLiquidInk(customAccent, mode);
+        const { seed, neutral } = getLiquidPaletteSeed('custom', customAccent);
+        const customAmbient = deriveAmbientLiquidPalette(seed, mode, { neutral });
         el.style.setProperty('--wbo-liquid-custom-accent', customAccent);
-        el.style.setProperty('--wbo-liquid-custom-accent-fg', customFg);
-        el.style.setProperty('--wbo-liquid-custom-ink', customInk);
+        el.style.setProperty('--wbo-liquid-custom-accent-fg', computeContrastAccentFg(customAccent));
+        el.style.setProperty('--wbo-liquid-custom-ink', customAmbient.accentInk);
     } else {
         el.style.removeProperty('--wbo-liquid-custom-accent');
         el.style.removeProperty('--wbo-liquid-custom-accent-fg');
         el.style.removeProperty('--wbo-liquid-custom-ink');
+    }
+    if (liquid) {
+        const { seed, neutral } = getLiquidPaletteSeed(theme.liquidPalette, theme.liquidCustomAccent, hostLiquidRaw);
+        applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral }), 'wbo');
     }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
