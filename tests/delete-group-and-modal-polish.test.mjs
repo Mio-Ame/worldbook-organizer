@@ -145,7 +145,7 @@ test('liquid glass group title dot is an independent flex child omitted on pinne
     assert.match(mgrList, /id !== SPECIAL_GROUPS\.PINNED/);
     assert.match(mgrList, /wbo-group-title-dot/);
     assert.doesNotMatch(liquidCss, /\.wbo-group-name::before/);
-    assert.match(liquidCss, /\.wbo-group-header \.wbo-group-title-dot/);
+    assert.match(liquidCss, /\.wbo-group-header \.wbo-group-title-dot\s*\{\s*display:\s*none !important;\s*\}/);
     assert.match(liquidCss, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     assert.doesNotMatch(liquidCss, /--wbo-liquid-card-bg:\s*rgba\(255,\s*255,\s*255,\s*0\.92\)/);
     assert.doesNotMatch(wegLiquidCss, /--weg-liq-card-bg:\s*rgba\(255,\s*255,\s*255,\s*0\.92\)/);

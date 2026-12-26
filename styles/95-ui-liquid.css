@@ -406,16 +406,6 @@
     padding-inline-start: 2px !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-title-dot {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    flex: 0 0 8px;
-    border-radius: 50%;
-    margin: 0 2px;
-    background: var(--wbo-group-accent, var(--wbo-liquid-accent));
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 24%, transparent), inset 0 0 0 0.5px rgba(15,23,42,0.12);
-}
-.wbo-modal.wbo-ui-liquid .wbo-group[data-group-id="__pinned__"] .wbo-group-title-dot {
     display: none !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-body {
