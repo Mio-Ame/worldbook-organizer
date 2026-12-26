@@ -2432,3 +2432,16 @@
     margin-top: 2px;
     flex: 0 0 auto;
 }
+
+/* 批量导入撤销操作行与单按钮底栏兜底占满 */
+.wbo-batch-import-undo-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+.wbo-batch-import-undo-row[hidden] {
+    display: none !important;
+}
+.wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) {
+    grid-column: 1 / -1;
+}

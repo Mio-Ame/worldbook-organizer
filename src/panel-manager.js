@@ -1879,7 +1879,11 @@ function openManagerModal() {
         const input = ev.currentTarget;
         const files = Array.from(input?.files || []);
         if (input instanceof HTMLInputElement) input.value = '';
-        if (files.length > 0) await openBatchWorldbookImportDialog(files);
+        if (files.length > 0) {
+            await openBatchWorldbookImportDialog(files, {
+                onRepickFiles: () => modal.querySelector('#wbo-batch-import-input')?.click(),
+            });
+        }
     });
 
     refreshManagerModalContent();

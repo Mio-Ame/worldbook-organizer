@@ -988,3 +988,9 @@
         -webkit-backdrop-filter: none !important;
     }
 }
+
+@media (max-width: 767px) {
+    .wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) {
+        grid-column: 1 / -1;
+    }
+}

@@ -1301,7 +1301,7 @@ test('batch import undo deletes only newly created (imported/renamed) books and 
 
         assert.equal(confirmMessages.length, 2, 'undo confirmation was shown');
         assert.match(confirmMessages[1], /本次覆盖写入的 1 本已有世界书不会被还原，仅删除新建的 2 本/);
-        assert.deepEqual(deletedCalls, [['BrandNew'], ['AnotherNew (1)']]);
+        assert.deepEqual(deletedCalls, [['BrandNew', 'AnotherNew (1)']]);
         assert.equal(deletedCalls.flat().includes('ExistingBook'), false, 'overwritten existing book must never be deleted');
         assert.equal(undoBtn.hidden, true, 'undo button hides after completion');
         assert.equal(flushCalls, 2, 'flushRefresh runs once after import and once after undo');
@@ -1433,19 +1433,27 @@ test('undoBatchWorldbookImport deletes strictly serially, reports progress, and 
     let flushCount = 0;
     let mutationCount = 0;
 
+    let receivedDeferRefresh = false;
     const res = await undoBatchWorldbookImport({
         createdBooks: ['B1', 'B2', 'B3'],
         createdGroupIds: ['g_new_ok', 'g_new_fail'],
         settings,
-        deleteWorldbooks: async (names) => {
-            assert.equal(names.length, 1, 'undo must delete one book per serial call');
+        deleteWorldbooks: async (names, opts = {}) => {
+            receivedDeferRefresh = opts.deferRefresh === true;
             inFlight += 1;
             maxInFlight = Math.max(maxInFlight, inFlight);
-            callOrder.push(names[0]);
-            await new Promise((r) => setTimeout(r, 5));
+            const deleted = [];
+            const failed = [];
+            for (let i = 0; i < names.length; i += 1) {
+                const name = names[i];
+                callOrder.push(name);
+                await new Promise((r) => setTimeout(r, 2));
+                if (name === 'B2') failed.push({ name: 'B2', error: '磁盘忙' });
+                else deleted.push(name);
+                opts.onProgress?.({ done: i + 1, total: names.length, currentName: name });
+            }
             inFlight -= 1;
-            if (names[0] === 'B2') return { deleted: [], failed: [{ name: 'B2', error: '磁盘忙' }] };
-            return { deleted: [names[0]], failed: [] };
+            return { deleted, failed };
         },
         flushRefresh: async () => { flushCount += 1; },
         onMutation: async () => { mutationCount += 1; },
@@ -1455,6 +1463,7 @@ test('undoBatchWorldbookImport deletes strictly serially, reports progress, and 
         yieldBetween: false,
     });
 
+    assert.equal(receivedDeferRefresh, true, 'undo must pass deferRefresh: true to avoid redundant host list rebuilds');
     assert.equal(maxInFlight, 1, 'deletions must never run concurrently');
     assert.deepEqual(callOrder, ['B1', 'B2', 'B3']);
     assert.deepEqual(res.deleted, ['B1', 'B3']);
@@ -1467,4 +1476,133 @@ test('undoBatchWorldbookImport deletes strictly serially, reports progress, and 
     assert.equal(mutationCount, 1);
     assert.equal(progressLog.includes('1/3:B1'), true);
     assert.equal(progressLog.includes('3/3:B3'), true);
+});
+
+test('batch import skips per-book directory fetch when existingNames are prefetched, flushes once, and wires repick button', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const panel = await import('../src/panel-window.js');
+    const settings = normalizeSettings({});
+    panel.bindPanelCallbacks({
+        getState: () => ({ settings }),
+        onMutation: async () => {},
+    });
+    try {
+        const saveOpts = [];
+        let fetchNamesCalls = 0;
+        let flushCalls = 0;
+        let repickCount = 0;
+        const dlg = await openBatchWorldbookImportDialog([
+            new File([JSON.stringify(book('Fast1'))], 'Fast1.json', { type: 'application/json' }),
+            new File([JSON.stringify(book('Fast2'))], 'Fast2.json', { type: 'application/json' }),
+        ], {
+            lowMemory: true,
+            fetchExistingNames: async () => {
+                fetchNamesCalls += 1;
+                return ['ExistingA'];
+            },
+            saveWorldbook: async (name, _payload, opts) => {
+                saveOpts.push({ name, ...opts });
+                return { ok: true, name };
+            },
+            flushRefresh: async () => { flushCalls += 1; },
+            onRepickFiles: () => { repickCount += 1; },
+            yieldBetween: false,
+        });
+
+        const repickBtn = dlg.modal.querySelector('[data-batch-import-repick]');
+        const closeBtn = dlg.modal.querySelector('[data-batch-import-close]');
+        const startBtn = dlg.modal.querySelector('[data-batch-import-start]');
+        assert.equal(repickBtn.hidden, true, 'repick button stays hidden before import completes');
+
+        startBtn.click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        assert.equal(fetchNamesCalls, 1, 'directory names fetched once up front');
+        assert.equal(saveOpts.length, 2);
+        assert.equal(saveOpts.every((o) => o.deferRefresh === true && o.batchConflictCheck === false), true, 'per-book directory check skipped when prefetched');
+        assert.equal(flushCalls, 1, 'host list flushed once at end of import');
+        assert.equal(startBtn.hidden, true, 'start button hidden after completion');
+        assert.equal(repickBtn.hidden, false, 'repick button visible after completion');
+        assert.equal(closeBtn.hidden, false, 'close button visible after completion');
+
+        const footerButtons = [...dlg.modal.querySelectorAll('.wbo-modal-footer.wbo-footer-pair > .wbo-btn:not([hidden])')];
+        assert.deepEqual(footerButtons.map((b) => b.textContent.trim()), ['重新选取文件', '关闭']);
+
+        repickBtn.click();
+        assert.equal(repickCount, 1, 'clicking repick triggers file picker callback');
+        assert.equal(dlg.overlay.isConnected, false, 'clicking repick closes finished modal');
+    } finally {
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
+});
+
+test('unsupported archives (.rar, .7z) report clear unzip hint instead of generic error', async () => {
+    const rar = new File(['dummy'], 'books.rar', { type: 'application/x-rar-compressed' });
+    const sevenZ = new File(['dummy'], 'books.7z', { type: 'application/x-7z-compressed' });
+    const preflight = validateBatchImportFiles([rar, sevenZ]);
+    assert.equal(preflight.items[0].status, 'skipped');
+    assert.equal(preflight.items[0].reason, '暂仅支持 .zip 与 .json，请先解压后再导入');
+    assert.equal(preflight.items[1].status, 'skipped');
+    assert.equal(preflight.items[1].reason, '暂仅支持 .zip 与 .json，请先解压后再导入');
+
+    const inspected = await inspectBatchImportSources([rar, sevenZ], getBatchIoLimits(true), { autoBatch: true });
+    assert.equal(inspected.items[0].reason, '暂仅支持 .zip 与 .json，请先解压后再导入');
+    assert.equal(inspected.items[1].reason, '暂仅支持 .zip 与 .json，请先解压后再导入');
+});
+
+test('deleteWorldbooksFromHost batch (>1) deletes serially via POST, cleans memory, reports monotonic onProgress, and refreshes once', async (t) => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const deletedViaHttp = [];
+    let hostDeleteCalls = 0;
+    let updateListCalls = 0;
+    let saveSettingsCalls = 0;
+    const worldNames = ['DelA', 'DelB', 'DelC', 'KeepD'];
+    const cache = new Map([['DelA', {}], ['DelB', {}], ['DelC', {}], ['KeepD', {}]]);
+    const context = {
+        extensionSettings: { worldbook_organizer: {} },
+        world_names: worldNames,
+        worldInfoCache: cache,
+        saveSettingsDebounced: () => { saveSettingsCalls += 1; },
+        deleteWorldInfo: async () => { hostDeleteCalls += 1; return true; },
+        updateWorldInfoList: async () => { updateListCalls += 1; },
+    };
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => {
+        if (previousTavern === undefined) delete globalThis.SillyTavern;
+        else globalThis.SillyTavern = previousTavern;
+    });
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (url !== '/api/worldinfo/delete') throw new Error(`Unexpected url: ${url}`);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        const body = JSON.parse(init.body);
+        deletedViaHttp.push(body.name);
+        await new Promise((r) => setTimeout(r, 4));
+        inFlight -= 1;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const progressEvents = [];
+    const res = await host.deleteWorldbooksFromHost(['DelA', 'DelB', 'DelC'], {
+        onProgress: (ev) => progressEvents.push(ev),
+    });
+
+    assert.deepEqual(res.deleted, ['DelA', 'DelB', 'DelC']);
+    assert.deepEqual(res.failed, []);
+    assert.deepEqual(deletedViaHttp, ['DelA', 'DelB', 'DelC']);
+    assert.equal(maxInFlight, 1, 'batch delete must remain strictly serial');
+    assert.equal(hostDeleteCalls, 0, 'batch delete skips per-book hostDelete DOM rebuilds when HTTP succeeds');
+    assert.equal(updateListCalls, 1, 'updateWorldInfoList runs exactly once at the end');
+    assert.equal(saveSettingsCalls, 1, 'saveSettings runs exactly once at the end');
+    assert.deepEqual(worldNames, ['KeepD'], 'world_names cleaned in memory');
+    assert.equal(cache.has('DelA'), false);
+    assert.equal(cache.has('KeepD'), true);
+    assert.deepEqual(progressEvents, [
+        { done: 1, total: 3, currentName: 'DelA' },
+        { done: 2, total: 3, currentName: 'DelB' },
+        { done: 3, total: 3, currentName: 'DelC' },
+    ]);
 });

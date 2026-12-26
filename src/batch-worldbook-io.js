@@ -67,6 +67,15 @@ function truncateUnicodeCodePoints(value, maxPoints) {
     return result;
 }
 
+const UNSUPPORTED_ARCHIVE_RE = /\.(rar|7z|tar|gz|tgz|bz2|xz)$/i;
+export const UNSUPPORTED_ARCHIVE_MESSAGE = '暂仅支持 .zip 与 .json，请先解压后再导入';
+
+function unsupportedFileReason(filename) {
+    return UNSUPPORTED_ARCHIVE_RE.test(String(filename || '').trim())
+        ? UNSUPPORTED_ARCHIVE_MESSAGE
+        : '仅支持 .json 或 .zip 文件';
+}
+
 export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
     const items = Array.from(files || []).map((file, index) => ({ file, index, status: 'ready', reason: '' }));
     let totalBytes = 0;
@@ -78,7 +87,7 @@ export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
             item.reason = `超过文件数上限 ${limits.maxFiles}`;
         } else if (!zip && !/\.json$/i.test(String(file?.name || ''))) {
             item.status = 'skipped';
-            item.reason = '仅支持 .json 或 .zip 文件';
+            item.reason = unsupportedFileReason(file?.name);
         } else if (!Number.isFinite(Number(file?.size)) || Number(file.size) < 0) {
             item.status = 'skipped';
             item.reason = '文件大小不可用';
@@ -167,7 +176,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
                     displayName: filename,
                     size: Number(file?.size) || 0,
                     status: 'skipped',
-                    reason: '仅支持 .json 或 .zip 文件',
+                    reason: unsupportedFileReason(filename),
                     manifest: null,
                     manifestGroup: null,
                 });
@@ -677,6 +686,7 @@ export async function importWorldbooksSequentially(files, {
     groupId = '',
     preflight = null,
     autoBatch = false,
+    skipPerBookDirectoryCheck = false,
     readPayload = async (file) => JSON.parse(await file.text()),
     saveWorldbook = saveWorldbookFromImport,
     confirmOverwrite = async () => false,
@@ -771,7 +781,7 @@ export async function importWorldbooksSequentially(files, {
                     const expectedExistingName = matchedName && policy === 'overwrite' ? targetName : '';
                     let saved = await saveWorldbook(targetName, payload, {
                         deferRefresh: true,
-                        batchConflictCheck: true,
+                        batchConflictCheck: !skipPerBookDirectoryCheck,
                         expectedExistingName,
                     });
                     if (saved?.conflict && policy === 'skip') {
@@ -829,9 +839,8 @@ export async function importWorldbooksSequentially(files, {
         } finally {
             done += 1;
             onProgress({ done, total, currentName: result.name || result.filename, result, results });
-            if (yieldBetween) {
-                await new Promise((resolve) => setTimeout(resolve, 0));
-                if (done % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 30));
+            if (yieldBetween && done < total && done % 15 === 0) {
+                await new Promise((resolve) => setTimeout(resolve, 15));
             }
         }
     }
@@ -1162,24 +1171,39 @@ export async function undoBatchWorldbookImport({
     const targets = [...new Set(Array.from(createdBooks || [], (n) => String(n ?? '').trim()).filter(Boolean))];
     const deleted = [];
     const failed = [];
-    for (let index = 0; index < targets.length; index += 1) {
-        const bookName = targets[index];
-        onProgress({ done: index, total: targets.length, currentName: bookName });
+    if (targets.length > 0) {
+        onProgress({ done: 0, total: targets.length, currentName: targets[0] });
         try {
-            const res = await deleteWorldbooks([bookName]);
-            if (res?.busy) {
-                failed.push({ name: bookName, error: res.failed?.[0]?.error || '上一次删除还没结束' });
-            } else if (Array.isArray(res?.deleted) && res.deleted.includes(bookName)) {
-                deleted.push(bookName);
-            } else {
-                failed.push({ name: bookName, error: res?.failed?.[0]?.error || '宿主删除失败' });
+            const res = await deleteWorldbooks(targets, {
+                deferRefresh: true,
+                onProgress: ({ done, total, currentName }) => {
+                    onProgress({ done, total, currentName });
+                },
+            });
+            const deletedSet = new Set(Array.isArray(res?.deleted) ? res.deleted : []);
+            const failedMap = new Map(
+                (Array.isArray(res?.failed) ? res.failed : [])
+                    .map((item) => [String(item?.name || ''), String(item?.error || '宿主删除失败')]),
+            );
+            for (const bookName of targets) {
+                if (deletedSet.has(bookName)) {
+                    deleted.push(bookName);
+                } else {
+                    failed.push({
+                        name: bookName,
+                        error: failedMap.get(bookName) || (res?.busy ? '上一次删除还没结束' : '宿主删除失败'),
+                    });
+                }
             }
         } catch (err) {
-            failed.push({ name: bookName, error: String(err?.message || err || '删除失败') });
+            const msg = String(err?.message || err || '删除失败');
+            for (const bookName of targets) {
+                failed.push({ name: bookName, error: msg });
+            }
         }
-        onProgress({ done: index + 1, total: targets.length, currentName: bookName });
-        if (yieldBetween && index + 1 < targets.length && (index + 1) % 15 === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
+        onProgress({ done: targets.length, total: targets.length, currentName: targets[targets.length - 1] });
+        if (yieldBetween && targets.length >= 15) {
+            await new Promise((resolve) => setTimeout(resolve, 15));
         }
     }
 
@@ -1230,6 +1254,7 @@ export async function openBatchWorldbookImportDialog(files, {
     fetchExistingNames = fetchLatestWorldbookNamesForConflict,
     flushRefresh = flushWorldInfoListRefresh,
     confirmDialog = openConfirmDialog,
+    onRepickFiles = null,
     yieldBetween = true,
 } = {}) {
     const selected = Array.from(files || []);
@@ -1265,8 +1290,11 @@ export async function openBatchWorldbookImportDialog(files, {
     if (inspection.hasGroupManifest) {
         sourceDetailParts.push(`含 ${inspection.manifestGroupCount} 个原分组`);
     }
+    const unsupportedArchiveCount = inspection.items.filter((item) => item.reason === UNSUPPORTED_ARCHIVE_MESSAGE).length;
     const sourceSuffix = sourceDetailParts.length ? `（${sourceDetailParts.join(' · ')}）` : '';
-    const summaryText = `共 ${readyCount} 本世界书${sourceSuffix}`;
+    const summaryText = readyCount === 0 && unsupportedArchiveCount > 0
+        ? UNSUPPORTED_ARCHIVE_MESSAGE
+        : `共 ${readyCount} 本世界书${sourceSuffix}`;
     let running = false;
     const createdBooks = [];
     const createdGroupIds = [];
@@ -1274,6 +1302,11 @@ export async function openBatchWorldbookImportDialog(files, {
     let undoCompleted = false;
     let completedSummary = null;
     let completedResults = [];
+    const onlyUnsupportedArchives = readyCount === 0 && unsupportedArchiveCount > 0;
+    const repickHiddenAttr = onlyUnsupportedArchives ? '' : ' hidden';
+    const startButtonAttrs = onlyUnsupportedArchives
+        ? ' hidden disabled'
+        : (readyCount === 0 && inspection.items.length === 0 ? ' disabled' : '');
     const { overlay, modal } = createSubModal('批量导入世界书', `
         <div class="wbo-batch-io-config">
             <div class="wbo-batch-import-summary" data-batch-import-summary>
@@ -1297,10 +1330,13 @@ export async function openBatchWorldbookImportDialog(files, {
                 <summary class="wbo-batch-io-details-summary" data-batch-import-details-summary>查看导入明细</summary>
                 <ol class="wbo-batch-io-results" data-batch-import-results></ol>
             </details>
-            <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
-                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${readyCount === 0 && inspection.items.length === 0 ? ' disabled' : ''}>开始导入</button>
+            <div class="wbo-batch-import-undo-row" data-batch-import-undo-row hidden>
                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-batch-import-undo hidden>撤销本次导入</button>
+            </div>
+            <div class="wbo-modal-footer wbo-footer-pair">
+                <button type="button" class="wbo-btn" data-batch-import-repick${repickHiddenAttr}>重新选取文件</button>
+                <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${startButtonAttrs}>开始导入</button>
             </div>
         </div>
     `, {
@@ -1321,6 +1357,8 @@ export async function openBatchWorldbookImportDialog(files, {
     });
     const start = modal.querySelector('[data-batch-import-start]');
     const close = modal.querySelector('[data-batch-import-close]');
+    const repickBtn = modal.querySelector('[data-batch-import-repick]');
+    const undoRow = modal.querySelector('[data-batch-import-undo-row]');
     const undoBtn = modal.querySelector('[data-batch-import-undo]');
     const formCard = modal.querySelector('[data-batch-import-form]');
     const progress = modal.querySelector('[data-batch-import-progress]');
@@ -1329,6 +1367,19 @@ export async function openBatchWorldbookImportDialog(files, {
     const resultsEl = modal.querySelector('[data-batch-import-results]');
     const syncClose = () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); };
     close?.addEventListener('click', syncClose);
+    repickBtn?.addEventListener('click', () => {
+        if (running) return;
+        if (overlay.isConnected) closeSubModal({ overlay, force: true });
+        if (typeof onRepickFiles === 'function') {
+            onRepickFiles();
+        } else {
+            document.querySelector('#wbo-batch-import-input')?.click();
+        }
+    });
+    if (readyCount === 0 && unsupportedArchiveCount > 0) {
+        if (formCard) formCard.hidden = true;
+        showToast('warning', UNSUPPORTED_ARCHIVE_MESSAGE);
+    }
     undoBtn?.addEventListener('click', async () => {
         if (running || undoCompleted || createdBooks.length === 0) return;
         const currentSettings = _callbacks.getState()?.settings || null;
@@ -1352,6 +1403,7 @@ export async function openBatchWorldbookImportDialog(files, {
         running = true;
         undoBtn.disabled = true;
         close.disabled = true;
+        if (repickBtn) repickBtn.disabled = true;
         progress.hidden = false;
         progress.textContent = `正在撤销 0 / ${createdBooks.length}…`;
         try {
@@ -1405,9 +1457,15 @@ export async function openBatchWorldbookImportDialog(files, {
         } finally {
             running = false;
             close.disabled = false;
+            if (repickBtn) {
+                repickBtn.disabled = false;
+                repickBtn.hidden = false;
+            }
             if (undoBtn) {
+                const hideUndo = undoCompleted || createdBooks.length === 0;
                 undoBtn.disabled = undoCompleted;
-                undoBtn.hidden = undoCompleted || createdBooks.length === 0;
+                undoBtn.hidden = hideUndo;
+                if (undoRow) undoRow.hidden = hideUndo;
             }
         }
     });
@@ -1424,16 +1482,23 @@ export async function openBatchWorldbookImportDialog(files, {
             start.disabled = true;
             close.disabled = true;
             if (undoBtn) undoBtn.hidden = true;
+            if (undoRow) undoRow.hidden = true;
+            if (repickBtn) {
+                repickBtn.hidden = true;
+                repickBtn.disabled = true;
+            }
             if (formCard) formCard.hidden = true;
             progress.hidden = false;
             if (details) details.hidden = true;
             progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
+            const fetchedExistingNames = await fetchExistingNames();
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits,
                 preflight: inspection,
                 autoBatch: true,
-                existingNames: await fetchExistingNames() || getWorldNames(),
+                skipPerBookDirectoryCheck: Array.isArray(fetchedExistingNames),
+                existingNames: fetchedExistingNames || getWorldNames(),
                 saveWorldbook,
                 groupId,
                 confirmBatchOverwrite: async (conflicts) => confirmDialog({
@@ -1538,12 +1603,19 @@ export async function openBatchWorldbookImportDialog(files, {
             running = false;
             close.disabled = false;
             start.disabled = false;
-            if (!progress.hidden) {
+            const finished = !progress.hidden;
+            if (finished) {
                 start.hidden = true;
             }
+            if (repickBtn) {
+                repickBtn.hidden = !finished;
+                repickBtn.disabled = false;
+            }
             if (undoBtn) {
-                undoBtn.hidden = !(createdBooks.length > 0 && !undoCompleted);
+                const hideUndo = !(createdBooks.length > 0 && !undoCompleted);
+                undoBtn.hidden = hideUndo;
                 undoBtn.disabled = undoCompleted;
+                if (undoRow) undoRow.hidden = hideUndo;
             }
         }
     });

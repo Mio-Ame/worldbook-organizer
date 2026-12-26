@@ -1036,6 +1036,13 @@ async function openPairCompareDiff(bookA, bookB) {
                     stack: true,
                     skipConfirm: true,
                     suppressToast: true,
+                    onProgress: ({ done, total, currentName }) => {
+                        if (status) {
+                            status.textContent = currentName
+                                ? `正在删除 ${done} / ${total} · ${currentName}`
+                                : `正在删除 ${done} / ${total}`;
+                        }
+                    },
                     beforeDelete: async (name) => {
                         const bookRebound = [];
                         const bookPartialRebound = [];

@@ -682,6 +682,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
     async function confirmAndDeleteWorldbooks(bookNames, {
         stack = false,
         onComplete,
+        onProgress,
         beforeDelete,
         afterDelete,
         skipConfirm = false,
@@ -726,7 +727,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             : '';
 
         if (skipConfirm) {
-            const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
+            const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete, onProgress });
             if (res.deleted.length > 0) {
                 cleanupDeletedWorldSettings(settings, res.deleted);
                 for (const name of res.deleted) {
@@ -791,10 +792,20 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             if (cancelBtn instanceof HTMLButtonElement) cancelBtn.disabled = true;
             if (closeBtn instanceof HTMLButtonElement) closeBtn.disabled = true;
             const statusEl = modal.querySelector('#wbo-del-status');
-            if (statusEl) statusEl.textContent = '正在删除世界书...';
+            if (statusEl) statusEl.textContent = `正在删除 0 / ${bookNames.length}…`;
 
             try {
-                const res = await deleteWorldbooksFromHost(bookNames, { beforeDelete });
+                const res = await deleteWorldbooksFromHost(bookNames, {
+                    beforeDelete,
+                    onProgress: ({ done, total, currentName }) => {
+                        if (statusEl) {
+                            statusEl.textContent = currentName
+                                ? `正在删除 ${done} / ${total} · ${currentName}`
+                                : `正在删除 ${done} / ${total}`;
+                        }
+                        onProgress?.({ done, total, currentName });
+                    },
+                });
                 if (res.deleted.length > 0) {
                     cleanupDeletedWorldSettings(settings, res.deleted);
                     for (const name of res.deleted) {

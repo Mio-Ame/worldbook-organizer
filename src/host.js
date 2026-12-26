@@ -1249,12 +1249,21 @@ export async function fetchWorldbookCluesOnDemand(
  */
 let _deleteInFlight = false;
 
-export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}) {
+function removeNameFromArrayInPlace(arr, name) {
+    if (!Array.isArray(arr)) return;
+    let idx = arr.indexOf(name);
+    while (idx >= 0) {
+        arr.splice(idx, 1);
+        idx = arr.indexOf(name);
+    }
+}
+
+export async function deleteWorldbooksFromHost(worldNames, { beforeDelete, onProgress, deferRefresh = false } = {}) {
     const targets = [...new Set((worldNames || []).map((n) => String(n ?? '').trim()).filter(Boolean))];
     const deleted = [];
     const failed = [];
     if (targets.length === 0) return { deleted, failed };
-    // 并发删除会让宿主连续重建列表；TauriTavern（尤其 iOS）上曾因此闪退。单飞 + 节流。
+    // 并发删除会让宿主连续重建列表；TauriTavern（尤其 iOS）上曾因此闪退。单飞 + 串行写锁。
     if (_deleteInFlight) {
         pushCrumb('删除:并发被拒');
         return { deleted, failed: targets.map((name) => ({ name, error: '上一次删除还没结束' })), busy: true };
@@ -1264,62 +1273,102 @@ export async function deleteWorldbooksFromHost(worldNames, { beforeDelete } = {}
 
     const ctx = getHostContext();
     await ensureWorldInfoModule();
-    // Tauri 后端要落盘并通知前端重渲染，给足间隔；网页版可以快一点。
-    const paceMs = isLowMemMobile() ? 260 : 60;
+    const isBatch = targets.length > 1;
+    const lowMem = isLowMemMobile();
+    const fallbackPaceMs = lowMem ? 260 : 60;
+    const batchYieldMs = lowMem ? 25 : 10;
+    const total = targets.length;
 
     try {
-        for (const name of targets) {
+        for (let i = 0; i < total; i += 1) {
+            const name = targets[i];
+            let usedHostFallback = false;
             await withWorldbookWriteLock(name, async () => {
                 try {
-                    // 优先走宿主自己的删除函数（= 原生删除按钮那条路）：缓存、列表、持久化由宿主一起收尾。
-                    // 直接 POST 会绕过这些收尾，TauriTavern 上尤其容易留下不一致状态。拿不到时才退回 HTTP。
                     const hostDelete = typeof _worldInfoModule?.deleteWorldInfo === 'function'
                         ? _worldInfoModule.deleteWorldInfo
                         : (typeof ctx?.deleteWorldInfo === 'function' ? ctx.deleteWorldInfo : null);
-                // WHY: Revalidate a scanned candidate under its write lock immediately before deleting it.
-                if (beforeDelete) await beforeDelete(name);
-                let usedHttpFallback = false;
-                if (hostDelete) {
+                    // WHY: Revalidate a scanned candidate under its write lock immediately before deleting it.
+                    if (beforeDelete) await beforeDelete(name);
+
+                    const cleanupMemoryAfterDirectDelete = () => {
+                        deleteWorldInfoCacheEntry(_worldInfoModule?.worldInfoCache, name);
+                        deleteWorldInfoCacheEntry(ctx?.worldInfoCache, name);
+                        removeNameFromArrayInPlace(_worldInfoModule?.selected_world_info, name);
+                        removeNameFromArrayInPlace(_worldInfoModule?.world_names, name);
+                        removeNameFromArrayInPlace(ctx?.world_names, name);
+                    };
+
+                    if (isBatch && typeof fetch === 'function') {
+                        // 批量删除优先直连 /api/worldinfo/delete，避免每本触发宿主重建 700+ 世界书 DOM；
+                        // 若接口不可用或异常，平滑回退到宿主 deleteWorldInfo。
+                        let directOk = false;
+                        let directError = null;
+                        try {
+                            const res = await fetch('/api/worldinfo/delete', {
+                                method: 'POST',
+                                headers: buildRequestHeaders(),
+                                body: JSON.stringify({ name }),
+                            });
+                            if (!res?.ok) throw new Error(`HTTP ${res?.status ?? 'ERR'}`);
+                            directOk = true;
+                        } catch (httpErr) {
+                            directError = httpErr;
+                        }
+                        if (directOk) {
+                            cleanupMemoryAfterDirectDelete();
+                        } else if (hostDelete) {
+                            usedHostFallback = true;
+                            const result = await hostDelete(name);
+                            if (result === false) throw new Error('宿主拒绝删除');
+                            removeNameFromArrayInPlace(_worldInfoModule?.selected_world_info, name);
+                        } else {
+                            throw directError || new Error('删除请求失败');
+                        }
+                    } else if (hostDelete) {
+                        usedHostFallback = true;
                         const result = await hostDelete(name);
                         if (result === false) throw new Error('宿主拒绝删除');
-                } else {
-                    usedHttpFallback = true;
-                    const res = await fetch('/api/worldinfo/delete', {
+                        removeNameFromArrayInPlace(_worldInfoModule?.selected_world_info, name);
+                    } else {
+                        const res = await fetch('/api/worldinfo/delete', {
                             method: 'POST',
                             headers: buildRequestHeaders(),
                             body: JSON.stringify({ name }),
-                    });
-                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                    deleteWorldInfoCacheEntry(_worldInfoModule?.worldInfoCache, name);
-                    deleteWorldInfoCacheEntry(ctx?.worldInfoCache, name);
+                        });
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        cleanupMemoryAfterDirectDelete();
                     }
                     deleted.push(name);
-                    pushCrumb(`删除:成功 ${deleted.length}/${targets.length}`);
-                    // 每删成功一本就从"已开启"里摘一本，避免宿主拿着悬空引用重建整个列表
-                    if (Array.isArray(_worldInfoModule?.selected_world_info)) {
-                        const selected = _worldInfoModule.selected_world_info;
-                        const index = selected.indexOf(name);
-                    if (index >= 0) selected.splice(index, 1);
-                }
-                if (usedHttpFallback) {
-                    try { saveSettings(); } catch { /* best-effort persistence after HTTP fallback */ }
-                }
+                    pushCrumb(`删除:成功 ${deleted.length}/${total}`);
                 } catch (err) {
                     failed.push({ name, error: String(err?.message || err) });
-                    pushCrumb(`删除:失败 ${failed.length}/${targets.length}`);
+                    pushCrumb(`删除:失败 ${failed.length}/${total}`);
                 }
             });
-            if (targets.length > 1) await new Promise((resolve) => setTimeout(resolve, paceMs));
+            try {
+                onProgress?.({ done: i + 1, total, currentName: name });
+            } catch { /* ignore progress callback errors */ }
+            if (isBatch && i + 1 < total) {
+                if (usedHostFallback) {
+                    await new Promise((resolve) => setTimeout(resolve, fallbackPaceMs));
+                } else if ((i + 1) % 15 === 0) {
+                    await new Promise((resolve) => setTimeout(resolve, batchYieldMs));
+                }
+            }
         }
     } finally {
         _deleteInFlight = false;
         pushCrumb(`删除:结束 成功${deleted.length} 失败${failed.length}`);
+        if (deleted.length > 0 && !deferRefresh) {
+            try { saveSettings(); } catch { /* best-effort persistence after batch delete */ }
+            const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
+            if (typeof updateListFn === 'function') {
+                try { await updateListFn(); } catch { /* ignore */ }
+            }
+        }
     }
 
-    const updateListFn = ctx?.updateWorldInfoList || _worldInfoModule?.updateWorldInfoList;
-    if (typeof updateListFn === 'function') {
-        try { await updateListFn(); } catch { /* ignore */ }
-    }
     if (deleted.length > 0) {
         emitBridgeEvent('wbo:worldbook-deleted', { names: [...deleted] });
     }
