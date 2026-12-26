@@ -1670,35 +1670,156 @@
     font-weight: 600;
 }
 
+.wbo-batch-io-details {
+    border: 1px solid var(--wbo-border);
+    border-radius: 12px;
+    background: var(--wbo-bg-elevated);
+    overflow: hidden;
+    min-width: 0;
+}
+
+.wbo-batch-io-details[hidden] {
+    display: none !important;
+}
+
+.wbo-batch-io-details-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--wbo-fg-muted);
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+}
+
+.wbo-batch-io-details-summary::-webkit-details-marker {
+    display: none;
+}
+
+.wbo-batch-io-details-summary::after {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.16s ease;
+    flex-shrink: 0;
+    margin-right: 2px;
+}
+
+.wbo-batch-io-details[open] > .wbo-batch-io-details-summary {
+    border-bottom: 1px solid var(--wbo-border);
+    color: var(--wbo-fg);
+}
+
+.wbo-batch-io-details[open] > .wbo-batch-io-details-summary::after {
+    transform: rotate(-135deg);
+    margin-top: 3px;
+}
+
 .wbo-batch-io-results {
     display: grid;
     gap: 5px;
-    max-height: 30vh;
+    max-height: 28vh;
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior-x: none;
     touch-action: pan-y;
     margin: 0;
-    padding: 0 0 0 20px;
+    padding: 8px 10px;
+    list-style: none;
     min-width: 0;
 }
 
 .wbo-batch-io-result {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
     min-width: 0;
+    padding: 4px 6px;
+    border-radius: 8px;
     color: var(--wbo-fg);
-    overflow-wrap: anywhere;
+    font-size: 12px;
+    line-height: 1.35;
 }
 
-.wbo-batch-io-result small {
+.wbo-batch-io-result-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent);
     color: var(--wbo-fg-muted);
 }
 
-.wbo-batch-io-result.is-failed { color: var(--wbo-danger); }
-.wbo-batch-io-result.is-skipped { color: var(--wbo-fg-muted); }
-.wbo-batch-io-result.is-renamed,
-.wbo-batch-io-result.is-overwritten { color: var(--wbo-accent); }
+.wbo-batch-io-result-sep {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.wbo-batch-io-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    flex-shrink: 0;
+}
+
+.wbo-batch-io-result-main {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.wbo-batch-io-result-target,
+.wbo-batch-io-result small {
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+}
+
+.wbo-batch-io-result.is-imported .wbo-batch-io-result-pill {
+    background: color-mix(in srgb, #22c55e 14%, transparent);
+    color: #16a34a;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-batch-io-result.is-imported .wbo-batch-io-result-pill {
+    color: #4ade80;
+}
+
+.wbo-batch-io-result.is-failed .wbo-batch-io-result-pill {
+    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 14%, transparent);
+    color: var(--wbo-danger, #c43b3b);
+}
+
+.wbo-batch-io-result.is-failed .wbo-batch-io-result-reason {
+    color: var(--wbo-danger, #c43b3b);
+}
+
+.wbo-batch-io-result.is-skipped .wbo-batch-io-result-pill {
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-batch-io-result.is-renamed .wbo-batch-io-result-pill,
+.wbo-batch-io-result.is-overwritten .wbo-batch-io-result-pill {
+    background: color-mix(in srgb, var(--wbo-accent) 14%, transparent);
+    color: var(--wbo-accent);
+}
 
 /* Desktop (fine pointer): remove persistent ⋮⋮ grip icons so text starts cleanly without extra indent;
    fade in subtly at the left edge on row hover without shifting layout. */

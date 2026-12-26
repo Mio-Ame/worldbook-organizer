@@ -570,12 +570,13 @@ export async function exportWorldbooksSequentially(bookNames, {
 
     const flushCurrentBucket = () => {
         if (currentBucket.length === 0) return;
-        const { parts, totalSize } = buildStoredZipParts(currentBucket, { maxBytes: limits.maxZipBytes });
+        const { parts } = buildStoredZipParts(currentBucket, { maxBytes: limits.maxZipBytes });
+        const blob = new Blob(parts, { type: 'application/zip' });
         volumeBuckets.push({
             kind: 'zip',
-            blob: new Blob(parts, { type: 'application/zip' }),
+            blob,
             count: currentBucket.length,
-            bytes: totalSize,
+            bytes: blob.size,
         });
         currentBucket = [];
         currentBucketBytes = 0;
@@ -606,12 +607,13 @@ export async function exportWorldbooksSequentially(bookNames, {
                 if (singleEntryZipSize > limits.maxZipBytes) {
                     // Single book exceeds per-ZIP volume cap: emit as standalone JSON volume instead of aborting batch
                     flushCurrentBucket();
+                    const blob = new Blob([bytes], { type: 'application/json' });
                     volumeBuckets.push({
                         kind: 'json',
                         filename: reservedFilename,
-                        blob: new Blob([bytes], { type: 'application/json' }),
+                        blob,
                         count: 1,
-                        bytes: bytes.byteLength,
+                        bytes: blob.size,
                     });
                 } else {
                     if (currentBucket.length > 0 && currentBucketBytes + currentBucketOverhead + bytes.byteLength + entryOverhead > limits.maxZipBytes) {
@@ -670,14 +672,15 @@ export async function exportWorldbooksSequentially(bookNames, {
             const zipVolumes = volumeBuckets.filter((v) => v.kind === 'zip');
             let zipIndex = 0;
             const volumes = volumeBuckets.map((v) => {
+                const actualBytes = v.blob ? v.blob.size : (Number(v.bytes) || 0);
                 if (v.kind === 'json') {
-                    return { blob: v.blob, filename: v.filename, count: v.count, bytes: v.bytes };
+                    return { blob: v.blob, filename: v.filename, count: v.count, bytes: actualBytes };
                 }
                 zipIndex += 1;
                 const filename = zipVolumes.length === 1
                     ? 'worldbooks.zip'
                     : `worldbooks-part${zipIndex}of${zipVolumes.length}.zip`;
-                return { blob: v.blob, filename, count: v.count, bytes: v.bytes };
+                return { blob: v.blob, filename, count: v.count, bytes: actualBytes };
             });
             return {
                 blob: volumes[0]?.blob || null,
@@ -704,7 +707,9 @@ function resultRowHtml(result) {
         : result.status === 'overwritten' ? '覆盖'
             : result.status === 'renamed' ? '重命名'
                 : result.status === 'skipped' ? '跳过' : result.status === 'failed' ? '失败' : '等待';
-    return `<li class="wbo-batch-io-result is-${esc(result.status)}"><span>${esc(label)} · ${esc(result.filename || result.name || '')}</span>${result.name ? `<span>→ ${esc(result.name)}</span>` : ''}${result.reason ? `<small>${esc(result.reason)}</small>` : ''}</li>`;
+    const targetText = result.name ? `<span class="wbo-batch-io-result-target">→ ${esc(result.name)}</span>` : '';
+    const reasonText = result.reason ? `<small class="wbo-batch-io-result-reason">${esc(result.reason)}</small>` : '';
+    return `<li class="wbo-batch-io-result is-${esc(result.status)}"><span class="wbo-batch-io-result-pill"><span class="wbo-batch-io-status-dot" aria-hidden="true"></span>${esc(label)}</span><span class="wbo-batch-io-result-sep" aria-hidden="true"> · </span><span class="wbo-batch-io-result-main"><span class="wbo-batch-io-result-name">${esc(result.filename || result.name || '')}</span>${targetText}${reasonText}</span></li>`;
 }
 
 export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowMemMobile() } = {}) {
@@ -853,7 +858,10 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
         <div class="wbo-batch-io-export">
             <div data-batch-export-progress>正在导出 0/${names.length}</div>
             <div class="wbo-batch-io-volumes" data-batch-export-volumes hidden></div>
-            <ol class="wbo-batch-io-results" data-batch-export-results></ol>
+            <details class="wbo-batch-io-details" data-batch-export-details hidden>
+                <summary class="wbo-batch-io-details-summary" data-batch-export-details-summary>查看导出明细</summary>
+                <ol class="wbo-batch-io-results" data-batch-export-results></ol>
+            </details>
             <div class="wbo-modal-footer"><button type="button" class="wbo-btn" data-batch-export-close disabled>关闭</button></div>
         </div>
     `, {
@@ -869,6 +877,8 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
     });
     const progress = modal.querySelector('[data-batch-export-progress]');
     const volumesEl = modal.querySelector('[data-batch-export-volumes]');
+    const detailsEl = modal.querySelector('[data-batch-export-details]');
+    const detailsSummary = modal.querySelector('[data-batch-export-details-summary]');
     const list = modal.querySelector('[data-batch-export-results]');
     const close = modal.querySelector('[data-batch-export-close]');
     let downloaded = false;
@@ -940,6 +950,16 @@ export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMob
             rows.push({ filename: '', status: 'failed', reason: result.error });
         }
         list.innerHTML = rows.map(resultRowHtml).join('');
+        if (detailsEl) {
+            const failedCount = rows.filter((entry) => entry.status === 'failed').length;
+            detailsEl.hidden = rows.length === 0;
+            detailsEl.open = failedCount > 0;
+            if (detailsSummary) {
+                detailsSummary.textContent = failedCount > 0
+                    ? `查看 ${rows.length} 条导出明细（含 ${failedCount} 条失败）`
+                    : `查看 ${rows.length} 条导出明细`;
+            }
+        }
         if (result.failed.length > 0 || result.error) showToast(downloaded && result.exported.length > 0 ? 'warning' : 'error', result.error || `导出 ${result.exported.length} 本，失败 ${result.failed.length} 本：${result.failed[0]?.error || ''}`);
         else if (volumes.length > 1) showToast('success', `已拆分为 ${volumes.length} 个分卷（共 ${result.exported.length} 本），第 1 卷已开始下载`);
         else showToast('success', result.exported.length === 1 ? `已下载 ${result.filename}` : `已下载 ZIP，共 ${result.exported.length} 本`);

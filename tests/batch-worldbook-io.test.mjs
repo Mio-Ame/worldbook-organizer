@@ -536,3 +536,81 @@ test('P0-5: rename policy retries up to 8 times on conflict and merges directory
     assert.equal(capAttempts, 9, '1 initial attempt + 8 conflict retries');
     assert.equal(capped.summary.failed, 1);
 });
+
+test('splitVolumes writes real blob.size to every volume bytes and never reports 0 B', async () => {
+    const big = (label) => ({
+        entries: {
+            0: { uid: 0, key: [label], comment: label, content: label.repeat(600) },
+        },
+    });
+    const result = await exportWorldbooksSequentially(['VolA', 'VolB', 'VolC'], {
+        loadWorldbook: async (name) => big(name),
+        limits: { maxFiles: 10, maxFileBytes: 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024, maxZipBytes: 4000 },
+        splitVolumes: true,
+        yieldBetween: false,
+    });
+    assert.ok(Array.isArray(result.volumes) && result.volumes.length >= 2, 'should split into multiple volumes');
+    for (const vol of result.volumes) {
+        assert.ok(vol.blob && vol.blob.size > 0, 'each volume blob must be non-empty');
+        assert.equal(vol.bytes, vol.blob.size, 'volume bytes must equal actual blob.size');
+    }
+});
+
+test('exportBatchWorldbooks renders collapsible details (collapsed on all-success, expanded on failure)', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const previousFetch = globalThis.fetch;
+    const previousTavern = globalThis.SillyTavern;
+    const previousCreateObjectURL = URL.createObjectURL;
+    const previousRevokeObjectURL = URL.revokeObjectURL;
+    globalThis.SillyTavern = { getContext: () => ({ getRequestHeaders: () => ({}) }) };
+    URL.createObjectURL = () => 'blob:mock-url';
+    URL.revokeObjectURL = () => {};
+
+    try {
+        // Case 1: all succeed -> details collapsed
+        globalThis.fetch = async (url) => {
+            const path = String(url);
+            if (path.includes('/api/worldinfo/list')) return { ok: true, json: async () => [{ file_id: 'BookA' }, { file_id: 'BookB' }] };
+            if (path.includes('/api/worldinfo/get')) return { ok: true, json: async () => book('Book') };
+            throw new Error(`Unexpected request: ${path}`);
+        };
+        const okRes = await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        assert.equal(okRes.failed.length, 0);
+        const modal1 = dom.doc.querySelector('.wbo-batch-io-modal');
+        const details1 = modal1?.querySelector('[data-batch-export-details]');
+        const summary1 = modal1?.querySelector('[data-batch-export-details-summary]');
+        assert.ok(details1 && summary1);
+        assert.equal(details1.hidden, false);
+        assert.equal(details1.open, false, 'details should be collapsed by default when all succeed');
+        assert.match(summary1.textContent, /查看 2 条导出明细/);
+        modal1?.querySelector('[data-batch-export-close]')?.click();
+
+        // Case 2: partial failure -> details expanded
+        globalThis.fetch = async (url, opts) => {
+            const path = String(url);
+            if (path.includes('/api/worldinfo/list')) return { ok: true, json: async () => [{ file_id: 'BookA' }, { file_id: 'BookFail' }] };
+            if (path.includes('/api/worldinfo/get')) {
+                const body = JSON.parse(String(opts?.body || '{}'));
+                if (body.name === 'BookFail') return { ok: false, status: 500, json: async () => ({}) };
+                return { ok: true, json: async () => book('BookA') };
+            }
+            throw new Error(`Unexpected request: ${path}`);
+        };
+        const failRes = await exportBatchWorldbooks(['BookA', 'BookFail'], { lowMemory: true });
+        assert.equal(failRes.failed.length, 1);
+        const modal2 = dom.doc.querySelector('.wbo-batch-io-modal');
+        const details2 = modal2?.querySelector('[data-batch-export-details]');
+        const summary2 = modal2?.querySelector('[data-batch-export-details-summary]');
+        assert.ok(details2 && summary2);
+        assert.equal(details2.hidden, false);
+        assert.equal(details2.open, true, 'details should be expanded by default when any item fails');
+        assert.match(summary2.textContent, /含 1 条失败/);
+        modal2?.querySelector('[data-batch-export-close]')?.click();
+    } finally {
+        globalThis.fetch = previousFetch;
+        globalThis.SillyTavern = previousTavern;
+        URL.createObjectURL = previousCreateObjectURL;
+        URL.revokeObjectURL = previousRevokeObjectURL;
+        dom.restore();
+    }
+});

@@ -3538,7 +3538,7 @@
     --weg-liq-icon-ink: #cbd5e1;
     --weg-liq-sticky-base: #1b222d;
     --weg-liq-sticky-tint: 10%;
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 86%, #0b0e15);
+    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 96%, transparent);
     --weg-liq-shell-glow: radial-gradient(
         125% 70% at 14% 0%,
         color-mix(in srgb, var(--weg-liq-accent) 20%, transparent) 0%,
@@ -3593,7 +3593,7 @@
     --weg-liq-icon-ink: #475569;
     --weg-liq-sticky-base: #f8fbfe;
     --weg-liq-sticky-tint: 6%;
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 28%, rgba(246, 248, 252, 0.56));
+    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 95%, transparent);
     --weg-liq-shell-glow: linear-gradient(
         150deg,
         color-mix(in srgb, var(--weg-liq-accent) 9%, rgba(255, 255, 255, 0.24)) 0%,
@@ -3896,23 +3896,76 @@
     pointer-events: none;
 }
 
-.weg-modal.weg-ui-liquid {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 52%, rgba(16, 21, 30, 0.72));
+/* Unified Liquid Glass checkboxes & selected row tint in Entry Groups */
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]) {
+    border-radius: 6px !important;
+    border: 1.5px solid color-mix(in srgb, var(--weg-fg) 26%, transparent) !important;
+    background: var(--weg-liq-input-bg) !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06) !important;
 }
 
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):not(:checked):not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--weg-liq-accent) 62%, transparent) !important;
+    background: var(--weg-liq-btn-bg) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):is(:checked, :indeterminate) {
+    background: var(--weg-liq-accent) !important;
+    border-color: var(--weg-liq-accent) !important;
+    box-shadow: 0 1px 4px color-mix(in srgb, var(--weg-liq-accent) 32%, transparent) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):checked::after {
+    background-color: #ffffff !important;
+}
+
+.weg-modal.weg-ui-liquid .weg-entry-row:is(.is-batch-selected, :has(input[type="checkbox"]:checked)) {
+    background: linear-gradient(
+        color-mix(in srgb, var(--weg-liq-accent) 8%, transparent),
+        color-mix(in srgb, var(--weg-liq-accent) 8%, transparent)
+    ) var(--weg-liq-row-bg) !important;
+}
+
+/* High-opacity soft-glow fallback when no-blur is active or frosted glass is unsupported */
 .weg-modal.weg-ui-liquid.weg-theme-light {
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-bg) 28%, rgba(246, 248, 252, 0.56));
     --weg-liq-card-bg: rgba(255, 255, 255, 0.62);
     --weg-liq-card-bg-strong: rgba(255, 255, 255, 0.76);
     --weg-liq-row-bg: rgba(255, 255, 255, 0.46);
 }
 
+body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid,
+body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card {
+    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 96%, transparent);
+    background-color: var(--weg-liq-shell-bg) !important;
+}
+
+body.no-blur :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light,
+body.no-blur .weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card {
+    --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 95%, transparent);
+    background-color: var(--weg-liq-shell-bg) !important;
+}
+
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-    .weg-modal.weg-ui-liquid,
-    .weg-modal.weg-ui-liquid .weg-submodal-card,
-    .weg-floating-menu.weg-ui-liquid {
-        backdrop-filter: blur(28px) saturate(185%);
-        -webkit-backdrop-filter: blur(28px) saturate(185%);
+    body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
+        --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 42%, #10151e) 82%, transparent);
+    }
+
+    body:not(.no-blur) :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
+        --weg-liq-shell-bg: color-mix(in srgb, color-mix(in srgb, var(--weg-bg) 38%, #f6f8fc) 78%, transparent);
+    }
+
+    body:not(.no-blur) .weg-modal.weg-ui-liquid,
+    body:not(.no-blur) .weg-modal.weg-ui-liquid .weg-submodal-card,
+    body:not(.no-blur) .weg-floating-menu.weg-ui-liquid {
+        backdrop-filter: blur(24px) saturate(180%);
+        -webkit-backdrop-filter: blur(24px) saturate(180%);
+    }
+
+    body.no-blur .weg-modal.weg-ui-liquid,
+    body.no-blur .weg-modal.weg-ui-liquid .weg-submodal-card,
+    body.no-blur .weg-floating-menu.weg-ui-liquid {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
     }
 }
 
