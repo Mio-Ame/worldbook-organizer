@@ -330,7 +330,7 @@ function openSettingsModal() {
         ? settings.settingsLastTab
         : 'appearance';
     const quickModeButtonsHtml = [
-        { id: 'merged', label: '三合一按钮' },
+        { id: 'merged', label: '四合一按钮' },
         { id: 'split', label: '分开显示' },
         { id: 'off', label: '隐藏顶栏按钮' },
     ].map((m) => `
@@ -439,7 +439,7 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="showNativeCharToggleBtn">
                         <span>显示编辑下拉框旁「角色书显隐」按钮</span>
                     </label>
-                    <div class="wbo-subtle-tip">三合一包含组合、排除分组、搜条目和 Token 占用。</div>
+                    <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
                 </div>
             </div>
 

@@ -127,7 +127,8 @@
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] {
     --weg-bg: #f5eef2; --weg-surface: #fbf7f9;
     --weg-fg: #272024; --weg-fg-muted: #6c5e66;
-    --weg-accent: #9b517c; --weg-accent-fg: #ffffff;
+    --weg-accent: #cc6b90; --weg-accent-fg: #ffffff;
+    --weg-liq-accent-ink: #9e4367;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="host"] {
     --weg-bg: #141517; --weg-surface: #232528;
@@ -425,6 +426,23 @@
     ) var(--weg-liq-row-bg) !important;
 }
 
+
+
+/* Sakura light: airy cherry-blossom rose pink (#cc6b90) for active pills, CTA buttons & switches */
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] :is(
+    .weg-btn.weg-btn-primary,
+    .weg-filter-pill:is(.is-active, [aria-pressed="true"]),
+    .weg-group-nav-pill.is-active
+):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
+    background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 8px rgba(204, 107, 144, 0.28) !important;
+}
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] .weg-switch:is([aria-checked="true"], .is-on),
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"]:not([hidden]):is(:checked, :indeterminate) {
+    background: #cf6e93 !important;
+    border-color: #cf6e93 !important;
+}
 
 .weg-modal.weg-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full], [data-tt-mobile-surface]) {
     --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top);

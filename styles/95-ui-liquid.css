@@ -124,7 +124,8 @@
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] {
     --wbo-bg: #f5eef2; --wbo-surface: #fbf7f9;
     --wbo-fg: #272024; --wbo-fg-muted: #6c5e66;
-    --wbo-accent: #9b517c; --wbo-accent-fg: #ffffff;
+    --wbo-accent: #cc6b90; --wbo-accent-fg: #ffffff;
+    --wbo-liquid-accent-ink: #9e4367;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="host"] {
     --wbo-bg: #141517; --wbo-surface: #232528;
@@ -283,7 +284,7 @@
     .wbo-replace-stitch-filters, .wbo-replace-pair-list, .wbo-replace-script-secondary-list,
     .wbo-replace-db-skip-note, .wbo-replace-confirm-choices,
     .wbo-es-results, .wbo-es-book-meta, .wbo-es-entry-body, .wbo-es-meta-label,
-    .wbo-es-entry-body-scroll, .wbo-tok-filter-group, .wbo-tok-entry-preview,
+    .wbo-es-entry-body-scroll, .wbo-tok-entry-preview,
     .wbo-dedup-body, .wbo-stitch-projects-body, .wbo-dedup-root, .wbo-stitch-root,
     .wbo-diffview-root, .wbo-stitch-sel-bar, .wbo-stitch-status-strip,
     .wbo-stitch-group-body, .wbo-stitch-split-bar, .wbo-diffview-meta-editor,
@@ -354,6 +355,18 @@
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__pinned__"] .wbo-group-header {
     --wbo-group-accent: #e5a93c;
     --wbo-liquid-sticky-tint: 8%;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__current_char__"]) {
+    border-color: rgba(15, 23, 42, 0.16) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__active_global__"] {
+    border-color: color-mix(in srgb, var(--wbo-success, #3d8b68) 28%, rgba(15, 23, 42, 0.16)) !important;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__current_char__"]) {
+    border-color: rgba(255, 255, 255, 0.18) !important;
+}
+.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group[data-group-id="__active_global__"] {
+    border-color: color-mix(in srgb, var(--wbo-success, #52b788) 28%, rgba(255, 255, 255, 0.18)) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group:is([data-group-id="__ungrouped__"], [data-group-id="__character__"], [data-group-id="__active_global__"], [data-group-id="__current_char__"]) .wbo-group-header {
     --wbo-liquid-sticky-tint: 0%;
@@ -507,7 +520,7 @@
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-mode-group, #wbo-settings-tabs .wbo-tabs, .wbo-stitch-kind-seg, .wbo-stitch-toolbox-kind-seg,
     .wbo-stitch-tools-policy-seg, .wbo-stitch-replace-scope-seg,
-    .wbo-replace-segment-tabs, .wbo-tok-tabs, .wbo-dedup-threshold-pills
+    .wbo-replace-segment-tabs, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-dedup-threshold-pills
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     border-radius: var(--wbo-r-control) !important;
@@ -563,7 +576,7 @@
     button.wbo-stitch-toolbox-btn, button.wbo-stitch-multi-btn,
     button.wbo-stitch-undo-btn, button.wbo-stitch-zoom-btn,
     button.wbo-dedup-threshold-btn, button.wbo-replace-segment-tab,
-    button.wbo-tok-tab, button.wbo-tok-pill, button.wbo-tok-sort-btn,
+    button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-pill, button.wbo-tok-sort-btn,
     button.wbo-acc-tool-btn, button.wbo-acc-mode-btn, button.wbo-acc-mini-btn,
     .wbo-stitch-row-diff-btn, .wbo-tok-badge, .wbo-dedup-count-tag,
     .wbo-es-book-meta-count, .wbo-char-mode-pill
@@ -633,7 +646,7 @@
     button.wbo-tab, button.wbo-mode-chip,
     button.wbo-stitch-seg-btn, button.wbo-stitch-chip-btn:not(.is-primary),
     button.wbo-stitch-status-pill:is([data-status-pill], [data-toolbox-filter], [data-fav-group-pill], [data-toolbox-fav-group]),
-    button.wbo-replace-segment-tab, button.wbo-tok-tab, button.wbo-acc-mode-btn,
+    button.wbo-replace-segment-tab, button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-seg.is-blue, button.wbo-tok-seg.is-green, button.wbo-acc-mode-btn,
     button.wbo-dedup-threshold-btn
 ):is(.is-active, [aria-selected="true"]):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
                        .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
@@ -814,17 +827,26 @@
     box-shadow: var(--wbo-liquid-input-shadow) !important;
     color: var(--wbo-fg);
 }
-.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg, .wbo-mode-group, .wbo-stitch-kind-seg, .wbo-tok-tabs, .wbo-replace-segment-tabs) {
+.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg, .wbo-mode-group, .wbo-stitch-kind-seg, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-replace-segment-tabs) {
     background: var(--wbo-liquid-seg-track) !important;
     border: 1px solid var(--wbo-liquid-hairline) !important;
     border-radius: var(--wbo-r-control) !important;
     box-shadow: var(--wbo-liquid-input-shadow);
     padding: 3px;
 }
-.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg) > button.wbo-tab:not(.is-active):not(:disabled) {
+.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg) > button.wbo-tab:not(.is-active):not(:disabled),
+.wbo-modal.wbo-ui-liquid .wbo-tok-filter-group > button.wbo-tok-seg:not(.is-active):not(:disabled) {
     background: transparent !important;
     border-color: transparent !important;
     box-shadow: none !important;
+    border-radius: var(--wbo-r-control) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-tok-filter-group > button.wbo-tok-seg:is(.is-active, .is-blue.is-active, .is-green.is-active) {
+    background: linear-gradient(var(--wbo-liquid-seg-on-bg), var(--wbo-liquid-seg-on-bg))
+        var(--wbo-liquid-seg-on-base, transparent) !important;
+    border: 1px solid var(--wbo-liquid-hairline) !important;
+    color: var(--wbo-liquid-seg-on-ink) !important;
+    box-shadow: var(--wbo-liquid-seg-on-shadow) !important;
     border-radius: var(--wbo-r-control) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg) > button.wbo-tab.is-active {
@@ -1048,6 +1070,26 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-count, .wbo-pill-count, .wbo-tool-badge, .wbo-entry-badge, .wbo-es-summary, .wbo-dedup-count-tag, .wbo-tok-total-num, .wbo-tok-entry-num) {
     font-variant-numeric: tabular-nums;
 }
+
+/* Sakura light: airy cherry-blossom rose pink (#cc6b90) for active pills, CTA buttons & switches */
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] #wbo-mgr-pills > button.wbo-pill.is-active,
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *, .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+    background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 8px rgba(204, 107, 144, 0.28) !important;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-tool-switch > .wbo-switch-track,
+.wbo-modal.wbo-settings-font-surface.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]),
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] button.wbo-stitch-switch {
+    --wbo-track-on: #cf6e93;
+    --wbo-st-switch-on: #cf6e93;
+}
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):is(:checked, :indeterminate, [data-batch-indeterminate="1"]),
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-es-progress-fill {
+    background: #cf6e93 !important;
+    border-color: #cf6e93 !important;
+}
+
 /* Layer 4 · Progressive desktop frosting; no-blur & manager-glass-off stay 0.98 opaque. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {

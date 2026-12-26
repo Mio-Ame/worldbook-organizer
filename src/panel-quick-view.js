@@ -306,7 +306,7 @@ function syncNativeQuickActionsUi() {
     // 关掉后两者不能把入口一起带走。
     ensureWandMenuEntry();
 
-    // Sync native WorldInfo title-bar shortcut buttons (`快捷`三合一 or `组合` / `排除` / `搜条目`分开显示)
+    // Sync native WorldInfo title-bar shortcut buttons (`快捷`四合一 or `组合` / `排除` / `搜条目`分开显示)
     const mode = settings.nativeQuickActionsMode || 'merged';
     const showMerged = mode === 'merged';
     const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;

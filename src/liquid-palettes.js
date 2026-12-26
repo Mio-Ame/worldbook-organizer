@@ -13,7 +13,7 @@ export const LIQUID_PALETTES = Object.freeze([
     { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f' },
     { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b' },
     { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f' },
-    { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#a65b87' },
+    { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#cc6b90' },
     { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', accent: '#65778a' },
     { id: 'custom', label: '自定义色', lightBg: '#eff2f6', accent: DEFAULT_LIQUID_CUSTOM_ACCENT },
 ]);

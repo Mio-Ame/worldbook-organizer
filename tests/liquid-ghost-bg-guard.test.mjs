@@ -147,3 +147,29 @@ test('Liquid Glass preserves 4 opaque sticky headers and header icon button spec
     assert.match(css95, /\.wbo-stitch-modal\.wbo-ui-liquid:not\(\.wbo-dedup-modal\) \.wbo-stitch-win-chrome \.wbo-stitch-win-max/);
     assert.match(css96, /\.weg-modal\.weg-ui-liquid \.weg-header \.weg-header-actions \.wbo-icon-btn/);
 });
+
+test('Polish: sakura light rose pink accent, Token filter segmented pill track, crisp neutral group borders, and 四合一 copy', () => {
+    const css95 = read('styles/95-ui-liquid.css');
+    const css96 = read('styles/96-entry-groups-liquid.css');
+    const settingsJs = read('src/panel-settings.js');
+    const palettesJs = read('src/liquid-palettes.js');
+
+    // 1a. Sakura light rose pink (#cc6b90 / #cf6e93) in palettes & both liquid sheets
+    assert.match(palettesJs, /id:\s*'sakura'[\s\S]*accent:\s*'#cc6b90'/);
+    assert.match(css95, /\[data-wbo-liquid-palette="sakura"\][\s\S]*#cc6b90/);
+    assert.match(css96, /\[data-wbo-liquid-palette="sakura"\][\s\S]*#cc6b90/);
+
+    // 1b. Token Inspector filter group uses rounded liquid segmented pill track + frosted active slider
+    assert.match(css95, /\.wbo-tok-tabs,\s*\.wbo-tok-filter-group/);
+    assert.match(css95, /\.wbo-tok-filter-group > button\.wbo-tok-seg:is\(\.is-active, \.is-blue\.is-active, \.is-green\.is-active\)/);
+
+    // 2. Neutral group cards have crisp borders in light & dark liquid glass
+    assert.match(css95, /\.wbo-theme-light \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__character__"\], \[data-group-id="__current_char__"\]\)[\s\S]*border-color:\s*rgba\(15, 23, 42, 0\.16\) !important;/);
+    assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__active_global__"\]\s*\{[\s\S]*border-color:\s*color-mix\(/);
+    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__character__"\], \[data-group-id="__current_char__"\]\)[\s\S]*border-color:\s*rgba\(255, 255, 255, 0\.18\) !important;/);
+
+    // 3. 四合一 UI copy updated while preserving 'merged' enum value
+    assert.match(settingsJs, /\{\s*id:\s*'merged',\s*label:\s*'四合一按钮'\s*\}/);
+    assert.match(settingsJs, /四合一包含组合、排除分组、搜条目和 Token 占用。/);
+    assert.doesNotMatch(settingsJs, /三合一/);
+});
