@@ -11,7 +11,7 @@ test('lazy sheets stay before liquid on first load and after detach', async t =>
     const liquid = { href: '95-ui-liquid.css' }, children = [liquid];
     globalThis.document = {
         head: {
-            querySelector: () => liquid,
+            querySelector(selector) { assert.equal(selector, '[data-wbo-liquid-sheet]'); return liquid; },
             insertBefore(link, before) { children.splice(children.indexOf(before), 0, link); link.isConnected = true; queueMicrotask(link.load); },
         },
         createElement() { return { dataset: {}, addEventListener(type, fn) { this[type] = fn; } }; },

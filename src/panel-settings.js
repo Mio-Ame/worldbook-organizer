@@ -1,3 +1,4 @@
+import { LIQUID_PALETTES, resolveLiquidPalette } from './liquid-palettes.js';
 /** Organizer settings and configuration import/export. */
 
 import { triggerBlobDownload } from './download-url.js';
@@ -285,10 +286,10 @@ function openSettingsModal() {
             `).join('');
     };
 
-    const paletteButtonsHtml = THEME_PALETTES.map((p) => `
+    const paletteButtonsHtml = [...THEME_PALETTES.map(p => ({ ...p, field: 'theme' })), ...LIQUID_PALETTES.map(p => ({ ...p, field: 'liquid' }))].map((p) => `
         <button type="button"
-            class="wbo-palette-chip${settings.themePalette === p.id ? ' is-active' : ''}"
-            data-theme-palette="${esc(p.id)}">
+            class="wbo-palette-chip${(p.field === 'liquid' ? resolveLiquidPalette(settings.liquidPalette) : settings.themePalette) === p.id ? ' is-active' : ''}"
+            data-${p.field}-palette="${esc(p.id)}"${(p.field === 'liquid') !== (settings.uiStyle === 'liquid') ? ' hidden' : ''}>
             <span class="wbo-palette-swatch" style="background:linear-gradient(135deg, ${p.lightBg} 48%, ${p.accent} 52%)"></span>
             <span>${esc(p.label)}</span>
         </button>
@@ -379,7 +380,7 @@ function openSettingsModal() {
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>面板配色</span></div>
                     <div class="wbo-palette-grid">${paletteButtonsHtml}</div>
-                    <div class="wbo-subtle-tip" data-liquid-palette-tip${settings.uiStyle === 'liquid' && settings.themePalette === 'classic' ? '' : ' hidden'}>液态玻璃推荐搭配冰川雾蓝或鼠尾草绿。</div>
+                    <div class="wbo-subtle-tip" data-liquid-palette-tip${settings.uiStyle === 'liquid' ? '' : ' hidden'}>玻璃色板与经典配色独立保存，切换风格不会覆盖原版配色。</div>
                     <div class="wbo-setting-inline-row wbo-setting-theme-mode-row">
                         <span class="wbo-setting-subhead">明暗模式</span>
                         <div class="wbo-mode-group">${modeButtonsHtml}</div>
@@ -981,7 +982,7 @@ function openSettingsModal() {
     const liquidPaletteTip = modal.querySelector('[data-liquid-palette-tip]');
     const syncLiquidPaletteTip = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        liquidPaletteTip.hidden = cur.uiStyle !== 'liquid' || cur.themePalette !== 'classic';
+        liquidPaletteTip.hidden = cur.uiStyle !== 'liquid';
     };
     const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');
     const syncUiStyleChips = () => {
@@ -1000,8 +1001,8 @@ function openSettingsModal() {
             if ((style !== 'classic' && style !== 'liquid') || cur.uiStyle === style) return;
             cur.uiStyle = style;
             syncUiStyleChips();
-            syncLiquidPaletteTip();
-            syncOpenPanelUiStyle();
+            syncThemeChips();
+            syncAllOpenModalsTheme();
             await _callbacks.onMutation({ save: true, uiOnly: true });
         });
     });
@@ -1010,7 +1011,12 @@ function openSettingsModal() {
         syncLiquidPaletteTip();
         const cur = _callbacks?.getState?.()?.settings || settings;
         modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
+            btn.hidden = cur.uiStyle === 'liquid';
             btn.classList.toggle('is-active', btn.getAttribute('data-theme-palette') === (cur.themePalette || 'classic'));
+        });
+        modal.querySelectorAll('[data-liquid-palette]').forEach(btn => {
+            btn.hidden = cur.uiStyle !== 'liquid';
+            btn.classList.toggle('is-active', btn.dataset.liquidPalette === resolveLiquidPalette(cur.liquidPalette));
         });
         modal.querySelectorAll('[data-theme-mode]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-theme-mode') === (cur.themeMode || 'auto'));
@@ -1023,6 +1029,17 @@ function openSettingsModal() {
             if (!val || !_callbacks) return;
             const cur = _callbacks.getState().settings;
             cur.themePalette = val;
+            syncThemeChips();
+            syncAllOpenModalsTheme();
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
+    });
+
+    modal.querySelectorAll('[data-liquid-palette]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const cur = _callbacks?.getState?.()?.settings;
+            if (!cur) return;
+            cur.liquidPalette = resolveLiquidPalette(btn.dataset.liquidPalette);
             syncThemeChips();
             syncAllOpenModalsTheme();
             await _callbacks.onMutation({ save: true, uiOnly: true });

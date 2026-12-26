@@ -4,6 +4,8 @@ import {
     applyTauriSurface,
     showToast,
 } from './host.js';
+import { syncLiquidStyleSheets } from './liquid-styles.js';
+import { resolveLiquidPalette } from './liquid-palettes.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -343,6 +345,8 @@ function opaqueHostRgb(raw, fallbackRgb) {
  */
 function syncModalHostSurface(el, palette) {
     if (!el || el.classList.contains('wbo-mp-popover') || el.classList.contains('wbo-qhub-popover')) return;
+    // A delayed host-surface callback must not restore paper textures onto glass.
+    if (el.classList.contains('wbo-ui-liquid')) palette = 'classic';
     if (el.classList.contains('wbo-theme-scope') && !el.classList.contains('wbo-modal')) {
         if (palette !== 'host') {
             el.style.removeProperty('--wbo-modal-host-bg');
@@ -549,8 +553,11 @@ const PANEL_UI_STYLE_ROOTS = [
 
 function syncOpenPanelUiStyle() {
     const liquid = _callbacks?.getState?.()?.settings?.uiStyle === 'liquid';
+    syncLiquidStyleSheets(liquid);
     for (const root of document.querySelectorAll(PANEL_UI_STYLE_ROOTS)) {
         root.classList.toggle('wbo-ui-liquid', liquid);
+        if (liquid) root.setAttribute('data-wbo-liquid-palette', resolveLiquidPalette(_callbacks?.getState?.()?.settings?.liquidPalette));
+        else root.removeAttribute('data-wbo-liquid-palette');
         if (root.classList.contains('weg-modal') || root.classList.contains('weg-floating-menu')) {
             root.classList.toggle('weg-ui-liquid', liquid);
         }
@@ -562,7 +569,15 @@ function applyThemeClass(el) {
     if (el.matches(PANEL_UI_STYLE_ROOTS)) {
         el.classList.toggle('wbo-ui-liquid', _callbacks?.getState?.()?.settings?.uiStyle === 'liquid');
     }
-    const { mode, palette } = getPanelTheme();
+    const theme = getPanelTheme();
+    const { mode } = theme;
+    const liquid = theme.uiStyle === 'liquid' && el.matches(PANEL_UI_STYLE_ROOTS);
+    const palette = liquid ? theme.liquidPalette : theme.palette;
+    if (el.matches(PANEL_UI_STYLE_ROOTS)) {
+        syncLiquidStyleSheets(theme.uiStyle === 'liquid');
+        if (liquid) el.setAttribute('data-wbo-liquid-palette', theme.liquidPalette);
+        else el.removeAttribute('data-wbo-liquid-palette');
+    }
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
@@ -570,16 +585,29 @@ function applyThemeClass(el) {
     if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover')) {
         el.dataset.wboMainPanelFont = panelFont;
     }
-    if (palette === 'host') {
+    if (palette === 'host' && !liquid) {
         el.style.setProperty('--wbo-accent-fg', resolveHostAccentFg(el, mode));
     } else {
         el.style.removeProperty('--wbo-accent-fg');
+    }
+    if (liquid && theme.liquidPalette === 'host') {
+        const raw = globalThis.getComputedStyle?.(el)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '';
+        const lum = parseCssColorLuminance(raw);
+        const opaque = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) || /^rgb\([^/]+\)$/.test(raw);
+        const baseLum = mode === 'dark' ? 0.006 : 0.90;
+        const contrast = lum === null ? 0 : (Math.max(lum, baseLum) + 0.05) / (Math.min(lum, baseLum) + 0.05);
+        const usable = opaque && contrast >= 4.5;
+        el.style.setProperty('--wbo-liquid-host-accent', usable ? raw : (mode === 'dark' ? '#9ebfd2' : '#47768e'));
+        el.style.setProperty('--wbo-liquid-host-accent-fg', usable ? resolveHostAccentFg(el, mode) : (mode === 'dark' ? '#10151b' : '#ffffff'));
+    } else {
+        el.style.removeProperty('--wbo-liquid-host-accent');
+        el.style.removeProperty('--wbo-liquid-host-accent-fg');
     }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');
     }
-    syncModalHostSurface(el, palette);
+    syncModalHostSurface(el, liquid ? 'classic' : palette);
     applyPanelFontToElement(el);
 }
 
@@ -591,7 +619,7 @@ function getPanelTheme() {
         ? preference
         : (detectHostThemeClass() === 'wbo-theme-light' ? 'light' : 'dark');
     const uiStyle = settings?.uiStyle === 'liquid' ? 'liquid' : 'classic';
-    return { mode, palette, uiStyle };
+    return { mode, palette, uiStyle, liquidPalette: resolveLiquidPalette(settings?.liquidPalette) };
 }
 
 /**
@@ -600,6 +628,7 @@ function getPanelTheme() {
 function syncAllOpenModalsTheme() {
     // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
     invalidateHostThemeCache();
+    syncOpenPanelUiStyle();
     document.querySelectorAll('.wbo-modal, .wbo-theme-scope, #wbo-restore-pill').forEach((el) => {
         if (!(el instanceof HTMLElement)) return;
         // Outside host-follow pickers own their data-wbo-palette="host" state.

@@ -9,7 +9,7 @@
  * The order here IS the cascade order: all of these selectors have equal specificity in the
  * original single file, so swapping two entries would change the result. Do not sort this list.
  */
-export const STYLE_ASSET_VERSION = '2.36.38';
+export const STYLE_ASSET_VERSION = '2.36.39';
 export const WORKBENCH_STYLE = 'styles/90-stitch-dedup.css';
 export const WORKBENCH_STYLE_SHEETS = Object.freeze([
     WORKBENCH_STYLE,
@@ -18,6 +18,8 @@ export const WORKBENCH_STYLE_SHEETS = Object.freeze([
     'styles/93-compare-editor.css',
     'styles/94-entry-differences.css',
 ]);
+
+export const LIQUID_STYLE_SHEETS = Object.freeze(['styles/95-ui-liquid.css', 'styles/96-entry-groups-liquid.css']);
 
 export const STYLE_SHEETS = [
     'styles/10-base-window.css',
@@ -33,5 +35,4 @@ export const STYLE_SHEETS = [
     'styles/82-entry-search-modal.css',
     'styles/82-quick-exclusions.css',
     'styles/83-token-inspector.css',
-    'styles/95-ui-liquid.css',
 ];

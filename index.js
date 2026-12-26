@@ -81,6 +81,7 @@ import {
     createCharacterImportBookProtector,
     createWorldbookImportProtector,
 } from './src/worldbook-import-protect.js';
+import { syncLiquidStyleSheets } from './src/liquid-styles.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
@@ -257,7 +258,7 @@ function ensureFreshStylesheet() {
         const targets = STYLE_SHEETS.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
         const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
         const isOwnSheet = (el) => {
-            if (el.hasAttribute('data-wbo-workbench-style')) return false;
+            if (el.hasAttribute('data-wbo-workbench-style') || el.hasAttribute('data-wbo-liquid-sheet')) return false;
             const h = el.getAttribute('href') || '';
             return h.includes('worldbook-organizer/style.css') || h.includes('worldbook-organizer/styles/');
         };
@@ -280,7 +281,9 @@ function ensureFreshStylesheet() {
             link.addEventListener('load', dropStale);
             link.addEventListener('error', dropStale);
             fresh.push(link);
-            document.head.appendChild(link);
+            const liquidLink = document.head.querySelector('[data-wbo-liquid-sheet]');
+            if (liquidLink) document.head.insertBefore(link, liquidLink);
+            else document.head.appendChild(link);
         }
     } catch {
         // Ignore in non-browser or restricted environments
@@ -856,6 +859,7 @@ async function init() {
         }
 
         const settings = getSettings();
+        syncLiquidStyleSheets(settings.uiStyle === 'liquid');
         // 「角色书显隐」统一由排除列表推导（与小人图标、两个下拉框同一口径）。
         // 旧逻辑是"只要有任何一个默认排除组就一律隐藏角色书"，会出现
         // "角色书没被排除、图标却划掉"的自相矛盾。
@@ -1127,6 +1131,7 @@ async function init() {
  * Cleanly remove all listeners, observers, and DOM mounts, restoring native selects.
  */
 export function onDisable() {
+    syncLiquidStyleSheets(false);
     _disabled = true;
     ++_chatImportSeq;
     clearLastTurnTokenSnapshots();

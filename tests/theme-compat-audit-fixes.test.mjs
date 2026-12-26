@@ -42,7 +42,7 @@ test('entry-groups host modal palette samples real host colors and uses a contra
     assert.match(panel, /#1f2329/);
     assert.match(panel, /modalEl\.style\.setProperty\('--weg-fg', sample\.foreground\);/);
     assert.match(panel, /modalEl\.style\.setProperty\('--weg-bg-elevated-base', sample\.background\);/);
-    assert.match(panel, /syncHostModalPaletteSample\(modalEl, palette, mode\);/);
+    assert.match(panel, /syncHostModalPaletteSample\(modalEl, palette, mode, liquid\);/);
 });
 
 test('bar-mount composites low-alpha shell and surface when blur is ineffective under no-blur', () => {

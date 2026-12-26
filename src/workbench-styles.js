@@ -22,7 +22,7 @@ export function loadWorkbenchStyles() {
             link.dataset.wboWorkbenchStyle = '';
             link.addEventListener('load', () => resolve(true), { once: true });
             link.addEventListener('error', () => resolve(false), { once: true });
-            const liquidLink = document.head.querySelector('link[href*="95-ui-liquid.css"]');
+            const liquidLink = document.head.querySelector('[data-wbo-liquid-sheet]');
             if (liquidLink) document.head.insertBefore(link, liquidLink);
             else document.head.append(link);
         }))).then((loaded) => {

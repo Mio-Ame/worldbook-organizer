@@ -265,13 +265,16 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = new URL(`./style.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
-        document.head.appendChild(link);
+        const liquidLink = document.head.querySelector?.('[data-wbo-liquid-sheet]');
+        if (liquidLink) document.head.insertBefore(link, liquidLink);
+        else document.head.appendChild(link);
         _stylesheet = link;
 
         const nativeLink = document.createElement('link');
         nativeLink.rel = 'stylesheet';
         nativeLink.href = new URL(`./native-view.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
-        document.head.appendChild(nativeLink);
+        if (liquidLink) document.head.insertBefore(nativeLink, liquidLink);
+        else document.head.appendChild(nativeLink);
         _nativeStylesheet = nativeLink;
     }
 

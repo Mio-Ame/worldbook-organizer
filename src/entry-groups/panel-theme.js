@@ -10,7 +10,7 @@ function getEntryGroupsTheme(settings) {
     const followsMode = settings.followMainColorMode ?? (mode === 'auto');
     const modePref = followsMode ? main.mode : mode;
     return {
-        palette: followsPalette ? (main.palette === 'classic' ? 'paper' : main.palette) : palette,
+        palette: main.uiStyle === 'liquid' ? main.liquidPalette : (followsPalette ? (main.palette === 'classic' ? 'paper' : main.palette) : palette),
         mode: modePref === 'auto' ? detectHostColorScheme() : modePref,
         uiStyle: main.uiStyle === 'liquid' ? 'liquid' : 'classic',
     };
@@ -60,7 +60,7 @@ function wegColorCss(color) {
     return alpha < 0.999 ? `rgba(${channels}, ${Number(alpha.toFixed(3))})` : `rgb(${channels})`;
 }
 
-function sampleHostEntryGroupsPalette(mode) {
+function sampleHostEntryGroupsPalette(mode, glass = false) {
     const candidates = [document.getElementById('WorldInfo'), document.querySelector('.drawer-content')].filter(Boolean);
     let foreground = null;
     let background = null;
@@ -80,6 +80,10 @@ function sampleHostEntryGroupsPalette(mode) {
             if (color && color[3] > 0.05) quote = color;
         }
     }
+    if (glass) {
+        background = mode === 'dark' ? [16, 17, 22, 1] : [242, 243, 246, 1];
+        foreground = parseWegColor(mode === 'dark' ? '#eef2f7' : '#242a32');
+    }
     const fallbackBase = mode === 'dark' ? [31, 34, 41, 1] : [245, 245, 245, 1];
     if (!background) background = fallbackBase;
     else if (background[3] < 1) background = wegCompositeColor(background, fallbackBase);
@@ -87,13 +91,14 @@ function sampleHostEntryGroupsPalette(mode) {
     else if (foreground[3] < 1) foreground = wegCompositeColor(foreground, background);
     const safeForeground = wegColorLuminance(background) < 0.5 ? '#e2e8f0' : '#1f2329';
     const chosenForeground = wegContrastRatio(foreground, background) >= 4.5 ? wegColorCss(foreground) : safeForeground;
-    const safeAccent = wegColorLuminance(background) < 0.5 ? '#6ab0a6' : '#2f5e58';
-    const chosenAccent = quote && quote[3] >= 1 && wegContrastRatio(quote, background) >= 3
+    const safeAccent = glass ? (mode === 'dark' ? '#9ebfd2' : '#47768e')
+        : (wegColorLuminance(background) < 0.5 ? '#6ab0a6' : '#2f5e58');
+    const chosenAccent = quote && quote[3] >= 1 && wegContrastRatio(quote, background) >= (glass ? 4.5 : 3)
         ? wegColorCss(quote) : safeAccent;
     return { foreground: chosenForeground, accent: chosenAccent, background: wegColorCss(background) };
 }
 
-function syncHostModalPaletteSample(modalEl, palette, mode) {
+function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
     const properties = ['--weg-fg', '--weg-accent', '--weg-bg-elevated-base'];
     if (!modalEl._wegHostSampleSaved) modalEl._wegHostSampleSaved = {};
     if (palette === 'host') {
@@ -105,9 +110,10 @@ function syncHostModalPaletteSample(modalEl, palette, mode) {
                 };
             }
         }
-        const sample = sampleHostEntryGroupsPalette(mode);
+        const sample = sampleHostEntryGroupsPalette(mode, glass);
         modalEl.style.setProperty('--weg-fg', sample.foreground);
         modalEl.style.setProperty('--weg-accent', sample.accent);
+        modalEl.style.setProperty('--weg-host-glass-accent', sample.accent);
         modalEl.style.setProperty('--weg-bg-elevated-base', sample.background);
         return;
     }
@@ -117,6 +123,7 @@ function syncHostModalPaletteSample(modalEl, palette, mode) {
         if (saved.value) modalEl.style.setProperty(property, saved.value, saved.priority || '');
         else modalEl.style.removeProperty(property);
     }
+    modalEl.style.removeProperty('--weg-host-glass-accent');
     delete modalEl._wegHostSampleSaved;
 }
 
@@ -126,11 +133,13 @@ function applyModalThemeAttributes(modalEl) {
     const { palette, mode, uiStyle } = getEntryGroupsTheme(settings);
     const liquid = uiStyle === 'liquid';
     modalEl.setAttribute('data-weg-palette', palette);
+    if (liquid) modalEl.setAttribute('data-wbo-liquid-palette', palette);
+    else modalEl.removeAttribute('data-wbo-liquid-palette');
     modalEl.classList.toggle('weg-theme-light', mode === 'light');
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
     modalEl.classList.toggle('wbo-ui-liquid', liquid);
     modalEl.classList.toggle('weg-ui-liquid', liquid);
-    syncHostModalPaletteSample(modalEl, palette, mode);
+    syncHostModalPaletteSample(modalEl, palette, mode, liquid);
     applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
 }
 
