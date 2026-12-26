@@ -1550,3 +1550,23 @@ test('the all-groups expand limit defaults: phone 7, tablet/desktop 8, explicit 
     assert.equal(allGroupsExpandLimit({ allGroupsExpandLimit: 'custom' }, { mobile: true }), 7, 'invalid falls back to the device default');
 });
 
+
+test('interface style defaults and resets to classic, and survives portable backups', () => {
+    assert.equal(normalizeSettings(null).uiStyle, 'classic');
+    assert.equal(normalizeSettings({ themeMode: 'dark' }).uiStyle, 'classic');
+
+    const settings = normalizeSettings(null);
+    for (const uiStyle of ['liquid', 'classic']) {
+        const backup = exportConfigData({ uiStyle });
+        assert.equal(backup.data.uiStyle, uiStyle);
+        assert.equal(importConfigData(settings, JSON.stringify(backup)).ok, true);
+        assert.equal(settings.uiStyle, uiStyle);
+    }
+
+    settings.uiStyle = 'liquid';
+    assert.equal(importConfigData(settings, { groups: [] }).ok, true);
+    assert.equal(settings.uiStyle, 'liquid');
+
+    assert.equal(importConfigData(settings, { groups: [], uiStyle: 'invalid' }).ok, true);
+    assert.equal(settings.uiStyle, 'classic');
+});

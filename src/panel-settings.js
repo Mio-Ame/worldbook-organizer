@@ -13,6 +13,7 @@ import {
     excludeCountText,
     openConfirmDialog,
     syncAllOpenModalsTheme,
+    syncOpenPanelUiStyle,
     syncExcludeChip,
     THEME_PALETTES,
 } from './panel-window.js';
@@ -303,6 +304,15 @@ function openSettingsModal() {
             data-theme-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
+    const uiStyleButtonsHtml = [
+        { id: 'classic', label: '经典（原版）' },
+        { id: 'liquid', label: '液态玻璃' },
+    ].map(({ id, label }) => {
+        const active = (settings.uiStyle || 'classic') === id;
+        return `<button type="button" class="wbo-mode-chip${active ? ' is-active' : ''}"
+            data-ui-style="${id}" aria-pressed="${active}">${label}</button>`;
+    }).join('');
+
     const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(settings.settingsLastTab)
         ? settings.settingsLastTab
         : 'appearance';
@@ -334,6 +344,10 @@ function openSettingsModal() {
             <div class="wbo-settings-tab-pane" data-settings-pane="appearance"${initialSettingsTab === 'appearance' ? '' : ' hidden'}>
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>主面板外观</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>界面风格</span>
+                        <div class="wbo-mode-group" role="group" aria-label="界面风格">${uiStyleButtonsHtml}</div>
+                    </div>
                     <label class="wbo-setting-inline-row">
                         <span>字体来源</span>
                         <select class="wbo-select" data-setting-select="mainPanelFont">
@@ -963,6 +977,28 @@ function openSettingsModal() {
         });
     });
 
+    const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');
+    const syncUiStyleChips = () => {
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        uiStyleButtons.forEach((btn) => {
+            const active = btn.dataset.uiStyle === (cur.uiStyle || 'classic');
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+    };
+    uiStyleButtons.forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            if (!_callbacks) return;
+            const cur = _callbacks.getState().settings;
+            const style = btn.dataset.uiStyle;
+            if ((style !== 'classic' && style !== 'liquid') || cur.uiStyle === style) return;
+            cur.uiStyle = style;
+            syncUiStyleChips();
+            syncOpenPanelUiStyle();
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
+    });
+
     const syncThemeChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
@@ -1358,6 +1394,7 @@ function openSettingsModal() {
         if (_callbacks) {
             syncSettingControlsInPlace(modal, _callbacks.getState().settings);
             syncExcludeChips();
+            syncUiStyleChips();
             syncThemeChips();
             syncQuickActionsModeUi();
             syncMainPanelFont();

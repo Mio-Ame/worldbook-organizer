@@ -537,8 +537,24 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
     else el.style.removeProperty('--wbo-panel-font');
 }
 
+// Picker roots and their descendants keep their own styling, even when they are WBO modals.
+const PANEL_UI_STYLE_ROOTS = [
+    '.wbo-modal:not(.wbo-mp-popover, .wbo-qhub-popover)',
+    '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox)',
+].join(', ');
+
+function syncOpenPanelUiStyle() {
+    const liquid = _callbacks?.getState?.()?.settings?.uiStyle === 'liquid';
+    for (const root of document.querySelectorAll(PANEL_UI_STYLE_ROOTS)) {
+        root.classList.toggle('wbo-ui-liquid', liquid);
+    }
+}
+
 function applyThemeClass(el) {
     if (!el) return;
+    if (el.matches(PANEL_UI_STYLE_ROOTS)) {
+        el.classList.toggle('wbo-ui-liquid', _callbacks?.getState?.()?.settings?.uiStyle === 'liquid');
+    }
     const { mode, palette } = getPanelTheme();
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
@@ -2279,6 +2295,7 @@ export {
     PROMPT_OVERLAY_ID,
     registerOpenPopover,
     syncAllOpenModalsTheme,
+    syncOpenPanelUiStyle,
     THEME_PALETTES,
     UNDO_SVG,
     WAND_ENTRY_ID,

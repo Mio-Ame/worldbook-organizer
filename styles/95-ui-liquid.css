@@ -1,0 +1,170 @@
+/* Opt-in panel materials. Keep the shared theme tokens available to pickers unchanged. */
+:is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid {
+    --wbo-r-window: 22px;
+    --wbo-r-card: 16px;
+    --wbo-r-control: 999px;
+    --wbo-liquid-input-radius: 13px;
+    --wbo-liquid-row-radius: 14px;
+    --wbo-liquid-shell: color-mix(in srgb, var(--wbo-bg) 92%, var(--wbo-surface));
+    --wbo-liquid-card: color-mix(in srgb, var(--wbo-surface) 88%, var(--wbo-bg));
+    --wbo-liquid-tint: color-mix(in srgb, var(--wbo-accent) 10%, transparent);
+    --wbo-liquid-selection: color-mix(in srgb, var(--wbo-accent) 14%, var(--wbo-bg));
+    --wbo-liquid-edge: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
+    --wbo-liquid-selected-edge: color-mix(in srgb, var(--wbo-accent) 38%, transparent);
+    --wbo-liquid-glint: color-mix(in srgb, var(--wbo-fg) 13%, var(--wbo-surface));
+    --wbo-liquid-shade: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
+    --wbo-liquid-card-shadow: inset 0 1px 0 var(--wbo-liquid-glint), 0 2px 8px var(--wbo-liquid-shade);
+    --wbo-liquid-header: linear-gradient(170deg, var(--wbo-liquid-tint), transparent 82%);
+}
+
+:is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid.wbo-theme-dark {
+    --wbo-liquid-shade: color-mix(in srgb, var(--wbo-bg) 44%, transparent);
+}
+
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
+    :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid {
+        --wbo-r-window: 20px;
+    }
+}
+
+/* The responsive sheets lock fullscreen panel chrome with !important.
+   Override only its paint, preserving the full-width geometry and safe-area padding. */
+@layer wbo-liquid-window {
+    :is(.wbo-modal, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox).wbo-ui-liquid {
+        border-radius: var(--wbo-r-window) !important;
+        border-color: var(--wbo-liquid-edge) !important;
+        box-shadow: inset 0 1px 0 var(--wbo-liquid-glint), inset 0 0 0 1px var(--wbo-liquid-edge),
+            0 14px 40px var(--wbo-liquid-shade) !important;
+    }
+}
+
+.wbo-modal.wbo-ui-liquid:not([data-wbo-palette="host"]),
+:is(.wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox).wbo-ui-liquid:not([data-wbo-palette="host"]) {
+    background-color: var(--wbo-liquid-shell);
+}
+
+/* Liquid uses the header for desktop blur, replacing the legacy full-manager blur layer. */
+.wbo-modal.wbo-ui-liquid.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface], .wbo-touch-window) {
+    background-color: var(--wbo-liquid-shell) !important;
+}
+
+.wbo-modal.wbo-ui-liquid.wbo-manager-modal[data-wbo-manager-glass]::before {
+    content: none !important;
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar) {
+    background-image: var(--wbo-liquid-header);
+    border-bottom-color: var(--wbo-liquid-edge);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
+        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal, .wbo-manager-modal:not([data-wbo-manager-glass])) :is(.wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar) {
+            background-color: color-mix(in srgb, var(--wbo-liquid-shell) 86%, transparent);
+            -webkit-backdrop-filter: blur(12px) saturate(140%);
+            backdrop-filter: blur(12px) saturate(140%);
+        }
+    }
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar) :is(button.wbo-icon-btn, button.wbo-modal-close) {
+    border-radius: var(--wbo-r-control) !important;
+    border-color: transparent;
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar) :is(button.wbo-icon-btn, button.wbo-modal-close):is(:hover, :focus-visible) {
+    background-color: var(--wbo-liquid-tint) !important;
+    border-color: transparent;
+}
+
+.wbo-modal.wbo-ui-liquid :is(
+    .wbo-card, .wbo-groups-list, .wbo-preview-group, .wbo-es-book-card,
+    .wbo-es-entry-body-scroll, .wbo-tok-book-card, .wbo-tok-summary
+) {
+    background-color: var(--wbo-liquid-card);
+    border-color: var(--wbo-liquid-edge);
+    border-radius: var(--wbo-r-card);
+    box-shadow: var(--wbo-liquid-card-shadow);
+}
+
+/* Retain workbench layer and status fills, adding a sheen and rounding over them. */
+.wbo-modal.wbo-ui-liquid :is(
+    .wbo-stitch-pane, .wbo-stitch-list-tray, .wbo-diffview-col, .wbo-dedup-card,
+    .wbo-replace-pair-card, .wbo-replace-content-card, .wbo-replace-setting-card,
+    .wbo-replace-script-card
+) {
+    border-radius: var(--wbo-r-card);
+    border-color: var(--wbo-liquid-edge);
+    background-image: var(--wbo-liquid-header);
+    box-shadow: var(--wbo-liquid-card-shadow);
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-book-row, .wbo-group-header, .wbo-stitch-entry-row, .wbo-stitch-group-head-bar, .wbo-tok-entry-row) {
+    border-radius: var(--wbo-liquid-row-radius);
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-group-header, .wbo-stitch-group-head-bar, .wbo-preview-group-head) {
+    background-image: var(--wbo-liquid-header);
+    border-bottom-color: var(--wbo-liquid-edge);
+}
+
+.wbo-modal.wbo-ui-liquid :is(.wbo-book-row, .wbo-es-entry-head, .wbo-tok-entry-head):hover,
+.wbo-modal.wbo-ui-liquid .wbo-book-row.is-active {
+    background-color: var(--wbo-liquid-selection);
+    border-color: var(--wbo-liquid-selected-edge);
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-settings-tab-pane .wbo-card {
+    gap: 10px;
+}
+
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-mode-group {
+    border-radius: var(--wbo-r-control);
+}
+
+.wbo-modal.wbo-ui-liquid .wbo-settings-tab-pane .wbo-setting-inline-row {
+    padding-block: 3px;
+}
+
+/* Keep native selects, hosted Select2, and custom inline pickers outside control styling. */
+:is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid :is(
+    button.wbo-btn, button.wbo-mode-chip, button.wbo-palette-chip, button.wbo-tab,
+    button.wbo-pill, button.wbo-tool-btn, button.wbo-stitch-chip-btn,
+    button.wbo-stitch-seg-btn, button.wbo-stitch-status-pill,
+    button.wbo-stitch-switch, .wbo-stitch-row-diff-btn, .wbo-tok-badge,
+    .wbo-dedup-count-tag, .wbo-es-book-meta-count
+):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
+             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+    border-radius: var(--wbo-r-control) !important;
+}
+
+.wbo-settings-font-surface.wbo-ui-liquid :is(button.wbo-mode-chip, button.wbo-tab).is-active,
+.wbo-manager-modal.wbo-ui-liquid #wbo-mgr-pills > button.wbo-pill.is-active {
+    background: var(--wbo-liquid-selection) !important;
+    border-color: var(--wbo-liquid-selected-edge) !important;
+    color: var(--wbo-fg) !important;
+    transition: none;
+}
+
+.wbo-modal.wbo-ui-liquid :is(
+    input.wbo-input:is([type="text"], [type="search"], [type="number"], :not([type])),
+    .wbo-mgr-search-row > .wbo-search-wrap, .wbo-es-input-wrap, input.wbo-stitch-filter-input
+):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
+             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+    border-radius: var(--wbo-liquid-input-radius) !important;
+}
+
+.wbo-modal.wbo-ui-liquid :is(
+    .wbo-group-count, #wbo-mgr-pills .wbo-pill-count, .wbo-tool-badge,
+    .wbo-entry-badge, .wbo-es-summary, .wbo-es-book-meta-count,
+    .wbo-stitch-pill-count, .wbo-stitch-sel-count, .wbo-dedup-count-tag,
+    .wbo-dedup-delta-badge, .wbo-replace-pair-diff-badge, .wbo-tok-badge,
+    .wbo-tok-total-num, .wbo-tok-reply-num, .wbo-tok-entry-num, .wbo-tok-book-total
+):not(:where(.wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+    font-variant-numeric: tabular-nums;
+}
+
+.wbo-restore-pill.wbo-ui-liquid {
+    border-radius: var(--wbo-r-control);
+    box-shadow: var(--wbo-liquid-card-shadow);
+}

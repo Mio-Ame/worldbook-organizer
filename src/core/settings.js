@@ -166,6 +166,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     charBookTitleMode: 'char_with_sub', // 'char_with_sub' | 'char_only' | 'original'
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'host'
+    uiStyle: 'classic',                 // 'classic' | 'liquid'
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
@@ -397,6 +398,9 @@ export function normalizeSettings(raw) {
     }
     if (!['classic', 'ink', 'warm', 'sakura', 'host'].includes(merged.themePalette)) {
         merged.themePalette = DEFAULT_SETTINGS.themePalette;
+    }
+    if (!['classic', 'liquid'].includes(merged.uiStyle)) {
+        merged.uiStyle = DEFAULT_SETTINGS.uiStyle;
     }
     if (!['auto', 'light', 'dark'].includes(merged.themeMode)) {
         merged.themeMode = DEFAULT_SETTINGS.themeMode;

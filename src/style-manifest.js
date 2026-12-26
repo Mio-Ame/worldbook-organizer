@@ -33,4 +33,5 @@ export const STYLE_SHEETS = [
     'styles/82-entry-search-modal.css',
     'styles/82-quick-exclusions.css',
     'styles/83-token-inspector.css',
+    'styles/95-ui-liquid.css',
 ];
