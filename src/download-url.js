@@ -91,16 +91,29 @@ export function canShareFiles(volumes) {
 /** Share one or more exported files through the OS share sheet with real filenames intact. */
 export async function shareFiles(volumes) {
     const nav = globalThis.navigator;
-    const files = buildShareFiles(volumes);
-    if (!nav || typeof nav.share !== 'function' || !files) {
+    if (!nav || typeof nav.share !== 'function' || typeof File !== 'function') {
         return { shared: false, unsupported: true };
     }
     try {
-        await nav.share({ files });
+        // Read only on the explicit share gesture; retain no extra raw archive buffer.
+        // The export UI supplies one volume on low-memory hosts.
+        const files = [];
+        for (const vol of volumes || []) {
+            if (!vol?.blob) continue;
+            const name = String(vol.filename || 'worldbooks.zip');
+            const blob = vol.blob;
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            files.push(new File([bytes], name, { type: blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip') }));
+        }
+        if (!files.length) return { shared: false, unsupported: true };
+        await nav.share({ files, title: files[0].name });
         return { shared: true };
     } catch (error) {
         if (error?.name === 'AbortError') return { shared: false, cancelled: true };
-        if (error?.name === 'NotAllowedError') return { shared: false, notAllowed: true, error };
-        return { shared: false, error };
+        console.warn('[WBO export] native share failed', {
+            name: String(error?.name || 'Error'),
+            message: String(error?.message || error),
+        });
+        return { shared: false, notAllowed: error?.name === 'NotAllowedError', error };
     }
 }

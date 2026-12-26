@@ -19,7 +19,7 @@ import { extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core
 import { isReservedWindowsDeviceName, validateWorldbookFileName } from './core/worldbook-name.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { isLowMemMobile } from './core/env.js';
-import { canShareFiles, shareFiles, triggerBlobDownload } from './download-url.js';
+import { cleanupDownloadUrls as cleanupBatchWorldbookExportUrls, canShareFiles, shareFiles, triggerBlobDownload } from './download-url.js';
 export {
     cleanupDownloadUrls as cleanupBatchWorldbookExportUrls,
     scheduleDownloadUrlCleanup as scheduleBatchWorldbookExportUrlCleanup,
@@ -27,7 +27,7 @@ export {
 
 export const BATCH_IO_LIMITS = Object.freeze({
     desktop: Object.freeze({ maxFiles: 50, maxFileBytes: 32 * 1024 * 1024, maxTotalBytes: 128 * 1024 * 1024, maxZipBytes: 160 * 1024 * 1024 }),
-    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 16 * 1024 * 1024 }),
+    lowMemory: Object.freeze({ maxFiles: 16, maxFileBytes: 8 * 1024 * 1024, maxTotalBytes: 24 * 1024 * 1024, maxZipBytes: 6 * 1024 * 1024 }),
 });
 
 export function getBatchIoLimits(lowMemory = isLowMemMobile()) {
@@ -193,15 +193,15 @@ function utf8ByteLength(value) {
     return bytes;
 }
 
-/** Count pretty-printed JSON UTF-8 bytes without building a full string or byte buffer. */
-function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = '') {
+/** Count JSON UTF-8 bytes without building a full string or byte buffer. */
+function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = '', compact = false) {
     let bytes = 0;
     const ancestors = new WeakSet();
     const add = (count) => {
         bytes += count;
         if (bytes > maxBytes) throw new Error(limitMessage || `JSON 超过安全序列化上限 ${formatBytes(maxBytes)}`);
     };
-    const indentation = (depth) => add(depth * 2);
+    const indentation = (depth) => { if (!compact) add(depth * 2); };
     const objectChildren = function* (value) {
         for (const key in value) {
             if (!Object.hasOwn(value, key)) continue;
@@ -223,19 +223,19 @@ function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = ''
         if (task.type === 'container') {
             const next = task.iterator.next();
             if (next.done) {
-                add(1);
-                add(task.depth * 2);
+                if (!compact) add(1);
+                indentation(task.depth);
                 if (task.array) add(1);
                 else add(1);
                 ancestors.delete(task.value);
                 continue;
             }
             if (task.index > 0) add(1);
-            add(1);
+            if (!compact) add(1);
             indentation(task.depth + 1);
             if (Object.hasOwn(next.value, 'key')) {
                 add(quotedJsonUtf8Length(String(next.value.key)));
-                add(2);
+                add(compact ? 1 : 2);
             }
             task.index += 1;
             stack.push(task);
@@ -269,11 +269,11 @@ function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = ''
                 continue;
             }
             add(1);
-            add(1);
+            if (!compact) add(1);
             indentation(task.depth + 1);
             if (Object.hasOwn(first.value, 'key')) {
                 add(quotedJsonUtf8Length(String(first.value.key)));
-                add(2);
+                add(compact ? 1 : 2);
             }
             stack.push({ type: 'container', value, iterator, depth: task.depth, array, index: 1 });
             stack.push({ type: 'value', value: first.value.value, depth: task.depth + 1, inArray: array });
@@ -282,13 +282,13 @@ function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = ''
     return bytes;
 }
 
-export function serializeWorldbookJson(payload, { maxBytes = Infinity, limitMessage = '' } = {}) {
+export function serializeWorldbookJson(payload, { maxBytes = Infinity, limitMessage = '', compact = false } = {}) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || !payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
         throw new Error('世界书内容缺少有效的 entries 字段');
     }
-    estimatePrettyJsonBytes(payload, maxBytes, limitMessage);
-    return JSON.stringify(payload, null, 2);
+    estimatePrettyJsonBytes(payload, maxBytes, limitMessage, compact);
+    return JSON.stringify(payload, null, compact ? undefined : 2);
 }
 
 const CRC_TABLE = (() => {
@@ -571,6 +571,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     yieldBetween = true,
     splitVolumes = false,
     compress = true,
+    compact = false,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -619,6 +620,7 @@ export async function exportWorldbooksSequentially(bookNames, {
 
             if (splitVolumes && names.length > 1) {
                 const text = serializeWorldbookJson(payload, {
+                    compact,
                     maxBytes: perFileLimit,
                     limitMessage: `单本世界书超过上限 ${formatBytes(perFileLimit)}`,
                 });
@@ -665,7 +667,7 @@ export async function exportWorldbooksSequentially(bookNames, {
                         ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
                         : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
                 if (serializationLimit < 0) throw new Error(limitMessage);
-                const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage });
+                const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage, compact });
                 const rawBytes = new TextEncoder().encode(text);
                 if (rawBytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
                 if (names.length === 1) {
@@ -700,7 +702,10 @@ export async function exportWorldbooksSequentially(bookNames, {
             }
         } finally {
             onProgress({ done: index + 1, total: names.length, currentName: name });
-            if (yieldBetween) await new Promise((resolve) => setTimeout(resolve, 0));
+            if (yieldBetween) {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                if ((index + 1) % 15 === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+            }
         }
     }
     const exportManifest = exported.map(({ filename }) => ({ filename }));
@@ -893,201 +898,259 @@ export async function openBatchWorldbookImportDialog(files, { lowMemory = isLowM
     return { overlay, modal };
 }
 
+
+/** Only names are sliced; payloads are fetched on the user's next-batch gesture. */
+export function sliceWorldbookExportBatches(bookNames, batchSize = 30) {
+    const names = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
+    const size = [30, 50, 80].includes(Number(batchSize)) ? Number(batchSize) : 30;
+    const batches = [];
+    for (let i = 0; i < names.length; i += size) batches.push(names.slice(i, i + size));
+    return batches;
+}
+
+function releaseExportResult(result) {
+    if (!result) return;
+    result.blob = null;
+    for (const volume of result.volumes || []) volume.blob = null;
+    if (result.volumes) result.volumes.length = 0;
+}
+
+/** Own exactly one batch result, including when a forced close races an in-flight read. */
+export function createWorldbookExportSession(bookNames, {
+    batchSize = 30, mode = 'safe', compact = false,
+    exportBatch = exportWorldbooksSequentially,
+    cleanupUrls = cleanupBatchWorldbookExportUrls,
+    ...exportOptions
+} = {}) {
+    const batches = sliceWorldbookExportBatches(bookNames, batchSize);
+    if (mode === 'all' && batches.length > 1) batches.splice(0, batches.length, batches.flat());
+    let current = null;
+    let index = -1;
+    let busy = false;
+    let disposed = false;
+    const release = () => {
+        cleanupUrls();
+        releaseExportResult(current);
+        current = null;
+    };
+    return {
+        get batchCount() { return batches.length; },
+        get batchIndex() { return index; },
+        get busy() { return busy; },
+        get hasNext() { return !disposed && index + 1 < batches.length; },
+        async next({ onProgress = () => {} } = {}) {
+            if (disposed || busy || index + 1 >= batches.length) return null;
+            busy = true;
+            release(); // Revoke URLs and drop Blob references BEFORE reading another book.
+            index += 1;
+            try {
+                const result = await exportBatch(batches[index], { ...exportOptions, compact, splitVolumes: true, onProgress });
+                if (disposed) { releaseExportResult(result); return null; }
+                current = result;
+                if (mode === 'safe') {
+                    const zipCount = (result.volumes || []).filter(v => /\.zip$/i.test(v.filename)).length;
+                    let part = 0;
+                    for (const volume of result.volumes || []) {
+                        if (/\.zip$/i.test(volume.filename)) {
+                            part += 1;
+                            volume.filename = `worldbooks-batch${index + 1}of${batches.length}${zipCount > 1 ? `-part${part}of${zipCount}` : ''}.zip`;
+                        }
+                    }
+                    result.filename = result.volumes?.[0]?.filename || result.filename;
+                }
+                return result;
+            } catch (error) {
+                if (disposed) return null;
+                current = { blob: null, volumes: [], exported: [], failed: [], error: String(error?.message || error) };
+                return current;
+            } finally { busy = false; }
+        },
+        dispose() { disposed = true; release(); },
+    };
+}
+
 export async function exportBatchWorldbooks(bookNames, { lowMemory = isLowMemMobile(), title = '导出选中世界书' } = {}) {
-    const limits = getBatchIoLimits(lowMemory);
-    const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
-    if (names.length === 0) return { exported: [], failed: [], error: '请先选择世界书' };
-    let exporting = true;
+    const names = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
+    if (!names.length) return { exported: [], failed: [], error: '请先选择世界书' };
+    const multiple = names.length >= 2;
+    let exporting = false;
+    let sharing = false;
+    let closed = false;
+    let session = null;
     let activeVolumes = [];
+    const safeDefault = lowMemory && names.length > 30;
     const { overlay, modal } = createSubModal(title, `
         <div class="wbo-batch-io-export">
-            <div data-batch-export-progress>正在导出 0/${names.length}</div>
+            <div data-batch-export-config${multiple ? '' : ' hidden'}>
+                <p>已选择 ${names.length} 本世界书，请选择导出方式。</p>
+                <div role="radiogroup" aria-label="导出方式">
+                    <label class="wbo-check-line"><input type="radio" name="wbo-export-mode" value="safe" data-export-mode="safe"${safeDefault ? ' checked' : ''}>安全分批导出（推荐）</label>
+                    <label class="wbo-check-line"><input type="radio" name="wbo-export-mode" value="all" data-export-mode="all"${safeDefault ? '' : ' checked'}>一次性全部导出（自动分卷）</label>
+                </div>
+                <label class="wbo-check-line">每批数量
+                    <select class="wbo-input" data-export-batch-size aria-label="每批数量">
+                        ${[30, 50, 80].map(n => `<option value="${n}"${n === (lowMemory ? 30 : 50) ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
+                    </select>
+                </label>
+                <label class="wbo-check-line"><input type="checkbox" data-export-compact${lowMemory ? ' checked' : ''}>紧凑格式导出（不缩进，更省内存且兼容酒馆导入）</label>
+                <p class="wbo-card" data-export-risk role="alert" hidden style="color:var(--wbo-danger);border:1px solid currentColor">一次导出 ${names.length} 本世界书内存占用较高，在移动端（尤其 iOS）有较高概率触发白屏或闪退，建议改用「安全分批导出」。</p>
+            </div>
+            <div data-batch-export-progress aria-live="polite">${multiple ? '尚未开始导出' : '正在导出'}</div>
+            <p data-export-save-status aria-live="polite" hidden></p>
             <div class="wbo-batch-io-volumes" data-batch-export-volumes hidden></div>
             <details class="wbo-batch-io-details" data-batch-export-details hidden>
                 <summary class="wbo-batch-io-details-summary" data-batch-export-details-summary>查看导出明细</summary>
                 <ol class="wbo-batch-io-results" data-batch-export-results></ol>
             </details>
-            <div class="wbo-modal-footer"><button type="button" class="wbo-btn" data-batch-export-close disabled>关闭</button></div>
+            <p data-export-next-note hidden>请先保存本批文件；继续下一批会释放本批文件。</p>
+            <div class="wbo-modal-footer">
+                <button type="button" class="wbo-btn wbo-btn-primary" data-batch-export-start${multiple ? '' : ' hidden'}>开始导出</button>
+                <button type="button" class="wbo-btn" data-batch-export-close>关闭</button>
+            </div>
         </div>
     `, {
-        small: true,
-        autoHeight: true,
-        stack: true,
-        windowClass: 'wbo-batch-io-modal',
-        onCleanup: () => { activeVolumes = []; },
+        small: true, autoHeight: true, stack: true, windowClass: 'wbo-batch-io-modal',
+        onCleanup: () => {
+            closed = true;
+            activeVolumes = [];
+            session?.dispose();
+            cleanupBatchWorldbookExportUrls();
+        },
         closeProtection: {
-            isProtected: () => exporting,
-            requestClose: () => { if (!exporting && overlay.isConnected) closeSubModal({ overlay }); },
+            isProtected: () => exporting || sharing,
+            requestClose: () => { if (!exporting && !sharing && overlay.isConnected) closeSubModal({ overlay }); },
         },
     });
-    const progress = modal.querySelector('[data-batch-export-progress]');
-    const volumesEl = modal.querySelector('[data-batch-export-volumes]');
-    const detailsEl = modal.querySelector('[data-batch-export-details]');
-    const detailsSummary = modal.querySelector('[data-batch-export-details-summary]');
-    const list = modal.querySelector('[data-batch-export-results]');
-    const close = modal.querySelector('[data-batch-export-close]');
-    let downloaded = false;
-    close?.addEventListener('click', () => closeSubModal({ overlay }));
-    let result = null;
-    try {
-        const directoryNames = await fetchWorldbookDirectoryNames();
-        result = await exportWorldbooksSequentially(names, {
-            limits,
-            existingNames: directoryNames,
-            splitVolumes: true,
-            onProgress: ({ done, total, currentName }) => { progress.textContent = `正在导出 ${done}/${total} · ${currentName}`; },
+    const find = selector => modal.querySelector(selector);
+    const config = find('[data-batch-export-config]');
+    const start = find('[data-batch-export-start]');
+    const close = find('[data-batch-export-close]');
+    const progress = find('[data-batch-export-progress]');
+    const saveStatus = find('[data-export-save-status]');
+    const volumesEl = find('[data-batch-export-volumes]');
+    const details = find('[data-batch-export-details]');
+    const summary = find('[data-batch-export-details-summary]');
+    const list = find('[data-batch-export-results]');
+    const mode = () => find('[data-export-mode="safe"]').checked ? 'safe' : 'all';
+    const updateConfig = () => {
+        const safe = mode() === 'safe';
+        find('[data-export-risk]').hidden = safe || !(names.length > 100 || (lowMemory && names.length > 30));
+        find('[data-export-batch-size]').disabled = !safe;
+        const count = sliceWorldbookExportBatches(names, find('[data-export-batch-size]').value).length;
+        start.textContent = safe ? `开始导出第 1 / ${count} 批` : '开始全部导出';
+    };
+    config.addEventListener('change', updateConfig);
+    updateConfig();
+    close.addEventListener('click', () => { if (!exporting && !sharing) closeSubModal({ overlay }); });
+
+    const runNext = async () => {
+        if (closed || exporting || sharing || (session && !session.hasNext)) return null;
+        exporting = true;
+        start.disabled = true;
+        close.disabled = true;
+        config.hidden = true;
+        saveStatus.hidden = true;
+        find('[data-export-next-note]').hidden = true;
+        // Empty the DOM and local volume owner before the session releases its result.
+        activeVolumes = [];
+        volumesEl.innerHTML = '';
+        volumesEl.hidden = true;
+        details.hidden = true;
+        list.innerHTML = '';
+        session ||= createWorldbookExportSession(names, {
+            mode: multiple ? mode() : 'all',
+            batchSize: Number(find('[data-export-batch-size]').value),
+            compact: multiple && find('[data-export-compact]').checked,
+            limits: getBatchIoLimits(lowMemory),
+            exportBatch: async (batch, options) => {
+                const existingNames = await fetchWorldbookDirectoryNames();
+                if (closed) return { blob: null, volumes: [], exported: [], failed: [] };
+                return exportWorldbooksSequentially(batch, { ...options, existingNames });
+            },
         });
-        const volumes = Array.isArray(result.volumes) && result.volumes.length > 0
-            ? result.volumes
-            : (result.blob ? [{ blob: result.blob, filename: result.filename, count: result.exported.length, bytes: result.blob.size }] : []);
-        activeVolumes = volumes;
-        if (volumes.length > 0) {
-            const supportsMobileShare = lowMemory && canShareFiles(volumes);
-            if (supportsMobileShare) {
-                downloaded = true;
-                progress.textContent = volumes.length > 1
-                    ? `已压缩打包 ${result.exported.length} 本为 ${volumes.length} 个分卷，点击下方按钮可一次性保存全部分卷${result.failed.length ? `（失败 ${result.failed.length} 本）` : ''}`
-                    : `已压缩打包 ${result.exported.length} 本（${formatBytes(volumes[0].bytes)}），点击下方「保存到文件」保存${result.failed.length ? `（失败 ${result.failed.length} 本）` : ''}`;
-                if (volumesEl) {
-                    volumesEl.hidden = false;
-                    const shareAllLabel = volumes.length > 1
-                        ? `一次保存全部 ${volumes.length} 个分卷`
-                        : `保存到文件（${esc(volumes[0].filename)}）`;
-                    const volumeRowsHtml = volumes.map((vol, idx) => `
-                        <div class="wbo-batch-io-volume-row">
-                            <div class="wbo-batch-io-volume-meta">
-                                <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
-                                <span class="wbo-batch-io-volume-sub">${volumes.length > 1 ? `第 ${idx + 1}/${volumes.length} 卷 · ` : ''}${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
-                            </div>
-                            <button type="button" class="wbo-btn wbo-batch-io-volume-btn" data-volume-idx="${idx}">${volumes.length > 1 ? '单独保存' : '直接下载'}</button>
-                        </div>
-                    `).join('');
-                    volumesEl.innerHTML = `
-                        <button type="button" class="wbo-btn wbo-btn-primary wbo-batch-io-share-all" data-share-all="1">${shareAllLabel}</button>
-                        ${volumeRowsHtml}
-                    `;
-                    volumesEl.addEventListener('click', async (ev) => {
-                        const shareBtn = ev.target instanceof Element ? ev.target.closest('[data-share-all]') : null;
-                        if (shareBtn) {
-                            const res = await shareFiles(activeVolumes);
-                            if (res.shared) {
-                                shareBtn.textContent = volumes.length > 1 ? `已保存全部 ${volumes.length} 个分卷（点击再次保存）` : '已保存（点击再次保存）';
-                                volumesEl.querySelectorAll('[data-volume-idx]').forEach((b) => { b.classList.add('is-done'); });
-                            } else if (!res.cancelled) {
-                                try {
-                                    triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
-                                } catch (err) {
-                                    showToast('error', `保存失败：${String(err?.message || err)}`);
-                                }
-                            }
-                            return;
-                        }
-                        const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
-                        if (!btn) return;
-                        const idx = Number(btn.getAttribute('data-volume-idx'));
-                        const vol = activeVolumes[idx];
-                        if (!vol?.blob) return;
-                        if (volumes.length > 1 && canShareFiles([vol])) {
-                            const res = await shareFiles([vol]);
-                            if (res.shared) {
-                                btn.classList.add('is-done');
-                                btn.textContent = '已保存';
-                                return;
-                            }
-                            if (res.cancelled) return;
-                        }
-                        try {
-                            triggerBlobDownload(vol.blob, vol.filename);
-                            btn.classList.add('is-done');
-                            btn.textContent = '已下载';
-                        } catch (err) {
-                            showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
-                        }
-                    });
-                }
-            } else {
-                try {
-                    triggerBlobDownload(volumes[0].blob, volumes[0].filename);
-                    downloaded = true;
-                    if (volumes.length > 1) {
-                        progress.textContent = `已打包 ${result.exported.length} 本为 ${volumes.length} 个分卷（第 1 卷已开始下载，请依次点击下方分卷保存）${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
-                    } else {
-                        progress.textContent = `已导出 ${result.exported.length} 本${result.failed.length ? `，失败 ${result.failed.length} 本` : ''}`;
-                    }
-                } catch (error) {
-                    result.error = String(error?.message || error || '下载失败');
-                    progress.textContent = result.error;
-                }
-                if (volumesEl && volumes.length > 1) {
-                    volumesEl.hidden = false;
-                    volumesEl.innerHTML = volumes.map((vol, idx) => `
-                        <div class="wbo-batch-io-volume-row">
-                            <div class="wbo-batch-io-volume-meta">
-                                <span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span>
-                                <span class="wbo-batch-io-volume-sub">第 ${idx + 1}/${volumes.length} 卷 · ${vol.count} 本 · ${esc(formatBytes(vol.bytes))}</span>
-                            </div>
-                            <button type="button" class="wbo-btn wbo-batch-io-volume-btn${idx === 0 && downloaded ? ' is-done' : ''}" data-volume-idx="${idx}">${idx === 0 && downloaded ? '重新下载' : '下载'}</button>
-                        </div>
-                    `).join('');
-                    volumesEl.addEventListener('click', (ev) => {
-                        const btn = ev.target instanceof Element ? ev.target.closest('[data-volume-idx]') : null;
-                        if (!btn) return;
-                        const idx = Number(btn.getAttribute('data-volume-idx'));
-                        const vol = activeVolumes[idx];
-                        if (!vol?.blob) return;
-                        try {
-                            triggerBlobDownload(vol.blob, vol.filename);
-                            btn.classList.add('is-done');
-                            btn.textContent = '已下载';
-                        } catch (err) {
-                            showToast('error', `下载 ${vol.filename} 失败：${String(err?.message || err)}`);
-                        }
-                    });
-                }
+        let result;
+        try {
+            result = await session.next({ onProgress: ({ done, total, currentName }) => {
+                if (!closed) progress.textContent = `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · 本批 ${total} 本 · 总计 ${names.length} 本：${done}/${total} · ${currentName}`;
+            } });
+            if (closed || !result) return null;
+            activeVolumes = result.volumes || [];
+            progress.textContent = `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · 成功 ${result.exported.length} 本 · 失败 ${result.failed.length} 本 · 总计 ${names.length} 本${result.error ? `：${result.error}` : ''}`;
+            if (activeVolumes.length) {
+                volumesEl.hidden = false;
+                volumesEl.innerHTML = activeVolumes.map((vol, idx) => `
+                    <div class="wbo-batch-io-volume-row" style="flex-wrap:wrap">
+                        <div class="wbo-batch-io-volume-meta" style="flex-basis:100%"><span class="wbo-batch-io-volume-name">${esc(vol.filename)}</span><small>${vol.count} 本 · ${esc(formatBytes(vol.blob.size))}</small></div>
+                        ${lowMemory && canShareFiles([vol]) ? `<button type="button" class="wbo-btn wbo-btn-primary" data-share-volume="${idx}">保存到文件</button>` : ''}
+                        <button type="button" class="wbo-btn" data-volume-idx="${idx}">直接下载</button>
+                        <button type="button" class="wbo-btn" data-copy-volume="${idx}">复制建议文件名</button>
+                    </div>`).join('');
+                if (!multiple) triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
             }
-        } else {
-            progress.textContent = result.error || '导出失败';
-        }
-        const rows = [
-            ...result.exported.map((entry) => ({
-                filename: entry.filename,
-                status: downloaded ? 'imported' : 'failed',
-                reason: downloaded ? '' : (result.error || '未下载导出文件'),
-            })),
-            ...result.failed.map((entry) => ({ filename: entry.name, status: 'failed', reason: entry.error })),
-        ];
-        if (result.error && result.exported.length === 0 && result.failed.length === 0) {
-            rows.push({ filename: '', status: 'failed', reason: result.error });
-        }
-        list.innerHTML = rows.map(resultRowHtml).join('');
-        if (detailsEl) {
-            const failedCount = rows.filter((entry) => entry.status === 'failed').length;
-            detailsEl.hidden = rows.length === 0;
-            detailsEl.open = failedCount > 0;
-            if (detailsSummary) {
-                detailsSummary.textContent = failedCount > 0
-                    ? `查看 ${rows.length} 条导出明细（含 ${failedCount} 条失败）`
-                    : `查看 ${rows.length} 条导出明细`;
-            }
-        }
-        if (result.failed.length > 0 || result.error) showToast(downloaded && result.exported.length > 0 ? 'warning' : 'error', result.error || `导出 ${result.exported.length} 本，失败 ${result.failed.length} 本：${result.failed[0]?.error || ''}`);
-        else if (volumes.length > 1) showToast('success', `已拆分为 ${volumes.length} 个分卷（共 ${result.exported.length} 本），第 1 卷已开始下载`);
-        else showToast('success', result.exported.length === 1 ? `已下载 ${result.filename}` : `已下载 ZIP，共 ${result.exported.length} 本`);
-        return result;
-    } catch (error) {
-        const message = `批量导出失败：${String(error?.message || error || '未知错误')}`;
-        result ||= { blob: null, filename: '', exported: [], failed: [], error: message };
-        result.error ||= message;
-        if (progress?.isConnected) progress.textContent = message;
-        if (list?.isConnected) {
-            const rows = result.failed.map((entry) => ({ filename: entry.name, status: 'failed', reason: entry.error }));
-            if (rows.length === 0) rows.push({ filename: '', status: 'failed', reason: message });
+            const rows = [
+                ...result.exported.map(e => ({ filename: e.filename, status: 'imported', reason: '已打包' })),
+                ...result.failed.map(e => ({ filename: e.name, status: 'failed', reason: e.error })),
+            ];
+            if (result.error) rows.push({ filename: '', status: 'failed', reason: result.error });
             list.innerHTML = rows.map(resultRowHtml).join('');
+            details.hidden = !rows.length;
+            details.open = Boolean(result.failed.length || result.error);
+            summary.textContent = `查看 ${rows.length} 条导出明细${result.failed.length ? `（含 ${result.failed.length} 条失败）` : ''}`;
+            return result;
+        } catch (error) {
+            const message = `批量导出失败：${String(error?.message || error)}`;
+            if (result) result.error = message;
+            else result = { blob: null, volumes: [], exported: [], failed: [], error: message };
+            if (!closed) { progress.textContent = message; showToast('error', message); }
+            return result;
+        } finally {
+            exporting = false;
+            if (!closed) {
+                close.disabled = false;
+                start.disabled = false;
+                start.hidden = !session.hasNext;
+                find('[data-export-next-note]').hidden = !session.hasNext || !activeVolumes.length;
+                start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
+            }
         }
-        showToast('error', message);
-        return result;
-    } finally {
-        exporting = false;
-        if (close) close.disabled = false;
-    }
+    };
+    start.addEventListener('click', runNext);
+    // One delegated listener: it captures no old batch Blob or result.
+    volumesEl.addEventListener('click', async ev => {
+        const button = ev.target instanceof Element ? ev.target.closest('button') : null;
+        if (!button || exporting || sharing || closed) return;
+        const sharingIndex = button.getAttribute('data-share-volume');
+        const copyingIndex = button.getAttribute('data-copy-volume');
+        const index = Number(sharingIndex ?? copyingIndex ?? button.getAttribute('data-volume-idx'));
+        const volume = activeVolumes[index];
+        if (!volume?.blob) return;
+        sharing = true;
+        start.disabled = close.disabled = true;
+        button.disabled = true;
+        try {
+            if (sharingIndex !== null) {
+                const response = await shareFiles([volume]); // Never send multiple archives on mobile.
+                if (closed || response.cancelled) return;
+                saveStatus.hidden = false;
+                saveStatus.textContent = response.shared
+                    ? '已提交系统分享面板。若系统未保留文件名，可复制建议文件名后重命名。'
+                    : `系统分享未成功（${response.error?.name || 'Unsupported'}：${response.error?.message || '当前环境不支持文件分享'}）。可尝试「直接下载」，并复制建议文件名后重命名。`;
+                // No silent fallback: downloading requires a separate explicit gesture.
+            } else if (copyingIndex !== null) {
+                if (!globalThis.navigator?.clipboard?.writeText) throw new Error(`无法访问剪贴板，请手动复制：${volume.filename}`);
+                await navigator.clipboard.writeText(volume.filename);
+                if (!closed) button.textContent = '已复制文件名';
+            } else {
+                triggerBlobDownload(volume.blob, volume.filename);
+                button.textContent = '重新下载';
+            }
+        } catch (error) {
+            if (!closed) { saveStatus.hidden = false; saveStatus.textContent = String(error?.message || error); }
+        } finally {
+            sharing = false;
+            if (!closed) { start.disabled = close.disabled = button.disabled = false; }
+        }
+    });
+    if (!multiple) return runNext(); // Preserve direct single-book JSON export.
+    return { overlay, modal, runNext };
 }

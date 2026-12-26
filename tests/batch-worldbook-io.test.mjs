@@ -3,6 +3,9 @@ import test from 'node:test';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 import {
     buildStoredZip,
+    createWorldbookExportSession,
+    sliceWorldbookExportBatches,
+    serializeWorldbookJson,
     crc32,
     collectBatchOverwriteConflicts,
     cleanupBatchWorldbookExportUrls,
@@ -414,7 +417,7 @@ test('export treats an unavailable directory as unavailable and rejects an empty
 });
 
 test('low-memory ZIP cap limits buffer amplification and page lifecycle revokes download URLs', async (t) => {
-    assert.equal(getBatchIoLimits(true).maxZipBytes, 16 * 1024 * 1024);
+    assert.equal(getBatchIoLimits(true).maxZipBytes, 6 * 1024 * 1024);
     assert.ok(getBatchIoLimits(true).maxZipBytes < getBatchIoLimits(false).maxZipBytes);
 
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -575,7 +578,8 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
             if (path.includes('/api/worldinfo/get')) return { ok: true, json: async () => book('Book') };
             throw new Error(`Unexpected request: ${path}`);
         };
-        const okRes = await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        const okDialog = await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        const okRes = await okDialog.runNext();
         assert.equal(okRes.failed.length, 0);
         const modal1 = dom.doc.querySelector('.wbo-batch-io-modal');
         const details1 = modal1?.querySelector('[data-batch-export-details]');
@@ -597,7 +601,8 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
             }
             throw new Error(`Unexpected request: ${path}`);
         };
-        const failRes = await exportBatchWorldbooks(['BookA', 'BookFail'], { lowMemory: true });
+        const failDialog = await exportBatchWorldbooks(['BookA', 'BookFail'], { lowMemory: true });
+        const failRes = await failDialog.runNext();
         assert.equal(failRes.failed.length, 1);
         const modal2 = dom.doc.querySelector('.wbo-batch-io-modal');
         const details2 = modal2?.querySelector('[data-batch-export-details]');
@@ -677,11 +682,13 @@ test('mobile export uses native File share sheet with real filenames instead of 
         throw new Error(`Unexpected request: ${path}`);
     };
     try {
-        await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        const dialog = await exportBatchWorldbooks(['BookA', 'BookB'], { lowMemory: true });
+        await dialog.runNext();
         const modal = dom.doc.querySelector('.wbo-batch-io-modal');
-        const shareBtn = modal?.querySelector('[data-share-all]');
+        const shareBtn = modal?.querySelector('[data-share-volume]');
         assert.ok(shareBtn, 'mobile share-capable export renders primary save-to-files button');
-        await shareBtn.click();
+        shareBtn.click();
+        await new Promise(resolve => setTimeout(resolve, 20));
         assert.deepEqual(sharedBatches, [['worldbooks.zip']], 'shares real File.name rather than blob UUID');
         modal?.querySelector('[data-batch-export-close]')?.click();
     } finally {
@@ -690,5 +697,166 @@ test('mobile export uses native File share sheet with real filenames instead of 
         if (previousNav) Object.defineProperty(globalThis, 'navigator', previousNav);
         else delete globalThis.navigator;
         dom.restore();
+    }
+});
+
+test('safe export slices names only and releases the previous batch before any next read', async () => {
+    const names = Array.from({ length: 215 }, (_, i) => `Book${i}`);
+    assert.deepEqual(sliceWorldbookExportBatches(names, 30).map(b => b.length), [30,30,30,30,30,30,30,5]);
+    // 215 / 30 = 8 batches; the UI derives the count rather than using example numbers.
+    assert.deepEqual(sliceWorldbookExportBatches(names, 50).map(b => b.length), [50,50,50,50,15]);
+    assert.equal(sliceWorldbookExportBatches([' A ', 'A', '', 'B']).flat().join(','), 'A,B');
+    const reads = [];
+    let releases = 0, previous;
+    const session = createWorldbookExportSession(names, {
+        batchSize: 30, compact: true, cleanupUrls: () => { releases++; },
+        exportBatch: async (batch, options) => {
+            if (previous) {
+                assert.equal(previous.blob, null);
+                assert.equal(previous.volumes.length, 0);
+            }
+            assert.equal(releases, reads.length + 1);
+            assert.equal(options.compact, true);
+            reads.push(batch.slice());
+            const blob = new Blob(['zip']);
+            return { blob, filename: 'worldbooks.zip', volumes: [{ blob, filename: 'worldbooks.zip' }], exported: [], failed: [] };
+        },
+    });
+    assert.equal(reads.length, 0, 'constructing a session never fetches books');
+    previous = await session.next();
+    assert.equal(previous.filename, 'worldbooks-batch1of8.zip');
+    assert.equal(reads.flat().length, 30);
+    const oldVolume = previous.volumes[0];
+    const current = await session.next();
+    assert.equal(oldVolume.blob, null);
+    assert.equal(reads.flat().length, 60);
+    assert.equal(current.filename, 'worldbooks-batch2of8.zip');
+    session.dispose();
+    assert.equal(current.blob, null);
+    assert.equal(current.volumes.length, 0);
+    assert.equal(await session.next(), null);
+});
+
+test('batch session blocks concurrent next and releases a late result after forced close', async () => {
+    let finish, reads = 0;
+    const session = createWorldbookExportSession(['A','B'], { exportBatch: () => {
+        reads++;
+        return new Promise(resolve => { finish = resolve; });
+    } });
+    const pending = session.next();
+    assert.equal(await session.next(), null);
+    assert.equal(reads, 1);
+    session.dispose();
+    const blob = new Blob(['bytes']);
+    const late = { blob, volumes: [{ blob }] };
+    finish(late);
+    assert.equal(await pending, null);
+    assert.equal(late.blob, null);
+    assert.deepEqual(late.volumes, []);
+});
+
+test('compact JSON is import-compatible and budgets actual compact UTF-8 bytes before serialization', async () => {
+    const payload = book('中文😀', { array: [null, '\n"\\', true, { deep: 'x' }] });
+    const expected = JSON.stringify(payload);
+    const bytes = Buffer.byteLength(expected);
+    assert.equal(serializeWorldbookJson(payload, { compact: true, maxBytes: bytes }), expected);
+    assert.throws(() => serializeWorldbookJson(payload, { compact: true, maxBytes: bytes - 1 }), /上限/);
+    assert.throws(() => serializeWorldbookJson(payload, { maxBytes: bytes }), /上限/);
+    const result = await exportWorldbooksSequentially(['A'], { loadWorldbook: async () => payload, compact: true, yieldBetween: false });
+    assert.equal(result.filename, 'A.json');
+    assert.equal(await result.blob.text(), expected);
+    assert.deepEqual(JSON.parse(await result.blob.text()), payload);
+});
+
+test('export yields an extra 20ms every 15 books, only when yielding is enabled', async t => {
+    const delays = [];
+    t.mock.method(globalThis, 'setTimeout', (fn, ms) => { delays.push(ms); queueMicrotask(fn); });
+    const names = Array.from({length: 31}, (_, i) => `B${i}`);
+    const options = { loadWorldbook: async () => book('A'), compact: true, compress: false };
+    await exportWorldbooksSequentially(names, options);
+    assert.equal(delays.filter(ms => ms === 20).length, 2);
+    delays.length = 0;
+    await exportWorldbooksSequentially(names, { ...options, yieldBetween: false });
+    assert.deepEqual(delays, []);
+});
+
+test('mobile export config defers reads, warns on all mode and retains only the active batch', async t => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const names = Array.from({length: 65}, (_, i) => `B${i}`);
+    const reads = [], revoked = [];
+    const previousTavern = globalThis.SillyTavern;
+    globalThis.SillyTavern = { getContext: () => ({ getRequestHeaders: () => ({}) }) };
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        if (String(url).includes('/list')) return { ok: true, json: async () => names.map(file_id => ({ file_id })) };
+        const name = JSON.parse(options.body).name;
+        reads.push(name);
+        return { ok: true, json: async () => book(name) };
+    });
+    t.mock.method(URL, 'createObjectURL', () => 'blob:previous-batch');
+    t.mock.method(URL, 'revokeObjectURL', url => revoked.push(url));
+    try {
+        const dialog = await exportBatchWorldbooks(names, { lowMemory: true });
+        const {modal} = dialog;
+        const safe = modal.querySelector('[data-export-mode="safe"]');
+        const all = modal.querySelector('[data-export-mode="all"]');
+        const compact = modal.querySelector('[data-export-compact]');
+        assert.equal(reads.length, 0);
+        assert.equal(safe.checked, true);
+        assert.equal(compact.checked, true);
+        assert.equal(modal.querySelector('[data-export-batch-size]').value, '30');
+        safe.checked = false; all.checked = true;
+        all.dispatchEvent(new Event('change', {bubbles: true}));
+        assert.equal(modal.querySelector('[data-export-risk]').hidden, false);
+        safe.checked = true; all.checked = false;
+        safe.dispatchEvent(new Event('change', {bubbles: true}));
+        assert.equal(modal.querySelector('[data-export-risk]').hidden, true);
+        const first = await dialog.runNext();
+        assert.equal(reads.length, 30);
+        assert.match(modal.querySelector('[data-batch-export-start]').textContent, /第 2 \/ 3 批/);
+        modal.querySelector('[data-volume-idx]').click();
+        const second = await dialog.runNext();
+        assert.deepEqual(revoked, ['blob:previous-batch']);
+        assert.equal(first.blob, null);
+        assert.equal(first.volumes.length, 0);
+        assert.equal(reads.length, 60);
+        modal.querySelector('[data-batch-export-close]').click();
+        assert.equal(second.blob, null);
+        assert.equal(second.volumes.length, 0);
+    } finally {
+        cleanupBatchWorldbookExportUrls();
+        globalThis.SillyTavern = previousTavern;
+        dom.restore();
+    }
+});
+
+test('native share uses bytes and a filename title; failures are visible, logged and never auto-downloaded', async t => {
+    const { shareFiles } = await import('../src/download-url.js');
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const attempts = [], warnings = [];
+    const NativeFile = globalThis.File;
+    t.mock.method(globalThis, 'File', class extends NativeFile {
+        constructor(parts, name, options) {
+            assert.ok(parts[0] instanceof Uint8Array, 'native share constructs File directly from bytes');
+            super(parts, name, options);
+        }
+    });
+    const nav = { share: async args => { attempts.push(args); } };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: nav });
+    t.mock.method(console, 'warn', (...args) => warnings.push(args));
+    try {
+        await shareFiles([{ filename: 'worldbooks-batch1of7.zip', blob: new Blob([new Uint8Array([80,75,1])], {type:'application/zip'}) }]);
+        assert.equal(attempts[0].title, 'worldbooks-batch1of7.zip');
+        assert.equal(attempts[0].files[0].name, attempts[0].title);
+        assert.deepEqual([...new Uint8Array(await attempts[0].files[0].arrayBuffer())], [80,75,1]);
+        nav.share = async () => { throw new DOMException('share blocked', 'NotAllowedError'); };
+        const failed = await shareFiles([{filename:'a.zip',blob:new Blob(['a'])}]);
+        assert.equal(failed.notAllowed, true);
+        assert.equal(warnings[0][1].name, 'NotAllowedError');
+        assert.equal(warnings[0][1].message, 'share blocked');
+        nav.share = async () => { throw new DOMException('cancelled', 'AbortError'); };
+        assert.equal((await shareFiles([{blob:new Blob(['b'])}])).cancelled, true);
+        assert.equal(warnings.length, 1, 'user cancellation is quiet');
+    } finally {
+        if (previous) Object.defineProperty(globalThis, 'navigator', previous); else delete globalThis.navigator;
     }
 });

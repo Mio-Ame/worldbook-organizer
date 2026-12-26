@@ -1,0 +1,98 @@
+// Isolated Chromium export interaction regression; native WebView validation is separate.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const { chromium } = await import(process.env.WBO_PLAYWRIGHT || 'playwright-core');
+const root = resolve(import.meta.dirname, '..');
+const server = createServer(async (req, res) => {
+    try {
+        const path = new URL(req.url, 'http://fixture').pathname;
+        if (path === '/') { res.end('<!doctype html><body></body>'); return; }
+        if (path === '/api/worldinfo/list') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(Array.from({length:215}, (_, i) => ({file_id:`Book${i}`})))); return; }
+        if (path === '/api/worldinfo/get') {
+            let text = ''; for await (const chunk of req) text += chunk;
+            const { name } = JSON.parse(text);
+            if (name === 'Book35') { res.writeHead(500).end(); return; }
+            res.setHeader('Content-Type','application/json');
+            res.end(JSON.stringify({entries:{0:{uid:0,comment:name,content:'body '.repeat(100)}}})); return;
+        }
+        res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/css');
+        res.end(await readFile(resolve(root, '.' + path)));
+    } catch { res.writeHead(404).end(); }
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+let browser;
+try {
+    browser = await chromium.launch({ executablePath: process.env.WBO_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
+    const page = await browser.newPage();
+    for (const width of [390, 1280]) {
+        await page.setViewportSize({width,height:844});
+        await page.goto(`http://127.0.0.1:${server.address().port}`);
+        await page.evaluate(async width => {
+            const { STYLE_SHEETS } = await import('/src/style-manifest.js');
+            for (const href of STYLE_SHEETS) {
+                await new Promise(resolve => { const link = Object.assign(document.createElement('link'), {rel:'stylesheet',href:'/'+href}); link.onload=resolve; document.head.append(link); });
+            }
+            window.exportAudit = { reads:0, urls:[], revoked:[], shares:[], copied:[], releasedBeforeRead:false };
+            const audit = window.exportAudit;
+            const realFetch = window.fetch.bind(window);
+            window.fetch = (url, options) => {
+                if (String(url).includes('/api/worldinfo/get')) {
+                    audit.reads++;
+                    if (audit.reads === 31) audit.releasedBeforeRead = audit.urls.length === 1 && audit.revoked.includes(audit.urls[0]);
+                }
+                return realFetch(url, options);
+            };
+            const createUrl = URL.createObjectURL.bind(URL), revokeUrl = URL.revokeObjectURL.bind(URL);
+            URL.createObjectURL = blob => { const url=createUrl(blob); audit.urls.push(url); return url; };
+            URL.revokeObjectURL = url => { audit.revoked.push(url); revokeUrl(url); };
+            Object.defineProperty(navigator, 'canShare', {configurable:true,value:({files})=>files.length===1});
+            Object.defineProperty(navigator, 'share', {configurable:true,value:async args => { audit.shares.push({title:args.title,names:args.files.map(f=>f.name)}); throw new DOMException('fixture share blocked','NotAllowedError'); }});
+            Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async text => {audit.copied.push(text);}}});
+            const { bindPanelCallbacks } = await import('/src/panel-window.js');
+            const { normalizeSettings } = await import('/src/core.js');
+            bindPanelCallbacks({getState:()=>({settings:normalizeSettings({themePalette:'classic',themeMode:'light',uiStyle:'liquid'})})});
+            window.exportDialog = await (await import('/src/batch-worldbook-io.js')).exportBatchWorldbooks(Array.from({length:215}, (_,i)=>`Book${i}`), {lowMemory:width===390});
+        }, width);
+        assert.equal(await page.evaluate(()=>exportAudit.reads),0);
+        const safe = page.locator('[data-export-mode="safe"]');
+        assert.equal(await safe.isChecked(), width===390);
+        assert.equal(await page.locator('[data-export-compact]').isChecked(), width===390);
+        assert.equal(await page.locator('[data-export-batch-size]').inputValue(),width===390?'30':'50');
+        await page.locator('[data-export-mode="all"]').check();
+        assert.equal(await page.locator('[data-export-risk]').isVisible(),true);
+        await safe.check();
+        await page.locator('[data-export-batch-size]').selectOption('30');
+        await page.locator('[data-batch-export-start]').click();
+        await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+        assert.equal(await page.evaluate(()=>exportAudit.reads),30);
+        if(width===390){
+            await page.locator('[data-share-volume]').first().click();
+            await page.waitForFunction(()=>document.querySelector('[data-export-save-status]').textContent.includes('NotAllowedError'));
+            assert.equal(await page.evaluate(()=>exportAudit.urls.length),0,'share failure never silently downloads');
+            assert.deepEqual(await page.evaluate(()=>exportAudit.shares),[{title:'worldbooks-batch1of8.zip',names:['worldbooks-batch1of8.zip']}]);
+        }
+        await page.locator('[data-copy-volume]').first().click();
+        assert.deepEqual(await page.evaluate(()=>exportAudit.copied),['worldbooks-batch1of8.zip']);
+        const overflow = await page.evaluate(()=>[...document.querySelectorAll('.wbo-batch-io-modal button')].filter(b=>b.getClientRects().length).some(b=>{
+            const r=b.getBoundingClientRect(), m=b.closest('.wbo-modal').getBoundingClientRect(); return r.left<m.left-1||r.right>m.right+1;
+        }));
+        assert.equal(overflow,false,'export actions fit inside the modal');
+        await page.locator('[data-volume-idx]').first().click();
+        await page.locator('[data-batch-export-start]').click();
+        await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+        assert.equal(await page.evaluate(()=>exportAudit.reads),60);
+        assert.equal(await page.evaluate(()=>exportAudit.releasedBeforeRead),true);
+        assert.equal(await page.locator('[data-batch-export-details]').evaluate(el=>el.open),true,'partial failures expand details');
+        for(let batch=3;batch<=8;batch++){
+            await page.locator('[data-batch-export-start]').click();
+            await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+        }
+        assert.equal(await page.evaluate(()=>exportAudit.reads),215);
+        assert.equal(await page.locator('[data-batch-export-start]').isVisible(),false);
+        await page.locator('[data-batch-export-close]').click();
+        assert.equal(await page.locator('.wbo-batch-io-modal').count(),0);
+        console.log(`PASS: ${width}px; 215 books in 8 user-started batches; no prefetch; URL release before next read; copy/share failure and layout`);
+    }
+} finally { await browser?.close(); await new Promise(r=>server.close(r)); }
