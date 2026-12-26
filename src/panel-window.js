@@ -304,6 +304,8 @@ const THEME_PALETTES = Object.freeze([
     { id: 'ink', label: '素纸青岚', lightBg: '#f1f4f6', darkBg: '#20252d', accent: '#2c7a7b' },
     { id: 'warm', label: '暖笺琥珀', lightBg: '#f6f2ea', darkBg: '#221e1b', accent: '#b66634' },
     { id: 'sakura', label: '雾粉紫烟', lightBg: '#f8f4f7', darkBg: '#211d24', accent: '#b85c88' },
+    { id: 'mist-blue', label: '冰川雾蓝', lightBg: '#eef4f9', darkBg: '#131922', accent: '#3d6e8f' },
+    { id: 'sage-green', label: '鼠尾草绿', lightBg: '#eff5f2', darkBg: '#131c18', accent: '#386e56' },
     { id: 'host', label: '跟随酒馆', lightBg: '#eef1f5', darkBg: '#242730', accent: '#7c8594' },
 ]);
 

@@ -379,6 +379,7 @@ function openSettingsModal() {
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>面板配色</span></div>
                     <div class="wbo-palette-grid">${paletteButtonsHtml}</div>
+                    <div class="wbo-subtle-tip" data-liquid-palette-tip${settings.uiStyle === 'liquid' && settings.themePalette === 'classic' ? '' : ' hidden'}>液态玻璃推荐搭配冰川雾蓝或鼠尾草绿。</div>
                     <div class="wbo-setting-inline-row wbo-setting-theme-mode-row">
                         <span class="wbo-setting-subhead">明暗模式</span>
                         <div class="wbo-mode-group">${modeButtonsHtml}</div>
@@ -977,6 +978,11 @@ function openSettingsModal() {
         });
     });
 
+    const liquidPaletteTip = modal.querySelector('[data-liquid-palette-tip]');
+    const syncLiquidPaletteTip = () => {
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        liquidPaletteTip.hidden = cur.uiStyle !== 'liquid' || cur.themePalette !== 'classic';
+    };
     const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');
     const syncUiStyleChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
@@ -994,12 +1000,14 @@ function openSettingsModal() {
             if ((style !== 'classic' && style !== 'liquid') || cur.uiStyle === style) return;
             cur.uiStyle = style;
             syncUiStyleChips();
+            syncLiquidPaletteTip();
             syncOpenPanelUiStyle();
             await _callbacks.onMutation({ save: true, uiOnly: true });
         });
     });
 
     const syncThemeChips = () => {
+        syncLiquidPaletteTip();
         const cur = _callbacks?.getState?.()?.settings || settings;
         modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-theme-palette') === (cur.themePalette || 'classic'));

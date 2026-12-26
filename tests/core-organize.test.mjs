@@ -1570,3 +1570,16 @@ test('interface style defaults and resets to classic, and survives portable back
     assert.equal(importConfigData(settings, { groups: [], uiStyle: 'invalid' }).ok, true);
     assert.equal(settings.uiStyle, 'classic');
 });
+
+test('atmosphere palettes retain their ids and appearance mode across config backups', () => {
+    for (const themePalette of ['mist-blue', 'sage-green']) {
+        for (const themeMode of ['light', 'dark']) {
+            const backup = exportConfigData({ themePalette, themeMode, uiStyle: 'liquid' });
+            const settings = normalizeSettings(null);
+            assert.equal(importConfigData(settings, JSON.stringify(backup)).ok, true);
+            assert.equal(settings.themePalette, themePalette);
+            assert.equal(settings.themeMode, themeMode);
+            assert.equal(settings.uiStyle, 'liquid');
+        }
+    }
+});
