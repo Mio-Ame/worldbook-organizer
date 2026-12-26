@@ -1525,8 +1525,11 @@ test('batch import skips per-book directory fetch when existingNames are prefetc
         assert.equal(repickBtn.hidden, false, 'repick button visible after completion');
         assert.equal(closeBtn.hidden, false, 'close button visible after completion');
 
+        assert.equal(dlg.modal.querySelector('[data-batch-import-undo-row]'), null, 'no floating undo row above footer divider');
+        const footerEl = dlg.modal.querySelector('[data-batch-import-footer]');
+        assert.equal(footerEl.classList.contains('is-triple'), true, 'footer switches to 3-column layout when undoable items exist');
         const footerButtons = [...dlg.modal.querySelectorAll('.wbo-modal-footer.wbo-footer-pair > .wbo-btn:not([hidden])')];
-        assert.deepEqual(footerButtons.map((b) => b.textContent.trim()), ['重新选取文件', '关闭']);
+        assert.deepEqual(footerButtons.map((b) => b.textContent.trim()), ['撤销导入', '重新选取', '关闭']);
 
         repickBtn.click();
         assert.equal(repickCount, 1, 'clicking repick triggers file picker callback');
@@ -1605,4 +1608,69 @@ test('deleteWorldbooksFromHost batch (>1) deletes serially via POST, cleans memo
         { done: 2, total: 3, currentName: 'DelB' },
         { done: 3, total: 3, currentName: 'DelC' },
     ]);
+});
+
+test('batch import footer uses 2-column symmetric layout when no undoable items exist and after undo completes', async () => {
+    const dom = installMockNativeFilterDom();
+    try {
+        const panel = await import('../src/panel-window.js');
+        const settings = normalizeSettings({ groups: [], assignments: {} });
+        panel.bindPanelCallbacks({
+            getState: () => ({ settings }),
+            onMutation: async () => {},
+        });
+
+        // Case 1: all skipped -> no undoable items -> 2 columns (重新选取 | 关闭)
+        const dlgSkip = await openBatchWorldbookImportDialog([
+            new File([JSON.stringify(book('DupBook'))], 'DupBook.json', { type: 'application/json' }),
+        ], {
+            fetchExistingNames: async () => ['DupBook'],
+            saveWorldbook: async () => ({ ok: true, name: 'DupBook' }),
+            flushRefresh: async () => {},
+            yieldBetween: false,
+        });
+        dlgSkip.modal.querySelector('[data-batch-import-policy]').value = 'skip';
+        dlgSkip.modal.querySelector('[data-batch-import-start]').click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        const skipFooter = dlgSkip.modal.querySelector('[data-batch-import-footer]');
+        assert.equal(skipFooter.classList.contains('is-triple'), false, 'footer stays 2-column when nothing to undo');
+        const skipBtns = [...skipFooter.querySelectorAll('> .wbo-btn:not([hidden])')];
+        assert.deepEqual(skipBtns.map((b) => b.textContent.trim()), ['重新选取', '关闭']);
+        panel.closeSubModal({ all: true, force: true });
+
+        // Case 2: created books -> 3 columns, then after undo -> collapses cleanly to 2 columns
+        const dlgUndo = await openBatchWorldbookImportDialog([
+            new File([JSON.stringify(book('UndoLayoutBook'))], 'UndoLayoutBook.json', { type: 'application/json' }),
+        ], {
+            fetchExistingNames: async () => [],
+            saveWorldbook: async (name) => ({ ok: true, name }),
+            deleteWorldbooks: async (names) => ({ deleted: [...names], failed: [] }),
+            flushRefresh: async () => {},
+            confirmDialog: async () => true,
+            yieldBetween: false,
+        });
+        dlgUndo.modal.querySelector('[data-batch-import-start]').click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        const undoFooter = dlgUndo.modal.querySelector('[data-batch-import-footer]');
+        assert.equal(undoFooter.classList.contains('is-triple'), true);
+        assert.deepEqual(
+            [...undoFooter.querySelectorAll('> .wbo-btn:not([hidden])')].map((b) => b.textContent.trim()),
+            ['撤销导入', '重新选取', '关闭'],
+        );
+
+        dlgUndo.modal.querySelector('[data-batch-import-undo]').click();
+        await new Promise((r) => setTimeout(r, 30));
+
+        assert.equal(undoFooter.classList.contains('is-triple'), false, 'footer returns to 2-column after undo');
+        assert.deepEqual(
+            [...undoFooter.querySelectorAll('> .wbo-btn:not([hidden])')].map((b) => b.textContent.trim()),
+            ['重新选取', '关闭'],
+        );
+    } finally {
+        const panel = await import('../src/panel-window.js');
+        panel.closeSubModal({ all: true, force: true });
+        dom.restore();
+    }
 });

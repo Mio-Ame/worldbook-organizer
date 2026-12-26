@@ -83,7 +83,7 @@ import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token
 import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
-import { createManagerDialogs } from './panel-manager-dialogs.js';
+import { createManagerDialogs, deleteGroupRecordsOnly } from './panel-manager-dialogs.js';
 import { exportBatchWorldbooks, openBatchWorldbookImportDialog } from './batch-worldbook-io.js';
 import { wboIcon } from './icons.js';
 
@@ -113,6 +113,7 @@ let _syncFloatingGroupManager = null;
 
 /** @type {Set<string>} */
 const _batchSelected = new Set();
+const _batchSelectedEmptyGroups = new Set();
 
 /** @type {Map<string, string[]>} */
 const _renderedGroupBooksMap = new Map();
@@ -156,6 +157,8 @@ const {
     destroyAllPreviewControllers,
     getRenderedGroupBookNames,
     getVisibleBatchSelectedNames,
+    getVisibleBatchSelectedEmptyGroupIds,
+    isRenderedEmptyCustomGroup,
     hasAnyDirtyPreviewEditor,
     invalidatePreviewCache,
     isEntryGroupingAvailable,
@@ -173,6 +176,7 @@ const {
     CURRENT_CHAR_BOOK_SECTION_ID,
     _activePreviewControllers,
     _batchSelected,
+    _batchSelectedEmptyGroups,
     _managerRowQueue,
     _renderedGroupBooksMap,
     closeManagerModal,
@@ -512,6 +516,7 @@ function closeManagerModal() {
     _lastModalListSig = null;
     _batchMode = false;
     _batchSelected.clear();
+    if (typeof _batchSelectedEmptyGroups !== 'undefined') _batchSelectedEmptyGroups.clear();
     _renderedGroupBooksMap.clear();
     _previewCache.clear();
     _hasPendingPinResort = false;
@@ -1278,6 +1283,7 @@ function openManagerModal() {
                 if (activeDrag.bookNames.length > 1) {
                     cancelBatchSelectionDomSync();
                     _batchSelected.clear();
+                    _batchSelectedEmptyGroups.clear();
                 }
                 await _callbacks.onMutation({ save: true });
                 const targetName = targetGroupId === SPECIAL_GROUPS.UNGROUPED
@@ -1581,7 +1587,10 @@ function openManagerModal() {
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('切换批量模式'))) return;
                 cancelBatchSelectionDomSync();
                 _batchMode = !_batchMode;
-                if (!_batchMode) _batchSelected.clear();
+                if (!_batchMode) {
+                    _batchSelected.clear();
+                    _batchSelectedEmptyGroups.clear();
+                }
                 _lastModalListSig = null;
                 syncBatchBarUi();
                 renderManagerGroupsListOnly();
@@ -1590,9 +1599,18 @@ function openManagerModal() {
             case 'toggle-batch-group': {
                 const groupEl = target.closest('.wbo-group[data-group-id]');
                 if (!groupEl) return;
+                const gid = groupEl.getAttribute('data-group-id') || '';
                 const names = getRenderedGroupBookNames(groupEl);
-                if (names.length === 0) return;
                 const cb = target instanceof HTMLInputElement ? target : groupEl.querySelector('.wbo-batch-group-check');
+                if (names.length === 0) {
+                    if (!isRenderedEmptyCustomGroup(gid)) return;
+                    const nextChecked = cb instanceof HTMLInputElement ? cb.checked : !_batchSelectedEmptyGroups.has(gid);
+                    if (nextChecked) _batchSelectedEmptyGroups.add(gid);
+                    else _batchSelectedEmptyGroups.delete(gid);
+                    if (cb instanceof HTMLInputElement) cb.checked = nextChecked;
+                    syncBatchBarUi();
+                    break;
+                }
                 const nextChecked = cb instanceof HTMLInputElement ? cb.checked : !names.every((n) => _batchSelected.has(n));
                 for (const n of names) {
                     if (nextChecked) _batchSelected.add(n);
@@ -1705,7 +1723,31 @@ function openManagerModal() {
             }
             case 'batch-ungroup': {
                 const selectedBooks = getVisibleBatchSelectedNames();
-                if (selectedBooks.length === 0) { syncBatchBarUi(); break; }
+                const assignedGroupIds = new Set(Object.values(settings.assignments || {}).filter(Boolean));
+                const selectedEmptyGroupIds = getVisibleBatchSelectedEmptyGroupIds().filter(
+                    (gid) => (settings.groups || []).some((g) => g.id === gid) && !assignedGroupIds.has(gid),
+                );
+                if (selectedBooks.length === 0 && selectedEmptyGroupIds.length === 0) { syncBatchBarUi(); break; }
+                if (selectedBooks.length === 0 && selectedEmptyGroupIds.length > 0) {
+                    const { removedNames } = deleteGroupRecordsOnly(settings, selectedEmptyGroupIds, {
+                        pushUndo: true,
+                        undoLabel: '解散空分组',
+                    });
+                    cancelBatchSelectionDomSync();
+                    _batchSelectedEmptyGroups.clear();
+                    await _callbacks.onMutation({ save: true });
+                    showToast(
+                        removedNames.length > 0 ? 'success' : 'info',
+                        removedNames.length > 0 ? `已解散 ${removedNames.length} 个空分组` : '未找到可解散的空分组',
+                    );
+                    break;
+                }
+                if (selectedEmptyGroupIds.length > 0) {
+                    pushUndoSnapshot(settings, {
+                        count: selectedBooks.length + selectedEmptyGroupIds.length,
+                        label: '解除分组并解散空分组',
+                    });
+                }
                 let ungroupedCount = 0;
                 for (const name of selectedBooks) {
                     let changedThis = false;
@@ -1732,18 +1774,55 @@ function openManagerModal() {
                     }
                     if (changedThis) ungroupedCount += 1;
                 }
+                let dissolvedCount = 0;
+                if (selectedEmptyGroupIds.length > 0) {
+                    const { removedNames } = deleteGroupRecordsOnly(settings, selectedEmptyGroupIds, { pushUndo: false });
+                    dissolvedCount = removedNames.length;
+                }
                 cancelBatchSelectionDomSync();
                 _batchSelected.clear();
+                _batchSelectedEmptyGroups.clear();
                 await _callbacks.onMutation({ save: true });
-                showToast(
-                    ungroupedCount > 0 ? 'success' : 'info',
-                    ungroupedCount > 0 ? `已解除 ${ungroupedCount} 本世界书的分组` : '选中的世界书原本就未分组',
-                );
+                if (dissolvedCount > 0) {
+                    showToast(
+                        'success',
+                        ungroupedCount > 0
+                            ? `已解除 ${ungroupedCount} 本世界书的分组，并解散 ${dissolvedCount} 个空分组`
+                            : `选中的世界书原本就未分组，已解散 ${dissolvedCount} 个空分组`,
+                    );
+                } else {
+                    showToast(
+                        ungroupedCount > 0 ? 'success' : 'info',
+                        ungroupedCount > 0 ? `已解除 ${ungroupedCount} 本世界书的分组` : '选中的世界书原本就未分组',
+                    );
+                }
                 break;
             }
             case 'batch-delete': {
                 const books = getVisibleBatchSelectedNames();
-                if (books.length > 0) await confirmAndDeleteWorldbooks(books);
+                if (books.length > 0) {
+                    await confirmAndDeleteWorldbooks(books);
+                    break;
+                }
+                const assignedGroupIds = new Set(Object.values(settings.assignments || {}).filter(Boolean));
+                const selectedEmptyGroupIds = getVisibleBatchSelectedEmptyGroupIds().filter(
+                    (gid) => (settings.groups || []).some((g) => g.id === gid) && !assignedGroupIds.has(gid),
+                );
+                if (selectedEmptyGroupIds.length > 0) {
+                    const { removedNames } = deleteGroupRecordsOnly(settings, selectedEmptyGroupIds, {
+                        pushUndo: true,
+                        undoLabel: '解散空分组',
+                    });
+                    cancelBatchSelectionDomSync();
+                    _batchSelectedEmptyGroups.clear();
+                    await _callbacks.onMutation({ save: true });
+                    showToast(
+                        removedNames.length > 0 ? 'success' : 'info',
+                        removedNames.length > 0 ? `已解散 ${removedNames.length} 个空分组` : '未找到可解散的空分组',
+                    );
+                } else {
+                    syncBatchBarUi();
+                }
                 break;
             }
             case 'delete-single-book': {

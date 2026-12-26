@@ -873,6 +873,15 @@
     color: var(--wbo-liquid-accent) !important;
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
 }
+.wbo-modal.wbo-ui-liquid .wbo-modal-footer.wbo-batch-import-footer > .wbo-btn {
+    min-height: 36px;
+    border-radius: var(--wbo-r-control) !important;
+    white-space: nowrap;
+}
+.wbo-modal.wbo-ui-liquid input[type="checkbox"].wbo-batch-check:disabled {
+    opacity: 0.36 !important;
+    cursor: not-allowed !important;
+}
 .wbo-modal.wbo-ui-liquid .wbo-pinned-tabs-bar {
     border-bottom-color: var(--wbo-liquid-hairline) !important;
 }

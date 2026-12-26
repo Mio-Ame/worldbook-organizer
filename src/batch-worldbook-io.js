@@ -1330,11 +1330,9 @@ export async function openBatchWorldbookImportDialog(files, {
                 <summary class="wbo-batch-io-details-summary" data-batch-import-details-summary>查看导入明细</summary>
                 <ol class="wbo-batch-io-results" data-batch-import-results></ol>
             </details>
-            <div class="wbo-batch-import-undo-row" data-batch-import-undo-row hidden>
-                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-batch-import-undo hidden>撤销本次导入</button>
-            </div>
-            <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" data-batch-import-repick${repickHiddenAttr}>重新选取文件</button>
+            <div class="wbo-modal-footer wbo-footer-pair wbo-batch-import-footer" data-batch-import-footer>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-batch-import-undo hidden>撤销导入</button>
+                <button type="button" class="wbo-btn" data-batch-import-repick${repickHiddenAttr}>重新选取</button>
                 <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${startButtonAttrs}>开始导入</button>
             </div>
@@ -1355,11 +1353,17 @@ export async function openBatchWorldbookImportDialog(files, {
             completedSummary = null;
         },
     });
+    const footer = modal.querySelector('[data-batch-import-footer]');
     const start = modal.querySelector('[data-batch-import-start]');
     const close = modal.querySelector('[data-batch-import-close]');
     const repickBtn = modal.querySelector('[data-batch-import-repick]');
-    const undoRow = modal.querySelector('[data-batch-import-undo-row]');
     const undoBtn = modal.querySelector('[data-batch-import-undo]');
+    const syncFooterLayout = () => {
+        if (!footer) return;
+        const visibleCount = [undoBtn, repickBtn, close, start].filter((btn) => btn && !btn.hidden).length;
+        footer.classList.toggle('is-triple', visibleCount >= 3);
+    };
+    syncFooterLayout();
     const formCard = modal.querySelector('[data-batch-import-form]');
     const progress = modal.querySelector('[data-batch-import-progress]');
     const details = modal.querySelector('[data-batch-import-details]');
@@ -1465,8 +1469,8 @@ export async function openBatchWorldbookImportDialog(files, {
                 const hideUndo = undoCompleted || createdBooks.length === 0;
                 undoBtn.disabled = undoCompleted;
                 undoBtn.hidden = hideUndo;
-                if (undoRow) undoRow.hidden = hideUndo;
             }
+            syncFooterLayout();
         }
     });
     start?.addEventListener('click', async () => {
@@ -1482,11 +1486,11 @@ export async function openBatchWorldbookImportDialog(files, {
             start.disabled = true;
             close.disabled = true;
             if (undoBtn) undoBtn.hidden = true;
-            if (undoRow) undoRow.hidden = true;
             if (repickBtn) {
                 repickBtn.hidden = true;
                 repickBtn.disabled = true;
             }
+            syncFooterLayout();
             if (formCard) formCard.hidden = true;
             progress.hidden = false;
             if (details) details.hidden = true;
@@ -1615,8 +1619,8 @@ export async function openBatchWorldbookImportDialog(files, {
                 const hideUndo = !(createdBooks.length > 0 && !undoCompleted);
                 undoBtn.hidden = hideUndo;
                 undoBtn.disabled = undoCompleted;
-                if (undoRow) undoRow.hidden = hideUndo;
             }
+            syncFooterLayout();
         }
     });
     return { overlay, modal };

@@ -39,6 +39,7 @@ export function createManagerList(panel, {
     CURRENT_CHAR_BOOK_SECTION_ID,
     _activePreviewControllers,
     _batchSelected,
+    _batchSelectedEmptyGroups = new Set(),
     _managerRowQueue,
     _renderedGroupBooksMap,
     closeManagerModal,
@@ -47,6 +48,7 @@ export function createManagerList(panel, {
 }) {
     let batchSelectionSyncGen = 0;
     let batchSelectionSyncFrame = 0;
+    const _renderedEmptyCustomGroupIds = new Set();
 
     function cancelBatchSelectionDomSync() {
         batchSelectionSyncGen += 1;
@@ -372,6 +374,7 @@ export function createManagerList(panel, {
         canMoveUp,
         canMoveDown,
         books,
+        totalBookCount = books.length,
         activeGlobals,
         currentEditor,
         embeddedMatchSet = null,
@@ -446,13 +449,21 @@ export function createManagerList(panel, {
             ? `<div class="wbo-group-body${pendingRows ? ' wbo-group-body-deferred' : ''}"${pendingRows ? ` data-wbo-defer-group="${esc(id)}"` : ''}>${visibleBooks.map((book) => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`
             : '<div class="wbo-group-body wbo-empty-hint">暂无世界书，可直接拖动世界书到此处</div>';
 
+        const isEmptyCustomGroup = Boolean(isCustom && totalBookCount === 0);
+        if (isEmptyCustomGroup) _renderedEmptyCustomGroupIds.add(id);
         const groupSelectedCount = panel.batchMode
             ? books.reduce((acc, b) => acc + (_batchSelected.has(b.realName) ? 1 : 0), 0)
             : 0;
-        const groupAllSelected = books.length > 0 && groupSelectedCount === books.length;
-        const groupPartialSelected = groupSelectedCount > 0 && groupSelectedCount < books.length;
+        const groupAllSelected = isEmptyCustomGroup
+            ? _batchSelectedEmptyGroups.has(id)
+            : (books.length > 0 && groupSelectedCount === books.length);
+        const groupPartialSelected = !isEmptyCustomGroup && groupSelectedCount > 0 && groupSelectedCount < books.length;
+        const groupCheckDisabled = !isEmptyCustomGroup && books.length === 0;
+        const groupCheckTitle = isEmptyCustomGroup
+            ? '勾选或取消勾选此空分组（可批量解散）'
+            : (groupCheckDisabled ? '当前分组暂无世界书' : '全选或取消全选本组世界书');
         const batchGroupCheckHtml = panel.batchMode
-            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}" title="全选或取消全选本组世界书"${books.length === 0 ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`
+            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}"${isEmptyCustomGroup ? ' data-empty-custom-group="1"' : ''} title="${esc(groupCheckTitle)}"${groupCheckDisabled ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`
             : '';
 
         const showTitleDot = id !== SPECIAL_GROUPS.PINNED && !String(name || '').trim().startsWith('★');
@@ -719,6 +730,10 @@ export function createManagerList(panel, {
         return _renderedGroupBooksMap.get(gid) || [];
     }
 
+    function isRenderedEmptyCustomGroup(gid) {
+        return Boolean(gid && _renderedEmptyCustomGroupIds.has(gid));
+    }
+
     function pruneBatchSelectionToVisible() {
         const visible = new Set();
         for (const names of _renderedGroupBooksMap.values()) {
@@ -731,12 +746,23 @@ export function createManagerList(panel, {
                 removed += 1;
             }
         }
+        for (const gid of [..._batchSelectedEmptyGroups]) {
+            if (!_renderedEmptyCustomGroupIds.has(gid)) {
+                _batchSelectedEmptyGroups.delete(gid);
+                removed += 1;
+            }
+        }
         return removed;
     }
 
     function getVisibleBatchSelectedNames() {
         if (pruneBatchSelectionToVisible() > 0) syncBatchBarUi();
         return [..._batchSelected];
+    }
+
+    function getVisibleBatchSelectedEmptyGroupIds() {
+        if (pruneBatchSelectionToVisible() > 0) syncBatchBarUi();
+        return [..._batchSelectedEmptyGroups];
     }
 
     /**
@@ -759,23 +785,47 @@ export function createManagerList(panel, {
         if (batchBtn) batchBtn.classList.toggle('is-active', panel.batchMode);
         if (batchBar instanceof HTMLElement) batchBar.hidden = !panel.batchMode;
         const count = _batchSelected.size;
-        if (countEl) countEl.textContent = `已选 ${count} 本`;
+        const emptyGroupCount = _batchSelectedEmptyGroups.size;
+        const onlyEmptyGroupsSelected = count === 0 && emptyGroupCount > 0;
+        if (countEl) {
+            if (count > 0 && emptyGroupCount > 0) {
+                countEl.textContent = `已选 ${count} 本 · ${emptyGroupCount} 个空分组`;
+            } else if (onlyEmptyGroupsSelected) {
+                countEl.textContent = `已选 ${emptyGroupCount} 个空分组`;
+            } else {
+                countEl.textContent = `已选 ${count} 本`;
+            }
+        }
         if (stitchPairBtn instanceof HTMLElement) stitchPairBtn.hidden = count !== 2;
         if (comparePairBtn instanceof HTMLElement) comparePairBtn.hidden = count !== 2;
         if (batchBar instanceof HTMLElement) batchBar.classList.toggle('has-pair-actions', panel.batchMode && count === 2);
 
         const allVisibleNames = new Set();
         overlay.querySelectorAll('#wbo-mgr-groups-list .wbo-group[data-group-id]').forEach((groupEl) => {
+            const gid = groupEl.getAttribute('data-group-id') || '';
             const names = getRenderedGroupBookNames(groupEl);
             for (const n of names) allVisibleNames.add(n);
             const grpCheck = groupEl.querySelector('.wbo-batch-group-check');
             if (grpCheck instanceof HTMLInputElement) {
-                const selectedInGroup = names.filter((n) => _batchSelected.has(n)).length;
-                const isAll = names.length > 0 && selectedInGroup === names.length;
-                const isPartial = selectedInGroup > 0 && selectedInGroup < names.length;
-                grpCheck.checked = isAll;
-                grpCheck.indeterminate = isPartial;
-                if (isPartial) grpCheck.setAttribute('data-batch-indeterminate', '1'); else grpCheck.removeAttribute('data-batch-indeterminate');
+                if (_renderedEmptyCustomGroupIds.has(gid)) {
+                    grpCheck.disabled = false;
+                    grpCheck.checked = _batchSelectedEmptyGroups.has(gid);
+                    grpCheck.indeterminate = false;
+                    grpCheck.removeAttribute('data-batch-indeterminate');
+                } else if (names.length === 0) {
+                    grpCheck.disabled = true;
+                    grpCheck.checked = false;
+                    grpCheck.indeterminate = false;
+                    grpCheck.removeAttribute('data-batch-indeterminate');
+                } else {
+                    const selectedInGroup = names.filter((n) => _batchSelected.has(n)).length;
+                    const isAll = selectedInGroup === names.length;
+                    const isPartial = selectedInGroup > 0 && selectedInGroup < names.length;
+                    grpCheck.disabled = false;
+                    grpCheck.checked = isAll;
+                    grpCheck.indeterminate = isPartial;
+                    if (isPartial) grpCheck.setAttribute('data-batch-indeterminate', '1'); else grpCheck.removeAttribute('data-batch-indeterminate');
+                }
             }
         });
 
@@ -792,8 +842,14 @@ export function createManagerList(panel, {
             toggleAllBtn.title = isFiltered ? '全选当前筛选结果' : '全选当前列表';
         }
         if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = count === 0;
-        if (ungroupBtn instanceof HTMLButtonElement) ungroupBtn.disabled = count === 0;
-        if (delBtn instanceof HTMLButtonElement) delBtn.disabled = count === 0;
+        if (ungroupBtn instanceof HTMLButtonElement) {
+            ungroupBtn.disabled = count === 0 && emptyGroupCount === 0;
+            ungroupBtn.textContent = onlyEmptyGroupsSelected ? '解散空分组' : '解除分组';
+            ungroupBtn.title = onlyEmptyGroupsSelected
+                ? '批量解散选中的空分组（不含世界书，支持撤销）'
+                : '解除选中世界书的自定义分组，恢复到未分组';
+        }
+        if (delBtn instanceof HTMLButtonElement) delBtn.disabled = count === 0 && emptyGroupCount === 0;
         if (exportBtn instanceof HTMLButtonElement) {
             exportBtn.hidden = !panel.batchMode;
             exportBtn.disabled = count === 0;
@@ -1129,6 +1185,7 @@ export function createManagerList(panel, {
         // WHY: a new empty list has no scroll anchor; reading scrollTop here forced header layout before row insertion.
         const prevScroll = listEl.childElementCount > 0 ? scrollHost.scrollTop : 0;
         _renderedGroupBooksMap.clear();
+        _renderedEmptyCustomGroupIds.clear();
         // 旧一轮的占位/队列全部作废（H3）：新 DOM 只能由本轮重新登记。
         _managerRowQueue.reset();
         const hasCustomGroups = classification.customGroups.length > 0;
@@ -1167,6 +1224,7 @@ export function createManagerList(panel, {
                     hiddenInGlobal: globalHiddenSet.has(sec.id),
                     hiddenInEditor: editorHiddenSet.has(sec.id),
                     books,
+                    totalBookCount: sec.books.length,
                 });
                 return;
             }
@@ -1359,6 +1417,7 @@ export function createManagerList(panel, {
                 canMoveUp: Boolean(bnd?.canMoveUp),
                 canMoveDown: Boolean(bnd?.canMoveDown),
                 books: spec.books,
+                totalBookCount: spec.totalBookCount ?? spec.books.length,
                 activeGlobals,
                 currentEditor,
                 embeddedMatchSet,
@@ -1402,6 +1461,8 @@ export function createManagerList(panel, {
         destroyAllPreviewControllers,
         getRenderedGroupBookNames,
         getVisibleBatchSelectedNames,
+        getVisibleBatchSelectedEmptyGroupIds,
+        isRenderedEmptyCustomGroup,
         cancelBatchSelectionDomSync,
         hasAnyDirtyPreviewEditor,
         invalidatePreviewCache,
