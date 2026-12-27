@@ -2337,18 +2337,19 @@ function rememberDropdownPill(role, gid) {
  * Synchronously assert our custom optgroups on the worldbook editor before opening.
  */
 function syncEditorBeforeOpen() {
-    if (_isApplying || !_latestClassification || !_latestSettings) return;
+    if (_isApplying || !_latestClassification || !_latestSettings) return false;
     const selectEl = document.getElementById('world_editor_select');
-    if (!selectEl) return;
+    if (!selectEl) return false;
     const hasForeign = Boolean(selectEl.querySelector('optgroup:not([data-wbo-group])'));
     if (!hasForeign) {
         const curSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor');
-        if (curSig === _lastEditorSignature) return;
+        if (curSig === _lastEditorSignature) return false;
     }
     setIsApplying(true);
     try {
         _lastEditorSignature = null;
         applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true });
+        return true;
     } finally {
         _editorSelectObserver?.takeRecords();
         setIsApplying(false);

@@ -25,6 +25,7 @@ import {
     pushDiagTrace,
     snapshotDiagStage,
 } from './diagnostics.js';
+import { isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
 import {
     ensureDropdownSurface,
     paintDropdownToolbarSurface,
@@ -1277,7 +1278,9 @@ export function enhanceCustomDropdownPopover(containerEl) {
             for (const prop of ['position', 'left', 'top', 'width', 'maxHeight', 'zIndex', 'visibility', 'opacity', 'display']) {
                 panel.style.removeProperty(prop);
             }
-            pushDiagTrace('enh-panel:box=in-flow,' + Math.round(panel.getBoundingClientRect().height));
+            if (isDiagnosticSnapshotEnabled()) {
+                pushDiagTrace('enh-panel:box=in-flow,' + Math.round(panel.getBoundingClientRect().height));
+            }
             return;
         }
         const rect = containerEl.getBoundingClientRect();
@@ -1305,10 +1308,12 @@ export function enhanceCustomDropdownPopover(containerEl) {
         panel.style.visibility = 'visible';
         panel.style.opacity = '1';
         panel.style.display = 'flex';
-        pushDiagTrace('enh-panel:box=' + [left, top, width, panel.getBoundingClientRect().height]
-            .map((value) => Math.round(value)).join(',')
-            + ',rectOk=' + (rectUsable ? 1 : 0)
-            + ',searchBox=' + (searchInput instanceof HTMLElement ? 1 : 0));
+        if (isDiagnosticSnapshotEnabled()) {
+            pushDiagTrace('enh-panel:box=' + [left, top, width, panel.getBoundingClientRect().height]
+                .map((value) => Math.round(value)).join(',')
+                + ',rectOk=' + (rectUsable ? 1 : 0)
+                + ',searchBox=' + (searchInput instanceof HTMLElement ? 1 : 0));
+        }
     };
     /** Books that can actually be picked: the select may have detached hidden options. */
     const searchSelectEl = () => document.getElementById(isGlobalPopover ? 'world_info' : 'world_editor_select');
@@ -1344,24 +1349,31 @@ export function enhanceCustomDropdownPopover(containerEl) {
             return;
         }
         const $jq = globalThis.jQuery;
+        const scheduleHostChange = (fn) => {
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                globalThis.requestAnimationFrame(fn);
+            } else {
+                setTimeout(fn, 0);
+            }
+        };
         if (isGlobalPopover) {
             // Global list: a pick toggles whether the book is active globally, and the panel stays
             // open so several books can be toggled in a row.
             option.selected = !option.selected;
-            if ($jq) $jq(select).trigger('change');
-            else select.dispatchEvent(new Event('change', { bubbles: true }));
             pushDiagTrace('enh-panel:toggle');
             _lastEnhancedSearchTerm = '';
             renderEnhancedSearchPanel(searchInput instanceof HTMLInputElement
                 ? searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
                 : []);
+            scheduleHostChange(() => {
+                if (!select.isConnected) return;
+                if ($jq) $jq(select).trigger('change');
+                else select.dispatchEvent(new Event('change', { bubbles: true }));
+            });
             return;
         }
-        if ($jq) $jq(select).val(option.value).trigger('change');
-        else {
-            select.value = option.value;
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        const nextVal = option.value;
+        select.value = nextVal;
         if (searchInput instanceof HTMLInputElement && searchInput.value) {
             searchInput.value = '';
             searchInput.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1369,6 +1381,14 @@ export function enhanceCustomDropdownPopover(containerEl) {
         removeEnhancedSearchPanel();
         containerEl._wboPopState?.syncSections?.();
         pushDiagTrace('enh-panel:pick');
+        scheduleHostChange(() => {
+            if (!select.isConnected) return;
+            if ($jq) $jq(select).val(nextVal).trigger('change');
+            else {
+                select.value = nextVal;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
     };
     const ensureSearchPanel = () => {
         const existing = getSearchPanel();
@@ -1483,16 +1503,18 @@ export function enhanceCustomDropdownPopover(containerEl) {
         positionEnhancedSearchPanel();
         pushDiagTrace('enh-panel:matches=' + matches.length + ',shown=' + shown.length);
         // Geometry/visibility snapshot: catches "rows exist but are 0px / clipped" regressions.
-        try {
-            const host = findScrollableListEl(optionsHost, containerEl);
-            const rows = [...optionsHost.querySelectorAll('.gr-option')];
-            const visibleRows = rows.filter((row) => row.getClientRects().length > 0).length;
-            pushDiagTrace('enh-metrics:rows=' + rows.length
-                + ',visible=' + visibleRows
-                + ',hostH=' + Math.round(host?.getBoundingClientRect?.().height || 0)
-                + ',panelH=' + Math.round(panel.getBoundingClientRect().height)
-                + ',pageScroll=' + Math.round(globalThis.document?.scrollingElement?.scrollTop || 0));
-        } catch { /* metrics must never break the render */ }
+        if (isDiagnosticSnapshotEnabled()) {
+            try {
+                const host = findScrollableListEl(optionsHost, containerEl);
+                const rows = [...optionsHost.querySelectorAll('.gr-option')];
+                const visibleRows = rows.filter((row) => row.getClientRects().length > 0).length;
+                pushDiagTrace('enh-metrics:rows=' + rows.length
+                    + ',visible=' + visibleRows
+                    + ',hostH=' + Math.round(host?.getBoundingClientRect?.().height || 0)
+                    + ',panelH=' + Math.round(panel.getBoundingClientRect().height)
+                    + ',pageScroll=' + Math.round(globalThis.document?.scrollingElement?.scrollTop || 0));
+            } catch { /* metrics must never break the render */ }
+        }
         snapshotDiagStage('search', optionsHost);
     };
     let _lastEnhancedSearchTerm = '';

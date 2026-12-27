@@ -122,25 +122,35 @@ export function openMobileEditorPickerSheet() {
         if (!triggerEl.isConnected) return;
     }
 
-    syncEditorBeforeOpen();
+    const editorSyncedOnOpen = Boolean(syncEditorBeforeOpen());
 
     if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
         _latestSettings.dropdownCollapsed = {};
     }
 
-    // Build live option list from `#world_editor_select` synced to live `world_names` indices
-    syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
+    // Build live option list from `#world_editor_select` synced to live `world_names` indices.
+    // Reuse the single pass map when available to avoid triple full `<option>` scans on open.
+    const initialSyncedByName = editorSyncedOnOpen
+        ? null
+        : syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
     const optValueByRealName = new Map();
     let sections;
     let currentSelectedVal;
     const bareBooks = [];
-    function readPickerBooks() {
+    function readPickerBooks(preScannedByName = null) {
         optValueByRealName.clear();
-        selectEl.querySelectorAll('option').forEach((opt) => {
-            if (opt.value !== '') {
-                optValueByRealName.set((opt.textContent || '').trim(), opt.value);
+        if (preScannedByName instanceof Map && preScannedByName.size > 0) {
+            for (const [name, opt] of preScannedByName.entries()) {
+                if (opt && opt.value !== '') optValueByRealName.set(name, opt.value);
             }
-        });
+        } else {
+            const opts = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
+            for (const opt of opts) {
+                if (opt.value !== '') {
+                    optValueByRealName.set((opt.textContent || '').trim(), opt.value);
+                }
+            }
+        }
         const currentSelectedOpt = selectEl.selectedOptions?.[0];
         currentSelectedVal = currentSelectedOpt && currentSelectedOpt.value !== '' ? currentSelectedOpt.value : '';
         const currentSelectedName =
@@ -204,7 +214,7 @@ export function openMobileEditorPickerSheet() {
             .filter((sec) => sec.books.length > 0);
 
     }
-    readPickerBooks();
+    readPickerBooks(initialSyncedByName);
     const validIds = new Set(sections.map((s) => s.id));
     let activePillId =
         _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validIds.has(_dropdownMemory.activePillGroupId)
@@ -255,6 +265,11 @@ export function openMobileEditorPickerSheet() {
     let pickerClosed = false;
     const hostDialogLifecycle = new AbortController();
     let rows = null;
+    const sectionRowQueues = new Set();
+    const cancelSectionRowQueues = () => {
+        for (const queue of sectionRowQueues) queue?.cancel?.();
+        sectionRowQueues.clear();
+    };
     let restoreAnchor = null;
     let searchTimer = null;
     const cancelScrollRestore = () => {
@@ -420,6 +435,7 @@ export function openMobileEditorPickerSheet() {
         clearPendingSearchTimers();
         cancelScrollRestore();
         rows?.cancel();
+        cancelSectionRowQueues();
         if (_closeMobileEditorPicker === closePicker) {
             setCloseMobileEditorPicker(null);
         }
@@ -711,6 +727,7 @@ export function openMobileEditorPickerSheet() {
     const renderList = () => {
         if (!listEl || pickerClosed) return;
         rows?.cancel();
+        cancelSectionRowQueues();
         const savedTop = Number(_dropdownMemory.scrollTopByGroup[viewScrollKey()] || 0);
         const restoreAfterRender = () => {
             if (searchQuery.trim()) return;
@@ -719,10 +736,11 @@ export function openMobileEditorPickerSheet() {
         };
         mountedForList = mountedGlobalsForRender();
         editingForList = editingWorldForRender();
+        const pickerBatchSize = isNativeMobileSelectMode() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
             for (const row of added) capTextBadges(row);
             syncMobileEditorCharacterRows(list, added);
-        }, restoreAfterRender);
+        }, restoreAfterRender, { batchSize: pickerBatchSize });
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -923,15 +941,24 @@ export function openMobileEditorPickerSheet() {
         if (listEl && !searchQuery.trim()) {
             _dropdownMemory.scrollTopByGroup[activePillId] = listEl.scrollTop;
         }
-        const $ = globalThis.jQuery;
-        if ($) {
-            $(selectEl).val(val).trigger('change');
-        } else {
-            selectEl.value = val;
-            selectEl.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        selectEl.value = val;
         syncMobileEditorTriggerLabel();
         closePicker();
+        const triggerHostChange = () => {
+            if (!selectEl.isConnected) return;
+            const $ = globalThis.jQuery;
+            if ($) {
+                $(selectEl).val(val).trigger('change');
+            } else {
+                selectEl.value = val;
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        };
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            globalThis.requestAnimationFrame(triggerHostChange);
+        } else {
+            setTimeout(triggerHostChange, 0);
+        }
     };
 
     popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
@@ -1116,6 +1143,11 @@ export function openMobileEditorPickerSheet() {
                         scrollAfterToggle(freshToggle());
                         return;
                     }
+                    secEl._wboSectionRows?.cancel?.();
+                    if (secEl._wboSectionRows) {
+                        sectionRowQueues.delete(secEl._wboSectionRows);
+                        secEl._wboSectionRows = null;
+                    }
                     secEl.classList.add('is-collapsed');
                     bodyNow?.remove();
                 } else {
@@ -1126,7 +1158,7 @@ export function openMobileEditorPickerSheet() {
                         // 「全局世界书」「已收藏」是**合成分组**，不在 sections 里：
                         // 按 sections 取书会得到空数组 → 看起来"点了展不开"（用户 2026-11-30）。
                         // 取不到就回退整表重建，保证一定能展开。
-                        if (!sec || sec.books.length > 24) {
+                        if (!sec) {
                             renderList();
                             capInfo = listEl._wboCapInfo;
                             scrollAfterToggle(freshToggle());
@@ -1134,8 +1166,25 @@ export function openMobileEditorPickerSheet() {
                         }
                         const wrap = document.createElement('div');
                         wrap.className = 'wbo-mp-sec-body';
-                        wrap.innerHTML = (sec.books || []).map((b) => renderMpRowHtml(b)).join('');
-                        secEl.appendChild(wrap);
+                        if (sec.books.length > 24) {
+                            secEl._wboSectionRows?.cancel?.();
+                            const secBatchSize = isNativeMobileSelectMode() ? 20 : 24;
+                            const secQueue = createPickerRows(wrap, 24, (_container, added) => {
+                                for (const row of added) capTextBadges(row);
+                                syncMobileEditorCharacterRows(listEl, added);
+                            }, () => {
+                                sectionRowQueues.delete(secQueue);
+                                if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
+                            }, { batchSize: secBatchSize });
+                            wrap.innerHTML = secQueue.html(sec.books, renderMpRowHtml);
+                            secEl.appendChild(wrap);
+                            secEl._wboSectionRows = secQueue;
+                            sectionRowQueues.add(secQueue);
+                            secQueue.mount();
+                        } else {
+                            wrap.innerHTML = (sec.books || []).map((b) => renderMpRowHtml(b)).join('');
+                            secEl.appendChild(wrap);
+                        }
                     }
                 }
                 toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
@@ -1174,13 +1223,18 @@ export function openMobileEditorPickerSheet() {
                     }
                 } else {
                     ensureEditorOptionAttached(realName);
-                    const liveOpt = Array.from(selectEl.querySelectorAll('option')).find(
-                        (opt) => opt.value !== '' && (opt.textContent || '').trim() === realName,
-                    );
-                    if (liveOpt) {
-                        val = liveOpt.value;
-                    } else if (liveMap.size > 0) {
+                    if (liveMap.size > 0 && liveMap.has(realName)) {
                         val = liveMap.get(realName) ?? '';
+                    } else {
+                        const cachedVal = optValueByRealName.get(realName);
+                        if (cachedVal !== undefined && cachedVal !== '') {
+                            val = cachedVal;
+                        } else {
+                            const liveOpt = Array.from(selectEl.options || selectEl.querySelectorAll('option')).find(
+                                (opt) => opt.value !== '' && (opt.textContent || '').trim() === realName,
+                            );
+                            if (liveOpt) val = liveOpt.value;
+                        }
                     }
                 }
             }
@@ -1211,6 +1265,7 @@ export function openMobileEditorPickerSheet() {
             if (pickerClosed) return;
             clearTimeout(searchTimer);
             rows?.cancel();
+            cancelSectionRowQueues();
             searchQuery = query;
             if (immediate) renderList();
             else searchTimer = setTimeout(renderList, 80);

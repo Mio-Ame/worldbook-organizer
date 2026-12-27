@@ -1127,12 +1127,13 @@ function getLiveWorldIndexMap() {
  * @param {Map<string, HTMLOptionElement> | null} [detachedMap=null]
  */
 function syncSelectOptionsWithLiveWorldNames(selectEl, detachedMap = null) {
-    if (!(selectEl instanceof HTMLSelectElement)) return;
+    if (!(selectEl instanceof HTMLSelectElement)) return new Map();
     const liveIndexMap = getLiveWorldIndexMap();
     const byName = new Map();
     const currentSelectedVal = selectEl.value;
     let clearedSelectedStale = false;
-    for (const opt of Array.from(selectEl.querySelectorAll('option'))) {
+    const optionList = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
+    for (const opt of optionList) {
         if (opt.value === '') continue;
         const name = (opt.textContent || '').trim();
         if (!name) continue;
@@ -1183,6 +1184,7 @@ function syncSelectOptionsWithLiveWorldNames(selectEl, detachedMap = null) {
             }
         }
     }
+    return byName;
 }
 
 /**

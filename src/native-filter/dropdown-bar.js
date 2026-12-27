@@ -145,24 +145,57 @@ function middleEllipsis(text, max = 34) {
     return `${value.slice(0, Math.max(1, max - tail - 1))}…${value.slice(-tail)}`;
 }
 
+let _fitBookLabelCanvasDoc = null;
+let _fitBookLabelCanvasCtx = null;
+
+function getFitBookLabelContext() {
+    if (typeof document === 'undefined') return null;
+    if (_fitBookLabelCanvasDoc === document && _fitBookLabelCanvasCtx) return _fitBookLabelCanvasCtx;
+    _fitBookLabelCanvasDoc = document;
+    _fitBookLabelCanvasCtx = document.createElement('canvas').getContext?.('2d') || null;
+    return _fitBookLabelCanvasCtx;
+}
+
 function fitBookLabels(root, rows) {
     const selector = '[data-wbo-book-label]';
     const labels = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...root.querySelectorAll(selector)];
     if (!labels.length) return;
-    const context = document.createElement('canvas').getContext?.('2d');
+    const context = getFitBookLabelContext();
     if (!context) return;
-    const samples = labels.map((label) => ({ label, width: label.clientWidth, style: getComputedStyle(label) }));
-    for (const { label, width, style } of samples) {
+    // Read phase: one getComputedStyle for shared row font + batch clientWidth reads.
+    const firstStyle = getComputedStyle(labels[0]);
+    context.font = firstStyle.font || `${firstStyle.fontWeight} ${firstStyle.fontSize} ${firstStyle.fontFamily}`;
+    const widths = labels.map((label) => label.clientWidth);
+    // Compute phase: skip non-overflowing labels, binary-search max fitting length otherwise.
+    const updates = [];
+    for (let i = 0; i < labels.length; i++) {
+        const width = widths[i];
         if (width <= 0) continue;
+        const label = labels[i];
         const full = label.dataset.wboBookLabel;
-        context.font = style.font || `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        if (!full) continue;
         let text = full;
-        let limit = full.length;
-        while (limit > 5 && context.measureText(text).width > width) {
-            limit -= 1;
-            text = middleEllipsis(full, limit);
+        if (full.length > 5 && context.measureText(full).width > width) {
+            let lo = 5;
+            let hi = full.length - 1;
+            let best = middleEllipsis(full, 5);
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                const candidate = middleEllipsis(full, mid);
+                if (context.measureText(candidate).width <= width) {
+                    best = candidate;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            text = best;
         }
-        if (label.textContent !== text) label.textContent = text;
+        if (label.textContent !== text) updates.push([label, text]);
+    }
+    // Write phase: batch textContent mutations after all reads complete.
+    for (const [label, text] of updates) {
+        label.textContent = text;
     }
 }
 

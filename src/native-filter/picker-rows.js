@@ -1,6 +1,7 @@
 // One budget across all sections, including bare rows, favorites and search results.
 // Inert markers preserve the insertion point even for sections with no initial rows.
-export function createPickerRows(list, initial, syncRows, onComplete) {
+export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24 } = {}) {
+    const frameLimit = Number.isFinite(batchSize) && batchSize > 0 ? Math.floor(batchSize) : 24;
     let budget = initial;
     const pending = [];
     let frame = null;
@@ -38,7 +39,7 @@ export function createPickerRows(list, initial, syncRows, onComplete) {
         function flushDeferredRows() {
             if (gen !== renderListGen || !list.isConnected) return;
             frame = null;
-            let remaining = 50;
+            let remaining = frameLimit;
             const added = [];
             while (remaining && pending.length) {
                 const item = pending[0];

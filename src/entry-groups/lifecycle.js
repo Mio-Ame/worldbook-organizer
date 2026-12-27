@@ -149,20 +149,16 @@ function syncNativeEditorIntegration() {
     startNativeEditorObserver(scheduleNativeEntrySync);
 }
 
+const NATIVE_ENTRY_SYNC_DEBOUNCE_MS = 40;
+
 function scheduleNativeEntrySync() {
     if (!_initialized) return;
-    if (_mountJob) return;
-    const run = () => {
+    _mountJob?.();
+    const id = setTimeout(() => {
         _mountJob = null;
         if (_initialized) syncNativeEditorIntegration();
-    };
-    if (typeof globalThis.requestAnimationFrame === 'function') {
-        const id = globalThis.requestAnimationFrame(run);
-        _mountJob = () => globalThis.cancelAnimationFrame?.(id);
-    } else {
-        const id = setTimeout(run, 16);
-        _mountJob = () => clearTimeout(id);
-    }
+    }, NATIVE_ENTRY_SYNC_DEBOUNCE_MS);
+    _mountJob = () => clearTimeout(id);
 }
 
 function startNativeEditorObserver(scheduleSync) {

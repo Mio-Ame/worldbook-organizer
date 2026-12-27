@@ -659,6 +659,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             };
             let contentH = 0;
             const unitHeights = [];
+            const unitIsBook = [];
             // Beyond this point neither the first N rows nor the capped height can change.
             const enough = () => contentH >= capPx + rowH && unitHeights.length >= capGroups;
             for (const section of allSections) {
@@ -669,6 +670,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     const h = head.getBoundingClientRect().height;
                     contentH += h;
                     unitHeights.push(h);
+                    unitIsBook.push(false);
                 }
                 if (!sectionExpanded(section)) continue;
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
@@ -679,6 +681,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     const h = child.getBoundingClientRect().height;
                     contentH += h;
                     unitHeights.push(h);
+                    unitIsBook.push(true);
                 }
             }
             contentH = Math.max(0, Math.ceil(contentH));
@@ -773,9 +776,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             info.pxEffective = actualH;
             info.listH = actualH;
             info.heightReapplied = Boolean(heightWrite.reapplied);
+            const diagEnabled = isDiagnosticSnapshotEnabled();
             let visibleUnits = 0;
             let visibleBookRows = 0;
-            {
+            if (diagEnabled) {
                 const listRect = listEl.getBoundingClientRect();
                 let lastUnitBottom = null;
                 for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
@@ -792,6 +796,22 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 info.lastVisibleRowBottom = Math.round(lastUnitBottom ?? listRect.top);
                 info.paddingTop = Math.round(parseFloat(cs.paddingTop) || 0);
                 info.paddingBottom = Math.round(parseFloat(cs.paddingBottom) || 0);
+            } else {
+                let accH = 0;
+                for (let i = 0; i < unitHeights.length; i++) {
+                    const h = unitHeights[i];
+                    if (accH >= actualH) break;
+                    if (accH + h > 0 && accH < actualH) {
+                        visibleUnits++;
+                        if (unitIsBook[i]) visibleBookRows++;
+                    }
+                    accH += h;
+                }
+                info.rowHExact = Number((rowH || 0).toFixed(2));
+                info.listBottom = null;
+                info.lastVisibleRowBottom = null;
+                info.paddingTop = 0;
+                info.paddingBottom = 0;
             }
             info.clampedByContainer = info.clampedByContainer || Math.abs(actualH - px) > 2;
             // W7：同一视图连点标题的 px 序列（诊断直接判极差）。
@@ -823,7 +843,8 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     bodyRendered: Boolean(favSec) || (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
                     neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals'))
                         || (!favSec && Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
-                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height)
+                    bodyH: favBody
+                        ? (diagEnabled ? Math.round(favBody.getBoundingClientRect().height) : Math.max(1, Math.round(rowH)))
                         : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0 ? Math.max(1, Math.round(rowH)) : 0),
                     px: actualH,
                     contentH,
@@ -847,7 +868,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             capTextBadges(listEl);
             if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
-            if (listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
+            if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
                 const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head');
                 updateDropdownInstance(listEl.dataset.wboInstanceRole, {
                     cap: { ...info, N: capGroups },
@@ -944,7 +965,7 @@ function installListScrollAffordance(listEl) {
             return;
         }
         const scrollTop = Math.round(listEl.scrollTop * 10) / 10;
-        if (popover.style.getPropertyValue('--wbo-shared-head-cover')) {
+        if (popover.style.getPropertyValue('--wbo-shared-head-cover') || isNativeMobileSelectMode()) {
             for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
             listEl._wboStickyHeadOcclusion = { enabled: true, strategy: 'solid-heading', scrollTop, clippedBodies: 0, maxClipPx: 0 };
             return;

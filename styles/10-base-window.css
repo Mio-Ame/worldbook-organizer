@@ -1338,6 +1338,8 @@
     text-align: left !important;
     box-shadow: none !important;
     overflow: hidden !important;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 44px;
 }
 
 #wbo-mp-list > .wbo-mp-bare-sec:first-child > .wbo-mp-row:first-child,

@@ -177,7 +177,7 @@ for (const [picker, initial] of [['mobile editor', 24], ['grouped select', 30]])
         queue.cancel();
         assert.equal(next, null);
         stale();
-        assert.deepEqual(appended, [50, 50]);
+        assert.deepEqual(appended, [24, 24]);
         assert.deepEqual(synced, appended);
         assert.equal(queue.pending, false);
     });
