@@ -556,9 +556,18 @@ export function enhanceCustomDropdownPopover(containerEl) {
         });
     }
 
+    const bareRows = new Set(bareEditorItems);
+    const placeholderRows = new Set(placeholders);
+    const bareCounts = new Map();
+    if (isGlobalPopover) {
+        for (const row of bareEditorItems) {
+            const id = bareEditorMeta.get(row)?.groupId;
+            bareCounts.set(id, (bareCounts.get(id) || 0) + 1);
+        }
+    }
     const orderedSections = orderSectionsForExternalDropdown(_latestClassification.orderedSections || []).filter(
         (sec) => (bucketByGroup.get(sec.id)?.length || 0) > 0
-            || (isGlobalPopover && bareEditorItems.some((row) => bareEditorMeta.get(row)?.groupId === sec.id)),
+            || (isGlobalPopover && bareCounts.has(sec.id)),
     );
     const initialPopPinned = (_latestSettings.pinnedBooks || []).length;
     if (useEnhancedStyle) optionsHost.querySelectorAll(ENHANCED_POPOVER_SELECTORS.groupLabelSelector).forEach((el) => el.remove());
@@ -801,6 +810,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             }
         }
     }
+    const mountedRows = new Set(mountedGlobalOptions);
     if (mountedGlobalOptions.length >= (isGlobalPopover ? 1 : 3)) {
         globalsSectionEl = document.createElement('div');
         globalsSectionEl.className = 'wbo-pop-section';
@@ -935,7 +945,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             if (node === charRow) return 'charBook';
             const group = node.getAttribute?.('data-wbo-dd-group');
             if (group) return group === EDITOR_GLOBALS_GROUP_ID ? 'globals' : group === SPECIAL_GROUPS.PINNED ? 'pinned' : 'group';
-            if (placeholders.includes(node)) return 'ph';
+            if (placeholderRows.has(node)) return 'ph';
             return node.classList?.contains('gr-option') ? 'row' : 'other';
         });
         pushDiagTrace('enh-order:' + orderTokens.join('>'));
@@ -978,8 +988,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
     };
     placeBareGlobals();
     const placeScriptPins = () => {
-        const anchor = [...optionsHost.children].find((node) => !placeholders.includes(node)
-            && (!bareEditorItems.includes(node) || mountedGlobalOptions.includes(node))) || null;
+        const anchor = [...optionsHost.children].find((node) => !placeholderRows.has(node)
+            && (!bareRows.has(node) || mountedRows.has(node))) || null;
         for (const row of barePinnedOptions) {
             if (anchor) optionsHost.insertBefore(row, anchor);
             else optionsHost.appendChild(row);
@@ -1099,7 +1109,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 const text = _latestClassification.byName.get(name)?.searchableText || name.toLowerCase();
                 o.classList.toggle('wbo-pop-search-hidden', !searchTerms.every((term) => text.includes(term)));
             }
-            if (mountedGlobalOptions.includes(o) || (searching && !isGlobalPopover)) {
+            if (mountedRows.has(o) || (searching && !isGlobalPopover)) {
                 o.classList.remove('wbo-dd-pin-hidden');
             } else if (isPinFilter) {
                 const name = getOptionText(o);
@@ -1728,7 +1738,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 ...orderedSections.map((sec) => ({
                     id: sec.id,
                     label: `${sec.name} ${(bucketByGroup.get(sec.id) || []).length + (isGlobalPopover
-                        ? bareEditorItems.filter((el) => bareEditorMeta.get(el)?.groupId === sec.id).length : 0)}`,
+                        ? (bareCounts.get(sec.id) || 0) : 0)}`,
                 })),
             ],
             activePillGroupId,
@@ -1742,7 +1752,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         for (const evtName of ['mousedown', 'touchstart']) {
             filterBar.addEventListener(evtName, (ev) => {
                 ev.stopPropagation();
-            });
+            }, { passive: true });
         }
         filterBar.addEventListener('click', (ev) => {
             ev.stopPropagation();

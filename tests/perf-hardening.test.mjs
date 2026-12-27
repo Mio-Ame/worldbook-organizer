@@ -54,3 +54,10 @@ test('shared binding cache handles in-place edits, renames, duplicates and remov
     input.worldNamesSet.delete('B');
     assert.equal(read(input).has('B'), false);
 });
+
+test('enhanced group counts and row membership avoid nested scans', () => {
+    const js = source('native-filter/enhanced-popover');
+    assert.doesNotMatch(js, /mountedGlobalOptions\.includes|bareEditorItems\.(?:includes|some|filter)/);
+    assert.match(js, /bareCounts.get\(sec.id\)/);
+    assert.match(js, /mountedRows.has\(o\)/);
+});
