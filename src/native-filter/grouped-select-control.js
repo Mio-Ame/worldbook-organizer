@@ -222,6 +222,7 @@ export function attachGroupedSelectControl(
             return;
         }
         closeAllOpenWorldDropdowns({ except: role });
+        flushPinDirtyOnClose({ beforeOpen: true });
 
         const groupOptions = {
             currentAvatar,

@@ -158,6 +158,9 @@ function getFitBookLabelContext() {
     return _fitBookLabelCanvasCtx;
 }
 
+const labelMetrics = new WeakMap();
+let lastCanvasFont;
+
 function fitBookLabels(root, rows) {
     const selector = '[data-wbo-book-label]';
     const labels = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...root.querySelectorAll(selector)];
@@ -166,11 +169,28 @@ function fitBookLabels(root, rows) {
     if (!context) return;
     // Read phase: one getComputedStyle for shared row font + batch clientWidth reads.
     const firstStyle = getComputedStyle(labels[0]);
-    context.font = firstStyle.font || `${firstStyle.fontWeight} ${firstStyle.fontSize} ${firstStyle.fontFamily}`;
+    const requested = firstStyle.font || `${firstStyle.fontWeight} ${firstStyle.fontSize} ${firstStyle.fontFamily}`;
+    if (lastCanvasFont?.context !== context || lastCanvasFont.requested !== requested) {
+        context.font = requested;
+        lastCanvasFont = { context, requested };
+    }
     const widths = labels.map((label) => label.clientWidth);
     const font = context.font;
     const epoch = root._wboTypographyEpoch;
     const ready = document.fonts?.status !== 'loading';
+    let metrics = labelMetrics.get(root);
+    if (!ready || !metrics || metrics.font !== font || metrics.epoch !== epoch) {
+        metrics = { font, epoch, widths: new Map() };
+        if (ready) labelMetrics.set(root, metrics);
+        else labelMetrics.delete(root);
+    }
+    const measure = text => {
+        if (!metrics.widths.has(text)) {
+            if (metrics.widths.size >= 32768) metrics.widths.clear();
+            metrics.widths.set(text, context.measureText(text).width);
+        }
+        return metrics.widths.get(text);
+    };
     // Compute phase: skip non-overflowing labels, binary-search max fitting length otherwise.
     const updates = [];
     for (let i = 0; i < labels.length; i++) {
@@ -185,14 +205,14 @@ function fitBookLabels(root, rows) {
             continue;
         }
         let text = full;
-        if (full.length > 5 && context.measureText(full).width > width) {
+        if (full.length > 5 && measure(full) > width) {
             let lo = 5;
             let hi = full.length - 1;
             let best = middleEllipsis(full, 5);
             while (lo <= hi) {
                 const mid = (lo + hi) >> 1;
                 const candidate = middleEllipsis(full, mid);
-                if (context.measureText(candidate).width <= width) {
+                if (measure(candidate) <= width) {
                     best = candidate;
                     lo = mid + 1;
                 } else {
@@ -207,7 +227,9 @@ function fitBookLabels(root, rows) {
     }
     // Write phase: batch textContent mutations after all reads complete.
     for (const [label, text] of updates) {
-        label.textContent = text;
+        // Updating the existing text node avoids a childList mutation for every fitted row.
+        if (label.firstChild?.nodeType === 3 && label.firstChild === label.lastChild) label.firstChild.data = text;
+        else label.textContent = text;
     }
 }
 
@@ -218,7 +240,11 @@ function syncMobileEditorCharacterRows(list, rows) {
     // Choose once for the entire rendered row type from its available text boxes.
     const widths = texts.map(el => el.clientWidth).filter(width => width > 0);
     const layout = (rows && list.dataset.wboCharacterLayout === 'double') || (widths.length && Math.min(...widths) < 140) ? 'double' : 'single';
-    if (list.dataset.wboCharacterLayout !== layout) list.dataset.wboCharacterLayout = layout;
+    if (list.dataset.wboCharacterLayout !== layout) {
+        list.dataset.wboCharacterLayout = layout;
+        // Changing the shared layout invalidates widths of earlier batches too.
+        rows = undefined;
+    }
     fitBookLabels(list, rows);
 }
 

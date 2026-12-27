@@ -9,7 +9,6 @@ import {
     allGroupsExpandLimit,
 } from '../core.js';
 import {
-    getActiveGlobalWorldSet,
     getCharLoreEntries,
     getCurrentCharacterAvatar,
     getHostContext,
@@ -49,6 +48,9 @@ import {
     findMetaByAnyName,
     hashDiagLabel,
     matchKnownWorldName,
+    editingWorldForRender,
+    mountedGlobalsForRender,
+    renderSelect2OptionResult,
     nextDropdownHostSeq,
     setOpenDropdownCleanup,
     setOpenDropdownResultsObserver,
@@ -317,6 +319,8 @@ export function enhanceOpenEditorDropdown() {
 
     const getDropdownOptionWorldName = (li) => {
         if (li._wboWorldName) return li._wboWorldName;
+        const deferred = li.firstElementChild?.dataset.wboDeferredWorld;
+        if (deferred) return deferred;
         const s2Item = li.querySelector('.wbo-s2-item');
         const fromAttr = s2Item?.getAttribute('data-wbo-world') || li.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world');
         if (fromAttr) {
@@ -335,11 +339,14 @@ export function enhanceOpenEditorDropdown() {
         return matchKnownWorldName(raw) || raw;
     };
 
+    const optionByName = new Map();
+    for (const opt of selectEl.options) {
+        if (opt.value === '') continue;
+        optionByName.set((opt.dataset.wboRealName || opt.textContent || '').trim(), opt);
+    }
     const readEditorPins = () => {
         const pinned = new Set(_latestSettings.pinnedBooks || []);
-        return [...new Set([...selectEl.options]
-            .map((opt) => (opt.dataset.wboRealName || opt.textContent || '').trim())
-            .filter((name) => pinned.has(name)))];
+        return pinned.size ? [...optionByName.keys()].filter(name => pinned.has(name)) : [];
     };
     const initialPinnedCount = readEditorPins().length;
     let showFavorites = initialPinnedCount > 0;
@@ -353,7 +360,7 @@ export function enhanceOpenEditorDropdown() {
     });
 
     // Three or more mounted globals get their own foldable block, right below the pinned row.
-    const editorGlobalNames = [...getActiveGlobalWorldSet()].filter((name) => _latestClassification?.byName?.has(name));
+    const editorGlobalNames = [...mountedGlobalsForRender()].filter((name) => _latestClassification?.byName?.has(name));
     const editorGlobalNameSet = new Set(editorGlobalNames);
     // The Select2 path keeps its ≥3 rule on purpose: with fewer globals it never creates the pill,
     // so there is nothing whose selection could be forgotten.
@@ -453,13 +460,6 @@ export function enhanceOpenEditorDropdown() {
             return false;
         }
         existing?.remove();
-        const allRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
-            .filter((row) => !row.closest(`li[data-wbo-dd-group="${gid}"]`));
-        const rowByName = new Map();
-        for (const row of allRows) {
-            const rowName = getDropdownOptionWorldName(row);
-            if (rowName && !rowByName.has(rowName)) rowByName.set(rowName, row);
-        }
         const mirrors = [];
         for (const name of names) {
             const source = rowByName.get(name);
@@ -467,9 +467,8 @@ export function enhanceOpenEditorDropdown() {
             const clone = source.cloneNode(true);
             clone.classList.add('wbo-dd-global-mirror');
             clone.setAttribute('data-wbo-mirror-of', name);
-            clone.classList.remove('wbo-dd-current-char', 'wbo-dd-pin-hidden');
-            // Mirrors are pure pickers: drop the star button and every dynamic badge so the row
-            // never duplicates 当前编辑 / 已全局 markers.
+            clone.classList.remove('wbo-dd-current-char', 'wbo-dd-pin-hidden', 'wbo-dd-dupe-hidden', 'wbo-dd-forced-hidden');
+            // Mirrors retain their independent pin button but never the editing badge.
             clone.querySelectorAll('[data-wbo-editing-badge]').forEach((el) => el.remove());
             mirrors.push(clone);
         }
@@ -556,24 +555,15 @@ export function enhanceOpenEditorDropdown() {
      * rows instead — that is the "当前角色"-style display the user asked for.
      * @param {HTMLElement | null} currentRow
      */
-    const syncEditorDupeRows = (currentRow) => {
-        resultsList.querySelectorAll('li.wbo-dd-dupe-hidden').forEach((row) => row.classList.remove('wbo-dd-dupe-hidden'));
-        if (isSearching() || !hasEditorGlobalBlock) return;
-        const wanted = new Set(editorGlobalNames);
-        if (wanted.size === 0) return;
-        const currentName = currentRow ? getDropdownOptionWorldName(currentRow) : '';
-        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
-            .forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                const name = getDropdownOptionWorldName(row);
-                if (!wanted.has(name)) return;
-                const isMirror = row.classList.contains('wbo-dd-global-mirror');
-                // The chat character's own book keeps its untitled top row; its block copy is
-                // the one that steps aside instead.
-                if (!isMirror && row === currentRow) return;
-                if (isMirror && name !== currentName) return;
-                row.classList.add('wbo-dd-dupe-hidden');
-            });
+    const syncEditorDupeRows = (currentRow, rows) => {
+        const hideDuplicates = !isSearching() && hasEditorGlobalBlock;
+        const currentName = currentRow && getDropdownOptionWorldName(currentRow);
+        for (const row of rows) {
+            const name = getDropdownOptionWorldName(row);
+            const mirror = row.classList.contains('wbo-dd-global-mirror');
+            row.classList.toggle('wbo-dd-dupe-hidden', hideDuplicates && editorGlobalNameSet.has(name)
+                && (mirror ? name === currentName : row !== currentRow));
+        }
     };
 
     /**
@@ -581,7 +571,7 @@ export function enhanceOpenEditorDropdown() {
      * on top so the favorite shortcut and the real list agree (user request 2026-11-28).
      * @param {boolean} searching
      */
-    const hoistPinnedRowsInsideGroups = (searching) => {
+    const hoistPinnedRowsInsideGroups = (searching, groupedRows) => {
         if (searching) return;
         resultsList.querySelectorAll(':scope > li.select2-results__option--group').forEach((groupLi) => {
             if (!(groupLi instanceof HTMLElement)) return;
@@ -589,7 +579,7 @@ export function enhanceOpenEditorDropdown() {
             if (gid === EDITOR_GLOBALS_GROUP_ID || gid === SPECIAL_GROUPS.PINNED || gid === SEARCH_MATCHES_GROUP_ID) return;
             const nested = groupLi.querySelector(':scope > ul.select2-results__options--nested');
             if (!(nested instanceof HTMLElement)) return;
-            const rows = [...nested.children].filter((row) => row.classList.contains('select2-results__option'));
+            const rows = groupedRows.get(nested) || [];
             if (rows.length < 2) return;
             const isPinnedRow = (row) => Boolean(_latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.isPinned);
             const pinnedRows = rows.filter((row) => isPinnedRow(row));
@@ -602,32 +592,29 @@ export function enhanceOpenEditorDropdown() {
     };
 
     /**
-     * Keep the 已全局 marker in sync with the live mount state. Select2 only renders a row once,
-     * so a book mounted while the dropdown is open (or a row rendered before the refresh) would
-     * otherwise lose its badge — the user asked for the badge on the 1-2 global bare rows too.
+     * Use the same opening snapshot for bare badges, mirrors and favorite exclusions.
      */
-    const syncGlobalBadges = () => {
-        const mounted = getActiveGlobalWorldSet();
-        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
-            .forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                const right = row.querySelector('.wbo-s2-right');
-                if (!(right instanceof HTMLElement)) return;
-                const badge = right.querySelector('[data-wbo-global-badge]');
-                const wanted = mounted.has(getDropdownOptionWorldName(row));
-                if (wanted && !badge) {
-                    const el = document.createElement('span');
-                    el.className = 'wbo-s2-badge is-global';
-                    el.setAttribute('data-wbo-ui', '1');
-                    el.setAttribute('data-wbo-global-badge', '1');
-                    el.textContent = '已全局';
-                    // B1: anchor it immediately left of the star (or the row's last control).
-                    const pin = right.querySelector('.wbo-s2-pin-btn');
-                    if (pin) pin.before(el); else right.append(el);
-                } else if (!wanted && badge) {
-                    badge.remove();
-                }
-            });
+    const syncGlobalBadges = (rows) => {
+        const mounted = editorGlobalNameSet;
+        rows.forEach((row) => {
+            if (!(row instanceof HTMLElement)) return;
+            const right = row.querySelector('.wbo-s2-right');
+            if (!(right instanceof HTMLElement)) return;
+            const badge = right.querySelector('[data-wbo-global-badge]');
+            const wanted = mounted.has(getDropdownOptionWorldName(row));
+            if (wanted && !badge) {
+                const el = document.createElement('span');
+                el.className = 'wbo-s2-badge is-global';
+                el.setAttribute('data-wbo-ui', '1');
+                el.setAttribute('data-wbo-global-badge', '1');
+                el.textContent = '已全局';
+                // B1: anchor it immediately left of the star (or the row's last control).
+                const pin = right.querySelector('.wbo-s2-pin-btn');
+                if (pin) pin.before(el); else right.append(el);
+            } else if (!wanted && badge) {
+                badge.remove();
+            }
+        });
     };
 
     /**
@@ -640,8 +627,9 @@ export function enhanceOpenEditorDropdown() {
         if (isSearching() || hasEditorGlobalBlock) return;
         const pinnedBlock = resultsList.querySelector(`li[data-wbo-dd-group="${SPECIAL_GROUPS.PINNED}"]`);
         if (!pinnedBlock) return;
-        const rows = [...resultsList.querySelectorAll(':scope > li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')]
-            .filter((row) => row !== currentRow && editorGlobalNameSet.has(getDropdownOptionWorldName(row)));
+        const rows = [...resultsList.children]
+            .filter((row) => row !== currentRow && !row.classList.contains('select2-results__option--group')
+                && editorGlobalNameSet.has(getDropdownOptionWorldName(row)));
         for (const row of rows) {
             if (row.nextElementSibling === pinnedBlock) continue;
             resultsList.insertBefore(row, pinnedBlock);
@@ -691,56 +679,55 @@ export function enhanceOpenEditorDropdown() {
      * bindings were classified (or before the title mode changed) keeps the raw file name.
      * Re-read the live metadata and correct the title of every row on each decorate pass.
      */
-    const syncRowTitles = () => {
-        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
-            .forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                const meta = _latestClassification?.byName?.get(getDropdownOptionWorldName(row));
-                if (!meta) return;
-                // A character-group book must never fall back to its file name.
-                const mode = _latestSettings?.charBookTitleMode;
-                let wantedTitle = meta.primaryTitle;
-                let wantedSubtitle = meta.subtitle;
-                if (wantedTitle === meta.realName && mode !== 'original' && meta.groupId === SPECIAL_GROUPS.CHARACTER) {
-                    let ownerName = getCharNameByBook().get(meta.realName);
-                    if (!ownerName) {
-                        // Forced into 角色世界书 (`include_in_char`) or a shallow card whose binding
-                        // is not cached: fall back to the character the chat is running as.
-                        const ctx = getHostContext?.();
-                        const avatar = getCurrentCharacterAvatar?.();
-                        const current = (ctx?.characters || []).find((ch) => String(ch?.avatar || '') === avatar);
-                        ownerName = String(current?.name || ctx?.name2 || '').trim();
-                    }
-                    if (ownerName) {
-                        wantedTitle = ownerName;
-                        if (mode === 'char_with_sub') wantedSubtitle = meta.realName;
-                    }
+    const syncRowTitles = (rows) => {
+        rows.forEach((row) => {
+            if (!(row instanceof HTMLElement)) return;
+            const meta = _latestClassification?.byName?.get(getDropdownOptionWorldName(row));
+            if (!meta) return;
+            // A character-group book must never fall back to its file name.
+            const mode = _latestSettings?.charBookTitleMode;
+            let wantedTitle = meta.primaryTitle;
+            let wantedSubtitle = meta.subtitle;
+            if (wantedTitle === meta.realName && mode !== 'original' && meta.groupId === SPECIAL_GROUPS.CHARACTER) {
+                let ownerName = getCharNameByBook().get(meta.realName);
+                if (!ownerName) {
+                    // Forced into 角色世界书 (`include_in_char`) or a shallow card whose binding
+                    // is not cached: fall back to the character the chat is running as.
+                    const ctx = getHostContext?.();
+                    const avatar = getCurrentCharacterAvatar?.();
+                    const current = (ctx?.characters || []).find((ch) => String(ch?.avatar || '') === avatar);
+                    ownerName = String(current?.name || ctx?.name2 || '').trim();
                 }
-                const titleEl = row.querySelector('.wbo-s2-title');
-                if (titleEl instanceof HTMLElement && wantedTitle && titleEl.textContent !== wantedTitle) {
-                    titleEl.textContent = wantedTitle;
+                if (ownerName) {
+                    wantedTitle = ownerName;
+                    if (mode === 'char_with_sub') wantedSubtitle = meta.realName;
                 }
-                const main = row.querySelector('.wbo-s2-main');
-                if (main instanceof HTMLElement && titleEl instanceof HTMLElement
-                    && main.firstElementChild !== titleEl) {
-                    // 244 F5: nothing may sit before the title inside .wbo-s2-main.
-                    main.insertBefore(titleEl, main.firstElementChild);
+            }
+            const titleEl = row.querySelector('.wbo-s2-title');
+            if (titleEl instanceof HTMLElement && wantedTitle && titleEl.textContent !== wantedTitle) {
+                titleEl.textContent = wantedTitle;
+            }
+            const main = row.querySelector('.wbo-s2-main');
+            if (main instanceof HTMLElement && titleEl instanceof HTMLElement
+                && main.firstElementChild !== titleEl) {
+                // 244 F5: nothing may sit before the title inside .wbo-s2-main.
+                main.insertBefore(titleEl, main.firstElementChild);
+            }
+            const subEl = row.querySelector('.wbo-s2-sub');
+            if (wantedSubtitle) {
+                if (subEl instanceof HTMLElement) {
+                    if (subEl.textContent !== wantedSubtitle) subEl.textContent = wantedSubtitle;
+                } else if (main instanceof HTMLElement) {
+                    const el = document.createElement('span');
+                    el.className = 'wbo-s2-sub';
+                    el.title = meta.realName;
+                    el.textContent = wantedSubtitle;
+                    main.appendChild(el);
                 }
-                const subEl = row.querySelector('.wbo-s2-sub');
-                if (wantedSubtitle) {
-                    if (subEl instanceof HTMLElement) {
-                        if (subEl.textContent !== wantedSubtitle) subEl.textContent = wantedSubtitle;
-                    } else if (main instanceof HTMLElement) {
-                        const el = document.createElement('span');
-                        el.className = 'wbo-s2-sub';
-                        el.title = meta.realName;
-                        el.textContent = wantedSubtitle;
-                        main.appendChild(el);
-                    }
-                } else if (subEl) {
-                    subEl.remove();
-                }
-            });
+            } else if (subEl) {
+                subEl.remove();
+            }
+        });
     };
 
     /**
@@ -774,70 +761,89 @@ export function enhanceOpenEditorDropdown() {
      * which case the raw file name is shown and no title/badge fix has anywhere to land.
      * Upgrade such rows to our own structure so titles, badges and pin stars work (U6).
      */
-    const ensureEditorRowMarkup = () => {
-        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
-            .forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                if (row.querySelector('.wbo-s2-item')) return;
-                const meta = _latestClassification?.byName?.get(resolveRowWorldName(row));
-                if (!meta) return;
-                _diag.foreignRowsUpgraded += 1;
-                row.textContent = '';
-                const item = document.createElement('span');
-                item.className = 'wbo-s2-item';
-                item.setAttribute('data-wbo-world', meta.realName);
-                item.title = meta.realName;
-                const main = document.createElement('span');
-                main.className = 'wbo-s2-main';
-                const title = document.createElement('span');
-                title.className = 'wbo-s2-title';
-                title.textContent = meta.primaryTitle || meta.realName;
-                main.appendChild(title);
-                if (meta.subtitle) {
-                    const sub = document.createElement('span');
-                    sub.className = 'wbo-s2-sub';
-                    sub.title = meta.realName;
-                    sub.textContent = meta.subtitle;
-                    main.appendChild(sub);
-                }
-                const right = document.createElement('span');
-                right.className = 'wbo-s2-right';
-                right.setAttribute('data-wbo-ui', '1');
-                item.append(main, right);
-                row._wboWorldName = meta.realName;
-                row.appendChild(item);
-            });
+    const ensureEditorRowMarkup = (rows) => {
+        const snapshot = { mounted: editorGlobalNameSet, editing: editingWorldForRender() };
+        rows.forEach((row) => {
+            const deferred = row.firstElementChild?.dataset.wboDeferredWorld;
+            if (deferred && _latestClassification?.byName?.has(deferred)) {
+                const mirror = row.classList.contains('wbo-dd-global-mirror');
+                row.innerHTML = renderSelect2OptionResult({ id: deferred, text: deferred },
+                    { showGroupPill: false, showEditingBadge: true }, mirror ? { ...snapshot, editing: null } : snapshot);
+                return;
+            }
+            if (!(row instanceof HTMLElement)) return;
+            if (row.querySelector('.wbo-s2-item')) return;
+            const meta = _latestClassification?.byName?.get(row._wboWorldName || resolveRowWorldName(row));
+            if (!meta) return;
+            _diag.foreignRowsUpgraded += 1;
+            row.textContent = '';
+            const item = document.createElement('span');
+            item.className = 'wbo-s2-item';
+            item.setAttribute('data-wbo-world', meta.realName);
+            item.title = meta.realName;
+            const main = document.createElement('span');
+            main.className = 'wbo-s2-main';
+            const title = document.createElement('span');
+            title.className = 'wbo-s2-title';
+            title.textContent = meta.primaryTitle || meta.realName;
+            main.appendChild(title);
+            if (meta.subtitle) {
+                const sub = document.createElement('span');
+                sub.className = 'wbo-s2-sub';
+                sub.title = meta.realName;
+                sub.textContent = meta.subtitle;
+                main.appendChild(sub);
+            }
+            const right = document.createElement('span');
+            right.className = 'wbo-s2-right';
+            right.setAttribute('data-wbo-ui', '1');
+            item.append(main, right);
+            row._wboWorldName = meta.realName;
+            row.appendChild(item);
+        });
     };
 
     /**
      * In the two synthetic views (★ 已收藏 / 全局世界书) the origin group is carried by a
      * non-interactive badge on each row, alongside the interactive block heading.
      */
-    const syncOriginBadges = (enabled) => {
-        if (!enabled) {
-            resultsList.querySelectorAll('.wbo-origin-badge').forEach((el) => el.remove());
-            return;
+    const syncOriginBadges = (rows, enabled) => {
+        rows.forEach((row) => {
+            if (!(row instanceof HTMLElement)) return;
+            const right = row.querySelector('.wbo-s2-right');
+            if (!(right instanceof HTMLElement)) return;
+            const existing = right.querySelector('.wbo-origin-badge');
+            if (!enabled) {
+                existing?.remove();
+                return;
+            }
+            const name = _latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组';
+            if (existing) {
+                if (existing.textContent !== name) existing.textContent = name;
+                return;
+            }
+            const badge = document.createElement('span');
+            badge.className = 'wbo-origin-badge';
+            badge.textContent = name;
+            right.prepend(badge);
+        });
+    };
+
+    const rowByName = new Map();
+    const rowSelector = 'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message):not(.select2-results__option--message)';
+    const decorateVisible = (rows, synthetic) => {
+        const visible = rows.filter(row => !row.closest('.wbo-dd-group-hidden, .wbo-dd-collapsed, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
+        const targets = new Set(visible);
+        for (const row of visible) {
+            const source = rowByName.get(row.dataset.wboMirrorOf);
+            if (source) targets.add(source);
         }
-        resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)')
-            .forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                const right = row.querySelector('.wbo-s2-right');
-                if (!(right instanceof HTMLElement)) return;
-                const existing = right.querySelector('.wbo-origin-badge');
-                if (!enabled) {
-                    existing?.remove();
-                    return;
-                }
-                const name = _latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组';
-                if (existing) {
-                    if (existing.textContent !== name) existing.textContent = name;
-                    return;
-                }
-                const badge = document.createElement('span');
-                badge.className = 'wbo-origin-badge';
-                badge.textContent = name;
-                right.prepend(badge);
-            });
+        ensureEditorRowMarkup(targets);
+        ensureSelect2RowsHavePinBtn(resultsList, targets, { includeMirrors: true });
+        syncRowTitles(targets);
+        syncOriginBadges(targets, synthetic);
+        syncGlobalBadges(targets);
+        return visible;
     };
 
     const decorateGroupItems = () => {
@@ -845,10 +851,19 @@ export function enhanceOpenEditorDropdown() {
         const pinnedNames = readEditorPins();
         if (pinnedNames.length) showFavorites = true;
         syncPinnedPillBtn(pinnedNames.length);
-        ensureEditorRowMarkup();
-        resultsList.querySelectorAll('li.wbo-dd-global-mirror [data-wbo-editing-badge]').forEach((el) => el.remove());
-        // Titles first: mirror rows are cloned afterwards and must carry the corrected name.
-        syncRowTitles();
+        rowByName.clear();
+        const realRows = [];
+        const groupedRows = new Map();
+        for (const row of resultsList.querySelectorAll(rowSelector)) {
+            if (row.classList.contains('wbo-dd-global-mirror')) continue;
+            const name = getDropdownOptionWorldName(row);
+            row._wboWorldName = _latestClassification?.byName?.has(name) ? name : resolveRowWorldName(row);
+            if (!rowByName.has(row._wboWorldName)) rowByName.set(row._wboWorldName, row);
+            const parent = row.parentElement;
+            if (!groupedRows.has(parent)) groupedRows.set(parent, []);
+            groupedRows.get(parent).push(row);
+            realRows.push(row);
+        }
         layoutEditorGlobalBlock(pinnedNames);
         const searching = isSearching();
         const isPinFilter = !searching && activePillGroupId === SPECIAL_GROUPS.PINNED;
@@ -867,7 +882,14 @@ export function enhanceOpenEditorDropdown() {
             }
         } else existingPinEmpty?.remove();
 
-        const optionRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)')];
+        const optionRows = [...realRows];
+        for (const gid of [EDITOR_GLOBALS_GROUP_ID, SPECIAL_GROUPS.PINNED]) {
+            const block = resultsList.querySelector(`li[data-wbo-dd-group="${gid}"]`);
+            if (!block) continue;
+            const mirrors = [...block.querySelectorAll('li.wbo-dd-global-mirror')];
+            if (mirrors.length) groupedRows.set(mirrors[0].parentElement, mirrors);
+            optionRows.push(...mirrors);
+        }
         if (isPinFilter) {
             const pinned = new Set(pinnedNames);
             for (const optLi of optionRows) {
@@ -881,13 +903,13 @@ export function enhanceOpenEditorDropdown() {
         }
 
         decorateEditorGroupHeads(resultsList, {
-            searching, activePill: activePillGroupId, globalsId: EDITOR_GLOBALS_GROUP_ID, groupByLabel,
+            searching, activePill: activePillGroupId, globalsId: EDITOR_GLOBALS_GROUP_ID, groupByLabel, groupedRows,
             isCollapsed: (gid) => isDropdownGroupCollapsed(gid, { isolated: foldIsolated }),
         });
-        syncOriginBadges(isSyntheticView);
+
 
         // Favorites also sit on top of their own group.
-        hoistPinnedRowsInsideGroups(searching);
+        if (pinnedNames.length) hoistPinnedRowsInsideGroups(searching, groupedRows);
         // The chat character's own worldbook sits above every group, in any pill view.
         for (const row of optionRows) {
             if (row.classList.contains('wbo-dd-current-char')) row.classList.remove('wbo-dd-current-char');
@@ -916,27 +938,23 @@ export function enhanceOpenEditorDropdown() {
                 if (rowMeta?.primaryTitle && titleEl && titleEl.textContent !== rowMeta.primaryTitle) {
                     titleEl.textContent = rowMeta.primaryTitle;
                 }
-                currentRow.classList.remove('wbo-dd-pin-hidden');
+                currentRow.classList.remove('wbo-dd-pin-hidden', 'wbo-dd-forced-hidden');
                 if (resultsList.firstElementChild !== currentRow) resultsList.prepend(currentRow);
             }
         }
         // Every mirror block owns its books: park the duplicated real rows (U1).
-        syncEditorDupeRows(currentRow);
+        syncEditorDupeRows(currentRow, optionRows);
         hoistBareGlobalsAboveFavorites(currentRow);
         syncDesktopEditorSectionDividers(resultsList, {
             currentRow, searching,
             isBareGlobal: row => !hasEditorGlobalBlock && row.matches('li.select2-results__option:not(.select2-results__option--group)')
                 && editorGlobalNameSet.has(getDropdownOptionWorldName(row)),
         });
-        syncGlobalBadges();
-        layoutEditorSearchMatches();
-        // Mirror rows never carry the 当前编辑 badge.
-        resultsList.querySelectorAll('li.wbo-dd-global-mirror [data-wbo-editing-badge]').forEach((el) => el.remove());
+        const visible = decorateVisible(optionRows, isSyntheticView);
+        layoutEditorSearchMatches(realRows);
         // Guarantee the search badges survive Select2 re-renders.
-        const liveSearch = searchInput instanceof HTMLInputElement ? searchInput.value.trim() : '';
-        if (liveSearch) {
-            const matchRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
-                .filter((row) => !row.classList.contains('wbo-dd-global-mirror'));
+        if (searching) {
+            const matchRows = realRows;
             for (const row of matchRows) {
                 const right = row.querySelector('.wbo-s2-right');
                 if (!right) continue;
@@ -956,9 +974,9 @@ export function enhanceOpenEditorDropdown() {
             }
         }
         _openDropdownResultsObserver?.takeRecords();
-        applyDesktopResultsFit(resultsList);
+        applyDesktopResultsFit(resultsList, null, null, visible);
         scrollOcclusion.refresh(undefined, { defer: true });
-    };;
+    };
     // Keep folding in the current group filter and leave search results visible.
     const unbindEditorFold = captureSelect2Fold(resultsList, () => [
         ...groups.map(({ id, fullLabel }) => ({ id, label: fullLabel })),
@@ -968,20 +986,31 @@ export function enhanceOpenEditorDropdown() {
         // Same store as the renderer, for the view the dropdown is currently in.
         const collapsed = toggleDropdownGroupCollapsed(gid, { isolated: activePillGroupId !== SPECIAL_GROUPS.ALL, activePill: activePillGroupId });
         resultsList.dataset.wboHeightAction = collapsed ? 'collapse' : 'expand';
-        decorateGroupItems();
+        const group = resultsList.querySelector(`li[data-wbo-dd-group="${CSS.escape(gid)}"]`);
+        if (group) {
+            decorateEditorGroupHeads(resultsList, {
+                searching: false, activePill: activePillGroupId, globalsId: EDITOR_GLOBALS_GROUP_ID, groupByLabel,
+                isCollapsed: () => collapsed, groups: [group],
+            });
+            const synthetic = [SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillGroupId);
+            const visible = collapsed ? [] : decorateVisible([...group.querySelectorAll(rowSelector)], synthetic);
+            applyDesktopResultsFit(resultsList, null, null, visible);
+            scrollOcclusion.refresh(undefined, { defer: true });
+        } else decorateGroupItems();
         delete resultsList.dataset.wboHeightAction;
     }, isSearching, { protectRelease: true });
 
     // Mirrored rows in the globals block select the real option.
-    resultsList.addEventListener('mousedown', (ev) => {
+    const onMirrorMouseDown = (ev) => {
+        if (ev.target instanceof Element && ev.target.closest('.wbo-s2-pin-btn')) return;
         const row = ev.target instanceof Element ? ev.target.closest('li.wbo-dd-global-mirror') : null;
         if (!row) return;
         ev.preventDefault();
         ev.stopPropagation();
         const name = row.getAttribute('data-wbo-mirror-of');
         if (!name) return;
-        const option = [...selectEl.querySelectorAll('option')].find((opt) => (opt.textContent || '').trim() === name);
-        if (!option) return;
+        const option = optionByName.get(name);
+        if (!option || !selectEl.contains(option) || (option.textContent || '').trim() !== name) return;
         const $jq = globalThis.jQuery;
         if ($jq) {
             $jq(selectEl).val(option.value).trigger('change');
@@ -990,7 +1019,8 @@ export function enhanceOpenEditorDropdown() {
             selectEl.value = option.value;
             selectEl.dispatchEvent(new Event('change', { bubbles: true }));
         }
-    }, true);
+    };
+    resultsList.addEventListener('mousedown', onMirrorMouseDown, true);
 
     // Optional compact 1-line group filter bar inside the dropdown when 2+ groups exist
     let filterBar = null;
@@ -1030,7 +1060,7 @@ export function enhanceOpenEditorDropdown() {
         });
     };
 
-    const layoutEditorSearchMatches = () => {
+    const layoutEditorSearchMatches = (rows) => {
         const skip = !isSearching();
         if (skip) {
             if (_lastSearchMatchSig !== '') {
@@ -1039,8 +1069,6 @@ export function enhanceOpenEditorDropdown() {
             }
             return;
         }
-        const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')]
-            .filter((row) => !row.classList.contains('wbo-dd-global-mirror'));
         _diag.searchLayoutRuns += 1;
         pushDiagTrace(`editor-search:rows=${rows.length},pill=${activePillGroupId},mirror=${resultsList.querySelectorAll('li.wbo-dd-global-mirror').length}`);
         if (rows.length === 0) return;
@@ -1212,7 +1240,6 @@ export function enhanceOpenEditorDropdown() {
         if (resultsWrap) storeDropdownBarCheck(dropdownEl, ensureDropdownBar(dropdownEl, filterBar, selectEl), 'editor');
     }
 
-    ensureSelect2RowsHavePinBtn(resultsList);
     const unbindPinHandlers = bindSelect2PinHandlers(resultsList, () => {
         const scrollHost = getScrollHost();
         const top = scrollHost.scrollTop;
@@ -1249,8 +1276,11 @@ export function enhanceOpenEditorDropdown() {
     };
 
     const restoreTimers = [];
+    let restoreFrame = null;
     const cancelRestore = () => {
         isRestoringScroll = false;
+        if (restoreFrame !== null) globalThis.cancelAnimationFrame?.(restoreFrame);
+        restoreFrame = null;
         while (restoreTimers.length) clearTimeout(restoreTimers.pop());
     };
 
@@ -1287,14 +1317,14 @@ export function enhanceOpenEditorDropdown() {
     resultsList.addEventListener('click', onOptionPointerDown, true);
 
     let searchFrame = null;
-    const onSearchInput = () => {
-        cancelRestore();
-        if (searchFrame !== null) cancelAnimationFrame(searchFrame);
+    const scheduleDecoration = () => {
+        if (searchFrame !== null) return;
         searchFrame = requestAnimationFrame(() => {
             searchFrame = null;
             if (_observersActive && _openDropdownCleanup === cleanup) decorateGroupItems();
         });
     };
+    const onSearchInput = () => { cancelRestore(); scheduleDecoration(); };
     const onSearchDiag = () => pushDiagAction('search-editor');
     if (searchInput instanceof HTMLInputElement) {
         searchInput.addEventListener('input', onSearchDiag);
@@ -1304,8 +1334,8 @@ export function enhanceOpenEditorDropdown() {
     // Re-decorate whenever Select2 rebuilds result `<li>` nodes during search
     setOpenDropdownResultsObserver(new MutationObserver((records) => {
         if (records.some(({ target, addedNodes, removedNodes }) => target === resultsList
-            || [...addedNodes, ...removedNodes].some((node) => node.matches?.('.select2-results__group, i[class*="fa-"], svg, [data-wbo-fold-icon]')))) {
-            decorateGroupItems();
+            || [...addedNodes, ...removedNodes].some((node) => node.matches?.('.select2-results__option, .select2-results__group, i[class*="fa-"], svg, [data-wbo-fold-icon]')))) {
+            scheduleDecoration();
         }
     }));
     _openDropdownResultsObserver.observe(resultsList, { childList: true, subtree: true });
@@ -1373,6 +1403,7 @@ export function enhanceOpenEditorDropdown() {
         resultsList.removeEventListener('mousedown', onOptionPointerDown, true);
         resultsList.removeEventListener('mouseup', onOptionPointerDown, true);
         resultsList.removeEventListener('click', onOptionPointerDown, true);
+        resultsList.removeEventListener('mousedown', onMirrorMouseDown, true);
         unbindEditorFold();
         unbindPinHandlers();
         if (searchInput instanceof HTMLInputElement) {
@@ -1388,6 +1419,6 @@ export function enhanceOpenEditorDropdown() {
 
     decorateGroupItems();
     if (hasSavedListScroll || hasSavedPillScroll) {
-        requestAnimationFrame(applySavedScrollPositions);
+        restoreFrame = requestAnimationFrame(applySavedScrollPositions);
     }
 }

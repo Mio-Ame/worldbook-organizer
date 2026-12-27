@@ -4,6 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+import { isLowMemMobile } from '../core/env.js';
 import { createPickerRows } from './picker-rows.js';
 import {
     SPECIAL_GROUPS,
@@ -98,6 +99,7 @@ import {
 
 // Reopening creates a new picker closure, but the host select survives.
 const pendingSelection = new WeakMap();
+export const hasPendingEditorSelection = select => pendingSelection.has(select);
 
 export function openMobileEditorPickerSheet() {
     _diag.lastRenderPath = 'mobile-picker';
@@ -124,7 +126,8 @@ export function openMobileEditorPickerSheet() {
         if (!triggerEl.isConnected) return;
     }
 
-    const editorSyncedOnOpen = Boolean(syncEditorBeforeOpen());
+    const scan = {};
+    syncEditorBeforeOpen(scan);
 
     if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
         _latestSettings.dropdownCollapsed = {};
@@ -132,8 +135,8 @@ export function openMobileEditorPickerSheet() {
 
     // Build live option list from `#world_editor_select` synced to live `world_names` indices.
     // Reuse the single pass map when available to avoid triple full `<option>` scans on open.
-    const initialSyncedByName = editorSyncedOnOpen
-        ? null
+    const initialSyncedByName = scan.validated && scan.attached instanceof Map
+        ? scan.attached
         : syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
     const optValueByRealName = new Map();
     let sections;
@@ -141,7 +144,7 @@ export function openMobileEditorPickerSheet() {
     const bareBooks = [];
     function readPickerBooks(preScannedByName = null) {
         optValueByRealName.clear();
-        if (preScannedByName instanceof Map && preScannedByName.size > 0) {
+        if (preScannedByName instanceof Map) {
             for (const [name, opt] of preScannedByName.entries()) {
                 if (opt && opt.value !== '') optValueByRealName.set(name, opt.value);
             }
@@ -556,6 +559,17 @@ export function openMobileEditorPickerSheet() {
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
     listEl.dataset.wboInstanceRole = 'editor';
+    let fittedEpoch = listEl._wboTypographyEpoch;
+    const refitTypography = () => {
+        if (pickerClosed || !listEl.isConnected) return;
+        fittedEpoch = listEl._wboTypographyEpoch;
+        syncMobileEditorCharacterRows(listEl);
+        listEl._wboScheduleScrollAffordance?.();
+    };
+    document.fonts?.addEventListener?.('loadingdone', () => {
+        listEl._wboTypographyEpoch = (listEl._wboTypographyEpoch || 0) + 1;
+        refitTypography();
+    }, { signal: hostDialogLifecycle.signal });
     // T2-M: the sticky section heads must use the same effective surface as the book rows,
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
@@ -566,6 +580,7 @@ export function openMobileEditorPickerSheet() {
             popover.classList.toggle('wbo-theme-dark', isDark);
             popover.classList.toggle('wbo-theme-light', !isDark);
         }
+        if (fittedEpoch !== listEl._wboTypographyEpoch) refitTypography();
         popover._wboRefreshToolbarSurface?.();
         updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
@@ -748,6 +763,20 @@ export function openMobileEditorPickerSheet() {
 
     // Keep the exact filtered order for local re-expansion, including synthetic sections.
     const sectionBooks = new Map();
+    const dirtySections = new Set();
+    const refreshPinnedOrder = () => {
+        if (!dirtySections.size) return;
+        // Never reorder an array still being consumed by a tail queue.
+        for (const sec of dirtySections) {
+            sec.books = [...sec.books].sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned));
+            if (sectionBooks.has(sec.id)) sectionBooks.set(sec.id, sec.books);
+        }
+        dirtySections.clear();
+        if (sectionBooks.has(SPECIAL_GROUPS.PINNED)) {
+            const mounted = new Set(getMobileGlobalBooks().map(b => b.realName));
+            sectionBooks.set(SPECIAL_GROUPS.PINNED, getPinnedBooks().filter(b => !mounted.has(b.realName)));
+        }
+    };
     const updateLocalLimitStats = () => {
         if (!isDiagnosticSnapshotEnabled() || searchQuery.trim()) return;
         const heads = listEl.querySelectorAll('[data-mp-toggle]');
@@ -761,6 +790,7 @@ export function openMobileEditorPickerSheet() {
     };
     const renderList = ({ restore = true, opening = false } = {}) => {
         sectionBooks.clear();
+        refreshPinnedOrder();
         if (!listEl || pickerClosed) return;
         rows?.cancel();
         cancelSectionRowQueues();
@@ -779,7 +809,7 @@ export function openMobileEditorPickerSheet() {
             restoreViewScroll();
             updateLocalLimitStats();
         };
-        const pickerBatchSize = isNativeMobileSelectMode() ? 20 : 24;
+        const pickerBatchSize = isLowMemMobile() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
             if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
@@ -919,16 +949,8 @@ export function openMobileEditorPickerSheet() {
         const preparedSections = [];
         for (const sec of sections) {
             if (isIsolated && sec.id !== activePillId) continue;
-            let books = tokens.length > 0
-                ? sec.books.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
-                : sec.books;
-            if (books.length === 0) continue;
-            // 组内收藏置顶（用户 2026-11-30）：点进某个分组时，收藏的书要排在最前面。
-            books = [...books].sort((a, b) => {
-                const pa = a.isPinned ? 1 : 0;
-                const pb = b.isPinned ? 1 : 0;
-                return pb - pa;
-            });
+            const books = sec.books;
+            if (!books.length) continue;
             // 「全部」：超出默认展开数的分组默认折叠（只渲染标题行）；用户点开过的仍尊重折叠记忆。
             // 这里只有“没有 saved key 时的缺省渲染策略”；一旦有 key，就和点击共用同一个函数。
             const beyondLimit = !isIsolated && expandLimit > 0 && sectionIndex >= expandLimit;
@@ -1090,7 +1112,10 @@ export function openMobileEditorPickerSheet() {
                 }
                 for (const sec of sections) {
                     for (const b of sec.books) {
-                        if (b.realName === pinWorld) b.isPinned = nextPinned;
+                        if (b.realName === pinWorld) {
+                            b.isPinned = nextPinned;
+                            dirtySections.add(sec);
+                        }
                     }
                 }
                 const favoritesHead = listEl.querySelector(`[data-mp-toggle="${SPECIAL_GROUPS.PINNED}"]`);
@@ -1187,6 +1212,7 @@ export function openMobileEditorPickerSheet() {
             if (secEl) {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
                 // Empty favorites move their explanation between the heading and body.
+                refreshPinnedOrder();
                 if (!sectionBooks.get(gid)?.length) {
                     renderList({ restore: false });
                     capInfo = listEl._wboCapInfo;
@@ -1212,14 +1238,14 @@ export function openMobileEditorPickerSheet() {
                         wrap.className = 'wbo-mp-sec-body';
                         if (books.length > 24) {
                             secEl._wboSectionRows?.cancel?.();
-                            const secBatchSize = isNativeMobileSelectMode() ? 20 : 24;
+                            const secBatchSize = isLowMemMobile() ? 20 : 24;
                             const secQueue = createPickerRows(wrap, 24, (_container, added) => {
                                 syncMobileEditorCharacterRows(listEl, added);
                             }, () => {
                                 updateLocalLimitStats();
                                 sectionRowQueues.delete(secQueue);
                                 if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
-                            }, { batchSize: secBatchSize });
+                            }, { batchSize: secBatchSize, scrollList: listEl });
                             wrap.innerHTML = secQueue.html(books, renderRow);
                             secEl.appendChild(wrap);
                             secEl._wboSectionRows = secQueue;

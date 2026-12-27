@@ -224,7 +224,7 @@ import {
     toggleDropdownGroupCollapsed,
 } from './native-filter/fold-state.js';
 import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
-import { openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
+import { hasPendingEditorSelection, openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import {
     syncForeignBookJump,
     noteForeignBookJumpPress,
@@ -298,10 +298,35 @@ function isTallTouchPortraitViewport() {
 
 let _pinDirtyOnClose = false;
 
-function flushPinDirtyOnClose() {
-    if (_pinDirtyOnClose && _latestSettings && _latestClassification) {
-        _pinDirtyOnClose = false;
-        applyAllNativeWorldFilters(_latestClassification, _latestSettings);
+let pinGeneration = 0;
+let cancelPinTask = null;
+
+function invalidatePinTask() {
+    ++pinGeneration;
+    cancelPinTask?.();
+    cancelPinTask = null;
+}
+
+function flushPinDirtyOnClose({ beforeOpen = false, editorScan } = {}) {
+    if (!_pinDirtyOnClose || !_latestSettings || !_latestClassification) return;
+    invalidatePinTask();
+    const generation = pinGeneration;
+    const run = () => {
+        if (generation !== pinGeneration || !_pinDirtyOnClose) return;
+        cancelPinTask = null;
+        if (_isApplying || (!beforeOpen && hasPendingEditorSelection(document.getElementById('world_editor_select')))) {
+            flushPinDirtyOnClose();
+            return;
+        }
+        applyAllNativeWorldFilters(_latestClassification, _latestSettings, { skipSelectionSync: beforeOpen, editorScan });
+    };
+    if (beforeOpen && !_isApplying) run();
+    else if (typeof globalThis.requestAnimationFrame === 'function') {
+        const frame = requestAnimationFrame(run);
+        cancelPinTask = () => globalThis.cancelAnimationFrame?.(frame);
+    } else {
+        const timer = setTimeout(run, 16);
+        cancelPinTask = () => clearTimeout(timer);
     }
 }
 
@@ -326,6 +351,7 @@ export function toggleWorldPinFromNative(worldName, { source = '' } = {}) {
         _latestClassification.pinnedBooks = pinnedBooks;
         _latestClassification.pinnedCount = pinnedBooks.length;
     }
+    invalidatePinTask();
     _pinDirtyOnClose = true;
     resetGlobalSelectSignatures();
     _lastEditorSignature = null;
@@ -530,6 +556,8 @@ function isEditorSelectTriggerTarget(t) {
 let _lastGlobalSignatures = new WeakMap();
 
 let _lastEditorSignature = null;
+let lastEditingOption = null;
+let pendingEditorTitle = false;
 
 let _deferredGlobalTimer = null;
 
@@ -923,8 +951,11 @@ const compareAsciiKey = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0);
  * Compute a stable signature of what `#world_info` or `#world_editor_select`
  * should contain, so we skip touching Select2 completely when nothing changed.
  */
-function computeSelectSignature(selectEl, detachedMap, classification, settings, mode) {
+function computeSelectSignature(selectEl, detachedMap, classification, settings, mode, scan = null) {
     const liveIndexMap = getLiveWorldIndexMap();
+    const editor = mode === 'editor';
+    const attached = editor ? new Map() : null;
+    let validated = liveIndexMap.size > 0;
     const allNames = [];
     const seen = new Set();
     selectEl.querySelectorAll('option').forEach((opt) => {
@@ -933,14 +964,21 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         if (name && !seen.has(name)) {
             seen.add(name);
             const liveVal = liveIndexMap.size > 0 ? (liveIndexMap.get(name) ?? '__deleted__') : opt.value;
-            allNames.push(`${name}:${opt.value}:${liveVal}:${opt.selected ? 1 : 0}`);
+            if (editor) {
+                attached.set(name, opt);
+                if (opt.value !== liveVal || detachedMap.has(name)) validated = false;
+            }
+            allNames.push(`${name}:${opt.value}:${liveVal}` + (editor ? '' : opt.selected ? ':1' : ':0'));
+        } else if (editor) {
+            validated = false;
+            allNames.push('__duplicate__');
         }
     });
     for (const [name, opt] of detachedMap.entries()) {
         if (!seen.has(name)) {
             seen.add(name);
             const liveVal = liveIndexMap.size > 0 ? (liveIndexMap.get(name) ?? '__deleted__') : (opt?.value ?? '');
-            allNames.push(`${name}:${opt?.value ?? ''}:${liveVal}:0`);
+            allNames.push(`${name}:${opt?.value ?? ''}:${liveVal}` + (editor ? '' : ':0'));
         }
     }
     allNames.sort();
@@ -969,7 +1007,28 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
     const currentChatAvatarSig = mode === 'editor' && settings.pinCurrentChatCharBookInEditor !== false
         ? (getCurrentCharacterAvatar() || '')
         : '';
-    const activeGlobalSig = mode === 'editor' ? [...getActiveGlobalWorldSet()].sort().join(',') : '';
+    const globals = editor ? getActiveGlobalWorldSet() : null;
+    const activeGlobalSig = editor ? [...globals].sort().join(',') : '';
+    // Temporary attachment removes the book from detachedMap. Derive the exception
+    // from current policy, including hoisting and the stronger internal-book rule.
+    const editing = editor && (getCurrentEditorWorldName() || _currentlyEditingWorld);
+    let exception = '';
+    if (editing) {
+        const meta = classification.byName.get(editing);
+        const hoisted = globals.has(editing) || (currentChatAvatarSig
+            && meta?.charOwners?.some(owner => owner.avatar === currentChatAvatarSig));
+        if ((!attached.has(editing) && !detachedMap.has(editing))
+            || isInternalPluginWorldbook(editing)
+            || (!hoisted && !revealAllExcludedGroups && hiddenList.includes(meta?.groupId || SPECIAL_GROUPS.UNGROUPED))) {
+            exception = editing;
+        }
+    }
+    if (scan && editor) {
+        scan.attached = attached;
+        scan.validated = validated;
+        scan.editing = editing;
+        scan.globals = globals;
+    }
 
     return JSON.stringify([
         mode,
@@ -983,7 +1042,7 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         Boolean(settings.showNativeOptgroups),
         settings.charBookTitleMode,
         settings.aliasTitleMode,
-        mode === 'editor' ? _currentlyEditingWorld : '',
+        exception,
         groupSig,
         assignmentSig,
         aliasSig,
@@ -1266,16 +1325,33 @@ function resetFoldMemory() {
  * @param {any} classification
  * @param {Record<string, any>} settings
  */
-function applyEditorWorldSelectFilter(classification, settings, { skipSelectionSync = false } = {}) {
+function applyEditorWorldSelectFilter(classification, settings, { skipSelectionSync = false, precomputedSig, scan = {} } = {}) {
     const $ = globalThis.jQuery;
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return;
 
-    const sig = computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor');
-    if (editorGroupSignature(selectEl, sig) === _lastEditorSignature && (skipSelectionSync || !_pendingClearedEditingWorld)) return;
-
+    const sig = precomputedSig ?? computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor', scan);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
+    if (editorGroupSignature(selectEl, sig) === _lastEditorSignature && (skipSelectionSync || !_pendingClearedEditingWorld)) {
+        const next = scan.attached.get(scan.editing);
+        if (lastEditingOption !== next) {
+            if (lastEditingOption) delete lastEditingOption.dataset.wboEditing;
+            if (next) next.dataset.wboEditing = '1';
+            lastEditingOption = next;
+            pendingEditorTitle = hasSelect2;
+        }
+        if (!skipSelectionSync && pendingEditorTitle && hasSelect2) {
+            pendingEditorTitle = false;
+            try { $select.trigger('change.select2'); } catch { /* host may have disposed Select2 */ }
+        }
+        if (!skipSelectionSync && next && selectEl.value !== '') {
+            setPendingClearedEditingWorld(false);
+            if (!_currentlyEditingWorld) setEditingWorldValue(scan.editing);
+        }
+        syncMobileEditorTriggerLabel();
+        return false;
+    }
 
     const prevValue = selectEl.value;
     const prevSelectedOpt =
@@ -1296,7 +1372,18 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const currentChatAvatar = settings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
-    const activeGlobalSet = getActiveGlobalWorldSet();
+    const activeGlobalSet = scan.globals;
+    const mounted = new Map();
+    let needsTitledPicker = false;
+    lastEditingOption = null;
+    const mountOption = (parent, opt) => {
+        parent.appendChild(opt);
+        const name = (opt.textContent || '').trim();
+        mounted.set(name, opt);
+        const title = classification.byName.get(name)?.primaryTitle;
+        if (title && title !== name) needsTitledPicker = true;
+        if (opt.dataset.wboEditing) lastEditingOption = opt;
+    };
 
     const bareMetaByOpt = new WeakMap();
     const allOpts = Array.from(selectEl.querySelectorAll('option'));
@@ -1362,7 +1449,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     if (bareTopOpts.length > 0) {
         bareTopOpts.sort(compareOptions);
         for (const opt of bareTopOpts) {
-            frag.appendChild(opt);
+            mountOption(frag, opt);
         }
     }
 
@@ -1392,12 +1479,12 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
             optgroup.label = `${sec.label} (${opts.length})`;
             optgroup.setAttribute('data-wbo-group', sec.id);
             for (const opt of opts) {
-                optgroup.appendChild(opt);
+                mountOption(optgroup, opt);
             }
             frag.appendChild(optgroup);
         } else {
             for (const opt of opts) {
-                frag.appendChild(opt);
+                mountOption(frag, opt);
             }
         }
     }
@@ -1406,17 +1493,12 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     _lastEditorSignature = editorGroupSignature(selectEl, sig);
 
     // Preserve selection cleanly by book name against live world_names indices
-    let restoredOpt = null;
-    if (prevSelectedName !== '') {
-        restoredOpt = Array.from(selectEl.querySelectorAll('option')).find(
-            (o) => o.value !== '' && (o.textContent || '').trim() === prevSelectedName,
-        ) || null;
-    }
+    scan.attached = mounted;
+    scan.validated = true; // rebuilt from syncSelectOptionsWithLiveWorldNames above
+    const restoredOpt = mounted.get(prevSelectedName);
     let selectionCleared = false;
     if (restoredOpt) {
-        for (const o of Array.from(selectEl.querySelectorAll('option'))) {
-            o.selected = o === restoredOpt;
-        }
+        restoredOpt.selected = true;
         selectEl.value = restoredOpt.value;
         if (!_currentlyEditingWorld) {
             setEditingWorldValue(prevSelectedName);
@@ -1434,17 +1516,10 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     } else {
         // Explicit empty placeholder restoration: moving `<option value="">` via DocumentFragment
         // causes Chromium single-<select> to auto-select another option while real options remain attached.
-        let matchedEmpty = false;
-        for (const o of Array.from(selectEl.querySelectorAll('option'))) {
-            const isEmpty = !matchedEmpty && o.value === '';
-            if (isEmpty) matchedEmpty = true;
-            o.selected = isEmpty;
-        }
+        if (placeholderOpts[0]) placeholderOpts[0].selected = true;
         selectEl.value = '';
         if (_currentlyEditingWorld) {
-            const stillHasEditing = Array.from(selectEl.querySelectorAll('option')).some(
-                (o) => o.value !== '' && (o.textContent || '').trim() === _currentlyEditingWorld,
-            );
+            const stillHasEditing = mounted.has(_currentlyEditingWorld);
             if (!stillHasEditing) {
                 setEditingWorldValue(null);
                 selectionCleared = true;
@@ -1459,13 +1534,28 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
         const patched = patchExistingSelect2InPlace($select, {
             matcher: customSelect2Matcher,
-            templateResult: (state) => renderSelect2OptionResult(state, { showGroupPill: false, showEditingBadge: true }),
+            templateResult: (state) => {
+                // Select2 constructs even folded results. Keep a lightweight name until
+                // the enhancer knows which rows (and mirror sources) are actually needed.
+                const gid = state.element?.parentElement?.dataset?.wboGroup;
+                const pill = _latestSettings?.editorPillGroupId || SPECIAL_GROUPS.ALL;
+                const isolated = pill !== SPECIAL_GROUPS.ALL;
+                if (_observersActive && gid && state.id && _latestClassification?.byName?.has(state.text)
+                    && ((isolated && gid !== pill) || isDropdownGroupCollapsed(gid, { isolated }))) {
+                    const stub = document.createElement('span');
+                    stub.dataset.wboDeferredWorld = state.text;
+                    stub.textContent = state.text;
+                    return $(stub);
+                }
+                return renderSelect2OptionResult(state, { showGroupPill: false, showEditingBadge: true });
+            },
             templateSelection: renderEditorSelect2Selection,
         });
         if (patched) {
             selectEl.dataset.wboS2Ready = '1';
         }
     }
+    pendingEditorTitle = skipSelectionSync && hasSelect2;
     if (!skipSelectionSync) {
         if (selectionCleared) {
             if (hasSelect2 && $select) {
@@ -1483,14 +1573,9 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     // On native mobile `<select>` (iOS Safari / iPadOS / TauriTavern iOS / Android where Select2 is skipped),
     // system menus cannot filter or collapse groups. Mount a sleek grouped picker trigger when >= 2 sections exist!
     // Option text must stay the real file name for host lookups, so titled books need our picker.
-    const needsTitledPicker = Array.from(selectEl.querySelectorAll('option')).some((opt) => {
-        if (opt.value === '') return false;
-        const realName = (opt.textContent || '').trim();
-        const title = classification.byName.get(realName)?.primaryTitle;
-        return Boolean(title && title !== realName);
-    });
     syncMobileEditorTrigger(selectEl, Boolean(!hasSelect2 && (useOptgroups || needsTitledPicker)));
     syncMobileEditorTriggerLabel();
+    return true;
 }
 
 let _mobileEditorTrigger = null;
@@ -1800,7 +1885,7 @@ function reconcileEditorEntrypoint(selectEl) {
  * @param {Record<string, any>} settings
  * @param {{ force?: boolean, deferGlobal?: boolean }} [opts]
  */
-export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false } = {}) {
+export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan } = {}) {
     setLatestClassification(classification);
     setLatestSettings(settings);
     syncForeignBookJump(_lifecycle?.signal, settings);
@@ -1822,8 +1907,13 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         if (deferGlobal) {
             applyEditorWorldSelectFilter(classification, settings);
         } else {
+            const generation = pinGeneration;
             applyGlobalWorldSelectFilter(classification, settings);
-            applyEditorWorldSelectFilter(classification, settings);
+            applyEditorWorldSelectFilter(classification, settings, { skipSelectionSync, scan: editorScan });
+            if (generation === pinGeneration) {
+                invalidatePinTask();
+                _pinDirtyOnClose = false;
+            }
         }
     } finally {
         // CRITICAL: flush mutation records generated by our own DOM updates BEFORE
@@ -1927,7 +2017,8 @@ export function ensureEditorOptionAttached(worldName) {
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return '';
 
-    const allOpts = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
+    // options is live and already flattened across optgroups. Its order is unrelated to liveVal.
+    const allOpts = selectEl.options || selectEl.querySelectorAll('option');
     const matchingAttached = [];
     for (const opt of allOpts) {
         if (opt.value !== '' && (opt.textContent || '').trim() === clean) {
@@ -1938,7 +2029,7 @@ export function ensureEditorOptionAttached(worldName) {
     // Fast path: single attached option already matches liveVal and is not detached — zero rescan!
     if (matchingAttached.length === 1 && !_editorDetachedMap.has(clean)) {
         const keep = matchingAttached[0];
-        if (liveVal === undefined || keep.value === liveVal) {
+        if (!liveIndexMap.size || keep.value === liveVal) {
             return keep.value;
         }
     }
@@ -1958,7 +2049,7 @@ export function ensureEditorOptionAttached(worldName) {
             if (_editorDetachedMap.has(clean)) {
                 _editorDetachedMap.delete(clean);
             }
-            resolvedVal = keep.value;
+            resolvedVal = liveIndexMap.size && liveVal === undefined ? '' : keep.value;
             _lastEditorSignature = null;
         } else if (_editorDetachedMap.has(clean)) {
             const opt = _editorDetachedMap.get(clean);
@@ -1966,7 +2057,7 @@ export function ensureEditorOptionAttached(worldName) {
             if (opt) {
                 if (liveVal !== undefined) opt.value = liveVal;
                 selectEl.appendChild(opt);
-                resolvedVal = opt.value;
+                resolvedVal = liveIndexMap.size && liveVal === undefined ? '' : opt.value;
             }
             _lastEditorSignature = null;
         } else if (liveVal !== undefined) {
@@ -2357,20 +2448,23 @@ function rememberDropdownPill(role, gid) {
 /**
  * Synchronously assert our custom optgroups on the worldbook editor before opening.
  */
-function syncEditorBeforeOpen() {
+function syncEditorBeforeOpen(scan = {}) {
     if (_isApplying || !_latestClassification || !_latestSettings) return false;
+    if (_pinDirtyOnClose) {
+        const editorScan = {};
+        flushPinDirtyOnClose({ beforeOpen: true, editorScan });
+        if (editorScan.attached) {
+            Object.assign(scan, editorScan);
+            return true;
+        }
+    }
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return false;
-    const hasForeign = Boolean(selectEl.querySelector('optgroup:not([data-wbo-group])'));
-    if (!hasForeign) {
-        const curSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor');
-        if (editorGroupSignature(selectEl, curSig) === _lastEditorSignature) return false;
-    }
+    const precomputedSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor', scan);
+    if (selectEl.querySelector('optgroup:not([data-wbo-group])')) _lastEditorSignature = null;
     setIsApplying(true);
     try {
-        _lastEditorSignature = null;
-        applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true });
-        return true;
+        return applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true, precomputedSig, scan });
     } finally {
         _editorSelectObserver?.takeRecords();
         setIsApplying(false);
@@ -2958,6 +3052,9 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
         const target = event.target;
         if (!(target instanceof Element) || !document.querySelector(ENHANCED_STYLE_SELECTOR)) return;
+        if (target.closest('#world_info, #WIMultiSelector, [data-gr-select-id="world_info"]')) {
+            flushPinDirtyOnClose({ beforeOpen: true });
+        }
         if (isEditorSelectTriggerTarget(target)) {
             // The script reads the options during document capture, before native opening hooks.
             syncEditorBeforeOpen();
@@ -3339,6 +3436,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // Native mobile `<select>` fallback: skip completely when signature is already clean
         // so tapping the native iOS `<select>` triggers 0ms of plugin work before the system menu opens!
         _editorNativeOpenHandler = () => {
+            flushPinDirtyOnClose({ beforeOpen: true });
             if (_lastEditorSignature !== null) return;
             if (isNativeMobileSelectMode()) {
                 syncEditorBeforeOpen();
@@ -3362,6 +3460,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             } else if (isGlobalSelectElement(ev?.target)) {
                 flushDeferredGlobalFilter();
                 closeAllOpenWorldDropdowns({ except: 'global' });
+                flushPinDirtyOnClose({ beforeOpen: true });
             }
         };
         _editorSelect2OpenHandler = (ev) => {
@@ -3413,17 +3512,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (ev?.target?.id === 'world_editor_select') {
                 recordDropdownSnapshot(ev.target, 'close');
                 cleanupOpenEditorDropdown();
-                if (_pinDirtyOnClose && _latestSettings && _latestClassification) {
-                    _pinDirtyOnClose = false;
-                    applyAllNativeWorldFilters(_latestClassification, _latestSettings);
-                }
+                flushPinDirtyOnClose();
             } else if (isGlobalSelectElement(ev?.target)) {
                 recordDropdownSnapshot(ev.target, 'close');
                 cleanupOpenGlobalDropdown(ev.target);
-                if (_pinDirtyOnClose && _latestSettings && _latestClassification) {
-                    _pinDirtyOnClose = false;
-                    applyAllNativeWorldFilters(_latestClassification, _latestSettings);
-                }
+                flushPinDirtyOnClose();
             }
         };
         $(window).on('select2:opening.wboEditorOpen', _editorSelect2OpeningHandler);
@@ -3718,6 +3811,9 @@ export function stopNativeObservers() {
     _extrasWaitTimers.clear();
     for (const cleanup of [..._extrasCleanups.values()]) cleanup();
     stopGlobalPromptSync();
+    invalidatePinTask();
+    lastEditingOption = null;
+    pendingEditorTitle = false;
     _pinDirtyOnClose = false;
     removePluginSelectIsolation?.();
     removePluginSelectIsolation = null;

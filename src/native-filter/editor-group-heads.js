@@ -2,10 +2,10 @@ import { SPECIAL_GROUPS } from '../core.js';
 import { syncFoldControl } from './fold-control.js';
 
 // WHY: Synthetic picker views still need one visible, counted, interactive block (R3/R7).
-export function decorateEditorGroupHeads(resultsList, { searching, activePill, globalsId, groupByLabel, isCollapsed }) {
+export function decorateEditorGroupHeads(resultsList, { searching, activePill, globalsId, groupByLabel, isCollapsed, groups, groupedRows }) {
     const pinnedView = !searching && activePill === SPECIAL_GROUPS.PINNED;
     const isolated = !searching && activePill !== SPECIAL_GROUPS.ALL;
-    for (const li of resultsList.querySelectorAll(':scope > li.select2-results__option--group')) {
+    for (const li of groups || resultsList.querySelectorAll(':scope > li.select2-results__option--group')) {
         const label = li.getAttribute('aria-label') || li.querySelector(':scope > .select2-results__group')?.textContent?.trim() || '';
         const gid = li.getAttribute('data-wbo-dd-group') || groupByLabel.get(label)?.id || label;
         li.setAttribute('data-wbo-dd-group', gid);
@@ -29,7 +29,9 @@ export function decorateEditorGroupHeads(resultsList, { searching, activePill, g
         const collapsed = !searching && isCollapsed(gid);
         li.classList.toggle('wbo-dd-collapsed', collapsed);
         if (head?.isConnected && !searching) syncFoldControl(head, collapsed);
-        li.querySelectorAll('li.select2-results__option').forEach((row) => {
+        const nested = li.querySelector(':scope > ul.select2-results__options--nested');
+        const rows = groupedRows?.get(nested) || li.querySelectorAll('li.select2-results__option');
+        rows.forEach((row) => {
             row.classList.toggle('wbo-dd-forced-hidden', Boolean(head?.isConnected && collapsed));
         });
     }

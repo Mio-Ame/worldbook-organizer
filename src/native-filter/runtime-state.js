@@ -166,14 +166,14 @@ function closeAllOpenWorldDropdowns({ except = null } = {}) {
  * `.wbo-s2-pin-btn` (`☆` / `★`) even if Select2 rendered options before `templateResult` was patched.
  * @param {HTMLElement} resultsList
  */
-function ensureSelect2RowsHavePinBtn(resultsList, targetRows = null) {
+function ensureSelect2RowsHavePinBtn(resultsList, targetRows = null, { includeMirrors = false } = {}) {
     if (!(resultsList instanceof HTMLElement)) return;
     const rows = targetRows || resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)');
     let pinnedSet = null;
     rows.forEach((li) => {
         if (!(li instanceof HTMLElement)) return;
         if (li.classList.contains('select2-results__message')) return;
-        if (li.classList.contains('wbo-dd-global-mirror')) return;
+        if (!includeMirrors && li.classList.contains('wbo-dd-global-mirror')) return;
         if (li.querySelector('.wbo-s2-pin-btn')) return;
         const rawText = (li.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world') || li.textContent || '').trim();
         if (!rawText || rawText.startsWith('---')) return;
@@ -1048,7 +1048,7 @@ function elChainText(el, depth = 3) {
  * @param {any} state
  * @param {{ showGroupPill: boolean, showEditingBadge?: boolean }} opts
  */
-function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = false }) {
+function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = false }, snapshot = null) {
     if (!state.id) return state.text; // placeholder or optgroup header
     const realName = String(state.text ?? '').trim();
     const meta = _latestClassification?.byName?.get(realName);
@@ -1060,12 +1060,12 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
     // Mirror rows never carry the 当前编辑 badge, even if Select2 re-renders them.
     const isMirrorRow = Boolean(state.element?.closest?.('li.wbo-dd-global-mirror'));
-    const isEditing = !isMirrorRow && showEditingBadge && realName === editingWorldForRender();
+    const isEditing = !isMirrorRow && showEditingBadge && realName === (snapshot ? snapshot.editing : editingWorldForRender());
     const editingBadge = isEditing
         ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>'
         : '';
     // The ordinary editor dropdown marks books that are already mounted as globals.
-    const globalBadge = showEditingBadge && mountedGlobalsForRender().has(realName)
+    const globalBadge = showEditingBadge && (snapshot?.mounted || mountedGlobalsForRender()).has(realName)
         ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
         : '';
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
@@ -1077,7 +1077,7 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const isPinned = Boolean(meta.isPinned);
         const pinBtnHtml = `<button type="button" class="wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}" data-pin-world="${escHtml(meta.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
 
-    return $(`
+    const html = `
         <span class="wbo-s2-item${meta.isInCharGroup ? ' wbo-s2-char-row' : ''}" data-wbo-world="${escHtml(meta.realName)}" title="${escHtml(meta.realName)}">
             <span class="wbo-s2-main">
                 <span class="wbo-s2-title">${escHtml(meta.primaryTitle)}</span>
@@ -1090,7 +1090,8 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
                 ${pinBtnHtml}
             </span>
         </span>
-    `);
+    `;
+    return snapshot ? html : $(html);
 }
 
 /**

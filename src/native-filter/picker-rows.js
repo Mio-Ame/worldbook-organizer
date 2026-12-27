@@ -1,6 +1,6 @@
 // One budget across all sections, including bare rows, favorites and search results.
 // Inert markers preserve the insertion point even for sections with no initial rows.
-export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24 } = {}) {
+export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24, scrollList = list } = {}) {
     const frameLimit = Number.isFinite(batchSize) && batchSize > 0 ? Math.floor(batchSize) : 24;
     let budget = initial;
     const pending = [];
@@ -35,40 +35,43 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
         for (const marker of list.querySelectorAll('template[data-wbo-tail]')) {
             pending[Number(marker.dataset.wboTail)].marker = marker;
         }
+        let firstBatch = true;
         const gen = renderListGen;
         function flushDeferredRows() {
             if (gen !== renderListGen || !list.isConnected) return;
             frame = null;
             let remaining = frameLimit;
             const added = [];
-            list._wboDeferringRows = true;
-            try {
-                while (remaining && pending.length) {
-                    const item = pending[0];
-                    const { marker, books, render, offset } = item;
-                    if (!marker?.isConnected) {
-                        pending.shift();
-                        continue;
-                    }
-                    const batch = books.slice(offset, offset + remaining);
-                    const previous = marker.previousElementSibling;
-                    marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
-                    for (let row = marker.previousElementSibling; row && row !== previous; row = row.previousElementSibling) {
-                        added.push(row);
-                    }
-                    remaining -= batch.length;
-                    item.offset += batch.length;
-                    if (item.offset === books.length) {
-                        marker.remove();
-                        pending.shift();
-                    }
+            const owned = new Set();
+            while (remaining && pending.length) {
+                const item = pending[0];
+                const { marker, books, render, offset } = item;
+                if (!marker?.isConnected) {
+                    pending.shift();
+                    continue;
                 }
-            } finally {
-                list._wboDeferringRows = false;
+                const batch = books.slice(offset, offset + remaining);
+                const before = marker.previousSibling;
+                const previous = marker.previousElementSibling;
+                marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
+                for (let node = marker.previousSibling; node && node !== before; node = node.previousSibling) {
+                    owned.add(node);
+                }
+                for (let row = marker.previousElementSibling; row && row !== previous; row = row.previousElementSibling) {
+                    added.push(row);
+                }
+                remaining -= batch.length;
+                item.offset += batch.length;
+                if (item.offset === books.length) {
+                    owned.add(marker);
+                    marker.remove();
+                    pending.shift();
+                }
             }
+            scrollList._wboRowsInserted?.(owned, firstBatch, !pending.length);
+            firstBatch = false;
             if (added.length) {
                 syncRows?.(list, added);
-                list._wboScheduleScrollAffordance?.();
             }
             if (pending.length) frame = schedule(flushDeferredRows);
             else onComplete?.();

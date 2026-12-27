@@ -350,10 +350,11 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
     } catch { return null; }
 }
 
-function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null) {
+function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, visibleRows = null) {
     if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
     try {
-        capTextBadges(changedRow || resultsList);
+        if (visibleRows) visibleRows.forEach(capTextBadges);
+        else capTextBadges(changedRow || resultsList);
         const results = resultsList.closest('.select2-results');
         const dropdown = resultsList.closest('.select2-dropdown');
         if (!(results instanceof HTMLElement)) return null;
@@ -369,7 +370,13 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null) 
         function* visibleCandidates() {
             for (const child of resultsList.children) {
                 if (child.matches('li.select2-results__option--group')) {
-                    yield* child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option');
+                    if (child.classList.contains('wbo-dd-group-hidden')) continue;
+                    for (const part of child.children) {
+                        if (part.classList.contains('select2-results__group')) yield part;
+                        else if (part.tagName === 'UL' && !child.classList.contains('wbo-dd-collapsed')) {
+                            for (const row of part.children) if (row.matches('li.select2-results__option')) yield row;
+                        }
+                    }
                 } else if (!child.classList.contains('wbo-global-group-collapsed')) yield child;
             }
         }
@@ -1094,6 +1101,7 @@ function installListScrollAffordance(listEl) {
         listEl._wboStickyHeadOcclusion = null;
         listEl._wboSyncStickyHeadOcclusionNow = null;
         listEl._wboScheduleScrollAffordance = null;
+        listEl._wboRowsInserted = null;
         if (timer) { clearTimeout(timer); timer = null; }
         delete listEl.dataset.wboScrollHint;
     };
@@ -1131,19 +1139,31 @@ function installListScrollAffordance(listEl) {
     listEl.addEventListener('scroll', onScroll, { passive: true });
     // 不用 ResizeObserver：在本列表上 observe 	size 再改 class 会自激（真机报 ResizeObserver loop）。
     // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
-    if (typeof MutationObserver === 'function') {
-        mo = new MutationObserver(() => {
-            if (disposed || listEl._wboDeferringRows) return;
-            // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
-            // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
-            if (!listEl.isConnected) {
-                disconnect();
-                return;
-            }
-            sectionCache = null;
-            scheduleSyncFrame();
-        });
-    }
+    const onMutations = records => {
+        if (disposed) return;
+        if (!listEl.isConnected) {
+            disconnect();
+            return;
+        }
+        const changed = new Set();
+        for (const record of records || []) {
+            const row = record.target.closest?.('.wbo-mp-character-row');
+            if (row) changed.add(row);
+        }
+        if (changed.size) syncMobileEditorCharacterRows(listEl, [...changed]);
+        sectionCache = null;
+        scheduleSyncFrame();
+    };
+    if (typeof MutationObserver === 'function') mo = new MutationObserver(onMutations);
+    // Drain only records belonging to this insertion (including whitespace and tail markers).
+    // External changes queued before it still need a full refresh.
+    listEl._wboRowsInserted = (owned, first, complete) => {
+        sectionCache = null;
+        const records = mo?.takeRecords?.() || [];
+        const external = records.filter(r => [...r.addedNodes, ...r.removedNodes].some(node => !owned.has(node)));
+        if (external.length) onMutations(external);
+        else if (first || complete || lastEnd || !lastScrollable) scheduleSyncFrame();
+    };
     try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
     // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
     scheduleSyncFrame();
