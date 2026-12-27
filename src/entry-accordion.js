@@ -1164,60 +1164,83 @@ export function mountEntryAccordion(
             }, { source: stitchBtn });
         });
 
+        let entryWriteBusy = false;
         deleteBtn?.addEventListener('click', async () => {
-            const curTitle = (commentInput instanceof HTMLInputElement ? commentInput.value.trim() : '')
-                || listState.items.find((x) => x.uid === uid)?.title
-                || `#${uid}`;
-            if (!(await openConfirmDialog({
-                title: '删除条目',
-                message: `确定删除条目「${curTitle}」吗？删除后不可恢复。`,
-                confirmText: '删除',
-                danger: true,
-            }))) {
-                return;
-            }
-            if (deleteBtn instanceof HTMLButtonElement) deleteBtn.disabled = true;
-            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
-            if (statusEl) {
-                statusEl.textContent = '正在删除...';
-                statusEl.className = 'wbo-acc-save-status';
-            }
-            const res = await deleteWorldbookEntryDirect(cleanWorld, uid);
-            if (destroyed) return;
-            if (!res.ok) {
-                if (deleteBtn instanceof HTMLButtonElement) deleteBtn.disabled = false;
-                if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
-                if (statusEl) {
-                    statusEl.textContent = res.error || '删除失败';
-                    statusEl.className = 'wbo-acc-save-status is-error';
+            if (entryWriteBusy) return;
+            entryWriteBusy = true;
+            let deletedOk = false;
+            try {
+                const curTitle = (commentInput instanceof HTMLInputElement ? commentInput.value.trim() : '')
+                    || listState.items.find((x) => x.uid === uid)?.title
+                    || `#${uid}`;
+                if (!(await openConfirmDialog({
+                    title: '删除条目',
+                    message: `确定删除条目「${curTitle}」吗？删除后不可恢复。`,
+                    confirmText: '删除',
+                    danger: true,
+                }))) {
+                    return;
                 }
-                showToast('error', res.error || '删除条目失败');
-                return;
+                if (deleteBtn instanceof HTMLButtonElement) deleteBtn.disabled = true;
+                if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
+                if (statusEl) {
+                    statusEl.textContent = '正在删除...';
+                    statusEl.className = 'wbo-acc-save-status';
+                }
+                const res = await deleteWorldbookEntryDirect(cleanWorld, uid);
+                if (destroyed) return;
+                if (!res?.ok) {
+                    if (statusEl) {
+                        statusEl.textContent = res?.error || '删除失败';
+                        statusEl.className = 'wbo-acc-save-status is-error';
+                    }
+                    showToast('error', res?.error || '删除条目失败');
+                    return;
+                }
+                deletedOk = true;
+                taResizeObserver?.disconnect();
+                taResizeObserver = null;
+                expandedEditors.delete(uid);
+                const removedEl = itemElByUid.get(uid);
+                itemElByUid.delete(uid);
+                removedEl?.remove();
+                listState.items = listState.items.filter((x) => x.uid !== uid);
+                updateSummary();
+                syncVisibleRows();
+                onEntryMutated?.({
+                    worldName: cleanWorld,
+                    total: listState.total,
+                    enabledCount: listState.enabledCount,
+                    action: 'delete',
+                    uid,
+                });
+            } catch (err) {
+                if (!destroyed) {
+                    const msg = err?.message || '删除条目失败';
+                    if (statusEl) {
+                        statusEl.textContent = msg;
+                        statusEl.className = 'wbo-acc-save-status is-error';
+                    }
+                    showToast('error', msg);
+                }
+            } finally {
+                entryWriteBusy = false;
+                if (!deletedOk && !destroyed && slotEl.isConnected) {
+                    if (deleteBtn instanceof HTMLButtonElement) deleteBtn.disabled = false;
+                    if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
+                }
             }
-            taResizeObserver?.disconnect();
-            taResizeObserver = null;
-            expandedEditors.delete(uid);
-            const removedEl = itemElByUid.get(uid);
-            itemElByUid.delete(uid);
-            removedEl?.remove();
-            listState.items = listState.items.filter((x) => x.uid !== uid);
-            updateSummary();
-            syncVisibleRows();
-            onEntryMutated?.({
-                worldName: cleanWorld,
-                total: listState.total,
-                enabledCount: listState.enabledCount,
-                action: 'delete',
-                uid,
-            });
         });
 
         saveBtn?.addEventListener('click', async () => {
+            if (entryWriteBusy) return;
+            entryWriteBusy = true;
             if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
             if (statusEl) {
                 statusEl.textContent = '正在保存...';
                 statusEl.className = 'wbo-acc-save-status';
             }
+            try {
 
             const snap = readFormSnapshot();
             const isBlue = snap.mode === 'blue';
@@ -1251,7 +1274,6 @@ export function mountEntryAccordion(
             }
 
             const res = await saveWorldbookEntryPatch(cleanWorld, uid, patch);
-            if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
             if (destroyed || !slotEl.isConnected) return;
 
             if (!res.ok) {
@@ -1311,6 +1333,21 @@ export function mountEntryAccordion(
             }
             if (hasNewUnsavedChanges) showToast('info', '本次修改已保存，仍有新修改未保存');
             else showToast('success', '条目已保存');
+            } catch (err) {
+                if (!destroyed && slotEl.isConnected) {
+                    const msg = err?.message || '保存条目失败';
+                    if (statusEl) {
+                        statusEl.textContent = msg;
+                        statusEl.className = 'wbo-acc-save-status is-error';
+                    }
+                    showToast('error', msg);
+                }
+            } finally {
+                entryWriteBusy = false;
+                if (!destroyed && slotEl.isConnected && saveBtn instanceof HTMLButtonElement) {
+                    saveBtn.disabled = false;
+                }
+            }
         });
 
         return {
@@ -1759,13 +1796,24 @@ export function mountEntryAccordion(
         syncVisibleRows();
     });
 
+    let creatingEntry = false;
     newBtn?.addEventListener('click', async () => {
+        if (creatingEntry) return;
+        creatingEntry = true;
         if (newBtn instanceof HTMLButtonElement) newBtn.disabled = true;
-        const created = await createWorldbookEntryDirect(cleanWorld, { comment: '新条目' });
-        if (newBtn instanceof HTMLButtonElement) newBtn.disabled = false;
+        let created;
+        try {
+            created = await createWorldbookEntryDirect(cleanWorld, { comment: '新条目' });
+        } catch (err) {
+            if (!destroyed) showToast('error', err?.message || '创建条目失败');
+            return;
+        } finally {
+            creatingEntry = false;
+            if (!destroyed && newBtn instanceof HTMLButtonElement) newBtn.disabled = false;
+        }
         if (destroyed) return;
-        if (!created.ok || !created.entry) {
-            showToast('error', created.error || '创建条目失败');
+        if (!created?.ok || !created.entry) {
+            showToast('error', created?.error || '创建条目失败');
             return;
         }
         const e = created.entry;

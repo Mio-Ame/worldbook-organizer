@@ -1427,6 +1427,7 @@ function openManagerModal() {
                 break;
             }
             case 'export-all-worldbooks': {
+                if (modal._wboBatchActionBusy) break;
                 const allBooks = [...new Set(Array.from(getWorldNames() || [], (n) => String(n ?? '').trim()).filter(Boolean))];
                 if (allBooks.length === 0) {
                     showToast('info', '当前没有可导出的世界书');
@@ -1437,15 +1438,28 @@ function openManagerModal() {
                 );
                 const charBooks = allBooks.filter((name) => charBookSet.has(name));
                 const generalBooks = allBooks.filter((name) => !charBookSet.has(name));
-                await exportBatchWorldbooks(allBooks, {
-                    title: '导出全部世界书',
-                    scopeOptions: charBooks.length > 0 ? { generalBooks, charBooks } : null,
-                });
+                modal._wboBatchActionBusy = true;
+                try {
+                    await exportBatchWorldbooks(allBooks, {
+                        title: '导出全部世界书',
+                        scopeOptions: charBooks.length > 0 ? { generalBooks, charBooks } : null,
+                    });
+                } finally {
+                    modal._wboBatchActionBusy = false;
+                }
                 break;
             }
             case 'batch-export': {
+                if (modal._wboBatchActionBusy) break;
                 const books = getVisibleBatchSelectedNames();
-                if (books.length > 0) await exportBatchWorldbooks(books);
+                if (books.length > 0) {
+                    modal._wboBatchActionBusy = true;
+                    try {
+                        await exportBatchWorldbooks(books);
+                    } finally {
+                        modal._wboBatchActionBusy = false;
+                    }
+                }
                 break;
             }
             case 'reveal-char-books': {
@@ -1801,29 +1815,35 @@ function openManagerModal() {
                 break;
             }
             case 'batch-delete': {
-                const books = getVisibleBatchSelectedNames();
-                if (books.length > 0) {
-                    await confirmAndDeleteWorldbooks(books);
-                    break;
-                }
-                const assignedGroupIds = new Set(Object.values(settings.assignments || {}).filter(Boolean));
-                const selectedEmptyGroupIds = getVisibleBatchSelectedEmptyGroupIds().filter(
-                    (gid) => (settings.groups || []).some((g) => g.id === gid) && !assignedGroupIds.has(gid),
-                );
-                if (selectedEmptyGroupIds.length > 0) {
-                    const { removedNames } = deleteGroupRecordsOnly(settings, selectedEmptyGroupIds, {
-                        pushUndo: true,
-                        undoLabel: '解散空分组',
-                    });
-                    cancelBatchSelectionDomSync();
-                    _batchSelectedEmptyGroups.clear();
-                    await _callbacks.onMutation({ save: true });
-                    showToast(
-                        removedNames.length > 0 ? 'success' : 'info',
-                        removedNames.length > 0 ? `已解散 ${removedNames.length} 个空分组` : '未找到可解散的空分组',
+                if (modal._wboBatchActionBusy) break;
+                modal._wboBatchActionBusy = true;
+                try {
+                    const books = getVisibleBatchSelectedNames();
+                    if (books.length > 0) {
+                        await confirmAndDeleteWorldbooks(books);
+                        break;
+                    }
+                    const assignedGroupIds = new Set(Object.values(settings.assignments || {}).filter(Boolean));
+                    const selectedEmptyGroupIds = getVisibleBatchSelectedEmptyGroupIds().filter(
+                        (gid) => (settings.groups || []).some((g) => g.id === gid) && !assignedGroupIds.has(gid),
                     );
-                } else {
-                    syncBatchBarUi();
+                    if (selectedEmptyGroupIds.length > 0) {
+                        const { removedNames } = deleteGroupRecordsOnly(settings, selectedEmptyGroupIds, {
+                            pushUndo: true,
+                            undoLabel: '解散空分组',
+                        });
+                        cancelBatchSelectionDomSync();
+                        _batchSelectedEmptyGroups.clear();
+                        await _callbacks.onMutation({ save: true });
+                        showToast(
+                            removedNames.length > 0 ? 'success' : 'info',
+                            removedNames.length > 0 ? `已解散 ${removedNames.length} 个空分组` : '未找到可解散的空分组',
+                        );
+                    } else {
+                        syncBatchBarUi();
+                    }
+                } finally {
+                    modal._wboBatchActionBusy = false;
                 }
                 break;
             }
@@ -1960,10 +1980,15 @@ function openManagerModal() {
         const input = ev.currentTarget;
         const files = Array.from(input?.files || []);
         if (input instanceof HTMLInputElement) input.value = '';
-        if (files.length > 0) {
-            await openBatchWorldbookImportDialog(files, {
-                onRepickFiles: () => modal.querySelector('#wbo-batch-import-input')?.click(),
-            });
+        if (files.length > 0 && !modal._wboBatchImportOpening) {
+            modal._wboBatchImportOpening = true;
+            try {
+                await openBatchWorldbookImportDialog(files, {
+                    onRepickFiles: () => modal.querySelector('#wbo-batch-import-input')?.click(),
+                });
+            } finally {
+                modal._wboBatchImportOpening = false;
+            }
         }
     });
 

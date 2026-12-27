@@ -419,16 +419,22 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         };
         panel.syncFloatingGroupManager = renderList;
 
+        let deletingGroups = false;
         const deleteGroupsByIds = async (ids) => {
-            if (!ids.length) return;
-            await confirmDeleteGroups(ids, {
-                stack: true,
-                pushUndo: false,
-                onAfterDelete: () => {
-                    for (const id of ids) selectedGroupIds.delete(id);
-                    renderList();
-                },
-            });
+            if (!ids.length || deletingGroups) return;
+            deletingGroups = true;
+            try {
+                await confirmDeleteGroups(ids, {
+                    stack: true,
+                    pushUndo: false,
+                    onAfterDelete: () => {
+                        for (const id of ids) selectedGroupIds.delete(id);
+                        renderList();
+                    },
+                });
+            } finally {
+                deletingGroups = false;
+            }
         };
 
         listEl?.addEventListener('change', (ev) => {
