@@ -107,3 +107,33 @@ test('50 mobile picker cycles release every focus retry and overlay on close', a
         dom.restore();
     }
 });
+
+test('binding reader retains builder defaults and invalidates shallow cache edits', () => {
+    const read = createBindingReader();
+    const input = {
+        characters: [{ avatar: 'card.png', shallow: true }],
+        cachedCharBindings: { 'card.png': { primary: 'A' } },
+        worldNamesSet: new Set(['A', 'B', 'C']),
+        charLore: [{ name: 'card', extraBooks: ['B'] }],
+    };
+    assert.ok(read(input).has('B'));
+    input.charLore[0].extraBooks[0] = 'C';
+    assert.equal(read(input).has('B'), false);
+    input.cachedCharBindings['card.png'].primary = 'B';
+    assert.equal(read(input).get('B')[0].source, 'primary');
+    assert.equal(read(input).has('A'), false);
+    input.charLore.length = 0;
+    assert.equal(read(input).has('C'), false);
+});
+
+test('many secondary titles retain sibling order with a single indexing pass', async () => {
+    const { formatCharacterDisplayTitle } = await import('../src/core/classify.js');
+    const owner = { avatar: 'card.png', charName: 'Card', source: 'extra' };
+    const books = Array.from({ length: 2500 }, (_, i) => ({ worldName: String(i), source: 'extra' }));
+    const map = new Map([[owner.avatar, books]]);
+    const orders = new Map();
+    for (let i = 0; i < books.length; i++) {
+        assert.equal(formatCharacterDisplayTitle(String(i), [owner], map, orders), 'Card · 附加' + (i + 1));
+    }
+    assert.equal(orders.get(owner.avatar).size, books.length);
+});

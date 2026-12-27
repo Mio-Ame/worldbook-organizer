@@ -3,6 +3,8 @@
  * Independent synthetic diagnostic for large worldbook and entry workloads.
  * This file is intentionally outside the default node:test glob and has no pass/fail time gate.
  */
+import assert from 'node:assert/strict';
+import * as bindingApi from '../src/core/classify.js';
 import { availableParallelism } from 'node:os';
 import { classifyWorldbooks, normalizeSettings } from '../src/core.js';
 import { managerPillSections } from '../src/panel-manager-list.js';
@@ -103,6 +105,37 @@ function scalingRows(rows) {
     });
 }
 
+// The same harness also runs in an exported pre-cache checkout.
+const tiers = [];
+for (const [cards, books] of [[200, 180], [700, 700], [4000, 2500]]) {
+    for (const shared of [false, true]) {
+        const library = makeLibraryCase(books);
+        const characters = Array.from({ length: cards }, (_, i) => ({
+            avatar: `card-${i}.png`, name: `Character ${i}`,
+            data: { extensions: { world: library.worldNames[i % books] } },
+        }));
+        const input = {
+            characters,
+            worldNamesSet: new Set(library.worldNames),
+            charLore: characters.map((_, i) => ({ name: `card-${i}`, extraBooks: [library.worldNames[shared ? 0 : (i + 1) % books]] })),
+            cachedCharBindings: {}, includeExtraCharBooks: true, includeEmbeddedNameMatch: true,
+        };
+        const reader = bindingApi.createBindingReader?.() ?? bindingApi.buildCharacterBindingIndex;
+        const expected = bindingApi.buildCharacterBindingIndex(input);
+        if (shared) assert.equal(expected.get(library.worldNames[0]).length, cards);
+        assert.deepEqual(reader(input), expected);
+        const rebuild = sample(() => bindingApi.buildCharacterBindingIndex(input).size);
+        const repeat = sample(() => reader(input).size);
+        const combined = sample(() => {
+            library.bindingMap = reader(input);
+            return runLibraryPass(library);
+        });
+        assert.equal(combined.result.books, books);
+        assert.equal(combined.result.searchMatches, 1);
+        tiers.push({ cards, books, shared, rebuild, repeat, combined });
+    }
+}
+
 const libraryResults = [];
 for (const bookCount of [250, 500, 800, 1000]) {
     const input = makeLibraryCase(bookCount);
@@ -157,6 +190,8 @@ console.log(JSON.stringify({
         entryToggle: 'Expected O(E + S) for a shallow keyed-entry copy plus selected UID deduplication and lookups, where E is payload entry count and S is selected UID count.',
         interpretation: 'Compare adjacent median ratios against input-size ratios and inspect per-item medians. These are local Node diagnostics, not performance gates or browser/device measurements.',
     },
+    bindingWorkload: 'Round-robin primary books plus one distributed or common extra book for every card. Rebuild, unchanged lookup, and unchanged lookup with classification, manager sections and search.',
+    tiers,
     worldbooks: scalingRows(libraryResults),
     entries: scalingRows(entryResults),
 }, null, 2));

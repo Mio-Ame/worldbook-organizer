@@ -55,12 +55,21 @@ export function buildCharacterBindingIndex({
             bindingMap.set(cleanWorld, list);
         }
         // Small lists are cheaper to scan. Index shared books once as they grow.
-        let owners = crowded.get(cleanWorld);
+        let owners = list.length >= 16 ? crowded.get(cleanWorld) : null;
         if (!owners && list.length >= 16) {
             owners = new Map(list.map(item => [item.avatar, item]));
             crowded.set(cleanWorld, owners);
         }
-        const existing = owners ? owners.get(avatar) : list.find(item => item.avatar === avatar);
+        let existing;
+        if (owners) existing = owners.get(avatar);
+        else {
+            for (let i = 0; i < list.length; i++) {
+                if (list[i].avatar === avatar) {
+                    existing = list[i];
+                    break;
+                }
+            }
+        }
         if (existing) {
             // Upgrade precedence: primary > extra > embedded
             const rank = { primary: 3, extra: 2, embedded: 1 };
@@ -70,8 +79,9 @@ export function buildCharacterBindingIndex({
             if (!orphan) existing.orphan = false;
             return;
         }
-        list.push(orphan ? { avatar, charName, source, orphan: true } : { avatar, charName, source });
-        owners?.set(avatar, list.at(-1));
+        const item = orphan ? { avatar, charName, source, orphan: true } : { avatar, charName, source };
+        list.push(item);
+        owners?.set(avatar, item);
     };
 
     const charList = Array.isArray(characters) ? characters : [];
@@ -187,7 +197,7 @@ export function buildCharBooksCountMap(bindingMap) {
  * @returns {string}
  */
 
-export function formatCharacterDisplayTitle(realName, owners, perCharBooks) {
+export function formatCharacterDisplayTitle(realName, owners, perCharBooks, extraOrders = null) {
     if (!Array.isArray(owners) || owners.length === 0) return realName;
 
     if (owners.length === 1) {
@@ -199,10 +209,17 @@ export function formatCharacterDisplayTitle(realName, owners, perCharBooks) {
         if (owner.source === 'primary') {
             return owner.charName;
         }
-        const extraSiblings = siblings.filter((s) => s.source !== 'primary');
-        const idx = extraSiblings.findIndex((s) => s.worldName === realName);
+        let order = extraOrders?.get(owner.avatar);
+        if (!order) {
+            order = new Map();
+            for (const sibling of siblings) {
+                if (sibling.source !== 'primary') order.set(sibling.worldName, order.size);
+            }
+            extraOrders?.set(owner.avatar, order);
+        }
+        const idx = order.get(realName) ?? -1;
         const tag = owner.source === 'extra' ? '附加' : '内嵌';
-        return extraSiblings.length > 1 && idx >= 0
+        return order.size > 1 && idx >= 0
             ? `${owner.charName} · ${tag}${idx + 1}`
             : `${owner.charName} · ${tag}`;
     }
@@ -232,7 +249,9 @@ export function classifyWorldbooks({
 }) {
     const cfg = normalizeSettings(settings);
     const validGroupMap = new Map(cfg.groups.map((g) => [g.id, g]));
-    const perCharBooks = buildCharBooksCountMap(bindingMap);
+    // Only single-owner secondary titles need sibling numbering.
+    let perCharBooks;
+    const extraOrders = new Map();
     const pinnedSet = new Set(cfg.pinnedBooks || []);
 
     /** @type {Map<string, any>} */
@@ -287,7 +306,10 @@ export function classifyWorldbooks({
                 subtitle = realName;
             }
         } else if ((isInCharGroup || (isCharBound && !isExcludedFromChar)) && cfg.charBookTitleMode !== 'original') {
-            const charTitle = formatCharacterDisplayTitle(realName, charOwners, perCharBooks);
+            if (charOwners.length === 1 && charOwners[0].source !== 'primary') {
+                perCharBooks ??= buildCharBooksCountMap(bindingMap);
+            }
+            const charTitle = formatCharacterDisplayTitle(realName, charOwners, perCharBooks, extraOrders);
             primaryTitle = charTitle;
             if (cfg.charBookTitleMode === 'char_with_sub' && charTitle !== realName) {
                 subtitle = realName;
@@ -727,27 +749,44 @@ export function createBindingReader() {
     let result;
     return function read(input) {
         const { characters, charLore, worldNamesSet, cachedCharBindings,
-            includeEmbeddedNameMatch, includeExtraCharBooks } = input;
-        const next = [includeEmbeddedNameMatch, includeExtraCharBooks, worldNamesSet.size];
-        for (const name of worldNamesSet) next.push(name);
-        next.push(characters.length);
+            includeEmbeddedNameMatch = true, includeExtraCharBooks = true } = input;
+        // Allocate a new snapshot only after the first difference. Keep the previous
+        // one intact if reading host data or rebuilding the index throws.
+        let next = null;
+        let cursor = 0;
+        const visit = value => {
+            if (!next && (!previous || cursor >= previous.length || previous[cursor] !== value)) {
+                next = previous ? previous.slice(0, cursor) : [];
+            }
+            if (next) next.push(value);
+            cursor++;
+        };
+        visit(includeEmbeddedNameMatch);
+        visit(includeExtraCharBooks);
+        visit(worldNamesSet.size);
+        for (const name of worldNamesSet) visit(name);
+        visit(characters.length);
         for (const card of characters) {
             const avatar = String(card?.avatar ?? '').trim();
             const cached = card?.shallow && cachedCharBindings?.[avatar];
             const data = card?.data;
-            next.push(avatar, card?.name || data?.name, Boolean(card?.shallow),
-                card?.shallow ? cached?.primary : data?.extensions?.world,
-                card?.shallow ? cached?.embedded : data?.character_book?.name,
-                Boolean(data?.character_book));
+            visit(avatar);
+            visit(card?.name || data?.name);
+            visit(Boolean(card?.shallow));
+            visit(card?.shallow ? cached?.primary : data?.extensions?.world);
+            visit(card?.shallow ? cached?.embedded : data?.character_book?.name);
+            visit(Boolean(data?.character_book));
         }
         if (includeExtraCharBooks && Array.isArray(charLore)) {
             for (const entry of charLore) {
                 if (!Array.isArray(entry?.extraBooks)) continue;
-                next.push(entry.name, entry.extraBooks.length);
-                for (const book of entry.extraBooks) next.push(book);
+                visit(entry.name);
+                visit(entry.extraBooks.length);
+                for (const book of entry.extraBooks) visit(book);
             }
         }
-        if (previous && previous.length === next.length && next.every((v, i) => previous[i] === v)) return result;
+        if (!next && previous.length === cursor) return result;
+        if (!next) next = previous.slice(0, cursor);
         result = buildCharacterBindingIndex(input);
         previous = next;
         return result;
