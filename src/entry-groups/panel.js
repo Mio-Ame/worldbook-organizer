@@ -649,7 +649,8 @@ export function syncAllNativeEntryPoints() {
             return true;
         }),
         moveEntry: moveNativeEntry,
-        getReadOnlyUids: (worldName, rows) => {
+        getReadOnlyUids: (worldName, rows, view) => {
+            if (view?.resolved) return view.readOnlyUids;
             const settings = getSettings();
             const config = normalizeBookConfig(settings.books?.[worldName]);
             if (!isDatabaseAutoGroupingEnabled(settings, worldName, config)) return new Set();

@@ -61,3 +61,11 @@ test('enhanced group counts and row membership avoid nested scans', () => {
     assert.match(js, /bareCounts.get\(sec.id\)/);
     assert.match(js, /mountedRows.has\(o\)/);
 });
+
+test('native disclosure touches only its indexed rows and retains drag protection', () => {
+    const js = source('entry-groups/native-view');
+    const fold = js.split('function syncDisclosureRows')[1].split('\n}')[0];
+    assert.match(fold, /groupVisibleRows.get\(groupId\)/);
+    assert.doesNotMatch(fold, /querySelectorAll/);
+    assert.match(js, /'touchstart', blockHostDrag, \{ capture: true, passive: true \}/);
+});

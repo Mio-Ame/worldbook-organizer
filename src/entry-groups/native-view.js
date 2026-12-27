@@ -70,7 +70,7 @@ function getNativeDatabaseView(worldName, rows = []) {
         }).catch(() => { /* classifier unavailable: keep native custom-group rendering */ });
         return empty;
     }
-    return module.deriveDatabaseSections(collectNativeDatabaseSummaries(worldName, rows), config?.assignments || {});
+    return { ...module.deriveDatabaseSections(collectNativeDatabaseSummaries(worldName, rows), config?.assignments || {}), resolved: true };
 }
 
 function syncNativePinnedEntries(list, worldName, config) {
@@ -122,6 +122,15 @@ function toggleDisclosureCollapse(groupId) {
     if (collapsed) collapsedGroups.add(groupId);
 }
 
+function syncDisclosureRows(groupId, disclosure) {
+    const members = groupVisibleRows.get(groupId);
+    if (!members?.length || members.some(row => !row.isConnected)) return refreshNativeRows();
+    const collapsed = groupId.startsWith(DERIVED_DB_GROUP_PREFIX)
+        ? derivedCollapsedGroups.get(groupId) : collapsedGroups.has(groupId);
+    for (const row of members) row.classList.toggle(COLLAPSED_CLASS, collapsed);
+    setAttributeIfChanged(disclosure, 'aria-expanded', String(!collapsed));
+}
+
 function makeGroupControls(parent, resolveGroup) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -141,7 +150,7 @@ function makeGroupControls(parent, resolveGroup) {
         const top = scroller?.getBoundingClientRect().top || 0;
         const offset = Math.max(0, heading.getBoundingClientRect().top - top);
         toggleDisclosureCollapse(groupId);
-        refreshNativeRows();
+        syncDisclosureRows(groupId, disclosure);
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
     });
@@ -179,7 +188,7 @@ function appendDisclosureButton(parent, resolveGroup) {
         const top = scroller?.getBoundingClientRect().top || 0;
         const offset = Math.max(0, heading.getBoundingClientRect().top - top);
         toggleDisclosureCollapse(groupId);
-        refreshNativeRows();
+        syncDisclosureRows(groupId, disclosure);
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
     });
@@ -475,7 +484,7 @@ function blockHostDrag(event) {
     const source = handle.closest?.('.world_entry[uid]');
     const isReadonlyRow = Boolean(source && (rowReadOnly.has(source) || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1'));
     if (!groupDrag && !isReadonlyRow) return;
-    event.preventDefault();
+    if (event.type !== 'touchstart') event.preventDefault();
     event.stopImmediatePropagation();
 }
 
@@ -536,12 +545,12 @@ function updateStickyGroup() {
         && getLastVisibleGroupRowBottom(id) > top + 1,
     );
     const derived = heading?.dataset?.wegDerivedDb === '1';
-    if (stickyBar) stickyBar.hidden = Boolean(show && derived);
+    if (stickyBar.hidden !== Boolean(show && derived)) stickyBar.hidden = Boolean(show && derived);
     if (derived) {
         controls.hidden = true;
         return;
     }
-    controls.hidden = !show;
+    if (controls.hidden !== !show) controls.hidden = !show;
     if (!show) return;
     if (controls.dataset.groupId !== id) controls.dataset.groupId = id;
     setAttributeIfChanged(controls, 'data-weg-group-state', heading.dataset.wegGroupState);
@@ -639,7 +648,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         list.addEventListener('click', handleNativeEntryToggle);
         list.addEventListener('pointerdown', startGroupDrag, true);
         list.addEventListener('mousedown', blockHostDrag, true);
-        list.addEventListener('touchstart', blockHostDrag, { capture: true, passive: false });
+        list.addEventListener('touchstart', blockHostDrag, { capture: true, passive: true });
         list.addEventListener('pointermove', moveGroupDrag);
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(type, finishGroupDrag);
         if (typeof MutationObserver === 'function') {
@@ -676,7 +685,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         layout.groupMembers.set(groupId, derived.members);
         for (const uid of derived.members) layout.rowOrder.set(uid, derivedOrder++);
     }
-    const readOnlyUids = new Set(nativeActions?.getReadOnlyUids?.(visibleBook, rows) || []);
+    const readOnlyUids = new Set(nativeActions?.getReadOnlyUids?.(visibleBook, rows, databaseView) || []);
     for (const uid of databaseView.readOnlyUids || []) readOnlyUids.add(String(uid));
     rowGroupIds = new WeakMap();
     rowReadOnly = new WeakSet();
@@ -708,7 +717,8 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         const isMember = groupId !== SPECIAL_GROUP_UNGROUPED;
         // R64: ungrouped rows stay as plain top-level entries instead of a synthetic "未分组" block.
         row.classList.toggle('weg-native-group-member', isMember);
-        row.style.setProperty('--weg-native-order', String(layout.rowOrder.get(uid) ?? 0));
+        const rowOrder = String(layout.rowOrder.get(uid) ?? 0);
+        if (row.style.getPropertyValue('--weg-native-order') !== rowOrder) row.style.setProperty('--weg-native-order', rowOrder);
     }
     const knownStates = new Map(disabledByUid);
     for (const row of rows) {
@@ -786,7 +796,8 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
             heading.replaceChildren();
             makeGroupControls(heading, () => heading.dataset.groupId);
         }
-        heading.style.setProperty('--weg-native-order', String(layout.groupOrder.get(groupId) ?? 0));
+        const headingOrder = String(layout.groupOrder.get(groupId) ?? 0);
+        if (heading.style.getPropertyValue('--weg-native-order') !== headingOrder) heading.style.setProperty('--weg-native-order', headingOrder);
         if (row.previousElementSibling !== heading) row.before(heading);
         usedHeadings.add(heading);
         const { total, enabled } = groupCounts.get(groupId) || { total: 0, enabled: 0 };

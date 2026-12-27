@@ -24,3 +24,8 @@ core/classify.js、index.js 增加精确字段比较、共享书归属索引和�
 
 ## R5
 enhanced-popover.js 使用 Set 判断行归属、Map 一遍统计胶囊数量，工具栏被动监听。新增嵌套扫描守卫。基线已有编辑框局部观察、缺书刷新、搜索防抖。未新增跨主题涂色缓存，避免直接 CSSOM 改写遗漏。
+
+提交 da5461f
+
+## R6
+entry-groups 下 native-view、native-view-layout、panel 复用只读结果、局部折叠、跳过相同 order、布局延帧。为只读拖拽保护保留被动触摸拦截。新增局部折叠契约测试。分页批处理因模拟 DOM 缺少 after、replaceChildren 等 API，两次修复仍未通过，已回滚。浮动工具仍保留遮挡几何判断。

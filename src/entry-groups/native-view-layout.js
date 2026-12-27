@@ -101,7 +101,7 @@ export function syncNativeLayout(list, pagination, button) {
 
     let frame = 0;
     const schedule = () => {
-        if (typeof requestAnimationFrame !== 'function') { update(); return; }
+        if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') { update(); return; }
         if (frame) return;
         frame = requestAnimationFrame(() => {
             frame = 0;
@@ -167,7 +167,7 @@ export function syncNativeLayout(list, pagination, button) {
     nativeLayout = { list, heading, row, sizeControl, button, observer, schedule, update,
         cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; } };
     observeSample(row);
-    update();
+    schedule();
 }
 
 export function updateNativeLayout() {
