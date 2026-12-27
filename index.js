@@ -11,11 +11,11 @@
  *   detaches observers, and unregisters all host event listeners.
  */
 
+import { createBindingReader } from './src/core/classify.js';
 import { cleanupDownloadUrls } from './src/download-url.js';
 import { clearFavoriteStoreMemoryCache } from './src/favorite-store.js';
 import {
     SPECIAL_GROUPS,
-    buildCharacterBindingIndex,
     buildPersonaBindingIndex,
     classifyWorldbooks,
     findUnscannedShallowCharacters,
@@ -289,6 +289,7 @@ function ensureFreshStylesheet() {
         // Ignore in non-browser or restricted environments
     }
 }
+let readBindings = createBindingReader();
 let _bindingMap = new Map();
 /** @type {Array<{ event: string, handler: Function }>} */
 const _boundEvents = [];
@@ -573,7 +574,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     const importedMovedCount = applyNewBookImportRules(settings, worldNames, characters, charLore);
     if (importedMovedCount > 0) save = true;
 
-    _bindingMap = buildCharacterBindingIndex({
+    _bindingMap = readBindings({
         characters,
         charLore,
         cachedCharBindings: settings.cachedCharBindings,
@@ -1146,6 +1147,8 @@ async function init() {
 export function onDisable() {
     syncLiquidStyleSheets(false);
     _disabled = true;
+    readBindings = createBindingReader();
+    _bindingMap = new Map();
     ++_chatImportSeq;
     clearLastTurnTokenSnapshots();
     clearFavoriteStoreMemoryCache();

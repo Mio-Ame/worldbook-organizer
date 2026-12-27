@@ -34,3 +34,23 @@ test('synthetic sections share local paging and preserve global subtitles', () =
     assert.match(js, /renderRow = gid === EDITOR_GLOBALS_GROUP_ID\s+\? book => renderMpRowHtml\(book, \{ inlineSub: true \}\)/);
     assert.match(js, /secQueue.html\(books, renderRow\)/);
 });
+
+import { createBindingReader } from '../src/core/classify.js';
+
+test('shared binding cache handles in-place edits, renames, duplicates and removal', () => {
+    const read = createBindingReader();
+    const characters = Array.from({ length: 4000 }, (_, i) => ({
+        avatar: i + '.png', data: { extensions: { world: 'A' } },
+    }));
+    const input = { characters, charLore: [{ name: '30', extraBooks: ['A'] }],
+        worldNamesSet: new Set(['A', 'B']), includeExtraCharBooks: true, includeEmbeddedNameMatch: true };
+    const first = read(input);
+    assert.equal(first.get('A').length, 4000);
+    assert.equal(read(input), first);
+    characters[30].data.extensions.world = 'B';
+    assert.equal(read(input).get('B')[0].avatar, '30.png');
+    input.charLore[0].extraBooks[0] = 'B';
+    assert.equal(read(input).get('A').length, 3999);
+    input.worldNamesSet.delete('B');
+    assert.equal(read(input).has('B'), false);
+});

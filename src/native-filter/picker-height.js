@@ -1041,6 +1041,8 @@ function installListScrollAffordance(listEl) {
                 || body.style.getPropertyPriority('clip-path') !== 'important') {
                 body.style.setProperty('clip-path', value, 'important');
                 body.style.setProperty('-webkit-clip-path', value, 'important');
+            }
+            if (isDiagnosticSnapshotEnabled() && body.getAttribute('data-wbo-sticky-head-clip-px') !== String(clipPx)) {
                 body.setAttribute('data-wbo-sticky-head-clip-px', String(clipPx));
             }
         }

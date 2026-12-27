@@ -42,6 +42,7 @@ export function buildCharacterBindingIndex({
     /** @type {Map<string, Array<{ avatar: string, charName: string, source: 'primary' | 'extra' | 'embedded' }>>} */
     const bindingMap = new Map();
     const charByFileName = new Map();
+    const crowded = new Map();
 
     const addBinding = (worldName, avatar, charName, source, orphan = false) => {
         const cleanWorld = String(worldName ?? '').trim();
@@ -53,7 +54,13 @@ export function buildCharacterBindingIndex({
             list = [];
             bindingMap.set(cleanWorld, list);
         }
-        const existing = list.find((item) => item.avatar === avatar);
+        // Small lists are cheaper to scan. Index shared books once as they grow.
+        let owners = crowded.get(cleanWorld);
+        if (!owners && list.length >= 16) {
+            owners = new Map(list.map(item => [item.avatar, item]));
+            crowded.set(cleanWorld, owners);
+        }
+        const existing = owners ? owners.get(avatar) : list.find(item => item.avatar === avatar);
         if (existing) {
             // Upgrade precedence: primary > extra > embedded
             const rank = { primary: 3, extra: 2, embedded: 1 };
@@ -64,6 +71,7 @@ export function buildCharacterBindingIndex({
             return;
         }
         list.push(orphan ? { avatar, charName, source, orphan: true } : { avatar, charName, source });
+        owners?.set(avatar, list.at(-1));
     };
 
     const charList = Array.isArray(characters) ? characters : [];
@@ -711,3 +719,37 @@ export function pruneStaleWorldbookSettings(settings, liveWorldNamesSet) {
  * @param {string} [params.customRulesText='']
  * @returns {Array<{ realName: string, alias: string, group: string, note: string }>}
  */
+
+// Compare only binding inputs. Host arrays and nested card data can mutate in place.
+// Keep a single snapshot per consumer and never retain cards or embedded entries.
+export function createBindingReader() {
+    let previous = null;
+    let result;
+    return function read(input) {
+        const { characters, charLore, worldNamesSet, cachedCharBindings,
+            includeEmbeddedNameMatch, includeExtraCharBooks } = input;
+        const next = [includeEmbeddedNameMatch, includeExtraCharBooks, worldNamesSet.size];
+        for (const name of worldNamesSet) next.push(name);
+        next.push(characters.length);
+        for (const card of characters) {
+            const avatar = String(card?.avatar ?? '').trim();
+            const cached = card?.shallow && cachedCharBindings?.[avatar];
+            const data = card?.data;
+            next.push(avatar, card?.name || data?.name, Boolean(card?.shallow),
+                card?.shallow ? cached?.primary : data?.extensions?.world,
+                card?.shallow ? cached?.embedded : data?.character_book?.name,
+                Boolean(data?.character_book));
+        }
+        if (includeExtraCharBooks && Array.isArray(charLore)) {
+            for (const entry of charLore) {
+                if (!Array.isArray(entry?.extraBooks)) continue;
+                next.push(entry.name, entry.extraBooks.length);
+                for (const book of entry.extraBooks) next.push(book);
+            }
+        }
+        if (previous && previous.length === next.length && next.every((v, i) => previous[i] === v)) return result;
+        result = buildCharacterBindingIndex(input);
+        previous = next;
+        return result;
+    };
+}
