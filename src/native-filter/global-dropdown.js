@@ -418,8 +418,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // 已开启的全局世界书 块在搜索期间也必须存在（否则用户看到的是"全局搜索把当前全局书标题删了"）。
         // 与不搜索时同口径：全局块永远第一，命中的全局书归进它，其余命中归进「搜索匹配到的世界书」。
         const mountedNames = readMountedNames();
-        const mountedHitRows = rows.filter((row) => mountedNames.has(rowWorldName(row)));
-        const otherHitRows = mountedHitRows.length > 0 ? rows.filter((row) => !mountedHitRows.includes(row)) : rows;
+        const mountedHitRows = [];
+        const otherHitRows = [];
+        for (const row of rows) {
+            const hits = mountedNames.has(rowWorldName(row)) ? mountedHitRows : otherHitRows;
+            hits.push(row);
+        }
         if (mountedHitRows.length > 0) {
             const globalsHead = document.createElement('li');
             globalsHead.className = 'select2-results__group wbo-dd-group-head wbo-global-group-head';
@@ -507,11 +511,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             if (bucket) bucket.push(row);
             else buckets.set(gid, [row]);
         }
-        const orderedIds = sections.map((section) => section.id).filter((id) => buckets.has(id));
+        const labels = new Map(sections.map(section => [section.id, section.name]));
+        const orderedIds = [...labels.keys()].filter(id => buckets.has(id));
         for (const gid of buckets.keys()) {
-            if (!orderedIds.includes(gid)) orderedIds.push(gid);
+            if (!labels.has(gid)) orderedIds.push(gid);
         }
-        const sectionName = (gid) => sections.find((section) => section.id === gid)?.name
+        const sectionName = (gid) => labels.get(gid)
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
         const frag = document.createDocumentFragment();
         const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false, emptyText = '' } = {}) => {
