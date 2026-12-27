@@ -385,7 +385,13 @@ export function findUnboundCharacterNameMatches(
     const overrides = settings?.charBookOverrides || {};
     const cachedBindings = settings?.cachedCharBindings || {};
 
-    const charCandidates = [];
+    const exactIndex = new Map();
+    const normalizedIndex = new Map();
+    const indexLabel = (index, key, candidate) => {
+        const bucket = index.get(key);
+        if (bucket) bucket.push(candidate);
+        else index.set(key, [candidate]);
+    };
     const seenAvatars = new Set();
     for (const ch of chars) {
         const avatar = String(ch?.avatar ?? '').trim();
@@ -397,25 +403,16 @@ export function findUnboundCharacterNameMatches(
         const cached = cachedBindings?.[avatar];
         const isUnscanned = Boolean(ch?.shallow && cached?.scanned !== true);
 
-        const labels = [];
-        const seenLabels = new Set();
-        for (const rawLabel of [charName, avatarBase]) {
-            const clean = String(rawLabel ?? '').trim();
-            if (!clean) continue;
-            const exact = clean.normalize('NFKC').toLowerCase();
-            if (seenLabels.has(exact)) continue;
-            seenLabels.add(exact);
-            labels.push({
-                exact,
-                norm: normalizeMatchName(clean),
-            });
+        const candidate = { avatar, charName, isUnscanned };
+        for (const label of new Set([charName, avatarBase])) {
+            const exact = label.normalize('NFKC').toLowerCase();
+            const norm = normalizeMatchName(label);
+            if (isExactMatchableToken(exact)) indexLabel(exactIndex, exact, candidate);
+            if (isNormalizedMatchableToken(norm)) indexLabel(normalizedIndex, norm, candidate);
         }
-        if (labels.length === 0) continue;
-        charCandidates.push({ avatar, charName, isUnscanned, labels });
     }
 
-    if (charCandidates.length === 0) return [];
-
+    if (!exactIndex.size && !normalizedIndex.size) return [];
     const out = [];
     const seenWorlds = new Set();
 
@@ -432,33 +429,15 @@ export function findUnboundCharacterNameMatches(
 
         const worldExact = worldName.normalize('NFKC').trim().toLowerCase();
         const worldNorm = normalizeMatchName(worldName);
-        const canExact = isExactMatchableToken(worldExact);
-        const canNorm = isNormalizedMatchableToken(worldNorm);
-        if (!canExact && !canNorm) continue;
-
-        const matchedChars = [];
-        for (const ch of charCandidates) {
-            let matchType = null;
-            for (const lbl of ch.labels) {
-                if (canExact && isExactMatchableToken(lbl.exact) && worldExact === lbl.exact) {
-                    matchType = 'exact';
-                    break;
-                }
-                if (canNorm && isNormalizedMatchableToken(lbl.norm) && worldNorm === lbl.norm) {
-                    matchType = 'normalized';
-                }
-            }
-            if (matchType) {
-                matchedChars.push({
-                    avatar: ch.avatar,
-                    charName: ch.charName,
-                    matchType,
-                    isUnscanned: ch.isUnscanned,
-                });
-            }
-        }
-
-        if (matchedChars.length === 0) continue;
+        const exact = exactIndex.get(worldExact);
+        const normalized = normalizedIndex.get(worldNorm);
+        if (!exact && !normalized) continue;
+        // Both labels point to the same candidate. Exact wins even if the other
+        // label also matches after normalization.
+        const matches = new Map();
+        for (const ch of normalized || []) matches.set(ch, 'normalized');
+        for (const ch of exact || []) matches.set(ch, 'exact');
+        const matchedChars = Array.from(matches, ([ch, matchType]) => ({ ...ch, matchType }));
 
         // Prioritize exact matches first, then scanned over unscanned
         matchedChars.sort((a, b) => {

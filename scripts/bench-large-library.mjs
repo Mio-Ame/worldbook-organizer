@@ -3,6 +3,8 @@
  * Independent synthetic diagnostic for large worldbook and entry workloads.
  * This file is intentionally outside the default node:test glob and has no pass/fail time gate.
  */
+import { findUnboundCharacterNameMatches } from '../src/core/bindings.js';
+import { libraryCase, tiers as stressTiers } from '../tests/library-cases.mjs';
 import assert from 'node:assert/strict';
 import * as bindingApi from '../src/core/classify.js';
 import { availableParallelism } from 'node:os';
@@ -136,6 +138,22 @@ for (const [cards, books] of [[200, 180], [700, 700], [4000, 2500]]) {
     }
 }
 
+const adversarial = stressTiers.map(([cards, books, bound]) => {
+    const { input, worldNames, settings, hits } = libraryCase(cards, books, bound);
+    const read = bindingApi.createBindingReader();
+    const classify = bindingMap => classifyWorldbooks({ worldNames, settings, bindingMap });
+    const rebuild = sample(() => classify(bindingApi.buildCharacterBindingIndex(input)).characterBooks.length);
+    const chat = sample(() => classify(read(input)).byName.size);
+    const cls = classify(read(input));
+    const search = sample(() => [...cls.byName.values()].filter(book => book.searchableText.includes('检索')).length);
+    assert.equal(rebuild.result, bound);
+    assert.equal(chat.result, books);
+    assert.equal(search.result, hits);
+    const unbound = sample(() => findUnboundCharacterNameMatches(worldNames, input.characters).length);
+    assert.equal(unbound.result, 0);
+    return { cards, books, bound, rebuild, chat, search, unbound };
+});
+
 const libraryResults = [];
 for (const bookCount of [250, 500, 800, 1000]) {
     const input = makeLibraryCase(bookCount);
@@ -192,6 +210,7 @@ console.log(JSON.stringify({
     },
     bindingWorkload: 'Round-robin primary books plus one distributed or common extra book for every card. Rebuild, unchanged lookup, and unchanged lookup with classification, manager sections and search.',
     tiers,
+    adversarial,
     worldbooks: scalingRows(libraryResults),
     entries: scalingRows(entryResults),
 }, null, 2));
