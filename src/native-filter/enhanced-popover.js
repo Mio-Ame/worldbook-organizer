@@ -1399,6 +1399,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         bindDrawerSafeBubbleGuard(panel);
         const anchor = containerEl.parentElement;
         if (anchor) {
+            containerEl._wboSearchPanelWatcher?.disconnect?.();
             const watcher = new MutationObserver(() => {
                 if (containerEl.isConnected) return;
                 watcher.disconnect();

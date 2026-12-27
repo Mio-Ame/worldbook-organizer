@@ -547,6 +547,7 @@ export function openWorldbookStitchModal({
         if (paneRaf) globalThis.cancelAnimationFrame?.(paneRaf);
         paneRaf = 0;
         if (stripRaf) globalThis.cancelAnimationFrame?.(stripRaf);
+        stripRaf = 0;
         window.removeEventListener('wbo:favorites-changed', onGlobalFavoritesChanged);
         document.removeEventListener('visibilitychange', onVisibilityChange);
         for (const disposeFs of [...activeFullscreenDisposers]) {
@@ -4788,7 +4789,7 @@ function showFavUndoToast(message, record, index) {
                 clearTimeout(holdTimer);
                 holdTimer = 0;
             }
-            activeDragAbort = null;
+            if (activeDragAbort === cleanup) activeDragAbort = null;
             root.classList.remove('is-dragging');
             document.body?.classList?.remove('wbo-stitch-dragging-lock');
             clearDropVisuals();

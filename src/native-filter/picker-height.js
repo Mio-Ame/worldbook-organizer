@@ -607,6 +607,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
     if (listEl.closest('[data-wbo-editor-picker]')) syncMobileEditorCharacterRows(listEl);
     // S15/2.35.257: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
+    let clampedRetried = false;
     const apply = () => {
         try {
             const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
@@ -831,10 +832,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             info.blankRows = 0;
             info.clampedByContainer = Math.abs(actualH - px) > 2;
             info.capStaleRecomputed = false;
-            if (info.clampedByContainer) {
+            if (info.clampedByContainer && !clampedRetried) {
+                clampedRetried = true;
                 info.capStaleRecomputed = true;
                 try {
                     globalThis.requestAnimationFrame?.(() => {
+                        if (!listEl.isConnected) return;
                         listEl.dataset.wboCapSig = '';
                         apply();
                     });
@@ -859,7 +862,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
     // 只在这种"首帧量不到行高"的情况下补测一次；量到了就不再排第二帧。
     if (first && !first.measured) {
         try {
-            globalThis.requestAnimationFrame?.(() => apply());
+            globalThis.requestAnimationFrame?.(() => {
+                if (!listEl.isConnected) return;
+                apply();
+            });
         } catch { /* ignore */ }
     }
     return first;

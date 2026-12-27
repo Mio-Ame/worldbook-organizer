@@ -543,6 +543,7 @@ function readablePaintProbe(root, list) {
 }
 
 const activeDropdownSurfaces = new Set();
+const dropdownSurfaceDisposers = new WeakMap();
 const typographyCache = new WeakMap();
 const CSSOM_RELEVANT_SELECTOR = /select2|world|html|body|:root|smarttheme/i;
 
@@ -969,6 +970,12 @@ export function disposeAllDropdownSurfaces() {
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
 export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false, opaqueShellBase = false } = {}) {
+    if (root && typeof root === 'object') {
+        const previousDispose = dropdownSurfaceDisposers.get(root);
+        if (typeof previousDispose === 'function') {
+            try { previousDispose(); } catch { /* ignore */ }
+        }
+    }
     let saved = null;
     let lastExternalPaintSignature = '';
     let lastCssomSignature = '';
@@ -1639,6 +1646,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const forceNow = pendingForceRefresh;
             pendingForceRefresh = false;
             refreshFrame = null;
+            if (disposed || !root.isConnected) {
+                dispose();
+                return;
+            }
             refresh({ force: forceNow });
         });
     };
@@ -1660,6 +1671,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         return node === head || Boolean(head.contains?.(node));
     };
     const observer = observe ? new MutationObserver((records) => {
+        if (disposed || !root.isConnected) {
+            dispose();
+            return;
+        }
         const rootPaintChanged = records.some((record) => record.target === root)
             && rootPaintSignature() !== lastRootPaintSignature;
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
@@ -1703,6 +1718,9 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (disposed) return;
         disposed = true;
         activeDropdownSurfaces.delete(dispose);
+        if (root && typeof root === 'object' && dropdownSurfaceDisposers.get(root) === dispose) {
+            dropdownSurfaceDisposers.delete(root);
+        }
         observer?.disconnect();
         if (externalPaintTimer !== null) globalThis.clearInterval(externalPaintTimer);
         if (refreshFrame !== null) {
@@ -1777,6 +1795,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     // WHY: observe:false surfaces (quick hub, host-backed modals) have no observer/timer to
     // self-clean; tracking their DOM closures here would retain detached trees until teardown.
     if (observe) activeDropdownSurfaces.add(dispose);
+    if (observe && root && typeof root === 'object') dropdownSurfaceDisposers.set(root, dispose);
     return dispose;
 }
 
