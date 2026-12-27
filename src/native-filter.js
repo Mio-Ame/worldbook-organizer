@@ -959,13 +959,6 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         .map((b) => `${b.realName}:${b.primaryTitle}:${b.subtitle}`)
         .join('|');
 
-    const foreignOptgroupCount = mode === 'editor'
-        ? selectEl.querySelectorAll('optgroup:not([data-wbo-group])').length
-        : 0;
-    const ownOptgroupCount = mode === 'editor'
-        ? selectEl.querySelectorAll('optgroup[data-wbo-group]').length
-        : 0;
-
     const scope = mode === 'global' ? 'global' : 'editor';
     const hiddenList = getEffectiveHiddenGroupIds(settings, scope);
     const hiddenSig = [...hiddenList].sort().join(',');
@@ -991,14 +984,20 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         settings.charBookTitleMode,
         settings.aliasTitleMode,
         mode === 'editor' ? _currentlyEditingWorld : '',
-        foreignOptgroupCount,
-        ownOptgroupCount,
         groupSig,
         assignmentSig,
         aliasSig,
         charSig,
         allNames.join(','),
     ]);
+}
+
+// Grouping changes the select structure itself. Cache the resulting shape so
+// the first open can skip a rebuild, while host flattening still invalidates it.
+function editorGroupSignature(select, content) {
+    const own = select.querySelectorAll('optgroup[data-wbo-group]').length;
+    const foreign = select.querySelectorAll('optgroup:not([data-wbo-group])').length;
+    return own + ':' + foreign + ':' + content;
 }
 
 let _globalPromptObserver = null;
@@ -1273,8 +1272,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     if (!selectEl) return;
 
     const sig = computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor');
-    if (sig === _lastEditorSignature && (skipSelectionSync || !_pendingClearedEditingWorld)) return;
-    _lastEditorSignature = sig;
+    if (editorGroupSignature(selectEl, sig) === _lastEditorSignature && (skipSelectionSync || !_pendingClearedEditingWorld)) return;
 
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
@@ -1404,6 +1402,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         }
     }
     selectEl.appendChild(frag);
+
+    _lastEditorSignature = editorGroupSignature(selectEl, sig);
 
     // Preserve selection cleanly by book name against live world_names indices
     let restoredOpt = null;
@@ -2364,7 +2364,7 @@ function syncEditorBeforeOpen() {
     const hasForeign = Boolean(selectEl.querySelector('optgroup:not([data-wbo-group])'));
     if (!hasForeign) {
         const curSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor');
-        if (curSig === _lastEditorSignature) return false;
+        if (editorGroupSignature(selectEl, curSig) === _lastEditorSignature) return false;
     }
     setIsApplying(true);
     try {

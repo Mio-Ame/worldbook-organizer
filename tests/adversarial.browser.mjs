@@ -44,6 +44,7 @@ try {
             info.layouts = after.LayoutCount - before.LayoutCount;
             result[name] = info;
             if (process.env.DEBUG_WBO) console.error(name, info);
+            if (name === 'open') assert.ok(info.writes < 150, 'unchanged editor rebuilt on open');
             if (name === 'glide') assert.equal(info.ruleText + info.hitTests, 0);
             if (['select2', 'mount', 'fold', 'unfold', 'lookup', 'favorites'].includes(name)) {
                 assert.ok(info.styles <= 180 && info.rects <= 100 && info.writes <= 16 * tier[1] + 300);
