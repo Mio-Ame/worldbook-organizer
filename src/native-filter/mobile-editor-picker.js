@@ -724,7 +724,10 @@ export function openMobileEditorPickerSheet() {
         });
     };
 
+    // Keep the exact filtered order for local re-expansion, including synthetic sections.
+    const sectionBooks = new Map();
     const renderList = () => {
+        sectionBooks.clear();
         if (!listEl || pickerClosed) return;
         rows?.cancel();
         cancelSectionRowQueues();
@@ -786,6 +789,7 @@ export function openMobileEditorPickerSheet() {
         const mobileGlobalBooks = getMobileGlobalBooks();
         const mobileGlobalNames = new Set(mobileGlobalBooks.map((book) => book.realName));
         const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
+        if (hasMobileGlobalSection) sectionBooks.set(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks);
         const renderGlobalsSectionHtml = () => {
             if (!hasMobileGlobalSection) return '';
             // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
@@ -829,7 +833,8 @@ export function openMobileEditorPickerSheet() {
             // v2.35.235: the difference hint lives in the head only. An empty body gets a
             // neutral line, never a second copy of "已在「全局世界书」中".
             // 248 / ③: body 永不为空 —— 收藏全在全局块里时给一行中性提示（R7）。
-            const favoritesBody = pinned.length > 0
+            sectionBooks.set(SPECIAL_GROUPS.PINNED, pinned);
+            const favoritesBody = collapsed ? '' : pinned.length > 0
                 ? rows.html(pinned, renderMpRowHtml)
                 : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局世界书」中</div>`;
             // 信息只出现一次：body 为空且展开时由 body 那一行承担；折叠/有行时才放回标题栏。
@@ -898,6 +903,7 @@ export function openMobileEditorPickerSheet() {
             else {
                 mpLimitStats.expanded += 1;
             }
+            sectionBooks.set(sec.id, books);
             preparedSections.push({ sec, books, collapsed });
         }
 
@@ -1136,15 +1142,14 @@ export function openMobileEditorPickerSheet() {
             // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
             if (secEl) {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
+                // Empty favorites move their explanation between the heading and body.
+                if (!sectionBooks.get(gid)?.length) {
+                    renderList();
+                    capInfo = listEl._wboCapInfo;
+                    scrollAfterToggle(freshToggle());
+                    return;
+                }
                 if (willCollapse) {
-                    // 248 / ③: 已收藏的 body 可能只有一句空态提示；收起后提示要回到标题栏，
-                    // 增量折叠只删 body 不会重建标题 → 这里整块重建一次（只有一块，代价可接受）。
-                    if (gid === SPECIAL_GROUPS.PINNED) {
-                        renderList();
-                        capInfo = listEl._wboCapInfo;
-                        scrollAfterToggle(freshToggle());
-                        return;
-                    }
                     secEl._wboSectionRows?.cancel?.();
                     if (secEl._wboSectionRows) {
                         sectionRowQueues.delete(secEl._wboSectionRows);
@@ -1155,20 +1160,13 @@ export function openMobileEditorPickerSheet() {
                 } else {
                     secEl.classList.remove('is-collapsed');
                     if (!bodyNow) {
-                        const sec = sections.find((x) => x.id === gid);
-
-                        // 「全局世界书」「已收藏」是**合成分组**，不在 sections 里：
-                        // 按 sections 取书会得到空数组 → 看起来"点了展不开"（用户 2026-11-30）。
-                        // 取不到就回退整表重建，保证一定能展开。
-                        if (!sec) {
-                            renderList();
-                            capInfo = listEl._wboCapInfo;
-                            scrollAfterToggle(freshToggle());
-                            return;
-                        }
+                        const books = sectionBooks.get(gid) || [];
+                        const renderRow = gid === EDITOR_GLOBALS_GROUP_ID
+                            ? book => renderMpRowHtml(book, { inlineSub: true })
+                            : renderMpRowHtml;
                         const wrap = document.createElement('div');
                         wrap.className = 'wbo-mp-sec-body';
-                        if (sec.books.length > 24) {
+                        if (books.length > 24) {
                             secEl._wboSectionRows?.cancel?.();
                             const secBatchSize = isNativeMobileSelectMode() ? 20 : 24;
                             const secQueue = createPickerRows(wrap, 24, (_container, added) => {
@@ -1178,13 +1176,13 @@ export function openMobileEditorPickerSheet() {
                                 sectionRowQueues.delete(secQueue);
                                 if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
                             }, { batchSize: secBatchSize });
-                            wrap.innerHTML = secQueue.html(sec.books, renderMpRowHtml);
+                            wrap.innerHTML = secQueue.html(books, renderRow);
                             secEl.appendChild(wrap);
                             secEl._wboSectionRows = secQueue;
                             sectionRowQueues.add(secQueue);
                             secQueue.mount();
                         } else {
-                            wrap.innerHTML = (sec.books || []).map((b) => renderMpRowHtml(b)).join('');
+                            wrap.innerHTML = books.map(book => renderRow(book)).join('');
                             secEl.appendChild(wrap);
                         }
                     }

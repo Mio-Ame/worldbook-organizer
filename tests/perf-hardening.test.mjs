@@ -25,3 +25,12 @@ test('global search partitions 2500 mixed hits once in stable order', () => {
     assert.equal(reads, rows.length);
     assert.doesNotMatch(partition, /\.includes\(/);
 });
+
+test('synthetic sections share local paging and preserve global subtitles', () => {
+    const js = source('native-filter/mobile-editor-picker');
+    assert.match(js, /sectionBooks.clear\(\)/);
+    assert.match(js, /sectionBooks.set\(SPECIAL_GROUPS.PINNED, pinned\)/);
+    assert.match(js, /sectionBooks.set\(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks\)/);
+    assert.match(js, /renderRow = gid === EDITOR_GLOBALS_GROUP_ID\s+\? book => renderMpRowHtml\(book, \{ inlineSub: true \}\)/);
+    assert.match(js, /secQueue.html\(books, renderRow\)/);
+});
