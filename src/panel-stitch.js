@@ -7541,12 +7541,21 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         });
         const newGroupInput = pickerEl.querySelector('[data-fav-picker-new-input]');
-        newGroupInput?.addEventListener('input', () => {
-            const needle = String(newGroupInput.value ?? '').trim().toLowerCase();
-            pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
-                btn.hidden = Boolean(needle) && !String(btn.textContent ?? '').toLowerCase().includes(needle);
+        if (newGroupInput) {
+            let favComposing = false;
+            const filterFavGroups = () => {
+                const needle = String(newGroupInput.value ?? '').trim().toLowerCase();
+                pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
+                    btn.hidden = Boolean(needle) && !String(btn.textContent ?? '').toLowerCase().includes(needle);
+                });
+            };
+            newGroupInput.addEventListener('compositionstart', () => { favComposing = true; });
+            newGroupInput.addEventListener('compositionend', () => { favComposing = false; filterFavGroups(); });
+            newGroupInput.addEventListener('input', (ev) => {
+                if (favComposing || ev?.isComposing) return;
+                filterFavGroups();
             });
-        });
+        }
         pickerEl.querySelector('[data-fav-picker-new-submit]')?.addEventListener('click', () => {
             if (!state.favPicker) return;
             const name = String(newGroupInput?.value ?? '').trim();
@@ -7603,7 +7612,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         };
         bindPresetPickerOpts(root);
         root.querySelectorAll('[data-preset-picker-search]').forEach((inp) => {
-            inp.addEventListener('input', () => {
+            let pickerComposing = false;
+            const applyPresetFilter = () => {
                 const side = inp.getAttribute('data-preset-picker-search');
                 state.presetPickerQuery = inp.value;
                 const listEl = root.querySelector(`[data-preset-picker-list="${side}"]`);
@@ -7619,6 +7629,12 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
                     : filtered.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${middleNameHtml(presetLabel(n), esc)}</button>`).join('');
                 bindPresetPickerOpts(listEl);
+            };
+            inp.addEventListener('compositionstart', () => { pickerComposing = true; });
+            inp.addEventListener('compositionend', () => { pickerComposing = false; applyPresetFilter(); });
+            inp.addEventListener('input', (ev) => {
+                if (pickerComposing || ev?.isComposing) return;
+                applyPresetFilter();
             });
         });
 
@@ -8017,11 +8033,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         };
         position();
-        vv?.addEventListener('resize', schedule);
-        vv?.addEventListener('scroll', schedule);
-        globalThis.addEventListener('resize', schedule);
+        vv?.addEventListener('resize', schedule, { passive: true });
+        vv?.addEventListener('scroll', schedule, { passive: true });
+        globalThis.addEventListener('resize', schedule, { passive: true });
         // Scroll events do not bubble, but a capture listener still sees the pane list scroll.
-        globalThis.addEventListener('scroll', schedule, true);
+        globalThis.addEventListener('scroll', schedule, { capture: true, passive: true });
         return () => {
             if (raf) globalThis.cancelAnimationFrame?.(raf);
             raf = 0;
@@ -8913,19 +8929,29 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     });
                 };
                 bindOpts(pop);
-                pop.querySelector(`[data-preset-picker-search="${side}"]`)?.addEventListener('input', (e) => {
-                    state.presetPickerQuery = e.target.value;
-                    const listEl = pop.querySelector(`[data-preset-picker-list="${side}"]`);
-                    if (!listEl) return;
-                    const q = String(e.target.value ?? '').trim().toLowerCase();
-                    const nextList = q
-                        ? state.presetNames.filter((n) => String(n).toLowerCase().includes(q) || presetLabel(n).toLowerCase().includes(q))
-                        : state.presetNames;
-                    listEl.innerHTML = nextList.length === 0
-                        ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                        : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
-                    bindOpts(listEl);
-                });
+                const popSearchInp = pop.querySelector(`[data-preset-picker-search="${side}"]`);
+                if (popSearchInp) {
+                    let popComposing = false;
+                    const applyPopPresetFilter = () => {
+                        state.presetPickerQuery = popSearchInp.value;
+                        const listEl = pop.querySelector(`[data-preset-picker-list="${side}"]`);
+                        if (!listEl) return;
+                        const q = String(popSearchInp.value ?? '').trim().toLowerCase();
+                        const nextList = q
+                            ? state.presetNames.filter((n) => String(n).toLowerCase().includes(q) || presetLabel(n).toLowerCase().includes(q))
+                            : state.presetNames;
+                        listEl.innerHTML = nextList.length === 0
+                            ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                            : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
+                        bindOpts(listEl);
+                    };
+                    popSearchInp.addEventListener('compositionstart', () => { popComposing = true; });
+                    popSearchInp.addEventListener('compositionend', () => { popComposing = false; applyPopPresetFilter(); });
+                    popSearchInp.addEventListener('input', (e) => {
+                        if (popComposing || e?.isComposing) return;
+                        applyPopPresetFilter();
+                    });
+                }
 
                 attachDismiss('stitch-preset-picker', pop, anchor, () => {
                     if (!state.presetPickerSide) return;
@@ -9029,11 +9055,22 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         root.querySelectorAll('.wbo-stitch-status-strip').forEach((strip) => {
             if (!strip.dataset.wboOverflowBound) {
                 strip.dataset.wboOverflowBound = '1';
+                let stripScrollRaf = 0;
                 strip.addEventListener('scroll', () => {
-                    strip.classList.toggle(
-                        'is-scroll-end',
-                        strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2,
-                    );
+                    if (stripScrollRaf) return;
+                    const update = () => {
+                        stripScrollRaf = 0;
+                        if (!strip.isConnected) return;
+                        strip.classList.toggle(
+                            'is-scroll-end',
+                            strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2,
+                        );
+                    };
+                    if (typeof globalThis.requestAnimationFrame === 'function') {
+                        stripScrollRaf = globalThis.requestAnimationFrame(update);
+                    } else {
+                        update();
+                    }
                 }, { passive: true });
                 // Desktop: vertical wheel over a single-row strip scrolls it sideways
                 strip.addEventListener('wheel', (ev) => {

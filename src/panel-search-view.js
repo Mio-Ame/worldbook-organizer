@@ -696,19 +696,35 @@ function openEntrySearchModal(initialQuery = '') {
         syncWindowFullscreenIcon(sizeButton, reduced);
     });
     const viewport = globalThis.visualViewport;
+    let viewportRaf = 0;
     const sizeToViewport = () => {
         overlay.style.setProperty('--wbo-es-viewport-top', `${viewport?.offsetTop || 0}px`);
         overlay.style.setProperty('--wbo-es-viewport-height', `${viewport?.height || globalThis.innerHeight}px`);
     };
+    const scheduleSizeToViewport = () => {
+        if (viewportRaf) return;
+        if (typeof globalThis.requestAnimationFrame === 'function') {
+            viewportRaf = globalThis.requestAnimationFrame(() => {
+                viewportRaf = 0;
+                if (overlay.isConnected) sizeToViewport();
+            });
+        } else {
+            sizeToViewport();
+        }
+    };
     sizeToViewport();
-    viewport?.addEventListener('resize', sizeToViewport);
-    viewport?.addEventListener('scroll', sizeToViewport);
-    globalThis.addEventListener('resize', sizeToViewport);
+    viewport?.addEventListener('resize', scheduleSizeToViewport, { passive: true });
+    viewport?.addEventListener('scroll', scheduleSizeToViewport, { passive: true });
+    globalThis.addEventListener('resize', scheduleSizeToViewport, { passive: true });
     const cleanupWindow = _modalWindowCleanupMap.get(modal);
     _modalWindowCleanupMap.set(modal, () => {
-        viewport?.removeEventListener('resize', sizeToViewport);
-        viewport?.removeEventListener('scroll', sizeToViewport);
-        globalThis.removeEventListener('resize', sizeToViewport);
+        if (viewportRaf) {
+            globalThis.cancelAnimationFrame?.(viewportRaf);
+            viewportRaf = 0;
+        }
+        viewport?.removeEventListener('resize', scheduleSizeToViewport);
+        viewport?.removeEventListener('scroll', scheduleSizeToViewport);
+        globalThis.removeEventListener('resize', scheduleSizeToViewport);
         cleanupWindow?.();
     });
 

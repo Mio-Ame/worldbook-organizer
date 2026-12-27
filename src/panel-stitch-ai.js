@@ -152,10 +152,55 @@ export function openStitchAiModal({
     let cfgFetchSeq = 0;
     let applyingActions = false;
     let overlayRef = null;
+    const pickSearchTimers = { cand: 0, opt: 0 };
+    const clearPickSearchTimers = () => {
+        for (const k of ['cand', 'opt']) {
+            if (pickSearchTimers[k]) {
+                clearTimeout(pickSearchTimers[k]);
+                pickSearchTimers[k] = 0;
+            }
+        }
+    };
+    const bindPickSearchInput = (inputEl, profileKey, onCommit) => {
+        if (!inputEl) return;
+        let composing = false;
+        const scheduleCommit = (immediate = false) => {
+            if (pickSearchTimers[profileKey]) {
+                clearTimeout(pickSearchTimers[profileKey]);
+                pickSearchTimers[profileKey] = 0;
+            }
+            const nextVal = String(inputEl.value ?? '');
+            if (immediate || !nextVal.trim()) {
+                onCommit(nextVal);
+                return;
+            }
+            pickSearchTimers[profileKey] = setTimeout(() => {
+                pickSearchTimers[profileKey] = 0;
+                if (disposed || !inputEl.isConnected) return;
+                onCommit(String(inputEl.value ?? ''));
+            }, 120);
+        };
+        inputEl.addEventListener('compositionstart', () => {
+            composing = true;
+            if (pickSearchTimers[profileKey]) {
+                clearTimeout(pickSearchTimers[profileKey]);
+                pickSearchTimers[profileKey] = 0;
+            }
+        });
+        inputEl.addEventListener('compositionend', () => {
+            composing = false;
+            scheduleCommit(true);
+        });
+        inputEl.addEventListener('input', (ev) => {
+            if (composing || ev?.isComposing) return;
+            scheduleCommit(false);
+        });
+    };
 
     const cleanup = () => {
         if (disposed) return;
         disposed = true;
+        clearPickSearchTimers();
         aiRequestSeq += 1;
         cfgFetchSeq += 1;
         if (activeAbort) {
@@ -1516,8 +1561,8 @@ export function openStitchAiModal({
                 }
             });
         });
-        root.querySelector('[data-stai-cand-search]')?.addEventListener('input', (ev) => {
-            state.candSearch = ev.target.value;
+        bindPickSearchInput(root.querySelector('[data-stai-cand-search]'), 'cand', (val) => {
+            state.candSearch = val;
             refreshPickInPlace('cand');
         });
         root.querySelector('[data-stai-cand-only]')?.addEventListener('click', () => {
@@ -1611,8 +1656,8 @@ export function openStitchAiModal({
         root.querySelector('[data-stai-cot-paste]')?.addEventListener('input', (ev) => {
             state.cotPastedText = ev.target.value;
         });
-        root.querySelector('[data-stai-opt-search]')?.addEventListener('input', (ev) => {
-            state.optSearch = ev.target.value;
+        bindPickSearchInput(root.querySelector('[data-stai-opt-search]'), 'opt', (val) => {
+            state.optSearch = val;
             refreshPickInPlace('opt');
         });
         root.querySelector('[data-stai-opt-clear]')?.addEventListener('click', () => {

@@ -945,8 +945,8 @@ export function mountEntryAccordion(
                 findCursorIdx = 0;
                 syncFindHighlights({ scrollToActive: true, focusTextarea: false });
             });
-            findInput.addEventListener('input', () => {
-                if (findComposing) return;
+            findInput.addEventListener('input', (ev) => {
+                if (findComposing || ev?.isComposing) return;
                 findCursorIdx = 0;
                 syncFindHighlights({ scrollToActive: true, focusTextarea: false });
             });
@@ -1742,8 +1742,8 @@ export function mountEntryAccordion(
             searchQuery = searchInput.value;
             runSearchWithFullContent();
         });
-        searchInput.addEventListener('input', () => {
-            if (composing) return;
+        searchInput.addEventListener('input', (ev) => {
+            if (composing || ev?.isComposing) return;
             searchQuery = searchInput.value;
             runSearchWithFullContent();
         });
@@ -1902,17 +1902,26 @@ export function mountEntryAccordion(
             `;
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
             const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
-            accFilterInput?.addEventListener('input', () => {
-                const needle = String(accFilterInput.value ?? '').trim().toLowerCase();
-                pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
-                    if (!needle) {
-                        btn.hidden = false;
-                        return;
-                    }
-                    const txt = String(btn.textContent ?? '').toLowerCase();
-                    btn.hidden = !txt.includes(needle);
+            if (accFilterInput) {
+                let accFilterComposing = false;
+                const applyAccFavFilter = () => {
+                    const needle = String(accFilterInput.value ?? '').trim().toLowerCase();
+                    pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
+                        if (!needle) {
+                            btn.hidden = false;
+                            return;
+                        }
+                        const txt = String(btn.textContent ?? '').toLowerCase();
+                        btn.hidden = !txt.includes(needle);
+                    });
+                };
+                accFilterInput.addEventListener('compositionstart', () => { accFilterComposing = true; });
+                accFilterInput.addEventListener('compositionend', () => { accFilterComposing = false; applyAccFavFilter(); });
+                accFilterInput.addEventListener('input', (ev) => {
+                    if (accFilterComposing || ev?.isComposing) return;
+                    applyAccFavFilter();
                 });
-            });
+            }
             pop.querySelectorAll('[data-acc-fav-group]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const nextGid = btn.getAttribute('data-acc-fav-group') || '';
