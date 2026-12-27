@@ -134,6 +134,47 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
+    const readRows = () => [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')];
+    const rowWorldName = (row) => {
+        if (row._wboWorldName) return row._wboWorldName;
+        const fromAttr = row.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world')
+            || row.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world');
+        if (fromAttr) {
+            row._wboWorldName = fromAttr;
+            return fromAttr;
+        }
+        return (row.textContent || '').trim();
+    };
+
+    // 248 / ②: 合成块默认折叠，但当前胶囊本身默认展开（无保存键时）。渲染与点击共用这一份。
+    const foldStateFor = (gid) => {
+        const isolatedView = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
+        const savedFold = readDropdownGroupFold(gid, { isolated: isolatedView });
+        if (savedFold !== undefined) return Boolean(savedFold);
+        if (isolatedView && gid === _activeGlobalPillId) return false;
+        return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
+    };
+    // Fold known rows before surface and toolbar geometry probes. Otherwise
+    // laying out the whole library just to hide it dominates the opening frame.
+    let initialRows = null;
+    let initialNames = null;
+    if (globalSel.dataset.wboS2Ready === '1' && _activeGlobalPillId === SPECIAL_GROUPS.ALL
+        && !(dropdownEl.querySelector('.select2-search__field')
+            || globalSel.parentElement?.querySelector('.select2-search__field'))?.value?.trim()
+        && resultsList.querySelector('.wbo-s2-item[data-wbo-world]')) {
+        initialRows = readRows();
+        initialNames = readMountedNames();
+        const folds = new Map();
+        for (const row of initialRows) {
+            const name = rowWorldName(row);
+            const meta = _latestClassification.byName.get(name);
+            if (!meta) continue;
+            const gid = initialNames.has(name) ? ACTIVE_GLOBAL_SECTION_ID
+                : meta.isPinned ? SPECIAL_GROUPS.PINNED : meta.groupId || SPECIAL_GROUPS.UNGROUPED;
+            if (!folds.has(gid)) folds.set(gid, foldStateFor(gid));
+            if (folds.get(gid)) row.classList.add('wbo-global-group-collapsed', 'wbo-dd-forced-hidden');
+        }
+    }
     const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
         externalStickySlot: true,
         onUpdate: (titleOcclusion) => updateDropdownInstance(instance, { titleOcclusion }),
@@ -334,11 +375,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         return groups;
     };
-    const defaultGlobalPillId = readGroups()[0]?.id === SPECIAL_GROUPS.PINNED ? SPECIAL_GROUPS.PINNED : SPECIAL_GROUPS.ALL;
+    const initialGroups = readGroups();
+    const defaultGlobalPillId = initialGroups[0]?.id === SPECIAL_GROUPS.PINNED ? SPECIAL_GROUPS.PINNED : SPECIAL_GROUPS.ALL;
     const rememberedPillId = _sessionGlobalPillId
-        && (_sessionGlobalPillId === SPECIAL_GROUPS.ALL || readGroups().some((group) => group.id === _sessionGlobalPillId))
+        && (_sessionGlobalPillId === SPECIAL_GROUPS.ALL || initialGroups.some((group) => group.id === _sessionGlobalPillId))
         ? _sessionGlobalPillId
         : defaultGlobalPillId;
+    const renderedPill = _activeGlobalPillId;
     setActiveGlobalPillId(rememberedPillId);
 
     const groupHeading = document.createElement('button');
@@ -348,17 +391,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     groupHeading.setAttribute('data-wbo-dd-group', _activeGlobalPillId);
     groupHeading.hidden = true;
     resultsList.parentElement.insertBefore(groupHeading, resultsList);
-
-    const rowWorldName = (row) => {
-        if (row._wboWorldName) return row._wboWorldName;
-        const fromAttr = row.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world')
-            || row.querySelector('.wbo-s2-pin-btn')?.getAttribute('data-pin-world');
-        if (fromAttr) {
-            row._wboWorldName = fromAttr;
-            return fromAttr;
-        }
-        return (row.textContent || '').trim();
-    };
 
     /**
      * Build foldable group headings above the rows while the "all" pill is active, matching the
@@ -379,7 +411,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         resultsList.querySelectorAll(`li[data-wbo-dd-group="${SEARCH_MATCHES_GROUP_ID}"]`).forEach((el) => el.remove());
         _lastGlobalSearchSig = '';
     };
-    const layoutGlobalSearchMatches = (rows) => {
+    const layoutGlobalSearchMatches = (rows, mountedNames) => {
         const sig = `${_activeGlobalPillId}|${rows.length}|${rows.map(rowWorldName).join('|')}`;
         // Select2 rebuilds the result rows on every keystroke, which wipes our head and badges:
         // only trust the signature while the DOM still carries them.
@@ -417,7 +449,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         for (const row of rows) row.querySelector('.wbo-s2-right > .is-search-match')?.remove();
         // 已开启的全局世界书 块在搜索期间也必须存在（否则用户看到的是"全局搜索把当前全局书标题删了"）。
         // 与不搜索时同口径：全局块永远第一，命中的全局书归进它，其余命中归进「搜索匹配到的世界书」。
-        const mountedNames = readMountedNames();
         const mountedHitRows = [];
         const otherHitRows = [];
         for (const row of rows) {
@@ -450,30 +481,18 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
 
     /** One source for the 「N 本已全局，位于全局分组」 note (all view + isolated favorites). */
-    const pinnedGlobalsNote = () => {
+    const pinnedGlobalsNote = (mountedNames) => {
         const pinnedFromSettings = new Set(_latestSettings?.pinnedBooks || []);
-        const mountedPinnedFromSettings = [...readMountedNames()].filter((name) => pinnedFromSettings.has(name)).length;
+        const mountedPinnedFromSettings = [...mountedNames].filter((name) => pinnedFromSettings.has(name)).length;
         return Math.max(mountedPinnedCountForNote, mountedPinnedFromSettings);
     };
     let mountedPinnedCountForNote = 0;
 
-    // 248 / ②: 合成块默认折叠，但当前胶囊本身默认展开（无保存键时）。渲染与点击共用这一份。
-    const foldStateFor = (gid) => {
-        const isolatedView = _activeGlobalPillId !== SPECIAL_GROUPS.ALL;
-        const savedFold = readDropdownGroupFold(gid, { isolated: isolatedView });
-        if (savedFold !== undefined) return Boolean(savedFold);
-        if (isolatedView && gid === _activeGlobalPillId) return false;
-        return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
-    };
-    const layoutGlobalGroupRows = (rows) => {
+    const layoutGlobalGroupRows = (rows, mountedNames, searching, moved, liveRows) => {
         resultsList.querySelectorAll('li.wbo-global-group-head, li[data-wbo-empty="1"]').forEach((node) => node.remove());
-        for (const row of rows) {
-            row.classList.remove('wbo-global-group-collapsed', 'wbo-dd-forced-hidden');
-            delete row.dataset.wboFoldRowGroup;
-        }
-        const searching = isGlobalSearching();
         if (searching) {
-            layoutGlobalSearchMatches(rows);
+            for (const row of rows) delete row.dataset.wboFoldRowGroup;
+            layoutGlobalSearchMatches(rows, mountedNames);
             return;
         }
         if (_lastGlobalSearchSig !== '') clearGlobalSearchMatches();
@@ -481,7 +500,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // Same snapshot read by readGroups(): one classification pass per open, no option/mounted
         // derivation, and headings and pills can never disagree about the source.
         const sections = groupSections;
-        const mountedNames = readMountedNames();
         const buckets = new Map();
         const pinnedRows = [];
         const mountedRows = [];
@@ -518,7 +536,29 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         const sectionName = (gid) => labels.get(gid)
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
-        const frag = document.createDocumentFragment();
+        // Keep host rows in place on single changes and already ordered queries.
+        // Unordered or nested host results still use one batched insertion.
+        const desired = [];
+        const place = node => desired.push(node);
+        const finish = () => {
+            let index = 0;
+            const inOrder = moved || (desired.every(node => {
+                if (!node.classList.contains('select2-results__option')) return true;
+                return node === liveRows[index++] && node.parentElement === resultsList;
+            }) && index === rows.length);
+            if (!inOrder) {
+                const frag = document.createDocumentFragment();
+                for (const node of desired) frag.appendChild(node);
+                resultsList.append(frag);
+                return;
+            }
+            let next = null;
+            for (let i = desired.length - 1; i >= 0; i--) {
+                const node = desired[i];
+                if (node === moved || node.parentElement !== resultsList) resultsList.insertBefore(node, next);
+                next = node;
+            }
+        };
         const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false, emptyText = '' } = {}) => {
             if (groupRows.length === 0 && !allowEmpty) return;
             const collapsed = foldStateFor(gid);
@@ -538,7 +578,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 head.appendChild(noteEl);
             }
             syncFoldControl(head, collapsed);
-            frag.appendChild(head);
+            place(head);
             if (groupRows.length === 0 && emptyText && !collapsed) {
                 // 248 / ③: 空 body 必须给一行中性文案，绝不留空。
                 const empty = document.createElement('li');
@@ -546,13 +586,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 empty.setAttribute('role', 'presentation');
                 empty.setAttribute('data-wbo-empty', '1');
                 empty.textContent = emptyText;
-                frag.appendChild(empty);
+                place(empty);
             }
             for (const row of groupRows) {
+                if (moved && row !== moved) { place(row); continue; }
                 row.classList.toggle('wbo-global-group-collapsed', collapsed);
                 row.classList.toggle('wbo-dd-forced-hidden', collapsed);
                 row.dataset.wboFoldRowGroup = gid;
-                frag.appendChild(row);
+                place(row);
             }
         };
         mountedPinnedCountForNote = mountedPinnedCount;
@@ -567,20 +608,21 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                     continue;
                 }
                 // Marks the entered group's rows: the group title is parked right above them.
+                if (moved && row !== moved) { place(row); continue; }
                 row.setAttribute('data-wbo-pill-row', '1');
                 row.classList.toggle('wbo-global-group-collapsed', isolatedCollapsed);
                 row.classList.toggle('wbo-dd-forced-hidden', isolatedCollapsed);
                 row.dataset.wboFoldRowGroup = _activeGlobalPillId;
-                frag.appendChild(row);
+                place(row);
             }
-            resultsList.append(frag);
+            finish();
             return;
         }
-        for (const row of rows) row.removeAttribute('data-wbo-pill-row');
+        if (!moved) for (const row of rows) row.removeAttribute('data-wbo-pill-row');
         // Favorites follow the saved fold state here; the header counts pinned+mounted books too.
         // Recompute the "both pinned and mounted" count from the live sets: the classification can
         // lag behind a star click, and then the head lost its 「X 本已全局，位于全局分组」 note.
-        const mountedPinnedTotal = pinnedGlobalsNote();
+        const mountedPinnedTotal = pinnedGlobalsNote(mountedNames);
         const pinnedTotal = pinnedRows.length + mountedPinnedTotal;
         if (pinnedTotal > 0) {
             appendGroup(SPECIAL_GROUPS.PINNED, '已收藏', pinnedRows, {
@@ -591,13 +633,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             });
         }
         for (const gid of orderedIds) appendGroup(gid, sectionName(gid), buckets.get(gid));
-        resultsList.append(frag);
+        finish();
         // 240-groupsource: if the classification snapshot was empty but headings were inserted,
         // the headings are the only truth left. Rebuild the bar from their data-wbo-group-id.
         if ((!barEl || barEl.hidden)
             && resultsList.querySelectorAll('li[data-wbo-group-id]').length >= 2) {
             const groups = readGroups();
-            if (groups.length >= 2) renderBar();
+            if (groups.length >= 2) renderBar(groups);
         }
     };
 
@@ -640,21 +682,37 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
 
     let syncResultsSeq = 0;
-    const syncResults = () => {
+    let previousLayout = null;
+    const syncResults = (selection = null) => {
         syncResultsSeq += 1;
-        const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')];
-        const searchingNow = isGlobalSearching();
-        const mountedNames = readMountedNames();
-        for (const row of rows) {
+        const rows = selection?.initialRows ?? readRows();
+        const searching = isGlobalSearching();
+        const mountedNames = selection?.names ?? readMountedNames();
+        const moved = selection?.row;
+        if (moved && (rows.length !== previousLayout.rows.length
+            || previousLayout.rows.some(row => row.parentElement !== resultsList))) {
+            previousLayout = null;
+            refreshResults();
+            return;
+        }
+        const changed = moved ? [moved] : rows;
+        // Keep the original query order even when a book leaves the globals block.
+        const reuseOrder = moved || (selection?.fold && previousLayout
+            && previousLayout.rows.length === rows.length
+            && previousLayout.rows.every(row => row.parentElement === resultsList));
+        const ordered = reuseOrder ? previousLayout.rows : rows;
+        previousLayout = searching ? null : {
+            rows: ordered, names: mountedNames, pill: _activeGlobalPillId, classification: _latestClassification,
+        };
+        for (const row of changed) {
             const name = rowWorldName(row);
             const meta = _latestClassification.byName.get(name);
-            row.classList.toggle('wbo-dd-pin-hidden', !searchingNow && !mountedNames.has(name) && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId));
+            row.classList.toggle('wbo-dd-pin-hidden', !searching && !mountedNames.has(name) && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId));
         }
-        layoutGlobalGroupRows(rows);
+        layoutGlobalGroupRows(ordered, mountedNames, searching, moved, rows);
         const group = _activeGlobalPillId === SPECIAL_GROUPS.PINNED
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
-        const searching = isGlobalSearching();
         const activeFoldSaved = _activeGlobalPillId !== SPECIAL_GROUPS.ALL
             ? readDropdownGroupFold(_activeGlobalPillId, { isolated: true })
             : undefined;
@@ -680,7 +738,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             // after the whole globals block put the title BELOW the globals rows but also below the
             // group's rows; the anchor row keeps it between them.
             const firstGroupRow = resultsList.querySelector('li[data-wbo-pill-row="1"]');
-            if (firstGroupRow) resultsList.insertBefore(slot, firstGroupRow);
+            if (firstGroupRow) {
+                if (slot.nextElementSibling !== firstGroupRow) resultsList.insertBefore(slot, firstGroupRow);
+            }
             else {
                 let anchor = globalsHead.nextElementSibling;
                 while (anchor && !(anchor instanceof HTMLElement && anchor.classList.contains('select2-results__group'))) {
@@ -709,7 +769,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         groupHeading.dataset.wboGroupCount = String(activeRows.length);
         if (group) groupHeading.append(' (' + activeRows.length + ')');
         if (group?.id === SPECIAL_GROUPS.PINNED) {
-            const noteCount = pinnedGlobalsNote();
+            const noteCount = pinnedGlobalsNote(mountedNames);
             if (noteCount > 0) {
                 const noteEl = document.createElement('span');
                 noteEl.className = 'wbo-dd-group-note';
@@ -728,7 +788,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             resultsList.append(empty);
         }
         resultsList.classList.remove('wbo-global-results-collapsed');
-        for (const row of rows) {
+        for (const row of changed) {
             // 搜索态强制展开（W2）：命中的行永远不带任何折叠/胶囊隐藏类。
             if (searching) {
                 row.classList.remove('wbo-global-group-collapsed');
@@ -739,22 +799,26 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             }
             if (group && !mountedNames.has(rowWorldName(row))) row.classList.toggle('wbo-global-group-collapsed', collapsed);
             if (group && !collapsed && row.dataset.wboPillRow === '1' && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId)) {
-                row.classList.remove('wbo-dd-forced-hidden', 'wbo-dd-pin-hidden');
-                row.style.removeProperty('display');
+                row.classList.toggle('wbo-dd-forced-hidden', false);
+                row.classList.toggle('wbo-dd-pin-hidden', false);
+                if (row.style.display) row.style.removeProperty('display');
             }
         }
         enforceSelect2GroupOrder(resultsList);
         // Every head is sticky at top:0; the one that must win is the group the user is scrolling
         // inside. Painting order follows z-index, so later heads get a higher one.
         [...resultsList.querySelectorAll('li.select2-results__group, .wbo-global-heading-slot')]
-            .forEach((head, index) => { head.style.zIndex = String(10 + index); });
+            .forEach((head, index) => {
+                const z = String(10 + index);
+                if (head.style.zIndex !== z) head.style.zIndex = z;
+            });
         // Remember the geometry now: the report is usually exported after the dropdown closed,
         // and an empty probe is how four previous R-01 reports proved nothing.
         const typography = syncDropdownTypography(resultsList,
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
-        decorateVisibleRows(rows);
-        applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }));
+        decorateVisibleRows(changed);
+        applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: !moved }), moved);
         if (isDiagnosticSnapshotEnabled()) {
             if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
                 const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
@@ -857,7 +921,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             return;
         }
         resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
-        syncResults();
+        syncResults({ fold: true });
         delete resultsList.dataset.wboHeightAction;
         if (!collapsedNow) dropdownEl._wboRecheckUncheckedControls?.();
         scheduleFoldDiagnostics({ gid, fold, collapsedNow });
@@ -877,8 +941,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const cancelPillScrollRestore = () => {
         for (const timer of pillScrollRestoreTimers.splice(0)) clearTimeout(timer);
     };
-    const renderBar = () => {
-        const groups = readGroups();
+    const renderBar = (groups = readGroups()) => {
         if (_activeGlobalPillId === SPECIAL_GROUPS.PINNED && !groups.some((group) => group.id === SPECIAL_GROUPS.PINNED)) {
             groups.unshift({ id: SPECIAL_GROUPS.PINNED, label: '已收藏' });
         }
@@ -982,11 +1045,63 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     observer.observe(resultsList, { childList: true });
     // Mounting/unmounting a book while the dropdown is open must re-bucket right away; otherwise
     // the freshly mounted books keep sitting under 已收藏 / their old group until a reopen.
+    const selectionAnchor = (host, row) => {
+        if (host.scrollTop <= 0) return null;
+        const adjacent = row.getClientRects().length && [row.nextElementSibling, row.previousElementSibling]
+            .find(item => item?.matches('li.select2-results__option') && item.getClientRects().length);
+        if (adjacent) return adjacent;
+        // Removing a collapsed global can change the height above the viewport.
+        // Use a visible normal row when the selected row itself has no rectangle.
+        const candidates = [...resultsList.querySelectorAll('li[data-wbo-fold-row-group]')]
+            .filter(item => item !== row && !isRowHiddenForLazyDecor(item));
+        const y = host.getBoundingClientRect().top;
+        let lo = 0;
+        let hi = candidates.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (candidates[mid].getBoundingClientRect().bottom <= y) lo = mid + 1;
+            else hi = mid;
+        }
+        return candidates[lo];
+    };
+    const syncSelection = () => {
+        const prev = previousLayout;
+        if (!prev || prev.pill !== _activeGlobalPillId || prev.classification !== _latestClassification
+            || isGlobalSearching() || separateSearchComposing || separateSearchTimer) return false;
+        const names = readMountedNames();
+        const delta = [...names].filter(name => !prev.names.has(name));
+        for (const name of prev.names) if (!names.has(name)) delta.push(name);
+        if (delta.length !== 1) return false;
+        const name = delta[0];
+        const meta = _latestClassification.byName.get(name);
+        // Removing an out-of-pill global can change the host matcher result set.
+        if (!meta || !matchesGlobalDropdownGroup(meta, prev.pill)) return false;
+        const row = prev.rows.find(item => rowWorldName(item) === name);
+        if (!row || row.parentElement !== resultsList || !row.dataset.wboFoldRowGroup) return false;
+        const host = findScrollableListEl(resultsList, dropdownEl);
+        const top = host.scrollTop;
+        // Anchor a surviving neighbor, not the book that is about to move.
+        // An immediate undo should keep the very same neighbor. Once the user
+        // scrolls away, anchor to the new viewport instead.
+        const undo = prev.lastMount;
+        const neighbor = undo?.row === row && undo.top === top && undo.neighbor.isConnected
+            ? undo.neighbor : selectionAnchor(host, row);
+        const offset = neighbor?.getBoundingClientRect().top;
+        syncResults({ names, row });
+        if (neighbor?.isConnected && neighbor.getClientRects().length) {
+            host.scrollTop += neighbor.getBoundingClientRect().top - offset;
+        } else if (host.scrollTop !== top) host.scrollTop = top;
+        if (previousLayout && names.has(name) && neighbor?.isConnected) {
+            previousLayout.lastMount = { row, neighbor, top: host.scrollTop };
+        }
+        return true;
+    };
     let mountSyncFrame = null;
     const scheduleMountSync = () => {
         if (mountSyncFrame !== null) cancelAnimationFrame(mountSyncFrame);
         mountSyncFrame = requestAnimationFrame(() => {
             mountSyncFrame = null;
+            if (syncSelection()) return;
             // refreshResults already synchronizes if the host query did not.
             try { refreshResults(); } catch { syncResults(); }
         });
@@ -996,7 +1111,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const row = ev.target instanceof Element
             ? ev.target.closest('li.select2-results__option:not(.select2-results__option--group)')
             : null;
-        if (row) scheduleMountSync();
+        if (row && !ev.target.closest('.wbo-s2-pin-btn')) scheduleMountSync();
     };
     dropdownEl.addEventListener('click', onResultsOptionClick, true);
     const unbindPin = bindSelect2PinHandlers(resultsList, () => {
@@ -1009,8 +1124,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         refreshResults();
     };
     window.addEventListener('wbo:pin-changed', syncForeignPin);
-    renderBar();
-    refreshResults();
+    renderBar(initialGroups);
+    // A patched Select2 has already queried and rendered this view on open.
+    if (renderedPill === _activeGlobalPillId && !isGlobalSearching()
+        && globalSel.dataset.wboS2Ready === '1' && resultsList.querySelector('.wbo-s2-item[data-wbo-world]')) syncResults({ initialRows, names: initialNames });
+    else refreshResults();
+    initialRows = initialNames = null;
     // C1 rebuiltAfterOpen: third-party scripts sometimes replace the dropdown's children right
     // after opening. Re-mount our bar once; never rebuild the host rows.
     let structureRebuilt = false;

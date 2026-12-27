@@ -145,6 +145,8 @@ function middleEllipsis(text, max = 34) {
     return `${value.slice(0, Math.max(1, max - tail - 1))}…${value.slice(-tail)}`;
 }
 
+// Keep only the last measurement for a live label, never retain a closed list.
+const fittedLabels = new WeakMap();
 let _fitBookLabelCanvasDoc = null;
 let _fitBookLabelCanvasCtx = null;
 
@@ -166,6 +168,9 @@ function fitBookLabels(root, rows) {
     const firstStyle = getComputedStyle(labels[0]);
     context.font = firstStyle.font || `${firstStyle.fontWeight} ${firstStyle.fontSize} ${firstStyle.fontFamily}`;
     const widths = labels.map((label) => label.clientWidth);
+    const font = context.font;
+    const epoch = root._wboTypographyEpoch;
+    const ready = document.fonts?.status !== 'loading';
     // Compute phase: skip non-overflowing labels, binary-search max fitting length otherwise.
     const updates = [];
     for (let i = 0; i < labels.length; i++) {
@@ -174,6 +179,11 @@ function fitBookLabels(root, rows) {
         const label = labels[i];
         const full = label.dataset.wboBookLabel;
         if (!full) continue;
+        const hit = ready && fittedLabels.get(label);
+        if (hit && hit.width === width && hit.full === full && hit.font === font && hit.epoch === epoch) {
+            if (label.textContent !== hit.text) updates.push([label, hit.text]);
+            continue;
+        }
         let text = full;
         if (full.length > 5 && context.measureText(full).width > width) {
             let lo = 5;
@@ -191,6 +201,8 @@ function fitBookLabels(root, rows) {
             }
             text = best;
         }
+        if (ready) fittedLabels.set(label, { width, full, font, epoch, text });
+        else fittedLabels.delete(label);
         if (label.textContent !== text) updates.push([label, text]);
     }
     // Write phase: batch textContent mutations after all reads complete.

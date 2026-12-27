@@ -77,7 +77,6 @@ import {
 } from './runtime-state.js';
 import {
     applyPickerListCap,
-    capTextBadges,
     installListScrollAffordance,
     keepLeadingBareSectionVisible,
     noteDropdownLimitStats,
@@ -263,8 +262,7 @@ export function openMobileEditorPickerSheet() {
     }
     triggerEl.classList.add('is-open');
 
-    const scrollRestoreTimers = [];
-    let restoringScroll = true;
+    let pendingScroll = null;
     let pickerClosed = false;
     const hostDialogLifecycle = new AbortController();
     let rows = null;
@@ -273,11 +271,9 @@ export function openMobileEditorPickerSheet() {
         for (const queue of sectionRowQueues) queue?.cancel?.();
         sectionRowQueues.clear();
     };
-    let restoreAnchor = null;
     let searchTimer = null;
     const cancelScrollRestore = () => {
-        restoringScroll = false;
-        while (scrollRestoreTimers.length) clearTimeout(scrollRestoreTimers.pop());
+        pendingScroll = null;
     };
     let initialVw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
     let lockedOpenAbove = null;
@@ -402,23 +398,40 @@ export function openMobileEditorPickerSheet() {
         return String(activePillId || SPECIAL_GROUPS.ALL);
     }
     function saveViewScrollNow() {
-        if (listEl && !searchQuery.trim() && !(rows?.pending && restoringScroll)) {
-            _dropdownMemory.scrollTopByGroup[viewScrollKey()] = listEl.scrollTop;
+        if (!listEl || searchQuery.trim() || pendingScroll) return;
+        const key = viewScrollKey();
+        _dropdownMemory.scrollTopByGroup[key] = listEl.scrollTop;
+        const anchor = _dropdownMemory.editorAnchor;
+        if (anchor?.groupId === key && Math.abs(anchor.outerTop - listEl.scrollTop) > 1) {
+            _dropdownMemory.editorAnchor = null;
         }
     }
-    function restoreViewScroll() {
-        const view = rows;
-        requestAnimationFrame(() => {
-            if (view !== rows || rows?.pending || searchQuery.trim()) return;
-            if (!listEl?.isConnected) return;
-            const key = viewScrollKey();
-            const saved = Number(_dropdownMemory.scrollTopByGroup[key] ?? 0);
-            const max = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
-            const applied = Math.max(0, Math.min(saved, max));
-            listEl.scrollTop = applied;
-            listEl._wboSyncStickyHeadOcclusionNow?.();
-            _diag.scrollMemory = { key, saved, applied, clamped: saved > max };
-        });
+    // Restore once the requested position fits. A long tail may still be rendering.
+    // A user's gesture takes precedence over every subsequent batch.
+    function restoreViewScroll(added) {
+        if (!pendingScroll || !listEl?.isConnected || pickerClosed) return;
+        const { key, saved, anchor } = pendingScroll;
+        if (anchor && !pendingScroll.row) {
+            const selector = `[data-mp-world="${CSS.escape(anchor.name)}"]`;
+            pendingScroll.row = added
+                ? added.find(row => row.querySelector(selector))
+                : listEl.querySelector(selector)?.closest('.wbo-mp-row');
+            if (!pendingScroll.row && rows.pending) return;
+        }
+        const max = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
+        const row = pendingScroll.row;
+        if (rows.pending) {
+            const target = row
+                ? row.getBoundingClientRect().top - listEl.getBoundingClientRect().top + listEl.scrollTop - anchor.offset
+                : saved;
+            if (target > max + 1) return;
+        }
+        pendingScroll = null;
+        const applied = Math.max(0, Math.min(saved, max));
+        if (row) restoreEditorListPosition(listEl, key, () => row);
+        else listEl.scrollTop = applied;
+        listEl._wboSyncStickyHeadOcclusionNow?.();
+        _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: saved > max };
     }
 
     const runPickerCloseCleanup = () => {
@@ -670,6 +683,12 @@ export function openMobileEditorPickerSheet() {
         const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
         const isCurrent = b.realName === editingForList;
         const isPinned = Boolean(b.isPinned);
+        // Same priority as capTextBadges, without creating and removing overflow badges.
+        const isGlobal = mountedForList.has(b.realName);
+        const slots = 2 - Number(isCurrent) - Number(isGlobal);
+        const showChar = Boolean(b.__currentChar && slots > 0);
+        const showOrigin = Boolean(b.__origin && slots > Number(showChar));
+        const showMatch = b.__searchMatch && slots > Number(showChar) + Number(showOrigin);
         return `
             <div class="wbo-mp-row${isCurrent ? ' is-selected' : ''}${ownerName && rowSub ? ' wbo-mp-character-row' : ''}">
                 <button type="button" class="wbo-mp-row-main" title="${escHtml(rowTitle)}" data-mp-val="${escHtml(optVal)}" data-mp-world="${escHtml(b.realName)}">
@@ -679,11 +698,11 @@ export function openMobileEditorPickerSheet() {
                     </span>
                 </button>
                 <div class="wbo-mp-row-actions">
-                    ${b.__searchMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
-                    ${b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
-                    ${b.__currentChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
+                    ${showMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
+                    ${showOrigin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
+                    ${showChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
-                    ${mountedForList.has(b.realName) ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
+                    ${isGlobal ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
             <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>
                 </div>
             </div>
@@ -740,23 +759,29 @@ export function openMobileEditorPickerSheet() {
             stats: { sections: heads.length, collapsed, expanded: heads.length - collapsed },
         });
     };
-    const renderList = () => {
+    const renderList = ({ restore = true, opening = false } = {}) => {
         sectionBooks.clear();
         if (!listEl || pickerClosed) return;
         rows?.cancel();
         cancelSectionRowQueues();
-        const savedTop = Number(_dropdownMemory.scrollTopByGroup[viewScrollKey()] || 0);
-        const restoreAfterRender = () => {
-            if (searchQuery.trim()) return;
-            if (savedTop && listEl.scrollTop === 0) restoreViewScroll();
-            restoreAnchor?.();
-            updateLocalLimitStats();
-        };
+        clearTimeout(viewScrollTimer);
+        pendingScroll = null;
         mountedForList = mountedGlobalsForRender();
         editingForList = editingWorldForRender();
+        if (restore && !searchQuery.trim()) {
+            const key = viewScrollKey();
+            const saved = Number(_dropdownMemory.scrollTopByGroup[key]) || 0;
+            const last = _dropdownMemory.editorAnchor;
+            const anchor = opening && last?.groupId === key && last.name === editingForList ? last : null;
+            pendingScroll = { key, saved, anchor };
+        }
+        const restoreAfterRender = () => {
+            restoreViewScroll();
+            updateLocalLimitStats();
+        };
         const pickerBatchSize = isNativeMobileSelectMode() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
-            for (const row of added) capTextBadges(row);
+            if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
         }, restoreAfterRender, { batchSize: pickerBatchSize });
         listEl.dataset.wboActivePill = String(activePillId || '');
@@ -866,6 +891,7 @@ export function openMobileEditorPickerSheet() {
             // Pinned is a synthetic block and returns before the common tail; it still needs
             // the §44/§46 fit or reopening it keeps the collapsed one-row height.
             applyPickerListCap(listEl, { isolated: true });
+            restoreViewScroll();
             if (isDiagnosticSnapshotEnabled()) {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
                 const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body');
@@ -961,9 +987,7 @@ export function openMobileEditorPickerSheet() {
     };
 
     const selectOptionValue = (val) => {
-        if (listEl && !searchQuery.trim()) {
-            _dropdownMemory.scrollTopByGroup[activePillId] = listEl.scrollTop;
-        }
+        saveViewScrollNow();
         const ticket = {};
         pendingSelection.set(selectEl, ticket);
         selectEl.value = val;
@@ -996,9 +1020,7 @@ export function openMobileEditorPickerSheet() {
     pillsEl?.addEventListener('click', (ev) => {
         const btn = ev.target instanceof Element ? ev.target.closest('[data-mp-pill]') : null;
         if (!btn) return;
-        if (listEl && !searchQuery.trim()) {
-            _dropdownMemory.scrollTopByGroup[activePillId] = listEl.scrollTop;
-        }
+        saveViewScrollNow();
         const gid = btn.getAttribute('data-mp-pill') || SPECIAL_GROUPS.ALL;
         const nextPill = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
         // Entering ANY pill (ordinary group, 全局世界书 or ★ 已收藏) expands that block in the
@@ -1023,7 +1045,6 @@ export function openMobileEditorPickerSheet() {
         restorePillBarScroll(keepPillLeft);
         restorePillBarNextFrame(keepPillLeft);
         renderList();
-        restoreViewScroll();
     });
 
     // S7: debounce per-view scroll memory; closePicker flushes the last position.
@@ -1097,6 +1118,7 @@ export function openMobileEditorPickerSheet() {
                 const prevTop = listEl.scrollTop;
                 renderPills();
                 restorePillBarNextFrame();
+                saveViewScrollNow();
                 renderList();
                 listEl.scrollTop = prevTop;
                 listEl._wboSyncStickyHeadOcclusionNow?.();
@@ -1166,7 +1188,7 @@ export function openMobileEditorPickerSheet() {
                 const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
                 // Empty favorites move their explanation between the heading and body.
                 if (!sectionBooks.get(gid)?.length) {
-                    renderList();
+                    renderList({ restore: false });
                     capInfo = listEl._wboCapInfo;
                     scrollAfterToggle(freshToggle());
                     return;
@@ -1192,7 +1214,6 @@ export function openMobileEditorPickerSheet() {
                             secEl._wboSectionRows?.cancel?.();
                             const secBatchSize = isNativeMobileSelectMode() ? 20 : 24;
                             const secQueue = createPickerRows(wrap, 24, (_container, added) => {
-                                for (const row of added) capTextBadges(row);
                                 syncMobileEditorCharacterRows(listEl, added);
                             }, () => {
                                 updateLocalLimitStats();
@@ -1221,7 +1242,7 @@ export function openMobileEditorPickerSheet() {
                 scrollAfterToggle(toggleBtn);
                 return;
             }
-            renderList();
+            renderList({ restore: false });
             // 回退分支（整表重建）保持同样的行为：折叠不滚、展开按 CAP 决定是否贴顶。
             capInfo = listEl._wboCapInfo;
             scrollAfterToggle(freshToggle());
@@ -1304,21 +1325,12 @@ export function openMobileEditorPickerSheet() {
         renderList();
     };
     renderPills({ refreshSurface: false });
-    renderList();
+    renderList({ opening: true });
     // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
     restorePillBarNextFrame();
-    if (listEl) {
-        const restore = restoreAnchor = () => {
-            if (!restoringScroll || rows?.pending) return;
-            restoreEditorListPosition(listEl, activePillId, (name) =>
-                listEl.querySelector(`[data-mp-world="${CSS.escape(name)}"]`)?.closest('.wbo-mp-row'));
-        };
-        popover.addEventListener('pointerdown', cancelScrollRestore, { capture: true, once: true });
-        popover.addEventListener('wheel', cancelScrollRestore, { passive: true, once: true });
-        searchInput?.addEventListener('input', cancelScrollRestore, { once: true });
-        requestAnimationFrame(restore);
-        // 原来这里排了 35 / 110 / 220 三个定时器各测一次布局（卡顿 H2：每次打开多 3 轮强制布局）。
-        // 改成"一帧内对齐 + 一次兜底"：rAF 已经覆盖了正常情况，兜底只为字体/图片晚到的场景。
-        scrollRestoreTimers.push(setTimeout(restore, 160));
-    }
+    listEl?.addEventListener('pointerdown', cancelScrollRestore, { capture: true });
+    listEl?.addEventListener('touchstart', cancelScrollRestore, { passive: true });
+    listEl?.addEventListener('wheel', cancelScrollRestore, { passive: true });
+    listEl?.addEventListener('keydown', cancelScrollRestore);
+    searchInput?.addEventListener('input', cancelScrollRestore);
 }

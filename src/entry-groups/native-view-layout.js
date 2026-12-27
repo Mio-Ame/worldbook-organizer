@@ -14,7 +14,7 @@ export function ensureNativeTitleHeader(list) {
     if (promotedTitleHeader && promotedTitleHeader.list !== list) restoreNativeTitleHeader();
     if (!list) return null;
 
-    let headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
+    const headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
     let placement = promotedTitleHeader?.list === list ? promotedTitleHeader : null;
     let tracked = placement?.header;
     if (tracked && (!tracked.isConnected || !list.contains(tracked))) {
@@ -33,7 +33,6 @@ export function ensureNativeTitleHeader(list) {
     if (header.parentElement !== list && placement?.header !== header) {
         promotedTitleHeader = { header, parent: header.parentNode, next: header.nextSibling, list };
     }
-    headers = [...list.querySelectorAll('#WIEntryHeaderTitlesPC')];
     for (const duplicate of headers) if (duplicate !== header) duplicate.remove();
     // WHY: Keep the host's existing title node and listeners above sorted/collapsed rows so an entry's disabled style cannot dim or hide the whole column header.
     if (header.parentElement !== list) list.prepend(header);
@@ -69,7 +68,6 @@ function hasMeasuredNativeColumns(heading) {
 
 export function syncNativeLayout(list, pagination, button) {
     const heading = ensureNativeTitleHeader(list);
-    const row = findVisibleMeasureRow(list);
     const sizeControl = pagination?.querySelector('select');
     if (nativeLayout?.list === list && nativeLayout?.heading === heading
         && nativeLayout?.sizeControl === sizeControl && nativeLayout?.button === button) {
@@ -77,6 +75,7 @@ export function syncNativeLayout(list, pagination, button) {
         return;
     }
     clearNativeLayout();
+    const row = findVisibleMeasureRow(list);
     if (!list && (!sizeControl || !button)) return;
 
     const setVar = (element, property, value) => {
@@ -127,9 +126,11 @@ export function syncNativeLayout(list, pagination, button) {
         }
         // A fully folded list has no measurable entry controls. Keep only real, previously measured column geometry.
         let measuredColumn = false;
-        if (heading && current.row && findVisibleMeasureRow(list)) {
-            const headerLeft = heading.getBoundingClientRect().left;
-            const scale = heading.getBoundingClientRect().width / heading.offsetWidth || 1;
+        if (heading && sample) {
+            const rect = heading.getBoundingClientRect();
+            const headerLeft = rect.left;
+            const scale = rect.width / heading.offsetWidth || 1;
+            const border = heading.clientLeft;
             const geometry = [...(heading.children || [])].map((label) => {
                 const selector = NATIVE_COLUMNS.get(label.getAttribute('data-i18n')) || ':not(*)';
                 const control = current.row.querySelector(selector);
@@ -140,11 +141,11 @@ export function syncNativeLayout(list, pagination, button) {
             });
             for (const [label, rect] of geometry) {
                 if (rect?.width) label.removeAttribute('data-weg-column-hidden');
-                else label.setAttribute('data-weg-column-hidden', '');
+                else if (!label.hasAttribute('data-weg-column-hidden')) label.setAttribute('data-weg-column-hidden', '');
                 if (!rect?.width) continue;
                 measuredColumn = true;
                 const { left, width } = rect;
-                setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - heading.clientLeft}px`);
+                setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - border}px`);
                 setVar(label, '--weg-native-column-width', `${width / scale}px`);
             }
         }

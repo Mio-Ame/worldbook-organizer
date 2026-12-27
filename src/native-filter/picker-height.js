@@ -100,7 +100,7 @@ export function capTextBadges(root) {
         if (!(actions instanceof HTMLElement)) continue;
         const badges = [...actions.querySelectorAll('.wbo-s2-badge, .wbo-origin-badge')]
             .filter((el) => el instanceof HTMLElement && !el.classList.contains('is-more'));
-        if (badges.length === 0) continue;
+        if (badges.length <= 2 && !actions.querySelector('.wbo-s2-badge.is-more, [data-wbo-badge-more]')) continue;
         const rank = (el) => {
             for (let i = 0; i < priority.length; i += 1) if (el.matches(priority[i])) return i;
             return 99;
@@ -350,10 +350,10 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
     } catch { return null; }
 }
 
-function applyDesktopResultsFit(resultsList, onVisibleUnits) {
+function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null) {
     if (!(resultsList instanceof HTMLElement) || !resultsList.isConnected) return null;
     try {
-        capTextBadges(resultsList);
+        capTextBadges(changedRow || resultsList);
         const results = resultsList.closest('.select2-results');
         const dropdown = resultsList.closest('.select2-dropdown');
         if (!(results instanceof HTMLElement)) return null;
@@ -365,16 +365,21 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
         else resultsList._wboRowHCache = rowH;
         const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         const capPx = Math.min(Math.round((globalThis.innerHeight || 800) * 0.58), 480);
-        const rawUnits = [...resultsList.children].flatMap((child) => child.matches('li.select2-results__option--group')
-            ? [...child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option')]
-            : [child]);
+        // Traverse only as far as the height cap, including nested native groups.
+        function* visibleCandidates() {
+            for (const child of resultsList.children) {
+                if (child.matches('li.select2-results__option--group')) {
+                    yield* child.querySelectorAll(':scope > .select2-results__group, :scope > ul > li.select2-results__option');
+                } else if (!child.classList.contains('wbo-global-group-collapsed')) yield child;
+            }
+        }
         const units = [];
         const unitHeights = [];
         let contentHSum = 0;
         let firstPageTop = null;
         let firstPageBottom = null;
         let stoppedEarly = false;
-        for (const unit of rawUnits) {
+        for (const unit of visibleCandidates()) {
             if (!visible(unit)) continue;
             const rect = unit.getBoundingClientRect();
             const height = rect.height;
@@ -474,7 +479,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits) {
             pill: activePillId,
         });
         const actualH = heightWriteList.actual;
-        if (heightAction !== 'collapse') ensureDesktopActiveHeadVisible(resultsList);
+        if (!changedRow && heightAction !== 'collapse') ensureDesktopActiveHeadVisible(resultsList);
         const recentPx = resultsList._wboOpenPxHistory.slice(-5);
         const diagEnabled = isDiagnosticSnapshotEnabled();
         let desktopExact = {
@@ -604,7 +609,8 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
 
 function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false } = {}) {
     if (!(listEl instanceof HTMLElement)) return null;
-    if (listEl.closest('[data-wbo-editor-picker]')) syncMobileEditorCharacterRows(listEl);
+    const editor = listEl.closest('[data-wbo-editor-picker]');
+    if (editor) syncMobileEditorCharacterRows(listEl);
     // S15/2.35.257: “全部”里的默认折叠仍属于 all 态；只有单组视图才有真正的 collapsed。
     if (!isolated) collapsed = false;
     let clampedRetried = false;
@@ -764,7 +770,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             // §44 removes every lower bound, including the old v2.35.235 min-height.
             listEl.style.removeProperty('--wbo-mp-list-min');
             listEl.dataset.wboListMin = '';
-            capTextBadges(listEl);
+            if (!editor) capTextBadges(listEl);
             const heightWrite = applyDropdownHeight(listEl, {
                 target: px,
                 variable: '--wbo-mp-list-max',
