@@ -16,6 +16,8 @@ const DB_NAME = 'wbo_stitch_projects_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
 const LS_FALLBACK_KEY = 'wbo_stitch_projects_v1';
+// ~2 MiB UTF-16 safety cap so localStorage fallback never starves WebKit's 5 MiB shared origin quota.
+const LS_FALLBACK_MAX_CHARS = 1_000_000;
 
 function safeLocalStorage(override) {
     if (override !== undefined) return override;
@@ -298,7 +300,10 @@ function runIdbRequest(tx, reqFactory) {
  * Create an isolated persistent store for Stitch Workbench projects.
  * Prefers IndexedDB, falls back to localStorage, then to in-memory storage.
  */
-export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
+export function createStitchProjectStore({ indexedDB, localStorage, maxLocalStorageChars = LS_FALLBACK_MAX_CHARS } = {}) {
+    const lsMaxChars = Number.isFinite(Number(maxLocalStorageChars)) && Number(maxLocalStorageChars) > 0
+        ? Math.floor(Number(maxLocalStorageChars))
+        : LS_FALLBACK_MAX_CHARS;
     const idbFactory = indexedDB !== undefined ? indexedDB : (globalThis.indexedDB ?? null);
     const lsStorage = safeLocalStorage(localStorage);
     const memoryMap = new Map();
@@ -380,7 +385,11 @@ export function createStitchProjectStore({ indexedDB, localStorage } = {}) {
         const normalized = sortProjectsNewestFirst(list.map((item) => normalizeProjectRecord(item, { clone: false })).filter((p) => p.id));
         if (lsStorage) {
             try {
-                lsStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(normalized));
+                const serialized = JSON.stringify(normalized);
+                if (serialized.length > lsMaxChars) {
+                    throw new Error(`localStorage fallback payload exceeded safety cap (${serialized.length} > ${lsMaxChars} chars)`);
+                }
+                lsStorage.setItem(LS_FALLBACK_KEY, serialized);
                 lastBackend = 'localStorage';
                 return { ok: true, backend: 'localStorage' };
             } catch (err) {
