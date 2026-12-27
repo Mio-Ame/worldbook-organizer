@@ -1,3 +1,4 @@
+import { installMockNativeFilterDom } from './core-prelude.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,4 +69,41 @@ test('native disclosure touches only its indexed rows and retains drag protectio
     assert.match(fold, /groupVisibleRows.get\(groupId\)/);
     assert.doesNotMatch(fold, /querySelectorAll/);
     assert.match(js, /'touchstart', blockHostDrag, \{ capture: true, passive: true \}/);
+});
+
+test('50 mobile picker cycles release every focus retry and overlay on close', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const { applyAllNativeWorldFilters, teardownNativeFilters } = await import('../src/native-filter.js');
+    const { normalizeSettings, classifyWorldbooks } = await import('../src/core.js');
+    const { setTimeout, clearTimeout, SillyTavern } = globalThis;
+    const timers = new Set();
+    const worldNames = ['AlphaBook', 'BetaBook'];
+    const { requestAnimationFrame, cancelAnimationFrame } = globalThis;
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.SillyTavern = { getContext: () => ({ world_names: worldNames }) };
+    globalThis.setTimeout = (fn, ...args) => {
+        const id = setTimeout(fn, ...args);
+        if (fn.name === 'nudge') timers.add(id);
+        return id;
+    };
+    globalThis.clearTimeout = id => { timers.delete(id); clearTimeout(id); };
+    try {
+        dom.doc.body.innerHTML = '<div id="WorldInfo"><div id="world_popup"><select id="world_editor_select"></select></div></div>';
+        dom.doc.getElementById('world_editor_select').innerHTML = '<option value="">-</option><option value="0">AlphaBook</option><option value="1">BetaBook</option>';
+        const settings = normalizeSettings({ groups: [{ id: 'g1', name: 'One' }, { id: 'g2', name: 'Two' }],
+            assignments: { AlphaBook: 'g1', BetaBook: 'g2' } });
+        applyAllNativeWorldFilters(classifyWorldbooks({ worldNames, settings }), settings, { force: true });
+        for (let i = 0; i < 50; i++) {
+            dom.doc.querySelector('#wbo-mobile-editor-trigger').click();
+            assert.equal(timers.size, 5);
+            dom.doc.querySelector('#wbo-mp-clear').click();
+            assert.equal(timers.size, 0);
+            assert.equal(dom.doc.getElementById('wbo-mobile-picker-overlay'), null);
+        }
+    } finally {
+        teardownNativeFilters();
+        Object.assign(globalThis, { requestAnimationFrame, cancelAnimationFrame, setTimeout, clearTimeout, SillyTavern });
+        dom.restore();
+    }
 });

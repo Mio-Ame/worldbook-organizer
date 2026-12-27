@@ -410,6 +410,26 @@ function startBackgroundScan(targets, initial) {
     return _autoScanTask;
 }
 
+function handleScanVisibility() {
+    if (!_initialized || _disabled) return;
+    if (!globalThis.document?.hidden) {
+        scheduleRefresh(120);
+        return;
+    }
+    cancelBackgroundScan();
+    if (_initialAutoScanTimer != null) {
+        clearTimeout(_initialAutoScanTimer);
+        _initialAutoScanTimer = null;
+        _initialAutoScanRunning = false;
+    }
+    clearTimeout(_incrementalAutoScanTimer);
+    _incrementalAutoScanTimer = null;
+    if (_incrementalAutoScanIdleId !== null) {
+        globalThis.cancelIdleCallback?.(_incrementalAutoScanIdleId);
+        _incrementalAutoScanIdleId = null;
+    }
+}
+
 function cancelBackgroundScan() {
     if (!_autoScanSignal) return;
     _autoScanSignal.cancelled = true;
@@ -428,6 +448,7 @@ async function withManualScan(scan) {
 }
 
 function scheduleIdleAutoScanCatchUp(settings, characters) {
+    if (globalThis.document?.hidden) return;
     if (
         !settings ||
         settings.autoScanNewCharacters === false ||
@@ -615,6 +636,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
 
     if (settings.autoScanNewCharacters === false) cancelBackgroundScan();
     if (_manualScanRunning || _initialAutoScanRunning || _incrementalAutoScanRunning || settings.autoScanNewCharacters === false) return;
+    if (globalThis.document?.hidden) return;
     if (settings.hasDoneInitialAutoScan) {
         scheduleIdleAutoScanCatchUp(settings, characters);
         return;
@@ -940,6 +962,7 @@ async function init() {
     document.getElementById('wbo-extension-settings')?.remove();
 
     recomputeAndRender({ save: false });
+    document.addEventListener('visibilitychange', handleScanVisibility);
     document.addEventListener('change', captureWorldbookImport, true);
     document.addEventListener('drop', captureCharacterFileDrop, true);
 
@@ -1164,6 +1187,7 @@ export function onDisable() {
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
     setNativeScrollEnabled(false);
+    globalThis.document?.removeEventListener?.('visibilitychange', handleScanVisibility);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     globalThis.document?.removeEventListener?.('drop', captureCharacterFileDrop, true);
     characterFileImportProtector.dispose();

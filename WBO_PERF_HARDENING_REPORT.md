@@ -29,3 +29,8 @@ enhanced-popover.js 使用 Set 判断行归属、Map 一遍统计胶囊数量，
 
 ## R6
 entry-groups 下 native-view、native-view-layout、panel 复用只读结果、局部折叠、跳过相同 order、布局延帧。为只读拖拽保护保留被动触摸拦截。新增局部折叠契约测试。分页批处理因模拟 DOM 缺少 after、replaceChildren 等 API，两次修复仍未通过，已回滚。浮动工具仍保留遮挡几何判断。
+
+提交 d0fb95f
+
+## R7
+native-filter.js 与 mobile-editor-picker.js 将五次焦点重试绑定关窗 abort，普通模式跳过延时焦点探针。index.js 隐藏时停止后台自动扫描、取消排队任务。新增 50 次模拟开关测试，仅断言焦点定时器与遮罩。未验证 iOS 堆、所有子窗和观察器零增长。

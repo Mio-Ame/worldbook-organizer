@@ -1510,7 +1510,7 @@ let _mobileEditorPlaceRaf = 0;
  * **只**针对 textarea.select2-search__field（且限定在 #WIMultiSelector 内），
  * 不 readonly、不拦 pointerdown —— 之前的宽守卫把插件面板自己的搜索框也一起废掉了。
  */
-function releaseGlobalSearchFocusOnce() {
+function releaseGlobalSearchFocusOnce(signal) {
     if (typeof document === 'undefined') return;
     const nudge = () => {
         try {
@@ -1522,7 +1522,11 @@ function releaseGlobalSearchFocusOnce() {
         } catch { /* ignore */ }
     };
     // ST 可能在打开后几十到几百毫秒才把焦点塞进原生搜索框，所以短窗口内多次让位。
-    [0, 60, 200, 500, 900].forEach((ms) => setTimeout(nudge, ms));
+    if (signal?.aborted) return;
+    const timers = [0, 60, 200, 500, 900].map(ms => setTimeout(nudge, ms));
+    signal?.addEventListener('abort', () => {
+        for (const timer of timers) clearTimeout(timer);
+    }, { once: true });
     if (typeof document === 'undefined') return;
     const field = document.querySelector('#WIMultiSelector textarea.select2-search__field, #WIMultiSelector .select2-search--inline input');
     if (!field) return;

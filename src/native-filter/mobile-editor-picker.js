@@ -360,8 +360,8 @@ export function openMobileEditorPickerSheet() {
     positionPopover();
     panelGeometryLocked = true;
     // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
-    notePickerOpenFocus('mobile-picker-open');
-    try { releaseGlobalSearchFocusOnce(); } catch { /* ignore */ }
+    if (isDiagnosticSnapshotEnabled()) notePickerOpenFocus('mobile-picker-open');
+    try { releaseGlobalSearchFocusOnce(hostDialogLifecycle.signal); } catch { /* ignore */ }
     // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
     try {
         releaseSearchFocusOnOpen();
@@ -449,7 +449,6 @@ export function openMobileEditorPickerSheet() {
         globalThis.removeEventListener('orientationchange', onViewportChange);
         globalThis.visualViewport?.removeEventListener('resize', onViewportChange);
         globalThis.visualViewport?.removeEventListener('scroll', onViewportChange);
-        hostDialogLifecycle.abort();
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && overlay.contains(focused)) focused.blur();
         // R11: capture material and the current sticky clipping before cleanup clears them.
@@ -475,6 +474,7 @@ export function openMobileEditorPickerSheet() {
         // WHY: the sheet backdrop is a full-screen 10200 layer. Any throwing cleanup step must not
         // leave it behind, otherwise it would swallow every later tap (panel, menus, even the entry).
         try {
+            hostDialogLifecycle.abort();
             runPickerCloseCleanup();
         } finally {
             overlay.remove();
