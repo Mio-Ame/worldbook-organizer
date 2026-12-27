@@ -2103,9 +2103,18 @@ export function findMissingPresetRegexScripts(sourceEntries = [], srcPayload = n
  * @param {(v: any) => string} escapeFn
  * @returns {string}
  */
+function defaultEscapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 export function highlightSearchText(text, query, escapeFn, { maxHits = 3 } = {}) {
     const raw = String(text ?? '');
-    const esc = typeof escapeFn === 'function' ? escapeFn : (v) => String(v ?? '');
+    const esc = typeof escapeFn === 'function' ? escapeFn : defaultEscapeHtml;
     const needleRaw = String(query ?? '').trim();
     if (!needleRaw || !raw) return esc(raw);
     const hayLower = raw.toLowerCase();
@@ -2164,7 +2173,7 @@ export function findAllSearchHitRanges(text, query, { limit = Infinity } = {}) {
  * Returns null if `query` is empty, `entry.title` already matches, or neither `keys` nor `content` matches.
  */
 export function buildStitchSearchSnippet(entry, query, escapeFn, { contextChars = 22 } = {}) {
-    const esc = typeof escapeFn === 'function' ? escapeFn : (v) => String(v ?? '');
+    const esc = typeof escapeFn === 'function' ? escapeFn : defaultEscapeHtml;
     const needleRaw = String(query ?? '').trim();
     if (!entry || !needleRaw) return null;
     const needleLower = needleRaw.toLowerCase();

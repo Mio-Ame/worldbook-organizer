@@ -6155,13 +6155,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
             const allFavs = Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [];
             const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
-            const favPill = (gid, label, count, active) => `<button type="button" class="wbo-stitch-status-pill is-fav-pill${active ? ' is-active' : ''}" data-fav-group-pill="${side}" data-fav-group-id="${gid}" aria-selected="${active ? 'true' : 'false'}"><span class="wbo-stitch-pill-name">${label}</span><span class="wbo-stitch-pill-count">${count}</span></button>`;
+            const favPill = (gid, label, count, active) => `<button type="button" class="wbo-stitch-status-pill is-fav-pill${active ? ' is-active' : ''}" data-fav-group-pill="${side}" data-fav-group-id="${esc(gid)}" aria-selected="${active ? 'true' : 'false'}"><span class="wbo-stitch-pill-name">${esc(label)}</span><span class="wbo-stitch-pill-count">${count}</span></button>`;
             const expanded = side === 'left' ? state.leftFavStripExpanded : state.rightFavStripExpanded;
             return `
                 <div class="wbo-stitch-fav-groups-wrap${expanded ? ' is-expanded' : ''}" data-fav-groups-wrap="${side}">
                     <div class="wbo-stitch-status-strip is-fav-groups" data-fav-group-strip="${side}" role="tablist" aria-label="收藏分组切换">
                         ${favPill(FAVORITE_GROUP_ALL, '全部收藏', allFavs.length, curTarget === FAVORITE_GROUP_ALL)}
-                        ${favGroups.map((g) => favPill(esc(g.id), esc(g.name), countByGid(g.id), curTarget === g.id)).join('')}
+                        ${favGroups.map((g) => favPill(g.id, g.name, countByGid(g.id), curTarget === g.id)).join('')}
                         ${favPill(FAVORITE_GROUP_UNGROUPED, '未分组', countByGid(''), curTarget === FAVORITE_GROUP_UNGROUPED)}
                     </div>
                     <button type="button" class="wbo-stitch-fav-groups-expand" data-fav-strip-expand="${side}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? '收起为单行' : '展开全部分组'}" hidden>${wboIcon(expanded ? 'chevron-up' : 'chevron-down', 12)}</button>

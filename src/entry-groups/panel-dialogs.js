@@ -1011,8 +1011,8 @@ export function createPanelDialogs(panel, {
             }
             const listHtml = proposals.length === 0
                 ? `<div class="weg-empty-state weg-empty-compact">
-                <p class="weg-empty-title">${emptyTitle}</p>
-                <p class="weg-empty-desc">${emptyHint}</p>
+                <p class="weg-empty-title">${esc(emptyTitle)}</p>
+                <p class="weg-empty-desc">${esc(emptyHint)}</p>
                </div>`
                 : proposals.map((p, idx) => {
                     const examples = p.examples || p.uids.slice(0, 3).map((uid) => ({ uid, title: titles.get(uid) || `条目 #${uid}` }));
@@ -1056,9 +1056,9 @@ export function createPanelDialogs(panel, {
         ` : '';
 
             host.innerHTML = `
-            <div class="weg-submodal-card weg-submodal-wide" role="dialog" aria-label="${title}">
+            <div class="weg-submodal-card weg-submodal-wide" role="dialog" aria-label="${esc(title)}">
                 <div class="weg-submodal-header">
-                    <span class="weg-submodal-title">${title}</span>
+                    <span class="weg-submodal-title">${esc(title)}</span>
                     <button type="button" class="weg-icon-btn" data-weg-sub-close="1" aria-label="返回"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="weg-submodal-body">
