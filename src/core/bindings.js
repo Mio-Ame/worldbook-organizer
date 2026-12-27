@@ -511,6 +511,7 @@ export function summarizeCharacterWorldCoverage({
     const sharedBooks = [];
     const booksByAvatar = new Map();
     const embeddedByAvatar = new Map();
+    const liveBoundBooks = new Set();
     const liveAvatarSet = new Set(
         (characters || []).map((c) => String(c?.avatar ?? '').trim()).filter(Boolean),
     );
@@ -542,6 +543,7 @@ export function summarizeCharacterWorldCoverage({
                 }
                 list.books.push({ worldName, source: 'embedded' });
             } else {
+                liveBoundBooks.add(worldName);
                 boundAvatars.add(o.avatar);
                 let list = booksByAvatar.get(o.avatar);
                 if (!list) {
@@ -591,7 +593,7 @@ export function summarizeCharacterWorldCoverage({
         const realInfo = booksByAvatar.get(avatar);
         const hasRealBinding = Boolean(realInfo && realInfo.books.length > 0);
         for (const b of emb.books) {
-            if (bindingMap.get(b.worldName)?.some((owner) => owner.source !== 'embedded' && liveAvatarSet.has(owner.avatar))) continue;
+            if (liveBoundBooks.has(b.worldName)) continue;
             embeddedNameMatches.push({
                 avatar,
                 charName: emb.charName,

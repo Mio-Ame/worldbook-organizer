@@ -987,8 +987,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (mountSyncFrame !== null) cancelAnimationFrame(mountSyncFrame);
         mountSyncFrame = requestAnimationFrame(() => {
             mountSyncFrame = null;
-            try { refreshResults(); } catch { /* ignore */ }
-            syncResults();
+            // refreshResults already synchronizes if the host query did not.
+            try { refreshResults(); } catch { syncResults(); }
         });
     };
     globalSel.addEventListener('change', scheduleMountSync);

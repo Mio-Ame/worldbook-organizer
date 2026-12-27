@@ -175,7 +175,7 @@ function ensureSelect2RowsHavePinBtn(resultsList, targetRows = null) {
         if (li.classList.contains('select2-results__message')) return;
         if (li.classList.contains('wbo-dd-global-mirror')) return;
         if (li.querySelector('.wbo-s2-pin-btn')) return;
-        const rawText = (li.textContent || '').trim();
+        const rawText = (li.querySelector('.wbo-s2-item')?.getAttribute('data-wbo-world') || li.textContent || '').trim();
         if (!rawText || rawText.startsWith('---')) return;
         const meta = _latestClassification?.byName?.get(rawText);
         const worldName = meta?.realName || rawText;

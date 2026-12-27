@@ -729,6 +729,17 @@ export function openMobileEditorPickerSheet() {
 
     // Keep the exact filtered order for local re-expansion, including synthetic sections.
     const sectionBooks = new Map();
+    const updateLocalLimitStats = () => {
+        if (!isDiagnosticSnapshotEnabled() || searchQuery.trim()) return;
+        const heads = listEl.querySelectorAll('[data-mp-toggle]');
+        const collapsed = [...heads].filter(head => head.getAttribute('aria-expanded') === 'false').length;
+        const mobile = isNativeMobileSelectMode();
+        noteDropdownLimitStats({
+            raw: _latestSettings?.allGroupsExpandLimit, mobile, listEl,
+            resolved: allGroupsExpandLimit(_latestSettings, { mobile, tablet: isTabletViewport() }),
+            stats: { sections: heads.length, collapsed, expanded: heads.length - collapsed },
+        });
+    };
     const renderList = () => {
         sectionBooks.clear();
         if (!listEl || pickerClosed) return;
@@ -739,6 +750,7 @@ export function openMobileEditorPickerSheet() {
             if (searchQuery.trim()) return;
             if (savedTop && listEl.scrollTop === 0) restoreViewScroll();
             restoreAnchor?.();
+            updateLocalLimitStats();
         };
         mountedForList = mountedGlobalsForRender();
         editingForList = editingWorldForRender();
@@ -1183,6 +1195,7 @@ export function openMobileEditorPickerSheet() {
                                 for (const row of added) capTextBadges(row);
                                 syncMobileEditorCharacterRows(listEl, added);
                             }, () => {
+                                updateLocalLimitStats();
                                 sectionRowQueues.delete(secQueue);
                                 if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
                             }, { batchSize: secBatchSize });
@@ -1204,6 +1217,7 @@ export function openMobileEditorPickerSheet() {
                     isolated: activePillId !== SPECIAL_GROUPS.ALL,
                     collapsed: willCollapse,
                 });
+                updateLocalLimitStats();
                 scrollAfterToggle(toggleBtn);
                 return;
             }

@@ -12,6 +12,7 @@ export function pickerSearchHtml(id, placeholder, label) {
 export function bindPickerSearch(input, update) {
     const clear = input.parentElement.querySelector('.wbo-mp-search-clear');
     let composing = false;
+    let committed = null;
     const sync = (immediate) => {
         clear.hidden = input.value === '';
         update(input.value, immediate);
@@ -19,14 +20,19 @@ export function bindPickerSearch(input, update) {
     input.addEventListener('compositionstart', () => { composing = true; });
     input.addEventListener('compositionend', () => {
         composing = false;
+        committed = input.value;
         sync(true);
     });
-    input.addEventListener('input', () => {
-        if (!composing) sync(false);
+    input.addEventListener('input', event => {
+        if (composing || event.isComposing) return;
+        const duplicate = input.value === committed;
+        committed = null;
+        if (!duplicate) sync(false);
     });
     clear.addEventListener('pointerdown', (event) => event.preventDefault());
     clear.addEventListener('click', () => {
         if (composing) return;
+        committed = null;
         input.value = '';
         sync(true);
         if (isDesktopAutoFocusAllowed()) input.focus({ preventScroll: true });
