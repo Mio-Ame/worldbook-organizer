@@ -556,8 +556,19 @@ function fnv1aHash(hash, text) {
     return h;
 }
 
+let _cssomDirtyEpoch = 0;
+let _cssomCachedEpoch = -1;
+let _cssomCachedSheetLen = -1;
+let _cssomCachedSheets = null;
+let _cssomCachedRuleLens = null;
+let _cssomCachedSheetsHash = 0;
+
+function markCssomSignatureDirty() {
+    _cssomDirtyEpoch += 1;
+}
+
 /** Lightweight zero-DOM fingerprint for inline CSSOM rule edits and root paint shifts. */
-function cssomSheetSignature({ includeComputedRoot = true } = {}) {
+function cssomSheetSignature({ includeComputedRoot = true, forceRescan = false } = {}) {
     let hash = 2166136261;
     const doc = globalThis.document;
     if (!doc) return '';
@@ -570,26 +581,59 @@ function cssomSheetSignature({ includeComputedRoot = true } = {}) {
     }
     const sheets = doc.styleSheets;
     if (sheets) {
-        hash = fnv1aHash(hash, `s:${sheets.length}|`);
-        for (let i = 0; i < sheets.length; i++) {
-            const sheet = sheets[i];
-            let rules;
-            try {
-                rules = sheet.cssRules;
-            } catch {
-                hash = fnv1aHash(hash, `x:${i}|`);
-                continue;
+        const sheetLen = sheets.length;
+        let cacheHit = !forceRescan
+            && _cssomCachedEpoch === _cssomDirtyEpoch
+            && _cssomCachedSheetLen === sheetLen
+            && Array.isArray(_cssomCachedSheets)
+            && Array.isArray(_cssomCachedRuleLens);
+        if (cacheHit) {
+            for (let i = 0; i < sheetLen; i++) {
+                if (sheets[i] !== _cssomCachedSheets[i]) { cacheHit = false; break; }
+                let rlen = -1;
+                try { rlen = sheets[i]?.cssRules?.length ?? -1; } catch { rlen = -2; }
+                if (rlen !== _cssomCachedRuleLens[i]) { cacheHit = false; break; }
             }
-            if (!rules) continue;
-            const len = rules.length;
-            hash = fnv1aHash(hash, `l:${len}|`);
-            if (sheet.ownerNode?.tagName !== 'STYLE') continue;
-            const filterRelevant = len > 200;
-            for (let j = 0; j < len; j++) {
-                const rule = rules[j];
-                if (filterRelevant && rule.selectorText && !CSSOM_RELEVANT_SELECTOR.test(rule.selectorText)) continue;
-                hash = fnv1aHash(hash, rule.cssText || '');
+        }
+        if (cacheHit) {
+            hash = fnv1aHash(hash, `c:${_cssomCachedSheetsHash}|`);
+        } else {
+            let sheetsHash = 2166136261;
+            sheetsHash = fnv1aHash(sheetsHash, `s:${sheetLen}|`);
+            const nextSheets = new Array(sheetLen);
+            const nextRuleLens = new Array(sheetLen);
+            for (let i = 0; i < sheetLen; i++) {
+                const sheet = sheets[i];
+                nextSheets[i] = sheet;
+                let rules;
+                try {
+                    rules = sheet.cssRules;
+                } catch {
+                    nextRuleLens[i] = -2;
+                    sheetsHash = fnv1aHash(sheetsHash, `x:${i}|`);
+                    continue;
+                }
+                if (!rules) {
+                    nextRuleLens[i] = -1;
+                    continue;
+                }
+                const len = rules.length;
+                nextRuleLens[i] = len;
+                sheetsHash = fnv1aHash(sheetsHash, `l:${len}|`);
+                if (sheet.ownerNode?.tagName !== 'STYLE') continue;
+                const filterRelevant = len > 200;
+                for (let j = 0; j < len; j++) {
+                    const rule = rules[j];
+                    if (filterRelevant && rule.selectorText && !CSSOM_RELEVANT_SELECTOR.test(rule.selectorText)) continue;
+                    sheetsHash = fnv1aHash(sheetsHash, rule.cssText || '');
+                }
             }
+            _cssomCachedEpoch = _cssomDirtyEpoch;
+            _cssomCachedSheetLen = sheetLen;
+            _cssomCachedSheets = nextSheets;
+            _cssomCachedRuleLens = nextRuleLens;
+            _cssomCachedSheetsHash = sheetsHash >>> 0;
+            hash = fnv1aHash(hash, `c:${_cssomCachedSheetsHash}|`);
         }
     }
     return String(hash >>> 0);
@@ -1680,7 +1724,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
         const headPaintChanged = records.some((record) => headContains(record.target) && mutationTouchesStyleOrLink(record));
         const externalPaintChanged = records.some((record) => record.target !== root && !headContains(record.target));
-        if (headPaintChanged) clearDropdownMaterialCache();
+        if (headPaintChanged) {
+            markCssomSignatureDirty();
+            clearDropdownMaterialCache();
+        }
         if (rootPaintChanged || headPaintChanged || externalPaintChanged) scheduleRefresh({ force: true });
     }) : null;
     for (const node of [document.documentElement, document.body]) {
@@ -1700,7 +1747,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (root.dataset?.wboPalette && root.dataset.wboPalette !== 'host') return;
         const fontChanged = fontSource ? externalFontSignature() !== lastExternalFontSignature : false;
         if (fontChanged) scheduleRefresh({ force: true });
-        const nextCssom = cssomSheetSignature();
+        const nextCssom = cssomSheetSignature({ forceRescan: true });
         if (!fontChanged && nextCssom === lastCssomSignature) return;
         lastCssomSignature = nextCssom;
         let surface = null;
@@ -1713,7 +1760,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             lastExternalPaintSignature = next;
             scheduleRefresh({ force: true });
         }
-    }, 4000) : null;
+    }, 15000) : null;
     const dispose = () => {
         if (disposed) return;
         disposed = true;

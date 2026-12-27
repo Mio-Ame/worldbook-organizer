@@ -26,7 +26,7 @@ import {
     parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
 } from './core.js';
-import { openWorldInNativeEditor, setGlobalWorldActive } from './native-filter.js';
+import { closePanelsThenOpenNative, setGlobalWorldActive } from './native-filter.js';
 import { openCharacterBindingModal } from './panel-binding.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 
@@ -277,8 +277,7 @@ export function createBookActions({
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('打开原生编辑器'))) {
                     return;
                 }
-                openWorldInNativeEditor(book.realName);
-                closeManagerModal();
+                closePanelsThenOpenNative(book.realName, { closeManagerModalFn: closeManagerModal });
                 break;
             case 'entry-groups':
                 if (isEntryGroupingAvailable()) openEntryGroupsForBook(book.realName);

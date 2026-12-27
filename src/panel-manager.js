@@ -63,7 +63,7 @@ import {
     SPECIAL_GROUPS,
     togglePinnedBook,
 } from './core.js';
-import { openWorldInNativeEditor } from './native-filter.js';
+import { closePanelsThenOpenNative } from './native-filter.js';
 import {
     _mgrInlineEntrySignal,
     cancelManagerInlineEntrySearch,
@@ -947,14 +947,12 @@ function openManagerModal() {
                 void confirmDiscardDirtyPreviewEditors('打开原生编辑器').then((ok) => {
                     if (!ok) return;
                     cancelManagerInlineEntrySearch();
-                    openWorldInNativeEditor(worldName, { focusUid: uid || null });
-                    closeManagerModal();
+                    closePanelsThenOpenNative(worldName, { focusUid: uid || null, closeManagerModalFn: closeManagerModal });
                 });
                 return;
             }
             cancelManagerInlineEntrySearch();
-            openWorldInNativeEditor(worldName, { focusUid: uid || null });
-            closeManagerModal();
+            closePanelsThenOpenNative(worldName, { focusUid: uid || null, closeManagerModalFn: closeManagerModal });
         }
     });
 
@@ -1516,10 +1514,31 @@ function openManagerModal() {
                         willCollapse = grp.collapsed;
                     }
                 }
-                renderManagerGroupsListOnly();
+                let handledInPlace = false;
                 if (willCollapse && gid) {
-                    const collapsedEl = modal.querySelector(`#wbo-mgr-groups-list .wbo-group[data-group-id="${CSS.escape(gid)}"]`);
-                    if (collapsedEl) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), collapsedEl);
+                    const listHost = modal.querySelector('#wbo-mgr-groups-list');
+                    const groupEl = listHost?.querySelector(`.wbo-group[data-group-id="${CSS.escape(gid)}"]`);
+                    if (groupEl) {
+                        groupEl.classList.add('is-collapsed');
+                        const toggleBtn = groupEl.querySelector('.wbo-group-toggle[data-action="toggle-group-collapse"]');
+                        if (toggleBtn) {
+                            toggleBtn.setAttribute('aria-expanded', 'false');
+                            const chev = toggleBtn.querySelector('.wbo-chevron');
+                            if (chev) syncIconClass(chev, 'fa-chevron-down', 'fa-chevron-right');
+                        }
+                        const bodyEl = groupEl.querySelector(':scope > .wbo-group-body');
+                        if (bodyEl) bodyEl.remove();
+                        _lastModalListSig = '';
+                        scrollContentToItem(listHost, groupEl);
+                        handledInPlace = true;
+                    }
+                }
+                if (!handledInPlace) {
+                    renderManagerGroupsListOnly();
+                    if (willCollapse && gid) {
+                        const collapsedEl = modal.querySelector(`#wbo-mgr-groups-list .wbo-group[data-group-id="${CSS.escape(gid)}"]`);
+                        if (collapsedEl) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), collapsedEl);
+                    }
                 }
                 await _callbacks.onMutation({ save: true, uiOnly: true });
                 break;

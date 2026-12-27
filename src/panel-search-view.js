@@ -37,7 +37,7 @@ import {
     searchEntriesInPayload,
     SPECIAL_GROUPS,
 } from './core.js';
-import { openWorldInNativeEditor } from './native-filter.js';
+import { closePanelsThenOpenNative } from './native-filter.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
     createEntrySearchPager,
@@ -529,9 +529,11 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
         }
         accCtrl?.destroy?.();
         accCtrl = null;
-        openWorldInNativeEditor(worldName, { focusUid: initialUid || null });
-        closeSubModal({ all: true });
-        closeManagerModal();
+        closePanelsThenOpenNative(worldName, {
+            focusUid: initialUid || null,
+            closeSubModalFn: () => closeSubModal({ all: true }),
+            closeManagerModalFn: closeManagerModal,
+        });
     });
 
     accCtrl = mountEntryAccordion(hostEl, {
@@ -562,9 +564,11 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
         onOpenNative: (uid) => {
             accCtrl?.destroy?.();
             accCtrl = null;
-            openWorldInNativeEditor(worldName, { focusUid: uid || null });
-            closeSubModal({ all: true });
-            closeManagerModal();
+            closePanelsThenOpenNative(worldName, {
+                focusUid: uid || null,
+                closeSubModalFn: () => closeSubModal({ all: true }),
+                closeManagerModalFn: closeManagerModal,
+            });
         },
     });
 }
@@ -1099,9 +1103,11 @@ function openEntrySearchModal(initialQuery = '') {
         const uid = btn.getAttribute('data-es-uid');
         if (!worldName) return;
         if (activeSignal) activeSignal.cancelled = true;
-        openWorldInNativeEditor(worldName, { focusUid: uid || null });
-        closeSubModal({ all: true });
-        closeManagerModal();
+        closePanelsThenOpenNative(worldName, {
+            focusUid: uid || null,
+            closeSubModalFn: () => closeSubModal({ all: true }),
+            closeManagerModalFn: closeManagerModal,
+        });
     });
 
 }

@@ -846,20 +846,22 @@ export function openMobileEditorPickerSheet() {
             // Pinned is a synthetic block and returns before the common tail; it still needs
             // the §44/§46 fit or reopening it keeps the collapsed one-row height.
             applyPickerListCap(listEl, { isolated: true });
-            const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
-            const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body');
-            const favRows = favBody ? favBody.querySelectorAll('.wbo-mp-row').length : 0;
-            const favCap = listEl._wboCapInfo || {};
-            _diag.favorites = {
-                pinnedTotal: allPinned.length,
-                rowsRendered: favRows,
-                // W4：块存在即 bodyRendered=true；空 body 的中性行单独记 neutralLine。
-                bodyRendered: Boolean(favSec),
-                neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals')),
-                bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height) : 0,
-                px: favCap.px || 0,
-                contentH: favCap.contentH || 0,
-            };
+            if (isDiagnosticSnapshotEnabled()) {
+                const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
+                const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body');
+                const favRows = favBody ? favBody.querySelectorAll('.wbo-mp-row').length : 0;
+                const favCap = listEl._wboCapInfo || {};
+                _diag.favorites = {
+                    pinnedTotal: allPinned.length,
+                    rowsRendered: favRows,
+                    // W4：块存在即 bodyRendered=true；空 body 的中性行单独记 neutralLine。
+                    bodyRendered: Boolean(favSec),
+                    neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals')),
+                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height) : 0,
+                    px: favCap.px || 0,
+                    contentH: favCap.contentH || 0,
+                };
+            }
             popover._wboRefreshSurface?.();
             return;
         }

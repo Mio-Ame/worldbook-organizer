@@ -41,27 +41,35 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
             frame = null;
             let remaining = frameLimit;
             const added = [];
-            while (remaining && pending.length) {
-                const item = pending[0];
-                const { marker, books, render, offset } = item;
-                if (!marker?.isConnected) {
-                    pending.shift();
-                    continue;
+            list._wboDeferringRows = true;
+            try {
+                while (remaining && pending.length) {
+                    const item = pending[0];
+                    const { marker, books, render, offset } = item;
+                    if (!marker?.isConnected) {
+                        pending.shift();
+                        continue;
+                    }
+                    const batch = books.slice(offset, offset + remaining);
+                    const previous = marker.previousElementSibling;
+                    marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
+                    for (let row = marker.previousElementSibling; row && row !== previous; row = row.previousElementSibling) {
+                        added.push(row);
+                    }
+                    remaining -= batch.length;
+                    item.offset += batch.length;
+                    if (item.offset === books.length) {
+                        marker.remove();
+                        pending.shift();
+                    }
                 }
-                const batch = books.slice(offset, offset + remaining);
-                const previous = marker.previousElementSibling;
-                marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
-                for (let row = marker.previousElementSibling; row && row !== previous; row = row.previousElementSibling) {
-                    added.push(row);
-                }
-                remaining -= batch.length;
-                item.offset += batch.length;
-                if (item.offset === books.length) {
-                    marker.remove();
-                    pending.shift();
-                }
+            } finally {
+                list._wboDeferringRows = false;
             }
-            if (added.length) syncRows?.(list, added);
+            if (added.length) {
+                syncRows?.(list, added);
+                list._wboScheduleScrollAffordance?.();
+            }
             if (pending.length) frame = schedule(flushDeferredRows);
             else onComplete?.();
         }

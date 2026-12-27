@@ -90,7 +90,7 @@ test('enhanced search panel cleanup and fallback mount classes are guarded', () 
     assert.match(enhancedPopover, /panel\.className = 'wbo-enhanced-search-panel';/);
     assert.match(enhancedPopover, /if \(listParent\) \{\s*panel\.classList\.add\('is-in-flow'\)/);
     assert.match(enhancedPopover, /\} else \{\s*panel\.classList\.remove\('is-in-flow'\)/);
-    assert.match(enhancedPopover, /if \(viewport\?\.addEventListener\) \{\s*listenPanel\(viewport, 'resize', positionEnhancedSearchPanel\);\s*listenPanel\(viewport, 'scroll', positionEnhancedSearchPanel\);/);
+    assert.match(enhancedPopover, /if \(viewport\?\.addEventListener\) \{\s*listenPanel\(viewport, 'resize', (?:schedulePositionEnhancedSearchPanel|positionEnhancedSearchPanel)\);\s*listenPanel\(viewport, 'scroll', (?:schedulePositionEnhancedSearchPanel|positionEnhancedSearchPanel)\);/);
     assert.match(enhancedPopover, /containerEl\._wboRemoveSearchPanel = removeEnhancedSearchPanel/);
     assert.match(enhancedObserver, /container\._wboRemoveSearchPanel\?\.\(\)/);
     assert.match(enhancedObserver, /searchPanelHost\.style\.removeProperty\('display'\)/);

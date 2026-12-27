@@ -166,9 +166,11 @@ function closeAllOpenWorldDropdowns({ except = null } = {}) {
  * `.wbo-s2-pin-btn` (`☆` / `★`) even if Select2 rendered options before `templateResult` was patched.
  * @param {HTMLElement} resultsList
  */
-function ensureSelect2RowsHavePinBtn(resultsList) {
+function ensureSelect2RowsHavePinBtn(resultsList, targetRows = null) {
     if (!(resultsList instanceof HTMLElement)) return;
-    resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((li) => {
+    const rows = targetRows || resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)');
+    let pinnedSet = null;
+    rows.forEach((li) => {
         if (!(li instanceof HTMLElement)) return;
         if (li.classList.contains('select2-results__message')) return;
         if (li.classList.contains('wbo-dd-global-mirror')) return;
@@ -177,7 +179,10 @@ function ensureSelect2RowsHavePinBtn(resultsList) {
         if (!rawText || rawText.startsWith('---')) return;
         const meta = _latestClassification?.byName?.get(rawText);
         const worldName = meta?.realName || rawText;
-        const isPinned = Boolean(meta?.isPinned ?? _latestSettings?.pinnedBooks?.includes?.(worldName));
+        if (meta?.isPinned === undefined && pinnedSet === null) {
+            pinnedSet = new Set(Array.isArray(_latestSettings?.pinnedBooks) ? _latestSettings.pinnedBooks : []);
+        }
+        const isPinned = Boolean(meta?.isPinned ?? pinnedSet?.has(worldName));
         li.classList.add('wbo-s2-li-flex');
         const btn = document.createElement('button');
         btn.type = 'button';

@@ -114,17 +114,27 @@ function scheduleNativeCharBtnWidthSync(btn) {
     const wiDrawer = document.getElementById('WorldInfo');
     if (!wiDrawer || typeof MutationObserver !== 'function') return;
     _charBtnWidthObserver?.disconnect();
+    let rafId = 0;
+    let attempts = 0;
+    const stopObs = () => {
+        if (rafId) {
+            globalThis.cancelAnimationFrame?.(rafId);
+            rafId = 0;
+        }
+        obs.disconnect();
+        if (_charBtnWidthObserver === obs) _charBtnWidthObserver = null;
+    };
     const obs = new MutationObserver(() => {
         if (!btn.isConnected) {
-            obs.disconnect();
-            if (_charBtnWidthObserver === obs) _charBtnWidthObserver = null;
+            stopObs();
             return;
         }
-        if (!wiDrawer.classList.contains('closedDrawer')) {
-            requestAnimationFrame(() => {
-                if (syncNativeCharBtnWidth(btn)) {
-                    obs.disconnect();
-                    if (_charBtnWidthObserver === obs) _charBtnWidthObserver = null;
+        if (!wiDrawer.classList.contains('closedDrawer') && !rafId) {
+            rafId = requestAnimationFrame(() => {
+                rafId = 0;
+                attempts += 1;
+                if (syncNativeCharBtnWidth(btn) || attempts >= 3) {
+                    stopObs();
                 }
             });
         }

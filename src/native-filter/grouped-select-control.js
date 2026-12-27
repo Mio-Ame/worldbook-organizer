@@ -41,7 +41,7 @@ import {
 } from './runtime-state.js';
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
-import { bindDropdownPillsExpansion, fitBookLabels } from './dropdown-bar.js';
+import { bindDropdownPillsExpansion, fitBookLabels, isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
     detectMobilePickerThemeClass,
@@ -652,7 +652,7 @@ export function attachGroupedSelectControl(
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
             rowQueue?.cancel();
-            rowQueue = createPickerRows(listEl, 30, multiple && role !== 'global' ? fitBookLabels : null, onComplete);
+            rowQueue = createPickerRows(listEl, 30, multiple && role !== 'global' ? fitBookLabels : null, onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -724,32 +724,36 @@ export function attachGroupedSelectControl(
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
             rowQueue.mount();
-            noteDropdownLimitStats({
-                raw: _latestSettings?.allGroupsExpandLimit,
-                mobile: isNativeMobileSelectMode(),
-                resolved: popExpandLimit,
-                stats: popLimitStats,
-                listEl,
-            });
+            if (isDiagnosticSnapshotEnabled()) {
+                noteDropdownLimitStats({
+                    raw: _latestSettings?.allGroupsExpandLimit,
+                    mobile: isNativeMobileSelectMode(),
+                    resolved: popExpandLimit,
+                    stats: popLimitStats,
+                    listEl,
+                });
+            }
         disposePopoverAffordance = installListScrollAffordance(listEl) || disposePopoverAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl, { isolated: isIsolated });
         if (multiple && role !== 'global') {
             fitBookLabels(listEl);
-            const rows = [...listEl.querySelectorAll('.is-multi-row')].filter((row) => row.getClientRects().length);
-            const box = listEl.getBoundingClientRect();
-            const heights = rows.map((row) => row.getBoundingClientRect().height);
-            updateDropdownInstance('characterBinding', {
-                instance: popover.dataset.wboBindingInstance, candidates: selectEl.options.length,
-                rowsRendered: listEl.querySelectorAll('.is-multi-row').length,
-                rowsVisible: rows.length, rowsFullyVisible: rows.filter((row) => {
-                    const rect = row.getBoundingClientRect();
-                    return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
-                }).length, px: box.height, pxEffective: listEl.clientHeight, rowHeights: heights,
-                rowHeightSpread: heights.length ? Math.max(...heights) - Math.min(...heights) : null,
-                errors: [],
-            });
+            if (isDiagnosticSnapshotEnabled()) {
+                const rows = [...listEl.querySelectorAll('.is-multi-row')].filter((row) => row.getClientRects().length);
+                const box = listEl.getBoundingClientRect();
+                const heights = rows.map((row) => row.getBoundingClientRect().height);
+                updateDropdownInstance('characterBinding', {
+                    instance: popover.dataset.wboBindingInstance, candidates: selectEl.options.length,
+                    rowsRendered: listEl.querySelectorAll('.is-multi-row').length,
+                    rowsVisible: rows.length, rowsFullyVisible: rows.filter((row) => {
+                        const rect = row.getBoundingClientRect();
+                        return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+                    }).length, px: box.height, pxEffective: listEl.clientHeight, rowHeights: heights,
+                    rowHeightSpread: heights.length ? Math.max(...heights) - Math.min(...heights) : null,
+                    errors: [],
+                });
+            }
         }
         };
 
@@ -850,6 +854,46 @@ export function attachGroupedSelectControl(
                 if (!gid) return;
                 const willCollapse = !localCollapsed[gid];
                 localCollapsed[gid] = willCollapse;
+                const secEl = toggleBtn.closest('.wbo-mp-sec');
+                const targetSec = gid !== SPECIAL_GROUPS.PINNED ? sections.find((s) => s.id === gid) : null;
+                if (secEl instanceof HTMLElement && targetSec) {
+                    const prevTop = listEl.scrollTop;
+                    const isIsolatedNow = activePillId !== SPECIAL_GROUPS.ALL;
+                    secEl.classList.toggle('is-collapsed', willCollapse);
+                    toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                    const chev = toggleBtn.querySelector('.wbo-chevron');
+                    if (chev) {
+                        chev.classList.toggle('fa-chevron-right', willCollapse);
+                        chev.classList.toggle('fa-chevron-down', !willCollapse);
+                    }
+                    secEl.querySelector('.wbo-mp-sec-body')?.remove();
+                    if (!willCollapse && targetSec.books.length > 0) {
+                        const selectedSet = getSelectedValSet();
+                        const bodyEl = document.createElement('div');
+                        bodyEl.className = 'wbo-mp-sec-body';
+                        if (targetSec.books.length <= 24) {
+                            bodyEl.innerHTML = targetSec.books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
+                            secEl.appendChild(bodyEl);
+                            if (multiple && role !== 'global') fitBookLabels(bodyEl);
+                        } else {
+                            rowQueue?.cancel();
+                            rowQueue = createPickerRows(
+                                listEl,
+                                24,
+                                multiple && role !== 'global' ? fitBookLabels : null,
+                                null,
+                                { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
+                            );
+                            bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
+                            secEl.appendChild(bodyEl);
+                            rowQueue.mount();
+                        }
+                    }
+                    applyPickerListCap(listEl, { isolated: isIsolatedNow, collapsed: isIsolatedNow && willCollapse });
+                    if (willCollapse) scrollContentToItem(listEl, toggleBtn);
+                    else listEl.scrollTop = prevTop;
+                    return;
+                }
                 const prevTop = listEl.scrollTop;
                 renderList();
                 if (willCollapse) {

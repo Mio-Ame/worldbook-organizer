@@ -1029,8 +1029,21 @@ async function init() {
     // keep that book temporarily visible in `#world_editor_select`.
     trackHostEvent(eventSource, et.WORLDINFO_ENTRIES_LOADED, (worldName) => {
         if (typeof worldName === 'string' && worldName.trim()) {
-            setCurrentlyEditingWorld(worldName.trim());
-            scheduleRefresh(120);
+            const trimmed = worldName.trim();
+            setCurrentlyEditingWorld(trimmed);
+            const editorEl = document.getElementById('world_editor_select');
+            let present = false;
+            if (editorEl && editorEl.options) {
+                for (let i = 0; i < editorEl.options.length; i += 1) {
+                    const opt = editorEl.options[i];
+                    if ((opt.dataset?.wboRealName || opt.textContent?.trim() || '') === trimmed) {
+                        present = true;
+                        break;
+                    }
+                }
+            }
+            if (!present) scheduleRefresh(120);
+            else syncMobileEditorTriggerLabel();
         }
     });
 

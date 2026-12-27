@@ -151,23 +151,26 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
-    // Desktop diagnostics must never be null: record the limit frame as soon as the dropdown exists;
-    // applyDesktopResultsFit refreshes the numbers after layout.
-    _diag.dropdownLimit = {
-        mobile: false,
-        raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
-        resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
-        sections: resultsList.querySelectorAll('li.select2-results__group').length,
-        expanded: 0,
-        collapsed: 0,
-        listH: resultsList.clientHeight,
-        scrollH: resultsList.scrollHeight,
-        N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
-        target: 0,
-        actual: resultsList.clientHeight,
-        rowsVisible: 0,
-        cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
-        blankRows: 0, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() }; _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometrySafe(collectRowGeometry().desktop) }; bindDrawerSafeBubbleGuard(dropdownEl);
+    // Record desktop limit frame & row geometry only when diagnostic snapshots are enabled.
+    if (isDiagnosticSnapshotEnabled()) {
+        _diag.dropdownLimit = {
+            mobile: false,
+            raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)',
+            resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+            sections: resultsList.querySelectorAll('li.select2-results__group').length,
+            expanded: 0,
+            collapsed: 0,
+            listH: resultsList.clientHeight,
+            scrollH: resultsList.scrollHeight,
+            N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: isTabletViewport() }),
+            target: 0,
+            actual: resultsList.clientHeight,
+            rowsVisible: 0,
+            cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
+            blankRows: 0, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
+        _diag.rowGeometry = { ...(_diag.rowGeometry || {}), desktop: desktopGeometrySafe(collectRowGeometry().desktop) };
+    }
+    bindDrawerSafeBubbleGuard(dropdownEl);
 
     // Merged mode reuses the host field; split mode exposes an explicitly focused search.
     let searchField = dropdownEl.querySelector('.select2-search__field')
@@ -510,6 +513,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         const sectionName = (gid) => sections.find((section) => section.id === gid)?.name
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
+        const frag = document.createDocumentFragment();
         const appendGroup = (gid, label, groupRows, { count = groupRows.length, note = '', allowEmpty = false, emptyText = '' } = {}) => {
             if (groupRows.length === 0 && !allowEmpty) return;
             const collapsed = foldStateFor(gid);
@@ -529,7 +533,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 head.appendChild(noteEl);
             }
             syncFoldControl(head, collapsed);
-            resultsList.append(head);
+            frag.appendChild(head);
             if (groupRows.length === 0 && emptyText && !collapsed) {
                 // 248 / ③: 空 body 必须给一行中性文案，绝不留空。
                 const empty = document.createElement('li');
@@ -537,22 +541,23 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 empty.setAttribute('role', 'presentation');
                 empty.setAttribute('data-wbo-empty', '1');
                 empty.textContent = emptyText;
-                resultsList.append(empty);
+                frag.appendChild(empty);
             }
             for (const row of groupRows) {
                 row.classList.toggle('wbo-global-group-collapsed', collapsed);
                 row.classList.toggle('wbo-dd-forced-hidden', collapsed);
                 row.dataset.wboFoldRowGroup = gid;
-                resultsList.append(row);
+                frag.appendChild(row);
             }
         };
         mountedPinnedCountForNote = mountedPinnedCount;
         if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, '已开启的全局世界书', mountedRows);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL) {
             // Mounted books stay available even while another pill is filtered or folded.
+            const mountedRowSet = new Set(mountedRows);
             const isolatedCollapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true, activePill: _activeGlobalPillId });
             for (const row of rows) {
-                if (mountedRows.includes(row)) {
+                if (mountedRowSet.has(row)) {
                     row.removeAttribute('data-wbo-pill-row');
                     continue;
                 }
@@ -561,9 +566,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 row.classList.toggle('wbo-global-group-collapsed', isolatedCollapsed);
                 row.classList.toggle('wbo-dd-forced-hidden', isolatedCollapsed);
                 row.dataset.wboFoldRowGroup = _activeGlobalPillId;
-                resultsList.append(row);
+                frag.appendChild(row);
             }
-            enforceSelect2GroupOrder(resultsList);
+            resultsList.append(frag);
             return;
         }
         for (const row of rows) row.removeAttribute('data-wbo-pill-row');
@@ -581,11 +586,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             });
         }
         for (const gid of orderedIds) appendGroup(gid, sectionName(gid), buckets.get(gid));
-        enforceSelect2GroupOrder(resultsList);
-        // Sticky order: the group the user is inside must paint above the blocks above it. Applied
-        // here as well because Select2 rebuilds this list after `syncResults` has run.
-        [...resultsList.querySelectorAll('li.select2-results__group, .wbo-global-heading-slot')]
-            .forEach((head, index) => { head.style.zIndex = String(10 + index); });
+        resultsList.append(frag);
         // 240-groupsource: if the classification snapshot was empty but headings were inserted,
         // the headings are the only truth left. Rebuild the bar from their data-wbo-group-id.
         if ((!barEl || barEl.hidden)
@@ -617,8 +618,25 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         } catch { /* ignore */ }
     };
 
+    const isRowHiddenForLazyDecor = (row) => (
+        row.classList.contains('wbo-global-group-collapsed')
+        || row.classList.contains('wbo-dd-forced-hidden')
+        || row.classList.contains('wbo-dd-pin-hidden')
+    );
+    const decorateVisibleRows = (targetRows) => {
+        const visible = [];
+        for (const row of targetRows) {
+            if (!isRowHiddenForLazyDecor(row)) visible.push(row);
+        }
+        if (!visible.length) return;
+        ensureSelect2RowsHavePinBtn(resultsList, visible);
+        ensureCurrentCharBadges(visible);
+        fitBookLabels(resultsList, visible);
+    };
+
+    let syncResultsSeq = 0;
     const syncResults = () => {
-        ensureSelect2RowsHavePinBtn(resultsList);
+        syncResultsSeq += 1;
         const rows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')];
         const searchingNow = isGlobalSearching();
         const mountedNames = readMountedNames();
@@ -628,7 +646,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             row.classList.toggle('wbo-dd-pin-hidden', !searchingNow && !mountedNames.has(name) && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId));
         }
         layoutGlobalGroupRows(rows);
-        ensureCurrentCharBadges(rows);
         const group = _activeGlobalPillId === SPECIAL_GROUPS.PINNED
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);
@@ -731,19 +748,21 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const typography = syncDropdownTypography(resultsList,
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
-        fitBookLabels(resultsList);
+        decorateVisibleRows(rows);
         applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }));
-        if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
-            const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
-                && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId));
-            _diag.isolatedExpand = {
-                gid: _activeGlobalPillId,
-                rowsExpected: pillRows.length,
-                rowsVisible: pillRows.filter((row) => row.getClientRects().length).length,
-                hiddenBy: collapsed ? 'collapsed' : '',
-            };
+        if (isDiagnosticSnapshotEnabled()) {
+            if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
+                const pillRows = rows.filter((row) => row.dataset.wboPillRow === '1'
+                    && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId));
+                _diag.isolatedExpand = {
+                    gid: _activeGlobalPillId,
+                    rowsExpected: pillRows.length,
+                    rowsVisible: pillRows.filter((row) => row.getClientRects().length).length,
+                    hiddenBy: collapsed ? 'collapsed' : '',
+                };
+            }
+            recordStickyProbe('global', resultsList);
         }
-        recordStickyProbe('global', resultsList);
         observer.takeRecords();
     };
     const foldGroups = () => [
@@ -758,6 +777,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             foldDiagnosticFrame = null;
             if (!dropdownEl.isConnected) return;
             if (refreshFit) applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }));
+            if (!isDiagnosticSnapshotEnabled()) return;
             const newHead = dropdownEl.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`);
             const diagRows = [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)];
             const { rowsFullyVisible, ...visibility } = measureFoldRows(resultsList, diagRows);
@@ -809,6 +829,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                     row.classList.toggle('wbo-global-group-collapsed', collapsedNow);
                     row.classList.toggle('wbo-dd-forced-hidden', collapsedNow);
                 }
+                if (!collapsedNow && groupRows.length > 0) {
+                    decorateVisibleRows(groupRows);
+                }
                 if (collapsedNow) {
                     emptyRow?.remove();
                 } else if (!groupRows.length && gid === SPECIAL_GROUPS.PINNED && !emptyRow) {
@@ -836,9 +859,10 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }, isGlobalSearching);
 
     const refreshResults = () => {
+        const beforeSeq = syncResultsSeq;
         if (searchField) searchField.dispatchEvent(new Event('input', { bubbles: true }));
         else inst.trigger?.('query', { term: '' });
-        syncResults();
+        if (syncResultsSeq === beforeSeq) syncResults();
     };
 
     let barEl;

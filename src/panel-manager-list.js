@@ -18,7 +18,7 @@ import {
     SPECIAL_GROUPS,
 } from './core.js';
 import { mountEntryAccordion } from './entry-accordion.js';
-import { openWorldInNativeEditor } from './native-filter.js';
+import { closePanelsThenOpenNative } from './native-filter.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { syncManagerHeaderToolPlacement } from './manager-header-tools.js';
@@ -334,13 +334,11 @@ export function createManagerList(panel, {
                 if (hasAnyDirtyPreviewEditor()) {
                     void confirmDiscardDirtyPreviewEditors('打开原生编辑器').then((ok) => {
                         if (!ok) return;
-                        openWorldInNativeEditor(bookName, { focusUid: uid || null });
-                        closeManagerModal();
+                        closePanelsThenOpenNative(bookName, { focusUid: uid || null, closeManagerModalFn: closeManagerModal });
                     });
                     return;
                 }
-                openWorldInNativeEditor(bookName, { focusUid: uid || null });
-                closeManagerModal();
+                closePanelsThenOpenNative(bookName, { focusUid: uid || null, closeManagerModalFn: closeManagerModal });
             },
         });
         _activePreviewControllers.set(bookName, ctrl);
@@ -529,11 +527,11 @@ export function createManagerList(panel, {
         };
 
         // While portalled, measure the original slots rather than the visible flyout.
-        const isAvailable = (controls) => {
+        const isAvailable = (controls, sharedBounds, sharedTitleRect) => {
             const slot = locations.find(([, el]) => el === controls)?.[0] || controls;
             const rect = slot.getBoundingClientRect();
             const viewport = window.visualViewport;
-            const bounds = modal.getBoundingClientRect();
+            const bounds = sharedBounds || modal.getBoundingClientRect();
             let left = Math.max(bounds.left, viewport?.offsetLeft || 0);
             let top = Math.max(bounds.top, viewport?.offsetTop || 0);
             let right = Math.min(bounds.right, (viewport?.offsetLeft || 0) + (viewport?.width || window.innerWidth));
@@ -552,7 +550,7 @@ export function createManagerList(panel, {
                     bottom = Math.min(bottom, clip.top + parent.clientTop + parent.clientHeight);
                 }
             }
-            const titleRect = title?.getBoundingClientRect();
+            const titleRect = sharedTitleRect !== undefined ? sharedTitleRect : title?.getBoundingClientRect();
             if (titleRect && titleRect.right > rect.left && titleRect.left < rect.right) {
                 top = Math.max(top, Math.min(titleRect.bottom, bottom));
             }
@@ -564,9 +562,8 @@ export function createManagerList(panel, {
         // - touch/mobile windows: normal portrait phones stay expanded at top (scroll triggers toolbox);
         //   only very narrow (<= 320px) or short (<= 460px) resized windows auto-collapse.
         // - desktop windows: only narrow (<= 420px) or short (<= 460px) windows auto-collapse.
-        const isCompactWindow = () => {
-            const rect = modal.getBoundingClientRect();
-            if (rect.width <= 0 || rect.height <= 0) return false;
+        const isCompactWindow = (rect) => {
+            if (!rect || rect.width <= 0 || rect.height <= 0) return false;
             const maxWidth = modal.matches('.wbo-touch-window') ? 320 : 420;
             return rect.width <= maxWidth || rect.height <= 460;
         };
@@ -575,12 +572,15 @@ export function createManagerList(panel, {
             if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
             frame = 0;
             if (!observing || disposed) return;
-            const compact = isCompactWindow();
+            const modalBounds = modal.getBoundingClientRect();
+            const compact = isCompactWindow(modalBounds);
             if (modal.classList.contains('is-compact-tools') !== compact) {
                 modal.classList.toggle('is-compact-tools', compact);
             }
+            const isTouch = !compact && modal.matches('.wbo-touch-window');
+            const sharedTitleRect = isTouch ? title?.getBoundingClientRect() : null;
             const needed = compact
-                || (modal.matches('.wbo-touch-window') && tools.some((controls) => !isAvailable(controls)));
+                || (isTouch && tools.some((controls) => !isAvailable(controls, modalBounds, sharedTitleRect)));
             if (!needed) close();
             toggle.hidden = !needed;
         };
@@ -881,11 +881,38 @@ export function createManagerList(panel, {
         );
         const visibleRows = [];
         const offscreenRows = [];
+        const matchedRows = [];
         listEl.querySelectorAll('.wbo-book-row[data-book]').forEach((row) => {
-            if (!targets.has(row.getAttribute('data-book') || '')) return;
-            const rect = row.getBoundingClientRect();
-            (rect.bottom > visibleTop && rect.top < visibleBottom ? visibleRows : offscreenRows).push(row);
+            if (targets.has(row.getAttribute('data-book') || '')) matchedRows.push(row);
         });
+        const useBinarySearch = matchedRows.length > 24
+            && matchedRows[0].getBoundingClientRect().top < matchedRows[matchedRows.length - 1].getBoundingClientRect().top;
+        if (useBinarySearch) {
+            let lo = 0;
+            let hi = matchedRows.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (matchedRows[mid].getBoundingClientRect().bottom <= visibleTop) lo = mid + 1;
+                else hi = mid;
+            }
+            const startIdx = lo;
+            lo = startIdx;
+            hi = matchedRows.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (matchedRows[mid].getBoundingClientRect().top < visibleBottom) lo = mid + 1;
+                else hi = mid;
+            }
+            const endIdx = lo;
+            for (let i = 0; i < matchedRows.length; i += 1) {
+                (i >= startIdx && i < endIdx ? visibleRows : offscreenRows).push(matchedRows[i]);
+            }
+        } else {
+            for (const row of matchedRows) {
+                const rect = row.getBoundingClientRect();
+                (rect.bottom > visibleTop && rect.top < visibleBottom ? visibleRows : offscreenRows).push(row);
+            }
+        }
         const applyRow = (row) => {
             const name = row.getAttribute('data-book') || '';
             const checked = _batchSelected.has(name);

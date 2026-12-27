@@ -294,7 +294,7 @@ test('expanding a >24-book normal group in mobile picker mounts rows incremental
     }
 });
 
-test('installListScrollAffordance uses solid-heading strategy on mobile without elementFromPoint', (t) => {
+test('installListScrollAffordance preserves translucent clip-path on mobile with zero elementFromPoint calls', (t) => {
     const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
     withGlobals(t, {
         navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5 },
@@ -313,16 +313,32 @@ test('installListScrollAffordance uses solid-heading strategy on mobile without 
         const popover = dom.doc.createElement('div');
         popover.className = 'wbo-mp-popover';
         popover.dataset.wboPalette = 'host';
-        // Intentionally do NOT set --wbo-shared-head-cover
         const list = dom.doc.createElement('ul');
         list.id = 'wbo-mp-list';
+        list._rect = { top: 100, bottom: 400, left: 0, right: 360, width: 360, height: 300 };
+        list.clientHeight = 300;
+        const sec = dom.doc.createElement('li');
+        sec.className = 'wbo-mp-sec';
+        sec._rect = { top: -20, bottom: 312, left: 0, right: 360, width: 360, height: 332 };
+        const head = dom.doc.createElement('div');
+        head.className = 'wbo-mp-sec-head';
+        head.dataset.mpToggle = 'g1';
+        head._rect = { top: 100, bottom: 132, left: 0, right: 360, width: 360, height: 32 };
+        const body = dom.doc.createElement('div');
+        body.className = 'wbo-mp-sec-body';
+        body._rect = { top: 12, bottom: 312, left: 0, right: 360, width: 360, height: 300 };
+        sec.appendChild(head);
+        sec.appendChild(body);
+        list.appendChild(sec);
         popover.appendChild(list);
         dom.doc.body.appendChild(popover);
 
         const handle = installListScrollAffordance(list);
         list.scrollTop = 120;
         list._wboSyncStickyHeadOcclusionNow();
-        assert.equal(list._wboStickyHeadOcclusion?.strategy, 'solid-heading');
+        assert.equal(list._wboStickyHeadOcclusion?.enabled, true);
+        assert.equal(list._wboStickyHeadOcclusion?.clippedBodies, 1);
+        assert.match(body.style.getPropertyValue('clip-path'), /^inset\(\d+(?:\.\d+)?px 0px 0px 0px\)$/);
         assert.equal(elementFromPointCalls, 0, 'mobile scroll should never call elementFromPoint');
         handle.disconnect();
     } finally {
@@ -330,6 +346,59 @@ test('installListScrollAffordance uses solid-heading strategy on mobile without 
         else globalThis.cancelAnimationFrame = prevCancelRaf;
         dom.restore();
     }
+});
+
+test('closePanelsThenOpenNative closes panels synchronously before scheduling next-frame native open', async (t) => {
+    const { closePanelsThenOpenNative } = await import('../src/native-filter.js');
+    const order = [];
+    const frames = [];
+    withGlobals(t, {
+        requestAnimationFrame(fn) {
+            frames.push(fn);
+            return frames.length;
+        },
+    });
+    closePanelsThenOpenNative('Book A', {
+        closeSubModalFn: () => order.push('close-sub'),
+        closeManagerModalFn: () => order.push('close-manager'),
+    });
+    assert.deepEqual(order, ['close-sub', 'close-manager'], 'panels must close synchronously before next frame');
+    assert.equal(frames.length, 1, 'openWorldInNativeEditor must be scheduled on next frame');
+});
+
+test('chunked-dom-sync binary-searches visible slice for large monotonic lists', async (t) => {
+    const { createChunkedDomSync } = await import('../src/chunked-dom-sync.js');
+    const frames = [];
+    withGlobals(t, {
+        innerHeight: 600,
+        requestAnimationFrame(fn) {
+            frames.push(fn);
+            return frames.length;
+        },
+        cancelAnimationFrame() {},
+    });
+    let rectReads = 0;
+    const items = Array.from({ length: 100 }, (_, i) => ({
+        idx: i,
+        getBoundingClientRect() {
+            rectReads += 1;
+            const top = i * 40;
+            return { top, bottom: top + 40, height: 40 };
+        },
+    }));
+    const scrollHost = {
+        clientTop: 0,
+        clientHeight: 200,
+        getBoundingClientRect: () => ({ top: 400, bottom: 600, height: 200 }),
+    };
+    const applied = [];
+    const syncer = createChunkedDomSync({ batchSize: 50 });
+    syncer.sync(items, (item) => applied.push(item.idx), { scrollHost });
+    // Visible window [400, 600) => indices 10..14
+    assert.deepEqual(applied, [10, 11, 12, 13, 14]);
+    assert.ok(rectReads < 25, `expected O(log N) rect reads via binary search, got ${rectReads}`);
+    while (frames.length) frames.shift()();
+    assert.equal(applied.length, 100);
 });
 
 test('createPickerRows supports custom mobile batchSize and defaults to 24; lifecycle uses trailing debounce', (t) => {
@@ -360,4 +429,124 @@ test('createPickerRows supports custom mobile batchSize and defaults to 24; life
     const lifecycleSrc = readFileSync(new URL('../src/entry-groups/lifecycle.js', import.meta.url), 'utf8');
     assert.match(lifecycleSrc, /NATIVE_ENTRY_SYNC_DEBOUNCE_MS\s*=\s*40/);
     assert.match(lifecycleSrc, /function scheduleNativeEntrySync\(\)\s*\{\s*if \(!_initialized\) return;\s*_mountJob\?\.\(\);/);
+});
+
+test('global dropdown 900-book open: gates diagnostics, batch-mounts via DocumentFragment, and lazily decorates collapsed rows on expand', async (t) => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
+    const prevJQ = globalThis.jQuery;
+    const { applyAllNativeWorldFilters, teardownNativeFilters } = await import('../src/native-filter.js');
+    const { enhanceOpenGlobalDropdown } = await import('../src/native-filter/global-dropdown.js');
+    const { normalizeSettings, classifyWorldbooks, SPECIAL_GROUPS } = await import('./core-prelude.mjs');
+
+    let elementFromPointCalls = 0;
+    dom.doc.elementFromPoint = () => {
+        elementFromPointCalls += 1;
+        return null;
+    };
+
+    try {
+        teardownNativeFilters();
+        const books = Array.from({ length: 900 }, (_, i) => `GlobalBook_${String(i).padStart(3, '0')}`);
+        const groups = Array.from({ length: 12 }, (_, g) => ({ id: `grp_${g}`, name: `分组${g}`, color: '#888' }));
+        const groupAssignments = {};
+        for (let i = 0; i < books.length; i += 1) {
+            groupAssignments[books[i]] = `grp_${i % groups.length}`;
+        }
+        const settings = normalizeSettings({
+            groups,
+            assignments: groupAssignments,
+            allGroupsExpandLimit: 2,
+            dropdownCollapsed: { grp_0: false, grp_1: false, grp_2: true, grp_3: true },
+        });
+        const classification = classifyWorldbooks({ worldNames: books, settings, bindingMap: new Map() });
+
+        const drawer = dom.doc.createElement('div');
+        drawer.id = 'WorldInfo';
+        const selectionHost = dom.doc.createElement('div');
+        selectionHost.id = 'WIMultiSelector';
+        const globalSel = dom.doc.createElement('select');
+        globalSel.id = 'world_info';
+        globalSel.multiple = true;
+        for (const name of books) {
+            const opt = dom.doc.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            globalSel.appendChild(opt);
+        }
+        selectionHost.appendChild(globalSel);
+        drawer.appendChild(selectionHost);
+        dom.doc.body.appendChild(drawer);
+
+        const dropdownEl = dom.doc.createElement('div');
+        dropdownEl.className = 'select2-dropdown';
+        const resultsWrap = dom.doc.createElement('span');
+        resultsWrap.className = 'select2-results';
+        const resultsList = dom.doc.createElement('ul');
+        resultsList.className = 'select2-results__options';
+        for (const name of books) {
+            const li = dom.doc.createElement('li');
+            li.className = 'select2-results__option select2-results__option--selectable';
+            li.innerHTML = `<span class="wbo-s2-item" data-wbo-world="${name}"><span class="wbo-s2-main"><span class="wbo-s2-title" data-wbo-book-label="${name}_VeryLongTitleForTruncationCheck">${name}_VeryLongTitleForTruncationCheck</span></span><span class="wbo-s2-right"></span></span>`;
+            resultsList.appendChild(li);
+        }
+        resultsWrap.appendChild(resultsList);
+        dropdownEl.appendChild(resultsWrap);
+        dom.doc.body.appendChild(dropdownEl);
+
+        let listAppendCalls = 0;
+        const origAppend = resultsList.append.bind(resultsList);
+        resultsList.append = (...nodes) => {
+            listAppendCalls += 1;
+            return origAppend(...nodes);
+        };
+
+        const mockInst = {
+            $dropdown: [dropdownEl],
+            $results: [resultsList],
+            on() {},
+            off() {},
+            trigger() {},
+        };
+        globalThis.jQuery = (sel) => ({
+            data: (k) => (k === 'select2' ? mockInst : null),
+            val: () => [],
+            trigger() {},
+            on() {},
+            off() {},
+        });
+
+        applyAllNativeWorldFilters(classification, settings);
+        enhanceOpenGlobalDropdown(globalSel);
+
+        // 1. Non-diagnostic open: zero elementFromPoint calls
+        assert.equal(elementFromPointCalls, 0, 'non-diagnostic 900-book open must never call elementFromPoint');
+
+        // 2. DocumentFragment batch mount: far fewer than 900 resultsList.append calls
+        assert.ok(listAppendCalls <= 5, `expected batched DocumentFragment append, got ${listAppendCalls} append calls`);
+
+        // 3. Lazy decoration: collapsed grp_2 rows have NO pin button on initial open, while expanded grp_0 rows DO
+        const grp0Rows = [...resultsList.querySelectorAll('li[data-wbo-fold-row-group="grp_0"]')];
+        const grp2Rows = [...resultsList.querySelectorAll('li[data-wbo-fold-row-group="grp_2"]')];
+        assert.equal(grp0Rows.length, 75);
+        assert.equal(grp2Rows.length, 75);
+        assert.ok(grp0Rows[0].querySelector('.wbo-s2-pin-btn'), 'expanded group row should receive pin button on open');
+        assert.equal(grp2Rows[0].querySelector('.wbo-s2-pin-btn'), null, 'collapsed group row must skip pin button on initial open');
+
+        // Clicking collapsed grp_2 header expands it and lazily decorates its rows
+        const grp2Head = resultsList.querySelector('li.wbo-dd-group-head[data-wbo-dd-group="grp_2"]');
+        assert.ok(grp2Head, 'grp_2 heading should exist');
+        grp2Head.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+        grp2Head.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+        assert.equal(grp2Rows[0].classList.contains('wbo-global-group-collapsed'), false, 'grp_2 should expand on click');
+        assert.ok(grp2Rows[0].querySelector('.wbo-s2-pin-btn'), 'expanded grp_2 row should lazily receive pin button');
+
+        // Static check: layoutGlobalGroupRows uses DocumentFragment and syncResults calls enforceSelect2GroupOrder once
+        const gdSrc = readFileSync(new URL('../src/native-filter/global-dropdown.js', import.meta.url), 'utf8');
+        assert.match(gdSrc, /const frag = document\.createDocumentFragment\(\);/);
+        assert.equal((gdSrc.match(/enforceSelect2GroupOrder\(resultsList\)/g) || []).length, 1);
+    } finally {
+        teardownNativeFilters();
+        globalThis.jQuery = prevJQ;
+        dom.restore();
+    }
 });

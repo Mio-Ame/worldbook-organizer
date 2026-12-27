@@ -759,6 +759,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             };
             if (measured && listEl.dataset.wboCapSig === sig) return listEl._wboCapInfo || info;
             const action = mode === 'collapsed' ? 'collapse' : (anyCollapsed ? 'collapse' : (search ? 'open' : 'expand'));
+            // §47 H3: apply non-shrinking flex & badge cap BEFORE height write/readback to avoid R/W thrash.
+            listEl.style.setProperty('flex', '0 0 auto', 'important');
+            // §44 removes every lower bound, including the old v2.35.235 min-height.
+            listEl.style.removeProperty('--wbo-mp-list-min');
+            listEl.dataset.wboListMin = '';
+            capTextBadges(listEl);
             const heightWrite = applyDropdownHeight(listEl, {
                 target: px,
                 variable: '--wbo-mp-list-max',
@@ -767,11 +773,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 view: String(listEl.dataset.wboActivePill || 'all'),
                 gatedBy: mode,
             });
-            // §47 H3: make the list a non-shrinking flex item, then read the real height back.
-            listEl.style.setProperty('flex', '0 0 auto', 'important');
-            // §44 removes every lower bound, including the old v2.35.235 min-height.
-            listEl.style.removeProperty('--wbo-mp-list-min');
-            listEl.dataset.wboListMin = '';
             const actualH = heightWrite.actual || Math.round(listEl.clientHeight);
             info.pxEffective = actualH;
             info.listH = actualH;
@@ -832,7 +833,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             }
             info.visibleBookRows = visibleBookRows;
             info.rowsVisible = isolated ? visibleBookRows : visibleUnits;
-            {
+            if (diagEnabled) {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
                 const favBody = favSec?.querySelector(':scope > .wbo-mp-sec-body') || null;
                 const favRows = favBody ? [...favBody.querySelectorAll('.wbo-mp-row')] : [];
@@ -843,8 +844,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     bodyRendered: Boolean(favSec) || (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
                     neutralLine: Boolean(favBody?.querySelector('.wbo-favorites-only-globals'))
                         || (!favSec && Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0),
-                    bodyH: favBody
-                        ? (diagEnabled ? Math.round(favBody.getBoundingClientRect().height) : Math.max(1, Math.round(rowH)))
+                    bodyH: favBody ? Math.round(favBody.getBoundingClientRect().height)
                         : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.length > 0 ? Math.max(1, Math.round(rowH)) : 0),
                     px: actualH,
                     contentH,
@@ -865,7 +865,6 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
-            capTextBadges(listEl);
             if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
@@ -894,6 +893,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
 
 function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
     try {
+        const diagEnabled = isDiagnosticSnapshotEnabled();
         _diag.dropdownLimit = {
             cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 },
             raw: raw === undefined ? '(默认)' : String(raw),
@@ -902,9 +902,9 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
             sections: stats?.sections ?? 0,
             expanded: stats?.expanded ?? 0,
             collapsed: stats?.collapsed ?? 0,
-            listH: listEl?.clientHeight ?? 0,
-            scrollH: listEl?.scrollHeight ?? 0,
-            hostCss: (() => {
+            listH: diagEnabled ? (listEl?.clientHeight ?? 0) : (_diag.dropdownLimitCap?.pxEffective ?? 0),
+            scrollH: diagEnabled ? (listEl?.scrollHeight ?? 0) : 0,
+            hostCss: diagEnabled ? (() => {
                 const results = listEl?.closest?.('.select2-results');
                 const dropdown = listEl?.closest?.('.select2-dropdown');
                 if (!results) return null;
@@ -913,7 +913,7 @@ function noteDropdownLimitStats({ raw, mobile, resolved, stats, listEl }) {
                     results: { height: style.height, maxHeight: style.maxHeight },
                     dropdown: dropdown ? { height: getComputedStyle(dropdown).height, maxHeight: getComputedStyle(dropdown).maxHeight } : null,
                 };
-            })(),
+            })() : null,
             at: Date.now(),
         };
     } catch { /* ignore */ }
@@ -945,6 +945,7 @@ function installListScrollAffordance(listEl) {
     let timer = null;
     let syncFrame = null;
     let disposed = false;
+    let sectionCache = null;
     const clippedBodies = new Map();
     const restoreBodyClip = (body) => {
         const saved = clippedBodies.get(body);
@@ -956,6 +957,33 @@ function installListScrollAffordance(listEl) {
         body.removeAttribute('data-wbo-sticky-head-clip-px');
         clippedBodies.delete(body);
     };
+    const buildSectionCache = () => {
+        const listRect = listEl.getBoundingClientRect();
+        const listTop = listRect.top + (listEl.clientTop || 0);
+        const curScroll = listEl.scrollTop || 0;
+        const entries = [];
+        for (const sec of listEl.querySelectorAll('.wbo-mp-sec')) {
+            if (!(sec instanceof HTMLElement)) continue;
+            const head = sec.querySelector('.wbo-mp-sec-head');
+            const body = sec.querySelector('.wbo-mp-sec-body');
+            if (!(head instanceof HTMLElement) || !(body instanceof HTMLElement)) continue;
+            const secRect = sec.getBoundingClientRect();
+            const headRect = head.getBoundingClientRect();
+            const bodyRect = body.getBoundingClientRect();
+            if (headRect.height <= 0 || bodyRect.height <= 0) continue;
+            entries.push({
+                head,
+                body,
+                headId: head.dataset.mpToggle || head.dataset.popToggle || null,
+                secTop: secRect.top - listTop + curScroll,
+                headHeight: headRect.height,
+                bodyTop: bodyRect.top - listTop + curScroll,
+                bodyHeight: bodyRect.height,
+            });
+        }
+        sectionCache = { listTop, listHeight: listEl.clientHeight || listRect.height, entries };
+        return sectionCache;
+    };
     const syncStickyHeadOcclusion = () => {
         if (!hasStickyHeadOcclusion || disposed) return;
         const popover = listEl.closest('.wbo-mp-popover');
@@ -965,7 +993,7 @@ function installListScrollAffordance(listEl) {
             return;
         }
         const scrollTop = Math.round(listEl.scrollTop * 10) / 10;
-        if (popover.style.getPropertyValue('--wbo-shared-head-cover') || isNativeMobileSelectMode()) {
+        if (popover.style.getPropertyValue('--wbo-shared-head-cover')) {
             for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
             listEl._wboStickyHeadOcclusion = { enabled: true, strategy: 'solid-heading', scrollTop, clippedBodies: 0, maxClipPx: 0 };
             return;
@@ -978,24 +1006,25 @@ function installListScrollAffordance(listEl) {
                 headTop: null, headBottom: null, clippedBodies: 0, maxClipPx: 0 };
             return;
         }
-        const listRect = listEl.getBoundingClientRect();
-        const listTop = listRect.top + listEl.clientTop;
-        const listBottom = listRect.bottom - listEl.clientTop;
+        const cache = sectionCache || buildSectionCache();
         const nextClips = new Map();
-        // Hit testing at the list edge finds the active sticky heading without measuring
-        // every heading or scanning all section bodies/book rows on each scroll frame.
-        const hit = document.elementFromPoint(listRect.left + listEl.clientLeft + 2, listTop + 1);
-        const stickyHead = hit instanceof Element ? hit.closest('.wbo-mp-sec-head') : null;
-        const headRect = stickyHead instanceof HTMLElement && listEl.contains(stickyHead)
-            ? stickyHead.getBoundingClientRect() : null;
-        const isStickyAtEdge = headRect && headRect.top <= listTop + 1 && headRect.bottom > listTop + 1;
-        const body = isStickyAtEdge
-            ? stickyHead.closest('.wbo-mp-sec')?.querySelector(':scope > .wbo-mp-sec-body')
-            : null;
-        const bodyRect = body instanceof HTMLElement ? body.getBoundingClientRect() : null;
-        if (bodyRect && bodyRect.bottom > listTop && bodyRect.top < listBottom) {
-            const clipPx = Math.max(0, Math.min(bodyRect.height, headRect.bottom - bodyRect.top));
-            if (clipPx >= 1) nextClips.set(body, Math.round(clipPx * 10) / 10);
+        let activeEntry = null;
+        let activeHeadBottomRel = 0;
+        // Pure offset arithmetic: zero elementFromPoint and zero per-frame getBoundingClientRect.
+        for (let i = 0; i < cache.entries.length; i += 1) {
+            const entry = cache.entries[i];
+            if (!entry.body.isConnected) continue;
+            const secBottom = entry.bodyTop + entry.bodyHeight;
+            if (scrollTop >= entry.secTop - 1 && secBottom > scrollTop + 1) {
+                activeEntry = entry;
+                activeHeadBottomRel = Math.min(entry.headHeight, secBottom - scrollTop);
+                const bodyTopRel = entry.bodyTop - scrollTop;
+                if (bodyTopRel < cache.listHeight) {
+                    const clipPx = Math.max(0, Math.min(entry.bodyHeight, activeHeadBottomRel - bodyTopRel));
+                    if (clipPx >= 1) nextClips.set(entry.body, Math.round(clipPx * 10) / 10);
+                }
+                break;
+            }
         }
         for (const body of [...clippedBodies.keys()]) {
             if (!nextClips.has(body)) restoreBodyClip(body);
@@ -1018,9 +1047,9 @@ function installListScrollAffordance(listEl) {
         listEl._wboStickyHeadOcclusion = {
             enabled: true,
             scrollTop,
-            headId: isStickyAtEdge ? stickyHead.dataset.mpToggle || stickyHead.dataset.popToggle || null : null,
-            headTop: isStickyAtEdge ? Math.round(headRect.top * 10) / 10 : null,
-            headBottom: isStickyAtEdge ? Math.round(headRect.bottom * 10) / 10 : null,
+            headId: activeEntry ? activeEntry.headId : null,
+            headTop: activeEntry ? Math.round(cache.listTop * 10) / 10 : null,
+            headBottom: activeEntry ? Math.round((cache.listTop + activeHeadBottomRel) * 10) / 10 : null,
             clippedBodies: nextClips.size,
             maxClipPx: nextClips.size ? Math.max(...nextClips.values()) : 0,
         };
@@ -1053,13 +1082,16 @@ function installListScrollAffordance(listEl) {
             syncFrame = null;
         }
         for (const body of [...clippedBodies.keys()]) restoreBodyClip(body);
+        sectionCache = null;
         listEl._wboStickyHeadOcclusion = null;
         listEl._wboSyncStickyHeadOcclusionNow = null;
+        listEl._wboScheduleScrollAffordance = null;
         if (timer) { clearTimeout(timer); timer = null; }
         delete listEl.dataset.wboScrollHint;
     };
     listEl._wboSyncStickyHeadOcclusionNow = () => {
         if (disposed || !listEl.isConnected) return;
+        sectionCache = null;
         syncEnd();
         if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
     };
@@ -1072,6 +1104,10 @@ function installListScrollAffordance(listEl) {
     const scheduleSyncFrame = () => {
         if (disposed || syncFrame !== null || !listEl.isConnected) return;
         syncFrame = requestAnimationFrame(runSyncFrame);
+    };
+    listEl._wboScheduleScrollAffordance = () => {
+        sectionCache = null;
+        scheduleSyncFrame();
     };
     const onScroll = () => {
         if (disposed) return;
@@ -1089,13 +1125,14 @@ function installListScrollAffordance(listEl) {
     // 改为「内容变化（MutationObserver）+ 窗口尺寸变化」两种时机重算，够用且绝不自激。
     if (typeof MutationObserver === 'function') {
         mo = new MutationObserver(() => {
-            if (disposed) return;
+            if (disposed || listEl._wboDeferringRows) return;
             // 列表已被移出文档 → 自己断开（AGENTS §21 的第二道保险：
             // 关闭路径若因任何原因没跑到 dispose，也不会把观察器挂在 detached 节点上）。
             if (!listEl.isConnected) {
                 disconnect();
                 return;
             }
+            sectionCache = null;
             scheduleSyncFrame();
         });
     }

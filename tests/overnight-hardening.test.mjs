@@ -143,7 +143,7 @@ test('800-option grouped picker defers the tail, selects a late row once, and pr
             frames.delete(queued[0]);
             queued[1]();
             deferredFrames += 1;
-            assert.ok(deferredFrames <= Math.ceil(count / 24) + 2, 'each deferred frame advances the fixed row batch');
+            assert.ok(deferredFrames <= Math.ceil(count / 20) + 2, 'each deferred frame advances the fixed row batch');
         }
         assert.equal(list.querySelectorAll('.is-multi-row').length, count);
         assert.ok(deferredFrames > 0);

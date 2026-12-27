@@ -140,7 +140,8 @@ export function syncNativeEntryPoint(actions) {
         toggle.innerHTML = '<span class="weg-native-visibility-label">分组</span><span class="weg-native-entry-track" aria-hidden="true"><span></span></span>';
         toggle.addEventListener('click', () => currentActions?.setActive(!getNativeGroupingPreferences().active));
         controls.append(button, toggle);
-        for (const type of ['mousedown', 'touchstart', 'click']) controls.addEventListener(type, (event) => event.stopPropagation());
+        for (const type of ['mousedown', 'click']) controls.addEventListener(type, (event) => event.stopPropagation());
+        controls.addEventListener('touchstart', (event) => event.stopPropagation(), { passive: true });
     }
     const toggle = controls.querySelector('#weg-native-group-enabled');
     toggle.disabled = !enabled;
@@ -149,12 +150,20 @@ export function syncNativeEntryPoint(actions) {
     const label = toggle.querySelector('.weg-native-visibility-label');
     if (label.textContent !== '分组') label.textContent = '分组';
     toggle.title = !enabled ? '请先在条目分组设置中允许原生分组显示' : `分组视图：${active ? '开启' : '关闭'}`;
-    if (size?.offsetHeight) {
-        const height = `${size.getBoundingClientRect().height}px`;
-        setPageHeight(pagination, height);
-        controls.style.setProperty('--weg-native-page-height', height);
-        controls.style.setProperty('--weg-native-page-font', getComputedStyle(size).fontSize);
+    const sizeOffsetH = size?.offsetHeight || 0;
+    if (sizeOffsetH) {
+        if (controls._wegLastSizeEl !== size || controls._wegLastSizeOffsetH !== sizeOffsetH) {
+            controls._wegLastSizeEl = size;
+            controls._wegLastSizeOffsetH = sizeOffsetH;
+            controls._wegLastSizeHeight = `${size.getBoundingClientRect().height}px`;
+            controls._wegLastSizeFont = getComputedStyle(size).fontSize;
+        }
+        setPageHeight(pagination, controls._wegLastSizeHeight);
+        controls.style.setProperty('--weg-native-page-height', controls._wegLastSizeHeight);
+        controls.style.setProperty('--weg-native-page-font', controls._wegLastSizeFont);
     } else {
+        controls._wegLastSizeEl = null;
+        controls._wegLastSizeOffsetH = 0;
         setPageHeight(null);
         controls.style.removeProperty('--weg-native-page-height');
     }

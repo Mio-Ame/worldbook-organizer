@@ -1841,14 +1841,10 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
                 _globalSelectObserver?.takeRecords();
                 setIsApplying(false);
             }
-            // Every filter pass can rebuild the entry list; re-assert the per-row action attributes
-            // afterwards so 复制 / 移动 / 删除 keep pointing at the right entry and book.
-            repairNativeRowActionAttrs();
             // 第三方把全局下拉换成自己的 DOM 时，原生这条路根本没得插；顺手补一次分组标题。
             refreshForeignGroupingIfNeeded();
         }, 60);
     } else {
-        repairNativeRowActionAttrs();
         refreshForeignGroupingIfNeeded();
     }
 }
@@ -1888,7 +1884,6 @@ function flushDeferredGlobalFilter() {
         _globalSelectObserver?.takeRecords();
         setIsApplying(false);
     }
-    repairNativeRowActionAttrs();
     refreshForeignGroupingIfNeeded();
     return true;
 }
@@ -1914,7 +1909,7 @@ export function refreshEditorWorldSelect() {
  */
 export function ensureEditorOptionAttached(worldName) {
     const clean = String(worldName ?? '').trim();
-    if (!clean) return;
+    if (!clean) return '';
     const liveIndexMap = getLiveWorldIndexMap();
     const liveVal = liveIndexMap.get(clean);
     if (liveIndexMap.size > 0 && liveVal === undefined) {
@@ -1926,12 +1921,25 @@ export function ensureEditorOptionAttached(worldName) {
     }
 
     const selectEl = document.getElementById('world_editor_select');
-    if (!selectEl) return;
+    if (!selectEl) return '';
 
-    const matchingAttached = Array.from(selectEl.querySelectorAll('option')).filter(
-        (opt) => opt.value !== '' && (opt.textContent || '').trim() === clean,
-    );
+    const allOpts = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
+    const matchingAttached = [];
+    for (const opt of allOpts) {
+        if (opt.value !== '' && (opt.textContent || '').trim() === clean) {
+            matchingAttached.push(opt);
+        }
+    }
 
+    // Fast path: single attached option already matches liveVal and is not detached — zero rescan!
+    if (matchingAttached.length === 1 && !_editorDetachedMap.has(clean)) {
+        const keep = matchingAttached[0];
+        if (liveVal === undefined || keep.value === liveVal) {
+            return keep.value;
+        }
+    }
+
+    let resolvedVal = '';
     const prevApplying = _isApplying;
     setIsApplying(true);
     try {
@@ -1946,6 +1954,7 @@ export function ensureEditorOptionAttached(worldName) {
             if (_editorDetachedMap.has(clean)) {
                 _editorDetachedMap.delete(clean);
             }
+            resolvedVal = keep.value;
             _lastEditorSignature = null;
         } else if (_editorDetachedMap.has(clean)) {
             const opt = _editorDetachedMap.get(clean);
@@ -1953,6 +1962,7 @@ export function ensureEditorOptionAttached(worldName) {
             if (opt) {
                 if (liveVal !== undefined) opt.value = liveVal;
                 selectEl.appendChild(opt);
+                resolvedVal = opt.value;
             }
             _lastEditorSignature = null;
         } else if (liveVal !== undefined) {
@@ -1960,6 +1970,7 @@ export function ensureEditorOptionAttached(worldName) {
             opt.value = liveVal;
             opt.textContent = clean;
             selectEl.appendChild(opt);
+            resolvedVal = opt.value;
             _lastEditorSignature = null;
         }
 
@@ -1970,6 +1981,27 @@ export function ensureEditorOptionAttached(worldName) {
     } finally {
         _editorSelectObserver?.takeRecords();
         setIsApplying(prevApplying);
+    }
+    return resolvedVal;
+}
+
+/**
+ * Close plugin overlays synchronously and trigger native worldbook open on the next frame
+ * so the browser paints the dismissed modal immediately without main-thread stall.
+ */
+export function closePanelsThenOpenNative(
+    realName,
+    { focusUid = null, closeSubModalFn = null, closeManagerModalFn = null } = {},
+) {
+    try { closeSubModalFn?.(); } catch { /* ignore */ }
+    try { closeManagerModalFn?.(); } catch { /* ignore */ }
+    const run = () => {
+        openWorldInNativeEditor(realName, { focusUid });
+    };
+    if (typeof globalThis.requestAnimationFrame === 'function') {
+        globalThis.requestAnimationFrame(run);
+    } else {
+        setTimeout(run, 0);
     }
 }
 
@@ -1984,26 +2016,11 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
     if (!clean) return false;
     ensureEditorOptionAttached(clean);
 
-    // Re-apply cleanly if classification is ready so optgroups stay tidy
-    if (_latestClassification && _latestSettings) {
-        applyAllNativeWorldFilters(_latestClassification, _latestSettings);
-    }
-
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return false;
 
-    const prevApplying = _isApplying;
-    setIsApplying(true);
-    try {
-        if (getLiveWorldIndexMap().size > 0) {
-            syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
-        }
-    } finally {
-        _editorSelectObserver?.takeRecords();
-        setIsApplying(prevApplying);
-    }
-
-    const targetOpt = Array.from(selectEl.querySelectorAll('option')).find(
+    const allOpts = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
+    const targetOpt = allOpts.find(
         (opt) => opt.value !== '' && (opt.textContent || '').trim() === clean,
     );
     if (!targetOpt) return false;
@@ -2013,7 +2030,7 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
         targetOpt.value = liveVal;
     }
 
-    for (const o of Array.from(selectEl.querySelectorAll('option'))) {
+    for (const o of allOpts) {
         o.selected = o === targetOpt;
     }
     const $ = globalThis.jQuery;
@@ -2410,6 +2427,7 @@ function auditOpenDropdowns() {
 
 /** Resolve a Select2 select into the three nodes the snapshot needs. */
 function captureSnapshotForSelect(selectEl) {
+    if (!isDiagnosticSnapshotEnabled()) return null;
     try {
         const role = selectEl?.id === 'world_editor_select' ? 'editor'
             : isGlobalSelectElement(selectEl) ? (selectEl === getPrimaryGlobalSelectEl() ? 'primaryGlobal' : 'select2Clone') : null;
@@ -2418,7 +2436,7 @@ function captureSnapshotForSelect(selectEl) {
         const root = resolveDropdownNode(inst?.$dropdown?.[0]);
         const bar = root?.querySelector('.wbo-dd-filter-bar');
         const list = root?.querySelector('.select2-results__options');
-        return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl, force: true }) : null;
+        return root && bar && list ? captureOpenVisualSnapshot(role, { root, bar, list, selectEl }) : null;
     } catch { return null; }
 }
 
@@ -2484,12 +2502,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
-            pushDiagUi('down', event.target instanceof Element ? event.target : null);
-            // Arm the pointer sequence of this gesture. The tail listeners (pointerup / click) are
-            // created here — on the first real press inside a worldbook area — and never at boot.
-            noteNativeGestureDown(event);
-            // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
-            noteRenderTakeoverSample();
+            if (isDiagnosticSnapshotEnabled()) {
+                pushDiagUi('down', event.target instanceof Element ? event.target : null);
+                // Arm the pointer sequence of this gesture. The tail listeners (pointerup / click) are
+                // created here — on the first real press inside a worldbook area — and never at boot.
+                noteNativeGestureDown(event);
+                // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
+                noteRenderTakeoverSample();
+            }
             // Some host selectors open and replace their pressed node before a click can occur.
             if (event.button === 0 && event.isPrimary !== false) {
                 noteForeignBookJumpPress(event.target);
@@ -2754,7 +2774,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 restoreForNative('popup-open');
                 // Snapshot while the editor is visible: by the time the report is exported the popup
                 // is usually closed and every measurement would read zero.
-                snapshotNativeEntryState('popup-open');
+                if (isDiagnosticSnapshotEnabled()) snapshotNativeEntryState('popup-open');
             });
             const attachPopupWatcher = () => {
                 const popup = document.getElementById('world_popup');
@@ -3265,24 +3285,52 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     const editorEl = document.getElementById('world_editor_select');
     if (editorEl) {
         let hasBoundDisplay = Boolean(reconcileEditorEntrypoint(editorEl));
-        setEditorSelectObserver(new MutationObserver((records) => {
-            const moved = records.some(({ target, addedNodes, removedNodes }) => target === editorEl
-                || [...addedNodes, ...removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE
-                    && (node.contains(editorEl) || node.matches('.select2-container'))));
-            if (!moved) return;
+        let reconcileRaf = null;
+        let pendingEditorChildList = false;
+        const flushReconcile = () => {
+            reconcileRaf = null;
+            const needResync = pendingEditorChildList;
+            pendingEditorChildList = false;
+            if (!editorEl.isConnected) return;
             const boundNow = Boolean(reconcileEditorEntrypoint(editorEl));
             if (boundNow !== hasBoundDisplay) {
                 hasBoundDisplay = boundNow;
                 if (!boundNow) {
                     _lastEditorSignature = null;
                     scheduleResync();
+                    return;
                 }
             }
-            if (records.some((record) => record.target === editorEl && record.type === 'childList')) scheduleResync();
+            if (needResync) scheduleResync();
+        };
+        setEditorSelectObserver(new MutationObserver((records) => {
+            let moved = false;
+            for (const record of records) {
+                const { target, addedNodes, removedNodes, type } = record;
+                if (target instanceof Element && target.closest?.('#world_popup_entries_list')) continue;
+                if (target === editorEl) {
+                    moved = true;
+                    if (type === 'childList') pendingEditorChildList = true;
+                    continue;
+                }
+                for (const node of [...addedNodes, ...removedNodes]) {
+                    if (node.nodeType === Node.ELEMENT_NODE
+                        && (node === editorEl || node.contains(editorEl) || node.matches('.select2-container'))) {
+                        moved = true;
+                        break;
+                    }
+                }
+            }
+            if (!moved) return;
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                if (reconcileRaf === null) reconcileRaf = globalThis.requestAnimationFrame(flushReconcile);
+            } else {
+                flushReconcile();
+            }
         }));
         _editorSelectObserver.observe(editorEl, { childList: true, attributes: true, attributeFilter: ['class'] });
-        const popup = editorEl.closest('#world_popup');
-        if (popup) _editorSelectObserver.observe(popup, { childList: true, subtree: true });
+        const editorHost = editorEl.parentElement;
+        if (editorHost) _editorSelectObserver.observe(editorHost, { childList: true, subtree: false });
 
         // Native mobile `<select>` fallback: skip completely when signature is already clean
         // so tapping the native iOS `<select>` triggers 0ms of plugin work before the system menu opens!
@@ -3319,7 +3367,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenEditorDropdown();
                     recordDropdownSnapshot(editorSelect, 'open');
-                    setTimeout(() => captureSnapshotForSelect(editorSelect), 120);
+                    if (isDiagnosticSnapshotEnabled()) setTimeout(() => captureSnapshotForSelect(editorSelect), 120);
                 });
             } else if (isGlobalSelectElement(ev?.target)) {
                 const globalSelect = ev.target;
@@ -3328,12 +3376,15 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     // patch it on first open, then attach the same group heads/filter bar as the
                     // host-owned #world_info.
                     if (_latestClassification && _latestSettings) {
-                        applyGlobalWorldSelectFilterToSelect(globalSelect, _latestClassification, _latestSettings);
+                        const isPrimaryGlobal = globalSelect === getPrimaryGlobalSelectEl();
+                        if (!isPrimaryGlobal || !_lastGlobalSignatures.has(globalSelect) || globalSelect.dataset.wboS2Ready !== '1') {
+                            applyGlobalWorldSelectFilterToSelect(globalSelect, _latestClassification, _latestSettings);
+                        }
                     }
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenGlobalDropdown(globalSelect);
                     recordDropdownSnapshot(globalSelect, 'open');
-                    setTimeout(() => captureSnapshotForSelect(globalSelect), 120);
+                    if (isDiagnosticSnapshotEnabled()) setTimeout(() => captureSnapshotForSelect(globalSelect), 120);
                 });
             }
         };

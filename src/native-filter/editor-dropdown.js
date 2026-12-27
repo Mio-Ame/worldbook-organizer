@@ -867,16 +867,17 @@ export function enhanceOpenEditorDropdown() {
             }
         } else existingPinEmpty?.remove();
 
+        const optionRows = [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)')];
         if (isPinFilter) {
             const pinned = new Set(pinnedNames);
-            resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((optLi) => {
+            for (const optLi of optionRows) {
                 const name = getDropdownOptionWorldName(optLi);
                 optLi.classList.toggle('wbo-dd-pin-hidden', !editorGlobalNameSet.has(name) && !pinned.has(name));
-            });
+            }
         } else {
-            resultsList.querySelectorAll('li.wbo-dd-pin-hidden').forEach((optLi) => {
-                optLi.classList.remove('wbo-dd-pin-hidden');
-            });
+            for (const optLi of optionRows) {
+                if (optLi.classList.contains('wbo-dd-pin-hidden')) optLi.classList.remove('wbo-dd-pin-hidden');
+            }
         }
 
         decorateEditorGroupHeads(resultsList, {
@@ -888,12 +889,15 @@ export function enhanceOpenEditorDropdown() {
         // Favorites also sit on top of their own group.
         hoistPinnedRowsInsideGroups(searching);
         // The chat character's own worldbook sits above every group, in any pill view.
-        resultsList.querySelectorAll('li.wbo-dd-current-char').forEach((row) => row.classList.remove('wbo-dd-current-char'));
+        for (const row of optionRows) {
+            if (row.classList.contains('wbo-dd-current-char')) row.classList.remove('wbo-dd-current-char');
+        }
         let currentRow = null;
         if (!searching) {
             const avatar = getCurrentCharacterAvatar();
             if (avatar) {
-                for (const row of resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')) {
+                for (const row of optionRows) {
+                    if (row.classList.contains('select2-results__message')) continue;
                     if (!(row instanceof HTMLElement)) continue;
                     // Never pick a mirror row: the real row must keep the 当前角色 spot.
                     if (row.classList.contains('wbo-dd-global-mirror')) continue;

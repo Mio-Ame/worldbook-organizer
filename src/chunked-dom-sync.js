@@ -33,11 +33,37 @@ export function createChunkedDomSync({ batchSize = 90 } = {}) {
         );
         const visible = [];
         const offscreen = [];
-
+        const validItems = [];
         for (const item of items || []) {
-            if (!item?.getBoundingClientRect) continue;
-            const itemRect = item.getBoundingClientRect();
-            (itemRect.bottom > visibleTop && itemRect.top < visibleBottom ? visible : offscreen).push(item);
+            if (item?.getBoundingClientRect) validItems.push(item);
+        }
+        const useBinarySearch = validItems.length > 24
+            && validItems[0].getBoundingClientRect().top < validItems[validItems.length - 1].getBoundingClientRect().top;
+        if (useBinarySearch) {
+            let lo = 0;
+            let hi = validItems.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (validItems[mid].getBoundingClientRect().bottom <= visibleTop) lo = mid + 1;
+                else hi = mid;
+            }
+            const startIdx = lo;
+            lo = startIdx;
+            hi = validItems.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (validItems[mid].getBoundingClientRect().top < visibleBottom) lo = mid + 1;
+                else hi = mid;
+            }
+            const endIdx = lo;
+            for (let i = 0; i < validItems.length; i += 1) {
+                (i >= startIdx && i < endIdx ? visible : offscreen).push(validItems[i]);
+            }
+        } else {
+            for (const item of validItems) {
+                const itemRect = item.getBoundingClientRect();
+                (itemRect.bottom > visibleTop && itemRect.top < visibleBottom ? visible : offscreen).push(item);
+            }
         }
         for (const item of visible) applyItem(item);
 

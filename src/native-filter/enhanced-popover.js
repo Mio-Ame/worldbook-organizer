@@ -241,7 +241,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         listenOnBorrowed(containerEl, 'pointerdown', blockPinEvt, true);
         listenOnBorrowed(containerEl, 'mousedown', blockPinEvt, true);
         listenOnBorrowed(containerEl, 'mouseup', blockPinEvt, true);
-        listenOnBorrowed(containerEl, 'touchstart', blockPinEvt, { capture: true, passive: false });
+        listenOnBorrowed(containerEl, 'touchstart', blockPinEvt, { capture: true, passive: true });
         listenOnBorrowed(containerEl, 'touchend', blockPinEvt, { capture: true, passive: false });
         listenOnBorrowed(containerEl, 'click', onGrPinClick, true);
     }
@@ -297,11 +297,18 @@ export function enhanceCustomDropdownPopover(containerEl) {
     const sourceSelect = document.getElementById(isGlobalPopover ? 'world_info' : 'world_editor_select');
     let scriptPinKeys = null;
     try { scriptPinKeys = readScriptPinKeys(globalThis.localStorage, sourceSelect?.id); } catch { /* storage denied */ }
+    const sourceOptionByValue = new Map();
+    if (sourceSelect?.options) {
+        for (let i = 0; i < sourceSelect.options.length; i += 1) {
+            const item = sourceSelect.options[i];
+            if (!sourceOptionByValue.has(item.value)) sourceOptionByValue.set(item.value, item);
+        }
+    }
     const scriptPinnedRows = new Set();
     for (const row of realOptionNodes) {
         const value = row.dataset?.value || '';
         const meta = resolveEnhancedRowMeta(row) || _latestClassification.byName.get(getOptionText(row));
-        const option = [...(sourceSelect?.options || [])].find((item) => item.value === value);
+        const option = sourceOptionByValue.get(value);
         const identity = {
             value,
             text: (option?.textContent || '').trim() || getOptionText(row),
@@ -753,18 +760,19 @@ export function enhanceCustomDropdownPopover(containerEl) {
     const favoriteOptionHomes = new WeakMap();
     const favoriteOptions = [];
     const mountedGlobalOptions = [];
-    /** Whether a book is currently active globally (the global dropdown itself is that list). */
-    const isActiveGlobalName = (realName) => {
-        if (editorActiveGlobals.has(realName)) return true;
-        try {
-            return getGlobalSelectEls().some((select) => {
-                const option = [...select.options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
-                return Boolean(option?.selected);
-            });
-        } catch {
-            return false;
+    /** Precomputed O(1) set of globally active worldbook names. */
+    const selectedGlobalNameSet = new Set(editorActiveGlobals);
+    try {
+        for (const select of getGlobalSelectEls()) {
+            for (let i = 0; i < select.options.length; i += 1) {
+                const item = select.options[i];
+                if (!item?.selected) continue;
+                const name = (item.dataset?.wboRealName || item.textContent || '').trim();
+                if (name) selectedGlobalNameSet.add(name);
+            }
         }
-    };
+    } catch { /* ignore */ }
+    const isActiveGlobalName = (realName) => selectedGlobalNameSet.has(realName);
     // The 「已开启的全局世界书」 block applies to BOTH dropdowns: native SillyTavern pins those books
     // to the top of the list, and the scripted dropdown has to do the same.
     const mountedAndPinned = [];
@@ -1182,16 +1190,18 @@ export function enhanceCustomDropdownPopover(containerEl) {
             const name = resolveEnhancedRowMeta(row)?.realName || getOptionText(row);
             row.classList.toggle('wbo-dd-pin-hidden', isPinFilter && !isActiveGlobalName(name) && !pinnedNamesFromSettings.has(name));
         }
-        const misplaced = barePinnedOptions.filter((row) => row.closest('.wbo-pop-section')).length;
-        pushDiagTrace('enh-pin:misplaced=' + misplaced);
-        const firstSection = optionsHost.querySelector(':scope > .wbo-pop-section');
-        const above = barePinnedOptions.filter((row) => !firstSection
-            || Boolean(row.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING)).length;
-        pushDiagTrace(`enh-pin:above=${above},bare=${barePinnedOptions.length}`);
-        if (favoritesSectionEl) pushDiagTrace('enh-favorites:block=1,rows=' + favoriteOptions.length
-            + ',visible=' + (favoritesSectionEl.getClientRects().length ? 1 : 0)
-            + ',visibleRows=' + favoriteOptions.filter((row) => row.getClientRects().length).length
-            + ',collapsed=' + (favoritesSectionEl.classList.contains('wbo-dd-collapsed') ? 1 : 0));
+        if (isDiagnosticSnapshotEnabled()) {
+            const misplaced = barePinnedOptions.filter((row) => row.closest('.wbo-pop-section')).length;
+            pushDiagTrace('enh-pin:misplaced=' + misplaced);
+            const firstSection = optionsHost.querySelector(':scope > .wbo-pop-section');
+            const above = barePinnedOptions.filter((row) => !firstSection
+                || Boolean(row.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING)).length;
+            pushDiagTrace(`enh-pin:above=${above},bare=${barePinnedOptions.length}`);
+            if (favoritesSectionEl) pushDiagTrace('enh-favorites:block=1,rows=' + favoriteOptions.length
+                + ',visible=' + (favoritesSectionEl.getClientRects().length ? 1 : 0)
+                + ',visibleRows=' + favoriteOptions.filter((row) => row.getClientRects().length).length
+                + ',collapsed=' + (favoritesSectionEl.classList.contains('wbo-dd-collapsed') ? 1 : 0));
+        }
         // Rows the host script (re)created after our pass have no title markup yet: fill them in,
         // otherwise that book keeps showing its plain file name.
         if (!isGlobalPopover) {
@@ -1329,19 +1339,29 @@ export function enhanceCustomDropdownPopover(containerEl) {
     };
     const isGloballySelected = (realName) => {
         try {
-            return getGlobalSelectEls().some((select) => {
-                const option = [...select.options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName);
-                return Boolean(option?.selected);
-            });
+            for (const select of getGlobalSelectEls()) {
+                for (let i = 0; i < select.options.length; i += 1) {
+                    const item = select.options[i];
+                    if (item?.selected && (item.dataset?.wboRealName || item.textContent.trim()) === realName) return true;
+                }
+            }
+            return false;
         } catch {
             return false;
         }
     };
     const pickEnhancedSearchRow = (realName) => {
         const select = searchSelectEl();
-        const option = select
-            ? [...select.options].find((item) => (item.dataset?.wboRealName || item.textContent.trim()) === realName)
-            : null;
+        let option = null;
+        if (select?.options) {
+            for (let i = 0; i < select.options.length; i += 1) {
+                const item = select.options[i];
+                if ((item.dataset?.wboRealName || item.textContent.trim()) === realName) {
+                    option = item;
+                    break;
+                }
+            }
+        }
         if (!select || !option) {
             // The book exists in the classification but not in this select (hidden group): keep the
             // term and the panel so the user is not left with an empty search.
@@ -1435,20 +1455,41 @@ export function enhanceCustomDropdownPopover(containerEl) {
             ev.preventDefault();
             ev.stopPropagation();
         }, true);
+        let lastPointerPickAt = 0;
         const handlePick = (ev) => {
             ev.stopPropagation();
             const btn = ev.target instanceof Element ? ev.target.closest('[data-wbo-esp]') : null;
-            if (btn) pickEnhancedSearchRow(btn.getAttribute('data-wbo-esp'));
+            if (!btn) return;
+            const now = Date.now();
+            if (ev.type === 'pointerup') {
+                lastPointerPickAt = now;
+            } else if (ev.type === 'click' && (now - lastPointerPickAt) < 400) {
+                return;
+            }
+            pickEnhancedSearchRow(btn.getAttribute('data-wbo-esp'));
         };
         listenPanel(panel, 'pointerup', handlePick, true);
         listenPanel(panel, 'click', handlePick, true);
-        listenPanel(globalThis, 'resize', positionEnhancedSearchPanel);
+        let posRafId = 0;
+        const schedulePositionEnhancedSearchPanel = () => {
+            if (panel.classList.contains('is-in-flow')) return;
+            if (posRafId) return;
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                posRafId = globalThis.requestAnimationFrame(() => {
+                    posRafId = 0;
+                    positionEnhancedSearchPanel();
+                });
+            } else {
+                positionEnhancedSearchPanel();
+            }
+        };
+        listenPanel(globalThis, 'resize', schedulePositionEnhancedSearchPanel);
         const viewport = globalThis.visualViewport;
         if (viewport?.addEventListener) {
-            listenPanel(viewport, 'resize', positionEnhancedSearchPanel);
-            listenPanel(viewport, 'scroll', positionEnhancedSearchPanel);
+            listenPanel(viewport, 'resize', schedulePositionEnhancedSearchPanel);
+            listenPanel(viewport, 'scroll', schedulePositionEnhancedSearchPanel);
         }
-        listenPanel(getScrollHost(), 'scroll', positionEnhancedSearchPanel, { passive: true });
+        listenPanel(getScrollHost(), 'scroll', schedulePositionEnhancedSearchPanel, { passive: true });
         return panel;
     };
     const renderEnhancedSearchPanel = (tokens) => {
@@ -1778,9 +1819,31 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 if (containerEl._wboPopState === pState) pState.syncSections();
             });
         };
-        listenOnBorrowed(searchInput, 'compositionend', syncSearch);
+        let searchDebounceTimer = null;
+        const syncSearchDebounced = () => {
+            if (searchDebounceTimer !== null) {
+                clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = null;
+            }
+            const raw = (searchInput.value || '').trim();
+            if (!raw) {
+                syncSearch();
+                return;
+            }
+            searchDebounceTimer = setTimeout(() => {
+                searchDebounceTimer = null;
+                syncSearch();
+            }, 90);
+        };
+        listenOnBorrowed(searchInput, 'compositionend', () => {
+            if (searchDebounceTimer !== null) {
+                clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = null;
+            }
+            syncSearch();
+        });
         listenOnBorrowed(searchInput, 'input', (ev) => {
-            if (!ev.isComposing) syncSearch();
+            if (!ev.isComposing) syncSearchDebounced();
         });
     }
 
