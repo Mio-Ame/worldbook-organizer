@@ -97,6 +97,9 @@ import {
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 
+// Reopening creates a new picker closure, but the host select survives.
+const pendingSelection = new WeakMap();
+
 export function openMobileEditorPickerSheet() {
     _diag.lastRenderPath = 'mobile-picker';
     const selectEl = document.getElementById('world_editor_select');
@@ -949,16 +952,23 @@ export function openMobileEditorPickerSheet() {
         if (listEl && !searchQuery.trim()) {
             _dropdownMemory.scrollTopByGroup[activePillId] = listEl.scrollTop;
         }
+        const ticket = {};
+        pendingSelection.set(selectEl, ticket);
         selectEl.value = val;
         syncMobileEditorTriggerLabel();
         closePicker();
         const triggerHostChange = () => {
+            if (pendingSelection.get(selectEl) !== ticket) return;
+            pendingSelection.delete(selectEl);
             if (!selectEl.isConnected) return;
+            if (selectEl.value !== val) {
+                syncMobileEditorTriggerLabel();
+                return;
+            }
             const $ = globalThis.jQuery;
             if ($) {
-                $(selectEl).val(val).trigger('change');
+                $(selectEl).trigger('change');
             } else {
-                selectEl.value = val;
                 selectEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
         };

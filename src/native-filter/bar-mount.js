@@ -1695,6 +1695,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 return;
             }
             refresh({ force: forceNow });
+            // Theme changes can resize sticky heads without changing list children.
+            list?._wboScheduleScrollAffordance?.();
         });
     };
     const mutationTouchesStyleOrLink = (record) => {
