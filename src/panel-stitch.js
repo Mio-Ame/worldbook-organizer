@@ -5511,21 +5511,23 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 ${renderInlineSyntaxBannerHtml(side, entry)}
                 <div class="wbo-stitch-ie-content-field">
-                    <div class="wbo-stitch-ie-content-head${contentHits.length > 0 ? '' : ' is-end-only'}">
-                        ${contentHits.length > 0 ? `<div class="wbo-stitch-ie-content-head-left">
+                    ${contentHits.length > 0 ? `<div class="wbo-stitch-ie-content-head">
+                        <div class="wbo-stitch-ie-content-head-left">
                             <button type="button" class="wbo-stitch-locate-btn" data-ie-locate-hit="${esc(side)}" data-uid="${esc(entry.uid)}" data-hit-idx="${hitButtonIndex}" title="定位正文中的下一个搜索命中">${wboIcon('search', 11)}<span>${esc(hitButtonLabel)}</span></button>
-                        </div>` : ''}
-                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
-                    </div>
+                        </div>
+                    </div>` : ''}
                     ${showHighlightPreview
                         ? `<div class="wbo-stitch-inline-textarea wbo-stitch-inline-preview" data-ie-preview-content data-uid="${esc(entry.uid)}" tabindex="0" role="textbox" aria-readonly="true">${previewHtml}</div>`
                         : `<textarea class="wbo-stitch-inline-textarea" data-ie-field="content" placeholder="条目正文..." spellcheck="false">${esc(safeContent)}</textarea>`}
                 </div>
                 <div class="wbo-stitch-ie-adv" data-ie-adv>
-                    <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false">
-                        <i class="fa-solid fa-chevron-right wbo-chevron" aria-hidden="true"></i>
-                        <span>属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
-                    </button>
+                    <div class="wbo-stitch-ie-adv-head">
+                        <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false">
+                            <i class="fa-solid fa-chevron-right wbo-chevron" aria-hidden="true"></i>
+                            <span>属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
+                        </button>
+                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
+                    </div>
                     <div class="wbo-stitch-ie-adv-body" data-ie-adv-body hidden>
                         <div class="wbo-stitch-ie-grid">
                             <label class="wbo-diffview-field is-grow">

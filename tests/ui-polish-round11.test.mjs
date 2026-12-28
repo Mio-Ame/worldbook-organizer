@@ -13,11 +13,17 @@ test('Round 11 #1: stitch inline editor omits redundant 条目内容 label & sha
     assert.doesNotMatch(stitchJs, /wbo-stitch-ie-content-label">条目内容</, 'redundant 条目内容 label removed from stitch inline editor');
     assert.doesNotMatch(stitchJs, />[^<]*放大编辑<\/button>/, 'stitch expand button omits text label and matches main panel icon-only style');
     assert.match(stitchJs, /data-ie-fullscreen=[^>]+>\$\{FULLSCREEN_EXPAND_SVG\}<\/button>/, 'stitch expand button renders shared FULLSCREEN_EXPAND_SVG');
-    assert.match(stitchJs, /wbo-stitch-ie-content-head\$\{contentHits\.length > 0 \? '' : ' is-end-only'\}/, 'content head right-aligns icon when no search hit button is shown');
+    assert.doesNotMatch(stitchJs, /wbo-stitch-ie-content-head\$\{contentHits\.length > 0 \? '' : ' is-end-only'\}/, 'content head is omitted when no search hit button is shown (no isolated zoom row)');
+    assert.match(stitchJs, /<div class="wbo-stitch-ie-adv-head">[\s\S]*?data-ie-adv-toggle[\s\S]*?wbo-stitch-zoom-btn[\s\S]*?<\/div>/, 'zoom button shares the 属性设置 header row without occupying an empty standalone row');
 
     const stitchCss = read('styles/90-stitch-dedup.css');
-    assert.match(stitchCss, /\.wbo-stitch-ie-content-head\.is-end-only\s*\{\s*justify-content:\s*flex-end;/, 'is-end-only aligns zoom icon flush right');
+    assert.match(stitchCss, /\.wbo-stitch-ie-adv-head\s*\{[\s\S]*?justify-content:\s*space-between;/, 'adv-head aligns toggle left and zoom icon right');
     assert.match(stitchCss, /\.wbo-stitch-zoom-btn\s*\{[\s\S]*?width:\s*26px\s*!important;[\s\S]*?border-radius:\s*999px\s*!important;/, 'zoom button is a compact 26px circular icon button');
+
+    const liquidCss = read('styles/95-ui-liquid.css');
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid \.wbo-stitch-entry-wrap\.is-expanded > \.wbo-stitch-entry-row\s*\{[\s\S]*?border-bottom-left-radius:\s*0\s*!important;/, 'liquid expanded stitch row flattens bottom corners to connect with inline panel');
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid \.wbo-stitch-entry-wrap\.is-expanded > \.wbo-stitch-inline-panel\s*\{[\s\S]*?border-top-left-radius:\s*0\s*!important;/, 'liquid expanded stitch inline panel flattens top corners to connect with entry row');
+    assert.doesNotMatch(liquidCss, /\.wbo-book-preview \.wbo-acc-item\s*\{\s*background-color:\s*#ffffff\s*!important;/, 'light liquid entry title cards inherit palette card surface instead of hardcoded #ffffff');
 });
 
 test('Round 11 #2: stitch worldbook 触发, 深度, and 顺序 share one compact row while 关键词 stays full width', () => {

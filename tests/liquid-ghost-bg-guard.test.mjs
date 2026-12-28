@@ -194,7 +194,7 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     assert.match(liquidCss, /\.wbo-book-row\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-book-row\.is-active[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*box-shadow:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-book-preview\s*\{[^}]*background:\s*var\(--wbo-liquid-preview-bg\)\s*!important;/s);
-    assert.match(liquidCss, /\.wbo-theme-light \.wbo-book-preview \.wbo-acc-item\s*\{[^}]*background-color:\s*#ffffff\s*!important;/s);
+    assert.match(liquidCss, /\.wbo-theme-light \.wbo-book-preview \.wbo-acc-item\s*\{[^}]*background:\s*var\(--wbo-liquid-card-bg\)\s*!important;/s);
     assert.match(liquidCss, /\.wbo-theme-light \.wbo-group \.wbo-book-row:hover\s*\{[^}]*rgba\(15, 23, 42, 0\.035\)\s*!important;/s);
     assert.match(liquidCss, /:not\(\.wbo-theme-light\) \.wbo-group \.wbo-book-row:hover\s*\{[^}]*rgba\(255, 255, 255, 0\.05\)\s*!important;/s);
     assert.match(wegLiquidCss, /\.weg-theme-light \.weg-entry-row:hover\s*\{[^}]*rgba\(15, 23, 42, 0\.035\)\s*!important;/s);
