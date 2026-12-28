@@ -705,7 +705,7 @@ export function createEntryView(panel, {
                 bodyEl.innerHTML = `${deletedDraftsHtml}
                 <div class="weg-empty-state">
                     <p class="weg-empty-title">「${esc(panel.currentBook)}」里还没有条目</p>
-                    <p class="weg-empty-desc">在酒馆原生世界书编辑器添加条目后，点击上方刷新即可开始分组。</p>
+                    <p class="weg-empty-desc">在酒馆原生世界书编辑器新建条目后，点击上方刷新即可开始分组。</p>
                 </div>
             `;
             } else {
@@ -991,13 +991,13 @@ export function createEntryView(panel, {
             : '';
 
         let dotClass = 'is-normal';
-        let dotTitle = '关键词触发条目';
+        let dotTitle = '绿灯 · 关键词';
         if (entry.constant) {
             dotClass = 'is-constant';
-            dotTitle = '常驻条目（蓝灯）';
+            dotTitle = '蓝灯 · 常驻';
         } else if (entry.vectorized) {
             dotClass = 'is-vector';
-            dotTitle = '向量触发条目';
+            dotTitle = '紫灯 · 向量';
         }
 
         let greetingBadgeHtml = '';
@@ -1311,9 +1311,9 @@ export function createEntryView(panel, {
                 <div class="weg-acc-field">
                     <label class="weg-field-label" for="weg-acc-mode-${safeId}">触发方式</label>
                     <select class="weg-select" id="weg-acc-mode-${safeId}" data-weg-acc-field="mode">
-                        <option value="${ENTRY_ACTIVATION_MODES.CONSTANT}">蓝灯 · 常驻生效</option>
-                        <option value="${ENTRY_ACTIVATION_MODES.SELECTIVE}">绿灯 · 关键词触发</option>
-                        ${showVectorOption ? `<option value="${ENTRY_ACTIVATION_MODES.VECTORIZED}">紫灯 · 向量触发</option>` : ''}
+                        <option value="${ENTRY_ACTIVATION_MODES.CONSTANT}">常驻</option>
+                        <option value="${ENTRY_ACTIVATION_MODES.SELECTIVE}">关键词</option>
+                        ${showVectorOption ? `<option value="${ENTRY_ACTIVATION_MODES.VECTORIZED}">向量</option>` : ''}
                     </select>
                 </div>
                 <div class="weg-acc-field">

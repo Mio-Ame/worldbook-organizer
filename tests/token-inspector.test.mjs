@@ -1282,8 +1282,8 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         assert.match(legendText, /User 人设\s*4/);
         assert.match(legendText, new RegExp(`聊天历史\\s*约\\s*${expectedHistory}`));
         assert.ok(summary.querySelector('.wbo-tok-stack-seg.is-cat-persona'));
-        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*10/);
-        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /常驻\s*10/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /关键词\s*5/);
 
         // Expand book and toggle blue entry off -> total and worldbook category update live
         modal.querySelector('[data-tok-expand="预览书"]')?.click();
@@ -1302,8 +1302,8 @@ test('preview tab displays full 4-category Token breakdown and updates live on w
         assert.match(legendAfter, /预设\s*20/);
         assert.match(legendAfter, /角色卡\s*8/);
         assert.match(legendAfter, /User 人设\s*4/);
-        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /蓝灯常驻\s*0/);
-        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /绿灯按需\s*5/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /常驻\s*0/);
+        assert.match(summary.querySelector('.wbo-tok-breakdown')?.textContent || '', /关键词\s*5/);
 
         // Graceful zero-state when no character, preset, chat, or worldbooks exist
         closeTokenInspectorModal();

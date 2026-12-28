@@ -1174,7 +1174,7 @@ function ensureModalShell() {
                 <div class="weg-filter-bar">
                     <div class="weg-search-wrap">
                         <i class="fa-solid fa-magnifying-glass weg-search-icon" aria-hidden="true"></i>
-                        <input type="search" class="weg-input weg-search-input" id="weg-search-input" aria-label="搜索条目" placeholder="搜索条目标题、触发词、正文或 UID…" autocomplete="off" spellcheck="false" />
+                        <input type="search" class="weg-input weg-search-input" id="weg-search-input" aria-label="搜索条目" placeholder="搜索条目标题、触发词、正文或 UID..." autocomplete="off" spellcheck="false" />
                         <button type="button" class="weg-clear-input-btn" id="weg-search-clear" title="清空搜索词" hidden>清空</button>
                     </div>
                 </div>

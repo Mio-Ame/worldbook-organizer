@@ -282,8 +282,8 @@ export function openTokenInspectorModal(opts = {}) {
                 </div>
                 <div class="wbo-tok-filter-group" role="group" aria-label="触发类型筛选">
                     <button type="button" class="wbo-tok-seg is-active" data-tok-light="all">全部</button>
-                    <button type="button" class="wbo-tok-seg is-blue" data-tok-light="blue">蓝灯常驻</button>
-                    <button type="button" class="wbo-tok-seg is-green" data-tok-light="green">绿灯按需</button>
+                    <button type="button" class="wbo-tok-seg is-blue" data-tok-light="blue">常驻</button>
+                    <button type="button" class="wbo-tok-seg is-green" data-tok-light="green">关键词</button>
                 </div>
                 <button type="button" class="wbo-btn wbo-tok-sort-btn" data-tok-sort title="按 Token 从高到低排列（点击切换为默认顺序）">
                     ${wboIcon('move-vertical', 12)}<span data-tok-sort-label>Token 降序</span>
@@ -677,12 +677,12 @@ export function openTokenInspectorModal(opts = {}) {
                 <div class="wbo-tok-breakdown">
                     <span class="wbo-tok-pill is-blue">
                         <span class="wbo-tok-dot is-blue" aria-hidden="true"></span>
-                        <span>蓝灯常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
+                        <span>常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
                         <small>${agg.blueCount} 条</small>
                     </span>
                     <span class="wbo-tok-pill is-green">
                         <span class="wbo-tok-dot is-green" aria-hidden="true"></span>
-                        <span>绿灯按需 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
+                        <span>关键词 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
                         <small>${agg.greenCount} 条</small>
                     </span>
                 </div>
@@ -706,12 +706,12 @@ export function openTokenInspectorModal(opts = {}) {
             <div class="wbo-tok-breakdown">
                 <span class="wbo-tok-pill is-blue">
                     <span class="wbo-tok-dot is-blue" aria-hidden="true"></span>
-                    <span>蓝灯常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
+                    <span>常驻 ${esc(formatTokenNum(agg.blueTokens, est))}</span>
                     <small>${agg.blueCount} 条</small>
                 </span>
                 <span class="wbo-tok-pill is-green">
                     <span class="wbo-tok-dot is-green" aria-hidden="true"></span>
-                    <span>绿灯按需 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
+                    <span>关键词 ${esc(formatTokenNum(agg.greenTokens, est))}</span>
                     <small>${agg.greenCount} 条</small>
                 </span>
             </div>
@@ -805,7 +805,7 @@ export function openTokenInspectorModal(opts = {}) {
         const expanded = state.expandedEntries.has(key);
         const ratio = entry.disabled ? 0 : pct(entry.tokens, Math.max(bookTotalTokens, 1));
         const lightClass = entry.constant ? 'is-blue' : 'is-green';
-        const lightTitle = entry.constant ? '蓝灯常驻' : '绿灯按需';
+        const lightTitle = entry.constant ? '蓝灯 · 常驻' : '绿灯 · 关键词';
         return `
             <div class="wbo-tok-entry-row${entry.disabled ? ' is-disabled' : ''}${expanded ? ' is-preview-open' : ''}" data-tok-entry-row="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}">
                 <div class="wbo-tok-entry-head">

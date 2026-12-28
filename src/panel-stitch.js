@@ -1985,7 +1985,7 @@ function showFavUndoToast(message, record, index) {
             title: '新建收藏分组',
             label: '输入收藏分组名称（如「常用文风」「防抢话规则」「通用补丁」）：',
             placeholder: '例如：常用文风',
-            confirmText: '创建分组',
+            confirmText: '新建分组',
         });
         if (disposed || !name || !String(name).trim()) return;
         const settings = getSettings();
@@ -5514,7 +5514,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ${contentHits.length > 0 ? `<div class="wbo-stitch-ie-content-head-left">
                             <button type="button" class="wbo-stitch-locate-btn" data-ie-locate-hit="${esc(side)}" data-uid="${esc(entry.uid)}" data-hit-idx="${hitButtonIndex}" title="定位正文中的下一个搜索命中">${wboIcon('search', 11)}<span>${esc(hitButtonLabel)}</span></button>
                         </div>` : ''}
-                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="放大编辑正文" aria-label="放大编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
+                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑正文" aria-label="全屏编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
                     ${showHighlightPreview
                         ? `<div class="wbo-stitch-inline-textarea wbo-stitch-inline-preview" data-ie-preview-content data-uid="${esc(entry.uid)}" tabindex="0" role="textbox" aria-readonly="true">${previewHtml}</div>`
@@ -5528,7 +5528,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <div class="wbo-stitch-ie-adv-body" data-ie-adv-body hidden>
                         <div class="wbo-stitch-ie-grid">
                             <label class="wbo-diffview-field is-grow">
-                                <span>标题：</span>
+                                <span>标题</span>
                                 <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="title" value="${esc(dTitle)}" placeholder="条目标题" spellcheck="false">
                             </label>
                             ${isPreset ? `
@@ -5541,35 +5541,35 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                                     </select>
                                 </label>
                                 <label class="wbo-diffview-field">
-                                    <span>位置：</span>
+                                    <span>位置</span>
                                     <select class="wbo-select wbo-stitch-policy-select" data-ie-field="position" aria-label="注入位置">
                                         <option value="0"${dPos !== 1 ? ' selected' : ''}>相对</option>
                                         <option value="1"${dPos === 1 ? ' selected' : ''}>@D</option>
                                     </select>
                                 </label>
                                 <label class="wbo-diffview-field is-num">
-                                    <span>深度：</span>
+                                    <span>深度</span>
                                     <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
                                 </label>
                                 <label class="wbo-diffview-field is-num">
-                                    <span>顺序：</span>
+                                    <span>顺序</span>
                                     <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
                                 </label>
                             ` : `
                                 <div class="wbo-stitch-ie-compact-row">
                                     <label class="wbo-diffview-field is-trigger">
-                                        <span>触发：</span>
+                                        <span>触发</span>
                                         <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
                                             <option value="1"${dConst ? ' selected' : ''}>常驻</option>
                                             <option value="0"${!dConst ? ' selected' : ''}>关键词</option>
                                         </select>
                                     </label>
                                     <label class="wbo-diffview-field is-num">
-                                        <span>深度：</span>
+                                        <span>深度</span>
                                         <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
                                     </label>
                                     <label class="wbo-diffview-field is-num">
-                                        <span>顺序：</span>
+                                        <span>顺序</span>
                                         <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
                                     </label>
                                 </div>
@@ -5578,7 +5578,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ${!isPreset ? `
                             <div class="wbo-stitch-ie-row">
                                 <label class="wbo-diffview-field is-grow">
-                                    <span>关键词：</span>
+                                    <span>关键词</span>
                                     <input type="text" class="wbo-input wbo-stitch-filter-input" data-ie-field="keys" value="${esc(keysStr)}" placeholder="逗号分隔..." spellcheck="false">
                                 </label>
                             </div>

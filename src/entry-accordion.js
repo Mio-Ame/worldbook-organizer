@@ -222,7 +222,7 @@ export function mountEntryAccordion(
         const dotEl = itemEl.querySelector('.wbo-eb-dot');
         if (dotEl) {
             dotEl.className = `wbo-eb-dot ${item.constant ? 'is-const' : 'is-key'}`;
-            dotEl.setAttribute('title', item.constant ? '蓝灯（常驻）' : '绿灯（关键词触发）');
+            dotEl.setAttribute('title', item.constant ? '蓝灯 · 常驻' : '绿灯 · 关键词');
         }
         const titleEl = itemEl.querySelector('.wbo-eb-row-title');
         if (titleEl) titleEl.textContent = item.title;
@@ -282,7 +282,7 @@ export function mountEntryAccordion(
                 <span class="wbo-acc-drag-handle${locked ? ' is-sort-locked' : ''}" data-acc-drag-handle title="${locked ? '切回「自定义排序」后可拖动调序' : '拖动调整条目顺序'}" aria-label="拖动调整条目顺序"><i class="fa-solid fa-grip-vertical"></i></span>
                 <button type="button" class="wbo-acc-row-main" data-acc-toggle="${esc(item.uid)}" aria-expanded="false" title="点击展开或收起编辑">
                     <i class="fa-solid fa-chevron-right wbo-acc-chev"></i>
-                    <span class="wbo-eb-dot ${item.constant ? 'is-const' : 'is-key'}" title="${item.constant ? '蓝灯（常驻）' : '绿灯（关键词触发）'}"></span>
+                    <span class="wbo-eb-dot ${item.constant ? 'is-const' : 'is-key'}" title="${item.constant ? '蓝灯 · 常驻' : '绿灯 · 关键词'}"></span>
                     <span class="wbo-eb-row-text">
                         <span class="wbo-eb-row-title">${esc(item.title)}</span>
                         <span class="wbo-eb-row-meta">
@@ -475,7 +475,7 @@ export function mountEntryAccordion(
 
     const buildMetaBrief = ({ enabled, constant, keyText, position, depth, order }) => {
         const stateText = enabled ? '启用' : '已禁用';
-        const modeText = constant ? '蓝灯' : '绿灯';
+        const modeText = constant ? '常驻' : '关键词';
         const kwCount = String(keyText ?? '').split(/[,\n，、]+/).map((s) => s.trim()).filter(Boolean).length;
         const kwText = kwCount > 0 ? `${kwCount} 词` : '无词';
         const posNum = Number(position);

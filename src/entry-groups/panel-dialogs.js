@@ -914,7 +914,7 @@ export function createPanelDialogs(panel, {
                     </div>
                 </div>
                 <div class="weg-submodal-footer">
-                    <button type="button" class="weg-btn weg-btn-primary" id="weg-group-save-btn">${isEdit ? '保存修改' : '创建分组'}</button>
+                    <button type="button" class="weg-btn weg-btn-primary" id="weg-group-save-btn">${isEdit ? '保存' : '新建分组'}</button>
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-sub-close="1">取消</button>
                 </div>
             </div>
