@@ -19,9 +19,9 @@ function nearRows(list, pending) {
     return visible;
 }
 
-export function createCharacterFitQueue(list, fit, refit, signal) {
+export function createCharacterFitQueue(list, fit, refit, signal, { checkLayout } = {}) {
     const pending = new Set();
-    let generation = 0, frame = null, scrolled = false;
+    let generation = 0, frame = null, scrolled = false, paused = false;
     let width, resizeFrame = null;
     let epoch = list._wboTypographyEpoch;
     function cancel() {
@@ -31,10 +31,12 @@ export function createCharacterFitQueue(list, fit, refit, signal) {
         if (frame !== null) globalThis.cancelAnimationFrame?.(frame);
         frame = null;
         scrolled = false;
+        paused = false;
         pending.clear();
     }
     function schedule() {
         if (!pending.size || frame !== null) return;
+        if (paused && !scrolled) return;
         const current = generation;
         frame = requestAnimationFrame(() => {
             if (current !== generation) return;
@@ -44,44 +46,63 @@ export function createCharacterFitQueue(list, fit, refit, signal) {
                 cancel();
                 return refit();
             }
-            const batch = scrolled ? nearRows(list, pending) : [];
-            scrolled = false;
-            for (const row of pending) {
-                if (batch.length >= 16) break;
-                pending.delete(row);
-                if (list.contains(row)) batch.push(row);
+            let batch;
+            if (paused) {
+                batch = scrolled ? nearRows(list, pending) : [];
+                scrolled = false;
+            } else {
+                batch = scrolled ? nearRows(list, pending) : [];
+                scrolled = false;
+                for (const row of pending) {
+                    if (batch.length >= 16) break;
+                    pending.delete(row);
+                    if (list.contains(row)) batch.push(row);
+                }
             }
-            if (batch.length) fit(list, batch);
+            if (batch.length) {
+                if (checkLayout?.(list, batch)) {
+                    const keepPaused = paused;
+                    cancel();
+                    refit();
+                    if (keepPaused) setPaused(true);
+                    return;
+                }
+                fit(list, batch);
+            }
             schedule();
         });
+    }
+    function setPaused(nextPaused) {
+        const next = Boolean(nextPaused);
+        if (paused === next) return;
+        paused = next;
+        if (!paused && pending.size) schedule();
     }
     function add(rows) {
         if (signal.aborted) return;
         if (!rows) {
             cancel();
             epoch = list._wboTypographyEpoch;
+            const added = list.getElementsByClassName('wbo-mp-character-row');
+            if (!added.length) return;
+            for (const row of added) pending.add(row);
+            const now = nearRows(list, pending);
+            scrolled = false;
+            if (now.length) fit(list, now);
+            schedule();
+            return;
         }
-        const added = rows ? rows.filter(row => row.classList.contains('wbo-mp-character-row'))
-            : list.getElementsByClassName('wbo-mp-character-row');
+        // Append batches run on the same frame as insertAdjacentHTML. Enqueue
+        // only and defer all layout/rect reads to an independent rAF.
+        const added = rows.filter(row => row.classList.contains('wbo-mp-character-row'));
         if (!added.length) return;
         for (const row of added) pending.add(row);
-        // Appended batches can be in reverse DOM order. Avoid rebuilding a live
-        // collection of the entire list on each append.
-        let now;
-        if (!rows || scrolled) {
-            now = nearRows(list, pending);
-            scrolled = false;
-        } else {
-            const { top, bottom } = list.getBoundingClientRect();
-            now = added.filter(row => {
-                const rect = row.getBoundingClientRect();
-                return rect.bottom >= top - 144 && rect.top <= bottom + 144 && pending.delete(row);
-            });
-        }
-        if (now.length) fit(list, now);
         schedule();
     }
-    list.addEventListener('scroll', () => { scrolled = true; }, { passive: true, signal });
+    list.addEventListener('scroll', () => {
+        scrolled = true;
+        if (pending.size) schedule();
+    }, { passive: true, signal });
     const resize = typeof ResizeObserver === 'function' && new ResizeObserver(entries => {
         const next = entries[0]?.contentRect?.width;
         if (!next || next === width || signal.aborted) return;
@@ -102,5 +123,5 @@ export function createCharacterFitQueue(list, fit, refit, signal) {
         cancel();
         if (resize) resize.disconnect();
     }, { once: true });
-    return { add, cancel };
+    return { add, cancel, setPaused };
 }

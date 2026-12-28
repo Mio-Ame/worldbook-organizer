@@ -530,9 +530,12 @@ export function attachGroupedSelectControl(
             syncPopCharacterRows();
             listEl._wboScheduleScrollAffordance?.();
         };
-        if (!multiple || role === 'global') {
-            installCharacterFitQueue(listEl, refitPopTypography, signal);
-        }
+        const characterFits = (!multiple || role === 'global')
+            ? installCharacterFitQueue(listEl, refitPopTypography, signal)
+            : null;
+        const syncCharacterFitPause = () => {
+            characterFits?.setPaused?.(Boolean(rowQueue?.pending));
+        };
         disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
             const font = syncWorldbookPickerFont(popover, selectEl);
             if (font && trigger.style.fontFamily !== font) trigger.style.fontFamily = font;
@@ -688,8 +691,13 @@ export function attachGroupedSelectControl(
 
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
+            characterFits?.cancel();
             rowQueue?.cancel();
-            rowQueue = createPickerRows(listEl, 24, (_target, added) => syncPopCharacterRows(added), onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
+            const finishRows = () => {
+                syncCharacterFitPause();
+                onComplete?.();
+            };
+            rowQueue = createPickerRows(listEl, 24, (_target, added) => syncPopCharacterRows(added), finishRows, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -710,6 +718,7 @@ export function attachGroupedSelectControl(
                     renderBooks: books => rowQueue.html(books, book => renderPopRowHtml(book, selectedSet)),
                 });
                 rowQueue.mount();
+                syncCharacterFitPause();
                 listEl.dataset.wboActivePill = activePillId;
                 // WHY: This isolated branch returns before the shared cap; short favorites must not inherit the taller All-view height.
                 applyPickerListCap(listEl, { isolated: true, collapsed });
@@ -775,6 +784,7 @@ export function attachGroupedSelectControl(
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl, { isolated: isIsolated });
         syncPopCharacterRows();
+        syncCharacterFitPause();
         if (multiple && role !== 'global') {
             if (isDiagnosticSnapshotEnabled()) {
                 const rows = [...listEl.querySelectorAll('.is-multi-row')].filter((row) => row.getClientRects().length);
@@ -843,6 +853,7 @@ export function attachGroupedSelectControl(
             if (searchQuery.trim()) return;
             const gid = toggleBtn.getAttribute('data-pop-toggle');
             if (!gid) return;
+            characterFits?.cancel();
             const secEl = toggleBtn.closest('.wbo-mp-sec');
             // Sync with native v2.35.235: use actual rendered collapsed state so groups collapsed
             // by popExpandLimit (localCollapsed[gid] === undefined) expand on the very first click.
@@ -878,13 +889,14 @@ export function attachGroupedSelectControl(
                             listEl,
                             24,
                             (_target, added) => syncPopCharacterRows(added),
-                            null,
+                            () => syncCharacterFitPause(),
                             { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
                         );
                         bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
                         secEl.appendChild(bodyEl);
                         rowQueue.mount();
                         if (!(multiple && role !== 'global')) syncMobileEditorCharacterRows(listEl);
+                        syncCharacterFitPause();
                     }
                 }
                 applyPickerListCap(listEl, { isolated: isIsolatedNow, collapsed: isIsolatedNow && willCollapse });
@@ -991,6 +1003,7 @@ export function attachGroupedSelectControl(
             bindPickerSearch(searchInput, (query, immediate) => {
                 clearTimeout(searchTimer);
                 _pendingSearchTimers.delete(searchTimer);
+                characterFits?.cancel();
                 rowQueue?.cancel();
                 searchQuery = query;
                 if (immediate) {

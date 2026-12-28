@@ -4,12 +4,13 @@ import { classifyWorldbooks, normalizeSettings, SPECIAL_GROUPS } from '../src/co
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 import * as api from '../src/native-filter.js';
 import * as state from '../src/native-filter/runtime-state.js';
-import { globalOptionTemplate, globalSelect2Matcher, enhanceOpenGlobalDropdown } from '../src/native-filter/global-dropdown.js';
+import { globalOptionTemplate, globalSelect2Matcher, enhanceOpenGlobalDropdown, resetGlobalOptionTemplateQuota } from '../src/native-filter/global-dropdown.js';
+import { enforceSelect2GroupOrder } from '../src/native-filter/dropdown-order.js';
 
-function setup(t) {
+function setup(t, { extraNames = [] } = {}) {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
     const { doc } = dom;
-    const names = ['A', 'B', 'C'];
+    const names = ['A', 'B', 'C', ...extraNames];
     const old = globalThis.SillyTavern;
     globalThis.SillyTavern = { getContext: () => ({ world_names: names }) };
     t.after(() => {
@@ -26,7 +27,7 @@ function setup(t) {
     editor.innerHTML = '<option value="">-</option>' + options;
     global.innerHTML = options;
     const settings = normalizeSettings({ groups: ['x', 'y'].map(id => ({ id, name: id })),
-        assignments: { A: 'x', B: 'y', C: 'y' }, editorHiddenGroupIds: ['x'], showNativeOptgroups: true,
+        assignments: { A: 'x', B: 'y', C: 'y', ...Object.fromEntries(extraNames.map(n => [n, 'y'])) }, editorHiddenGroupIds: ['x'], showNativeOptgroups: true,
         dropdownCollapsed: { x: true, y: false } });
     api.applyAllNativeWorldFilters(classifyWorldbooks({ worldNames: names, settings }), settings);
     state.setActiveGlobalPillId(SPECIAL_GROUPS.ALL);
@@ -77,11 +78,20 @@ test('window capture flushes before third party document pointerdown reads', t =
     assert.equal(attached(), true);
 });
 
-function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL } = {}) {
+function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL, extraNames = [], raf = null } = {}) {
+    const { doc, global } = setup(t, { extraNames });
     const cancel = globalThis.cancelAnimationFrame;
-    globalThis.cancelAnimationFrame = () => {};
-    t.after(() => { globalThis.cancelAnimationFrame = cancel; });
-    const { doc, global } = setup(t);
+    const savedRaf = globalThis.requestAnimationFrame;
+    if (raf) {
+        globalThis.requestAnimationFrame = raf.request;
+        globalThis.cancelAnimationFrame = raf.cancel;
+    } else {
+        globalThis.cancelAnimationFrame = () => {};
+    }
+    t.after(() => {
+        globalThis.cancelAnimationFrame = cancel;
+        globalThis.requestAnimationFrame = savedRaf;
+    });
     const dropdown = doc.createElement('div');
     dropdown.className = 'select2-dropdown';
     dropdown.innerHTML = '<span class="select2-results"><ul class="select2-results__options"></ul></span>';
@@ -99,6 +109,7 @@ function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL }
         on(type, fn) { handlers.set(type, fn); }, off(type) { handlers.delete(type); } } : el;
     const rows = new Map();
     const open = () => {
+        resetGlobalOptionTemplateQuota();
         list.innerHTML = '';
         rows.clear();
         for (const name of books) {
@@ -248,4 +259,108 @@ test('closing cancels pending selection work and stale callbacks cannot mutate t
     pending();
     assert.equal(queries(), 0);
     assert.equal(rows.get('B').dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
+});
+
+test('globalOptionTemplate caps visible direct renders at 32 per query cycle and resets on microtask or explicit reset', async t => {
+    const books = Array.from({ length: 40 }, (_, i) => `G${i}`);
+    const { option } = dropdown(t, { books, extraNames: books, pill: 'y' });
+    resetGlobalOptionTemplateQuota();
+    let direct = 0;
+    let deferred = 0;
+    for (let i = 0; i < books.length; i++) {
+        const res = globalOptionTemplate({ id: String(i + 1), text: books[i], element: option(books[i]) }, true);
+        if (typeof res === 'string') direct++;
+        else if (res?.dataset?.wboDeferredWorld === books[i]) deferred++;
+    }
+    assert.equal(direct, 32);
+    assert.equal(deferred, 8);
+    await Promise.resolve();
+    const afterMicrotask = globalOptionTemplate({ id: '1', text: books[0], element: option(books[0]) }, true);
+    assert.equal(typeof afterMicrotask, 'string');
+    for (let i = 0; i < 35; i++) globalOptionTemplate({ id: String(i + 1), text: books[i], element: option(books[i]) }, true);
+    resetGlobalOptionTemplateQuota();
+    const afterReset = globalOptionTemplate({ id: '1', text: books[0], element: option(books[0]) }, true);
+    assert.equal(typeof afterReset, 'string');
+});
+
+test('large visible global group hydrates first 32 rows synchronously, drains rest per rAF, and cancels on close', t => {
+    const books = Array.from({ length: 80 }, (_, i) => `G${i}`);
+    const frames = new Map();
+    let frameId = 0;
+    const raf = {
+        request: fn => { frames.set(++frameId, fn); return frameId; },
+        cancel: id => { frames.delete(id); },
+    };
+    const { rows, close } = dropdown(t, { books, extraNames: books, pill: 'y', raf });
+    const hydratedCount = () => books.filter(name => Boolean(rows.get(name).querySelector('.wbo-s2-title'))).length;
+    const stubCount = () => books.filter(name => Boolean(rows.get(name).firstElementChild?.dataset?.wboDeferredWorld)).length;
+    assert.equal(hydratedCount(), 32);
+    assert.equal(stubCount(), 48);
+    assert.ok(frames.size >= 1);
+
+    const tickAll = () => {
+        const current = [...frames.entries()];
+        frames.clear();
+        for (const [, fn] of current) fn();
+    };
+    tickAll();
+    assert.equal(hydratedCount(), 60);
+    assert.equal(stubCount(), 20);
+
+    const remaining = [...frames.values()];
+    close();
+    assert.equal(frames.size, 0);
+    for (const stale of remaining) stale();
+    assert.equal(hydratedCount(), 60);
+    assert.equal(stubCount(), 20);
+});
+
+test('scroll event prioritizes viewport-near stub rows for hydration', t => {
+    const books = Array.from({ length: 80 }, (_, i) => `G${i}`);
+    const frames = new Map();
+    let frameId = 0;
+    const raf = {
+        request: fn => { frames.set(++frameId, fn); return frameId; },
+        cancel: id => { frames.delete(id); },
+    };
+    const { rows, list } = dropdown(t, { books, extraNames: books, pill: 'y', raf });
+    list.getBoundingClientRect = () => ({ top: 0, bottom: 400, height: 400 });
+    for (let i = 0; i < books.length; i++) {
+        const row = rows.get(books[i]);
+        const top = (i - 65) * 40;
+        row.getBoundingClientRect = () => ({ top, bottom: top + 40, height: 40 });
+    }
+    assert.equal(rows.get('G65').querySelector('.wbo-s2-title'), null);
+    list.dispatchEvent(new Event('scroll'));
+    const current = [...frames.entries()];
+    frames.clear();
+    for (const [, fn] of current) fn();
+    assert.ok(rows.get('G65').querySelector('.wbo-s2-title'));
+    assert.ok(rows.get('G70').querySelector('.wbo-s2-title'));
+});
+
+test('enforceSelect2GroupOrder exits in O(G) without walking row siblings when already ordered', t => {
+    const { list } = dropdown(t, { books: ['A', 'B'] });
+    const heads = [...list.querySelectorAll('li.select2-results__group')];
+    assert.equal(heads.length, 2);
+    let siblingWalks = 0;
+    const realNext = heads[0].nextElementSibling;
+    Object.defineProperty(heads[0], 'nextElementSibling', {
+        configurable: true,
+        get() {
+            siblingWalks++;
+            return realNext;
+        },
+    });
+    assert.equal(enforceSelect2GroupOrder(list), false);
+    assert.equal(siblingWalks, 0);
+    delete heads[0].nextElementSibling;
+
+    const secondHead = heads[1];
+    const secondRow = secondHead.nextElementSibling;
+    list.insertBefore(secondHead, heads[0]);
+    list.insertBefore(secondRow, heads[0]);
+    assert.equal(enforceSelect2GroupOrder(list), true);
+    const orderedHeads = [...list.querySelectorAll('li.select2-results__group')].map(h => h.getAttribute('data-wbo-dd-group'));
+    assert.deepEqual(orderedHeads, ['x', 'y']);
 });

@@ -74,7 +74,7 @@ import {
     readDropdownGroupFold,
     setDropdownGroupCollapsed,
 } from './fold-state.js';
-import { applyDesktopResultsFit } from './picker-height.js';
+import { applyDesktopResultsFit, capTextBadges } from './picker-height.js';
 import {
     collectRowGeometry,
     createDropdownFilterBar,
@@ -122,6 +122,26 @@ export function globalSelect2Matcher(params, data, select = data.element?.parent
         ? customSelect2Matcher(params, data) : null;
 }
 
+const GLOBAL_VISIBLE_TEMPLATE_QUOTA = 32;
+const GLOBAL_SYNC_DECOR_LIMIT = 32;
+const GLOBAL_HYDRATE_BATCH = 28;
+let _globalTemplateVisibleCount = 0;
+let _globalTemplateResetQueued = false;
+
+export function resetGlobalOptionTemplateQuota() {
+    _globalTemplateVisibleCount = 0;
+    _globalTemplateResetQueued = false;
+}
+
+function scheduleGlobalTemplateQuotaReset() {
+    if (_globalTemplateResetQueued) return;
+    _globalTemplateResetQueued = true;
+    queueMicrotask(() => {
+        _globalTemplateVisibleCount = 0;
+        _globalTemplateResetQueued = false;
+    });
+}
+
 export function globalOptionTemplate(state, defer, select = state.element?.parentElement) {
     const name = String(state.text ?? '').trim();
     const meta = defer && state.id && _latestClassification?.byName.get(name);
@@ -129,12 +149,20 @@ export function globalOptionTemplate(state, defer, select = state.element?.paren
         const mounted = inGlobalBlock(select, state, name);
         const gid = mounted ? ACTIVE_GLOBAL_SECTION_ID : _activeGlobalPillId !== SPECIAL_GROUPS.ALL
             ? _activeGlobalPillId : meta.isPinned ? SPECIAL_GROUPS.PINNED : meta.groupId || SPECIAL_GROUPS.UNGROUPED;
-        if (foldStateFor(gid) || (!mounted && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId))) {
+        const makeStub = () => {
             const stub = document.createElement('span');
             stub.dataset.wboDeferredWorld = name;
             stub.textContent = name;
             return globalThis.jQuery(stub);
+        };
+        if (foldStateFor(gid) || (!mounted && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId))) {
+            return makeStub();
         }
+        scheduleGlobalTemplateQuotaReset();
+        if (_globalTemplateVisibleCount >= GLOBAL_VISIBLE_TEMPLATE_QUOTA) {
+            return makeStub();
+        }
+        _globalTemplateVisibleCount += 1;
     }
     return renderSelect2OptionResult(state, { showGroupPill: showGroupPill() });
 }
@@ -379,6 +407,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         separateSearch.value = nativeField?.value || '';
         const runSeparateSearch = () => {
+            cancelHydration();
+            resetGlobalOptionTemplateQuota();
             if (separateSearchTimer) {
                 clearTimeout(separateSearchTimer);
                 separateSearchTimer = 0;
@@ -390,6 +420,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         };
         onSeparateSearch = (event) => {
             if (separateSearchComposing || event?.isComposing) return;
+            cancelHydration();
             if (!separateSearch.value) {
                 runSeparateSearch();
                 return;
@@ -650,9 +681,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 place(empty);
             }
             for (const row of groupRows) {
-                row.classList.toggle('wbo-global-group-collapsed', collapsed);
-                row.classList.toggle('wbo-dd-forced-hidden', collapsed);
-                row.dataset.wboFoldRowGroup = gid;
+                if (collapsed) {
+                    if (!row.classList.contains('wbo-global-group-collapsed')) row.classList.add('wbo-global-group-collapsed');
+                    if (!row.classList.contains('wbo-dd-forced-hidden')) row.classList.add('wbo-dd-forced-hidden');
+                } else {
+                    if (row.classList.contains('wbo-global-group-collapsed')) row.classList.remove('wbo-global-group-collapsed');
+                    if (row.classList.contains('wbo-dd-forced-hidden')) row.classList.remove('wbo-dd-forced-hidden');
+                }
+                if (row.dataset.wboFoldRowGroup !== gid) row.dataset.wboFoldRowGroup = gid;
                 place(row);
             }
         };
@@ -660,24 +696,34 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, ACTIVE_GLOBALS_LABEL, mountedRows);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL) {
             // Mounted books stay available even while another pill is filtered or folded.
+            hasPillRowAttr = true;
             const mountedRowSet = new Set(mountedRows);
             const isolatedCollapsed = isDropdownGroupCollapsed(_activeGlobalPillId, { isolated: true, activePill: _activeGlobalPillId });
             for (const row of rows) {
                 if (mountedRowSet.has(row)) {
-                    row.removeAttribute('data-wbo-pill-row');
+                    if (row.hasAttribute('data-wbo-pill-row')) row.removeAttribute('data-wbo-pill-row');
                     continue;
                 }
                 // Marks the entered group's rows: the group title is parked right above them.
-                row.setAttribute('data-wbo-pill-row', '1');
-                row.classList.toggle('wbo-global-group-collapsed', isolatedCollapsed);
-                row.classList.toggle('wbo-dd-forced-hidden', isolatedCollapsed);
-                row.dataset.wboFoldRowGroup = _activeGlobalPillId;
+                if (row.getAttribute('data-wbo-pill-row') !== '1') row.setAttribute('data-wbo-pill-row', '1');
+                if (row.classList.contains('wbo-global-group-collapsed') !== isolatedCollapsed) {
+                    row.classList.toggle('wbo-global-group-collapsed', isolatedCollapsed);
+                }
+                if (row.classList.contains('wbo-dd-forced-hidden') !== isolatedCollapsed) {
+                    row.classList.toggle('wbo-dd-forced-hidden', isolatedCollapsed);
+                }
+                if (row.dataset.wboFoldRowGroup !== _activeGlobalPillId) row.dataset.wboFoldRowGroup = _activeGlobalPillId;
                 place(row);
             }
             finish();
             return;
         }
-        for (const row of rows) row.removeAttribute('data-wbo-pill-row');
+        if (hasPillRowAttr) {
+            for (const row of rows) {
+                if (row.hasAttribute('data-wbo-pill-row')) row.removeAttribute('data-wbo-pill-row');
+            }
+            hasPillRowAttr = false;
+        }
         // Favorites follow the saved fold state here; the header counts pinned+mounted books too.
         // Recompute the "both pinned and mounted" count from the snapshot and live pins: the classification can
         // lag behind a star click, and then the head lost its 「X 本已全局，位于全局分组」 note.
@@ -724,28 +770,114 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         } catch { /* ignore */ }
     };
 
+    let hasPillRowAttr = false;
     const isRowHiddenForLazyDecor = (row) => (
         row.classList.contains('wbo-global-group-collapsed')
         || row.classList.contains('wbo-dd-forced-hidden')
         || row.classList.contains('wbo-dd-pin-hidden')
     );
+    const pendingHydration = new Set();
+    let hydrateFrame = null;
+    let hydrateGen = 0;
+    let hydrateScrolled = false;
+    function cancelHydration() {
+        hydrateGen += 1;
+        if (hydrateFrame !== null) {
+            if (typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(hydrateFrame);
+            else clearTimeout(hydrateFrame);
+            hydrateFrame = null;
+        }
+        hydrateScrolled = false;
+        pendingHydration.clear();
+    }
+    const decorateHydratedBatch = (batch) => {
+        if (!batch.length) return;
+        batch.forEach(hydrateGlobalRow);
+        ensureSelect2RowsHavePinBtn(resultsList, batch);
+        ensureCurrentCharBadges(batch);
+        capTextBadges(batch);
+        fitBookLabels(resultsList, batch);
+    };
+    const takeViewportHydrationRows = () => {
+        if (!pendingHydration.size || !resultsList.isConnected) return [];
+        const listRect = resultsList.getBoundingClientRect();
+        const top = listRect.top - 160;
+        const bottom = (listRect.height > 0 ? Math.min(listRect.bottom, listRect.top + 520) : listRect.bottom) + 160;
+        const near = [];
+        for (const row of pendingHydration) {
+            if (!row.isConnected || isRowHiddenForLazyDecor(row)) {
+                pendingHydration.delete(row);
+                continue;
+            }
+            const rect = row.getBoundingClientRect();
+            if (rect.height === 0 && rect.top === 0 && rect.bottom === 0) continue;
+            if (rect.bottom >= top && rect.top <= bottom) {
+                pendingHydration.delete(row);
+                near.push(row);
+                if (near.length >= GLOBAL_HYDRATE_BATCH) break;
+            }
+        }
+        return near;
+    };
+    const scheduleHydration = () => {
+        if (!pendingHydration.size || hydrateFrame !== null || !resultsList.isConnected) return;
+        const gen = hydrateGen;
+        const raf = typeof globalThis.requestAnimationFrame === 'function';
+        const run = () => {
+            if (gen !== hydrateGen) return;
+            hydrateFrame = null;
+            if (!dropdownEl.isConnected || !resultsList.isConnected) return cancelHydration();
+            const batch = hydrateScrolled ? takeViewportHydrationRows() : [];
+            hydrateScrolled = false;
+            for (const row of pendingHydration) {
+                if (batch.length >= GLOBAL_HYDRATE_BATCH) break;
+                pendingHydration.delete(row);
+                if (row.isConnected && !isRowHiddenForLazyDecor(row)) batch.push(row);
+            }
+            if (batch.length) {
+                ownFoldMutationDepth += 1;
+                try {
+                    decorateHydratedBatch(batch);
+                    observer.takeRecords();
+                } finally {
+                    ownFoldMutationDepth -= 1;
+                }
+            }
+            scheduleHydration();
+        };
+        hydrateFrame = raf ? globalThis.requestAnimationFrame(run) : setTimeout(run, 16);
+    };
+    const onResultsHydrateScroll = () => {
+        if (!pendingHydration.size) return;
+        hydrateScrolled = true;
+        scheduleHydration();
+    };
+    resultsList.addEventListener('scroll', onResultsHydrateScroll, { passive: true });
     const decorateVisibleRows = (targetRows) => {
+        cancelHydration();
         const visible = [];
         for (const row of targetRows) {
             if (!isRowHiddenForLazyDecor(row)) visible.push(row);
         }
         if (!visible.length) return visible;
-        visible.forEach(hydrateGlobalRow);
-        ensureSelect2RowsHavePinBtn(resultsList, visible);
-        ensureCurrentCharBadges(visible);
-        fitBookLabels(resultsList, visible);
-        return visible;
+        if (visible.length <= GLOBAL_SYNC_DECOR_LIMIT) {
+            decorateHydratedBatch(visible);
+            return visible;
+        }
+        const immediate = visible.slice(0, GLOBAL_SYNC_DECOR_LIMIT);
+        decorateHydratedBatch(immediate);
+        for (let i = GLOBAL_SYNC_DECOR_LIMIT; i < visible.length; i++) {
+            pendingHydration.add(visible[i]);
+        }
+        scheduleHydration();
+        return immediate;
     };
 
     let syncResultsSeq = 0;
     let previousLayout = null;
     const syncResults = (selection = null) => {
         syncResultsSeq += 1;
+        cancelHydration();
         const rows = selection?.initialRows ?? readRows();
         const searching = isGlobalSearching();
         const names = selection?.names ?? readMountedNames();
@@ -754,12 +886,15 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const ordered = reuse ? previousLayout.rows : rows;
         const index = reuse ? previousLayout.index : indexGlobalRows(ordered, sessionActiveGlobals, rowWorldName, searching);
         previousLayout = { rows: ordered, index, names, pill: _activeGlobalPillId, classification: _latestClassification };
+        const isAllPill = _activeGlobalPillId === SPECIAL_GROUPS.ALL;
         for (const row of rows) {
             const name = rowWorldName(row);
-            const meta = _latestClassification.byName.get(name);
             syncRowSelected(row, names.has(name));
-            row.classList.toggle('wbo-dd-pin-hidden', !searching && !sessionActiveGlobals.has(name)
-                && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId));
+            const hideForPin = !searching && !isAllPill && !sessionActiveGlobals.has(name)
+                && !matchesGlobalDropdownGroup(_latestClassification.byName.get(name), _activeGlobalPillId);
+            if (row.classList.contains('wbo-dd-pin-hidden') !== hideForPin) {
+                row.classList.toggle('wbo-dd-pin-hidden', hideForPin);
+            }
         }
         layoutGlobalGroupRows(ordered, searching, rows);
         const group = _activeGlobalPillId === SPECIAL_GROUPS.PINNED
@@ -815,7 +950,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         groupHeading.hidden = !group || searching;
         groupHeading.textContent = groupLabel(group?.id, group?.name || '');
         groupHeading.dataset.wboGroupLabel = groupHeading.textContent;
-        const activeRows = rows.filter((row) => row.dataset.wboPillRow === '1'
+        const activeRows = (!group || searching) ? [] : rows.filter((row) => row.dataset.wboPillRow === '1'
             && !sessionActiveGlobals.has(rowWorldName(row))
             && matchesGlobalDropdownGroup(_latestClassification.byName.get(rowWorldName(row)), _activeGlobalPillId));
         groupHeading.dataset.wboGroupCount = String(activeRows.length);
@@ -840,20 +975,26 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             resultsList.append(empty);
         }
         resultsList.classList.remove('wbo-global-results-collapsed');
-        for (const row of rows) {
-            // 搜索态强制展开（W2）：命中的行永远不带任何折叠/胶囊隐藏类。
-            if (searching) {
-                row.classList.remove('wbo-global-group-collapsed');
-                row.classList.remove('wbo-dd-forced-hidden');
-                row.classList.remove('wbo-dd-pin-hidden');
-                row.style.removeProperty('display');
-                continue;
-            }
-            if (group && !sessionActiveGlobals.has(rowWorldName(row))) row.classList.toggle('wbo-global-group-collapsed', collapsed);
-            if (group && !collapsed && row.dataset.wboPillRow === '1' && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId)) {
-                row.classList.toggle('wbo-dd-forced-hidden', false);
-                row.classList.toggle('wbo-dd-pin-hidden', false);
-                if (row.style.display) row.style.removeProperty('display');
+        if (searching || group) {
+            for (const row of rows) {
+                // 搜索态强制展开（W2）：命中的行永远不带任何折叠/胶囊隐藏类。
+                if (searching) {
+                    row.classList.remove('wbo-global-group-collapsed');
+                    row.classList.remove('wbo-dd-forced-hidden');
+                    row.classList.remove('wbo-dd-pin-hidden');
+                    row.style.removeProperty('display');
+                    continue;
+                }
+                if (group && !sessionActiveGlobals.has(rowWorldName(row))) {
+                    if (row.classList.contains('wbo-global-group-collapsed') !== collapsed) {
+                        row.classList.toggle('wbo-global-group-collapsed', collapsed);
+                    }
+                }
+                if (group && !collapsed && row.dataset.wboPillRow === '1' && matchesGlobalDropdownGroup(_latestClassification?.byName?.get(rowWorldName(row)), _activeGlobalPillId)) {
+                    row.classList.remove('wbo-dd-forced-hidden');
+                    row.classList.remove('wbo-dd-pin-hidden');
+                    if (row.style.display) row.style.removeProperty('display');
+                }
             }
         }
         enforceSelect2GroupOrder(resultsList);
@@ -947,6 +1088,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const fastPath = Boolean(canFastPath && targetHead
             && (groupRows.length > 0 || gid === SPECIAL_GROUPS.PINNED));
         if (fastPath) {
+            cancelHydration();
             ownFoldMutationDepth += 1;
             try {
                 resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
@@ -985,6 +1127,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }, isGlobalSearching);
 
     const refreshResults = () => {
+        cancelHydration();
+        resetGlobalOptionTemplateQuota();
         const beforeSeq = syncResultsSeq;
         if (searchField) searchField.dispatchEvent(new Event('input', { bubbles: true }));
         else inst.trigger?.('query', { term: '' });
@@ -1036,6 +1180,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             ev.stopPropagation();
             const button = ev.target instanceof Element ? ev.target.closest('[data-wbo-pill]') : null;
             if (!button) return;
+            cancelHydration();
             cancelPillScrollRestore();
             ev.preventDefault();
             // Per-pill scroll memory: leaving 文风 at its bottom must not drag 剧情 to the bottom
@@ -1215,6 +1360,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }
 
     const cleanupGlobal = () => {
+        cancelHydration();
+        resultsList.removeEventListener('scroll', onResultsHydrateScroll);
         activeAtOpen.delete(globalSel);
         previousLayout = null;
         globalSel.removeEventListener('change', scheduleMountSync);

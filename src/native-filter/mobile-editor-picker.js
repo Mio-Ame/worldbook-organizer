@@ -570,6 +570,9 @@ export function openMobileEditorPickerSheet() {
         listEl._wboScheduleScrollAffordance?.();
     };
     const characterFits = installCharacterFitQueue(listEl, refitTypography, hostDialogLifecycle.signal);
+    const syncCharacterFitPause = () => {
+        characterFits?.setPaused?.(Boolean(rows?.pending || sectionRowQueues.size > 0));
+    };
     // T2-M: the sticky section heads must use the same effective surface as the book rows,
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
@@ -808,6 +811,7 @@ export function openMobileEditorPickerSheet() {
         const restoreAfterRender = () => {
             restoreViewScroll();
             updateLocalLimitStats();
+            syncCharacterFitPause();
         };
         const pickerBatchSize = isLowMemMobile() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
@@ -850,6 +854,7 @@ export function openMobileEditorPickerSheet() {
             `;
             rows.mount();
             applyPickerListCap(listEl, { search: true });
+            syncCharacterFitPause();
             return;
         }
 
@@ -921,6 +926,7 @@ export function openMobileEditorPickerSheet() {
             // Pinned is a synthetic block and returns before the common tail; it still needs
             // the §44/§46 fit or reopening it keeps the collapsed one-row height.
             applyPickerListCap(listEl, { isolated: true });
+            syncCharacterFitPause();
             restoreViewScroll();
             if (isDiagnosticSnapshotEnabled()) {
                 const favSec = listEl.querySelector('[data-mp-toggle="__pinned__"]')?.closest('.wbo-mp-sec');
@@ -1006,6 +1012,7 @@ export function openMobileEditorPickerSheet() {
         popover._wboRefreshSurface?.();
 
         rows.mount();
+        syncCharacterFitPause();
     };
 
     const selectOptionValue = (val) => {
@@ -1161,6 +1168,7 @@ export function openMobileEditorPickerSheet() {
                     sectionRowQueues.delete(secEl._wboSectionRows);
                     secEl._wboSectionRows = null;
                 }
+                syncCharacterFitPause();
                 secEl.classList.add('is-collapsed');
                 bodyNow?.remove();
             } else {
@@ -1181,6 +1189,7 @@ export function openMobileEditorPickerSheet() {
                             updateLocalLimitStats();
                             sectionRowQueues.delete(secQueue);
                             if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
+                            syncCharacterFitPause();
                         }, { batchSize: secBatchSize, scrollList: listEl });
                         wrap.innerHTML = secQueue.html(books, renderRow);
                         secEl.appendChild(wrap);
@@ -1200,6 +1209,7 @@ export function openMobileEditorPickerSheet() {
                 isolated: activePillId !== SPECIAL_GROUPS.ALL,
                 collapsed: willCollapse,
             });
+            syncCharacterFitPause();
             updateLocalLimitStats();
             scrollAfterToggle(toggleBtn);
             return;

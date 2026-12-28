@@ -15,7 +15,7 @@ function globals(t, values) {
 
 function fixture(t) {
     const frames = new Map(), fonts = new EventTarget(), ac = new AbortController();
-    let id = 0, scroll = 0, resize, disconnected = 0, outerReads = 0;
+    let id = 0, scroll = 0, resize, disconnected = 0, outerReads = 0, rectReads = 0;
     const reads = [];
     const context = { measureText: s => ({ width: s.length * 10 }) };
     globals(t, {
@@ -33,13 +33,13 @@ function fixture(t) {
         const label = { dataset: { wboBookLabel: 'long-book-title-' + i + '（2）' },
             get clientWidth() { reads.push(i); return 90; } };
         return { label, classList: { contains: () => true },
-            getBoundingClientRect: () => ({ top: i * 52 - scroll, bottom: (i + 1) * 52 - scroll }),
+            getBoundingClientRect: () => { rectReads++; return { top: i * 52 - scroll, bottom: (i + 1) * 52 - scroll }; },
             querySelectorAll: selector => selector.includes('book-label') ? [label]
                 : [{ get clientWidth() { outerReads++; return 120; } }] };
     });
     const list = Object.assign(new EventTarget(), {
         isConnected: true, dataset: { wboCharacterLayout: 'double' },
-        getBoundingClientRect: () => ({ top: 0, bottom: 260 }),
+        getBoundingClientRect: () => { rectReads++; return { top: 0, bottom: 260 }; },
         getElementsByClassName: () => rows, contains: row => rows.includes(row),
         querySelectorAll: sel => rows.flatMap(row => row.querySelectorAll(sel)),
     });
@@ -53,15 +53,70 @@ function fixture(t) {
     }
     return { rows, list, frames, reads, queue, fonts, refresh, tick, resize,
         scroll() { scroll = 80 * 52; list.dispatchEvent(new Event('scroll')); },
-        outer: () => outerReads, close: () => ac.abort(), disconnected: () => disconnected };
+        outer: () => outerReads, rects: () => rectReads, resetRects: () => { rectReads = 0; },
+        close: () => ac.abort(), disconnected: () => disconnected };
 }
 
-test('locked double append skips layout reads but still fits labels', t => {
+test('locked double append defers reads to rAF and skips layout reads while fitting labels', t => {
     const f = fixture(t);
     syncMobileEditorCharacterRows(f.list, f.rows.slice(0, 2));
     assert.equal(f.outer(), 0);
+    assert.equal(f.rects(), 0);
+    assert.deepEqual(f.reads, []);
+    assert.equal(f.frames.size, 1);
+    f.tick();
+    assert.equal(f.outer(), 0);
     assert.deepEqual(f.reads, [0, 1]);
     assert.match(f.rows[0].label.textContent, /….*（2）$/);
+});
+
+test('drain pause skips background slicing with zero sync reads, fits on scroll, and resumes on complete', t => {
+    const f = fixture(t);
+    f.queue.setPaused(true);
+    syncMobileEditorCharacterRows(f.list, f.rows.slice(0, 90));
+    assert.equal(f.outer(), 0);
+    assert.equal(f.rects(), 0);
+    assert.deepEqual(f.reads, []);
+    assert.equal(f.frames.size, 0);
+
+    // Scrolling during drain schedules a viewport-only pass without starting background slicing.
+    f.scroll();
+    assert.equal(f.frames.size, 1);
+    f.tick();
+    assert.ok(f.reads.includes(80));
+    assert.ok(f.reads.every(i => i >= 75));
+    assert.equal(f.frames.size, 0);
+
+    // Resuming after drain finishes schedules background slicing for the remaining rows.
+    f.reads.length = 0;
+    f.queue.setPaused(false);
+    assert.equal(f.frames.size, 1);
+    f.tick();
+    assert.equal(f.reads.length, 16);
+    assert.equal(f.frames.size, 1);
+
+    // Cancel drops pending frames and prevents stale callbacks or scroll from leaking work.
+    const stale = f.frames.values().next().value;
+    f.queue.cancel();
+    stale();
+    f.reads.length = 0;
+    f.scroll();
+    assert.equal(f.frames.size, 0);
+    assert.deepEqual(f.reads, []);
+});
+
+test('queued single-layout append defers narrow layout flip to rAF read phase and triggers full refit', t => {
+    const f = fixture(t);
+    f.list.dataset.wboCharacterLayout = 'single';
+    syncMobileEditorCharacterRows(f.list, f.rows.slice(10, 12));
+    assert.equal(f.outer(), 0);
+    assert.equal(f.rects(), 0);
+    assert.deepEqual(f.reads, []);
+    assert.equal(f.list.dataset.wboCharacterLayout, 'single');
+    f.tick();
+    assert.equal(f.list.dataset.wboCharacterLayout, 'double');
+    assert.ok(f.outer() > 0);
+    assert.ok(f.reads.includes(0));
 });
 
 test('estimate and exact fallback preserve maximal prefix and suffix at every width', () => {

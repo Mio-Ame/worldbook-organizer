@@ -248,13 +248,30 @@ function fitBookLabels(root, rows) {
 
 const characterQueues = new WeakMap();
 
+function checkCharacterLayoutFlip(list, rows) {
+    const prev = list.dataset.wboCharacterLayout;
+    if (prev === 'double') return false;
+    const selector = '.wbo-mp-character-row .wbo-mp-row-text';
+    const texts = rows.flatMap(row => [...row.querySelectorAll(selector)]);
+    if (!texts.length) return false;
+    const widths = texts.map(el => el.clientWidth);
+    const layout = widths.some(width => width > 0 && width < 140) ? 'double' : 'single';
+    if (prev !== layout) {
+        list.dataset.wboCharacterLayout = layout;
+        return layout === 'double';
+    }
+    return false;
+}
+
 export function installCharacterFitQueue(list, refit, signal) {
     document.fonts?.addEventListener?.('loadingdone', () => {
         list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
         refit();
     }, { signal });
     if (!list.getElementsByClassName || !globalThis.requestAnimationFrame) return null;
-    const queue = createCharacterFitQueue(list, fitBookLabels, refit, signal);
+    const queue = createCharacterFitQueue(list, fitBookLabels, refit, signal, {
+        checkLayout: checkCharacterLayoutFlip,
+    });
     characterQueues.set(list, queue);
     signal.addEventListener('abort', () => characterQueues.delete(list), { once: true });
     return queue;
@@ -262,6 +279,12 @@ export function installCharacterFitQueue(list, refit, signal) {
 
 function syncMobileEditorCharacterRows(list, rows) {
     const queue = characterQueues.get(list);
+    if (queue && rows) {
+        // Decouple append batches from insertAdjacentHTML: defer layout recheck
+        // and label fitting to the queue's independent rAF read phase.
+        queue.add(rows);
+        return;
+    }
     if (!rows) queue?.cancel();
     if (!rows || list.dataset.wboCharacterLayout !== 'double') {
         const selector = '.wbo-mp-character-row .wbo-mp-row-text';

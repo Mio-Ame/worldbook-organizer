@@ -110,25 +110,24 @@ export function enforceSelect2GroupOrder(list) {
                 .replace(/\s*\(\d+\)\s*$/, '').trim();
             return sectionNameToId.get(label) || '';
         };
-        const blocks = nodes.map((el) => {
-            if (el.classList.contains('select2-results__group')) {
-                const block = [el];
-                for (let next = el.nextElementSibling; next && !isGroupNode(next); next = next.nextElementSibling) {
-                    block.push(next);
-                }
-                return block;
-            }
-            return [el];
-        });
-        const ranked = blocks.map((block, index) => ({ block, index, rank: groupOrderRank(idOf(block[0]), order) }));
+        const ranked = nodes.map((el, index) => ({ el, index, rank: groupOrderRank(idOf(el), order) }));
         const sorted = [...ranked].sort((a, b) => (a.rank === b.rank ? a.index - b.index : a.rank - b.rank));
         if (sorted.every((item, index) => item.index === index)) return false;
+        const blocks = sorted.map((item) => {
+            const head = item.el;
+            if (!head.classList.contains('select2-results__group')) return [head];
+            const block = [head];
+            for (let next = head.nextElementSibling; next && !isGroupNode(next); next = next.nextElementSibling) {
+                block.push(next);
+            }
+            return block;
+        });
         // Inserting every block (in order) before the first current block keeps them contiguous.
         const marker = nodes[0];
-        for (const item of sorted) {
-            for (const el of item.block) list.insertBefore(el, marker);
+        for (const block of blocks) {
+            for (const el of block) list.insertBefore(el, marker);
         }
-        pushDiagTrace(`enh-order:enforced=${sorted.map((item) => idOf(item.block[0]) || '?').join('>')}`);
+        pushDiagTrace(`enh-order:enforced=${sorted.map((item) => idOf(item.el) || '?').join('>')}`);
         return true;
     } catch { return false; }
 }
