@@ -15,6 +15,7 @@ import {
     createSubModal,
     esc,
 } from './panel-window.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
 import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
 import {
@@ -268,7 +269,9 @@ export function openWorldbookDedupModal({
     };
     document.addEventListener('visibilitychange', onDedupVisibilityChange);
 
+    const dedupCheckDomSync = createChunkedDomSync({ batchSize: 90 });
     const cleanupModalState = () => {
+        dedupCheckDomSync.cancel();
         document.removeEventListener('visibilitychange', onDedupVisibilityChange);
         if (refreshTimer) {
             clearTimeout(refreshTimer);
@@ -788,7 +791,18 @@ async function openPairCompareDiff(bookA, bookB) {
         return null;
     }
 
+    let _suggestedCacheResult = null;
+    let _suggestedCacheRejectedSize = -1;
+    let _suggestedCacheMap = null;
+
     function getSuggestedSafeDeletes() {
+        if (
+            _suggestedCacheMap
+            && _suggestedCacheResult === state.result
+            && _suggestedCacheRejectedSize === state.rejectedSuggestions.size
+        ) {
+            return _suggestedCacheMap;
+        }
         const suggested = new Map();
         for (const g of state.result?.exactGroups || []) {
             const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
@@ -800,6 +814,9 @@ async function openPairCompareDiff(bookA, bookB) {
                 suggested.set(name, { keep, bookHash: g.bookHash });
             }
         }
+        _suggestedCacheResult = state.result;
+        _suggestedCacheRejectedSize = state.rejectedSuggestions.size;
+        _suggestedCacheMap = suggested;
         return suggested;
     }
 
@@ -1429,6 +1446,7 @@ async function openPairCompareDiff(bookA, bookB) {
     }
 
     function render({ preserveScroll = false } = {}) {
+        dedupCheckDomSync.cancel();
         const bodyEl = root.querySelector('.wbo-dedup-body');
         const savedScroll = preserveScroll && bodyEl ? bodyEl.scrollTop : 0;
         const savedAnchor = preserveScroll && bodyEl ? captureDedupCardAnchor(bodyEl) : null;
@@ -1568,38 +1586,64 @@ async function openPairCompareDiff(bookA, bookB) {
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
-        const syncDedupDeleteSelectionUi = () => {
+        const syncDedupDeleteSelectionUi = ({ changedBook = null, suggested = null } = {}) => {
             const autoSelectBtn = root.querySelector('[data-dedup-auto-select]');
             if (autoSelectBtn) {
-                const suggested = getSuggestedSafeDeletes();
-                const allSelected = suggested.size > 0 && [...suggested.keys()].every((n) => state.selectedDelete.has(n));
+                const safeSuggested = suggested || getSuggestedSafeDeletes();
+                let allSelected = safeSuggested.size > 0;
+                if (allSelected) {
+                    for (const n of safeSuggested.keys()) {
+                        if (!state.selectedDelete.has(n)) {
+                            allSelected = false;
+                            break;
+                        }
+                    }
+                }
                 autoSelectBtn.classList.toggle('is-active', allSelected);
                 autoSelectBtn.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
                 autoSelectBtn.textContent = allSelected ? '取消全选' : '勾选建议删除项';
             }
-            root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
-                cb.checked = state.selectedDelete.has(cb.value);
-            });
             const footer = root.querySelector('.wbo-dedup-footer');
-            if (!footer) return;
-            const selectedArr = [...state.selectedDelete];
-            if (selectedArr.length === 0) {
-                footer.hidden = true;
-                footer.style.display = 'none';
+            if (footer) {
+                const selectedCount = state.selectedDelete.size;
+                if (selectedCount === 0) {
+                    footer.hidden = true;
+                    footer.style.display = 'none';
+                } else {
+                    footer.hidden = false;
+                    footer.style.display = '';
+                    let riskyCount = 0;
+                    for (const name of state.selectedDelete) {
+                        const m = state.metaMap.get(name) || {};
+                        if (m.isGlobal || m.boundCount > 0) riskyCount += 1;
+                    }
+                    const summary = footer.querySelector('span');
+                    if (summary) {
+                        summary.innerHTML = `已选 <strong>${selectedCount}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
+                    }
+                    const delBtn = footer.querySelector('[data-dedup-exec-del]');
+                    if (delBtn) delBtn.textContent = `删除选中 (${selectedCount})`;
+                }
+            }
+            const applyCheckbox = (cb) => {
+                const nextChecked = state.selectedDelete.has(cb.value);
+                if (cb.checked !== nextChecked) cb.checked = nextChecked;
+            };
+            if (changedBook !== null) {
+                const boxes = root.querySelectorAll('[data-dedup-del-check]');
+                for (const cb of boxes) {
+                    if (cb.value === changedBook) applyCheckbox(cb);
+                }
                 return;
             }
-            footer.hidden = false;
-            footer.style.display = '';
-            const riskyCount = selectedArr.filter((name) => {
-                const m = state.metaMap.get(name) || {};
-                return m.isGlobal || m.boundCount > 0;
-            }).length;
-            const summary = footer.querySelector('span');
-            if (summary) {
-                summary.innerHTML = `已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
-            }
-            const delBtn = footer.querySelector('[data-dedup-exec-del]');
-            if (delBtn) delBtn.textContent = `删除选中 (${selectedArr.length})`;
+            dedupCheckDomSync.sync(
+                root.querySelectorAll('[data-dedup-del-check]'),
+                applyCheckbox,
+                {
+                    scrollHost: root.querySelector('.wbo-dedup-body'),
+                    isActive: () => modal.isConnected,
+                },
+            );
         };
 
         root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
@@ -1608,7 +1652,13 @@ async function openPairCompareDiff(bookA, bookB) {
                 showToast('info', '没有可安全自动勾选的冗余副本');
                 return;
             }
-            const allSelected = [...suggested.keys()].every((n) => state.selectedDelete.has(n));
+            let allSelected = true;
+            for (const n of suggested.keys()) {
+                if (!state.selectedDelete.has(n)) {
+                    allSelected = false;
+                    break;
+                }
+            }
             if (allSelected) {
                 for (const name of suggested.keys()) {
                     state.selectedDelete.delete(name);
@@ -1621,7 +1671,7 @@ async function openPairCompareDiff(bookA, bookB) {
                     state.autoDeleteKeeps.set(name, suggestion);
                 }
             }
-            syncDedupDeleteSelectionUi();
+            syncDedupDeleteSelectionUi({ suggested });
         });
 
         root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
@@ -1629,7 +1679,7 @@ async function openPairCompareDiff(bookA, bookB) {
                 state.autoDeleteKeeps.delete(cb.value);
                 if (cb.checked) state.selectedDelete.add(cb.value);
                 else state.selectedDelete.delete(cb.value);
-                syncDedupDeleteSelectionUi();
+                syncDedupDeleteSelectionUi({ changedBook: cb.value });
             });
         });
 

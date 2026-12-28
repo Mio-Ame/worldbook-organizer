@@ -108,6 +108,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     let aiBookFilterTimer = null;
     let aiBookDomDirty = false;
     const aiBookDomSync = createChunkedDomSync({ batchSize: 90 });
+    const previewProposalDomSync = createChunkedDomSync({ batchSize: 90 });
 
     const renderBookPickRow = (b, checkedSet, isSens) => {
         const checked = checkedSet.has(b.realName) ? 'checked' : '';
@@ -2166,13 +2167,21 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     p.selected = nextChecked;
                 }
             });
+            const targetRows = [];
             previewList.querySelectorAll('.wbo-preview-group-sec').forEach((sec) => {
                 if ((sec.getAttribute('data-preview-group') || '') !== gname) return;
-                sec.querySelectorAll('.wbo-ai-prop-row[data-idx]').forEach((row) => {
-                    const item = currentProposals[Number(row.getAttribute('data-idx'))];
-                    const cb = row.querySelector('.wbo-prop-selected');
-                    if (item && cb instanceof HTMLInputElement) cb.checked = Boolean(item.selected);
-                });
+                sec.querySelectorAll('.wbo-ai-prop-row[data-idx]').forEach((row) => targetRows.push(row));
+            });
+            previewProposalDomSync.sync(targetRows, (row) => {
+                const item = currentProposals[Number(row.getAttribute('data-idx'))];
+                const cb = row.querySelector('.wbo-prop-selected');
+                if (item && cb instanceof HTMLInputElement) {
+                    const nextVal = Boolean(item.selected);
+                    if (cb.checked !== nextVal) cb.checked = nextVal;
+                }
+            }, {
+                scrollHost: previewList,
+                isActive: () => previewList.isConnected,
             });
             target.indeterminate = false;
             const countEl = target.closest('.wbo-preview-group-select-label')?.querySelector('.wbo-preview-group-title small');

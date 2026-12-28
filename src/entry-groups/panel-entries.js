@@ -2,6 +2,7 @@ import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-t
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
+import { createChunkedDomSync } from '../chunked-dom-sync.js';
 import { scrollContentToItem } from '../content-scroll.js';
 import {
     ENTRY_ACTIVATION_MODES,
@@ -243,6 +244,8 @@ export function createEntryView(panel, {
             .map((entry) => entry.uid);
     }
 
+    const entrySelectionDomSync = createChunkedDomSync({ batchSize: 90 });
+
     function syncBatchSelectionUiInPlace(backdrop, uids = []) {
         if (!backdrop) return;
         const changed = new Set(uids.map(String));
@@ -250,7 +253,7 @@ export function createEntryView(panel, {
         const bookCfg = panel.currentBook ? getBookConfigMutable(settings, panel.currentBook) : normalizeBookConfig(null);
         const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
         const isFiltering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
-        backdrop.querySelectorAll('.weg-entry-row[data-weg-entry-row]').forEach((row) => {
+        const applyEntryRow = (row) => {
             if (!(row instanceof HTMLElement)) return;
             const uid = row.getAttribute('data-weg-entry-row') || '';
             if (changed.size > 0 && !changed.has(String(uid))) return;
@@ -261,7 +264,16 @@ export function createEntryView(panel, {
                 check.classList.toggle('is-checked', selected);
                 check.textContent = selected ? '✓' : '';
             }
-        });
+        };
+        const rows = backdrop.querySelectorAll('.weg-entry-row[data-weg-entry-row]');
+        if (changed.size > 0) {
+            rows.forEach(applyEntryRow);
+        } else {
+            entrySelectionDomSync.sync(rows, applyEntryRow, {
+                scrollHost: backdrop.querySelector('.weg-modal-body'),
+                isActive: () => backdrop.isConnected,
+            });
+        }
         backdrop.querySelectorAll('.weg-group-card[data-weg-group-card]').forEach((card) => {
             if (!(card instanceof HTMLElement)) return;
             const gid = card.getAttribute('data-weg-group-card') || '';
