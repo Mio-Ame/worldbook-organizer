@@ -1,3 +1,4 @@
+import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSegmented } from '../interaction-primitives.js';
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-text-editor.js';
 import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
@@ -1216,6 +1217,7 @@ export function createEntryView(panel, {
         const data = state.draft;
 
         const commentInput = panelEl.querySelector('[data-weg-acc-field="comment"]');
+        wireTriggerModeSegmented(panelEl);
         const enabledSwitch = panelEl.querySelector('[data-weg-acc-field="enabled"]');
         const modeSelect = panelEl.querySelector('[data-weg-acc-field="mode"]');
         const posSelect = panelEl.querySelector('[data-weg-acc-field="position"]');
@@ -1232,7 +1234,10 @@ export function createEntryView(panel, {
             enabledSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
             enabledSwitch.classList.toggle('is-on', on);
         }
-        if (modeSelect instanceof HTMLSelectElement) modeSelect.value = String(data.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE);
+        const modeVal = String(data.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE);
+        if (modeSelect instanceof HTMLSelectElement || modeSelect instanceof HTMLInputElement) modeSelect.value = modeVal;
+        const modeSeg = panelEl.querySelector('[data-wbo-trigger-seg]');
+        if (modeSeg instanceof HTMLElement) syncTriggerModeSegmented(modeSeg, modeVal);
         if (posSelect instanceof HTMLSelectElement) posSelect.value = String(data.position ?? WORLD_INFO_POSITION.BEFORE);
         const depthWrap = panelEl.querySelector('[data-weg-acc-depth-wrap]');
         const isAtDepthNow = Number(data.position) === WORLD_INFO_POSITION.AT_DEPTH;
@@ -1312,13 +1317,19 @@ export function createEntryView(panel, {
                 <summary>触发与插入设置</summary>
                 <div class="weg-acc-advanced-fields">
             <div class="weg-acc-meta-grid${isAtDepth ? '' : ' is-no-depth'}">
-                <div class="weg-acc-field">
-                    <label class="weg-field-label" for="weg-acc-mode-${safeId}">触发方式</label>
-                    <select class="weg-select" id="weg-acc-mode-${safeId}" data-weg-acc-field="mode">
-                        <option value="${ENTRY_ACTIVATION_MODES.CONSTANT}">常驻</option>
-                        <option value="${ENTRY_ACTIVATION_MODES.SELECTIVE}">关键词</option>
-                        ${showVectorOption ? `<option value="${ENTRY_ACTIVATION_MODES.VECTORIZED}">向量</option>` : ''}
-                    </select>
+                <div class="weg-acc-field weg-acc-mode-field">
+                    <span class="weg-field-label">触发方式</span>
+                    ${renderTriggerModeSegmented({
+                        value: init.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE,
+                        includeVector: Boolean(showVectorOption),
+                        fieldAttr: `id="weg-acc-mode-${safeId}" data-weg-acc-field="mode"`,
+                        ariaLabel: '触发方式',
+                        values: {
+                            constant: ENTRY_ACTIVATION_MODES.CONSTANT,
+                            selective: ENTRY_ACTIVATION_MODES.SELECTIVE,
+                            vectorized: ENTRY_ACTIVATION_MODES.VECTORIZED,
+                        },
+                    })}
                 </div>
                 <div class="weg-acc-field">
                     <label class="weg-field-label" for="weg-acc-position-${safeId}">插入位置</label>
@@ -1496,7 +1507,7 @@ export function createEntryView(panel, {
                 enabled: enabledSwitch instanceof HTMLElement
                     ? enabledSwitch.getAttribute('aria-checked') === 'true'
                     : init.enabled,
-                mode: modeSelect instanceof HTMLSelectElement ? modeSelect.value : init.mode,
+                mode: (modeSelect instanceof HTMLSelectElement || modeSelect instanceof HTMLInputElement) ? modeSelect.value : init.mode,
                 position: nextPos,
                 depth: nextDepth,
                 order: nextOrder,

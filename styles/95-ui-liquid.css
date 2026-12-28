@@ -211,7 +211,7 @@
     content: none !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
+    .wbo-modal-header, .wbo-diffview-topbar
 ),
 .wbo-modal.wbo-ui-liquid[data-wbo-palette="host"] .wbo-modal-header {
     background: var(--wbo-liquid-header-bg) var(--wbo-liquid-shell-bg) !important;
@@ -228,11 +228,11 @@
     box-shadow: none !important;
 }
 .wbo-modal.wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
+    .wbo-modal-header, .wbo-diffview-topbar
 ),
 .wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top,
 body.no-blur .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
+    .wbo-modal-header, .wbo-diffview-topbar
 ) {
     background: var(--wbo-liquid-header-bg) var(--wbo-liquid-canvas-base) !important;
     border-bottom: 1px solid color-mix(in srgb, var(--wbo-liquid-hairline) 46%, transparent) !important;
@@ -241,7 +241,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
     color: var(--wbo-liquid-title-ink);
 }
-.wbo-modal.wbo-ui-liquid :is(.wbo-modal-title, .wbo-diffview-title-text, .wbo-stitch-fs-title, .wbo-dedup-title) {
+.wbo-modal.wbo-ui-liquid :is(.wbo-modal-title, .wbo-diffview-title-text, .wbo-dedup-title) {
     color: var(--wbo-liquid-title-ink) !important;
 }
 .wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-win-chrome {
@@ -264,7 +264,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     box-shadow: none !important;
 }
 .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-stitch-win-chrome
+    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
 ) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-modal-minimize-btn, button.wbo-modal-settings-btn, button.wbo-modal-fullscreen-btn, button.wbo-mgr-floating-tools-btn, button.wbo-stitch-win-close, button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chrome-btn, button.wbo-stitch-toolbox-btn),
 .wbo-es-overlay .wbo-modal.wbo-ui-liquid .wbo-modal-header .wbo-modal-close,
 .wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max {
@@ -276,7 +276,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     transition: background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
 .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-stitch-win-chrome
+    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
 ) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-modal-minimize-btn, button.wbo-modal-settings-btn, button.wbo-modal-fullscreen-btn, button.wbo-mgr-floating-tools-btn, button.wbo-stitch-win-close, button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chrome-btn, button.wbo-stitch-toolbox-btn):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
 .wbo-es-overlay .wbo-modal.wbo-ui-liquid .wbo-modal-header .wbo-modal-close:is(:hover, :active, :focus-visible),
 .wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max:is(:hover, :active, :focus-visible, .is-active) {
@@ -287,7 +287,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 @media (pointer: coarse) {
     .wbo-modal.wbo-ui-liquid :is(
-        .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-stitch-win-chrome
+        .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
     ) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-modal-minimize-btn, button.wbo-modal-settings-btn, button.wbo-modal-fullscreen-btn, button.wbo-mgr-floating-tools-btn, button.wbo-stitch-win-close, button.wbo-mgr-tools-menu-trigger) {
         aspect-ratio: 1 / 1;
         min-width: 34px;
@@ -296,7 +296,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     }
 }
 .wbo-modal.wbo-ui-liquid :is(
-    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar, .wbo-stitch-win-chrome
+    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
 ) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-stitch-win-close):active {
     transform: scale(0.94);
 }
@@ -1240,7 +1240,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
             --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 82%), transparent);
         }
         body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal),
-        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) :is(.wbo-modal-header, .wbo-stitch-win-chrome, .wbo-diffview-topbar, .wbo-stitch-fs-topbar),
+        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) :is(.wbo-modal-header, .wbo-stitch-win-chrome, .wbo-diffview-topbar),
         body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) .wbo-mgr-floating-tools,
         body:not(.no-blur) :is(.wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
             backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
@@ -1261,7 +1261,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
         -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
     }
-    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"] :is(.wbo-modal-header, .wbo-stitch-win-chrome, .wbo-diffview-topbar, .wbo-stitch-fs-topbar),
+    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"] :is(.wbo-modal-header, .wbo-stitch-win-chrome, .wbo-diffview-topbar),
     body:not(.no-blur) :is(.wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid[data-wbo-ios-blur="on"] {
         backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
         -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
@@ -1278,7 +1278,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
             -webkit-backdrop-filter: none !important;
         }
         .wbo-modal.wbo-ui-liquid:not([data-wbo-ios-blur="on"]) :is(
-            .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
+            .wbo-modal-header, .wbo-diffview-topbar
         ),
         .wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
             background: var(--wbo-liquid-header-bg) var(--wbo-liquid-canvas-base) !important;
@@ -1399,9 +1399,20 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 }
 
 /* Fullscreen text editors: eliminate box-in-box chrome in liquid mode */
-.wbo-modal.wbo-ui-liquid:is(.wbo-fullscreen-editor-modal, .wbo-stitch-fs-modal) textarea:is(.wbo-fse-textarea, .wbo-stitch-fs-textarea) {
+.wbo-modal.wbo-ui-liquid.wbo-fullscreen-editor-modal textarea.wbo-fse-textarea {
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
+    box-shadow: none !important;
+}
+
+/* Unified trigger mode segmented track in liquid glass */
+.wbo-modal.wbo-ui-liquid .wbo-trigger-seg {
+    background: var(--wbo-liquid-seg-track) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-trigger-seg.has-seg-indicator > button.wbo-trigger-seg-btn {
+    background: transparent !important;
+    border-color: transparent !important;
     box-shadow: none !important;
 }

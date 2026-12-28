@@ -2822,7 +2822,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-ie-compact-row {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: minmax(112px, 1.5fr) minmax(56px, 0.75fr) minmax(56px, 0.75fr);
+    grid-template-columns: minmax(136px, 1.8fr) minmax(52px, 0.7fr) minmax(52px, 0.7fr);
     align-items: center;
     gap: 6px 8px;
     width: 100%;
@@ -3314,34 +3314,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden !important;
 }
 
-.wbo-stitch-fs-shell {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    flex: 1 1 auto;
-    min-height: 0;
-    padding: 0;
-    box-sizing: border-box;
-    color: var(--wbo-st-fg);
-}
-
-.wbo-stitch-fs-close {
-    position: relative;
-    width: 30px !important;
-    height: 30px !important;
-    border-radius: 50% !important;
-}
-
-.wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
-    margin-inline-start: 4px !important;
-}
-
-@media (max-width: 767px), (pointer: coarse) {
-    .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
-        margin-inline-start: 6px !important;
-    }
-}
-
 @media (max-width: 767px) {
     .wbo-stitch-fs-modal:not(.is-resized) {
         width: 100vw !important;
@@ -3353,62 +3325,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         border-radius: 0 !important;
         border: 0 !important;
     }
-
-    .wbo-stitch-fs-shell {
-        padding: 0;
-        padding-bottom: max(0px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    }
-}
-
-.wbo-stitch-fs-topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex: 0 0 auto;
-    padding: 8px 12px;
-    border-radius: 0;
-    border: 0;
-    border-bottom: 1px solid var(--wbo-st-border, #D4D3CE);
-    background: var(--wbo-st-card-on, #F8F8F6);
-}
-
-.wbo-stitch-fs-title {
-    display: block;
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 13.5px;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.wbo-stitch-fs-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: 0 0 auto;
-    flex-shrink: 0;
-    white-space: nowrap;
-}
-
-.wbo-stitch-fs-textarea {
-    flex: 1 1 auto;
-    min-height: 0;
-    width: 100%;
-    border-radius: 0 !important;
-    border: 0 !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: var(--wbo-st-fg, #1E2024);
-    font-family: inherit;
-    font-size: 13.5px;
-    line-height: 1.65;
-    padding: 14px 16px !important;
-    resize: none;
-    outline: none;
-    box-sizing: border-box;
 }
 
 .wbo-stitch-ie-adv {
@@ -7888,7 +7804,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 @media (min-width: 768px) {
     .wbo-stitch-inline-textarea,
     .wbo-stitch-inline-preview,
-    .wbo-stitch-fs-textarea,
     .wbo-modal .wbo-diffview-root .wbo-diffview-editor-stage :is(.wbo-diffview-textarea, .wbo-diffview-backdrop),
     .wbo-diffview-line {
         font-size: var(--wbo-reading-font-size, clamp(13px, var(--mainFontSize, 14px), 18px));

@@ -1938,7 +1938,7 @@
 .wbo-diffview-textarea,
 .wbo-mp-list,
 .wbo-stitch-inline-textarea,
-.wbo-stitch-fs-textarea {
+.wbo-fse-textarea {
     overscroll-behavior: contain;
 }
 
@@ -2172,7 +2172,6 @@
 .wbo-diffview-scroll,
 .wbo-diffview-textarea,
 .wbo-stitch-inline-textarea,
-.wbo-stitch-fs-textarea,
 .wbo-mp-list,
 .wbo-groups-list {
     overscroll-behavior: contain;
@@ -4579,4 +4578,66 @@ body.no-blur :is(
         width: 0;
         height: 0;
     }
+}
+
+/* Shared activation/trigger mode segmented control (常驻 / 关键词 / 向量) */
+.wbo-trigger-seg {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--wbo-bg-soft, var(--wbo-surface-2, rgba(0, 0, 0, 0.05)));
+    border: 1px solid var(--wbo-border, rgba(0, 0, 0, 0.12));
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+.wbo-trigger-seg.is-disabled {
+    opacity: 0.6;
+    pointer-events: none;
+}
+.wbo-trigger-seg-btn {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: none;
+    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.wbo-trigger-seg-btn:hover:not(:disabled) {
+    color: var(--wbo-fg);
+}
+.wbo-trigger-seg-btn.is-active {
+    color: var(--wbo-fg);
+    font-weight: 600;
+    background: var(--wbo-surface);
+    border-color: var(--wbo-border-strong, rgba(0, 0, 0, 0.14));
+}
+.wbo-trigger-seg.has-seg-indicator > .wbo-trigger-seg-btn,
+.wbo-trigger-seg.has-seg-indicator > .wbo-trigger-seg-btn.is-active {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+.wbo-eb-dot.is-vec {
+    background: #8b5cf6;
+    box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.20);
 }

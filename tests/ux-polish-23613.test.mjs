@@ -211,11 +211,12 @@ test('entry accordion uses pill toggle and compact blue/green segmented control 
     const src = read('src/entry-accordion.js');
     assert.match(src, /class="wbo-tool-switch wbo-acc-status-switch"/);
     assert.match(src, /data-acc-field="enabled"/);
-    assert.match(src, /class="wbo-acc-mode-seg" role="radiogroup"/);
-    assert.match(src, /<input type="hidden" data-acc-field="mode"/);
-    assert.match(src, /data-acc-mode-opt="blue"[\s\S]*?title="蓝灯 · 常驻"[\s\S]*?<span>常驻<\/span>/);
-    assert.match(src, /data-acc-mode-opt="green"[\s\S]*?title="绿灯 · 关键词"[\s\S]*?<span>关键词<\/span>/);
-    assert.match(src, /syncModeSegUi\(nextMode\);/);
+    const prim = read('src/interaction-primitives.js');
+    assert.match(src, /renderTriggerModeSegmented\([\s\S]*?fieldAttr:\s*'data-acc-field="mode"'[\s\S]*?extraClass:\s*'wbo-acc-mode-seg'/);
+    assert.match(prim, /role="radiogroup"/);
+    assert.match(prim, /label:\s*'常驻'[^}]*title:\s*'蓝灯 · 常驻'/);
+    assert.match(prim, /label:\s*'关键词'[^}]*title:\s*'绿灯 · 关键词'/);
+    assert.match(src, /wireTriggerModeSegmented\(slotEl\);/);
 
     const accCss = read('styles/70-accordion-editor.css');
     assert.match(accCss, /\.wbo-acc-status-switch-text\s*\{\s*white-space:\s*nowrap;\s*flex-shrink:\s*0;/);

@@ -180,6 +180,8 @@ const SEGMENTED_TRACK_SELECTOR = [
     '.wbo-stitch-kind-seg',
     '.wbo-stitch-tools-policy-seg',
     '.wbo-stitch-toolbox-kind-seg',
+    '.wbo-trigger-seg',
+    '.weg-settings-tabs',
     '.wbo-acc-mode-seg',
     '.wbo-import-suffix-mode-group',
 ].join(', ');
@@ -342,4 +344,85 @@ export function syncSegmentedTracks(rootEl) {
             attachSlidingIndicator(el).sync();
         }
     }
+}
+
+/**
+ * Render unified activation/trigger mode segmented control (常驻 / 关键词 [/ 向量]).
+ * Preserves a hidden input carrying `fieldAttr` so existing form readers and change listeners stay compatible.
+ */
+export function renderTriggerModeSegmented({
+    value = 'selective',
+    includeVector = false,
+    fieldAttr = '',
+    disabled = false,
+    ariaLabel = '触发方式',
+    values = { constant: 'constant', selective: 'selective', vectorized: 'vectorized' },
+    extraClass = '',
+} = {}) {
+    const valConst = String(values.constant ?? 'constant');
+    const valSel = String(values.selective ?? 'selective');
+    const valVec = String(values.vectorized ?? 'vectorized');
+    const raw = String(value ?? valSel);
+    const showVec = Boolean(includeVector) || raw === valVec;
+    const resolved = raw === valConst ? valConst : (showVec && raw === valVec ? valVec : valSel);
+    const disAttr = disabled ? ' disabled' : '';
+    const opts = [
+        { val: valConst, label: '常驻', dotClass: 'is-const', title: '蓝灯 · 常驻' },
+        { val: valSel, label: '关键词', dotClass: 'is-key', title: '绿灯 · 关键词' },
+    ];
+    if (showVec) {
+        opts.push({ val: valVec, label: '向量', dotClass: 'is-vec', title: '紫灯 · 向量' });
+    }
+    const cls = ['wbo-trigger-seg', 'wbo-seg-track', showVec ? 'has-vector' : '', disabled ? 'is-disabled' : '', extraClass].filter(Boolean).join(' ');
+    return `<div class="${cls}" role="radiogroup" aria-label="${ariaLabel}" data-wbo-trigger-seg>`
+        + `<input type="hidden" ${fieldAttr} value="${resolved}"${disAttr}>`
+        + opts.map((opt) => {
+            const active = resolved === opt.val;
+            return `<button type="button" class="wbo-trigger-seg-btn${active ? ' is-active' : ''}" data-trigger-seg-opt="${opt.val}" role="radio" aria-checked="${active ? 'true' : 'false'}" title="${opt.title}"${disAttr}>`
+                + `<span class="wbo-eb-dot ${opt.dotClass}" aria-hidden="true"></span><span>${opt.label}</span>`
+                + `</button>`;
+        }).join('')
+        + `</div>`;
+}
+
+export function syncTriggerModeSegmented(segEl, nextValue) {
+    if (!(segEl instanceof HTMLElement)) return;
+    const hidden = segEl.querySelector('input[type="hidden"]');
+    const btns = [...segEl.querySelectorAll('[data-trigger-seg-opt]')];
+    if (!btns.length) return;
+    const targetVal = String(nextValue ?? hidden?.value ?? btns[0].getAttribute('data-trigger-seg-opt') ?? '');
+    const matched = btns.some((b) => b.getAttribute('data-trigger-seg-opt') === targetVal)
+        ? targetVal
+        : (btns[0].getAttribute('data-trigger-seg-opt') || '');
+    if (hidden instanceof HTMLInputElement) hidden.value = matched;
+    for (const btn of btns) {
+        const active = btn.getAttribute('data-trigger-seg-opt') === matched;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    syncSegmentedTracks(segEl.parentElement || segEl);
+}
+
+export function wireTriggerModeSegmented(rootEl, { onChange } = {}) {
+    if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+    const segs = [...rootEl.querySelectorAll('[data-wbo-trigger-seg]')];
+    for (const seg of segs) {
+        if (seg.dataset.wboTriggerBound === '1') continue;
+        seg.dataset.wboTriggerBound = '1';
+        const hidden = seg.querySelector('input[type="hidden"]');
+        const btns = [...seg.querySelectorAll('[data-trigger-seg-opt]')];
+        for (const btn of btns) {
+            btn.addEventListener('click', () => {
+                if (btn.disabled || seg.classList.contains('is-disabled')) return;
+                const nextVal = btn.getAttribute('data-trigger-seg-opt') || '';
+                if (hidden instanceof HTMLInputElement && hidden.value === nextVal) return;
+                syncTriggerModeSegmented(seg, nextVal);
+                if (hidden instanceof HTMLInputElement) {
+                    hidden.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                onChange?.(nextVal, seg, hidden);
+            });
+        }
+    }
+    if (segs.length) syncSegmentedTracks(rootEl);
 }

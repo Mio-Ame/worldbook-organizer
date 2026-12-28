@@ -3662,3 +3662,154 @@
         height: 0;
     }
 }
+
+/* Unified trigger mode segmented control inside Entry Groups accordion */
+.weg-acc-mode-field .wbo-trigger-seg {
+    width: 100%;
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 999px;
+    background: var(--weg-bg-subtle, rgba(0, 0, 0, 0.05));
+    border: 1px solid var(--weg-border, rgba(0, 0, 0, 0.12));
+    box-sizing: border-box;
+    min-width: 0;
+}
+.weg-acc-mode-field .wbo-trigger-seg-btn {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--weg-text-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.weg-acc-mode-field .wbo-trigger-seg-btn.is-active {
+    color: var(--weg-text);
+    font-weight: 600;
+    background: var(--weg-surface);
+    border-color: var(--weg-border-strong, rgba(0, 0, 0, 0.14));
+}
+.weg-acc-mode-field .wbo-trigger-seg.has-seg-indicator > .wbo-trigger-seg-btn,
+.weg-acc-mode-field .wbo-trigger-seg.has-seg-indicator > .wbo-trigger-seg-btn.is-active {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+.weg-acc-mode-field .wbo-eb-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+.weg-acc-mode-field .wbo-eb-dot.is-const { background: #3b82f6; }
+.weg-acc-mode-field .wbo-eb-dot.is-key { background: #22c55e; }
+.weg-acc-mode-field .wbo-eb-dot.is-vec { background: #8b5cf6; }
+
+/* Entry Groups settings appearance controls aligned with main Settings */
+.weg-setting-row.weg-setting-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+}
+.weg-appearance-seg {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--weg-bg-subtle, rgba(0, 0, 0, 0.06));
+    border: 1px solid var(--weg-border, rgba(0, 0, 0, 0.10));
+}
+.weg-appearance-seg > .wbo-mode-chip {
+    position: relative;
+    z-index: 1;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--weg-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.weg-appearance-seg > .wbo-mode-chip.is-active {
+    color: var(--weg-text);
+    font-weight: 600;
+    background: var(--weg-surface);
+}
+.weg-appearance-seg.has-seg-indicator > .wbo-mode-chip,
+.weg-appearance-seg.has-seg-indicator > .wbo-mode-chip.is-active {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+.weg-liquid-sync-note {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--weg-bg-subtle, rgba(0, 0, 0, 0.04));
+    border: 1px solid var(--weg-border, rgba(0, 0, 0, 0.08));
+    color: var(--weg-text-muted);
+    font-size: 12px;
+    line-height: 1.45;
+}
+.weg-palette-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 6px;
+}
+.weg-palette-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--weg-border, rgba(0, 0, 0, 0.12));
+    background: var(--weg-surface);
+    color: var(--weg-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+.weg-palette-chip.is-active {
+    border-color: var(--weg-accent);
+    background: var(--weg-accent-soft, rgba(59, 130, 246, 0.10));
+    color: var(--weg-accent);
+    font-weight: 600;
+}
+.weg-palette-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    border: 1px solid rgba(0, 0, 0, 0.14);
+}
+.weg-palette-dot.is-follow { background: linear-gradient(135deg, #4b6584, #c5d0dc); }
+.weg-palette-dot.is-paper { background: #3f4b5b; }
+.weg-palette-dot.is-ink { background: #3b6b7c; }
+.weg-palette-dot.is-warm { background: #b46d2c; }
+.weg-palette-dot.is-sakura { background: #cc6b90; }
+.weg-palette-dot.is-host { background: linear-gradient(135deg, #6b7280, #d1d5db); }

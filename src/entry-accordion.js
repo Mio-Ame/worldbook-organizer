@@ -1,4 +1,5 @@
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
+import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
  * Worldbook Organizer — Shared Multi-Open Accordion Entry List & Inline Editor.
  *
@@ -562,15 +563,14 @@ export function mountEntryAccordion(
                                     <span class="wbo-switch-track" aria-hidden="true"></span>
                                     <span class="wbo-acc-status-switch-text">启用</span>
                                 </label>
-                                <div class="wbo-acc-mode-seg" role="radiogroup" aria-label="触发灯模式">
-                                    <input type="hidden" data-acc-field="mode" value="${entry.constant ? 'blue' : 'green'}">
-                                    <button type="button" class="wbo-acc-mode-btn${entry.constant ? ' is-active' : ''}" data-acc-mode-opt="blue" role="radio" aria-checked="${entry.constant ? 'true' : 'false'}" title="蓝灯 · 常驻">
-                                        <span class="wbo-eb-dot is-const" aria-hidden="true"></span><span>常驻</span>
-                                    </button>
-                                    <button type="button" class="wbo-acc-mode-btn${!entry.constant ? ' is-active' : ''}" data-acc-mode-opt="green" role="radio" aria-checked="${!entry.constant ? 'true' : 'false'}" title="绿灯 · 关键词">
-                                        <span class="wbo-eb-dot is-key" aria-hidden="true"></span><span>关键词</span>
-                                    </button>
-                                </div>
+                                ${renderTriggerModeSegmented({
+                                    value: entry.constant ? 'blue' : (entry.vectorized ? 'vectorized' : 'green'),
+                                    includeVector: Boolean(entry.vectorized),
+                                    fieldAttr: 'data-acc-field="mode"',
+                                    ariaLabel: '触发灯模式',
+                                    values: { constant: 'blue', selective: 'green', vectorized: 'vectorized' },
+                                    extraClass: 'wbo-acc-mode-seg',
+                                })}
                             </div>
                         </div>
                         <div class="wbo-ee-row-2col">
@@ -1009,8 +1009,8 @@ export function mountEntryAccordion(
             comment: commentInput instanceof HTMLInputElement ? commentInput.value : String(entry.comment ?? ''),
             enabled: enabledCb instanceof HTMLInputElement ? enabledCb.checked : !entry.disable,
             mode: (modeSelect instanceof HTMLSelectElement || modeSelect instanceof HTMLInputElement)
-                ? (modeSelect.value === 'blue' ? 'blue' : 'green')
-                : (entry.constant ? 'blue' : 'green'),
+                ? (modeSelect.value === 'blue' ? 'blue' : (modeSelect.value === 'vectorized' ? 'vectorized' : 'green'))
+                : (entry.constant ? 'blue' : (entry.vectorized ? 'vectorized' : 'green')),
             key: keysInput instanceof HTMLInputElement ? keysInput.value : (entry.key || []).join(', '),
             keysecondary: keys2Input instanceof HTMLInputElement ? keys2Input.value : (entry.keysecondary || []).join(', '),
             position: posSelect instanceof HTMLSelectElement ? posSelect.value : String(entry.position ?? 0),
@@ -1045,26 +1045,13 @@ export function mountEntryAccordion(
             el?.addEventListener('input', syncSaveState);
             el?.addEventListener('change', syncSaveState);
         }
-        const modeOptBtns = [...slotEl.querySelectorAll('[data-acc-mode-opt]')];
+        const modeSegEl = slotEl.querySelector('[data-wbo-trigger-seg]');
         const syncModeSegUi = (nextMode) => {
-            const resolved = nextMode === 'blue' ? 'blue' : 'green';
-            if (modeSelect instanceof HTMLInputElement || modeSelect instanceof HTMLSelectElement) {
-                modeSelect.value = resolved;
-            }
-            for (const btn of modeOptBtns) {
-                const active = btn.getAttribute('data-acc-mode-opt') === resolved;
-                btn.classList.toggle('is-active', active);
-                btn.setAttribute('aria-checked', active ? 'true' : 'false');
-            }
+            const resolved = nextMode === 'blue' ? 'blue' : (nextMode === 'vectorized' ? 'vectorized' : 'green');
+            if (modeSegEl instanceof HTMLElement) syncTriggerModeSegmented(modeSegEl, resolved);
+            else if (modeSelect instanceof HTMLInputElement || modeSelect instanceof HTMLSelectElement) modeSelect.value = resolved;
         };
-        for (const btn of modeOptBtns) {
-            btn.addEventListener('click', () => {
-                const nextMode = btn.getAttribute('data-acc-mode-opt') === 'blue' ? 'blue' : 'green';
-                if ((modeSelect?.value || '') === nextMode) return;
-                syncModeSegUi(nextMode);
-                modeSelect?.dispatchEvent(new Event('change', { bubbles: true }));
-            });
-        }
+        wireTriggerModeSegmented(slotEl);
         modeSelect?.addEventListener('change', () => syncModeSegUi(modeSelect.value));
 
         const syncMonoUi = (monoOn) => {

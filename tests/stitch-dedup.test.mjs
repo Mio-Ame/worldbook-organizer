@@ -980,10 +980,10 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.ok(fsModal, 'clicking 放大编辑 mounts the non-modal floating editor window');
             assert.ok(fsModal.closest('.wbo-modal-overlay.wbo-floating-overlay'), 'editor window joins the non-modal floating window system');
             assert.equal(fsModal.querySelector('.wbo-stitch-fs-overlay'), null, 'no full-screen intercepting overlay is built');
-            const fsTa = fsModal.querySelector('[data-fs-textarea]');
+            const fsTa = fsModal.querySelector('[data-fse-textarea]');
             assert.ok(fsTa, 'editor window renders a full-height textarea');
             fsTa.value = '全屏编辑后的正文';
-            fsModal.querySelector('[data-fs-close]').click();
+            fsModal.querySelector('.wbo-modal-close').click();
             assert.equal(dom.doc.querySelector('.wbo-stitch-fs-modal'), null, '关闭 removes the editor window');
             assert.equal(inlinePanel.querySelector('[data-ie-field="content"]')?.value, '全屏编辑后的正文', 'edits sync back to inline textarea');
 
@@ -1584,10 +1584,10 @@ test('Phase 6 regression: disabled entry syntax jump/fullscreen, compare filter 
 
         const fsModal = dom.doc.querySelector('.wbo-stitch-fs-modal');
         assert.ok(fsModal, '放大编辑 on disabled entry opens fullscreen editor without ReferenceError');
-        const fsTa = fsModal.querySelector('[data-fs-textarea]');
+        const fsTa = fsModal.querySelector('[data-fse-textarea]');
         assert.ok(fsTa);
         fsTa.value = '修复后的正文';
-        fsModal.querySelector('[data-fs-close]').click();
+        fsModal.querySelector('.wbo-modal-close').click();
         assert.equal(dom.doc.querySelector('.wbo-stitch-fs-modal'), null);
         assert.equal(
             stitchHandle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="1"] [data-ie-field="content"]')?.value,

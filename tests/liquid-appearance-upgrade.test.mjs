@@ -138,8 +138,7 @@ test('6. Round-2 7-item UI polish contracts (orbs, subtitles, seg track, flat fu
     assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\[data-fse-stats\]\s*\{[^}]*flex-shrink:\s*0;/);
     assert.match(baseCss, /\.wbo-fse-body\s*\{[^}]*padding:\s*0\s*!important;/);
     assert.match(baseCss, /\.wbo-fse-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
-    assert.match(stitchCss, /\.wbo-stitch-fs-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
-    assert.match(liquidCss, /\.wbo-fullscreen-editor-modal,\s*\.wbo-stitch-fs-modal\)\s*textarea:is\(\.wbo-fse-textarea,\s*\.wbo-stitch-fs-textarea\)/);
+    assert.match(liquidCss, /\.wbo-fullscreen-editor-modal\s+textarea\.wbo-fse-textarea/);
 
     // 5. Ghost header icon buttons in base & liquid CSS + no vertical close divider
     assert.match(baseCss, /\.wbo-modal-header\s+\.wbo-mgr-floating-tools-btn\s*\{[^}]*background:\s*transparent\s*!important;/);
@@ -272,4 +271,43 @@ test('8. Round-4 common-layer polish contracts (neutral create/nav, 3-col row, n
     assert.match(liquidCss, /#wbo-mgr-pills\s*>\s*button\.wbo-pill\.is-active\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
     assert.match(repCss, /button\[data-wbo-replace-confirm\]\s*\{[^}]*background:\s*var\(--wbo-accent\)\s*!important;/);
     assert.doesNotMatch(stitchCss, /background:\s*rgba\(24,\s*26,\s*31,\s*0\.28\);/);
+});
+
+test('9. Cross-module consolidation (shared fullscreen editor, unified trigger seg, entry-groups appearance alignment)', () => {
+    const fseJs = fs.readFileSync(new URL('../src/fullscreen-text-editor.js', import.meta.url), 'utf8');
+    const stitchJs = fs.readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+    const diffJs = fs.readFileSync(new URL('../src/panel-stitch-diff.js', import.meta.url), 'utf8');
+    const accordionJs = fs.readFileSync(new URL('../src/entry-accordion.js', import.meta.url), 'utf8');
+    const egEntriesJs = fs.readFileSync(new URL('../src/entry-groups/panel-entries.js', import.meta.url), 'utf8');
+    const egSettingsJs = fs.readFileSync(new URL('../src/entry-groups/panel-settings-view.js', import.meta.url), 'utf8');
+    const interactionJs = fs.readFileSync(new URL('../src/interaction-primitives.js', import.meta.url), 'utf8');
+    const stitchCss = fs.readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+
+    // 1. Stitch fullscreen editor consolidated into shared openFullscreenTextEditor
+    assert.match(fseJs, /floating\s*=\s*false/);
+    assert.match(stitchJs, /openFullscreenTextEditor\(\{/);
+    assert.doesNotMatch(stitchJs, /wbo-stitch-fs-shell/);
+    assert.doesNotMatch(stitchCss, /\.wbo-stitch-fs-shell\s*\{/);
+    assert.doesNotMatch(stitchCss, /\.wbo-stitch-fs-topbar\s*\{/);
+
+    // 2. Unified trigger mode segmented control across all 4 modules (with vector support)
+    assert.match(interactionJs, /export function renderTriggerModeSegmented/);
+    assert.match(interactionJs, /'\.wbo-trigger-seg'/);
+    assert.match(accordionJs, /renderTriggerModeSegmented\(/);
+    assert.match(egEntriesJs, /renderTriggerModeSegmented\(/);
+    assert.doesNotMatch(egEntriesJs, /<select[^>]*data-weg-acc-field="mode"/);
+    assert.match(stitchJs, /renderTriggerModeSegmented\(/);
+    assert.doesNotMatch(stitchJs, /<select[^>]*data-ie-field="constant"/);
+    assert.doesNotMatch(stitchJs, /<select[^>]*data-new-entry-trigger/);
+    assert.match(diffJs, /renderTriggerModeSegmented\(/);
+    assert.doesNotMatch(diffJs, /<select[^>]*data-diff-field="\$\{side\}:constant"/);
+
+    // 3. Entry-groups settings appearance upgraded from legacy <select> to seg slider + swatch chips + liquid sync note
+    assert.doesNotMatch(egSettingsJs, /<select[^>]*id="weg-set-palette"/);
+    assert.doesNotMatch(egSettingsJs, /<select[^>]*id="weg-set-colormode"/);
+    assert.match(egSettingsJs, /id="weg-set-palette"/);
+    assert.match(egSettingsJs, /id="weg-set-colormode"/);
+    assert.match(egSettingsJs, /class="wbo-mode-chips wbo-seg-track weg-appearance-seg"/);
+    assert.match(egSettingsJs, /class="weg-palette-grid"/);
+    assert.match(egSettingsJs, /weg-liquid-sync-note/);
 });

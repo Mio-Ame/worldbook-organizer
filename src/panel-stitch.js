@@ -1,4 +1,4 @@
-import { syncSegmentedTracks } from './interaction-primitives.js';
+import { renderTriggerModeSegmented, syncSegmentedTracks, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
  * Independent Dual-Pane Worldbook / Preset Stitch Workbench (`src/panel-stitch.js`).
  * - Zero bulky header title and zero cross-module tabs; `×` closes back to manager.
@@ -23,7 +23,7 @@ import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } 
 import { isLowMemMobile } from './core/env.js';
 import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 import { triggerBlobDownload } from './download-url.js';
-import { FULLSCREEN_EXPAND_SVG } from './fullscreen-text-editor.js';
+import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
 
 import {
     _callbacks,
@@ -5558,13 +5558,16 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                                 </label>
                             ` : `
                                 <div class="wbo-stitch-ie-compact-row">
-                                    <label class="wbo-diffview-field is-trigger">
+                                    <div class="wbo-diffview-field is-trigger">
                                         <span>触发</span>
-                                        <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
-                                            <option value="1"${dConst ? ' selected' : ''}>常驻</option>
-                                            <option value="0"${!dConst ? ' selected' : ''}>关键词</option>
-                                        </select>
-                                    </label>
+                                        ${renderTriggerModeSegmented({
+                                            value: dConst ? '1' : '0',
+                                            fieldAttr: 'data-ie-field="constant"',
+                                            disabled: isVirtualSide(side),
+                                            ariaLabel: '触发方式',
+                                            values: { constant: '1', selective: '0' },
+                                        })}
+                                    </div>
                                     <label class="wbo-diffview-field is-num">
                                         <span>深度</span>
                                         <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
@@ -5853,10 +5856,12 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                             <option value="assistant">Assistant</option>
                         </select>
                     ` : `
-                        <select class="wbo-select wbo-stitch-policy-select" data-new-entry-trigger>
-                            <option value="constant">常驻</option>
-                            <option value="selective">关键词</option>
-                        </select>
+                        ${renderTriggerModeSegmented({
+                            value: 'constant',
+                            fieldAttr: 'data-new-entry-trigger',
+                            ariaLabel: '触发方式',
+                            values: { constant: 'constant', selective: 'selective' },
+                        })}
                     `}
                 </div>
                 ${kind === 'worldbook' ? `
@@ -6443,113 +6448,76 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         );
         const inlineTa = panel.querySelector('[data-ie-field="content"]');
         const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '全屏编辑';
-        let fsOverlay = null;
-        let fsTa = null;
-        let fsClosed = false;
-        const onEsc = (ev) => {
-            if (ev.key === 'Escape') {
-                ev.preventDefault();
-                ev.stopPropagation();
-                closeFs();
-            }
-        };
-        const cleanupFs = () => {
-            if (fsClosed) return;
-            fsClosed = true;
-            activeFullscreenDisposers.delete(closeFs);
-            document.removeEventListener('keydown', onEsc, true);
+        const initialContent = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
+        let closeHandle = null;
+
+        const syncBackToInline = (val, markDirty) => {
             if (!isOriginActiveOnSide()) return;
             const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
             const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
-            if (liveTa && fsTa) liveTa.value = fsTa.value;
-            syncInlineSaveBtn(livePanel || panel, Boolean(state.draftEdits.get(dKey)?.dirty));
-        };
-        const closeFs = () => {
-            cleanupFs();
-            if (fsOverlay) closeSubModal({ overlay: fsOverlay });
-        };
-        // 真正非模态：与主面板/缝合面板同一套浮窗体系（可拖动、可缩放、点击置顶，背后仍可操作）
-        const created = createSubModal('', `
-            <div class="wbo-stitch-fs-shell" data-stitch-fs-shell>
-                <div class="wbo-stitch-fs-topbar" data-wbo-drag-handle title="按住顶栏空白处拖动窗口">
-                    <span class="wbo-stitch-fs-title" title="${esc(titleVal)}">${esc(titleVal)}</span>
-                    <div class="wbo-stitch-fs-actions">
-                        <button type="button" class="wbo-stitch-chip-btn is-primary" data-fs-save${originIsVirtual ? ' disabled title="临时载入的 JSON 只读"' : ''}>保存</button>
-                        <button type="button" class="wbo-icon-btn wbo-stitch-fs-close" data-fs-close aria-label="关闭">${CLOSE_SVG}</button>
-                    </div>
-                </div>
-                <textarea class="wbo-stitch-fs-textarea" data-fs-textarea spellcheck="false"></textarea>
-            </div>
-        `, {
-            stack: true,
-            floating: true,
-            windowClass: 'wbo-stitch-fs-modal',
-            desktopWindowId: 'expanded-editor',
-            onCleanup: cleanupFs,
-        });
-        fsOverlay = created?.overlay || null;
-        const fsModal = created?.modal || null;
-        if (!fsModal) return;
-        activeFullscreenDisposers.add(closeFs);
-        fsModal.querySelector('.wbo-modal-header')?.classList.add('wbo-stitch-hidden-header');
-        fsTa = fsModal.querySelector('[data-fs-textarea]');
-        if (fsTa) {
-            fsTa.value = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
-            fsTa.readOnly = originIsVirtual;
-            fsTa.disabled = originIsVirtual;
-        }
-        const fsSaveBtn = fsModal.querySelector('[data-fs-save]');
-        if (fsSaveBtn instanceof HTMLButtonElement) fsSaveBtn.disabled = originIsVirtual;
-        document.addEventListener('keydown', onEsc, true);
-        fsTa?.addEventListener('input', () => {
-            if (originIsVirtual || !isOriginActiveOnSide()) return;
-            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
-            const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
-            if (liveTa) liveTa.value = fsTa.value;
-            const prevDraft = state.draftEdits.get(dKey) || {};
-            state.draftEdits.set(dKey, {
-                ...prevDraft,
-                side,
-                kind: originKind,
-                targetName: originTarget,
-                uid: originUid,
-                content: fsTa.value,
-                dirty: true,
-            });
-            syncInlineSaveBtn(livePanel || panel, true);
-        });
-        fsModal.querySelector('[data-fs-close]')?.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            closeFs();
-        });
-        fsModal.querySelector('[data-fs-save]')?.addEventListener('click', async (ev) => {
-            ev.stopPropagation();
-            if (disposed || originIsVirtual) return;
-            if (isOriginActiveOnSide()) {
-                const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`) || panel;
-                const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
-                if (liveTa && fsTa) liveTa.value = fsTa.value;
-                const ok = await saveInlineEntryFields(side, originUid, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: fsTa?.value ?? '' });
-                if (ok) closeFs();
-                return;
+            if (liveTa) liveTa.value = val;
+            if (markDirty && !originIsVirtual) {
+                const prevDraft = state.draftEdits.get(dKey) || {};
+                state.draftEdits.set(dKey, {
+                    ...prevDraft,
+                    side,
+                    kind: originKind,
+                    targetName: originTarget,
+                    uid: originUid,
+                    content: val,
+                    dirty: true,
+                });
             }
-            if (!originTarget || originKind === 'favorites') return;
-            let savedOk = false;
-            await runBusy(async () => {
-                const res = await applyTargetDraftMutation(originKind, originTarget, `修改「${titleVal}」正文`, (draftPayload) => (
-                    applyDraftPatchEntry(originKind, draftPayload, originUid, { content: String(fsTa?.value ?? '') })
-                ));
-                if (!res.ok) {
-                    showToast('error', res.error || '更新草稿失败');
-                    return;
+            syncInlineSaveBtn(livePanel || panel, markDirty ? true : Boolean(state.draftEdits.get(dKey)?.dirty));
+        };
+
+        const created = openFullscreenTextEditor({
+            title: titleVal,
+            value: initialContent,
+            floating: true,
+            desktopWindowId: 'expanded-editor',
+            extraWindowClass: 'wbo-stitch-fs-modal',
+            readOnly: originIsVirtual,
+            readOnlyTitle: '临时载入的 JSON 只读',
+            applyText: '保存',
+            showCancel: false,
+            confirmUnsaved: false,
+            onInput: (val) => {
+                if (originIsVirtual || !isOriginActiveOnSide()) return;
+                syncBackToInline(val, true);
+            },
+            onClose: (val) => {
+                if (closeHandle) activeFullscreenDisposers.delete(closeHandle);
+                syncBackToInline(val, false);
+            },
+            onApply: async (val) => {
+                if (disposed || originIsVirtual) return false;
+                if (isOriginActiveOnSide()) {
+                    const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`) || panel;
+                    const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
+                    if (liveTa) liveTa.value = val;
+                    const ok = await saveInlineEntryFields(side, originUid, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: val });
+                    return ok;
                 }
-                savedOk = true;
-                state.draftEdits.delete(dKey);
-                renderAfterTargetMutation(originKind, originTarget);
-            });
-            if (savedOk) closeFs();
+                if (!originTarget || originKind === 'favorites') return false;
+                let savedOk = false;
+                await runBusy(async () => {
+                    const res = await applyTargetDraftMutation(originKind, originTarget, `修改「${titleVal}」正文`, (draftPayload) => (
+                        applyDraftPatchEntry(originKind, draftPayload, originUid, { content: String(val ?? '') })
+                    ));
+                    if (!res.ok) {
+                        showToast('error', res.error || '更新草稿失败');
+                        return;
+                    }
+                    savedOk = true;
+                    state.draftEdits.delete(dKey);
+                    renderAfterTargetMutation(originKind, originTarget);
+                });
+                return savedOk;
+            },
         });
-        // 打开全屏查看/编辑窗时默认保持阅读态，由用户点击正文区后再进入输入状态
+        closeHandle = created?.close || null;
+        if (closeHandle) activeFullscreenDisposers.add(closeHandle);
     };
 
     const syncInlineSaveBtn = (panelEl, dirty) => {
@@ -6592,7 +6560,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 fieldEl.readOnly = true;
                 return;
             }
-            const evName = fieldEl.tagName === 'SELECT' ? 'change' : 'input';
+            const evName = (fieldEl.tagName === 'SELECT' || fieldEl.type === 'hidden') ? 'change' : 'input';
             fieldEl.addEventListener(evName, () => recordFieldDraft(fieldEl));
             if (fieldEl.getAttribute('data-ie-field') === 'content') {
                 fieldEl.addEventListener('blur', () => {
@@ -6601,6 +6569,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             }
         };
         panel.querySelectorAll('[data-ie-field]').forEach(bindInlineField);
+        wireTriggerModeSegmented(panel);
         const getInlineContent = () => {
             const draftContent = state.draftEdits.get(dKey)?.content;
             if (draftContent !== undefined) return String(draftContent);
@@ -7431,6 +7400,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             refreshPaneDom(side);
             restorePaneScroll(side);
         });
+        wireTriggerModeSegmented(paneEl);
         paneEl.querySelectorAll('[data-create-entry-submit]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const side = btn.getAttribute('data-create-entry-submit');

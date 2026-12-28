@@ -1,3 +1,4 @@
+import { renderTriggerModeSegmented, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
  * Independent full-width "Entry Compare & Diff" modal (`src/panel-stitch-diff.js`).
  * - Top bar: [ 并排对比 | 行级 Diff ], entry title, 上一条 / 下一条, 覆盖/追加, 保存, × 返回.
@@ -996,13 +997,16 @@ export function mountEntryCompareDiffView(root, {
                                 </select>
                             </label>
                         ` : `
-                            <label class="wbo-diffview-field${highlight('constant')}">
+                            <div class="wbo-diffview-field${highlight('constant')}">
                                 <span>触发</span>
-                                <select class="wbo-select wbo-stitch-policy-select" data-diff-field="${side}:constant" ${readOnlyAttr}>
-                                    <option value="1"${draft.constant ? ' selected' : ''}>常驻</option>
-                                    <option value="0"${!draft.constant ? ' selected' : ''}>关键词</option>
-                                </select>
-                            </label>
+                                ${renderTriggerModeSegmented({
+                                    value: draft.constant ? '1' : '0',
+                                    fieldAttr: `data-diff-field="${side}:constant"`,
+                                    disabled: Boolean(readOnlyAttr),
+                                    ariaLabel: '触发方式',
+                                    values: { constant: '1', selective: '0' },
+                                })}
+                            </div>
                         `}
                     </div>
                     <div class="wbo-diffview-field-row">
@@ -1647,6 +1651,7 @@ export function mountEntryCompareDiffView(root, {
         });
 
         // Bind direct inline native field editors + 1:1 scroll sync for inline diff backdrop
+        wireTriggerModeSegmented(root);
         root.querySelectorAll('[data-diff-field]').forEach((el) => {
             const [side, field] = String(el.getAttribute('data-diff-field') || '').split(':');
             const draft = side === 'left' ? state.leftDraft : state.rightDraft;
@@ -1720,7 +1725,7 @@ export function mountEntryCompareDiffView(root, {
                 });
             }
 
-            const evName = el.tagName === 'SELECT' ? 'change' : 'input';
+            const evName = (el.tagName === 'SELECT' || el.type === 'hidden') ? 'change' : 'input';
             el.addEventListener(evName, () => {
                 captureUndoSnapshot();
                 if (field === 'constant') {

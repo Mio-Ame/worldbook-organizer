@@ -9,7 +9,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('Round 11 #1: stitch inline editor omits redundant 条目内容 label & shares icon-only FULLSCREEN_EXPAND_SVG', () => {
     const stitchJs = read('src/panel-stitch.js');
-    assert.match(stitchJs, /import \{ FULLSCREEN_EXPAND_SVG \} from '\.\/fullscreen-text-editor\.js'/, 'panel-stitch imports shared FULLSCREEN_EXPAND_SVG');
+    assert.match(stitchJs, /import \{[^}]*FULLSCREEN_EXPAND_SVG[^}]*\} from '\.\/fullscreen-text-editor\.js'/, 'panel-stitch imports shared FULLSCREEN_EXPAND_SVG');
     assert.doesNotMatch(stitchJs, /wbo-stitch-ie-content-label">条目内容</, 'redundant 条目内容 label removed from stitch inline editor');
     assert.doesNotMatch(stitchJs, />[^<]*放大编辑<\/button>/, 'stitch expand button omits text label and matches main panel icon-only style');
     assert.match(stitchJs, /data-ie-fullscreen=[^>]+>\$\{FULLSCREEN_EXPAND_SVG\}<\/button>/, 'stitch expand button renders shared FULLSCREEN_EXPAND_SVG');

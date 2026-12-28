@@ -9,8 +9,10 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 test('Round 9.1: blue/green mode switch uses concise 常驻/关键词 labels and 2-col responsive grid without card overflow', () => {
     const acc = read('src/entry-accordion.js');
-    assert.match(acc, /data-acc-mode-opt="blue"[^>]*title="蓝灯 · 常驻"[\s\S]*?<span>常驻<\/span>/);
-    assert.match(acc, /data-acc-mode-opt="green"[^>]*title="绿灯 · 关键词"[\s\S]*?<span>关键词<\/span>/);
+    const prim = read('src/interaction-primitives.js');
+    assert.match(acc, /renderTriggerModeSegmented\([\s\S]*?constant:\s*'blue',[\s\S]*?selective:\s*'green'/);
+    assert.match(prim, /label:\s*'常驻'[^}]*title:\s*'蓝灯 · 常驻'/);
+    assert.match(prim, /label:\s*'关键词'[^}]*title:\s*'绿灯 · 关键词'/);
 
     const accCss = read('styles/70-accordion-editor.css');
     assert.match(accCss, /\.wbo-acc-mode-seg\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);

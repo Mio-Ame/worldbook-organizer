@@ -1,5 +1,7 @@
 /** Entry group settings tabs and preferences. */
-import { isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
+import { getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
+import { syncSegmentedTracks } from '../interaction-primitives.js';
+import { LIQUID_PALETTES } from '../liquid-palettes.js';
 import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty } from './core.js';
 import { getNativeGroupingPreferences, getSettings, showToast } from './host.js';
 import { getDatabaseRuntimeApi, mergeDatabaseAutoGroupingUndoConfig } from './database-auto-group-runtime.js';
@@ -35,6 +37,7 @@ export function createSettingsView(panel, {
                 pane.hidden = pane.dataset.wegSettingsPane !== _lastSettingsTab;
             });
             host.querySelector('.weg-submodal-body').scrollTop = 0;
+            syncSegmentedTracks(host);
         };
         tabs.forEach((tab, index) => {
             tab.addEventListener('click', () => selectTab(tab));
@@ -62,23 +65,53 @@ export function createSettingsView(panel, {
         const clearBookBtn = host.querySelector('#weg-set-clear-book');
         const dissolveAllBtn = host.querySelector('#weg-dissolve-all-books');
 
+        const applyPaletteValue = (nextVal) => {
+            const val = String(nextVal || 'follow');
+            if (paletteSel instanceof HTMLInputElement || paletteSel instanceof HTMLSelectElement) paletteSel.value = val;
+            host.querySelectorAll('[data-weg-palette-opt]').forEach((btn) => {
+                const active = btn.getAttribute('data-weg-palette-opt') === val;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+            settings.followMainPalette = val === 'follow';
+            if (!settings.followMainPalette) settings.palette = val;
+            notifySettingsChanged();
+            renderModalContents();
+        };
+
+        const applyColorModeValue = (nextVal) => {
+            const val = String(nextVal || 'follow');
+            if (modeSel instanceof HTMLInputElement || modeSel instanceof HTMLSelectElement) modeSel.value = val;
+            host.querySelectorAll('[data-weg-colormode-opt]').forEach((btn) => {
+                const active = btn.getAttribute('data-weg-colormode-opt') === val;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-checked', String(active));
+            });
+            syncSegmentedTracks(host);
+            settings.followMainColorMode = val === 'follow';
+            if (!settings.followMainColorMode) settings.colorMode = val;
+            notifySettingsChanged();
+            renderModalContents();
+        };
+
         paletteSel?.addEventListener('change', () => {
-            if (paletteSel instanceof HTMLSelectElement) {
-                settings.followMainPalette = paletteSel.value === 'follow';
-                if (!settings.followMainPalette) settings.palette = paletteSel.value;
-                notifySettingsChanged();
-                renderModalContents();
+            if (paletteSel instanceof HTMLInputElement || paletteSel instanceof HTMLSelectElement) {
+                applyPaletteValue(paletteSel.value);
             }
+        });
+        host.querySelectorAll('[data-weg-palette-opt]').forEach((btn) => {
+            btn.addEventListener('click', () => applyPaletteValue(btn.getAttribute('data-weg-palette-opt')));
         });
 
         modeSel?.addEventListener('change', () => {
-            if (modeSel instanceof HTMLSelectElement) {
-                settings.followMainColorMode = modeSel.value === 'follow';
-                if (!settings.followMainColorMode) settings.colorMode = modeSel.value;
-                notifySettingsChanged();
-                renderModalContents();
+            if (modeSel instanceof HTMLInputElement || modeSel instanceof HTMLSelectElement) {
+                applyColorModeValue(modeSel.value);
             }
         });
+        host.querySelectorAll('[data-weg-colormode-opt]').forEach((btn) => {
+            btn.addEventListener('click', () => applyColorModeValue(btn.getAttribute('data-weg-colormode-opt')));
+        });
+        syncSegmentedTracks(host);
 
         const bindSwitch = (el, key, onAfter) => {
             el?.addEventListener('click', () => {
@@ -153,6 +186,25 @@ export function createSettingsView(panel, {
             const hasLibraryGroups = Object.values(settings.books).some((config) => config.groups.length > 0);
             const palette = settings.followMainPalette ? 'follow' : settings.palette;
             const colorMode = settings.followMainColorMode ? 'follow' : settings.colorMode;
+            const mainTheme = getPanelTheme();
+            const isMainLiquid = mainTheme?.uiStyle === 'liquid';
+            const activeLiquidName = isMainLiquid
+                ? (LIQUID_PALETTES.find((p) => p.id === mainTheme.liquidPalette)?.label || '液态玻璃')
+                : '';
+            const paletteOpts = [
+                { id: 'follow', label: '跟随主面板', swatchClass: 'is-follow' },
+                { id: 'paper', label: '素雅纸墨', swatchClass: 'is-paper' },
+                { id: 'ink', label: '素纸青岚', swatchClass: 'is-ink' },
+                { id: 'warm', label: '暖笺琥珀', swatchClass: 'is-warm' },
+                { id: 'sakura', label: '雾粉紫烟', swatchClass: 'is-sakura' },
+                { id: 'host', label: '跟随酒馆', swatchClass: 'is-host' },
+            ];
+            const colorModeOpts = [
+                { id: 'follow', label: '跟随主面板' },
+                { id: 'light', label: '浅色' },
+                { id: 'dark', label: '深色' },
+                { id: 'auto', label: '跟随酒馆' },
+            ];
             const tabs = [['appearance', '外观'], ['native', '原生编辑器'], ['chat', '聊天联动'], ['reset', '重置与清理']];
             host.innerHTML = `
             <div class="weg-submodal-card weg-settings-card" role="dialog" aria-label="条目分组设置">
@@ -160,36 +212,32 @@ export function createSettingsView(panel, {
                     <span class="weg-submodal-title">条目分组设置</span>
                     <button type="button" class="weg-icon-btn" data-weg-sub-close="1" aria-label="返回"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-                <div class="weg-settings-tabs" role="tablist" aria-label="设置分类">
+                <div class="weg-settings-tabs wbo-seg-track" role="tablist" aria-label="设置分类">
                     ${tabs.map(([id, title]) => `<button type="button" class="weg-settings-tab${_lastSettingsTab === id ? ' is-active' : ''}" id="weg-settings-tab-${id}" data-weg-settings-tab="${id}" role="tab" aria-controls="weg-settings-pane-${id}" aria-selected="${_lastSettingsTab === id}" tabindex="${_lastSettingsTab === id ? '0' : '-1'}">${title}</button>`).join('')}
                 </div>
                 <div class="weg-submodal-body weg-settings-list">
                     <section class="weg-settings-section" id="weg-settings-pane-appearance" data-weg-settings-pane="appearance" role="tabpanel" aria-labelledby="weg-settings-tab-appearance"${_lastSettingsTab === 'appearance' ? '' : ' hidden'}>
                     <h3 class="weg-settings-section-title" id="weg-settings-appearance-title">外观</h3>
-                    <div class="weg-setting-row">
+                    <div class="weg-setting-row weg-setting-stack">
                         <div class="weg-setting-text">
-                            <div class="weg-setting-name">弹窗配色方案</div>
+                            <div class="weg-setting-name">明暗外观</div>
                         </div>
-                        <select class="weg-select weg-setting-control" id="weg-set-palette">
-                            <option value="follow" ${palette === 'follow' ? 'selected' : ''}>跟随主面板</option>
-                            <option value="paper" ${palette === 'paper' ? 'selected' : ''}>素雅纸墨</option>
-                            <option value="ink" ${palette === 'ink' ? 'selected' : ''}>素纸青岚</option>
-                            <option value="warm" ${palette === 'warm' ? 'selected' : ''}>暖笺琥珀</option>
-                            <option value="sakura" ${palette === 'sakura' ? 'selected' : ''}>雾粉紫烟</option>
-                            <option value="host" ${palette === 'host' ? 'selected' : ''}>跟随酒馆</option>
-                        </select>
+                        <input type="hidden" id="weg-set-colormode" value="${esc(colorMode)}">
+                        <div class="wbo-mode-chips wbo-seg-track weg-appearance-seg" role="radiogroup" aria-label="明暗外观">
+                            ${colorModeOpts.map((opt) => `<button type="button" class="wbo-mode-chip${colorMode === opt.id ? ' is-active' : ''}" data-weg-colormode-opt="${opt.id}" role="radio" aria-checked="${colorMode === opt.id ? 'true' : 'false'}">${opt.label}</button>`).join('')}
+                        </div>
                     </div>
 
-                    <div class="weg-setting-row">
+                    ${isMainLiquid ? `<div class="weg-liquid-sync-note">当前已与主外观「液态玻璃 · ${esc(activeLiquidName)}」联动，质感与氛围色调请在主面板「设置 › 外观」统一调整；下方色板在切换为「清晰实底」时生效。</div>` : ''}
+
+                    <div class="weg-setting-row weg-setting-stack">
                         <div class="weg-setting-text">
-                            <div class="weg-setting-name">明暗模式</div>
+                            <div class="weg-setting-name">清晰实底色板</div>
                         </div>
-                        <select class="weg-select weg-setting-control" id="weg-set-colormode">
-                            <option value="follow" ${colorMode === 'follow' ? 'selected' : ''}>跟随主面板</option>
-                            <option value="auto" ${colorMode === 'auto' ? 'selected' : ''}>跟随酒馆</option>
-                            <option value="light" ${colorMode === 'light' ? 'selected' : ''}>浅色模式</option>
-                            <option value="dark" ${colorMode === 'dark' ? 'selected' : ''}>深色模式</option>
-                        </select>
+                        <input type="hidden" id="weg-set-palette" value="${esc(palette)}">
+                        <div class="weg-palette-grid" role="group" aria-label="清晰实底色板">
+                            ${paletteOpts.map((opt) => `<button type="button" class="weg-palette-chip${palette === opt.id ? ' is-active' : ''}" data-weg-palette-opt="${opt.id}" aria-pressed="${palette === opt.id ? 'true' : 'false'}"><span class="weg-palette-dot ${opt.swatchClass}" aria-hidden="true"></span><span>${opt.label}</span></button>`).join('')}
+                        </div>
                     </div>
                     </section>
 
