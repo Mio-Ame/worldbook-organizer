@@ -46,5 +46,5 @@ test('Round 3 #4: new users default to liquid glass, legacy users stay classic, 
 
     const css95 = read('styles/95-ui-liquid.css');
     assert.ok(css95.includes('radial-gradient(ellipse 85% 42%'));
-    assert.ok(css95.includes('color-mix(in srgb, var(--wbo-liquid-canvas-base) 56%, transparent)'));
+    assert.ok(css95.includes('color-mix(in srgb, var(--wbo-liquid-canvas-base) 88%, transparent)'));
 });

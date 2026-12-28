@@ -467,6 +467,11 @@
     background: transparent;
 }
 
+.wbo-acc-item.is-expanded {
+    border-color: color-mix(in srgb, var(--wbo-accent) 34%, var(--wbo-border));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wbo-accent) 24%, transparent), 0 3px 10px rgba(15, 23, 42, 0.06);
+}
+
 .wbo-acc-item.is-expanded > .wbo-acc-row {
     background: var(--wbo-bg-elevated);
     border-bottom: 1px solid var(--wbo-border);

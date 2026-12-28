@@ -109,8 +109,25 @@
     .wbo-modal-header .wbo-modal-fullscreen-btn,
     .wbo-modal-header .wbo-mgr-floating-tools-btn {
         width: 30px !important;
+        min-width: 30px !important;
         height: 30px !important;
+        min-height: 30px !important;
+        flex: 0 0 30px !important;
+        aspect-ratio: 1 / 1;
         font-size: 14px !important;
+    }
+    @media (pointer: coarse) {
+        .wbo-modal-header .wbo-modal-close,
+        .wbo-modal-header .wbo-modal-minimize-btn,
+        .wbo-modal-header .wbo-modal-settings-btn,
+        .wbo-modal-header .wbo-modal-fullscreen-btn,
+        .wbo-modal-header .wbo-mgr-floating-tools-btn {
+            width: 36px !important;
+            min-width: 36px !important;
+            height: 36px !important;
+            min-height: 36px !important;
+            flex: 0 0 36px !important;
+        }
     }
     .wbo-preset-group {
         grid-template-columns: 1fr;

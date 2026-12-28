@@ -350,9 +350,15 @@
     border-radius: 16px !important;
 }
 
-.weg-modal.weg-ui-liquid :is(.weg-entry-row, .weg-entry-row.is-expanded, .weg-entry-row.is-pinned) {
+.weg-modal.weg-ui-liquid :is(.weg-entry-row, .weg-entry-row.is-pinned) {
     background: transparent !important;
     border-color: var(--weg-liq-hairline) !important;
+}
+
+.weg-modal.weg-ui-liquid .weg-entry-row.is-expanded {
+    background: color-mix(in srgb, var(--weg-liq-accent) 6%, var(--weg-liq-card-bg)) !important;
+    border-color: color-mix(in srgb, var(--weg-liq-accent) 34%, var(--weg-liq-hairline)) !important;
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--weg-liq-accent) 52%, transparent), 0 3px 10px rgba(15, 23, 42, 0.05) !important;
 }
 
 .weg-modal.weg-ui-liquid.weg-theme-light .weg-entry-row:hover {

@@ -3976,6 +3976,17 @@ body.no-blur :is(
         min-height: 36px !important;
         flex: 0 0 auto;
     }
+    .wbo-modal-header .wbo-icon-btn,
+    .wbo-modal-header .wbo-modal-close,
+    .weg-header .weg-icon-btn,
+    .weg-header .weg-close-btn {
+        width: 36px !important;
+        min-width: 36px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        flex: 0 0 36px !important;
+        aspect-ratio: 1 / 1;
+    }
 }
 
 
