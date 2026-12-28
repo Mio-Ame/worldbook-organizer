@@ -232,8 +232,9 @@
     color: var(--weg-liq-icon-ink) !important;
 }
 
-.weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) :is(.weg-icon-btn, .weg-close-btn, .wbo-icon-btn):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
-.weg-modal.weg-ui-liquid .weg-header .weg-header-actions .wbo-icon-btn:is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]) {
+.weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) :is(.weg-icon-btn, .weg-close-btn, .wbo-icon-btn:not([data-wbo-fullscreen-btn])):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
+.weg-modal.weg-ui-liquid .weg-header .weg-header-actions .wbo-icon-btn:not([data-wbo-fullscreen-btn]):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
+.weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) .wbo-icon-btn[data-wbo-fullscreen-btn]:is(:hover, :active, :focus-visible) {
     background: var(--weg-liq-icon-hover) !important;
     color: var(--weg-liq-title-ink) !important;
 }
@@ -477,6 +478,7 @@
 .weg-modal.weg-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full]) {
     border-radius: 0 !important;
     --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top);
+    --weg-liq-shell-bg: var(--weg-liq-canvas-base);
     background-color: var(--weg-liq-canvas-base) !important;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
@@ -499,7 +501,7 @@
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
-    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal),
+    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal, [data-wbo-full], .wbo-touch-window:not(.is-resized)),
     body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"] .weg-submodal-card,
     body:not(.no-blur) :is(.weg-floating-menu).weg-ui-liquid[data-wbo-ios-blur="on"] {
         --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) var(--weg-liq-shell-alpha, 86%), transparent);

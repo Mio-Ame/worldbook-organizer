@@ -236,6 +236,7 @@
 .wbo-modal.wbo-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full]):not(.wbo-gm-floating-panel, .wbo-prompt-modal, .is-auto-height, .wbo-es-window, .wbo-batch-io-modal, .wbo-stitch-rename-modal, .wbo-stitch-api-cfg-modal) {
     --wbo-liquid-edge-radius: 0px;
     --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
     background-color: var(--wbo-liquid-canvas-base) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-manager-modal::before {
@@ -308,9 +309,12 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
-) :is(button.wbo-icon-btn, button.wbo-modal-close, button.wbo-modal-minimize-btn, button.wbo-modal-settings-btn, button.wbo-modal-fullscreen-btn, button.wbo-mgr-floating-tools-btn, button.wbo-stitch-win-close, button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chrome-btn, button.wbo-stitch-toolbox-btn):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
+) :is(button.wbo-icon-btn:not(.wbo-modal-fullscreen-btn), button.wbo-modal-close, button.wbo-modal-minimize-btn, button.wbo-modal-settings-btn, button.wbo-mgr-floating-tools-btn, button.wbo-stitch-win-close, button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chrome-btn, button.wbo-stitch-toolbox-btn):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
+.wbo-modal.wbo-ui-liquid :is(
+    .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-win-chrome
+) button.wbo-modal-fullscreen-btn:is(:hover, :active, :focus-visible),
 .wbo-es-overlay .wbo-modal.wbo-ui-liquid .wbo-modal-header .wbo-modal-close:is(:hover, :active, :focus-visible),
-.wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max:is(:hover, :active, :focus-visible, .is-active) {
+.wbo-stitch-modal.wbo-ui-liquid:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max:is(:hover, :active, :focus-visible) {
     background: var(--wbo-liquid-icon-hover) !important;
     border-color: transparent !important;
     box-shadow: none !important;
@@ -720,6 +724,12 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     font-weight: 600;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
+.wbo-manager-modal.wbo-ui-liquid:not(.wbo-theme-light) #wbo-mgr-pills > button.wbo-pill.is-active {
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 26%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 64%, var(--wbo-liquid-hairline)) !important;
+    color: var(--wbo-liquid-title-ink) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 8px rgba(0, 0, 0, 0.28) !important;
+}
 .wbo-modal.wbo-ui-liquid :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: var(--wbo-liquid-accent) !important;
@@ -756,6 +766,20 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     font-weight: 600;
     opacity: 1;
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), var(--wbo-liquid-seg-on-shadow) !important;
+}
+:is(.wbo-modal, .wbo-stitch-pane-toolbox, .wbo-stitch-tools-menu).wbo-ui-liquid:not(.wbo-theme-light) :is(
+    button.wbo-tab, button.wbo-mode-chip,
+    button.wbo-stitch-seg-btn, button.wbo-stitch-chip-btn:not(.is-primary),
+    button.wbo-stitch-status-pill:is([data-status-pill], [data-toolbox-filter], [data-fav-group-pill], [data-toolbox-fav-group]),
+    button.wbo-replace-segment-tab, button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-seg.is-blue, button.wbo-tok-seg.is-green, button.wbo-acc-mode-btn,
+    button.wbo-dedup-threshold-btn
+):is(.is-active, [aria-selected="true"]):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
+                       .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
+.wbo-manager-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-book-actions > button.wbo-global-pill.is-on,
+.wbo-stitch-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-stitch-win-chrome .wbo-stitch-multi-btn:is(.is-multi-on, .is-multi-mixed) {
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 24%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 60%, var(--wbo-liquid-hairline)) !important;
+    color: var(--wbo-liquid-title-ink) !important;
 }
 .wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-multi-btn:is(.is-multi-on, .is-multi-mixed)
     :is(.wbo-stitch-multi-glyph, .wbo-stitch-multi-label) {
@@ -1302,7 +1326,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         -webkit-backdrop-filter: none !important;
     }
     /* User opt-in iOS live blur (shell, topbar & top-level popovers only; list cards never blur) */
-    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal) {
+    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal, [data-wbo-full], .wbo-touch-window:not(.is-resized)) {
         --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 82%), transparent);
         backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
         -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
