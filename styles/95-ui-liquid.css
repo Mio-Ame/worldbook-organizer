@@ -1349,7 +1349,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     --wbo-liquid-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 4px 14px rgba(15, 23, 42, 0.045), 0 1px 3px rgba(15, 23, 42, 0.03);
     --wbo-liquid-btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #ffffff 4%) 0%, color-mix(in srgb, var(--wbo-liquid-sticky-base) 86%, var(--wbo-liquid-canvas-base)) 100%);
     --wbo-liquid-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 98%, #ffffff 2%) 0%, var(--wbo-liquid-sticky-base) 100%);
-    --wbo-liquid-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 1px 4px rgba(15, 23, 42, 0.045);
+    --wbo-liquid-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 4px rgba(15, 23, 42, 0.045);
     --wbo-liquid-input-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 88%, var(--wbo-fg) 4.5%);
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-preset="liquid"] {
