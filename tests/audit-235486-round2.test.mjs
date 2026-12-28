@@ -54,7 +54,10 @@ test('audit 2.35.486 round 2: font/theme/portal/scroll cleanup wiring', () => {
     assert.match(read('src/panel-stitch-ai.js'), /prevCandScroll/);
     assert.match(read('styles/20-manager-lists.css'), /\.wbo-modal-footer > \.wbo-btn[\s\S]*?flex: 1 1 auto/);
     assert.equal(JSON.parse(read('package.json')).type, 'module');
-    assert.match(read('协作/VERIFY.md'), /v2\.35\.489/);
+    const checklist = read('协作/VERIFY.md');
+    for (const scenario of ['最小化', '快捷中心', '缝合', '去重列表', '主题', '字体']) {
+        assert.ok(checklist.includes(scenario), '真机清单缺少 ' + scenario);
+    }
 });
 
 test('stitch multi-select active state and empty footer keep compact single-row hierarchy', () => {
