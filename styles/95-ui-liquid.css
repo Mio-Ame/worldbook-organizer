@@ -1239,7 +1239,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         -webkit-backdrop-filter: none !important;
     }
     /* User opt-in iOS live blur (shell, topbar & top-level popovers only; list cards never blur) */
-    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal):not(.wbo-manager-modal:not([data-wbo-manager-glass])) {
+    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal) {
         --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 82%), transparent);
         backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
         -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;

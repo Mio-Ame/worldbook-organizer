@@ -487,7 +487,7 @@ function openSettingsModal() {
                                 <span>模糊度</span>
                                 <span class="wbo-slider-val" data-liquid-blur-val>${iosBlurLockedInitial ? '默认关闭' : `${initialLiquidBlur}px`}</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurDisabled ? ' disabled' : ''}>
+                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurLockedInitial ? ' disabled' : ''}>
                         </label>
                     </div>
                     <div class="wbo-setting-stack-row">
@@ -1148,6 +1148,8 @@ function openSettingsModal() {
         }
         const opacityVal = normalizeLiquidOpacity(cur.liquidOpacity);
         const blurVal = normalizeLiquidBlur(cur.liquidBlur);
+        const blurLocked = iosBlurEnv && !cur.liquidIosBlurOptIn;
+        const blurRowEl = modal.querySelector('[data-liquid-blur-row]');
         if (opacitySlider instanceof HTMLInputElement) {
             if (opacitySlider.value !== String(opacityVal)) opacitySlider.value = String(opacityVal);
             opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((opacityVal - 15) / 75) * 100)}%`);
@@ -1155,6 +1157,7 @@ function openSettingsModal() {
         if (opacityValEl) opacityValEl.textContent = `${opacityVal}%`;
         if (blurSlider instanceof HTMLInputElement) {
             if (blurSlider.value !== String(blurVal)) blurSlider.value = String(blurVal);
+            blurSlider.disabled = blurLocked;
             blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((blurVal / 32) * 100)}%`);
         }
         blurRowEl?.classList.toggle('is-disabled', blurLocked);
