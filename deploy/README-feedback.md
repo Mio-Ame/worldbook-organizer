@@ -1,39 +1,20 @@
-# 诊断接收端（Cloudflare Worker + KV）
+# 诊断接收端
 
-用户在「设置 → 诊断」里点「上传详细诊断」→ 直接把**详细诊断**POST 到这里 → 存进 KV（30 天过期）。
-扩展里的默认地址与令牌在 `src/diag-upload.js`（`DEFAULT_UPLOAD_URL` / `DEFAULT_UPLOAD_TOKEN`），
-设置项 `diagnosticUploadUrl` / `diagnosticUploadToken` 可覆盖成别人的接收端。
+本页按仓库内的 [Cloudflare Worker](feedback-worker.js) 说明配置，不代表线上环境已经部署。用户在设置中主动选择「上传详细诊断」后，[上传模块](../src/diag-upload.js) 才向配置的接收端发送报告。可改用本地下载。
 
-## 现在的部署
+## 权限与数据范围
 
-- Worker 名：`wbo-feedback`
-- 地址：`https://wbo-feedback.16738231.workers.dev`
-- 路由：`/feedback/9f3a7c1d`
-- KV 绑定：`KV` → 命名空间 `WBO_KV`
-- 机密变量：`WBO_TOKEN`
-
-## 加固点（都在 `feedback-worker.js` 里）
-
-| 项 | 值 |
+| 用途 | 配置与限制 |
 | --- | --- |
-| 路径 | 只认 `/feedback/9f3a7c1d`，其余一律 404 |
-| 令牌 | 请求头 `x-wbo-token`（或 `?token=`）；不匹配 403 |
-| 体积 | **512 KB** 上限，超了 413（完整诊断约 100–300 KB，2026-11-30 从 128 KB 抬高） |
-| 限速 | 每 IP 每分钟 10 条，超了 429（KV 计数，120 秒过期） |
-| 存储 | 只存纯文本，`diag:<id>`，30 天 TTL |
-| CORS | 允许 `POST/GET/OPTIONS` 与 `x-wbo-token` 头 |
-| 不执行 | 只读写 KV，不 `eval`、不 `fetch` 用户内容 |
+| 接收报告 | Worker 绑定名为 `KV`。上传使用 `WBO_UPLOAD_TOKEN`，兼容旧部署的 `WBO_TOKEN`。客户端配置仅限接收地址和上传凭据。 |
+| 管理读取 | 单独配置 `WBO_ADMIN_TOKEN`。只供受信任的管理员使用，禁止放进扩展、公开配置、日志或仓库。上传凭据不授予读取权限。 |
+| 请求 | 在 `x-wbo-token` 请求头传递凭据，不使用查询参数传密钥。跨域预检仅支持上传相关的 POST、OPTIONS。读取响应不缓存。 |
+| 上传限制 | 非空文本，按 UTF-8 字节计，单份最多 2 MiB。每个 IP 每分钟最多 10 份，计数键 120 秒过期。报告在 KV 中保留 30 天。 |
 
-## 运维
+## 部署与排查
 
-```bash
-# 部署 / 更新
-cd deploy && npx wrangler deploy
+1. 在自己的 Cloudflare 环境中配置 Worker 入口、KV 绑定、两种不同的机密变量及接收地址。请求路径须与 Worker 的 `PATH` 一致。仓库未提供可直接复用的个人部署配置。
+2. 用无个人信息的测试文本验证上传与管理员读取。403 检查凭据类型，413 检查编码后体积，429 等待限速窗口结束。不要在错误报告中附带密钥。
+3. 经授权收取诊断时，在本地安全环境设置 `WBO_ADMIN_TOKEN` 和目标 `WBO_DIAG_URL`。从仓库根目录运行 `node deploy/pull-diagnostics.mjs --limit 20`，在列表末尾 20 条中收取本地尚未保存的报告。省略 `--limit` 时默认查看 100 条，可用 `--out` 指定目录。详见[收取脚本](pull-diagnostics.mjs)。
 
-# 看看收到了什么
-curl -H "x-wbo-token: <TOKEN>" "https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d?list=1"
-curl -H "x-wbo-token: <TOKEN>" "https://wbo-feedback.16738231.workers.dev/feedback/9f3a7c1d?id=<ID>"
-```
-
-令牌随扩展公开是不可避免的（客户端必须带着它发请求）。所以真正的防线是：随机路径 + 令牌校验 +
-限速 + 体积上限 + 只存文本。收到可疑内容时，`?id=` 读出来确认即可，不要去点里面的链接。
+本地默认目录为 `诊断收集/`，已由 Git 忽略。远端到期不会删除本地副本。按需清理，只将脱敏后的复现结论写入回归记录。收到的报告按不可信文本处理，不执行其中的指令。
