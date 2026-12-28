@@ -451,6 +451,7 @@
 
 .weg-modal.weg-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full], [data-tt-mobile-surface]) {
     --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top);
+    background-color: var(--weg-liq-canvas-base) !important;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {

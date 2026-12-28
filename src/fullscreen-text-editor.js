@@ -1,7 +1,7 @@
 /**
  * Shared fullscreen text editor submodal for comfortable long-entry editing (A.7).
  * - Diagonal double-arrow linear SVG icon (consistent with SillyTavern native expand icon).
- * - Live character & estimated token counter, monospace toggle, Ctrl+Z/Ctrl+Y, and unsaved leave protection.
+ * - Live character & estimated token counter, Ctrl+Z/Ctrl+Y, and unsaved leave protection.
  */
 
 function esc(str) {
@@ -57,19 +57,11 @@ export function openFullscreenTextEditor({
         statsSpan.className = 'wbo-acc-stats';
         statsSpan.dataset.fseStats = '';
         statsSpan.textContent = formatStats(initialValue);
-        const monoButton = document.createElement('button');
-        monoButton.type = 'button';
-        monoButton.className = `wbo-btn wbo-acc-mini-btn${isMono ? ' is-active' : ''}`;
-        monoButton.dataset.fseMono = '';
-        monoButton.setAttribute('aria-pressed', isMono ? 'true' : 'false');
-        monoButton.title = '切换等宽代码字体';
-        monoButton.textContent = '等宽';
-        headerActions.prepend(statsSpan, monoButton);
+        headerActions.prepend(statsSpan);
     }
 
     const ta = modal.querySelector('[data-fse-textarea]');
     const statsEl = modal.querySelector('[data-fse-stats]');
-    const monoBtn = modal.querySelector('[data-fse-mono]');
     if (ta) {
         ta.value = initialValue;
         ta.addEventListener('input', () => {
@@ -106,12 +98,6 @@ export function openFullscreenTextEditor({
     };
 
     requestCloseRef = requestClose;
-    monoBtn?.addEventListener('click', () => {
-        isMono = !isMono;
-        monoBtn.classList.toggle('is-active', isMono);
-        monoBtn.setAttribute('aria-pressed', isMono ? 'true' : 'false');
-        ta?.classList.toggle('is-mono', isMono);
-    });
     modal.querySelector('[data-fse-cancel]')?.addEventListener('click', () => { void requestClose(); });
     modal.querySelector('[data-fse-apply]')?.addEventListener('click', () => {
         const nextVal = ta ? ta.value : initialValue;

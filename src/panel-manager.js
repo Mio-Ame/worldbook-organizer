@@ -634,7 +634,7 @@ function openManagerModal() {
                     </button>
                     <button type="button" class="wbo-icon-btn wbo-mgr-floating-tools-btn" id="wbo-mgr-floating-tools-btn" aria-label="工具箱" aria-controls="wbo-mgr-floating-tools" aria-expanded="false" title="工具箱：展开或收起搜索与分组工具">
                         <i class="fa-solid fa-toolbox" aria-hidden="true"></i>
-                    <span class="wbo-mgr-tools-pill-label">工具 ▾</span><span class="wbo-mgr-tools-dot" aria-hidden="true"></span></button>
+                    </button>
                     <button type="button" class="wbo-icon-btn wbo-modal-fullscreen-btn" data-wbo-fullscreen-btn="manager" title="还原窗口后可移动和调整大小">
                         <i class="fa-solid fa-compress" aria-hidden="true"></i>
                     </button>

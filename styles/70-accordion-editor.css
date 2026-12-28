@@ -549,14 +549,29 @@
 }
 
 .wbo-acc-toolbar-left {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
-.wbo-acc-toolbar-left [data-acc-tall] {
+.wbo-acc-toolbar-left [data-acc-tall],
+.wbo-acc-toolbar-left .wbo-acc-expand-btn {
     flex: 0 0 auto;
+}
+
+.wbo-acc-expand-btn {
+    margin-left: auto !important;
+    width: 26px !important;
+    min-width: 26px !important;
+    height: 26px !important;
+    min-height: 26px !important;
+    max-height: 26px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
 }
 
 .wbo-acc-toolbar-right,
@@ -1027,14 +1042,14 @@
         white-space: nowrap;
     }
     .wbo-acc-footer-primary {
-        display: grid;
+        display: flex;
         order: 0;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+        align-items: center;
         width: 100%;
         gap: 6px;
     }
     .wbo-acc-footer-primary > .wbo-btn {
-        width: 100% !important;
+        flex: 1 1 0;
         min-width: 0 !important;
     }
     .wbo-acc-toolbar-right,

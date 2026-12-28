@@ -199,6 +199,7 @@
 .wbo-modal.wbo-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full], [data-tt-mobile-surface]) {
     --wbo-liquid-edge-radius: 0px;
     --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    background-color: var(--wbo-liquid-canvas-base) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-manager-modal[data-wbo-manager-glass]::before {
     content: none !important;
@@ -859,6 +860,14 @@
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg) > button.wbo-tab.is-active {
     border-radius: var(--wbo-r-control) !important;
+}
+.wbo-modal.wbo-ui-liquid button.wbo-acc-expand-btn {
+    background: transparent !important;
+    border-color: var(--wbo-liquid-hairline) !important;
+    box-shadow: none !important;
+}
+.wbo-modal.wbo-ui-liquid button.wbo-acc-expand-btn:hover {
+    background: var(--wbo-liquid-icon-hover) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-acc-mini-btn.is-active:not(:disabled) {
     background: var(--wbo-liquid-selection) !important;

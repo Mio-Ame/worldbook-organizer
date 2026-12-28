@@ -503,41 +503,6 @@ export function createManagerList(panel, {
     `;
     }
 
-    const COMPACT_TOOLS_TIP_KEY = 'wbo_compact_tools_hint_dismissed_v1';
-    function isCompactToolsTipDismissed() {
-        try { return globalThis.localStorage?.getItem(COMPACT_TOOLS_TIP_KEY) === '1'; } catch { return true; }
-    }
-    function markCompactToolsTipDismissed() {
-        try { globalThis.localStorage?.setItem(COMPACT_TOOLS_TIP_KEY, '1'); } catch { /* ignore */ }
-    }
-    function removeCompactToolsTip(modalEl) {
-        modalEl?.querySelector('#wbo-mgr-tools-onboard-tip')?.remove();
-    }
-    function syncCompactToolsOnboardTip(modalEl, toggleBtn, needed) {
-        if (!modalEl || !toggleBtn) return;
-        if (!needed || isCompactToolsTipDismissed()) {
-            removeCompactToolsTip(modalEl);
-            return;
-        }
-        if (modalEl.querySelector('#wbo-mgr-tools-onboard-tip')) return;
-        const tip = (modalEl.ownerDocument || globalThis.document)?.createElement('div');
-        if (!tip) return;
-        tip.id = 'wbo-mgr-tools-onboard-tip';
-        tip.className = 'wbo-mgr-tools-onboard-tip';
-        tip.setAttribute('role', 'status');
-        tip.innerHTML = '<span>去重、缝合等功能已收纳至此</span><button type="button" class="wbo-mgr-tools-tip-close" aria-label="知道了">×</button>';
-        tip.querySelector('.wbo-mgr-tools-tip-close')?.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            markCompactToolsTipDismissed();
-            tip.remove();
-        });
-        toggleBtn.addEventListener('click', () => {
-            markCompactToolsTipDismissed();
-            removeCompactToolsTip(modalEl);
-        }, { once: true });
-        modalEl.appendChild(tip);
-    }
-
     function bindFloatingManagerTools(modal) {
         const toggle = modal.querySelector('#wbo-mgr-floating-tools-btn');
         const flyout = modal.querySelector('#wbo-mgr-floating-tools');
@@ -618,7 +583,6 @@ export function createManagerList(panel, {
                 || (isTouch && tools.some((controls) => !isAvailable(controls, modalBounds, sharedTitleRect)));
             if (!needed) close();
             toggle.hidden = !needed;
-            syncCompactToolsOnboardTip(modal, toggle, needed);
         };
         const schedule = () => {
             if (!observing || frame || disposed) return;

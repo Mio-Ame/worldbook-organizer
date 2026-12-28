@@ -1724,8 +1724,8 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.doesNotMatch(css, /backdrop-filter|\bblur\s*\(/i, 'zero unguarded backdrop-filter/blur');
     assert.doesNotMatch(css, /\.wbo-tok-bar-fill\.is-(?:blue|green)/, 'no zebra-colored blue/green entry bars');
     assert.doesNotMatch(css, /\.wbo-tok-book-btn\.is-restore/, 'obsolete restore button CSS removed');
-    assert.doesNotMatch(css, /font-size:\s*16px/, 'token sheet carries no hard-coded 16px (canonical iOS guard lives in base sheet)');
-    assert.match(read('styles/10-base-window.css'), /@supports \(-webkit-touch-callout: none\) \{[\s\S]*?\.wbo-modal :is\(input[\s\S]*?font-size:\s*16px !important;/, 'canonical iOS 16px anti-zoom guard covers modal inputs');
+    assert.doesNotMatch(css, /font-size:\s*16px/, 'token sheet carries no hard-coded 16px');
+    assert.doesNotMatch(read('styles/10-base-window.css'), /@supports \(-webkit-touch-callout: none\) \{[\s\S]*?\.wbo-modal :is\(input[\s\S]*?font-size:\s*16px !important;/, 'base sheet preserves compact mobile input/select typography without blanket 16px override');
     assert.match(css, /\.wbo-tok-stack-seg\.is-cat-persona,\s*\.wbo-tok-dot\.is-cat-persona/, 'persona category has independent theme-derived color');
     assert.match(css, /@media\s*\(min-width:\s*681px\)/, 'desktop typography uplift media query declared');
     assert.match(css, /\.wbo-modal\.wbo-tok-modal:not\(\.is-resized\)/, 'desktop width rule exempts resized modal');

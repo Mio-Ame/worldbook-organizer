@@ -3918,66 +3918,15 @@ body.no-blur :is(
     gap: 8px;
 }
 
-/* Compact toolbox persistent capsule cue & first-time onboarding bubble (A.2) */
+/* Compact toolbox icon button aligns identically with sibling header icon buttons */
 .wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]),
 .wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn:not([hidden]) {
     position: relative;
-    width: auto !important;
-    padding: 0 9px !important;
-    gap: 4px;
-    border-radius: var(--wbo-radius-pill) !important;
-    border: 1px solid var(--wbo-border-strong) !important;
-    background: var(--wbo-surface) !important;
-}
-
-.wbo-mgr-tools-pill-label {
-    font-size: var(--wbo-fs-xs, 11.5px);
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-.wbo-mgr-tools-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--wbo-accent);
-    flex-shrink: 0;
-}
-
-@container plugin-win (max-width: 359px) {
-    .wbo-mgr-tools-pill-label {
-        display: none;
-    }
-    .wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]) {
-        padding: 0 7px !important;
-    }
-}
-
-.wbo-mgr-tools-onboard-tip {
-    position: absolute;
-    top: 44px;
-    right: 12px;
-    z-index: 40;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: var(--wbo-radius-md);
-    border: 1px solid var(--wbo-border-strong);
-    background: var(--wbo-bg);
-    color: var(--wbo-fg);
-    font-size: var(--wbo-fs-xs, 11.5px);
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
-}
-
-.wbo-mgr-tools-tip-close {
-    border: 0;
-    background: transparent;
-    color: var(--wbo-fg-muted);
-    cursor: pointer;
-    font-size: 14px;
-    line-height: 1;
-    padding: 2px 4px;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    padding: 0 !important;
 }
 
 /* iPad portrait/landscape adaptive widths & coarse pointer >= 36px touch targets (B.2) */
@@ -3989,11 +3938,11 @@ body.no-blur :is(
 
 @media (pointer: coarse) {
     .wbo-modal .wbo-icon-btn,
-    .wbo-modal .wbo-acc-mini-btn,
     .wbo-modal .wbo-group-actions .wbo-icon-btn,
     .weg-modal .weg-icon-btn {
         min-width: 36px !important;
         min-height: 36px !important;
+        flex: 0 0 auto;
     }
 }
 
@@ -4079,10 +4028,16 @@ body.no-blur :is(
     padding: 2px 4px;
 }
 
-/* Canonical single iOS 16px anti-zoom guard at stylesheet bottom (B.1) */
-@supports (-webkit-touch-callout: none) {
-    .wbo-modal :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select),
-    .weg-modal :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
-        font-size: 16px !important;
-    }
+/* Hide scrollbars strictly inside WBO plugin namespaces (preserves touch scrolling, zero host pollution) */
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-mgr-tools-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox),
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-mgr-tools-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox) * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-mgr-tools-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox)::-webkit-scrollbar,
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-mgr-tools-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox) *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
