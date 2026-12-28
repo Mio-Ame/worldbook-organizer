@@ -46,14 +46,14 @@ const scrolled = (box, t) => box.scrollTop !== t.top || box.scrollLeft !== t.lef
 
 // Finish on the document even if a mouse or an uncaptured pointer leaves the list.
 // Keep only a short click veto, never a sticky "moved" flag for the next gesture.
-export function createListScrollGuard(listEl, signal) {
+export function createListScrollGuard(listEl, signal, restore) {
     const root = listEl.ownerDocument || listEl;
     const options = { passive: true, capture: true, signal };
     let active, recent;
     listEl.addEventListener('pointerdown', e => {
         if (active || e.isPrimary === false) return;
         recent = null;
-        active = { id: e.pointerId, x: e.clientX, y: e.clientY,
+        active = { target: restore && e.target, id: e.pointerId, x: e.clientX, y: e.clientY,
             top: listEl.scrollTop, left: listEl.scrollLeft, dragged: false };
     }, options);
     const track = e => {
@@ -68,8 +68,9 @@ export function createListScrollGuard(listEl, signal) {
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(type, finish, options);
     listEl.addEventListener('scroll', e => {
-        if (e.target !== listEl) return;
         const gesture = active || recent;
+        if (restore?.restored(e)) return;
+        if (e.target !== listEl && (!restore || !gesture || !e.target.contains?.(gesture.target))) return;
         if (gesture) gesture.dragged = true;
     }, options);
     return id => {
@@ -127,7 +128,7 @@ const controlKey = (button, field) => JSON.stringify([field, button.dataset[fiel
 
 // Native clicks and the WKWebView fallback share one action, never a synthetic click.
 export function bindControlTaps(doc, pills, list, activate, signal, {
-    targets = editorTargets, key = controlKey, dragged = () => false, scrollBox = pills,
+    targets = editorTargets, key = controlKey, dragged = () => false, scrollBox = pills, restore,
 } = {}) {
     const control = el => {
         for (const [action, selector, field] of targets) {
@@ -138,22 +139,23 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         }
     };
     let tap, timer, completed;
-    const cancel = () => { clearTimeout(timer); tap = null; };
+    const cancel = () => { clearTimeout(timer); if (tap) restore?.clear(); tap = null; };
     const pointers = new Set();
     const listen = (el, type, fn) => el?.addEventListener(type, fn, { signal, capture: true, passive: true });
     signal.addEventListener('abort', cancel, { once: true });
     listen(doc, 'pointerdown', e => {
         cancel();
-        if (e.pointerType !== 'touch') { completed = null; return; }
+        if (e.pointerType !== 'touch') { restore?.clear(); completed = null; return; }
         if (completed?.id === e.pointerId) completed = null;
         pointers.add(e.pointerId);
-        if (pointers.size !== 1 || e.isPrimary === false) return;
+        if (pointers.size !== 1 || e.isPrimary === false) return restore?.clear();
         const hit = control(e.target);
-        if (!hit) return;
+        if (!hit) return restore?.clear();
         const { button, box, field, action } = hit;
         const scroller = action === 'pill' ? (scrollBox || box) : box;
         tap = { ...hit, scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
             left: scroller.scrollLeft, top: scroller.scrollTop, start: Date.now() };
+        restore?.start(tap);
     });
     const valid = t => !signal.aborted && t.button.isConnected && !t.button.disabled && t.box.contains(t.button)
         && key(t.button, t.field) === t.key && !scrolled(t.scrollBox, t) && (t.box !== list || !dragged(t.id));
@@ -200,7 +202,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         activate(button, action);
     };
     for (const box of new Set([scrollBox || pills, list])) {
-        listen(box, 'scroll', e => { if (tap?.scrollBox === e.target) cancel(); });
+        listen(box, 'scroll', e => { if (tap?.scrollBox === e.target && !restore?.restored(e)) cancel(); });
     }
     for (const box of new Set([pills, list])) {
         box?.addEventListener('click', click, { signal });

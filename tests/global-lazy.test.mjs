@@ -6,6 +6,7 @@ import * as api from '../src/native-filter.js';
 import * as state from '../src/native-filter/runtime-state.js';
 import { globalOptionTemplate, globalSelect2Matcher, enhanceOpenGlobalDropdown, resetGlobalOptionTemplateQuota } from '../src/native-filter/global-dropdown.js';
 import { enforceSelect2GroupOrder } from '../src/native-filter/dropdown-order.js';
+import { attachGroupedSelectControl } from '../src/native-filter/grouped-select-control.js';
 
 function setup(t, { extraNames = [] } = {}) {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
@@ -630,4 +631,114 @@ test('global dropdown ResizeObserver coalesces selection height changes >= 1px v
     assert.equal(ro.disconnected, true);
     for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
     assert.equal(repositionCalls, 2);
+});
+
+function frameClock() {
+    const queue = new Map();
+    let id = 0;
+    return {
+        request(fn) { queue.set(++id, fn); return id; },
+        cancel(key) { queue.delete(key); },
+        tick() { for (const [key, fn] of [...queue]) if (queue.delete(key)) fn(); },
+    };
+}
+
+test('expanding x preserves unfinished titles and stars in y', t => {
+    const extraNames = Array.from({ length: 80 }, (_, i) => 'G' + String(i).padStart(2, '0'));
+    const raf = frameClock();
+    const { list, rows } = dropdown(t, { books: ['A', ...extraNames], extraNames, raf });
+    const stubs = () => extraNames.filter(n => rows.get(n).firstElementChild.dataset.wboDeferredWorld).length;
+    assert.equal(stubs(), 48);
+    const x = list.querySelector('[data-wbo-dd-group="x"]');
+    for (const type of ['pointerdown', 'click']) x.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+    assert.ok(rows.get('A').querySelector('.wbo-s2-title'));
+    list.dispatchEvent(new Event('scroll'));
+    for (let i = 0; i < 12; i++) raf.tick();
+    assert.equal(stubs(), 0);
+    for (const row of rows.values()) {
+        assert.ok(row.querySelector('.wbo-s2-title'));
+        assert.equal(row.querySelectorAll('.wbo-s2-pin-btn').length, 1);
+        assert.ok(row.querySelectorAll('.wbo-s2-badge').length <= 2);
+    }
+});
+
+for (const wrapped of [false, true]) test('reorder complete groups, wrapped=' + wrapped, t => {
+    const { list, rows, doc } = dropdown(t, { books: ['A', 'B'] });
+    const [x, y] = list.querySelectorAll('li.select2-results__group');
+    const block = (head, row) => {
+        if (!wrapped) return [head, row];
+        const wrapper = doc.createElement('li');
+        wrapper.className = 'select2-results__option--group';
+        wrapper.append(head, row);
+        return [wrapper];
+    };
+    const first = block(x, rows.get('A'));
+    const second = block(y, rows.get('B'));
+    const before = doc.createElement('div'), after = doc.createElement('div');
+    const third = doc.createElement('li');
+    third.className = 'select2-results__group';
+    third.dataset.wboDdGroup = 'other';
+    list.innerHTML = '';
+    list.append(before, third, ...second, ...first, after);
+    rows.get('B').focus({ preventScroll: true });
+    const active = doc.activeElement;
+    assert.equal(enforceSelect2GroupOrder(list), true);
+    const expected = [before, ...first, ...second, third, after];
+    assert.equal(list.children.length, expected.length);
+    expected.forEach((node, i) => assert.ok(node === list.children[i]));
+    assert.ok(doc.activeElement === active);
+    assert.equal(enforceSelect2GroupOrder(list), false);
+});
+
+test('scroll hydrates the actual viewport with a bounded number of probes', t => {
+    const extraNames = Array.from({ length: 160 }, (_, i) => 'G' + i);
+    const raf = frameClock();
+    const { list, rows } = dropdown(t, { books: extraNames, extraNames, raf, pill: 'y' });
+    let reads = 0, offset = 0;
+    list.getBoundingClientRect = () => ({ top: 0, bottom: 400, height: 400 });
+    extraNames.forEach((name, i) => {
+        rows.get(name).getBoundingClientRect = () => {
+            const top = (i - offset) * 40 - 10;
+            reads++;
+            return { top, bottom: top + 40, height: 40 };
+        };
+    });
+    for (offset of [0, 149, 80, 62]) {
+        reads = 0;
+        list.dispatchEvent(new Event('scroll'));
+        raf.tick();
+        assert.ok(reads > 0 && reads <= 48);
+        assert.ok(rows.get(extraNames[offset]).querySelector('.wbo-s2-title'));
+    }
+});
+
+test('collapsing x preserves all 82 book identities in expanded y', t => {
+    const extraNames = Array.from({ length: 80 }, (_, i) => 'G' + String(i).padStart(2, '0'));
+    const raf = frameClock();
+    const { doc } = setup(t, { extraNames });
+    globalThis.requestAnimationFrame = raf.request;
+    globalThis.cancelAnimationFrame = raf.cancel;
+    const el = doc.createElement('select');
+    el.innerHTML = ['A', 'B', 'C', ...extraNames].map((n, i) => '<option value="' + i + '">' + n + '</option>').join('');
+    doc.body.appendChild(el);
+    attachGroupedSelectControl(el);
+    el.nextElementSibling.click();
+    const list = doc.querySelector('#wbo-pop-list');
+    const x = list.querySelector('[data-pop-toggle="x"]');
+    const y = list.querySelector('[data-pop-toggle="y"]');
+    assert.equal(y.getAttribute('aria-expanded'), 'true');
+    assert.equal(x.getAttribute('aria-expanded'), 'true');
+    for (const mark of list.querySelectorAll('template[data-wbo-tail]')) {
+        mark.insertAdjacentHTML ??= (pos, html) => {
+            assert.equal(pos, 'beforebegin');
+            const temp = doc.createElement('div');
+            temp.innerHTML = html;
+            for (const row of [...temp.children]) mark.parentElement.insertBefore(row, mark);
+        };
+    }
+    x.click();
+    assert.equal(x.getAttribute('aria-expanded'), 'false');
+    for (let i = 0; i < 15; i++) raf.tick();
+    const ids = [...y.closest('.wbo-mp-sec').querySelectorAll('[data-pop-val]')].map(row => row.dataset.popVal);
+    assert.deepEqual(ids, Array.from({ length: 82 }, (_, i) => String(i + 1)));
 });

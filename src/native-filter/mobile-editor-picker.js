@@ -6,6 +6,7 @@
  */
 import { GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { isLowMemMobile } from '../core/env.js';
+import { editorScroll } from './editor-scroll.js';
 import { bindControlTaps, createListScrollGuard, createPillRenderer, pillRestoreTask } from './picker-controls.js';
 import { createPickerRows } from './picker-rows.js';
 import {
@@ -278,9 +279,6 @@ export function openMobileEditorPickerSheet() {
         sectionRowQueues.clear();
     };
     let searchTimer = null;
-    const cancelScrollRestore = () => {
-        pendingScroll = null;
-    };
     let initialVw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
     let lockedOpenAbove = null;
     // 248 / ⑥: top / 方向 / maxHeight 只在**打开那一次**按 opener 算。
@@ -434,9 +432,15 @@ export function openMobileEditorPickerSheet() {
         }
         pendingScroll = null;
         const applied = Math.max(0, Math.min(saved, max));
-        if (row) restoreEditorListPosition(listEl, key, () => row);
-        else listEl.scrollTop = applied;
-        listEl._wboSyncStickyHeadOcclusionNow?.();
+        if (row) {
+            restoreEditorListPosition(listEl, key, () => row, scroll.write);
+            listEl._wboSyncStickyHeadOcclusionNow?.();
+        } else {
+            const before = listEl.scrollTop;
+            listEl.scrollTop = applied;
+            listEl._wboSyncStickyHeadOcclusionNow?.();
+            scroll.record(listEl, before);
+        }
         _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: saved > max };
     }
 
@@ -455,7 +459,7 @@ export function openMobileEditorPickerSheet() {
         }
         writePillScrollMemory();
         clearPendingSearchTimers();
-        cancelScrollRestore();
+        pendingScroll = null;
         rows?.cancel();
         cancelSectionRowQueues();
         if (_closeMobileEditorPicker === closePicker) {
@@ -561,6 +565,8 @@ export function openMobileEditorPickerSheet() {
     disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
     const listEl = popover.querySelector('#wbo-mp-list');
+    const scroll = editorScroll(listEl, hostDialogLifecycle.signal, () => { pendingScroll = null; });
+    const capList = options => applyPickerListCap(listEl, scroll.cap(options));
     listEl.dataset.wboInstanceRole = 'editor';
     let fittedEpoch = listEl._wboTypographyEpoch;
     const refitTypography = () => {
@@ -798,7 +804,7 @@ export function openMobileEditorPickerSheet() {
         rows?.cancel();
         cancelSectionRowQueues();
         clearTimeout(viewScrollTimer);
-        pendingScroll = null;
+        scroll.reset();
         mountedForList = mountedGlobalsForRender();
         editingForList = editingWorldForRender();
         if (restore && !searchQuery.trim()) {
@@ -808,16 +814,11 @@ export function openMobileEditorPickerSheet() {
             const anchor = opening && last?.groupId === key && last.name === editingForList ? last : null;
             pendingScroll = { key, saved, anchor };
         }
-        const restoreAfterRender = () => {
-            restoreViewScroll();
-            updateLocalLimitStats();
-            syncCharacterFitPause();
-        };
         const pickerBatchSize = isLowMemMobile() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
             if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
-        }, restoreAfterRender, { batchSize: pickerBatchSize });
+        }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize });
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -835,12 +836,12 @@ export function openMobileEditorPickerSheet() {
             }
             if (matched.length === 0) {
                 listEl.innerHTML = '<div class="wbo-empty-hint">无匹配世界书</div>';
-                applyPickerListCap(listEl, { search: true });
+                capList({ search: true });
                 return;
             }
             if (matched.length === 1) {
                 listEl.innerHTML = `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${renderMpRowHtml({ ...matched[0], __searchMatch: true })}</div></div>`;
-                applyPickerListCap(listEl, { search: true });
+                capList({ search: true });
                 return;
             }
             listEl.innerHTML = `
@@ -853,7 +854,7 @@ export function openMobileEditorPickerSheet() {
                 </div>
             `;
             rows.mount();
-            applyPickerListCap(listEl, { search: true });
+            capList({ search: true });
             syncCharacterFitPause();
             return;
         }
@@ -925,7 +926,7 @@ export function openMobileEditorPickerSheet() {
             listEl.dataset.wboCapSig = '';
             // Pinned is a synthetic block and returns before the common tail; it still needs
             // the §44/§46 fit or reopening it keeps the collapsed one-row height.
-            applyPickerListCap(listEl, { isolated: true });
+            capList({ isolated: true });
             syncCharacterFitPause();
             restoreViewScroll();
             if (isDiagnosticSnapshotEnabled()) {
@@ -999,7 +1000,7 @@ export function openMobileEditorPickerSheet() {
         disposeListAffordance = installListScrollAffordance(listEl) || disposeListAffordance;
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
-        applyPickerListCap(listEl, { isolated: isIsolated });
+        capList({ isolated: isIsolated });
         noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: isNativeMobileSelectMode(),
@@ -1046,13 +1047,13 @@ export function openMobileEditorPickerSheet() {
 
     popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
 
-    const dragged = createListScrollGuard(listEl, hostDialogLifecycle.signal);
+    const dragged = createListScrollGuard(listEl, hostDialogLifecycle.signal, scroll);
     bindControlTaps(document, pillsEl, listEl, (button, action) => {
         if (action === 'pin') togglePin(button);
         else if (action === 'val') selectBook(button);
         else if (action === 'toggle') toggleSection(button);
         else if (action === 'pill') switchPill(button);
-    }, hostDialogLifecycle.signal, { dragged });
+    }, hostDialogLifecycle.signal, { dragged, restore: scroll });
 
     function switchPill(btn) {
         saveViewScrollNow();
@@ -1094,6 +1095,7 @@ export function openMobileEditorPickerSheet() {
     }, { passive: true });
 
     function toggleSection(toggleBtn) {
+        scroll.reset();
         if (searchQuery.trim()) return;
         const gid = toggleBtn.getAttribute('data-mp-toggle');
         if (!gid) return;
@@ -1205,7 +1207,7 @@ export function openMobileEditorPickerSheet() {
             toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
             syncChevronIcon(toggleBtn.querySelector('.wbo-chevron'), willCollapse ? 'right' : 'down');
             listEl.dataset.wboCapSig = '';
-            capInfo = applyPickerListCap(listEl, {
+            capInfo = capList({
                 isolated: activePillId !== SPECIAL_GROUPS.ALL,
                 collapsed: willCollapse,
             });
@@ -1330,6 +1332,7 @@ export function openMobileEditorPickerSheet() {
             characterFits?.cancel();
             rows?.cancel();
             cancelSectionRowQueues();
+            scroll.reset();
             searchQuery = query;
             if (immediate) renderList();
             else searchTimer = setTimeout(renderList, 80);
@@ -1347,9 +1350,5 @@ export function openMobileEditorPickerSheet() {
     renderList({ opening: true });
     // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
     restorePillBarNextFrame();
-    listEl?.addEventListener('pointerdown', cancelScrollRestore, { capture: true });
-    listEl?.addEventListener('touchstart', cancelScrollRestore, { passive: true });
-    listEl?.addEventListener('wheel', cancelScrollRestore, { passive: true });
-    listEl?.addEventListener('keydown', cancelScrollRestore);
-    searchInput?.addEventListener('input', cancelScrollRestore);
+    searchInput?.addEventListener('input', scroll.reset, { signal: hostDialogLifecycle.signal });
 }

@@ -15,6 +15,7 @@ import {
     measureRowGeometry,
 } from './dropdown-bar.js';
 import { sampleDropdownControls, sampleDropdownBarControls, syncForeignPrimaryParity } from './foreign-grouper.js';
+import { isPickerDraining } from './picker-rows.js';
 import { sampleFoldIcon } from './fold-control.js';
 import {
     isDropdownGroupCollapsed,
@@ -614,7 +615,7 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
     return { target: px, actual, reapplied };
 }
 
-function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false } = {}) {
+function applyPickerListCap(listEl, { isolated = false, collapsed = false, search = false, current = () => true, position = () => true } = {}) {
     if (!(listEl instanceof HTMLElement)) return null;
     const editor = listEl.closest('[data-wbo-editor-picker]');
     if (editor) syncMobileEditorCharacterRows(listEl);
@@ -871,14 +872,14 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 info.capStaleRecomputed = true;
                 try {
                     globalThis.requestAnimationFrame?.(() => {
-                        if (!listEl.isConnected) return;
+                        if (!listEl.isConnected || !current()) return;
                         listEl.dataset.wboCapSig = '';
                         apply();
                     });
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
-            if (!collapsed && isolated) ensureActiveMobileHeadVisible(listEl);
+            if (!collapsed && isolated && position()) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
                 const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head');
@@ -896,7 +897,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
     if (first && !first.measured) {
         try {
             globalThis.requestAnimationFrame?.(() => {
-                if (!listEl.isConnected) return;
+                if (!listEl.isConnected || !current()) return;
                 apply();
             });
         } catch { /* ignore */ }
@@ -956,8 +957,7 @@ function installListScrollAffordance(listEl) {
     listEl.dataset.wboScrollHint = '1';
     const hasStickyHeadOcclusion = listEl.id === 'wbo-mp-list' || listEl.id === 'wbo-pop-list';
     let timer = null;
-    let syncFrame = null;
-    let disposed = false;
+    let syncFrame = null, disposed = false;
     let sectionCache = null;
     const clippedBodies = new Map();
     const restoreBodyClip = (body) => {
@@ -1071,9 +1071,8 @@ function installListScrollAffordance(listEl) {
     };
     // 只在状态真的变化时才写 class：在 ResizeObserver 回调里改样式会再触发自己，
     // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
-    let lastEnd = null;
-    let lastScrollable = null;
-    let draining = false;
+    let lastEnd = null, lastScrollable = null;
+    let draining = isPickerDraining(listEl);
     const syncEnd = () => {
         if (disposed || !listEl.isConnected) return;
         const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
@@ -1114,14 +1113,17 @@ function installListScrollAffordance(listEl) {
         syncEnd();
         if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
     };
+    let stickyOnly = false;
     const runSyncFrame = () => {
         syncFrame = null;
-        if (disposed || !listEl.isConnected || draining) return;
-        syncEnd();
+        if (disposed || !listEl.isConnected) return;
+        if (!draining && !stickyOnly) syncEnd();
+        if (!draining && stickyOnly) scheduleSyncFrame();
         if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
     };
     const scheduleSyncFrame = () => {
         if (disposed || syncFrame !== null || !listEl.isConnected) return;
+        stickyOnly = draining;
         syncFrame = requestAnimationFrame(runSyncFrame);
     };
     listEl._wboSetDraining = (next) => {
@@ -1129,22 +1131,20 @@ function installListScrollAffordance(listEl) {
         if (draining === flag) return;
         draining = flag;
         if (!draining) {
+            stickyOnly = false;
             sectionCache = null;
             scheduleSyncFrame();
         }
     };
     listEl._wboScheduleScrollAffordance = () => {
-        draining = false;
         sectionCache = null;
         scheduleSyncFrame();
     };
     const onScroll = () => {
         if (disposed) return;
         listEl.classList.add('is-scrolling');
-        if (!draining) {
-            if (hasStickyHeadOcclusion) scheduleSyncFrame();
-            else syncEnd();
-        }
+        if (hasStickyHeadOcclusion) scheduleSyncFrame();
+        else if (!draining) syncEnd();
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
             timer = null;

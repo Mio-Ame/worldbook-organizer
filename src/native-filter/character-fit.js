@@ -1,3 +1,5 @@
+import { isPickerDraining } from './picker-rows.js';
+
 // Character rows have a shared layout and stay in document order. Seek the new
 // viewport after a scroll without measuring the entire outstanding queue.
 function nearRows(list, pending) {
@@ -41,8 +43,8 @@ export function createCharacterFitQueue(list, fit, refit, signal, { checkLayout 
         if (frame !== null) globalThis.cancelAnimationFrame?.(frame);
         frame = null;
         scrolled = false;
-        paused = false;
-        list._wboYieldDrainFrame = false;
+        paused = isPickerDraining(list);
+        if (!paused) list._wboYieldDrainFrame = false;
         pending.clear();
     }
     function schedule() {

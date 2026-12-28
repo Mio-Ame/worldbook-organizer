@@ -106,6 +106,28 @@ try {
         await page.evaluate(() => { touch('[data-pop-val]'); pickers.single.closePopover(); });
         assert.deepEqual(await resources(), baseline);
     }
+    // Both sections exceed the initial budget. Reopen each while the
+    // original tails are still queued, including another collapse mid-drain.
+    const groups = await page.evaluate(async () => {
+        pickers.single.trigger.click();
+        const list = document.querySelector('#wbo-pop-list');
+        const heads = [...list.querySelectorAll('[data-pop-toggle]')];
+        for (const head of heads) {
+            if (head.getAttribute('aria-expanded') === 'true') head.click();
+            head.click();
+        }
+        await new Promise(requestAnimationFrame);
+        heads[0].click();
+        heads[0].click();
+        for (let i = 0; i < 15 && list.querySelector('template'); i++) await new Promise(requestAnimationFrame);
+        const result = heads.map(head => [...head.closest('.wbo-mp-sec').querySelectorAll('[data-pop-val]')]
+            .map(button => Number(button.dataset.popVal)));
+        pickers.single.closePopover();
+        return result;
+    });
+    assert.deepEqual(groups.map(ids => ids.length), [80, 40]);
+    assert.deepEqual(groups.flat().sort((a, b) => a - b), Array.from({ length: 120 }, (_, i) => i));
+    assert.deepEqual(await resources(), baseline);
     await open('multi');
     await tap('[data-pop-pill="one"]');
     assert.equal(await page.locator('[data-pop-pill="one"].is-active').count(), 1);
@@ -152,6 +174,39 @@ try {
     await tap('[data-mp-world="Book10"]', 10);
     assert.equal(await page.locator('#world_editor_select').inputValue(), '10');
     assert.deepEqual(await page.evaluate(() => changes), { single: 1, multi: 1, world_editor_select: 1, under: 1 });
+    // Reopen at a real saved offset. Deliver the notification synchronously
+    // around up, before the next frame, or let Chromium deliver it naturally.
+    for (const phase of ['during', 'after', 'browser', 'drag']) {
+        const before = await page.evaluate(() => changes.world_editor_select);
+        const expected = await page.evaluate(async phase => {
+            const { _dropdownMemory: memory } = await import('/src/native-filter/fold-state.js');
+            memory.editorAnchor = null;
+            memory.scrollTopByGroup[memory.activePillGroupId] = 298;
+            pickers.editor.trigger.click();
+            const list = document.querySelector('#wbo-mp-list');
+            if (list.scrollTop !== 298) throw Error('restore missed ' + list.scrollTop);
+            const box = list.getBoundingClientRect();
+            for (const button of list.querySelectorAll('[data-mp-val]')) {
+                const rect = button.getBoundingClientRect();
+                const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+                if (y < box.top || y > box.bottom || !button.contains(document.elementFromPoint(x, y))) continue;
+                const send = type => button.dispatchEvent(new PointerEvent(type, { bubbles: true,
+                    pointerType: 'touch', isPrimary: true, pointerId: 90, detail: 1, clientX: x, clientY: y }));
+                send('pointerdown');
+                if (phase === 'during') list.dispatchEvent(new Event('scroll'));
+                if (phase === 'drag') list.scrollTop += 12;
+                send('pointerup');
+                if (phase === 'after') list.dispatchEvent(new Event('scroll'));
+                if (phase !== 'browser') send('click');
+                return button.dataset.mpVal;
+            }
+            throw Error('no visible button');
+        }, phase);
+        await page.waitForTimeout(180);
+        assert.equal(await page.evaluate(() => changes.world_editor_select), before + Number(phase !== 'drag'), phase);
+        if (phase !== 'drag') assert.equal(await page.locator('#world_editor_select').inputValue(), expected);
+        else assert.equal(await page.locator('#wbo-mp-list').count(), 1);
+    }
     await page.evaluate(() => pickers.teardownNativeFilters());
     const after = await resources();
     assert.deepEqual(after, [0, 0, 0, 0, 0]);

@@ -118,14 +118,24 @@ export function enforceSelect2GroupOrder(list) {
             if (!head.classList.contains('select2-results__group')) return [head];
             const block = [head];
             for (let next = head.nextElementSibling; next && !isGroupNode(next); next = next.nextElementSibling) {
+                if (!next.classList.contains('select2-results__option') && !next.hasAttribute('data-wbo-empty')) break;
                 block.push(next);
             }
             return block;
         });
-        // Inserting every block (in order) before the first current block keeps them contiguous.
-        const marker = nodes[0];
-        for (const block of blocks) {
-            for (const el of block) list.insertBefore(el, marker);
+        // Keep the focused block attached. Move the others around that stable pivot.
+        const focus = list.ownerDocument?.activeElement;
+        const pivot = Math.max(0, blocks.findIndex(block => focus && block.some(el => el.contains(focus))));
+        const before = blocks[pivot][0];
+        for (let i = 0; i < pivot; i++) {
+            for (const el of blocks[i]) list.insertBefore(el, before);
+        }
+        let cursor = blocks[pivot].at(-1);
+        for (let i = pivot + 1; i < blocks.length; i++) {
+            for (const el of blocks[i]) {
+                if (cursor.nextElementSibling !== el) list.insertBefore(el, cursor.nextElementSibling);
+                cursor = el;
+            }
         }
         pushDiagTrace(`enh-order:enforced=${sorted.map((item) => idOf(item.el) || '?').join('>')}`);
         return true;

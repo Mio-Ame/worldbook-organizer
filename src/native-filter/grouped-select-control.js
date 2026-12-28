@@ -695,7 +695,9 @@ export function attachGroupedSelectControl(
             rowQueue?.cancel();
             const finishRows = () => {
                 syncCharacterFitPause();
-                onComplete?.();
+                const done = onComplete;
+                onComplete = null;
+                done?.();
             };
             rowQueue = createPickerRows(listEl, 24, (_target, added) => syncPopCharacterRows(added), finishRows, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
@@ -770,6 +772,7 @@ export function attachGroupedSelectControl(
             const html = `${bareHtml}${secHtml}`;
             listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
             rowQueue.mount();
+            if (!rowQueue.pending) onComplete = null;
             if (isDiagnosticSnapshotEnabled()) {
                 noteDropdownLimitStats({
                     raw: _latestSettings?.allGroupsExpandLimit,
@@ -873,10 +876,8 @@ export function attachGroupedSelectControl(
                     chev.classList.toggle('fa-chevron-right', willCollapse);
                     chev.classList.toggle('fa-chevron-down', !willCollapse);
                 }
-                if (willCollapse) {
-                    rowQueue?.cancel();
-                    syncCharacterFitPause();
-                }
+                // Detached markers are skipped by the shared queue.
+                syncCharacterFitPause();
                 secEl.querySelector('.wbo-mp-sec-body')?.remove();
                 if (!willCollapse && targetSec.books.length > 0) {
                     const selectedSet = getSelectedValSet();
@@ -888,17 +889,8 @@ export function attachGroupedSelectControl(
                         if (multiple && role !== 'global') fitBookLabels(bodyEl);
                         else syncMobileEditorCharacterRows(listEl);
                     } else {
-                        rowQueue?.cancel();
-                        rowQueue = createPickerRows(
-                            listEl,
-                            24,
-                            (_target, added) => syncPopCharacterRows(added),
-                            () => syncCharacterFitPause(),
-                            { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
-                        );
-                        bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
+                        rowQueue.appendSection(bodyEl, targetSec.books, b => renderPopRowHtml(b, selectedSet));
                         secEl.appendChild(bodyEl);
-                        rowQueue.mount();
                         if (!(multiple && role !== 'global')) syncMobileEditorCharacterRows(listEl);
                         syncCharacterFitPause();
                     }

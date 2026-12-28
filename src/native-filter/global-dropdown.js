@@ -22,7 +22,8 @@ import { pushCrumb } from '../core/crumbs.js';
 import { enforceSelect2GroupOrder } from './dropdown-order.js';
 import { pushDiagTrace, recordStickyProbe } from './diagnostics.js';
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
-import { bindControlTaps } from './picker-controls.js';
+import { viewportBatch } from './hydration-viewport.js';
+import { bindControlTaps, pillRestoreTask } from './picker-controls.js';
 import {
     ensureDropdownSurface,
     readDropdownBackground,
@@ -153,6 +154,7 @@ export function globalOptionTemplate(state, defer, select = state.element?.paren
         const makeStub = () => {
             const stub = document.createElement('span');
             stub.dataset.wboDeferredWorld = name;
+            stub.dataset.wboWorld = name;
             stub.textContent = name;
             return globalThis.jQuery(stub);
         };
@@ -345,7 +347,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     //   ① 内联框空着收到 Backspace/Delete 时在捕获阶段吃掉这次按键（宿主拿不到）；
     //   ② 输入框会被 Select2 重建，所以每次都现查，绝不缓存节点；
     //   ③ 兜底：记住打开时的挂载集合，关闭时若变小且用户没做过任何显式挂载动作，就恢复并重发 change。
-    const selectionHost = globalSel.parentElement;
+    const sibling = globalSel.nextElementSibling;
+    const selectionHost = inst.$container?.[0] || (sibling?.matches('.select2-container') ? sibling : globalSel.parentElement);
     const selectionEl = selectionHost?.querySelector('.select2-selection');
     let selectionResizeObserver = null;
     let repositionFrame = null;
@@ -368,12 +371,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         };
         selectionResizeObserver = new globalThis.ResizeObserver((entries) => {
             if (!dropdownEl.isConnected) return;
-            const rectHeight = selectionEl.getBoundingClientRect?.().height;
-            const nextHeight = Number.isFinite(rectHeight)
-                ? rectHeight
-                : (entries?.[entries.length - 1]?.borderBoxSize?.[0]?.blockSize
-                    ?? entries?.[entries.length - 1]?.contentRect?.height
-                    ?? lastSelectionHeight);
+            const entry = entries?.at(-1);
+            const nextHeight = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.borderBoxSize?.blockSize
+                ?? selectionEl.getBoundingClientRect?.().height ?? entry?.contentRect?.height ?? lastSelectionHeight;
             if (Math.abs(nextHeight - lastSelectionHeight) < 1) return;
             lastSelectionHeight = nextHeight;
             scheduleReposition();
@@ -580,19 +580,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         clearGlobalSearchMatches();
         _lastGlobalSearchSig = sig;
         if (rows.length === 0) return false;
-        for (const row of rows) {
-            const right = row.querySelector('.wbo-s2-right');
-            if (!(right instanceof HTMLElement)) continue;
-            const groupName = bookGroupLabel(_latestClassification?.byName?.get(rowWorldName(row)));
-            // The template already prints the group name in some views; never double it.
-            const shown = [...right.querySelectorAll('.wbo-s2-badge')].map((badge) => badge.textContent.trim());
-            if (!shown.includes(groupName) && !right.querySelector('.is-search-origin')) {
-                const origin = document.createElement('span');
-                origin.className = 'wbo-s2-badge is-search-origin';
-                origin.textContent = groupName;
-                right.prepend(origin);
-            }
-        }
         if (rows.length === 1) {
             // 只有一条命中时不再叠「搜索匹配到的世界书」徽章：书名旁边已经够挤（原本分组 + 收藏按钮），
             // 再加一块会把名字挤成三四行。行上留标记，供 domIntact 判据使用。
@@ -619,7 +606,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             globalsHead.setAttribute('data-wbo-group-count', String(mountedHitRows.length));
             globalsHead.textContent = `${ACTIVE_GLOBALS_LABEL} (${mountedHitRows.length})`;
             resultsList.insertBefore(globalsHead, resultsList.firstElementChild);
-            for (const row of mountedHitRows) resultsList.insertBefore(row, globalsHead.nextSibling);
+            for (const row of mountedHitRows.reverse()) resultsList.insertBefore(row, globalsHead.nextSibling);
         }
         if (otherHitRows.length === 0) return true;
         const head = document.createElement('li');
@@ -646,7 +633,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         resultsList.querySelectorAll('li.wbo-global-group-head, li[data-wbo-empty="1"], li[data-wbo-isolated-empty]').forEach((node) => node.remove());
         if (searching) {
             for (const row of rows) delete row.dataset.wboFoldRowGroup;
-            rows.forEach(hydrateGlobalRow);
             layoutGlobalSearchMatches(rows, sessionActiveGlobals);
             return;
         }
@@ -813,10 +799,27 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         || row.classList.contains('wbo-dd-forced-hidden')
         || row.classList.contains('wbo-dd-pin-hidden')
     );
+    const addSearchOrigins = batch => {
+        for (const row of batch) {
+            const right = row.querySelector('.wbo-s2-right');
+            if (!(right instanceof HTMLElement)) continue;
+            const groupName = bookGroupLabel(_latestClassification?.byName?.get(rowWorldName(row)));
+            // The template already prints the group name in some views; never double it.
+            const shown = [...right.querySelectorAll('.wbo-s2-badge')].map((badge) => badge.textContent.trim());
+            if (!shown.includes(groupName) && !right.querySelector('.is-search-origin')) {
+                const origin = document.createElement('span');
+                origin.className = 'wbo-s2-badge is-search-origin';
+                origin.textContent = groupName;
+                right.prepend(origin);
+            }
+        }
+    };
+    let visualRows = [];
     const pendingHydration = new Set();
     let hydrateFrame = null;
     let hydrateGen = 0;
     let hydrateScrolled = false;
+    let selectionFrames = 0;
     function cancelHydration() {
         hydrateGen += 1;
         if (hydrateFrame !== null) {
@@ -825,36 +828,18 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             hydrateFrame = null;
         }
         hydrateScrolled = false;
+        selectionFrames = 0;
         pendingHydration.clear();
+        visualRows = [];
     }
-    const decorateHydratedBatch = (batch) => {
+    const decorateHydratedBatch = (batch, fitting = false) => {
         if (!batch.length) return;
         batch.forEach(hydrateGlobalRow);
+        if (_lastGlobalSearchSig) addSearchOrigins(batch);
         ensureSelect2RowsHavePinBtn(resultsList, batch);
         ensureCurrentCharBadges(batch);
-        batch.forEach(capTextBadges);
+        if (!fitting) batch.forEach(capTextBadges);
         fitBookLabels(resultsList, batch);
-    };
-    const takeViewportHydrationRows = () => {
-        if (!pendingHydration.size || !resultsList.isConnected) return [];
-        const listRect = resultsList.getBoundingClientRect();
-        const top = listRect.top - 160;
-        const bottom = (listRect.height > 0 ? Math.min(listRect.bottom, listRect.top + 520) : listRect.bottom) + 160;
-        const near = [];
-        for (const row of pendingHydration) {
-            if (!row.isConnected || isRowHiddenForLazyDecor(row)) {
-                pendingHydration.delete(row);
-                continue;
-            }
-            const rect = row.getBoundingClientRect();
-            if (rect.height === 0 && rect.top === 0 && rect.bottom === 0) continue;
-            if (rect.bottom >= top && rect.top <= bottom) {
-                pendingHydration.delete(row);
-                near.push(row);
-                if (near.length >= GLOBAL_HYDRATE_BATCH) break;
-            }
-        }
-        return near;
     };
     const scheduleHydration = () => {
         if (!pendingHydration.size || hydrateFrame !== null || !resultsList.isConnected) return;
@@ -864,7 +849,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             if (gen !== hydrateGen) return;
             hydrateFrame = null;
             if (!dropdownEl.isConnected || !resultsList.isConnected) return cancelHydration();
-            const batch = hydrateScrolled ? takeViewportHydrationRows() : [];
+            // Let the live selection update paint before any unrelated DOM writes.
+            if (selectionFrames) {
+                selectionFrames--;
+                return scheduleHydration();
+            }
+            const batch = hydrateScrolled ? viewportBatch(resultsList, visualRows, pendingHydration, GLOBAL_HYDRATE_BATCH) : [];
             hydrateScrolled = false;
             for (const row of pendingHydration) {
                 if (batch.length >= GLOBAL_HYDRATE_BATCH) break;
@@ -890,22 +880,10 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         scheduleHydration();
     };
     resultsList.addEventListener('scroll', onResultsHydrateScroll, { passive: true });
-    const decorateVisibleRows = (targetRows) => {
-        cancelHydration();
-        const visible = [];
-        for (const row of targetRows) {
-            if (!isRowHiddenForLazyDecor(row)) visible.push(row);
-        }
-        if (!visible.length) return visible;
-        if (visible.length <= GLOBAL_SYNC_DECOR_LIMIT) {
-            decorateHydratedBatch(visible);
-            return visible;
-        }
+    const decorateVisibleRows = (visible, fitting = false) => {
         const immediate = visible.slice(0, GLOBAL_SYNC_DECOR_LIMIT);
-        decorateHydratedBatch(immediate);
-        for (let i = GLOBAL_SYNC_DECOR_LIMIT; i < visible.length; i++) {
-            pendingHydration.add(visible[i]);
-        }
+        decorateHydratedBatch(immediate, fitting);
+        for (let i = immediate.length; i < visible.length; i++) pendingHydration.add(visible[i]);
         scheduleHydration();
         return immediate;
     };
@@ -1047,7 +1025,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const typography = syncDropdownTypography(resultsList,
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
-        const visible = decorateVisibleRows(rows);
+        visualRows = (rows.length > GLOBAL_SYNC_DECOR_LIMIT ? readRows() : rows).filter(row => !isRowHiddenForLazyDecor(row));
+        const visible = decorateVisibleRows(visualRows, true);
+        // Host-rendered search rows already expose their actions. Give them
+        // usable pins immediately, leaving deferred templates in the queue.
+        if (searching && pendingHydration.size) {
+            ensureSelect2RowsHavePinBtn(resultsList, [...pendingHydration].filter(row => !row.firstElementChild?.dataset.wboDeferredWorld));
+        }
         applyDesktopResultsFit(resultsList, (units) => scrollOcclusion.refresh(units, { defer: true }), null, visible);
         if (isDiagnosticSnapshotEnabled()) {
             if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && !searching) {
@@ -1125,18 +1109,19 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const fastPath = Boolean(canFastPath && targetHead
             && (groupRows.length > 0 || gid === SPECIAL_GROUPS.PINNED));
         if (fastPath) {
-            cancelHydration();
             ownFoldMutationDepth += 1;
             try {
                 resultsList.dataset.wboHeightAction = collapsedNow ? 'collapse' : 'expand';
                 syncFoldControl(targetHead, collapsedNow);
                 for (const row of groupRows) {
+                    if (collapsedNow) pendingHydration.delete(row);
                     row.classList.toggle('wbo-global-group-collapsed', collapsedNow);
                     row.classList.toggle('wbo-dd-forced-hidden', collapsedNow);
                 }
                 if (!collapsedNow && groupRows.length > 0) {
-                    for (const row of decorateVisibleRows(groupRows)) pendingVisible.add(row);
+                    for (const row of decorateVisibleRows(groupRows.filter(row => !isRowHiddenForLazyDecor(row)))) pendingVisible.add(row);
                 }
+                if (pendingHydration.size) visualRows = readRows().filter(row => !isRowHiddenForLazyDecor(row));
                 if (collapsedNow) {
                     emptyRow?.remove();
                 } else if (!groupRows.length && gid === SPECIAL_GROUPS.PINNED && !emptyRow) {
@@ -1273,14 +1258,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const insertion = ensureDropdownBar(dropdownEl, barEl, globalSel);
         storeDropdownBarCheck(dropdownEl, insertion, instance);
         dropdownEl.dataset.wboGroupsFallback = usedGroupsFallback ? '1' : '0';
+        const scrollBox = pillScrollEl;
         const restoreBarScroll = () => {
-            if (!pillScrollEl || !pillScrollEl.isConnected || !pillScrollEl.clientWidth) return;
+            if (scrollBox !== pillScrollEl || !pillScrollEl.isConnected || !pillScrollEl.clientWidth) return;
             const max = Math.max(0, pillScrollEl.scrollWidth - pillScrollEl.clientWidth);
             pillScrollEl.scrollLeft = Math.max(0, Math.min(scrollLeft, max));
         };
         restoreBarScroll();
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreBarScroll);
-        else setTimeout(restoreBarScroll, 0);
+        pillRestoreTask(scrollBox, barTapAbort.signal)(restoreBarScroll);
     };
 
     const observer = new MutationObserver(records => {
@@ -1313,6 +1298,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // A notified change (including an external clear) is intentional. Only
         // silent losses without a change event qualify for the close safety net.
         mountTouchedByUser = true;
+        if (pendingHydration.size) selectionFrames = 2;
         if (mountSyncFrame !== null) globalThis.cancelAnimationFrame?.(mountSyncFrame);
         mountSyncFrame = requestAnimationFrame(() => {
             mountSyncFrame = null;
@@ -1406,6 +1392,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }
 
     const cleanupGlobal = () => {
+        barTapAbort?.abort();
+        barTapAbort = null;
         cancelHydration();
         resultsList.removeEventListener('scroll', onResultsHydrateScroll);
         activeAtOpen.delete(globalSel);
@@ -1419,8 +1407,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
-        barTapAbort?.abort();
-        barTapAbort = null;
         selectionResizeObserver?.disconnect();
         selectionResizeObserver = null;
         if (repositionFrame !== null) {

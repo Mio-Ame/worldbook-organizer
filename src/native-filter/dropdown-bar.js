@@ -315,20 +315,20 @@ function rememberEditorListAnchor(name, row, host, groupId) {
     };
 }
 
-function restoreEditorListPosition(host, groupId, findRow) {
+function restoreEditorListPosition(host, groupId, findRow, write = (box, top) => { box.scrollTop = top; }) {
     if (!host.isConnected || !host.clientHeight) return;
     const anchor = _dropdownMemory.editorAnchor;
     if (anchor?.groupId === groupId && anchor.name === getCurrentEditorWorldName()) {
         const row = findRow(anchor.name);
         if (row?.getBoundingClientRect().height) {
             const scrollHost = findScrollableListEl(row.parentElement, host);
-            if (scrollHost !== host) host.scrollTop = anchor.outerTop;
-            scrollHost.scrollTop += row.getBoundingClientRect().top - scrollHost.getBoundingClientRect().top - anchor.offset;
+            if (scrollHost !== host) write(host, anchor.outerTop);
+            write(scrollHost, scrollHost.scrollTop + row.getBoundingClientRect().top - scrollHost.getBoundingClientRect().top - anchor.offset);
             return;
         }
     }
     const savedTop = _dropdownMemory.scrollTopByGroup[groupId];
-    if (typeof savedTop === 'number') host.scrollTop = savedTop;
+    if (typeof savedTop === 'number') write(host, savedTop);
 }
 
 /**

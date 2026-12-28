@@ -1,13 +1,53 @@
+// All bodies in one scroll container share one write budget per frame.
+const drains = new WeakMap();
+export const isPickerDraining = list => drains.has(list);
+
+function enqueue(list, flush) {
+    let drain = drains.get(list);
+    if (!drain) {
+        const tasks = new Set();
+        const raf = typeof globalThis.requestAnimationFrame === 'function';
+        let frame;
+        function schedule() {
+            frame = raf ? requestAnimationFrame(flushDeferredRows) : setTimeout(flushDeferredRows, 16);
+        }
+        function flushDeferredRows() {
+            if (drains.get(list) !== drain) return;
+            frame = null;
+            if (list._wboYieldDrainFrame) list._wboYieldDrainFrame = false;
+            else {
+                const next = tasks.values().next().value;
+                tasks.delete(next);
+                tasks.add(next);
+                next(tasks.size === 1);
+            }
+            if (tasks.size) schedule();
+        }
+        drain = { tasks, remove(task) {
+            if (!tasks.delete(task) || tasks.size) return;
+            drains.delete(list);
+            if (frame !== null) {
+                if (raf) globalThis.cancelAnimationFrame?.(frame);
+                else clearTimeout(frame);
+            }
+            list._wboYieldDrainFrame = false;
+            list._wboSetDraining?.(false);
+        } };
+        drains.set(list, drain);
+        list._wboSetDraining?.(true);
+        schedule();
+    }
+    drain.tasks.add(flush);
+    return () => drain.remove(flush);
+}
+
 // One budget across all sections, including bare rows, favorites and search results.
 // Inert markers preserve the insertion point even for sections with no initial rows.
 export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24, scrollList = list } = {}) {
     const frameLimit = Number.isFinite(batchSize) && batchSize > 0 ? Math.floor(batchSize) : 24;
     let budget = initial;
     const pending = [];
-    let frame = null;
-    let renderListGen = 0;
-    const raf = typeof globalThis.requestAnimationFrame === 'function';
-    const schedule = fn => raf ? requestAnimationFrame(fn) : setTimeout(fn, 16);
+    let release;
 
     function html(books, render) {
         const count = Math.min(budget, books.length);
@@ -21,40 +61,20 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
     }
 
     function cancel() {
-        renderListGen++;
-        if (frame !== null) {
-            if (raf) globalThis.cancelAnimationFrame?.(frame);
-            else clearTimeout(frame);
-        }
-        frame = null;
+        release?.();
+        release = null;
         pending.length = 0;
-        scrollList._wboYieldDrainFrame = false;
-        scrollList._wboSetDraining?.(false);
     }
 
-    function mount() {
+    function mount(scope = list) {
         if (!pending.length) return;
-        scrollList._wboYieldDrainFrame = false;
-        scrollList._wboSetDraining?.(true);
-        for (const marker of list.querySelectorAll('template[data-wbo-tail]')) {
+        for (const marker of scope.querySelectorAll('template[data-wbo-tail]')) {
             pending[Number(marker.dataset.wboTail)].marker = marker;
         }
+        if (release) return;
         let firstBatch = true;
-        const gen = renderListGen;
-        function flushDeferredRows() {
-            if (gen !== renderListGen || !list.isConnected) {
-                if (gen === renderListGen) {
-                    scrollList._wboYieldDrainFrame = false;
-                    scrollList._wboSetDraining?.(false);
-                }
-                return;
-            }
-            frame = null;
-            if (scrollList._wboYieldDrainFrame) {
-                scrollList._wboYieldDrainFrame = false;
-                frame = schedule(flushDeferredRows);
-                return;
-            }
+        function appendBatch(lastQueue) {
+            if (!list.isConnected) return cancel();
             let remaining = frameLimit;
             const added = [];
             const owned = new Set();
@@ -83,16 +103,25 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
                     pending.shift();
                 }
             }
-            scrollList._wboRowsInserted?.(owned, firstBatch, !pending.length);
+            scrollList._wboRowsInserted?.(owned, firstBatch, lastQueue && !pending.length);
             firstBatch = false;
             if (added.length) {
                 syncRows?.(list, added);
             }
-            if (pending.length) frame = schedule(flushDeferredRows);
-            else onComplete?.();
+            if (!pending.length) {
+                cancel();
+                onComplete?.();
+            }
         }
-        frame = schedule(flushDeferredRows);
+        release = enqueue(scrollList, appendBatch);
     }
 
-    return { html, mount, cancel, get pending() { return pending.length > 0; } };
+    // Bind only the new body's markers. Existing indexes may have shifted as rows drained.
+    function appendSection(body, books, render) {
+        budget = initial;
+        body.innerHTML = html(books, render);
+        mount(body);
+    }
+
+    return { html, mount, appendSection, cancel, get pending() { return pending.length > 0; } };
 }
