@@ -232,3 +232,18 @@ test('fullscreen editor collapsible entryMeta panel starts collapsed and passes 
         },
     });
 });
+
+test('fullscreen editor prevents textarea bleed behind footer and paper ambient palette uses warm low-glare parchment', async () => {
+    const baseCss = fs.readFileSync('styles/10-base-window.css', 'utf8');
+    assert.match(baseCss, /\.wbo-fse-body\s*\{[^}]*overflow:\s*hidden;/);
+    assert.match(baseCss, /\.wbo-fse-textarea\s*\{[^}]*min-height:\s*0;/);
+    assert.match(baseCss, /\.wbo-fse-footer\s*\{[^}]*z-index:\s*2;[^}]*background:/);
+
+    const { getLiquidPaletteSeed, deriveAmbientLiquidPalette } = await import('../src/liquid-palettes.js');
+    const paperSeed = getLiquidPaletteSeed('paper');
+    assert.equal(paperSeed.warmPaper, true);
+    const paperLight = deriveAmbientLiquidPalette(paperSeed.seed, 'light', paperSeed);
+    assert.equal(paperLight.shell, '#e7e2d8');
+    assert.equal(paperLight.tile, '#efeae1');
+    assert.equal(paperLight.ctaFg, '#f3efe7');
+});

@@ -174,8 +174,8 @@ function applyModalThemeAttributes(modalEl) {
         const hostQuote = palette === 'host'
             ? (modalEl.style.getPropertyValue('--weg-host-glass-accent')?.trim() || '')
             : '';
-        const { seed, neutral } = getLiquidPaletteSeed(palette, liquidCustomAccent, hostQuote);
-        const ambient = deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: palette === 'custom' });
+        const { seed, neutral, warmPaper } = getLiquidPaletteSeed(palette, liquidCustomAccent, hostQuote);
+        const ambient = deriveAmbientLiquidPalette(seed, mode, { neutral, warmPaper, preserveAccent: palette === 'custom' });
         applyAmbientLiquidVars(modalEl, ambient, 'weg');
         if (palette === 'custom') {
             const customAccent = normalizeLiquidCustomAccent(liquidCustomAccent);

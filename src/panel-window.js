@@ -600,8 +600,8 @@ function syncOpenPanelUiStyle() {
                 const hostRaw = liquidPalette === 'host'
                     ? (globalThis.getComputedStyle?.(root)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '')
                     : '';
-                const { seed, neutral } = getLiquidPaletteSeed(liquidPalette, theme.liquidCustomAccent, hostRaw);
-                applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral, preserveAccent: liquidPalette === 'custom' }), 'wbo');
+                const { seed, neutral, warmPaper } = getLiquidPaletteSeed(liquidPalette, theme.liquidCustomAccent, hostRaw);
+                applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral, warmPaper, preserveAccent: liquidPalette === 'custom' }), 'wbo');
             }
         } else {
             root.removeAttribute('data-wbo-liquid-palette');
@@ -672,8 +672,8 @@ function applyThemeClass(el) {
         el.style.removeProperty('--wbo-liquid-custom-ink');
     }
     if (liquid) {
-        const { seed, neutral } = getLiquidPaletteSeed(theme.liquidPalette, theme.liquidCustomAccent, hostLiquidRaw);
-        applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: theme.liquidPalette === 'custom' }), 'wbo');
+        const { seed, neutral, warmPaper } = getLiquidPaletteSeed(theme.liquidPalette, theme.liquidCustomAccent, hostLiquidRaw);
+        applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral, warmPaper, preserveAccent: theme.liquidPalette === 'custom' }), 'wbo');
     }
     applyLiquidMaterialProps(el, theme, liquid, false);
     if (el.classList.contains('wbo-manager-modal')) {

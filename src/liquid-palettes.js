@@ -264,7 +264,7 @@ export function parseCssColorToHex(value) {
 export function getLiquidPaletteSeed(paletteId, customHex = DEFAULT_LIQUID_CUSTOM_ACCENT, hostHex = '') {
     const id = resolveLiquidPalette(paletteId);
     if (id === 'paper') {
-        return { seed: '#3d3c39', neutral: true };
+        return { seed: '#423f3a', neutral: true, warmPaper: true };
     }
     if (id === 'frost') {
         return { seed: '#525e6f', neutral: true };
@@ -294,6 +294,40 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
     const hue = isNeutral ? 0 : h;
 
     if (isLight) {
+        if (options.warmPaper) {
+            return {
+                mode: 'light',
+                neutral: true,
+                warmPaper: true,
+                hue: 38,
+                shell: '#e7e2d8',
+                shellL: 87.6,
+                shellS: 20,
+                tile: '#efeae1',
+                tileSolid: '#efeae1',
+                tileStrong: '#e9e3d8',
+                tileSoft: '#e4ded2',
+                rowBg: 'rgba(239, 234, 225, 0.90)',
+                btnBg: 'linear-gradient(180deg, rgba(243, 239, 231, 0.96), rgba(230, 224, 213, 0.94))',
+                btnHover: 'linear-gradient(180deg, rgba(246, 242, 235, 0.98), rgba(235, 229, 218, 0.96))',
+                inputBg: 'rgba(223, 217, 206, 0.92)',
+                segTrack: 'rgba(42, 38, 32, 0.095)',
+                segOnBg: 'rgba(243, 239, 231, 0.96)',
+                hairline: 'rgba(42, 38, 32, 0.105)',
+                cardBorder: 'rgba(42, 38, 32, 0.115)',
+                btnBorder: 'rgba(42, 38, 32, 0.135)',
+                rimTop: 'rgba(248, 244, 236, 0.58)',
+                rimInner: 'rgba(248, 244, 236, 0.36)',
+                fg: '#2a2825',
+                fgMuted: '#656058',
+                titleInk: '#262420',
+                iconInk: 'rgba(42, 40, 37, 0.74)',
+                accentInk: '#423f3a',
+                cta: '#423f3a',
+                ctaFg: '#f3efe7',
+                stitchIndicator: 'rgba(92, 84, 72, 0.28)',
+            };
+        }
         const isYellowZone = hue >= 40 && hue <= 72;
         const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
         const shellS = isNeutral

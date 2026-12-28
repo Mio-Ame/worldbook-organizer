@@ -1436,6 +1436,10 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     background: transparent !important;
     box-shadow: none !important;
 }
+.wbo-modal.wbo-ui-liquid.wbo-fullscreen-editor-modal .wbo-fse-footer {
+    background: var(--wbo-liquid-canvas-base) !important;
+    border-top-color: var(--wbo-liquid-hairline) !important;
+}
 
 /* Unified trigger mode segmented track in liquid glass */
 .wbo-modal.wbo-ui-liquid .wbo-trigger-seg {
