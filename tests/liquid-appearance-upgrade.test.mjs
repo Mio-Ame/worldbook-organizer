@@ -344,7 +344,7 @@ test('10. Classic paper-ink restored (#f6f6f3 / #fcfcfb), liquid paper palette i
 
     // Frost restored to cool silver, paper added for light & dark, and no 76-84% #ffffff washout
     assert.match(liquidCss, /\[data-wbo-liquid-palette="frost"\]\s*\{[^}]*--wbo-bg:\s*#eceef1;[^}]*--wbo-surface:\s*#f9fafc;/);
-    assert.match(liquidCss, /\[data-wbo-liquid-palette="paper"\]\s*\{[^}]*--wbo-bg:\s*#f1f0ea;[^}]*--wbo-surface:\s*#faf9f5;/);
+    assert.match(liquidCss, /\[data-wbo-liquid-palette="paper"\]\s*\{[^}]*--wbo-bg:\s*#e7e2d8;[^}]*--wbo-surface:\s*#efeae1;/);
     assert.match(liquidCss, /\[data-wbo-liquid-palette="paper"\]\s*\{[^}]*--wbo-bg:\s*#191a1d;[^}]*--wbo-surface:\s*#232428;/);
     assert.doesNotMatch(liquidCss, /--wbo-liquid-book-row-bg:\s*#fbfbfb/);
     assert.doesNotMatch(liquidCss, /--wbo-liquid-preview-bg:\s*#f6f6f7/);

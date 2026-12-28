@@ -159,8 +159,76 @@ test('entry-accordion and panel-entries wire direct onSave into openFullscreenTe
     const pe = fs.readFileSync('src/entry-groups/panel-entries.js', 'utf8');
     const baseCss = fs.readFileSync('styles/10-base-window.css', 'utf8');
 
-    assert.match(ea, /openFullscreenTextEditor\(\{[\s\S]*?onSave:\s*async\s*\(nextVal\)\s*=>/);
-    assert.match(pe, /openFullscreenTextEditor\(\{[\s\S]*?onSave:\s*async\s*\(nextVal\)\s*=>[\s\S]*?handleSaveAccordionEntry\(uid\)/);
+    assert.match(ea, /openFullscreenTextEditor\(\{[\s\S]*?entryMeta:\s*\{[\s\S]*?onSave:\s*async\s*\(nextVal,\s*\{\s*meta\s*\}\s*=\s*\{\}\)\s*=>/);
+    assert.match(pe, /openFullscreenTextEditor\(\{[\s\S]*?entryMeta:\s*\{[\s\S]*?onSave:\s*async\s*\(nextVal,\s*\{\s*meta\s*\}\s*=\s*\{\}\)\s*=>[\s\S]*?handleSaveAccordionEntry\(uid\)/);
     assert.match(baseCss, /\.wbo-fse-toolbar\s*\{/);
     assert.match(baseCss, /\.wbo-fse-tool-btn\s*\{/);
+});
+
+test('fullscreen editor collapsible entryMeta panel starts collapsed and passes edited fields to onSave', async (t) => {
+    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+    let handle = null;
+    t.after(() => { handle?.close(); dom.restore(); });
+
+    let received = null;
+    handle = openFullscreenTextEditor({
+        title: '世界观',
+        value: '正文内容',
+        confirmUnsaved: false,
+        entryMeta: {
+            comment: '世界观',
+            enabled: true,
+            mode: 'blue',
+            modeOptions: [
+                { value: 'blue', label: '蓝灯 · 常驻' },
+                { value: 'green', label: '绿灯 · 关键词' },
+            ],
+            position: '4',
+            positionOptions: [
+                { value: '0', label: '角色定义前' },
+                { value: '4', label: '指定深度 (@D)' },
+            ],
+            depth: '4',
+            order: '100',
+            key: '卡格拉尔',
+        },
+        onSave: async (nextVal, { meta } = {}) => {
+            received = { nextVal, meta };
+            return true;
+        },
+    });
+
+    const { modal } = handle;
+    const toggle = modal.querySelector('[data-fse-meta-toggle]');
+    const panel = modal.querySelector('[data-fse-meta-panel]');
+    const statsInToolbar = modal.querySelector('[data-fse-toolbar] [data-fse-stats]');
+    assert.ok(toggle && panel && statsInToolbar, 'collapsible meta bar and toolbar stats must render');
+    assert.equal(panel.hidden, true, 'entryMeta panel must start collapsed');
+
+    toggle.click();
+    assert.equal(panel.hidden, false, 'entryMeta panel opens on toggle click');
+
+    const commentEl = modal.querySelector('[data-fse-meta-field="comment"]');
+    const depthEl = modal.querySelector('[data-fse-meta-field="depth"]');
+    const enabledBtn = modal.querySelector('[data-fse-meta-field="enabled"]');
+    dispatchInput(dom, commentEl, '世界观 v2');
+    dispatchInput(dom, depthEl, '2');
+    enabledBtn.click();
+
+    assert.equal(modal.querySelector('[data-fse-meta-title]').textContent, '世界观 v2');
+    modal.querySelector('[data-fse-save]').click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.deepEqual(received, {
+        nextVal: '正文内容',
+        meta: {
+            comment: '世界观 v2',
+            enabled: false,
+            mode: 'blue',
+            position: '4',
+            depth: '2',
+            order: '100',
+            key: '卡格拉尔',
+        },
+    });
 });

@@ -938,22 +938,51 @@ export function mountEntryAccordion(
             showToast(copied ? 'success' : 'warning', copied ? '已复制条目正文' : '剪贴板受限，请手动全选复制');
         });
         slotEl.querySelector('[data-acc-fullscreen]')?.addEventListener('click', () => {
+            const applyFsPayload = (nextVal, meta) => {
+                if (meta) {
+                    if (commentInput instanceof HTMLInputElement) commentInput.value = meta.comment;
+                    if (enabledCb instanceof HTMLInputElement) enabledCb.checked = Boolean(meta.enabled);
+                    if (modeSelect instanceof HTMLInputElement || modeSelect instanceof HTMLSelectElement) {
+                        modeSelect.value = meta.mode;
+                        modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    if (posSelect instanceof HTMLSelectElement && meta.position !== '') posSelect.value = meta.position;
+                    if (depthInput instanceof HTMLInputElement) depthInput.value = meta.depth;
+                    if (orderInput instanceof HTMLInputElement) orderInput.value = meta.order;
+                    if (keysInput instanceof HTMLInputElement) keysInput.value = meta.key;
+                    refreshMetaBrief();
+                    syncSaveState();
+                }
+                if (contentArea) {
+                    contentArea.value = nextVal;
+                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            };
             openFullscreenTextEditor({
                 title: (commentInput?.value || entry.comment || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-mono')),
                 formatStats: formatContentStats,
                 applyText: '仅应用',
-                onApply: (nextVal) => {
-                    if (!contentArea) return;
-                    contentArea.value = nextVal;
-                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                entryMeta: {
+                    comment: commentInput?.value ?? '',
+                    enabled: Boolean(enabledCb?.checked ?? !entry.disable),
+                    mode: modeSelect?.value || (entry.constant ? 'blue' : 'green'),
+                    modeOptions: [
+                        { value: 'blue', label: '蓝灯 · 常驻' },
+                        { value: 'green', label: '绿灯 · 关键词' },
+                    ],
+                    position: posSelect?.value ?? String(entry.position ?? ''),
+                    positionOptions: Array.from(posSelect?.options || []).map((o) => ({ value: o.value, label: o.textContent || o.value })),
+                    depth: depthInput?.value ?? String(entry.depth ?? ''),
+                    order: orderInput?.value ?? String(entry.order ?? ''),
+                    key: keysInput?.value ?? '',
                 },
-                onSave: async (nextVal) => {
-                    if (contentArea) {
-                        contentArea.value = nextVal;
-                        contentArea.dispatchEvent(new Event('input', { bubbles: true }));
-                    }
+                onApply: (nextVal, { meta } = {}) => {
+                    applyFsPayload(nextVal, meta);
+                },
+                onSave: async (nextVal, { meta } = {}) => {
+                    applyFsPayload(nextVal, meta);
                     return await saveEntryNow();
                 },
             });

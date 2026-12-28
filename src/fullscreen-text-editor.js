@@ -1,7 +1,8 @@
 /**
  * Shared fullscreen text editor submodal for comfortable long-entry editing (A.7).
- * - Diagonal double-arrow linear SVG icon (consistent with SillyTavern native expand icon).
- * - Native-style ghost toolbar (Undo / Redo / Find & Replace / Copy), live char & token counter,
+ * - Clean headerless native-preset-style canvas: optional collapsible entry properties
+ *   (title/enabled/mode/position/depth/order/keywords, collapsed by default),
+ *   token stats + Undo/Redo/Find&Replace/Copy toolbar with a soft inset divider,
  *   direct Save action (when onSave is provided), and unsaved leave protection.
  * - Supports both modal (accordion / entry-groups) and non-modal floating (stitch workbench) modes.
  */
@@ -26,7 +27,8 @@ const SEARCH_SVG = '<svg class="wbo-i" width="15" height="15" viewBox="0 0 24 24
 const COPY_SVG = '<svg class="wbo-i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const PREV_SVG = '<svg class="wbo-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
 const NEXT_SVG = '<svg class="wbo-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-const CLOSE_SVG = '<svg class="wbo-i" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const CLOSE_SVG = '<svg class="wbo-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const CHEVRON_SVG = '<svg class="wbo-i wbo-fse-meta-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
 function defaultFormatStats(text) {
     const s = String(text ?? '');
@@ -49,11 +51,47 @@ async function copyTextFallback(text) {
     return false;
 }
 
+function normalizeEntryMeta(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const modeOptions = Array.isArray(raw.modeOptions) && raw.modeOptions.length > 0
+        ? raw.modeOptions.map((o) => ({ value: String(o.value ?? ''), label: String(o.label ?? o.value ?? '') }))
+        : [
+            { value: 'blue', label: '蓝灯' },
+            { value: 'green', label: '绿灯' },
+        ];
+    const positionOptions = Array.isArray(raw.positionOptions)
+        ? raw.positionOptions.map((o) => ({ value: String(o.value ?? ''), label: String(o.label ?? o.value ?? '') }))
+        : [];
+    return {
+        comment: String(raw.comment ?? ''),
+        enabled: raw.enabled !== false,
+        mode: String(raw.mode ?? modeOptions[0]?.value ?? ''),
+        modeOptions,
+        position: String(raw.position ?? positionOptions[0]?.value ?? ''),
+        positionOptions,
+        depth: String(raw.depth ?? ''),
+        order: String(raw.order ?? ''),
+        key: String(raw.key ?? ''),
+    };
+}
+
+function formatMetaBrief(meta) {
+    if (!meta) return '';
+    const parts = [];
+    const modeOpt = meta.modeOptions.find((o) => o.value === meta.mode);
+    if (modeOpt) parts.push(modeOpt.label.replace(/（.*?）/g, '').trim());
+    if (!meta.enabled) parts.push('已禁用');
+    if (meta.depth !== '') parts.push(`深度 ${meta.depth}`);
+    if (meta.order !== '') parts.push(`顺序 ${meta.order}`);
+    return parts.join(' · ');
+}
+
 export function openFullscreenTextEditor({
     title = '全屏编辑',
     value = '',
     mono = false,
     formatStats = defaultFormatStats,
+    entryMeta = null,
     onApply = () => {},
     onSave = null,
     onInput = null,
@@ -69,6 +107,7 @@ export function openFullscreenTextEditor({
     confirmUnsaved = true,
 } = {}) {
     const initialValue = String(value ?? '');
+    const initialMeta = normalizeEntryMeta(entryMeta);
     const isMono = Boolean(mono);
     const isReadOnly = Boolean(readOnly);
     const hasDirectSave = typeof onSave === 'function';
@@ -88,14 +127,90 @@ export function openFullscreenTextEditor({
     const windowClasses = ['wbo-fullscreen-editor-modal', String(extraWindowClass || '').trim()].filter(Boolean).join(' ');
     const applyBtnClass = hasDirectSave ? 'wbo-btn' : 'wbo-btn wbo-btn-primary';
     const disabledAttr = isReadOnly ? ` disabled title="${esc(readOnlyTitle)}"` : '';
+    const metaTitleInitial = (initialMeta?.comment || String(title ?? '')).trim() || '未命名条目';
+    const metaBriefInitial = initialMeta ? formatMetaBrief(initialMeta) : '';
+
+    const metaSectionHtml = initialMeta ? `
+        <div class="wbo-fse-meta-bar" data-fse-meta-bar>
+            <button type="button" class="wbo-fse-meta-toggle" data-fse-meta-toggle aria-expanded="false">
+                <span class="wbo-fse-meta-title" data-fse-meta-title>${esc(metaTitleInitial)}</span>
+                ${metaBriefInitial ? `<span class="wbo-fse-meta-brief" data-fse-meta-brief>${esc(metaBriefInitial)}</span>` : '<span class="wbo-fse-meta-brief" data-fse-meta-brief></span>'}
+                ${CHEVRON_SVG}
+            </button>
+            <button type="button" class="wbo-fse-tool-btn wbo-fse-close-btn" data-fse-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>
+        </div>
+        <div class="wbo-fse-meta-panel" data-fse-meta-panel hidden>
+            <div class="wbo-fse-meta-grid wbo-fse-meta-grid-top">
+                <label class="wbo-fse-meta-field wbo-fse-meta-field-grow">
+                    <span class="wbo-fse-meta-label">标题</span>
+                    <input type="text" class="wbo-input wbo-fse-meta-input" data-fse-meta-field="comment" value="${esc(initialMeta.comment)}" placeholder="条目名称..."${disabledAttr} />
+                </label>
+                <label class="wbo-fse-meta-field">
+                    <span class="wbo-fse-meta-label">触发</span>
+                    <select class="wbo-select wbo-fse-meta-input" data-fse-meta-field="mode"${disabledAttr}>
+                        ${initialMeta.modeOptions.map((o) => `<option value="${esc(o.value)}"${o.value === initialMeta.mode ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+                    </select>
+                </label>
+                <label class="wbo-fse-meta-field wbo-fse-meta-field-check">
+                    <span class="wbo-fse-meta-label">状态</span>
+                    <button type="button" class="wbo-fse-meta-pill${initialMeta.enabled ? ' is-on' : ''}" data-fse-meta-field="enabled" role="switch" aria-checked="${initialMeta.enabled ? 'true' : 'false'}"${disabledAttr}>${initialMeta.enabled ? '已启用' : '已禁用'}</button>
+                </label>
+            </div>
+            <div class="wbo-fse-meta-grid wbo-fse-meta-grid-mid">
+                ${initialMeta.positionOptions.length > 0 ? `
+                <label class="wbo-fse-meta-field wbo-fse-meta-field-grow">
+                    <span class="wbo-fse-meta-label">位置</span>
+                    <select class="wbo-select wbo-fse-meta-input" data-fse-meta-field="position"${disabledAttr}>
+                        ${initialMeta.positionOptions.map((o) => `<option value="${esc(o.value)}"${o.value === initialMeta.position ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+                    </select>
+                </label>` : ''}
+                <label class="wbo-fse-meta-field wbo-fse-meta-field-num">
+                    <span class="wbo-fse-meta-label">深度</span>
+                    <input type="number" class="wbo-input wbo-fse-meta-input" data-fse-meta-field="depth" min="0" step="1" value="${esc(initialMeta.depth)}"${disabledAttr} />
+                </label>
+                <label class="wbo-fse-meta-field wbo-fse-meta-field-num">
+                    <span class="wbo-fse-meta-label">顺序</span>
+                    <input type="number" class="wbo-input wbo-fse-meta-input" data-fse-meta-field="order" step="1" value="${esc(initialMeta.order)}"${disabledAttr} />
+                </label>
+            </div>
+            <label class="wbo-fse-meta-field">
+                <span class="wbo-fse-meta-label">关键词（逗号分隔）</span>
+                <input type="text" class="wbo-input wbo-fse-meta-input" data-fse-meta-field="key" value="${esc(initialMeta.key)}" placeholder="留空或以逗号分隔..."${disabledAttr} />
+            </label>
+        </div>
+    ` : '';
+
+    let readMetaSnapshot = () => null;
+    const isDirtyNow = () => {
+        if (ta && ta.value !== initialValue) return true;
+        if (initialMeta) {
+            const cur = readMetaSnapshot();
+            if (!cur) return false;
+            return cur.comment !== initialMeta.comment
+                || cur.enabled !== initialMeta.enabled
+                || cur.mode !== initialMeta.mode
+                || cur.position !== initialMeta.position
+                || cur.depth !== initialMeta.depth
+                || cur.order !== initialMeta.order
+                || cur.key !== initialMeta.key;
+        }
+        return false;
+    };
+
     const { overlay, modal } = createSubModal(String(title ?? '').trim() || '全屏编辑', `
             <div class="wbo-fse-body">
+                ${metaSectionHtml}
                 <div class="wbo-fse-toolbar" data-fse-toolbar role="toolbar" aria-label="编辑器工具栏">
-                    <button type="button" class="wbo-fse-tool-btn" data-fse-undo title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>${UNDO_SVG}</button>
-                    <button type="button" class="wbo-fse-tool-btn" data-fse-redo title="重做 (Ctrl+Y)" aria-label="重做" disabled>${REDO_SVG}</button>
-                    <button type="button" class="wbo-fse-tool-btn" data-fse-find-toggle title="查找与替换 (Ctrl+F)" aria-label="查找与替换" aria-pressed="false">${SEARCH_SVG}</button>
-                    <button type="button" class="wbo-fse-tool-btn" data-fse-copy title="复制全部正文" aria-label="复制全部正文">${COPY_SVG}</button>
+                    <span class="wbo-acc-stats wbo-fse-stats" data-fse-stats>${esc(formatStats(initialValue))}</span>
+                    <div class="wbo-fse-tool-group">
+                        <button type="button" class="wbo-fse-tool-btn" data-fse-undo title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>${UNDO_SVG}</button>
+                        <button type="button" class="wbo-fse-tool-btn" data-fse-redo title="重做 (Ctrl+Y)" aria-label="重做" disabled>${REDO_SVG}</button>
+                        <button type="button" class="wbo-fse-tool-btn" data-fse-find-toggle title="查找与替换 (Ctrl+F)" aria-label="查找与替换" aria-pressed="false">${SEARCH_SVG}</button>
+                        <button type="button" class="wbo-fse-tool-btn" data-fse-copy title="复制全部正文" aria-label="复制全部正文">${COPY_SVG}</button>
+                        ${initialMeta ? '' : `<button type="button" class="wbo-fse-tool-btn wbo-fse-close-btn" data-fse-close title="关闭" aria-label="关闭">${CLOSE_SVG}</button>`}
+                    </div>
                 </div>
+                <div class="wbo-fse-divider" aria-hidden="true"></div>
                 <div class="wbo-fse-find-bar" data-fse-find-row hidden>
                     <div class="wbo-fse-find-line">
                         <input type="text" class="wbo-input wbo-fse-find-input" data-fse-find-input placeholder="查找..." autocomplete="off" spellcheck="false" />
@@ -126,19 +241,10 @@ export function openFullscreenTextEditor({
         windowClass: windowClasses,
         onCleanup: cleanup,
         closeProtection: confirmUnsaved ? {
-            isProtected: () => Boolean(modal?.querySelector('[data-fse-textarea]')?.value !== initialValue),
+            isProtected: () => isDirtyNow(),
             requestClose: () => { void requestCloseRef?.(); },
         } : undefined,
     });
-
-    const headerActions = modal.querySelector('.wbo-modal-header-actions');
-    if (headerActions) {
-        const statsSpan = document.createElement('span');
-        statsSpan.className = 'wbo-acc-stats';
-        statsSpan.dataset.fseStats = '';
-        statsSpan.textContent = formatStats(initialValue);
-        headerActions.prepend(statsSpan);
-    }
 
     ta = modal.querySelector('[data-fse-textarea]');
     const statsEl = modal.querySelector('[data-fse-stats]');
@@ -146,6 +252,7 @@ export function openFullscreenTextEditor({
     const redoBtn = modal.querySelector('[data-fse-redo]');
     const findToggleBtn = modal.querySelector('[data-fse-find-toggle]');
     const copyBtn = modal.querySelector('[data-fse-copy]');
+    const closeBtn = modal.querySelector('[data-fse-close]');
     const findBar = modal.querySelector('[data-fse-find-row]');
     const findInput = modal.querySelector('[data-fse-find-input]');
     const findCountEl = modal.querySelector('[data-fse-find-count]');
@@ -158,6 +265,65 @@ export function openFullscreenTextEditor({
     const cancelBtn = modal.querySelector('[data-fse-cancel]');
     const applyBtn = modal.querySelector('[data-fse-apply]');
     const saveBtn = modal.querySelector('[data-fse-save]');
+
+    // Collapsible entry properties panel wiring
+    if (initialMeta) {
+        const metaToggle = modal.querySelector('[data-fse-meta-toggle]');
+        const metaPanel = modal.querySelector('[data-fse-meta-panel]');
+        const metaTitleEl = modal.querySelector('[data-fse-meta-title]');
+        const metaBriefEl = modal.querySelector('[data-fse-meta-brief]');
+        const mComment = modal.querySelector('[data-fse-meta-field="comment"]');
+        const mMode = modal.querySelector('[data-fse-meta-field="mode"]');
+        const mEnabled = modal.querySelector('[data-fse-meta-field="enabled"]');
+        const mPos = modal.querySelector('[data-fse-meta-field="position"]');
+        const mDepth = modal.querySelector('[data-fse-meta-field="depth"]');
+        const mOrder = modal.querySelector('[data-fse-meta-field="order"]');
+        const mKey = modal.querySelector('[data-fse-meta-field="key"]');
+
+        let enabledVal = initialMeta.enabled;
+        readMetaSnapshot = () => ({
+            comment: mComment ? String(mComment.value ?? '') : initialMeta.comment,
+            enabled: enabledVal,
+            mode: mMode ? String(mMode.value ?? '') : initialMeta.mode,
+            position: mPos ? String(mPos.value ?? '') : initialMeta.position,
+            depth: mDepth ? String(mDepth.value ?? '') : initialMeta.depth,
+            order: mOrder ? String(mOrder.value ?? '') : initialMeta.order,
+            key: mKey ? String(mKey.value ?? '') : initialMeta.key,
+        });
+
+        const syncMetaSummary = () => {
+            const snap = readMetaSnapshot();
+            if (metaTitleEl) metaTitleEl.textContent = snap.comment.trim() || '未命名条目';
+            if (metaBriefEl) {
+                metaBriefEl.textContent = formatMetaBrief({
+                    ...initialMeta,
+                    ...snap,
+                });
+            }
+        };
+
+        metaToggle?.addEventListener('click', () => {
+            if (!metaPanel) return;
+            const nextOpen = Boolean(metaPanel.hidden);
+            metaPanel.hidden = !nextOpen;
+            metaToggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+            metaToggle.classList.toggle('is-open', nextOpen);
+        });
+
+        mEnabled?.addEventListener('click', () => {
+            if (isReadOnly || saving) return;
+            enabledVal = !enabledVal;
+            mEnabled.classList.toggle('is-on', enabledVal);
+            mEnabled.setAttribute('aria-checked', enabledVal ? 'true' : 'false');
+            mEnabled.textContent = enabledVal ? '已启用' : '已禁用';
+            syncMetaSummary();
+        });
+
+        for (const el of [mComment, mMode, mPos, mDepth, mOrder, mKey]) {
+            el?.addEventListener('input', syncMetaSummary);
+            el?.addEventListener('change', syncMetaSummary);
+        }
+    }
 
     // Per-editor undo / redo stack (survives programmatic replace & mobile virtual keyboards)
     const MAX_UNDO_STEPS = 80;
@@ -471,7 +637,8 @@ export function openFullscreenTextEditor({
         setBusy(true);
         try {
             const nextVal = ta ? ta.value : initialValue;
-            const result = await onSave(nextVal, { mono: isMono, close: closeNow });
+            const meta = readMetaSnapshot();
+            const result = await onSave(nextVal, { mono: isMono, meta, close: closeNow });
             if (result !== false) closeNow();
         } finally {
             if (!closed) setBusy(false);
@@ -480,11 +647,10 @@ export function openFullscreenTextEditor({
 
     const requestClose = async () => {
         if (saving) return;
-        const current = ta ? ta.value : initialValue;
-        if (confirmUnsaved && current !== initialValue) {
+        if (confirmUnsaved && isDirtyNow()) {
             const ok = await openConfirmDialog({
                 title: '放弃未保存的修改？',
-                message: '全屏编辑区有尚未保存的正文修改，确定关闭并放弃吗？',
+                message: '全屏编辑区有尚未保存的修改，确定关闭并放弃吗？',
                 confirmText: '放弃修改',
                 cancelText: '继续编辑',
                 danger: true,
@@ -495,11 +661,13 @@ export function openFullscreenTextEditor({
     };
 
     requestCloseRef = requestClose;
+    closeBtn?.addEventListener('click', () => { void requestClose(); });
     cancelBtn?.addEventListener('click', () => { void requestClose(); });
     applyBtn?.addEventListener('click', async () => {
         if (isReadOnly || saving) return;
         const nextVal = ta ? ta.value : initialValue;
-        const result = await onApply(nextVal, { mono: isMono, close: closeNow });
+        const meta = readMetaSnapshot();
+        const result = await onApply(nextVal, { mono: isMono, meta, close: closeNow });
         if (result !== false) closeNow();
     });
     saveBtn?.addEventListener('click', () => { void handleDirectSave(); });

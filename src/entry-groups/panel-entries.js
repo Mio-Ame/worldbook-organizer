@@ -1651,22 +1651,55 @@ export function createEntryView(panel, {
             showToast(ok ? 'success' : 'warning', ok ? '已复制条目正文' : '复制失败，请手动全选复制');
         });
         panelEl.querySelector('[data-weg-acc-action="fullscreen"]')?.addEventListener('click', () => {
+            const applyFsPayload = (nextVal, meta) => {
+                if (meta) {
+                    if (commentInput instanceof HTMLInputElement) commentInput.value = meta.comment;
+                    if (enabledSwitch instanceof HTMLElement) {
+                        const on = Boolean(meta.enabled);
+                        enabledSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+                        enabledSwitch.classList.toggle('is-on', on);
+                    }
+                    if (modeSelect instanceof HTMLInputElement || modeSelect instanceof HTMLSelectElement) {
+                        modeSelect.value = meta.mode;
+                        modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                    if (posSelect instanceof HTMLSelectElement && meta.position !== '') posSelect.value = meta.position;
+                    if (depthInput instanceof HTMLInputElement) depthInput.value = meta.depth;
+                    if (orderInput instanceof HTMLInputElement) orderInput.value = meta.order;
+                    if (keysInput instanceof HTMLInputElement) keysInput.value = meta.key;
+                    syncDraftFromDom();
+                }
+                if (contentArea) {
+                    contentArea.value = nextVal;
+                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+            };
             openFullscreenTextEditor({
                 title: (commentInput?.value || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-monospace')),
                 formatStats: (txt) => `${String(txt ?? '').length} 字 · ≈ ${estimateEntryTokens(String(txt ?? ''))} tokens`,
                 applyText: '仅应用',
-                onApply: (nextVal) => {
-                    if (!contentArea) return;
-                    contentArea.value = nextVal;
-                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                entryMeta: {
+                    comment: commentInput?.value ?? '',
+                    enabled: enabledSwitch?.getAttribute('aria-checked') !== 'false',
+                    mode: modeSelect?.value || ENTRY_ACTIVATION_MODES.SELECTIVE,
+                    modeOptions: [
+                        { value: ENTRY_ACTIVATION_MODES.CONSTANT, label: '蓝灯 · 常驻' },
+                        { value: ENTRY_ACTIVATION_MODES.SELECTIVE, label: '绿灯 · 关键词' },
+                        { value: ENTRY_ACTIVATION_MODES.VECTORIZED, label: '紫灯 · 向量' },
+                    ],
+                    position: posSelect?.value ?? '',
+                    positionOptions: Array.from(posSelect?.options || []).map((o) => ({ value: o.value, label: o.textContent || o.value })),
+                    depth: depthInput?.value ?? '',
+                    order: orderInput?.value ?? '',
+                    key: keysInput?.value ?? '',
                 },
-                onSave: async (nextVal) => {
-                    if (contentArea) {
-                        contentArea.value = nextVal;
-                        contentArea.dispatchEvent(new Event('input', { bubbles: true }));
-                    }
+                onApply: (nextVal, { meta } = {}) => {
+                    applyFsPayload(nextVal, meta);
+                },
+                onSave: async (nextVal, { meta } = {}) => {
+                    applyFsPayload(nextVal, meta);
                     return await handleSaveAccordionEntry(uid);
                 },
             });
