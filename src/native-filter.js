@@ -271,7 +271,7 @@ import { installReplaceCharacterComparison } from './panel-character-replace.js'
 import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { buildDiagnosticReport } from './native-filter/diag-report.js';
 import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
-import { enhanceOpenGlobalDropdown } from './native-filter/global-dropdown.js';
+import { enhanceOpenGlobalDropdown, globalOptionTemplate } from './native-filter/global-dropdown.js';
 import { enhanceCustomDropdownPopover } from './native-filter/enhanced-popover.js';
 import {
     _extrasCleanups,
@@ -556,6 +556,7 @@ function isEditorSelectTriggerTarget(t) {
 let _lastGlobalSignatures = new WeakMap();
 
 let _lastEditorSignature = null;
+let editorStructurePending = false;
 let lastEditingOption = null;
 let pendingEditorTitle = false;
 
@@ -1291,9 +1292,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
         const patched = patchExistingSelect2InPlace($select, {
             matcher: globalSelect2Matcher,
-            templateResult: (state) => renderSelect2OptionResult(state, {
-                showGroupPill: _activeGlobalPillId === SPECIAL_GROUPS.ALL || _activeGlobalPillId === SPECIAL_GROUPS.PINNED,
-            }),
+            templateResult: (state) => globalOptionTemplate(state, _observersActive),
         });
         if (patched) {
             selectEl.dataset.wboS2Ready = '1';
@@ -1330,6 +1329,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return;
 
+    editorStructurePending = false;
     const sig = precomputedSig ?? computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor', scan);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
@@ -1982,6 +1982,23 @@ function flushDeferredGlobalFilter() {
     return true;
 }
 
+// Only global membership changed. Keep the native selection intact until the next
+// structure consumer. The normal signature check coalesces even an immediate undo.
+export function globalSelectionChangedForEditor() {
+    const select = document.getElementById('world_editor_select');
+    if (!select || !_latestClassification || !_latestSettings) return;
+    const mobile = document.getElementById(MOBILE_PICKER_OVERLAY_ID);
+    const instance = globalThis.jQuery?.(select)?.data?.('select2');
+    const enhanced = document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId);
+    if (!mobile && !instance?.isOpen?.() && !_openDropdownResultsObserver
+        && !(enhanced && detectEnhancedPopoverRole(enhanced) === 'editor') && !_pendingClearedEditingWorld) {
+        editorStructurePending = true;
+        return;
+    }
+    refreshEditorWorldSelect();
+    mobile?._wboRefreshBooks?.();
+}
+
 /** Re-sort only `#world_editor_select` (e.g. after a global toggle) without touching `#world_info`. */
 export function refreshEditorWorldSelect() {
     if (_isApplying || !_latestClassification || !_latestSettings) return;
@@ -2002,6 +2019,7 @@ export function refreshEditorWorldSelect() {
  * @param {string | null | undefined} worldName
  */
 export function ensureEditorOptionAttached(worldName) {
+    if (editorStructurePending) refreshEditorWorldSelect();
     const clean = String(worldName ?? '').trim();
     if (!clean) return '';
     const liveIndexMap = getLiveWorldIndexMap();
@@ -3045,8 +3063,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     }
 
     // Keep the browser default action for panel selects without reaching document-level overrides.
-    const selectEvents = ['mousedown', 'touchend', 'keydown'];
+    const selectEvents = ['pointerdown', 'mousedown', 'touchend', 'keydown'];
     const prepareDropdownGesture = (event) => {
+        const prepared = editorStructurePending && isEditorSelectTriggerTarget(event.target);
+        if (prepared) {
+            syncEditorBeforeOpen();
+        }
+        if (event.type === 'pointerdown') return;
         if (event.type === 'keydown') setEnhancedSearchKeyboardIntent(event.key === 'Tab');
         else setEnhancedSearchKeyboardIntent(false);
         if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
@@ -3057,7 +3080,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         }
         if (isEditorSelectTriggerTarget(target)) {
             // The script reads the options during document capture, before native opening hooks.
-            syncEditorBeforeOpen();
+            if (!prepared) syncEditorBeforeOpen();
             setSharedPopoverOpening({
                 role: 'editor',
                 at: Date.now(),
@@ -3437,6 +3460,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // so tapping the native iOS `<select>` triggers 0ms of plugin work before the system menu opens!
         _editorNativeOpenHandler = () => {
             flushPinDirtyOnClose({ beforeOpen: true });
+            if (editorStructurePending) return syncEditorBeforeOpen();
             if (_lastEditorSignature !== null) return;
             if (isNativeMobileSelectMode()) {
                 syncEditorBeforeOpen();
@@ -3939,6 +3963,7 @@ export function stopNativeObservers() {
  * (used on extension disable / clean).
  */
 export function teardownNativeFilters() {
+    editorStructurePending = false;
     document.querySelectorAll('.wbo-inactive-editor-select2, .wbo-editor-select2-backed')
         .forEach((element) => element.classList.remove('wbo-inactive-editor-select2', 'wbo-editor-select2-backed'));
     document.querySelectorAll('[data-wbo-enhanced-style]').forEach((element) => {

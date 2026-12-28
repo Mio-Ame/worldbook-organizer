@@ -53,7 +53,7 @@ import {
     getDetachedWorldNames,
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
-    refreshEditorWorldSelect,
+    globalSelectionChangedForEditor,
     refreshOpenWorldPicker,
     scheduleMobileEditorTriggerPlacement,
     setCurrentlyEditingWorld,
@@ -977,8 +977,8 @@ async function init() {
     if ($) {
         _domWorldInfoChangeHandler = () => {
             syncEmbeddedPanelIndicators();
-            // Active globals sit at the top of the editor picker, so re-sort it on toggle.
-            refreshEditorWorldSelect();
+            // Active globals sit at the top of the editor picker, so invalidate its ordering.
+            globalSelectionChangedForEditor();
             scheduleMobileEditorTriggerPlacement();
         };
         _domEditorChangeHandler = () => {
