@@ -5,6 +5,7 @@
  * Extracted from src/native-filter.js with behavior preserved.
  */
 import { isLowMemMobile } from '../core/env.js';
+import { bindControlTaps, createPillRenderer, pillRestoreTask } from './picker-controls.js';
 import { createPickerRows } from './picker-rows.js';
 import {
     SPECIAL_GROUPS,
@@ -594,6 +595,7 @@ export function openMobileEditorPickerSheet() {
     // 打开面板时在 rAF 里恢复（此时容器已有宽度，不会被夹成 0），并按当前可用宽度夹取。
     // 编辑器与全局各用一份记忆，互不覆盖（AGENTS §26 的"每实例一份"）。
     let pillScrollTimer = null;
+    const schedulePillRestore = pillRestoreTask(pillsEl, hostDialogLifecycle.signal);
     function writePillScrollMemory() {
         if (!pillsEl || !pillsEl.isConnected || !pillsEl.clientWidth) return;
         _dropdownMemory.pillBarScrollLeft = Math.max(0, pillsEl.scrollLeft);
@@ -602,7 +604,7 @@ export function openMobileEditorPickerSheet() {
         if (!pillsEl || !pillsEl.isConnected) return;
         if (!pillsEl.clientWidth) {
             if (retry && typeof globalThis.requestAnimationFrame === 'function') {
-                globalThis.requestAnimationFrame(() => restorePillBarScroll(value, false));
+                schedulePillRestore(() => restorePillBarScroll(value, false));
             }
             return;
         }
@@ -611,11 +613,7 @@ export function openMobileEditorPickerSheet() {
         if (pillsEl.scrollLeft !== next) pillsEl.scrollLeft = next;
     }
     function restorePillBarNextFrame(value = _dropdownMemory.pillBarScrollLeft) {
-        if (typeof globalThis.requestAnimationFrame === 'function') {
-            globalThis.requestAnimationFrame(() => restorePillBarScroll(value));
-        } else {
-            setTimeout(() => restorePillBarScroll(value), 0);
-        }
+        schedulePillRestore(() => restorePillBarScroll(value));
     }
     pillsEl?.addEventListener('scroll', () => {
         if (pillScrollTimer) clearTimeout(pillScrollTimer);
@@ -659,6 +657,11 @@ export function openMobileEditorPickerSheet() {
         return out;
     };
 
+    const paintPills = createPillRenderer(pillsEl, items => '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
+            <button type="button" class="wbo-pill" data-mp-pill="${escHtml(p.id)}">
+                <span>${escHtml(p.label)}</span>
+            </button>
+        `).join(''));
     const renderPills = ({ refreshSurface = true } = {}) => {
         if (!pillsEl) return;
         const mobileGlobals = getMobileGlobalBooks();
@@ -673,15 +676,12 @@ export function openMobileEditorPickerSheet() {
                 : []),
             ...sections.map((s) => ({ id: s.id, label: s.name, color: s.color })),
         ];
-        pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
-            <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-mp-pill="${escHtml(p.id)}">
-                <span>${escHtml(p.label)}</span>
-            </button>
-        `).join('');
+        const rebuilt = paintPills(items, activePillId);
         syncExpand();
         // 表面刷新结束时会同步回调 `_wboRefreshToolbarSurface`（= paintPinnedAll），
         // 同一 tick 内若紧接着要 renderList()，跳过此处重复刷新，统一由 renderList 末尾刷新一次。
         if (refreshSurface) popover._wboRefreshSurface?.();
+        return rebuilt;
     };
 
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
@@ -1039,9 +1039,15 @@ export function openMobileEditorPickerSheet() {
 
     popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
 
-    pillsEl?.addEventListener('click', (ev) => {
-        const btn = ev.target instanceof Element ? ev.target.closest('[data-mp-pill]') : null;
-        if (!btn) return;
+    const handleControlClick = bindControlTaps(document, pillsEl, listEl, button => {
+        if (button.dataset.mpPill != null) switchPill(button);
+        else if (!listMovedDuringGesture) toggleSection(button);
+    }, hostDialogLifecycle.signal, overlay);
+    pillsEl?.addEventListener('click', ev => {
+        const btn = ev.target.closest?.('[data-mp-pill]');
+        if (btn) handleControlClick(ev, btn);
+    });
+    function switchPill(btn) {
         saveViewScrollNow();
         const gid = btn.getAttribute('data-mp-pill') || SPECIAL_GROUPS.ALL;
         const nextPill = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
@@ -1063,11 +1069,12 @@ export function openMobileEditorPickerSheet() {
         // 并在重建胶囊行后把当前位置还回去。
         const keepPillLeft = pillsEl ? pillsEl.scrollLeft : _dropdownMemory.pillBarScrollLeft;
         _dropdownMemory.pillBarScrollLeft = Math.max(0, keepPillLeft);
-        renderPills({ refreshSurface: false });
-        restorePillBarScroll(keepPillLeft);
-        restorePillBarNextFrame(keepPillLeft);
+        if (renderPills({ refreshSurface: false })) {
+            restorePillBarScroll(keepPillLeft);
+            restorePillBarNextFrame(keepPillLeft);
+        }
         renderList();
-    });
+    }
 
     // S7: debounce per-view scroll memory; closePicker flushes the last position.
     let viewScrollTimer = null;
@@ -1092,6 +1099,130 @@ export function openMobileEditorPickerSheet() {
             listMovedDuringGesture = true;
         }
     }, { passive: true });
+
+    function toggleSection(toggleBtn) {
+        if (searchQuery.trim()) return;
+        const gid = toggleBtn.getAttribute('data-mp-toggle');
+        if (!gid) return;
+        const secEl = toggleBtn.closest('.wbo-mp-sec');
+        const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
+        // Rendering and clicking must use the same store for this view (v2.35.233).
+        const foldIsolated = activePillId !== SPECIAL_GROUPS.ALL;
+        const foldKey = gid === EDITOR_GLOBALS_GROUP_ID
+            ? mobileGlobalsFoldKey(activePillId)
+            : gid;
+        // Use the rendered state, not `is…`: a non-active synthetic block defaults to
+        // collapsed without a saved key, and its first click must expand it (v2.35.235).
+        const willCollapse = setDropdownGroupCollapsed(foldKey, !wasCollapsed, { isolated: foldIsolated, user: true });
+        // Provenance only: a real manual fold must survive leaving/re-entering this view.
+        // Synthetic 全局/已收藏 blocks are included; only ALL has no title to fold.
+        if (gid !== SPECIAL_GROUPS.ALL && wasCollapsed !== willCollapse) {
+            const manual = manualFoldSet(foldIsolated);
+            if (willCollapse) manual.add(gid);
+            else manual.delete(gid);
+        }
+        const prevTop = listEl.scrollTop;
+        let capInfo = null;
+        const scrollAfterToggle = (target) => {
+            // 展开/收起是**刻意非对称**的（v2.35.230，别再"统一"成同一套）：
+            //   收起 → 不滚，只做顶部保护；展开且装得下 → 不滚；展开被 CAP 截断 → 只把该组标题贴顶。
+            const scrollState = willCollapse
+                ? 'collapse'
+                : activePillId !== SPECIAL_GROUPS.ALL
+                    ? 'single'
+                    : capInfo?.capped
+                        ? 'capped-expand'
+                        : 'fit-expand';
+            switch (scrollState) {
+                case 'collapse': {
+                    // 收起：绝不滚动；只做顶部保护（可能把 scrollTop 夹小，不会增大）。
+                    keepLeadingBareSectionVisible(listEl);
+                    break;
+                }
+                case 'single': {
+                    // 单组视图：保持现有行为（原地展开 + 顶部保护，§28/§29）。
+                    listEl.scrollTop = prevTop;
+                    keepLeadingBareSectionVisible(listEl);
+                    break;
+                }
+                case 'capped-expand': {
+                    // 「全部」展开被 CAP 截断：只滚到该组标题贴顶；bare 块暂时让位（可接受代价）。
+                    scrollContentToItem(listEl, target, { align: 'start' });
+                    break;
+                }
+                default: {
+                    // 「全部」展开且装得下：不滚。
+                    listEl.scrollTop = prevTop;
+                }
+            }
+        };
+        const freshToggle = () => listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`) || toggleBtn;
+        // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
+        if (secEl) {
+            const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
+            // Empty favorites move their explanation between the heading and body.
+            refreshPinnedOrder();
+            if (!sectionBooks.get(gid)?.length) {
+                renderList({ restore: false });
+                capInfo = listEl._wboCapInfo;
+                scrollAfterToggle(freshToggle());
+                return;
+            }
+            if (willCollapse) {
+                secEl._wboSectionRows?.cancel?.();
+                if (secEl._wboSectionRows) {
+                    sectionRowQueues.delete(secEl._wboSectionRows);
+                    secEl._wboSectionRows = null;
+                }
+                secEl.classList.add('is-collapsed');
+                bodyNow?.remove();
+            } else {
+                secEl.classList.remove('is-collapsed');
+                if (!bodyNow) {
+                    const books = sectionBooks.get(gid) || [];
+                    const renderRow = gid === EDITOR_GLOBALS_GROUP_ID
+                        ? book => renderMpRowHtml(book, { inlineSub: true })
+                        : renderMpRowHtml;
+                    const wrap = document.createElement('div');
+                    wrap.className = 'wbo-mp-sec-body';
+                    if (books.length > 24) {
+                        secEl._wboSectionRows?.cancel?.();
+                        const secBatchSize = isLowMemMobile() ? 20 : 24;
+                        const secQueue = createPickerRows(wrap, 24, (_container, added) => {
+                            syncMobileEditorCharacterRows(listEl, added);
+                        }, () => {
+                            updateLocalLimitStats();
+                            sectionRowQueues.delete(secQueue);
+                            if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
+                        }, { batchSize: secBatchSize, scrollList: listEl });
+                        wrap.innerHTML = secQueue.html(books, renderRow);
+                        secEl.appendChild(wrap);
+                        secEl._wboSectionRows = secQueue;
+                        sectionRowQueues.add(secQueue);
+                        secQueue.mount();
+                    } else {
+                        wrap.innerHTML = books.map(book => renderRow(book)).join('');
+                        secEl.appendChild(wrap);
+                    }
+                }
+            }
+            toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+            syncChevronIcon(toggleBtn.querySelector('.wbo-chevron'), willCollapse ? 'right' : 'down');
+            listEl.dataset.wboCapSig = '';
+            capInfo = applyPickerListCap(listEl, {
+                isolated: activePillId !== SPECIAL_GROUPS.ALL,
+                collapsed: willCollapse,
+            });
+            updateLocalLimitStats();
+            scrollAfterToggle(toggleBtn);
+            return;
+        }
+        renderList({ restore: false });
+        // 回退分支（整表重建）保持同样的行为：折叠不滚、展开按 CAP 决定是否贴顶。
+        capInfo = listEl._wboCapInfo;
+        scrollAfterToggle(freshToggle());
+        return;
+    }
 
     listEl?.addEventListener('click', (ev) => {
         if (listMovedDuringGesture) {
@@ -1151,129 +1282,7 @@ export function openMobileEditorPickerSheet() {
             return;
         }
         const toggleBtn = target.closest('[data-mp-toggle]');
-        if (toggleBtn) {
-            if (searchQuery.trim()) return;
-            const gid = toggleBtn.getAttribute('data-mp-toggle');
-            if (!gid) return;
-            const secEl = toggleBtn.closest('.wbo-mp-sec');
-            const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
-            // Rendering and clicking must use the same store for this view (v2.35.233).
-            const foldIsolated = activePillId !== SPECIAL_GROUPS.ALL;
-            const foldKey = gid === EDITOR_GLOBALS_GROUP_ID
-                ? mobileGlobalsFoldKey(activePillId)
-                : gid;
-            // Use the rendered state, not `is…`: a non-active synthetic block defaults to
-            // collapsed without a saved key, and its first click must expand it (v2.35.235).
-            const willCollapse = setDropdownGroupCollapsed(foldKey, !wasCollapsed, { isolated: foldIsolated, user: true });
-            // Provenance only: a real manual fold must survive leaving/re-entering this view.
-            // Synthetic 全局/已收藏 blocks are included; only ALL has no title to fold.
-            if (gid !== SPECIAL_GROUPS.ALL && wasCollapsed !== willCollapse) {
-                const manual = manualFoldSet(foldIsolated);
-                if (willCollapse) manual.add(gid);
-                else manual.delete(gid);
-            }
-            const prevTop = listEl.scrollTop;
-            let capInfo = null;
-            const scrollAfterToggle = (target) => {
-                // 展开/收起是**刻意非对称**的（v2.35.230，别再"统一"成同一套）：
-                //   收起 → 不滚，只做顶部保护；展开且装得下 → 不滚；展开被 CAP 截断 → 只把该组标题贴顶。
-                const scrollState = willCollapse
-                    ? 'collapse'
-                    : activePillId !== SPECIAL_GROUPS.ALL
-                        ? 'single'
-                        : capInfo?.capped
-                            ? 'capped-expand'
-                            : 'fit-expand';
-                switch (scrollState) {
-                    case 'collapse': {
-                        // 收起：绝不滚动；只做顶部保护（可能把 scrollTop 夹小，不会增大）。
-                        keepLeadingBareSectionVisible(listEl);
-                        break;
-                    }
-                    case 'single': {
-                        // 单组视图：保持现有行为（原地展开 + 顶部保护，§28/§29）。
-                        listEl.scrollTop = prevTop;
-                        keepLeadingBareSectionVisible(listEl);
-                        break;
-                    }
-                    case 'capped-expand': {
-                        // 「全部」展开被 CAP 截断：只滚到该组标题贴顶；bare 块暂时让位（可接受代价）。
-                        scrollContentToItem(listEl, target, { align: 'start' });
-                        break;
-                    }
-                    default: {
-                        // 「全部」展开且装得下：不滚。
-                        listEl.scrollTop = prevTop;
-                    }
-                }
-            };
-            const freshToggle = () => listEl.querySelector(`[data-mp-toggle="${CSS.escape(gid)}"]`) || toggleBtn;
-            // 只动这一组，不再整表重建：212 本书时 renderList() 会重建上千个节点，手感就是卡（用户 2026-11-30）。
-            if (secEl) {
-                const bodyNow = secEl.querySelector(':scope > .wbo-mp-sec-body');
-                // Empty favorites move their explanation between the heading and body.
-                refreshPinnedOrder();
-                if (!sectionBooks.get(gid)?.length) {
-                    renderList({ restore: false });
-                    capInfo = listEl._wboCapInfo;
-                    scrollAfterToggle(freshToggle());
-                    return;
-                }
-                if (willCollapse) {
-                    secEl._wboSectionRows?.cancel?.();
-                    if (secEl._wboSectionRows) {
-                        sectionRowQueues.delete(secEl._wboSectionRows);
-                        secEl._wboSectionRows = null;
-                    }
-                    secEl.classList.add('is-collapsed');
-                    bodyNow?.remove();
-                } else {
-                    secEl.classList.remove('is-collapsed');
-                    if (!bodyNow) {
-                        const books = sectionBooks.get(gid) || [];
-                        const renderRow = gid === EDITOR_GLOBALS_GROUP_ID
-                            ? book => renderMpRowHtml(book, { inlineSub: true })
-                            : renderMpRowHtml;
-                        const wrap = document.createElement('div');
-                        wrap.className = 'wbo-mp-sec-body';
-                        if (books.length > 24) {
-                            secEl._wboSectionRows?.cancel?.();
-                            const secBatchSize = isLowMemMobile() ? 20 : 24;
-                            const secQueue = createPickerRows(wrap, 24, (_container, added) => {
-                                syncMobileEditorCharacterRows(listEl, added);
-                            }, () => {
-                                updateLocalLimitStats();
-                                sectionRowQueues.delete(secQueue);
-                                if (secEl._wboSectionRows === secQueue) secEl._wboSectionRows = null;
-                            }, { batchSize: secBatchSize, scrollList: listEl });
-                            wrap.innerHTML = secQueue.html(books, renderRow);
-                            secEl.appendChild(wrap);
-                            secEl._wboSectionRows = secQueue;
-                            sectionRowQueues.add(secQueue);
-                            secQueue.mount();
-                        } else {
-                            wrap.innerHTML = books.map(book => renderRow(book)).join('');
-                            secEl.appendChild(wrap);
-                        }
-                    }
-                }
-                toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
-                syncChevronIcon(toggleBtn.querySelector('.wbo-chevron'), willCollapse ? 'right' : 'down');
-                listEl.dataset.wboCapSig = '';
-                capInfo = applyPickerListCap(listEl, {
-                    isolated: activePillId !== SPECIAL_GROUPS.ALL,
-                    collapsed: willCollapse,
-                });
-                updateLocalLimitStats();
-                scrollAfterToggle(toggleBtn);
-                return;
-            }
-            renderList({ restore: false });
-            // 回退分支（整表重建）保持同样的行为：折叠不滚、展开按 CAP 决定是否贴顶。
-            capInfo = listEl._wboCapInfo;
-            scrollAfterToggle(freshToggle());
-            return;
-        }
+        if (toggleBtn) return handleControlClick(ev, toggleBtn);
         const rowBtn = target.closest('[data-mp-val]');
         if (rowBtn) {
             const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
