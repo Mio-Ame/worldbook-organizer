@@ -562,6 +562,99 @@ let pendingEditorTitle = false;
 
 let _deferredGlobalTimer = null;
 
+// The actual Select2 open/close events own this session. Enhancer cleanup also
+// runs on re-decoration and must never schedule a structural refresh.
+let primarySession = null;
+let primarySettleTimer = null;
+
+function selectedGlobalOptions(select) {
+    const selected = new Map();
+    for (const option of select.selectedOptions) {
+        if (option.value !== '') selected.set(option.textContent.trim(), option);
+    }
+    return selected;
+}
+
+function sameSelection(a, b) {
+    if (a.size !== b.size) return false;
+    for (const [name, option] of a) if (b.get(name) !== option) return false;
+    return true;
+}
+
+function primaryIsOpen(session) {
+    if (!session || session.closed || !session.select.isConnected || !_observersActive
+        || document.getElementById('world_info') !== session.select) return false;
+    const instance = globalThis.jQuery?.(session.select)?.data?.('select2');
+    return Boolean(instance && instance === session.instance && (instance.isOpen?.() ?? true));
+}
+
+export function invalidatePrimaryGlobalChange() {
+    if (primarySession) primarySession.changedAt = null;
+}
+
+export function notePrimaryGlobalChange(select) {
+    invalidatePrimaryGlobalChange();
+    const session = primarySession;
+    if (!session || session.select !== select || _syncingGlobalSelects || _isApplying || !primaryIsOpen(session)) return;
+    const next = selectedGlobalOptions(select);
+    if (sameSelection(next, session.selected)) return;
+    session.selected = next;
+    session.changedAt = Date.now();
+}
+
+export function consumePrimaryGlobalChange() {
+    const session = primarySession;
+    if (session?.changedAt == null) return false;
+    const elapsed = Date.now() - session.changedAt;
+    invalidatePrimaryGlobalChange();
+    return elapsed >= 0 && elapsed <= 250 && primaryIsOpen(session)
+        && sameSelection(session.selected, selectedGlobalOptions(session.select));
+}
+
+function resetPrimarySession() {
+    clearTimeout(primarySettleTimer);
+    primarySettleTimer = null;
+    primarySession = null;
+}
+
+function needsPrimarySettle(session) {
+    if (!_latestClassification || !_latestSettings) return false;
+    const hiddenGroupIds = getEffectiveHiddenGroupIds(_latestSettings, 'global');
+    const showCharBooks = shouldRevealAllExcludedGroups(_latestSettings, 'global');
+    for (const [name, option] of session.initial) {
+        if (option.selected || !session.select.contains(option)) continue;
+        if (isInternalPluginWorldbook(name) || !isBookVisibleInSelector({
+            bookMeta: _latestClassification.byName.get(name), activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
+            hiddenGroupIds, showCharBooks, isSelected: false,
+        })) return true;
+    }
+    return false;
+}
+
+function flushPrimarySettle(session) {
+    if (!session || session !== primarySession || !session.closed) return;
+    resetPrimarySession();
+    if (!_observersActive || _isApplying || session.select !== getPrimaryGlobalSelectEl()
+        || !needsPrimarySettle(session)) return;
+    setIsApplying(true);
+    try {
+        applyGlobalWorldSelectFilterToSelect(session.select, _latestClassification, _latestSettings);
+    } finally {
+        _globalSelectObserver?.takeRecords();
+        setIsApplying(false);
+    }
+}
+
+function closePrimarySession(select) {
+    const session = primarySession;
+    if (!session || session.select !== select || session.closed) return;
+    session.closed = true;
+    if (!needsPrimarySettle(session)) return resetPrimarySession();
+    // A rapid reopen consumes this work before the new query. Identity guards
+    // against already-dispatched callbacks from a previous open or lifecycle.
+    primarySettleTimer = setTimeout(() => flushPrimarySettle(session), 0);
+}
+
 /** The host select owns the original detached maps; clones get their own so filtering can't mix. */
 function getGlobalDetachedMaps(selectEl) {
     for (const el of _duplicateGlobalDetached.keys()) {
@@ -3358,6 +3451,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     const scheduleResync = () => {
         if (_isApplying) return;
+        invalidatePrimaryGlobalChange();
         resetGlobalSelectSignatures();
         _lastEditorSignature = null;
         clearTimeout(_resyncTimer);
@@ -3472,6 +3566,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();
             } else if (isGlobalSelectElement(ev?.target)) {
+                if (ev.target === getPrimaryGlobalSelectEl()) flushPrimarySettle(primarySession);
                 flushDeferredGlobalFilter();
                 closeAllOpenWorldDropdowns({ except: 'global' });
                 flushPinDirtyOnClose({ beforeOpen: true });
@@ -3488,7 +3583,16 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 });
             } else if (isGlobalSelectElement(ev?.target)) {
                 const globalSelect = ev.target;
+                const primary = globalSelect.id === 'world_info' && globalSelect === getPrimaryGlobalSelectEl();
+                if (primary) {
+                    resetPrimarySession();
+                    const initial = selectedGlobalOptions(globalSelect);
+                    const instance = $(globalSelect).data('select2');
+                    primarySession = { select: globalSelect, instance, initial, selected: initial, closed: false, changedAt: null };
+                }
+                const session = primarySession;
                 requestAnimationFrame(() => {
+                    if (signal.aborted || (primary && (session !== primarySession || session.closed))) return;
                     // Lazy decoration: a third-party clone may appear long after boot. Filter and
                     // patch it on first open, then attach the same group heads/filter bar as the
                     // host-owned #world_info.
@@ -3530,6 +3634,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             } else if (isGlobalSelectElement(ev?.target)) {
                 recordDropdownSnapshot(ev.target, 'close');
                 cleanupOpenGlobalDropdown(ev.target);
+                if (ev.target === getPrimaryGlobalSelectEl()) closePrimarySession(ev.target);
                 flushPinDirtyOnClose();
             }
         };
@@ -3794,6 +3899,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
  * Stop observers cleanly.
  */
 export function stopNativeObservers() {
+    resetPrimarySession();
     // ① 一次性作废本生命周期的所有 document / window 监听（AGENTS §21）。
     //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
     try { _lifecycle?.abort(); } catch { /* ignore */ }

@@ -386,27 +386,26 @@ export function isWorldListAuthoritative() {
     return _lastWorldListAuthoritative;
 }
 
+// Preserve host order (including internal books) for native option indices.
+// The returned array belongs to the host and may be mutated in place.
+export function readAuthoritativeWorldNames() {
+    const ctx = getHostContext();
+    const names = typeof ctx?.getWorldInfoNames === 'function' ? ctx.getWorldInfoNames() : null;
+    if (Array.isArray(names) && names.length) return names;
+    const fallback = _worldInfoModule?.world_names;
+    return Array.isArray(fallback) && fallback.length ? fallback : null;
+}
+
 /**
  * Return the authoritative list of worldbook names purely from memory/DOM.
  * @param {string[]} [extraKnownNames=[]]
  * @returns {string[]}
  */
-export function getWorldNames(extraKnownNames = [], { includeInternal = false } = {}) {
-    const ctx = getHostContext();
-    let names = [];
-    let hasAuthoritativeHostList = false;
-
-    if (typeof ctx?.getWorldInfoNames === 'function') {
-        const list = ctx.getWorldInfoNames();
-        if (Array.isArray(list) && list.length > 0) {
-            names = list;
-            hasAuthoritativeHostList = true;
-        }
-    }
-    if (!hasAuthoritativeHostList && Array.isArray(_worldInfoModule?.world_names) && _worldInfoModule.world_names.length > 0) {
-        names = _worldInfoModule.world_names;
-        hasAuthoritativeHostList = true;
-    }
+export function getWorldNames(extraKnownNames = [], { includeInternal = false, snapshot } = {}) {
+    const source = readAuthoritativeWorldNames();
+    if (snapshot) snapshot.names = source?.slice() ?? null;
+    const hasAuthoritativeHostList = Boolean(source);
+    let names = source || [];
     if (!hasAuthoritativeHostList && Array.isArray(_cachedSettingsWorldNames) && _cachedSettingsWorldNames.length > 0) {
         names = _cachedSettingsWorldNames;
     }

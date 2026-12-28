@@ -15,6 +15,7 @@ import { createBindingReader } from './src/core/classify.js';
 import { cleanupDownloadUrls } from './src/download-url.js';
 import { clearFavoriteStoreMemoryCache } from './src/favorite-store.js';
 import {
+    MODULE_NAME,
     SPECIAL_GROUPS,
     buildPersonaBindingIndex,
     classifyWorldbooks,
@@ -40,6 +41,7 @@ import {
     getWorldNames,
     importEmbeddedWorldbookForCharacter,
     isWorldListAuthoritative,
+    readAuthoritativeWorldNames,
     migrateLegacyLocalApiConfig,
     saveSettings,
     saveWorldbookFromImport,
@@ -54,6 +56,9 @@ import {
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
     globalSelectionChangedForEditor,
+    notePrimaryGlobalChange,
+    consumePrimaryGlobalChange,
+    invalidatePrimaryGlobalChange,
     refreshOpenWorldPicker,
     scheduleMobileEditorTriggerPlacement,
     setCurrentlyEditingWorld,
@@ -123,6 +128,69 @@ let _debounceTimer = null;
 let _idleRefreshId = null;
 let _deferredSaveTimer = null;
 let _classification = null;
+let _classificationInputs = null;
+
+// Only classification and visibility inputs. In particular, do not serialize
+// credentials, favorite entry bodies or the host's live selection on a tap.
+function classificationSignature(settings, charLore, powerUser) {
+    const personas = Object.entries(powerUser?.persona_descriptions || {})
+        .map(([id, desc]) => [id, desc?.lorebook, powerUser?.personas?.[id]]);
+    return JSON.stringify([
+        settings.groups, settings.sectionOrder, settings.assignments, settings.bookOrders,
+        settings.aliases, settings.notes, settings.charBookOverrides, settings.pinnedBooks,
+        settings.includeExtraCharBooks, settings.includeEmbeddedNameMatch, settings.importOrganize,
+        settings.charBookTitleMode, settings.aliasTitleMode, settings.showCharBooks,
+        settings.hideCharBooksByDefault, settings.activeFilterGroupId, settings.showNativeOptgroups,
+        settings.globalHiddenGroupIds, settings.editorHiddenGroupIds, settings.editorHiddenGroupsFollowGlobal,
+        settings.pinCurrentChatCharBookInEditor, getCurrentCharacterAvatar(),
+        charLore, personas,
+    ]);
+}
+
+// Keep primitive binding fields once per classification. A tap compares them
+// in place without serializing thousands of cards or their embedded entries.
+function checkCharacterBindings(snapshot, characters, cache) {
+    const previous = snapshot.bindings;
+    const fields = previous || [];
+    let i = 0;
+    const matches = value => {
+        if (previous) return i < fields.length && fields[i++] === value;
+        fields.push(value);
+        return true;
+    };
+    if (!matches(characters.length)) return false;
+    for (const card of characters) {
+        const data = card?.data;
+        if (!matches(card?.avatar) || !matches(card?.name || data?.name) || !matches(card?.shallow)
+            || !matches(data?.extensions?.world) || !matches(Boolean(data?.character_book))
+            || !matches(data?.character_book?.name)) return false;
+    }
+    for (const avatar in cache) {
+        if (!Object.hasOwn(cache, avatar)) continue;
+        const entry = cache[avatar];
+        if (!matches(avatar) || !matches(entry?.name) || !matches(entry?.primary)
+            || !matches(entry?.embedded) || !matches(entry?.embeddedEntryCount) || !matches(entry?.scanned)) return false;
+    }
+    if (previous) return i === fields.length;
+    snapshot.bindings = fields;
+    return true;
+}
+
+function isPureGlobalActivation() {
+    if (!consumePrimaryGlobalChange() || !_classification || !_classificationInputs?.names
+        || !isWorldListAuthoritative()) return false;
+    try {
+        const names = readAuthoritativeWorldNames();
+        const previous = _classificationInputs.names;
+        if (!names || names.length !== previous.length) return false;
+        for (let i = 0; i < names.length; i++) if (names[i] !== previous[i]) return false;
+        // getSettings normalizes and copies large dictionaries. Compare the actual
+        // current store against the saved values, including in-place mutations.
+        const settings = getHostContext()?.extensionSettings?.[MODULE_NAME];
+        return settings && checkCharacterBindings(_classificationInputs, getCharactersInMemory(), settings.cachedCharBindings)
+            && _classificationInputs.signature === classificationSignature(settings, getCharLoreEntries(), getPowerUserSettings());
+    } catch { return false; }
+}
 let _openPanelBridgeHandler = null;
 let _wegEntriesToggledHandler = null;
 const worldbookImports = createWorldbookImportTracker();
@@ -569,6 +637,8 @@ async function setEntryGroupingEnabled(enabled) {
 
 function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}) {
     if (_disabled) return;
+    invalidatePrimaryGlobalChange();
+    _classificationInputs = null;
     const settings = getSettings();
     const characters = getCharactersInMemory();
     characterImportBookProtector.seedBaselineIfEmpty(characters);
@@ -582,7 +652,8 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         save = true;
     }
 
-    const worldNames = getWorldNames(getDetachedWorldNames());
+    const snapshot = {};
+    const worldNames = getWorldNames(getDetachedWorldNames(), { snapshot });
     const worldNamesSet = new Set(worldNames);
     pruneDetachedWorldNames(worldNamesSet);
     // WHY: Never prune user groups/aliases/notes/presets when getWorldNames() fell back to a
@@ -616,6 +687,13 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     if (settings.activeFilterGroupId === SPECIAL_GROUPS.UNGROUPED && !_classification.ungroupedBooks.length) {
         settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         save = true;
+    }
+    if (snapshot.names && !skipNativeFilters) {
+        try {
+            snapshot.signature = classificationSignature(settings, charLore, powerUser);
+            checkCharacterBindings(snapshot, characters, settings.cachedCharBindings);
+            _classificationInputs = snapshot;
+        } catch { /* Unsupported host data must fall back to a normal refresh. */ }
     }
     if (save) {
         clearTimeout(_deferredSaveTimer);
@@ -748,6 +826,7 @@ function cancelPendingIdleRefresh() {
  * @param {number} [delayMs=450]
  */
 function scheduleRefresh(delayMs = 550) {
+    invalidatePrimaryGlobalChange();
     clearTimeout(_debounceTimer);
     cancelPendingIdleRefresh();
     _debounceTimer = setTimeout(() => {
@@ -922,6 +1001,7 @@ async function init() {
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
         onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
+            invalidatePrimaryGlobalChange();
             if (uiOnly) {
                 if (_autoScanSignal && getSettings().autoScanNewCharacters === false) cancelBackgroundScan();
                 if (save) saveSettings();
@@ -975,13 +1055,15 @@ async function init() {
     // WITHOUT full DOM innerHTML rebuilds (preserves scroll position & IME state!)
     const $ = globalThis.jQuery;
     if ($) {
-        _domWorldInfoChangeHandler = () => {
+        _domWorldInfoChangeHandler = (ev) => {
+            notePrimaryGlobalChange(ev?.target);
             syncEmbeddedPanelIndicators();
             // Active globals sit at the top of the editor picker, so invalidate its ordering.
             globalSelectionChangedForEditor();
             scheduleMobileEditorTriggerPlacement();
         };
         _domEditorChangeHandler = () => {
+            invalidatePrimaryGlobalChange();
             const sel = document.getElementById('world_editor_select');
             const selectedOpt = sel?.selectedOptions?.[0];
             const name = selectedOpt && selectedOpt.value !== '' ? (selectedOpt.textContent || '').trim() : null;
@@ -1014,7 +1096,9 @@ async function init() {
         onCharOrWorldChanged();
         void characterImportBookProtector.handleCharacterListLoaded();
     });
-    trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => scheduleRefresh(80));
+    trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => {
+        if (!isPureGlobalActivation()) scheduleRefresh(80);
+    });
     // Token Inspector turn tracking: skip completely when disabled & closed; when enabled & closed,
     // stage only the latest 1 turn without calling getTokenCountAsync until the user opens the panel.
     const shouldTrackTurnTokens = () => isTokenInspectorOpen() || getSettings()?.showNativeTokenBtn !== false;
@@ -1052,6 +1136,7 @@ async function init() {
     // When user opens a character's hidden lorebook directly via the character card globe icon,
     // keep that book temporarily visible in `#world_editor_select`.
     trackHostEvent(eventSource, et.WORLDINFO_ENTRIES_LOADED, (worldName) => {
+        invalidatePrimaryGlobalChange();
         if (typeof worldName === 'string' && worldName.trim()) {
             const trimmed = worldName.trim();
             setCurrentlyEditingWorld(trimmed);
@@ -1170,6 +1255,7 @@ async function init() {
 export function onDisable() {
     syncLiquidStyleSheets(false);
     _disabled = true;
+    _classificationInputs = null;
     readBindings = createBindingReader();
     _bindingMap = new Map();
     ++_chatImportSeq;
