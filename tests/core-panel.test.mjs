@@ -2316,9 +2316,9 @@ test('M3 R4: mountEntryAccordion supports custom/order/title sort, DOM reconcili
 
         // v2.35.1 features preserved inside expanded editor
         assert.ok(hostEl.querySelector('[data-acc-delete]'), 'v2.35.1 delete entry button preserved');
-        const tallBtn = hostEl.querySelector('[data-acc-tall]');
-        assert.ok(tallBtn, 'v2.35.1 tall toggle button preserved');
-        assert.ok(tallBtn.closest('.wbo-acc-toolbar-left'), 'tall toggle stays beside the content heading and stats');
+        const tallBtn = hostEl.querySelector('[data-acc-fullscreen]');
+        assert.ok(tallBtn, 'fullscreen expand button replaces the tall toggle');
+        assert.ok(tallBtn.closest('.wbo-acc-toolbar-left'), 'fullscreen expand stays beside the content heading and stats');
         assert.ok(hostEl.querySelector('[data-acc-ta-backdrop]'), 'v2.35.1 find backdrop preserved');
         assert.ok(hostEl.querySelector('.wbo-acc-find-nav'), 'v2.35.1 find nav preserved');
         assert.ok(hostEl.querySelector('.wbo-undo-svg'), 'v2.35.1 undo SVG preserved');

@@ -520,7 +520,8 @@ export function createManagerList(panel, {
             return;
         }
         if (modalEl.querySelector('#wbo-mgr-tools-onboard-tip')) return;
-        const tip = modalEl.ownerDocument.createElement('div');
+        const tip = (modalEl.ownerDocument || globalThis.document)?.createElement('div');
+        if (!tip) return;
         tip.id = 'wbo-mgr-tools-onboard-tip';
         tip.className = 'wbo-mgr-tools-onboard-tip';
         tip.setAttribute('role', 'status');
