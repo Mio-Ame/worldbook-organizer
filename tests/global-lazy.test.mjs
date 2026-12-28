@@ -79,7 +79,7 @@ test('window capture flushes before third party document pointerdown reads', t =
 });
 
 function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL, extraNames = [], raf = null } = {}) {
-    const { doc, global } = setup(t, { extraNames });
+    const { doc, dom, global } = setup(t, { extraNames });
     const cancel = globalThis.cancelAnimationFrame;
     const savedRaf = globalThis.requestAnimationFrame;
     if (raf) {
@@ -131,7 +131,7 @@ function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL, 
     const change = () => global.dispatchEvent(new Event('change'));
     global.dataset.wboS2Ready = '1';
     open();
-    return { global, row: rows.get(books[0]), rows, list, queries: () => queries, option, change, close, open, handlers };
+    return { doc, dom, global, row: rows.get(books[0]), rows, list, queries: () => queries, option, change, close, open, handlers };
 }
 
 test('all-stub global open skips requery and expands to full title, star and SVG', t => {
@@ -489,4 +489,145 @@ test('deferred hydrated global rows still enforce capTextBadges at most 2 text b
     assert.equal(badges.length, 2);
     assert.ok(badges[0].classList.contains('is-editing'));
     assert.ok(badges[1].classList.contains('is-global'));
+});
+
+test('global dropdown renderBar rebuild releases old bar listeners and touch fallback avoids double toggle', t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const { doc, dom, global } = dropdown(t, { books: ['A', 'B', 'C'], pill: SPECIAL_GROUPS.ALL });
+    const fireDoc = (e) => doc.documentElement.dispatchEvent(e);
+    const dropdownEl = doc.querySelector('.select2-dropdown');
+    const ev = (type, target, props = {}) => {
+        const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), props);
+        Object.defineProperty(e, 'target', { value: target });
+        return e;
+    };
+    const bar1 = dropdownEl.querySelector('.wbo-global-dd-bar');
+    assert.ok(bar1);
+    const bar1PillX = bar1.querySelector('[data-wbo-pill="x"]');
+    assert.ok(bar1PillX);
+
+    // Rebuild bar via foreign pin-changed event
+    globalThis.window.dispatchEvent(new CustomEvent('wbo:pin-changed', { detail: { source: 'foreign' } }));
+    const bar2 = dropdownEl.querySelector('.wbo-global-dd-bar');
+    assert.ok(bar2 && bar2 !== bar1);
+    const bar2PillX = bar2.querySelector('[data-wbo-pill="x"]');
+    assert.ok(bar2PillX);
+
+    // Old bar1 click must no longer switch active pill
+    bar1.dispatchEvent(ev('click', bar1PillX, { pointerId: 10, detail: 1 }));
+    assert.equal(state._activeGlobalPillId, SPECIAL_GROUPS.ALL);
+
+    // New bar2 touch fallback activates pill once, and trailing native click is deduplicated (no double toggle back to ALL)
+    const origElemFromPoint = doc.elementFromPoint;
+    doc.elementFromPoint = () => bar2PillX;
+    t.after(() => { doc.elementFromPoint = origElemFromPoint; });
+    fireDoc(ev('pointerdown', bar2PillX, { pointerType: 'touch', pointerId: 11, clientX: 12, clientY: 12 }));
+    fireDoc(ev('pointerup', bar2PillX, { pointerType: 'touch', pointerId: 11, clientX: 12, clientY: 12 }));
+    t.mock.timers.tick(80);
+    assert.equal(state._activeGlobalPillId, 'x');
+
+    // Trailing native click after fallback must not toggle 'x' back to ALL
+    bar2.dispatchEvent(ev('click', bar2PillX, { pointerId: 11, detail: 1 }));
+    assert.equal(state._activeGlobalPillId, 'x');
+
+    state.cleanupOpenGlobalDropdown(global);
+    // After cleanup, bar2 clicks have no effect
+    const bar2PillY = bar2.querySelector('[data-wbo-pill="y"]');
+    bar2.dispatchEvent(ev('click', bar2PillY, { pointerId: 12, detail: 1 }));
+    assert.equal(state._activeGlobalPillId, 'x');
+});
+
+test('global dropdown ResizeObserver coalesces selection height changes >= 1px via rAF and disconnects on cleanup', t => {
+    const frames = new Map();
+    let frameId = 0;
+    const raf = {
+        request: fn => { frames.set(++frameId, fn); return frameId; },
+        cancel: id => { frames.delete(id); },
+    };
+    const origRO = globalThis.ResizeObserver;
+    const roInstances = [];
+    globalThis.ResizeObserver = class MockResizeObserver {
+        constructor(cb) {
+            this.cb = cb;
+            this.observed = [];
+            this.disconnected = false;
+            roInstances.push(this);
+        }
+        observe(el) { this.observed.push(el); }
+        disconnect() { this.disconnected = true; }
+    };
+    t.after(() => { globalThis.ResizeObserver = origRO; });
+
+    const { doc, global } = setup(t);
+    const savedRaf = globalThis.requestAnimationFrame;
+    const savedCancel = globalThis.cancelAnimationFrame;
+    globalThis.requestAnimationFrame = raf.request;
+    globalThis.cancelAnimationFrame = raf.cancel;
+    t.after(() => {
+        globalThis.requestAnimationFrame = savedRaf;
+        globalThis.cancelAnimationFrame = savedCancel;
+    });
+
+    const selectionEl = doc.createElement('span');
+    selectionEl.className = 'select2-selection select2-selection--multiple';
+    let selectionHeight = 38;
+    selectionEl.getBoundingClientRect = () => ({ top: 0, left: 0, width: 320, height: selectionHeight, bottom: selectionHeight, right: 320 });
+    global.parentElement.appendChild(selectionEl);
+
+    const dropdownEl = doc.createElement('div');
+    dropdownEl.className = 'select2-dropdown';
+    dropdownEl.innerHTML = '<span class="select2-results"><ul class="select2-results__options"></ul></span>';
+    doc.body.appendChild(dropdownEl);
+    const list = dropdownEl.querySelector('ul');
+    let repositionCalls = 0;
+    const inst = {
+        $dropdown: [dropdownEl],
+        $results: [list],
+        dropdown: { _positionDropdown() { repositionCalls++; } },
+        on() {},
+        off() {},
+        trigger() {},
+    };
+    globalThis.jQuery = el => el === global
+        ? { data: () => inst, val: () => [], on() {}, off() {} }
+        : el;
+
+    enhanceOpenGlobalDropdown(global);
+    const ro = roInstances.find(item => item.observed.includes(selectionEl));
+    assert.ok(ro, 'ResizeObserver should observe .select2-selection');
+    assert.equal(ro.disconnected, false);
+    assert.equal(repositionCalls, 0);
+
+    // Flush any unrelated rAFs from open
+    for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
+    assert.equal(repositionCalls, 0);
+
+    // Unchanged height & sub-1px delta must not schedule reposition
+    ro.cb([{ target: selectionEl }]);
+    selectionHeight = 38.6;
+    ro.cb([{ target: selectionEl }]);
+    for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
+    assert.equal(repositionCalls, 0);
+
+    // Multiple >= 1px height growth events in same frame coalesce into a single _positionDropdown()
+    selectionHeight = 64;
+    ro.cb([{ target: selectionEl }]);
+    selectionHeight = 90;
+    ro.cb([{ target: selectionEl }]);
+    for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
+    assert.equal(repositionCalls, 1);
+
+    // Shrink >= 1px triggers one more reposition
+    selectionHeight = 38;
+    ro.cb([{ target: selectionEl }]);
+    for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
+    assert.equal(repositionCalls, 2);
+
+    // Pending resize + cleanup cancels rAF and disconnects observer
+    selectionHeight = 72;
+    ro.cb([{ target: selectionEl }]);
+    state.cleanupOpenGlobalDropdown(global);
+    assert.equal(ro.disconnected, true);
+    for (const [id, fn] of [...frames.entries()]) { frames.delete(id); fn(); }
+    assert.equal(repositionCalls, 2);
 });

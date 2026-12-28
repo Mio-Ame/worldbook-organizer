@@ -22,6 +22,7 @@ import { pushCrumb } from '../core/crumbs.js';
 import { enforceSelect2GroupOrder } from './dropdown-order.js';
 import { pushDiagTrace, recordStickyProbe } from './diagnostics.js';
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
+import { bindControlTaps } from './picker-controls.js';
 import {
     ensureDropdownSurface,
     readDropdownBackground,
@@ -345,6 +346,40 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     //   ② 输入框会被 Select2 重建，所以每次都现查，绝不缓存节点；
     //   ③ 兜底：记住打开时的挂载集合，关闭时若变小且用户没做过任何显式挂载动作，就恢复并重发 change。
     const selectionHost = globalSel.parentElement;
+    const selectionEl = selectionHost?.querySelector('.select2-selection');
+    let selectionResizeObserver = null;
+    let repositionFrame = null;
+    let repositionTimer = null;
+    if (selectionEl && typeof globalThis.ResizeObserver === 'function') {
+        let lastSelectionHeight = selectionEl.getBoundingClientRect?.().height ?? 0;
+        const scheduleReposition = () => {
+            if (repositionFrame !== null || repositionTimer !== null) return;
+            const run = () => {
+                repositionFrame = null;
+                repositionTimer = null;
+                if (!dropdownEl.isConnected) return;
+                try { inst?.dropdown?._positionDropdown?.(); } catch { /* ignore */ }
+            };
+            if (typeof globalThis.requestAnimationFrame === 'function') {
+                repositionFrame = globalThis.requestAnimationFrame(run);
+            } else {
+                repositionTimer = setTimeout(run, 0);
+            }
+        };
+        selectionResizeObserver = new globalThis.ResizeObserver((entries) => {
+            if (!dropdownEl.isConnected) return;
+            const rectHeight = selectionEl.getBoundingClientRect?.().height;
+            const nextHeight = Number.isFinite(rectHeight)
+                ? rectHeight
+                : (entries?.[entries.length - 1]?.borderBoxSize?.[0]?.blockSize
+                    ?? entries?.[entries.length - 1]?.contentRect?.height
+                    ?? lastSelectionHeight);
+            if (Math.abs(nextHeight - lastSelectionHeight) < 1) return;
+            lastSelectionHeight = nextHeight;
+            scheduleReposition();
+        });
+        selectionResizeObserver.observe(selectionEl);
+    }
     const liveInlineField = () => selectionHost?.querySelector('.select2-selection .select2-search__field') || null;
     // 真机证据（2.35.133 的诊断）：这个框在 SillyTavern 1.19.0 上是一个 textarea 元素
     // （class 为 select2-search__field），不是 input；上一版只认 HTMLInputElement，
@@ -1140,9 +1175,55 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     let barEl;
     let pillScrollEl;
     let disposeBar;
+    let barTapAbort = null;
     const pillScrollRestoreTimers = [];
     const cancelPillScrollRestore = () => {
         for (const timer of pillScrollRestoreTimers.splice(0)) clearTimeout(timer);
+    };
+    const activateGlobalPill = (button) => {
+        if (!button || !barEl?.contains(button)) return;
+        cancelHydration();
+        cancelPillScrollRestore();
+        // Per-pill scroll memory: leaving 文风 at its bottom must not drag 剧情 to the bottom
+        // too — save the position of the pill being left, restore the one being entered.
+        const leavingPill = _activeGlobalPillId;
+        const host = findScrollableListEl(resultsList, resultsList.closest('.select2-dropdown') || resultsList.parentElement);
+        if (host && host.clientHeight > 0) {
+            _dropdownMemory.scrollTopByGroup['g:' + leavingPill] = host.scrollTop;
+        }
+        const id = button.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
+        setActiveGlobalPillId(id === _activeGlobalPillId ? SPECIAL_GROUPS.ALL : id);
+        setSessionGlobalPillId(_activeGlobalPillId);
+        if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && (_activeGlobalPillId === SPECIAL_GROUPS.PINNED || !manualFoldSet(true).has(_activeGlobalPillId))) {
+            setDropdownGroupCollapsed(_activeGlobalPillId, false, { isolated: true });
+        }
+        barEl.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
+            const active = pill.getAttribute('data-wbo-pill') === _activeGlobalPillId;
+            pill.classList.toggle('is-active', active);
+            pill.setAttribute('aria-pressed', String(active));
+        });
+        refreshResults();
+        const enteredPill = _activeGlobalPillId;
+        const rememberedTop = _dropdownMemory.scrollTopByGroup['g:' + enteredPill] ?? 0;
+        let restoredHost = null;
+        let restoredTop = 0;
+        let userScrolled = false;
+        const restorePillScroll = () => {
+            if (userScrolled || enteredPill !== _activeGlobalPillId || !resultsList.isConnected) return;
+            const targetHost = findScrollableListEl(resultsList, resultsList.closest('.select2-dropdown') || resultsList.parentElement);
+            if (!targetHost) return;
+            const max = Math.max(0, targetHost.scrollHeight - targetHost.clientHeight);
+            if (targetHost === restoredHost && Math.abs(targetHost.scrollTop - Math.min(restoredTop, max)) > 1) {
+                userScrolled = true;
+                return;
+            }
+            targetHost.scrollTop = Math.min(rememberedTop, max);
+            restoredHost = targetHost;
+            restoredTop = targetHost.scrollTop;
+        };
+        restorePillScroll();
+        // Allow a delayed rebuild to settle without overwriting a scroll after the pill click.
+        pillScrollRestoreTimers.push(setTimeout(restorePillScroll, 0), setTimeout(restorePillScroll, 70));
     };
     const renderBar = (groups = readGroups()) => {
         if (_activeGlobalPillId === SPECIAL_GROUPS.PINNED && !groups.some((group) => group.id === SPECIAL_GROUPS.PINNED)) {
@@ -1150,6 +1231,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         if (!groups.some((group) => group.id === _activeGlobalPillId)) setActiveGlobalPillId(SPECIAL_GROUPS.ALL);
         const scrollLeft = pillScrollEl?.scrollLeft ?? readBarScroll();
+        barTapAbort?.abort();
+        barTapAbort = null;
         disposeBar?.();
         barEl?.remove();
         const built = createDropdownFilterBar(groups, _activeGlobalPillId, 'wbo-global-dd-bar', { namesOnly: true });
@@ -1178,54 +1261,15 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             ev.preventDefault();
             ev.stopPropagation();
         });
+        barTapAbort = new AbortController();
+        bindControlTaps(document, barEl, null, activateGlobalPill, barTapAbort.signal, {
+            targets: [['pill', '[data-wbo-pill]', 'wboPill']],
+            scrollBox: pillScrollEl,
+        });
         barEl.addEventListener('click', (ev) => {
             ev.stopPropagation();
-            const button = ev.target instanceof Element ? ev.target.closest('[data-wbo-pill]') : null;
-            if (!button) return;
-            cancelHydration();
-            cancelPillScrollRestore();
-            ev.preventDefault();
-            // Per-pill scroll memory: leaving 文风 at its bottom must not drag 剧情 to the bottom
-            // too — save the position of the pill being left, restore the one being entered.
-            const leavingPill = _activeGlobalPillId;
-            const host = findScrollableListEl(resultsList, resultsList.closest('.select2-dropdown') || resultsList.parentElement);
-            if (host && host.clientHeight > 0) {
-                _dropdownMemory.scrollTopByGroup['g:' + leavingPill] = host.scrollTop;
-            }
-            const id = button.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
-            setActiveGlobalPillId(id === _activeGlobalPillId ? SPECIAL_GROUPS.ALL : id);
-            setSessionGlobalPillId(_activeGlobalPillId);
-            if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL && (_activeGlobalPillId === SPECIAL_GROUPS.PINNED || !manualFoldSet(true).has(_activeGlobalPillId))) {
-                setDropdownGroupCollapsed(_activeGlobalPillId, false, { isolated: true });
-            }
-            barEl.querySelectorAll('[data-wbo-pill]').forEach((pill) => {
-                const active = pill.getAttribute('data-wbo-pill') === _activeGlobalPillId;
-                pill.classList.toggle('is-active', active);
-                pill.setAttribute('aria-pressed', String(active));
-            });
-            refreshResults();
-            const enteredPill = _activeGlobalPillId;
-            const rememberedTop = _dropdownMemory.scrollTopByGroup['g:' + enteredPill] ?? 0;
-            let restoredHost = null;
-            let restoredTop = 0;
-            let userScrolled = false;
-            const restorePillScroll = () => {
-                if (userScrolled || enteredPill !== _activeGlobalPillId || !resultsList.isConnected) return;
-                const targetHost = findScrollableListEl(resultsList, resultsList.closest('.select2-dropdown') || resultsList.parentElement);
-                if (!targetHost) return;
-                const max = Math.max(0, targetHost.scrollHeight - targetHost.clientHeight);
-                if (targetHost === restoredHost && Math.abs(targetHost.scrollTop - Math.min(restoredTop, max)) > 1) {
-                    userScrolled = true;
-                    return;
-                }
-                targetHost.scrollTop = Math.min(rememberedTop, max);
-                restoredHost = targetHost;
-                restoredTop = targetHost.scrollTop;
-            };
-            restorePillScroll();
-            // Allow a delayed rebuild to settle without overwriting a scroll after the pill click.
-            pillScrollRestoreTimers.push(setTimeout(restorePillScroll, 0), setTimeout(restorePillScroll, 70));
-        });
+            if (ev.target instanceof Element && ev.target.closest('[data-wbo-pill]')) ev.preventDefault();
+        }, { signal: barTapAbort.signal });
         const insertion = ensureDropdownBar(dropdownEl, barEl, globalSel);
         storeDropdownBarCheck(dropdownEl, insertion, instance);
         dropdownEl.dataset.wboGroupsFallback = usedGroupsFallback ? '1' : '0';
@@ -1375,6 +1419,18 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
+        barTapAbort?.abort();
+        barTapAbort = null;
+        selectionResizeObserver?.disconnect();
+        selectionResizeObserver = null;
+        if (repositionFrame !== null) {
+            globalThis.cancelAnimationFrame?.(repositionFrame);
+            repositionFrame = null;
+        }
+        if (repositionTimer !== null) {
+            clearTimeout(repositionTimer);
+            repositionTimer = null;
+        }
         disposeBar?.();
         separateSearch?.removeEventListener('input', onSeparateSearch);
         separateSearch?.removeEventListener('compositionstart', onSeparateCompositionStart);

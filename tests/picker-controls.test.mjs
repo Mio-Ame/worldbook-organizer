@@ -256,3 +256,66 @@ test('teardown disarms an independent dismissal guard', t => {
     f.assertClean();
     assert.equal(f.click(), false);
 });
+
+test('scrollBox !== pills cancels on scrollBox horizontal scroll, compensates pinned outer button, and deduplicates trailing click', t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const doc = new EventTarget();
+    const pills = new EventTarget();
+    const scrollBox = new EventTarget();
+    const allBtn = { isConnected: true, dataset: { wboPill: '__all__' }, closest: sel => sel === '[data-wbo-pill]' ? allBtn : null };
+    const groupBtn = { isConnected: true, dataset: { wboPill: 'g1' }, closest: sel => sel === '[data-wbo-pill]' ? groupBtn : null };
+    pills.contains = el => el === allBtn || el === groupBtn;
+    pills.scrollTop = 0;
+    pills.scrollLeft = 0;
+    scrollBox.contains = el => el === groupBtn;
+    scrollBox.scrollTop = 0;
+    scrollBox.scrollLeft = 0;
+    let hitEl = groupBtn;
+    doc.elementFromPoint = () => hitEl;
+    const ac = new AbortController();
+    const activated = [];
+    bindControlTaps(doc, pills, null, (button, action) => {
+        activated.push([button.dataset.wboPill, action]);
+    }, ac.signal, {
+        targets: [['pill', '[data-wbo-pill]', 'wboPill']],
+        scrollBox,
+    });
+    t.after(() => { ac.abort(); clearPickerGhostClickGuards(); });
+
+    const ev = (type, target, props = {}) => {
+        const e = Object.assign(new Event(type), props);
+        Object.defineProperty(e, 'target', { value: target });
+        return e;
+    };
+
+    // 1. Horizontal scroll offset on scrollBox cancels pointerup fallback
+    hitEl = groupBtn;
+    doc.dispatchEvent(ev('pointerdown', groupBtn, { pointerType: 'touch', pointerId: 1, clientX: 20, clientY: 0 }));
+    scrollBox.scrollLeft = 18;
+    doc.dispatchEvent(ev('pointerup', groupBtn, { pointerType: 'touch', pointerId: 1, clientX: 20, clientY: 0 }));
+    t.mock.timers.tick(100);
+    assert.equal(activated.length, 0);
+
+    // 1b. scroll event on scrollBox cancels pending fallback
+    doc.dispatchEvent(ev('pointerdown', groupBtn, { pointerType: 'touch', pointerId: 2, clientX: 20, clientY: 0 }));
+    scrollBox.dispatchEvent(new Event('scroll'));
+    doc.dispatchEvent(ev('pointerup', groupBtn, { pointerType: 'touch', pointerId: 2, clientX: 20, clientY: 0 }));
+    t.mock.timers.tick(100);
+    assert.equal(activated.length, 0);
+
+    // 2. Pinned "全部" button inside pills but outside scrollBox is compensated by pointerup
+    hitEl = allBtn;
+    doc.dispatchEvent(ev('pointerdown', allBtn, { pointerType: 'touch', pointerId: 3, clientX: 5, clientY: 0 }));
+    doc.dispatchEvent(ev('pointerup', allBtn, { pointerType: 'touch', pointerId: 3, clientX: 5, clientY: 0 }));
+    t.mock.timers.tick(80);
+    assert.deepEqual(activated, [['__all__', 'pill']]);
+
+    // 3. Trailing native click is deduplicated by completed
+    pills.dispatchEvent(ev('click', allBtn, { pointerId: 3, detail: 1 }));
+    assert.deepEqual(activated, [['__all__', 'pill']]);
+
+    // Cleanup removes scrollBox scroll listener and pills click listener
+    ac.abort();
+    assert.equal(getEventListeners(scrollBox, 'scroll').length, 0);
+    assert.equal(getEventListeners(pills, 'click').length, 0);
+});

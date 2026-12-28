@@ -127,7 +127,7 @@ const controlKey = (button, field) => JSON.stringify([field, button.dataset[fiel
 
 // Native clicks and the WKWebView fallback share one action, never a synthetic click.
 export function bindControlTaps(doc, pills, list, activate, signal, {
-    targets = editorTargets, key = controlKey, dragged = () => false,
+    targets = editorTargets, key = controlKey, dragged = () => false, scrollBox = pills,
 } = {}) {
     const control = el => {
         for (const [action, selector, field] of targets) {
@@ -150,12 +150,13 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         if (pointers.size !== 1 || e.isPrimary === false) return;
         const hit = control(e.target);
         if (!hit) return;
-        const { button, box, field } = hit;
-        tap = { ...hit, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
-            left: box.scrollLeft, top: box.scrollTop, start: Date.now() };
+        const { button, box, field, action } = hit;
+        const scroller = action === 'pill' ? (scrollBox || box) : box;
+        tap = { ...hit, scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
+            left: scroller.scrollLeft, top: scroller.scrollTop, start: Date.now() };
     });
     const valid = t => !signal.aborted && t.button.isConnected && !t.button.disabled && t.box.contains(t.button)
-        && key(t.button, t.field) === t.key && !scrolled(t.box, t) && (t.box !== list || !dragged(t.id));
+        && key(t.button, t.field) === t.key && !scrolled(t.scrollBox, t) && (t.box !== list || !dragged(t.id));
     listen(doc, 'pointermove', e => {
         if (tap && tap.id === e.pointerId && (moved(tap, e) || !valid(tap))) cancel();
     });
@@ -198,8 +199,10 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         if (box === list && (id || e.detail !== 0) && dragged(id)) return;
         activate(button, action);
     };
+    for (const box of new Set([scrollBox || pills, list])) {
+        listen(box, 'scroll', e => { if (tap?.scrollBox === e.target) cancel(); });
+    }
     for (const box of new Set([pills, list])) {
-        listen(box, 'scroll', e => { if (tap?.box === e.target) cancel(); });
         box?.addEventListener('click', click, { signal });
     }
     return click;
