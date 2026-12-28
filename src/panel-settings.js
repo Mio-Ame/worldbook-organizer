@@ -1339,7 +1339,7 @@ function openSettingsModal() {
         cur.mainPanelFont = 'follow';
         cur.mainPanelGlass = false;
         if (cur.uiStyle === 'liquid') {
-            cur.liquidPalette = 'glacier';
+            cur.liquidPalette = 'paper';
         } else {
             cur.themePalette = 'classic';
         }

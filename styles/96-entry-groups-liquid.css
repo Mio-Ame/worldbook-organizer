@@ -97,9 +97,19 @@
     --weg-accent: #b8b8b8; --weg-accent-fg: #10151b;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="frost"] {
-    --weg-bg: #f5f5f5; --weg-surface: #f9f9f9;
-    --weg-fg: #242424; --weg-fg-muted: #666666;
-    --weg-accent: #525252; --weg-accent-fg: #ffffff;
+    --weg-bg: #eceef1; --weg-surface: #f9fafc;
+    --weg-fg: #202428; --weg-fg-muted: #5e6670;
+    --weg-accent: #525e6f; --weg-accent-fg: #ffffff;
+}
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="paper"] {
+    --weg-bg: #191a1d; --weg-surface: #232428;
+    --weg-fg: #e7e7e4; --weg-fg-muted: #9a9b9f;
+    --weg-accent: #c8c6be; --weg-accent-fg: #141518;
+}
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="paper"] {
+    --weg-bg: #f1f0ea; --weg-surface: #faf9f5;
+    --weg-fg: #222224; --weg-fg-muted: #666560;
+    --weg-accent: #3d3c39; --weg-accent-fg: #fcfcfb;
 }
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="glacier"] {
     --weg-bg: #131618; --weg-surface: #22262a;

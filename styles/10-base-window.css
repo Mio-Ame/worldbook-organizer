@@ -111,15 +111,15 @@
 
 :is(.wbo-modal, .wbo-theme-scope).wbo-theme-light {
     color-scheme: light;
-    --wbo-bg: #e8e6e0;
-    --wbo-bg-elevated: #dfdcd5;
-    --wbo-fg: #1f1e1c;
-    --wbo-fg-muted: #57534e;
-    --wbo-border: #d6d2ca;
-    --wbo-border-strong: #bab4aa;
-    --wbo-surface: #f6f4ef;
-    --wbo-surface-hover: #edeae3;
-    --wbo-surface-active: #e2ded6;
+    --wbo-bg: #f6f6f3;
+    --wbo-bg-elevated: #eeeeea;
+    --wbo-fg: #222224;
+    --wbo-fg-muted: #6c6c70;
+    --wbo-border: #e2e2dc;
+    --wbo-border-strong: #c8c8c0;
+    --wbo-surface: #fcfcfb;
+    --wbo-surface-hover: #f1f1ed;
+    --wbo-surface-active: #e7e7e1;
     --wbo-accent: #2c2c2e;
     --wbo-accent-hover: #141416;
     --wbo-accent-soft: rgba(44, 44, 46, 0.08);

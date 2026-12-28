@@ -167,7 +167,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     charBookTitleMode: 'char_with_sub', // 'char_with_sub' | 'char_only' | 'original'
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'host'
-    liquidPalette: 'glacier',           // Independent glass material palette
+    liquidPalette: 'paper',           // Independent glass material palette
     liquidCustomAccent: DEFAULT_LIQUID_CUSTOM_ACCENT,
     liquidPreset: DEFAULT_LIQUID_PRESET, // 'liquid' | 'frosted' | 'minimal'
     liquidOpacity: DEFAULT_LIQUID_OPACITY,
@@ -407,7 +407,7 @@ export function normalizeSettings(raw) {
     if (!['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'host'].includes(merged.themePalette)) {
         merged.themePalette = DEFAULT_SETTINGS.themePalette;
     }
-    if (!['frost', 'glacier', 'sage', 'sakura', 'host', 'custom'].includes(merged.liquidPalette)) {
+    if (!['paper', 'frost', 'glacier', 'sage', 'sakura', 'host', 'custom'].includes(merged.liquidPalette)) {
         merged.liquidPalette = DEFAULT_SETTINGS.liquidPalette;
     }
     merged.liquidCustomAccent = normalizeLiquidCustomAccent(merged.liquidCustomAccent);

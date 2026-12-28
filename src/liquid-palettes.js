@@ -43,6 +43,7 @@ export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
 ]);
 
 export const LIQUID_PALETTES = Object.freeze([
+    { id: 'paper', label: '素雅纸墨', lightBg: '#f4f3ee', accent: '#3d3c39', darkBg: '#232428' },
     { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b', darkBg: '#1c4057' },
     { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f', darkBg: '#2e3540' },
     { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f', darkBg: '#1d4536' },
@@ -52,7 +53,7 @@ export const LIQUID_PALETTES = Object.freeze([
 ]);
 
 export function resolveLiquidPalette(value) {
-    return LIQUID_PALETTES.some((p) => p.id === value) ? value : 'glacier';
+    return LIQUID_PALETTES.some((p) => p.id === value) ? value : 'paper';
 }
 
 /**
@@ -262,6 +263,9 @@ export function parseCssColorToHex(value) {
  */
 export function getLiquidPaletteSeed(paletteId, customHex = DEFAULT_LIQUID_CUSTOM_ACCENT, hostHex = '') {
     const id = resolveLiquidPalette(paletteId);
+    if (id === 'paper') {
+        return { seed: '#3d3c39', neutral: true };
+    }
     if (id === 'frost') {
         return { seed: '#525e6f', neutral: true };
     }

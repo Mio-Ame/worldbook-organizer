@@ -54,8 +54,8 @@ test('liquid links load once, settle on rapid disable, and retry failed assets',
 
 test('classic and glass palette preferences survive backup/import independently', () => {
     assert.equal(normalizeSettings({}).themePalette,'classic');
-    assert.equal(normalizeSettings({}).liquidPalette,'glacier');
-    assert.equal(normalizeSettings({liquidPalette:'warm'}).liquidPalette,'glacier');
+    assert.equal(normalizeSettings({}).liquidPalette,'paper');
+    assert.equal(normalizeSettings({liquidPalette:'warm'}).liquidPalette,'paper');
     const source=normalizeSettings({themePalette:'warm',liquidPalette:'frost',uiStyle:'liquid'});
     const backup=exportConfigData(source), restored=normalizeSettings({});
     assert.equal(importConfigData(restored,backup).ok,true);
@@ -66,7 +66,7 @@ test('classic and glass palette preferences survive backup/import independently'
     assert.equal(restored.themePalette,'warm');
 });
 
-test('settings switches show seven classic or six glass palettes and never overwrite the other preference', async () => {
+test('settings switches show seven classic or seven glass palettes and never overwrite the other preference', async () => {
     const dom=installMockNativeFilterDom({innerWidth:390,innerHeight:844});
     const settings=normalizeSettings({themePalette:'warm'});
     const panel=await import('../src/panel-window.js');
@@ -81,7 +81,7 @@ test('settings switches show seven classic or six glass palettes and never overw
         root.matches = selector => selector.includes('.wbo-modal:not(.wbo-mp-popover') ? true : matches(selector);
         assert.equal([...root.querySelectorAll('[data-theme-palette]')].filter(b=>!b.hidden).length,7);
         root.querySelector('[data-ui-style="liquid"]').click(); await Promise.resolve();
-        assert.equal([...root.querySelectorAll('[data-liquid-palette]')].filter(b=>!b.hidden).length,6);
+        assert.equal([...root.querySelectorAll('[data-liquid-palette]')].filter(b=>!b.hidden).length,7);
         assert.equal([...root.querySelectorAll('[data-theme-palette]')].filter(b=>!b.hidden).length,0);
         root.querySelector('[data-liquid-palette="sage"]').click(); await Promise.resolve();
         assert.equal(settings.liquidPalette,'sage');
@@ -101,10 +101,10 @@ test('settings switches show seven classic or six glass palettes and never overw
 
 
 test('liquid palette labels are all 4 chars and custom accent persists with strict hex validation and contrast fg', async () => {
-    assert.equal(LIQUID_PALETTES.length, 6);
+    assert.equal(LIQUID_PALETTES.length, 7);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.label),
-        ['冰川雾蓝', '霜银曜石', '鼠尾草绿', '雾粉紫烟', '自定义色', '跟随酒馆'],
+        ['素雅纸墨', '冰川雾蓝', '霜银曜石', '鼠尾草绿', '雾粉紫烟', '自定义色', '跟随酒馆'],
     );
     assert.ok(LIQUID_PALETTES.every((p) => [...p.label].length === 4));
 

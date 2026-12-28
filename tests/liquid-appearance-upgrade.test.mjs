@@ -11,6 +11,7 @@ import {
     DEFAULT_PANEL_CORNER_STYLE,
     LIQUID_MATERIAL_PRESETS,
     LIQUID_PALETTES,
+    resolveLiquidPalette,
     deriveAmbientLiquidPalette,
     normalizeLiquidBlur,
     normalizeLiquidOpacity,
@@ -166,10 +167,10 @@ test('7. Round-3 common-layer polish contracts (single-shell header, 4-step warm
     assert.doesNotMatch(liquidCss, /\.wbo-modal-header,\s*\.wbo-modal-header-top/);
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\.wbo-touch-window\.is-resized \.wbo-mgr-window-scroll \.wbo-modal-header-top/);
 
-    // 2. 4-step eye-friendly light luminance ladder + high-contrast ink
-    assert.match(baseCss, /--wbo-bg:\s*#e8e6e0;/);
-    assert.match(baseCss, /--wbo-surface:\s*#f6f4ef;/);
-    assert.match(baseCss, /--wbo-fg:\s*#1f1e1c;/);
+    // 2. Classic paper-ink light tokens restored to exact main values (isolated from liquid glass)
+    assert.match(baseCss, /--wbo-bg:\s*#f6f6f3;/);
+    assert.match(baseCss, /--wbo-surface:\s*#fcfcfb;/);
+    assert.match(baseCss, /--wbo-fg:\s*#222224;/);
     assert.match(liquidCss, /--wbo-liquid-title-ink:\s*#1f1e1c;/);
     assert.match(liquidCss, /--wbo-liquid-seg-track:\s*rgba\(28,25,23,0\.10\);/);
     assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#fdfcfa;/);
@@ -310,4 +311,43 @@ test('9. Cross-module consolidation (shared fullscreen editor, unified trigger s
     assert.match(egSettingsJs, /class="wbo-mode-chips wbo-seg-track weg-appearance-seg"/);
     assert.match(egSettingsJs, /class="weg-palette-grid"/);
     assert.match(egSettingsJs, /weg-liquid-sync-note/);
+});
+
+test('10. Classic paper-ink restored (#f6f6f3 / #fcfcfb), liquid paper palette is first/default, frost restored, no light washout', () => {
+    const baseCss = fs.readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+    const liquidCss = fs.readFileSync(new URL('../styles/95-ui-liquid.css', import.meta.url), 'utf8');
+    const settingsJs = fs.readFileSync(new URL('../src/core/settings.js', import.meta.url), 'utf8');
+    const panelSettingsJs = fs.readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
+
+    // Classic paper-ink light tokens strictly match main
+    assert.match(baseCss, /--wbo-bg:\s*#f6f6f3;/);
+    assert.match(baseCss, /--wbo-bg-elevated:\s*#eeeeea;/);
+    assert.match(baseCss, /--wbo-fg:\s*#222224;/);
+    assert.match(baseCss, /--wbo-fg-muted:\s*#6c6c70;/);
+    assert.match(baseCss, /--wbo-border:\s*#e2e2dc;/);
+    assert.match(baseCss, /--wbo-border-strong:\s*#c8c8c0;/);
+    assert.match(baseCss, /--wbo-surface:\s*#fcfcfb;/);
+    assert.match(baseCss, /--wbo-surface-hover:\s*#f1f1ed;/);
+    assert.match(baseCss, /--wbo-surface-active:\s*#e7e7e1;/);
+
+    // Liquid paper palette is index 0 and default for new users, without overwriting legacy saved palettes
+    assert.equal(LIQUID_PALETTES[0].id, 'paper');
+    assert.equal(LIQUID_PALETTES[0].label, '素雅纸墨');
+    assert.equal(LIQUID_PALETTES.length, 7);
+    assert.equal(resolveLiquidPalette('invalid'), 'paper');
+    assert.equal(DEFAULT_SETTINGS.liquidPalette, 'paper');
+    assert.equal(normalizeSettings({}).liquidPalette, 'paper');
+    assert.equal(normalizeSettings({ liquidPalette: 'glacier' }).liquidPalette, 'glacier');
+    assert.equal(normalizeSettings({ liquidPalette: 'frost' }).liquidPalette, 'frost');
+    assert.match(settingsJs, /liquidPalette:\s*'paper'/);
+    assert.match(panelSettingsJs, /cur\.liquidPalette\s*=\s*'paper'/);
+
+    // Frost restored to cool silver, paper added for light & dark, and no 76-84% #ffffff washout
+    assert.match(liquidCss, /\[data-wbo-liquid-palette="frost"\]\s*\{[^}]*--wbo-bg:\s*#eceef1;[^}]*--wbo-surface:\s*#f9fafc;/);
+    assert.match(liquidCss, /\[data-wbo-liquid-palette="paper"\]\s*\{[^}]*--wbo-bg:\s*#f1f0ea;[^}]*--wbo-surface:\s*#faf9f5;/);
+    assert.match(liquidCss, /\[data-wbo-liquid-palette="paper"\]\s*\{[^}]*--wbo-bg:\s*#191a1d;[^}]*--wbo-surface:\s*#232428;/);
+    assert.doesNotMatch(liquidCss, /--wbo-liquid-book-row-bg:\s*#fbfbfb/);
+    assert.doesNotMatch(liquidCss, /--wbo-liquid-preview-bg:\s*#f6f6f7/);
+    assert.doesNotMatch(liquidCss, /color-mix\(in srgb, #ffffff (?:76|82)%/);
+    assert.doesNotMatch(liquidCss, /rgba\(255, 255, 255, 0\.84\)/);
 });

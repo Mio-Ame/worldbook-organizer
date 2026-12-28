@@ -177,7 +177,7 @@ test('Polish: sakura light rose pink accent, Token filter segmented pill track, 
     assert.doesNotMatch(settingsJs, /三合一/);
 });
 
-test('Liquid glass expanded book rows stay clean neutral without double borders, submodals elevate with scrim, and glacier is first/default', () => {
+test('Liquid glass expanded book rows stay clean neutral without double borders, submodals elevate with scrim, and paper is first/default', () => {
     const liquidCss = read('styles/95-ui-liquid.css');
     const wegLiquidCss = read('styles/96-entry-groups-liquid.css');
     const palettesJs = read('src/liquid-palettes.js');
@@ -185,9 +185,9 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
 
     // 1. Clean neutral book row & preview drawer surfaces (zero cold-blue cast, zero left accent bar, neutral hover)
     assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#1b1c1e/);
-    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#fbfbfb/);
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
     assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*#17181a/);
-    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*#f6f6f7/);
+    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
     assert.doesNotMatch(liquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
     assert.doesNotMatch(wegLiquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
     assert.match(liquidCss, /\.wbo-group-body\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border-top:\s*none\s*!important;/s);
@@ -213,7 +213,7 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-host,[\s\S]*?\.weg-submodal-host\s*\{[^}]*background:\s*transparent !important;/s);
     assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--weg-liq-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;/s);
 
-    // 4. Default liquid palette is glacier (冰川雾蓝) and listed first in LIQUID_PALETTES
-    assert.match(settingsJs, /liquidPalette:\s*'glacier'/);
-    assert.match(palettesJs, /LIQUID_PALETTES\s*=\s*Object\.freeze\(\[\s*\{\s*id:\s*'glacier',\s*label:\s*'冰川雾蓝'/s);
+    // 4. Default liquid palette is paper (素雅纸墨) and listed first in LIQUID_PALETTES
+    assert.match(settingsJs, /liquidPalette:\s*'paper'/);
+    assert.match(palettesJs, /LIQUID_PALETTES\s*=\s*Object\.freeze\(\[\s*\{\s*id:\s*'paper',\s*label:\s*'素雅纸墨'/s);
 });
