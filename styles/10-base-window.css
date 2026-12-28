@@ -2896,56 +2896,56 @@ body.no-blur :is(
 
 .wbo-resize-edge {
     position: absolute;
-    z-index: 16;
+    z-index: 42;
     touch-action: none;
     background: transparent;
 }
 
 .wbo-resize-n {
-    top: 0;
-    left: 14px;
-    right: 14px;
-    height: 6px;
+    top: -2px;
+    left: 18px;
+    right: 18px;
+    height: 10px;
     cursor: ns-resize;
 }
 
 .wbo-resize-s {
-    bottom: 0;
-    left: 14px;
-    right: 14px;
-    height: 6px;
+    bottom: -2px;
+    left: 18px;
+    right: 18px;
+    height: 10px;
     cursor: ns-resize;
 }
 
 .wbo-resize-e {
-    right: 0;
-    top: 14px;
-    bottom: 14px;
-    width: 6px;
+    right: -2px;
+    top: 18px;
+    bottom: 18px;
+    width: 10px;
     cursor: ew-resize;
 }
 
 .wbo-resize-w {
-    left: 0;
-    top: 14px;
-    bottom: 14px;
-    width: 6px;
+    left: -2px;
+    top: 18px;
+    bottom: 18px;
+    width: 10px;
     cursor: ew-resize;
 }
 
 .wbo-resize-nw {
-    top: 0;
-    left: 0;
-    width: 14px;
-    height: 14px;
+    top: -2px;
+    left: -2px;
+    width: 18px;
+    height: 18px;
     cursor: nwse-resize;
 }
 
 .wbo-resize-ne {
-    top: 0;
-    right: 0;
-    width: 14px;
-    height: 14px;
+    top: -2px;
+    right: -2px;
+    width: 18px;
+    height: 18px;
     cursor: nesw-resize;
 }
 /* ===== 「全部」视图：高度封顶 + 滚动条只在滚动时出现 + 底部渐隐（无文字） =====
@@ -3986,6 +3986,7 @@ body.no-blur :is(
         min-height: 36px !important;
         flex: 0 0 36px !important;
         aspect-ratio: 1 / 1;
+        touch-action: manipulation;
     }
 }
 

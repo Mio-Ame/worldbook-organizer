@@ -41,6 +41,7 @@ import {
 } from './runtime-state.js';
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
+import { bindControlTaps, createPillRenderer } from './picker-controls.js';
 import { bindDropdownPillsExpansion, fitBookLabels, isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
@@ -436,7 +437,9 @@ export function attachGroupedSelectControl(
         globalThis.addEventListener('orientationchange', onViewportChange);
         globalThis.visualViewport?.addEventListener('resize', onViewportChange, { passive: true });
         globalThis.visualViewport?.addEventListener('scroll', onViewportChange, { passive: true });
+        const popoverControlLifecycle = typeof AbortController === 'function' ? new AbortController() : null;
         removeGlobalDismiss = () => {
+            popoverControlLifecycle?.abort();
             document.removeEventListener('pointerdown', onGlobalDismiss, true);
             globalThis.removeEventListener('resize', onViewportChange);
             globalThis.removeEventListener('orientationchange', onViewportChange);
@@ -583,8 +586,16 @@ export function attachGroupedSelectControl(
             return list;
         };
 
+        const syncPillsMarkup = pillsEl ? createPillRenderer(pillsEl, (items) => (
+            '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
+                <button type="button" class="wbo-pill" data-pop-pill="${escHtml(p.id)}" aria-pressed="false">
+                    <span>${escHtml(p.label)}</span>
+                </button>
+            `).join('')
+        )) : null;
+
         const renderPills = () => {
-            if (!pillsEl) return;
+            if (!pillsEl || !syncPillsMarkup) return false;
             const pinnedCount = getPinnedBooks().length;
             const items = [
                 { id: SPECIAL_GROUPS.ALL, label: '全部', color: '' },
@@ -593,12 +604,9 @@ export function attachGroupedSelectControl(
                     : []),
                 ...sections.map((s) => ({ id: s.id, label: s.name, color: s.color })),
             ];
-            pillsEl.innerHTML = '<span class="wbo-pills-gutter" aria-hidden="true"></span>' + items.map((p) => `
-                <button type="button" class="wbo-pill${activePillId === p.id ? ' is-active' : ''}" data-pop-pill="${escHtml(p.id)}">
-                    <span>${escHtml(p.label)}</span>
-                </button>
-            `).join('');
-            syncExpand();
+            const rebuilt = syncPillsMarkup(items, activePillId);
+            if (rebuilt) syncExpand();
+            return rebuilt;
         };
 
         const renderPopRowHtml = (b, selectedSet, { inlineSubtitle = false } = {}) => {
@@ -787,21 +795,96 @@ export function attachGroupedSelectControl(
             }
         });
 
-        pillsEl?.addEventListener('click', (ev) => {
-            const btn = ev.target instanceof Element ? ev.target.closest('[data-pop-pill]') : null;
-            if (!btn) return;
+        const switchPopPill = (btn) => {
             const gid = btn.getAttribute('data-pop-pill') || SPECIAL_GROUPS.ALL;
             activePillId = (gid === activePillId && gid !== SPECIAL_GROUPS.ALL) ? SPECIAL_GROUPS.ALL : gid;
-            if (panelRoot && activePillId === gid && sections.some((section) => section.id === gid)) {
-                localCollapsed[gid] = false;
+            if (activePillId !== SPECIAL_GROUPS.ALL) {
+                localCollapsed[activePillId] = false;
             }
             const keepPillLeft = pillsEl ? pillsEl.scrollLeft : _dropdownMemory.globalPillBarScrollLeft;
             _dropdownMemory.globalPillBarScrollLeft = Math.max(0, keepPillLeft);
-            renderPills();
-            restoreGlobalPillBarScroll(keepPillLeft);
-            restoreGlobalPillBarNextFrame(keepPillLeft);
+            if (renderPills()) {
+                restoreGlobalPillBarScroll(keepPillLeft);
+                restoreGlobalPillBarNextFrame(keepPillLeft);
+            }
             renderList();
             if (listEl) listEl.scrollTop = 0;
+        };
+
+        const togglePopSection = (toggleBtn) => {
+            if (searchQuery.trim()) return;
+            const gid = toggleBtn.getAttribute('data-pop-toggle');
+            if (!gid) return;
+            const secEl = toggleBtn.closest('.wbo-mp-sec');
+            // Sync with native v2.35.235: use actual rendered collapsed state so groups collapsed
+            // by popExpandLimit (localCollapsed[gid] === undefined) expand on the very first click.
+            const wasCollapsed = secEl instanceof HTMLElement
+                ? secEl.classList.contains('is-collapsed')
+                : Boolean(localCollapsed[gid]);
+            const willCollapse = !wasCollapsed;
+            localCollapsed[gid] = willCollapse;
+            const targetSec = gid !== SPECIAL_GROUPS.PINNED ? sections.find((s) => s.id === gid) : null;
+            if (secEl instanceof HTMLElement && targetSec) {
+                const prevTop = listEl.scrollTop;
+                const isIsolatedNow = activePillId !== SPECIAL_GROUPS.ALL;
+                secEl.classList.toggle('is-collapsed', willCollapse);
+                toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
+                const chev = toggleBtn.querySelector('.wbo-chevron');
+                if (chev) {
+                    chev.classList.toggle('fa-chevron-right', willCollapse);
+                    chev.classList.toggle('fa-chevron-down', !willCollapse);
+                }
+                secEl.querySelector('.wbo-mp-sec-body')?.remove();
+                if (!willCollapse && targetSec.books.length > 0) {
+                    const selectedSet = getSelectedValSet();
+                    const bodyEl = document.createElement('div');
+                    bodyEl.className = 'wbo-mp-sec-body';
+                    if (targetSec.books.length <= 24) {
+                        bodyEl.innerHTML = targetSec.books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
+                        secEl.appendChild(bodyEl);
+                        if (multiple && role !== 'global') fitBookLabels(bodyEl);
+                    } else {
+                        rowQueue?.cancel();
+                        rowQueue = createPickerRows(
+                            listEl,
+                            24,
+                            multiple && role !== 'global' ? fitBookLabels : null,
+                            null,
+                            { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
+                        );
+                        bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
+                        secEl.appendChild(bodyEl);
+                        rowQueue.mount();
+                    }
+                }
+                applyPickerListCap(listEl, { isolated: isIsolatedNow, collapsed: isIsolatedNow && willCollapse });
+                if (willCollapse) scrollContentToItem(listEl, toggleBtn);
+                else listEl.scrollTop = prevTop;
+                return;
+            }
+            const prevTop = listEl.scrollTop;
+            renderList();
+            if (willCollapse) {
+                const nextBtn = listEl.querySelector(`[data-pop-toggle="${CSS.escape(gid)}"]`);
+                if (nextBtn) scrollContentToItem(listEl, nextBtn);
+            } else {
+                listEl.scrollTop = prevTop;
+            }
+        };
+
+        const handleControlClick = popoverControlLifecycle
+            ? bindControlTaps(document, pillsEl, listEl, (button) => {
+                if (button.dataset.popPill != null) switchPopPill(button);
+                else if (button.dataset.popToggle != null) togglePopSection(button);
+            }, popoverControlLifecycle.signal, overlay)
+            : (_ev, button) => {
+                if (button.dataset.popPill != null) switchPopPill(button);
+                else if (button.dataset.popToggle != null) togglePopSection(button);
+            };
+
+        pillsEl?.addEventListener('click', (ev) => {
+            const btn = ev.target instanceof Element ? ev.target.closest('[data-pop-pill]') : null;
+            if (btn) handleControlClick(ev, btn);
         });
 
         // Prevent scroll-swipes from accidentally toggling or selecting a worldbook row
@@ -817,14 +900,25 @@ export function attachGroupedSelectControl(
                 popMoved = true;
             }
         }, { passive: true });
+        listEl?.addEventListener('pointerup', () => { popStart = null; }, { passive: true });
+        listEl?.addEventListener('pointercancel', () => { popStart = null; popMoved = false; }, { passive: true });
 
         listEl?.addEventListener('click', (ev) => {
+            const target = ev.target instanceof Element ? ev.target : null;
+            if (!target) return;
+            const toggleBtn = target.closest('[data-pop-toggle]');
+            if (toggleBtn) {
+                if (popMoved) {
+                    popMoved = false;
+                    return;
+                }
+                handleControlClick(ev, toggleBtn);
+                return;
+            }
             if (popMoved) {
                 popMoved = false;
                 return;
             }
-            const target = ev.target instanceof Element ? ev.target : null;
-            if (!target) return;
             const pinBtn = target.closest('[data-pop-pin]');
             if (pinBtn) {
                 ev.preventDefault();
@@ -844,63 +938,6 @@ export function attachGroupedSelectControl(
                     renderPills();
                     restoreGlobalPillBarNextFrame();
                     renderList();
-                    listEl.scrollTop = prevTop;
-                }
-                return;
-            }
-            const toggleBtn = target.closest('[data-pop-toggle]');
-            if (toggleBtn) {
-                if (searchQuery.trim()) return;
-                const gid = toggleBtn.getAttribute('data-pop-toggle');
-                if (!gid) return;
-                const willCollapse = !localCollapsed[gid];
-                localCollapsed[gid] = willCollapse;
-                const secEl = toggleBtn.closest('.wbo-mp-sec');
-                const targetSec = gid !== SPECIAL_GROUPS.PINNED ? sections.find((s) => s.id === gid) : null;
-                if (secEl instanceof HTMLElement && targetSec) {
-                    const prevTop = listEl.scrollTop;
-                    const isIsolatedNow = activePillId !== SPECIAL_GROUPS.ALL;
-                    secEl.classList.toggle('is-collapsed', willCollapse);
-                    toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
-                    const chev = toggleBtn.querySelector('.wbo-chevron');
-                    if (chev) {
-                        chev.classList.toggle('fa-chevron-right', willCollapse);
-                        chev.classList.toggle('fa-chevron-down', !willCollapse);
-                    }
-                    secEl.querySelector('.wbo-mp-sec-body')?.remove();
-                    if (!willCollapse && targetSec.books.length > 0) {
-                        const selectedSet = getSelectedValSet();
-                        const bodyEl = document.createElement('div');
-                        bodyEl.className = 'wbo-mp-sec-body';
-                        if (targetSec.books.length <= 24) {
-                            bodyEl.innerHTML = targetSec.books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
-                            secEl.appendChild(bodyEl);
-                            if (multiple && role !== 'global') fitBookLabels(bodyEl);
-                        } else {
-                            rowQueue?.cancel();
-                            rowQueue = createPickerRows(
-                                listEl,
-                                24,
-                                multiple && role !== 'global' ? fitBookLabels : null,
-                                null,
-                                { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
-                            );
-                            bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
-                            secEl.appendChild(bodyEl);
-                            rowQueue.mount();
-                        }
-                    }
-                    applyPickerListCap(listEl, { isolated: isIsolatedNow, collapsed: isIsolatedNow && willCollapse });
-                    if (willCollapse) scrollContentToItem(listEl, toggleBtn);
-                    else listEl.scrollTop = prevTop;
-                    return;
-                }
-                const prevTop = listEl.scrollTop;
-                renderList();
-                if (willCollapse) {
-                    const nextBtn = listEl.querySelector(`[data-pop-toggle="${CSS.escape(gid)}"]`);
-                    if (nextBtn) scrollContentToItem(listEl, nextBtn);
-                } else {
                     listEl.scrollTop = prevTop;
                 }
                 return;

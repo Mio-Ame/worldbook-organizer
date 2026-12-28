@@ -7,8 +7,9 @@ export function createPillRenderer(bar, markup) {
             bar.innerHTML = markup(items);
             signature = next;
         }
-        for (const button of bar.querySelectorAll('[data-mp-pill]')) {
-            const pressed = button.dataset.mpPill === active;
+        for (const button of bar.querySelectorAll('[data-mp-pill], [data-pop-pill]')) {
+            const pillId = button.dataset.mpPill ?? button.dataset.popPill;
+            const pressed = pillId === active;
             if (button.getAttribute('aria-pressed') === String(pressed)) continue;
             button.classList.toggle('is-active', pressed);
             button.setAttribute('aria-pressed', String(pressed));
@@ -41,9 +42,14 @@ export function pillRestoreTask(bar, signal) {
 // Touch implicitly captures the pointer. Hit-test again on release even if event.target
 // still points to the original child icon. Never synthesize clicks on book actions.
 export function bindControlTaps(doc, pills, list, activate, signal, root = doc) {
-    const control = el => el?.closest?.('[data-mp-pill], [data-mp-toggle]');
-    const key = el => el?.dataset.mpPill != null ? 'pill:' + el.dataset.mpPill
-        : el?.dataset.mpToggle != null ? 'fold:' + el.dataset.mpToggle : null;
+    const control = el => el?.closest?.('[data-mp-pill], [data-mp-toggle], [data-pop-pill], [data-pop-toggle]');
+    const key = el => {
+        const pillId = el?.dataset.mpPill ?? el?.dataset.popPill;
+        if (pillId != null) return 'pill:' + pillId;
+        const toggleId = el?.dataset.mpToggle ?? el?.dataset.popToggle;
+        if (toggleId != null) return 'fold:' + toggleId;
+        return null;
+    };
     let tap, timer, completed;
     const cancel = () => { clearTimeout(timer); tap = null; };
     const pointers = new Set();
@@ -55,7 +61,8 @@ export function bindControlTaps(doc, pills, list, activate, signal, root = doc) 
         pointers.add(e.pointerId);
         if (pointers.size !== 1 || e.isPrimary === false) return;
         const button = control(e.target);
-        const box = button && (button.dataset.mpPill != null ? pills : list);
+        const isPill = button && (button.dataset.mpPill != null || button.dataset.popPill != null);
+        const box = button && (isPill ? pills : list);
         if (!box?.contains(button)) return;
         tap = { button, box, key: key(button), id: e.pointerId, x: e.clientX, y: e.clientY,
             left: box.scrollLeft, top: box.scrollTop, start: Date.now() };

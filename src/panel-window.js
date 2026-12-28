@@ -1231,14 +1231,39 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
     // WHY: delegate on the modal instead of the button: a host/theme that rebuilds the button's inner
     // markup (or swaps its icon for an <svg>) can no longer orphan the control and leave it dead.
+    let fsTouchTap = null;
+    let fsLastTouchToggleAt = 0;
+    const onFullscreenTouchDown = (ev) => {
+        if (ev.pointerType !== 'touch' || ev.isPrimary === false) return;
+        const target = ev.target instanceof Element ? ev.target.closest('[data-wbo-fullscreen-btn]') : null;
+        if (!target || !modal.contains(target)) return;
+        fsTouchTap = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, start: Date.now() };
+    };
+    const onFullscreenTouchUp = (ev) => {
+        if (!fsTouchTap || ev.pointerId !== fsTouchTap.id) return;
+        const tap = fsTouchTap;
+        fsTouchTap = null;
+        if (Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 14 || Date.now() - tap.start > 500) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        fsLastTouchToggleAt = Date.now();
+        runFullscreenToggle();
+    };
+    const onFullscreenTouchCancel = () => { fsTouchTap = null; };
     const onFullscreenDelegatedClick = (ev) => {
         const target = ev.target instanceof Element ? ev.target.closest('[data-wbo-fullscreen-btn]') : null;
         if (!target || !modal.contains(target)) return;
         ev.preventDefault();
         ev.stopPropagation();
+        if (Date.now() - fsLastTouchToggleAt < 450) return;
         runFullscreenToggle();
     };
-    if (fullScreen) modal.addEventListener('click', onFullscreenDelegatedClick);
+    if (fullScreen) {
+        modal.addEventListener('pointerdown', onFullscreenTouchDown, { capture: true, passive: true });
+        modal.addEventListener('pointerup', onFullscreenTouchUp, { capture: true });
+        modal.addEventListener('pointercancel', onFullscreenTouchCancel, { capture: true, passive: true });
+        modal.addEventListener('click', onFullscreenDelegatedClick);
+    }
     const onWindowRecovery = () => {
         const bounds = getBounds();
         recoverWindowOnReopen(modal, bounds, () => {
@@ -1411,7 +1436,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 const dxPtr = ev.clientX - startX;
                 const dyPtr = ev.clientY - startY;
                 if (mobileResizeArea) {
-                    if (!isMobileFloating() && dxPtr >= -4 && dyPtr >= -4) return;
+                    if (!isMobileFloating() && Math.abs(dxPtr) < 3 && Math.abs(dyPtr) < 3) return;
                     const area = mobileResizeArea;
                     const left = Math.max(area.left, startRect.left);
                     const top = Math.max(area.top, startRect.top);

@@ -1,17 +1,17 @@
 
 .wbo-resize-sw {
-    bottom: 0;
-    left: 0;
-    width: 14px;
-    height: 14px;
+    bottom: -2px;
+    left: -2px;
+    width: 18px;
+    height: 18px;
     cursor: nesw-resize;
 }
 
 .wbo-resize-se {
-    bottom: 0;
-    right: 0;
-    width: 14px;
-    height: 14px;
+    bottom: -2px;
+    right: -2px;
+    width: 18px;
+    height: 18px;
     cursor: nwse-resize;
 }
 
@@ -231,10 +231,12 @@
 /* WHY: The corner hit area stays independent of the grip artwork. */
 .wbo-touch-window > .wbo-resize-se {
     display: block !important;
-    right: max(2px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
-    bottom: max(2px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    width: 44px;
-    height: 44px;
+    z-index: 45;
+    right: max(0px, var(--tt-inset-right, env(safe-area-inset-right, 0px)));
+    bottom: max(0px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    width: 52px;
+    height: 52px;
+    touch-action: none;
 }
 
 /* WHY: Keep the footer reservation when pinned footers apply their mobile padding. */

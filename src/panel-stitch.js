@@ -2541,7 +2541,7 @@ function showFavUndoToast(message, record, index) {
 
     function renderChromeToolsButtonHtml() {
         const meta = getChromeToolsMeta();
-        return `<button type="button" class="wbo-stitch-chrome-btn is-tools${state.chromeToolsMenu ? ' is-tools-open' : ''}${state.replacePicker ? ' is-active-soft' : ''}" data-stitch-tools-toggle aria-haspopup="menu" aria-expanded="${state.chromeToolsMenu ? 'true' : 'false'}" title="${esc(meta.title)}"><span class="wbo-stitch-tools-label">工具</span>${meta.showDot ? `<span class="wbo-stitch-chrome-dot${meta.auditCount > 0 ? ' is-audit' : ''}${meta.isDirty ? ' is-proj-dirty' : ''}" aria-hidden="true"></span>` : ''}${wboIcon('chevron-down', 11)}</button>`;
+        return `<button type="button" class="wbo-stitch-chrome-btn is-tools${state.chromeToolsMenu ? ' is-tools-open' : ''}${state.replacePicker ? ' is-active-soft' : ''}" data-stitch-tools-toggle aria-haspopup="menu" aria-expanded="${state.chromeToolsMenu ? 'true' : 'false'}" title="${esc(meta.title)}">${wboIcon('wrench', 13)}<span class="wbo-stitch-tools-label">工具</span>${meta.showDot ? `<span class="wbo-stitch-chrome-dot${meta.auditCount > 0 ? ' is-audit' : ''}${meta.isDirty ? ' is-proj-dirty' : ''}" aria-hidden="true"></span>` : ''}</button>`;
     }
 
     function syncChromeToolsButton() {
@@ -2557,9 +2557,7 @@ function showFavUndoToast(message, record, index) {
                 if (!dot) {
                     dot = document.createElement('span');
                     dot.setAttribute('aria-hidden', 'true');
-                    const chev = btn.querySelector('svg');
-                    if (chev) btn.insertBefore(dot, chev);
-                    else btn.appendChild(dot);
+                    btn.appendChild(dot);
                 }
                 dot.className = `wbo-stitch-chrome-dot${meta.auditCount > 0 ? ' is-audit' : ''}${meta.isDirty ? ' is-proj-dirty' : ''}`;
             } else {

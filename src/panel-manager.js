@@ -667,8 +667,8 @@ function openManagerModal() {
                 </button>
                 <div class="wbo-mgr-tools-menu-wrap">
                     <button type="button" class="wbo-tool-btn wbo-mgr-tools-menu-trigger" data-action="toggle-manager-tools" title="打开工具菜单" aria-haspopup="menu" aria-controls="wbo-mgr-tools-menu" aria-expanded="false">
+                        <i class="fa-solid fa-wrench" aria-hidden="true"></i>
                         <span>工具</span>
-                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                     </button>
                     <div class="wbo-mgr-tools-menu" id="wbo-mgr-tools-menu" role="menu" aria-label="工具" hidden>
                         <div class="wbo-mgr-tools-menu-items" id="wbo-mgr-tools-menu-items">
