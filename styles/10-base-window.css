@@ -20,6 +20,12 @@
     --wbo-r-window: var(--wbo-radius-xl);
     --wbo-r-card: var(--wbo-radius-md);
     --wbo-r-control: var(--wbo-radius-sm);
+    --wbo-z-base: 1;
+    --wbo-z-sticky: 10;
+    --wbo-z-floating: 40;
+    --wbo-z-popover: 10010;
+    --wbo-z-modal: 10200;
+    --wbo-z-toast: 10400;
     --wbo-fs-lg: 15px;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
@@ -3989,6 +3995,88 @@ body.no-blur :is(
         min-width: 36px !important;
         min-height: 36px !important;
     }
+}
+
+
+/* === Batch 4 Charter Alignment: Armed Confirm, Singleton Undo Toast & Floating Pagination Capsule === */
+.wbo-btn.is-armed,
+.weg-btn.is-armed {
+    background: var(--wbo-danger-solid, #c53030) !important;
+    color: var(--wbo-danger-on, #ffffff) !important;
+    border-color: var(--wbo-danger-solid, #c53030) !important;
+}
+
+.wbo-undo-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: var(--wbo-z-toast, 10400);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: var(--wbo-radius-pill, 999px);
+    background: var(--wbo-bg);
+    color: var(--wbo-fg);
+    border: 1px solid var(--wbo-border-strong);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+    font-size: var(--wbo-fs-sm, 12px);
+    max-width: calc(100vw - 24px);
+}
+
+.wbo-undo-toast-btn {
+    border: 0;
+    background: transparent;
+    color: var(--wbo-accent, #2563a8);
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+
+.wbo-pagination-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 4px;
+    background: transparent;
+    pointer-events: none;
+}
+
+.wbo-pagination-capsule {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--wbo-radius-pill, 999px);
+    background: var(--wbo-surface);
+    border: 1px solid var(--wbo-border-strong);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+    font-size: var(--wbo-fs-xs, 11.5px);
+}
+
+.wbo-page-btn,
+.wbo-scroll-top-btn {
+    border: 0;
+    background: transparent;
+    color: var(--wbo-fg);
+    cursor: pointer;
+    min-width: 26px;
+    min-height: 26px;
+    border-radius: var(--wbo-radius-pill, 999px);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wbo-page-size-select {
+    border: 1px solid var(--wbo-border);
+    border-radius: var(--wbo-radius-sm, 6px);
+    background: transparent;
+    color: var(--wbo-fg);
+    font-size: var(--wbo-fs-xs, 11.5px);
+    padding: 2px 4px;
 }
 
 /* Canonical single iOS 16px anti-zoom guard at stylesheet bottom (B.1) */

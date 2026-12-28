@@ -39,7 +39,7 @@ const FROZEN_HAS_ALLOWLIST = new Set([
 ]);
 
 // Ratchet cap for editable CSS files (tightened to 0 once Batch 4 finishes migrating :has() to state classes)
-const MAX_EDITABLE_HAS_OCCURRENCES = 90;
+const MAX_EDITABLE_HAS_OCCURRENCES = 88;
 
 test('Charter v1.4: 禁止使用原生 window.alert / confirm / prompt', () => {
     const hits = [];
@@ -107,4 +107,13 @@ test('Charter v1.4: package.json 必须提供 npm run verify 聚合守卫', () =
         typeof pkg.scripts?.verify === 'string' && pkg.scripts.verify.includes('audit-wbo-redlines.mjs'),
         'package.json scripts.verify 必须包含 audit-wbo-redlines.mjs',
     );
+});
+
+test('Charter v1.4: 液态玻璃遮罩严禁使用 0.30/0.55 重暗色背景，且 83-token-inspector 不得污染桌面端 16px', () => {
+    const l95 = fs.readFileSync(path.join(ROOT, 'styles/95-ui-liquid.css'), 'utf8');
+    const l96 = fs.readFileSync(path.join(ROOT, 'styles/96-entry-groups-liquid.css'), 'utf8');
+    const tok = fs.readFileSync(path.join(ROOT, 'styles/83-token-inspector.css'), 'utf8');
+    assert.ok(!l95.includes('rgba(15, 23, 42, 0.30)') && !l95.includes('rgba(0, 0, 0, 0.55)'));
+    assert.ok(!l96.includes('rgba(15, 23, 42, 0.30)') && !l96.includes('rgba(0, 0, 0, 0.55)'));
+    assert.ok(!tok.includes('font-size: 16px'));
 });
