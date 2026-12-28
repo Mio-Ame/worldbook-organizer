@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { THEME_PALETTES } from '../src/panel-window.js';
+import { LIQUID_PALETTES } from '../src/liquid-palettes.js';
+import { renderStitchEntryFooter } from '../src/stitch-entry-footer.js';
+import { computeDropdownHeight } from '../src/native-filter/dropdown-height.js';
+import { ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL } from '../src/worldbook-labels.js';
 import { createHash } from 'node:crypto';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -9,7 +14,7 @@ const agents = read('../AGENTS.md');
 const index = agents.match(/^## 0\. 用户需求权威清单\n([\s\S]*?)\n## 1\. /m)?.[1] ?? '';
 const frozen = read('../docs/用户需求-冻结-v1.md');
 const block = norm(frozen.match(/<!-- FROZEN-BEGIN -->([\s\S]*?)<!-- FROZEN-END -->/)?.[1] ?? '');
-const ids = Array.from({ length: 68 }, (_, i) => i + 1);
+const ids = Array.from({ length: 76 }, (_, i) => i + 1);
 
 test('AGENTS §0 indexes all frozen requirements and pins the entire normalized contract', () => {
     assert.ok(index.includes('](docs/用户需求-冻结-v1.md)'));
@@ -18,7 +23,8 @@ test('AGENTS §0 indexes all frozen requirements and pins the entire normalized 
     assert.equal(index.match(/<!-- FROZEN-SHA256: ([a-f0-9]{64}) -->/)?.[1], digest,
         '冻结需求变更须经用户同意并同步 AGENTS §0 与冻结文档');
     const referenced = new Set();
-    for (const [, start, end] of index.matchAll(/R(\d+)(?:–R(\d+))?/g)) {
+    const table = index.split('\n').filter(line => line.startsWith('|')).join('\n');
+    for (const [, start, end] of table.matchAll(/R(\d+)(?:–R(\d+))?/g)) {
         for (let i = Number(start); i <= Number(end ?? start); i++) referenced.add(i);
     }
     assert.deepEqual([...referenced].sort((a, b) => a - b), ids);
@@ -26,7 +32,7 @@ test('AGENTS §0 indexes all frozen requirements and pins the entire normalized 
     assert.ok(Buffer.byteLength(agents) <= 24 * 1024, '开发指南须在宿主自动注入预算内');
 });
 
-test('§0 必须覆盖 R1~R68 且保留验收判据', () => {
+test('§0 必须覆盖 R1~R76 且保留验收判据', () => {
     assert.deepEqual([...block.matchAll(/^### R(\d+) /gm)].map(m => Number(m[1])), ids);
     const r3 = block.slice(block.indexOf('### R3 '), block.indexOf('### R4 '));
     assert.ok(r3.includes('只展开或收回胶囊栏'), 'R3 胶囊按钮只能改变胶囊栏');
@@ -78,22 +84,22 @@ test('§0 必须覆盖 R1~R68 且保留验收判据', () => {
         [33, ['只写入新文件', '切换事件数分别保持原值、原值和 0']],
         [34, ['UID 无重复', '成功弹窗数为 0']],
         [35, ['开→关计 1 次', '所有成员原状']],
-        [36, ['36–38px', '箭头节点数为 0']],
+        [36, ['36–38px', 'chevron-down', '调整分组']],
         [37, ['默认关闭', '原生写入次数为 0']],
         [38, ['底部', '重叠为 0']],
         [39, ['实际溢出时才中间省略', '末尾后缀完整可见', '关闭按钮数为 1']],
-        [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px', '垂直居中基准下移 16px', '已有手动几何优先']],
+        [40, ['辅助窗沿用侧边或锚点布局', '44×44px', '两轴中心偏差 ≤1px', '按 R44 对齐主面板', '已有手动几何优先']],
         [41, ['模块请求数、面板节点数', '中止进行中的书籍请求', '关闭后监听释放和草稿恢复']],
         [42, ['标题栏和收起按钮必须始终可见、可直接触摸操作', '普通窗口、最大化和手动缩小窗口', '分组中段及靠近组尾', '折叠按钮中心命中自身', '该组书行数变为 0']],
-        [61, ['本地 PNG／JSON', '回到原生替换窗口', '写入次数为 0', '独占原生按钮的上一行', '选卡控件中心可命中', '「重选角色卡」与对比标题同一行', '对比度 ≥4.5:1', '差异均左对齐', '重选失败保留当前对比', '系统图片选择器', '桌面简中', '连续关闭重开', '导入并对比新旧差异', '双栏缝合总览', '相同条目对除以全部对比项', '系统选择器取消时保留当前弹窗', '同名双卡只读取当前卡', '「替换为图片」仅在手机端显示', '「有差异」', '仅使用进入时的筛选集', '字段高亮与属性差异计数']],
+        [61, ['本地 PNG／JSON', '回到原生替换窗口', '写入次数为 0', '直接打开系统选择器', '不重复创建独立选卡弹窗', '「重选角色卡」与对比标题同一行', '对比度 ≥4.5:1', '差异均左对齐', '重选失败保留当前对比', '系统图片选择器', '桌面简中', '连续关闭重开', '导入并对比新旧差异', '双栏缝合总览', '相同条目对除以全部对比项', '系统选择器取消时保留当前弹窗', '同名双卡只读取当前卡', '「替换为图片」仅在手机端显示', '「有差异」', '仅使用进入时的筛选集', '字段高亮与属性差异计数']],
         [60, ['当前角色主书在前', '已全局书随后', 'option value', '差集提示数量等于被排除的全局收藏数', '两本短收藏的实际高度贴合内容', '至少一个非第三方共用入口']],
         [59, ['小人按钮', '精炼与详细诊断', '未经接管']],
         [58, ['原生面板 ›', '独立开关', '入口数量为 0']],
         [47, ['200px／240px', '真实点击和键盘输入', '显式保存前原生写入次数为 0', '只读侧保持不可写']],
-        [46, ['删除／复制', '收起／确认', '360px／390px', '自动验证后直接推 dev']],
+        [46, ['删除／复制', '右侧仅「确认」', '点击条目标题收起', '触发、深度、顺序同行', '关键词独占一行', '360px／390px', '自动验证后直接推 dev']],
         [45, ['垂直中心差 ≤1px', '手机可见清选数为 0', '自动测试后推 dev']],
         [44, ['关闭按钮数为 1', '标签与挡位间距 ≤8px', 'top 与 height 差均 ≤1px', '测试后推 dev']],
-        [43, ['五套配色及浅／深色模式', '整卡 opacity=1', '几何变化 ≤1px', '手机真机在推 dev 后验收']],
+        [43, ['全部配色及浅／深色模式', '整卡 opacity=1', '几何变化 ≤1px', '手机真机在推 dev 后验收']],
     ]) {
         const start = block.indexOf('### R' + id + ' ');
         const next = block.indexOf('### R' + (id + 1) + ' ', start + 1);
@@ -108,7 +114,7 @@ test('§0 必须覆盖 R1~R68 且保留验收判据', () => {
     ]) assert.ok(r62.includes(term), `R62 缺少判据 ${term}`);
     assert.ok(block.includes('**手机 7 行**、**桌面 8 行**'));
     assert.ok(block.includes('chevron-down') && block.includes('底部「调整分组」按钮'));
-    for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
+    for (const token of ['判据', '前 N 行实际高度', '可用空间', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
 });
@@ -132,7 +138,7 @@ test('R64 固定原生混排、拖拽落位和写入边界', () => {
 test('R65 固定搜索书卡层次、展开态与定位验收', () => {
     const requirement = block.split('### R65 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['扫描中可见', '无孤立数字标签', '当前书卡片边界内吸顶', '编辑', '原生定位',
-        '1–2 行摘要', '展开摘要可见数 0', '每卡命中胶囊数 1', '五套主题', '圆角处不透出已滚动条目', '独立滚动', '固定薄底栏', '38–42px', '页数 ≤1 时隐藏', '双引号 HTML 实体', '高度上限 260px', '标题行展开或收起', '打开弹窗不自动扫描或聚焦输入', '柔和 1px 细边框', '10px 14px', '与「原生定位」按钮右边缘对齐', '弹窗标题右侧', '孤立数字框可见数为 0', '标题／正文命中徽章可见数为 0', '分组名与命中数合并为一个轻标签', '插件查看', '触屏端清晰常驻',
+        '1–2 行摘要', '展开摘要可见数 0', '每卡命中胶囊数 1', '各主题', '圆角处不透出已滚动条目', '独立滚动', '固定薄底栏', '38–42px', '页数 ≤1 时隐藏', '双引号 HTML 实体', '高度上限 260px', '标题行展开或收起', '打开弹窗不自动扫描或聚焦输入', '柔和 1px 细边框', '10px 14px', '左右对称舒适内边距', '0 12px 12px 12px', '弹窗标题右侧', '孤立数字框可见数为 0', '标题／正文命中徽章可见数为 0', '分组名与命中数合并为一个轻标签', '插件查看', '保留 `aria-label`/`title`',
         '无边框轻量线性 SVG 图标按钮', '精简为「N条」', '永不截断']) {
         assert.ok(requirement.includes(token), 'R65 缺少验收判据：' + token);
     }
@@ -141,7 +147,7 @@ test('R65 固定搜索书卡层次、展开态与定位验收', () => {
 test('R66 固定排除分组弹窗的跟随与主题验收', () => {
     const requirement = block.split('### R66 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['不透明主题实底', '当前跟随全局设置', '保留已存编辑框的独立列表',
-        '无边框文字', '勾号和「已排除」后缀数量为 0', '五套主题', '恢复旧独立列表', '独立「组合」入口不挂载排除界面', '组合页须为 0']) {
+        '无边框文字', '勾号和「已排除」后缀数量为 0', '各主题', '恢复旧独立列表', '独立「组合」入口不挂载排除界面', '组合页须为 0']) {
         assert.ok(requirement.includes(token), 'R66 缺少验收判据：' + token);
     }
 });
@@ -159,11 +165,68 @@ test('去重包含与新旧缝合保留新版排序、迁移和保存判据', ()
 });
 
 test('R67 and R68 retain storage, preset, import and interaction boundaries', () => {
-    const [projects, interaction] = block.split('### R67 ')[1].split('### R68 ');
+    const projects = section(67), interaction = section(68);
     for (const term of ['IndexedDB', 'listSummaries', 'prompt_order', 'pm.savePreset', 'setSelectionRange']) {
         assert.ok(projects.includes(term), 'R67 缺少 ' + term);
     }
     for (const term of ['全屏编辑', 'openConfirmDialog', 'onlyWhenMissing: true', 'onlyWhenMissing: false', 'visibleWidth - 20px']) {
         assert.ok(interaction.includes(term), 'R68 缺少 ' + term);
+    }
+});
+
+function section(id) {
+    return block.split('### R' + id + ' ')[1]?.split('\n### ')[0] ?? '';
+}
+
+test('冻结区只保留现行规则，停用的验收标准不得充当通过条件', () => {
+    assert.doesNotMatch(block, /已作废|按 修订|手机默认 6 行|箭头节点数为 0|垂直居中基准下移 16px|收起／确认|独占原生按钮的上一行|触屏端清晰常驻/);
+    for (const id of ids) assert.match(section(id), /\n(?:-|\d+\.) \S/, 'R' + id + ' 缺少正文');
+});
+
+test('R5、R7、R16 与实际标签及混合行高一致', () => {
+    assert.ok(section(5).includes('达到 3 本'));
+    for (const label of [ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL]) assert.ok(section(7).includes('「' + label + '」'));
+    assert.match(section(16), /前 N 行实际高度/);
+    const input = { rowH: 32, rowHeights: [32, 52, 36, 52], N: 3, contentH: 172 };
+    assert.equal(computeDropdownHeight(input).px, 32 + 52 + 36 + 7);
+    for (const view of ['single', 'search', 'all']) {
+        assert.equal(computeDropdownHeight({ ...input, view, hostSpaceH: 95 }).px, 95);
+        assert.equal(computeDropdownHeight({ view, rowHeights: [32], contentH: 32, collapsed: true }).px, 34);
+    }
+});
+
+test('R46 的底栏按钮与实际渲染顺序、显隐一致', () => {
+    const rule = section(46);
+    const labels = rule.match(/左侧「(.+?)」，右侧仅「(.+?)」/);
+    assert.ok(labels);
+    const expected = [...labels[1].split('／'), labels[2]];
+    assert.ok(rule.includes('未修改隐藏') && rule.includes('底栏无「收起」按钮'));
+    for (const hasPendingEdit of [false, true]) {
+        const html = renderStitchEntryFooter({ side: 'left', uid: 1, hasPendingEdit }, String);
+        const buttons = [...html.matchAll(/<button([^>]*)>([^<]+)<\/button>/g)];
+        assert.deepEqual(buttons.map(m => m[2]), expected);
+        assert.equal(buttons[2][1].includes(' hidden'), !hasPendingEdit);
+    }
+});
+
+test('R69–R76 分条检查关键边界和回归入口', () => {
+    for (const [id, terms] of [
+        [69, ['关闭释放快照', '额外查询 0 次', '相邻行位移 0px', 'global-lazy.test.mjs']],
+        [70, ['书名逐项同序', 'Persona', '净变化', 'global-activation.test.mjs']],
+        [71, ['≤12px', '450ms', '80ms', '350ms', '≤24px', 'picker-controls.test.mjs']],
+        [72, ['轻量占位', '可见行', '分批追加', 'mobile-picker-perf-optimizations.test.mjs']],
+        [73, ['精确二分', '字体加载完成', '不改变列表总长', 'character-fit.test.mjs']],
+        [74, ['不自动聚焦', '放弃确认', 'action-layout.test.mjs']],
+        [75, ['100% 不透明', 'iOS 禁用', 'audit-wbo-redlines.mjs']],
+        [76, ['第二次才执行', '5 秒', '5、10、15、25、50', 'batch4-audit-fixes.test.mjs']],
+    ]) {
+        for (const term of terms) assert.ok(section(id).includes(term), 'R' + id + ' 缺少 ' + term);
+    }
+});
+
+test('R75 两种外观各自覆盖设置页提供的全部配色', () => {
+    for (const [mode, choices] of [['经典纯色', THEME_PALETTES], ['液态玻璃', LIQUID_PALETTES]]) {
+        const list = section(75).split(mode + '含')[1]?.split('。')[0];
+        assert.deepEqual(list?.split('、').sort(), choices.map(choice => choice.label).sort(), mode);
     }
 });
