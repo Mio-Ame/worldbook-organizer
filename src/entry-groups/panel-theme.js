@@ -18,6 +18,7 @@ function getEntryGroupsTheme(settings) {
         liquidPreset: resolveLiquidPreset(main.liquidPreset),
         liquidOpacity: normalizeLiquidOpacity(main.liquidOpacity),
         liquidBlur: normalizeLiquidBlur(main.liquidBlur),
+        liquidIosBlurOptIn: Boolean(main.liquidIosBlurOptIn),
         panelCornerStyle: normalizePanelCornerStyle(main.panelCornerStyle),
     };
 }
@@ -142,7 +143,7 @@ function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
     const settings = getSettings();
-    const { palette, mode, uiStyle, liquidCustomAccent, liquidPreset, liquidOpacity, liquidBlur, panelCornerStyle } = getEntryGroupsTheme(settings);
+    const { palette, mode, uiStyle, liquidCustomAccent, liquidPreset, liquidOpacity, liquidBlur, liquidIosBlurOptIn, panelCornerStyle } = getEntryGroupsTheme(settings);
     const liquid = uiStyle === 'liquid';
     modalEl.setAttribute('data-weg-palette', palette);
     modalEl.setAttribute('data-wbo-corner-style', normalizePanelCornerStyle(panelCornerStyle));
@@ -150,11 +151,14 @@ function applyModalThemeAttributes(modalEl) {
         const alphaPct = Math.round(Math.max(54, Math.min(92, 98 - normalizeLiquidOpacity(liquidOpacity) * 0.52)));
         modalEl.setAttribute('data-wbo-liquid-palette', palette);
         modalEl.setAttribute('data-wbo-liquid-preset', resolveLiquidPreset(liquidPreset));
+        if (liquidIosBlurOptIn) modalEl.setAttribute('data-wbo-ios-blur', 'on');
+        else modalEl.removeAttribute('data-wbo-ios-blur');
         modalEl.style.setProperty('--weg-liq-shell-alpha', `${alphaPct}%`);
         modalEl.style.setProperty('--weg-liq-blur', `${normalizeLiquidBlur(liquidBlur)}px`);
     } else {
         modalEl.removeAttribute('data-wbo-liquid-palette');
         modalEl.removeAttribute('data-wbo-liquid-preset');
+        modalEl.removeAttribute('data-wbo-ios-blur');
         modalEl.style.removeProperty('--weg-liq-shell-alpha');
         modalEl.style.removeProperty('--weg-liq-blur');
     }

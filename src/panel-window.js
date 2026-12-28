@@ -565,6 +565,8 @@ function applyLiquidMaterialProps(el, theme, liquid, isWeg = false) {
         const alphaPct = computeLiquidShellAlphaPct(theme.liquidOpacity);
         const blurPx = normalizeLiquidBlur(theme.liquidBlur);
         el.setAttribute('data-wbo-liquid-preset', preset);
+        if (theme.liquidIosBlurOptIn) el.setAttribute('data-wbo-ios-blur', 'on');
+        else el.removeAttribute('data-wbo-ios-blur');
         if (isWeg) {
             el.style.setProperty('--weg-liq-shell-alpha', `${alphaPct}%`);
             el.style.setProperty('--weg-liq-blur', `${blurPx}px`);
@@ -574,6 +576,7 @@ function applyLiquidMaterialProps(el, theme, liquid, isWeg = false) {
         }
     } else {
         el.removeAttribute('data-wbo-liquid-preset');
+        el.removeAttribute('data-wbo-ios-blur');
         el.style.removeProperty('--wbo-liquid-shell-alpha');
         el.style.removeProperty('--wbo-liquid-blur');
         el.style.removeProperty('--weg-liq-shell-alpha');
@@ -698,6 +701,7 @@ function getPanelTheme() {
         liquidPreset: resolveLiquidPreset(settings?.liquidPreset),
         liquidOpacity: normalizeLiquidOpacity(settings?.liquidOpacity),
         liquidBlur: normalizeLiquidBlur(settings?.liquidBlur),
+        liquidIosBlurOptIn: Boolean(settings?.liquidIosBlurOptIn),
         panelCornerStyle: normalizePanelCornerStyle(settings?.panelCornerStyle),
     };
 }

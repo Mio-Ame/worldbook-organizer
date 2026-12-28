@@ -475,15 +475,26 @@
     }
     body.no-blur .weg-ui-liquid,
     body.no-blur .weg-ui-liquid *,
-    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
-    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]),
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]) * {
         --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
+    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal),
+    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"] .weg-submodal-card,
+    body:not(.no-blur) :is(.weg-floating-menu).weg-ui-liquid[data-wbo-ios-blur="on"] {
+        --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) var(--weg-liq-shell-alpha, 86%), transparent);
+        backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%) !important;
+        -webkit-backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%) !important;
+    }
+    .weg-ui-liquid[data-wbo-ios-blur="on"] :is(.weg-group-card, .weg-entry-row) {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
     @supports (-webkit-touch-callout: none) {
-        .weg-ui-liquid,
-        .weg-ui-liquid * {
+        .weg-ui-liquid:not([data-wbo-ios-blur="on"]),
+        .weg-ui-liquid:not([data-wbo-ios-blur="on"]) * {
             --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
@@ -518,7 +529,7 @@
         }
     }
     @supports (-webkit-touch-callout: none) {
-        .weg-modal.weg-ui-liquid .weg-submodal-card {
+        .weg-modal.weg-ui-liquid:not([data-wbo-ios-blur="on"]) .weg-submodal-card {
             --weg-liq-shell-bg: var(--weg-liq-canvas-base);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;

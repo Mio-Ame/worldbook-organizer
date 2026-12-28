@@ -752,6 +752,7 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-gm-list {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -793,19 +794,73 @@ details[open] > summary .wbo-details-chev {
     cursor: pointer;
 }
 
+.wbo-gm-main > input[type="checkbox"],
+.wbo-gm-main > .wbo-group-dot,
+.wbo-gm-main > .wbo-tag,
+.wbo-gm-main > .wbo-gm-count {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
 .wbo-gm-name {
+    flex: 1 1 auto;
+    min-width: 0;
     font-size: 13px;
     font-weight: 500;
     color: var(--wbo-fg);
-    white-space: normal;
-    word-break: break-word;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-gm-count {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
 }
 
 .wbo-gm-actions {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
     flex-shrink: 0;
+    flex-wrap: nowrap;
+}
+
+.wbo-gm-actions > button {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+@container (max-width: 420px) {
+    .wbo-gm-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 9px 11px;
+    }
+
+    .wbo-gm-main {
+        width: 100%;
+    }
+
+    .wbo-gm-actions {
+        width: 100%;
+        justify-content: flex-end;
+        gap: 8px;
+        padding-top: 2px;
+    }
+
+    .wbo-gm-actions > button {
+        min-height: 36px;
+        min-width: 36px;
+    }
+
+    .wbo-gm-actions > .wbo-icon-btn {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        aspect-ratio: 1 / 1;
+    }
 }
 
 .wbo-ai-card {

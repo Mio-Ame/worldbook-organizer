@@ -172,6 +172,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     liquidPreset: DEFAULT_LIQUID_PRESET, // 'liquid' | 'frosted' | 'minimal'
     liquidOpacity: DEFAULT_LIQUID_OPACITY,
     liquidBlur: DEFAULT_LIQUID_BLUR,
+    liquidIosBlurOptIn: false,
     panelCornerStyle: DEFAULT_PANEL_CORNER_STYLE, // 'round' | 'sharp'
     uiStyle: 'liquid',                  // 'classic' | 'liquid' (new users default to liquid; legacy configs without uiStyle stay classic)
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
@@ -413,6 +414,7 @@ export function normalizeSettings(raw) {
     merged.liquidPreset = resolveLiquidPreset(merged.liquidPreset);
     merged.liquidOpacity = normalizeLiquidOpacity(merged.liquidOpacity);
     merged.liquidBlur = normalizeLiquidBlur(merged.liquidBlur);
+    merged.liquidIosBlurOptIn = merged.liquidIosBlurOptIn === true;
     merged.panelCornerStyle = normalizePanelCornerStyle(merged.panelCornerStyle);
     const isExistingLegacyConfig = Boolean(
         raw && typeof raw === 'object' && Object.keys(raw).length > 0 && !Object.hasOwn(raw, 'uiStyle')

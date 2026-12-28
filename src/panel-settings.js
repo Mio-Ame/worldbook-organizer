@@ -313,8 +313,11 @@ function openSettingsModal() {
     const initialLiquidPreset = resolveLiquidPreset(settings.liquidPreset);
     const initialLiquidOpacity = normalizeLiquidOpacity(settings.liquidOpacity);
     const initialLiquidBlur = normalizeLiquidBlur(settings.liquidBlur);
+    const initialIosBlurOptIn = Boolean(settings.liquidIosBlurOptIn);
     const initialCornerStyle = normalizePanelCornerStyle(settings.panelCornerStyle);
-    const iosBlurDisabled = isIosBlurDisabledEnv();
+    const iosBlurEnv = isIosBlurDisabledEnv();
+    const iosBlurLockedInitial = iosBlurEnv && !initialIosBlurOptIn;
+    const calcSliderPct = (val, min, max) => `${Math.max(0, Math.min(100, ((Number(val) - min) / (max - min)) * 100)).toFixed(1)}%`;
 
     const getActivePaletteLabel = (cur) => {
         if (cur?.uiStyle === 'liquid') {
@@ -346,7 +349,7 @@ function openSettingsModal() {
             ? ''
             : isHost
                 ? `background:linear-gradient(135deg, ${p.lightBg} 46%, ${p.accent} 54%)`
-                : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg} 100%)`;
+                : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg || p.accent} 100%)`;
         return `
         <button type="button"
             class="${orbClass}"
@@ -391,7 +394,7 @@ function openSettingsModal() {
                 aria-pressed="${active ? 'true' : 'false'}">
                 <span class="wbo-material-preview" aria-hidden="true"></span>
                 <span class="wbo-material-title">${esc(preset.label)}</span>
-                <span class="wbo-material-sub">${esc(preset.subtitle)}</span>
+                <span class="wbo-material-sub">${esc(preset.desc || '')}</span>
             </button>
         `;
     }).join('');
@@ -471,16 +474,21 @@ function openSettingsModal() {
                                 <span>通透度</span>
                                 <span class="wbo-slider-val" data-liquid-opacity-val>${initialLiquidOpacity}%</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" data-liquid-opacity-slider aria-label="通透度">
+                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" style="--wbo-slider-pct:${calcSliderPct(initialLiquidOpacity, 15, 90)}" data-liquid-opacity-slider aria-label="通透度">
                         </label>
-                        <label class="wbo-slider-row${iosBlurDisabled ? ' is-disabled' : ''}">
+                        ${iosBlurEnv ? `
+                        <label class="wbo-check-line wbo-ios-blur-optin-row">
+                            <input type="checkbox" data-setting="liquidIosBlurOptIn" data-ios-blur-optin${initialIosBlurOptIn ? ' checked' : ''}>
+                            <span>开启 iOS 实时模糊</span>
+                        </label>
+                        <div class="wbo-subtle-tip wbo-ios-blur-warn">开启后可能增加发热、耗电或在低内存设备上导致白屏；如遇异常可随时关闭或切回「清晰实底」。</div>` : ''}
+                        <label class="wbo-slider-row${iosBlurLockedInitial ? ' is-disabled' : ''}" data-liquid-blur-row>
                             <span class="wbo-slider-head">
                                 <span>模糊度</span>
-                                <span class="wbo-slider-val" data-liquid-blur-val>${iosBlurDisabled ? '已自动关闭' : `${initialLiquidBlur}px`}</span>
+                                <span class="wbo-slider-val" data-liquid-blur-val>${iosBlurLockedInitial ? '默认关闭' : `${initialLiquidBlur}px`}</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" data-liquid-blur-slider aria-label="模糊度"${iosBlurDisabled ? ' disabled' : ''}>
+                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${calcSliderPct(initialLiquidBlur, 0, 32)}" data-liquid-blur-slider aria-label="模糊度"${iosBlurLockedInitial ? ' disabled' : ''}>
                         </label>
-                        ${iosBlurDisabled ? '<div class="wbo-subtle-tip">iOS 端已自动关闭实时模糊以防白屏，改以渐变高光呈现质感。</div>' : ''}
                     </div>
                     <div class="wbo-setting-stack-row">
                         <span class="wbo-setting-subhead">圆角风格</span>
@@ -1144,14 +1152,20 @@ function openSettingsModal() {
         }
         const opacityVal = normalizeLiquidOpacity(cur.liquidOpacity);
         const blurVal = normalizeLiquidBlur(cur.liquidBlur);
-        if (opacitySlider instanceof HTMLInputElement && opacitySlider.value !== String(opacityVal)) {
-            opacitySlider.value = String(opacityVal);
+        const blurLocked = iosBlurEnv && !cur.liquidIosBlurOptIn;
+        const blurRowEl = modal.querySelector('[data-liquid-blur-row]');
+        if (opacitySlider instanceof HTMLInputElement) {
+            if (opacitySlider.value !== String(opacityVal)) opacitySlider.value = String(opacityVal);
+            opacitySlider.style.setProperty('--wbo-slider-pct', calcSliderPct(opacityVal, 15, 90));
         }
         if (opacityValEl) opacityValEl.textContent = `${opacityVal}%`;
-        if (blurSlider instanceof HTMLInputElement && blurSlider.value !== String(blurVal)) {
-            blurSlider.value = String(blurVal);
+        if (blurSlider instanceof HTMLInputElement) {
+            if (blurSlider.value !== String(blurVal)) blurSlider.value = String(blurVal);
+            blurSlider.disabled = blurLocked;
+            blurSlider.style.setProperty('--wbo-slider-pct', calcSliderPct(blurVal, 0, 32));
         }
-        if (blurValEl) blurValEl.textContent = iosBlurDisabled ? '已自动关闭' : `${blurVal}px`;
+        blurRowEl?.classList.toggle('is-disabled', blurLocked);
+        if (blurValEl) blurValEl.textContent = blurLocked ? '默认关闭' : `${blurVal}px`;
         const cornerVal = normalizePanelCornerStyle(cur.panelCornerStyle);
         modal.querySelectorAll('[data-corner-style]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-corner-style') === cornerVal);
@@ -1205,6 +1219,7 @@ function openSettingsModal() {
         const cur = _callbacks?.getState?.()?.settings;
         if (!cur) return;
         cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+        opacitySlider.style.setProperty('--wbo-slider-pct', calcSliderPct(cur.liquidOpacity, 15, 90));
         if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
         syncAllOpenModalsTheme();
     });
@@ -1215,18 +1230,27 @@ function openSettingsModal() {
         await _callbacks.onMutation({ save: true, uiOnly: true });
     });
 
-    blurSlider?.addEventListener('input', () => {
-        if (iosBlurDisabled) return;
+    const iosBlurOptInToggle = modal.querySelector('[data-ios-blur-optin]');
+    iosBlurOptInToggle?.addEventListener('change', () => {
         const cur = _callbacks?.getState?.()?.settings;
-        if (!cur) return;
+        if (cur && iosBlurOptInToggle instanceof HTMLInputElement) {
+            cur.liquidIosBlurOptIn = Boolean(iosBlurOptInToggle.checked);
+        }
+        syncUiStyleChips();
+        syncAllOpenModalsTheme();
+    });
+
+    blurSlider?.addEventListener('input', () => {
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
         cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+        blurSlider.style.setProperty('--wbo-slider-pct', calcSliderPct(cur.liquidBlur, 0, 32));
         if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
         syncAllOpenModalsTheme();
     });
     blurSlider?.addEventListener('change', async () => {
-        if (iosBlurDisabled) return;
         const cur = _callbacks?.getState?.()?.settings;
-        if (!cur || !_callbacks) return;
+        if (!cur || !_callbacks || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
         cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
         await _callbacks.onMutation({ save: true, uiOnly: true });
     });
@@ -1250,6 +1274,7 @@ function openSettingsModal() {
         cur.liquidPreset = DEFAULT_LIQUID_PRESET;
         cur.liquidOpacity = DEFAULT_LIQUID_OPACITY;
         cur.liquidBlur = DEFAULT_LIQUID_BLUR;
+        cur.liquidIosBlurOptIn = false;
         cur.panelCornerStyle = DEFAULT_PANEL_CORNER_STYLE;
         cur.mainPanelFont = 'follow';
         cur.mainPanelGlass = false;

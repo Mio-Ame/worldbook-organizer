@@ -395,7 +395,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                         <input type="checkbox" class="wbo-gm-check" value="${esc(g.id)}"${checked}>
                         <span class="wbo-group-dot" style="background:${esc(g.color)}"></span>
                         <span class="wbo-gm-name">${esc(g.name)}</span>
-                        <span class="wbo-tag">${bookCount} 本</span>
+                        <span class="wbo-tag wbo-gm-count">${bookCount}</span>
                     </label>
                     <div class="wbo-gm-actions">
                         <button type="button" class="wbo-icon-btn" data-gm-action="up" data-gm-id="${esc(g.id)}" ${idx === 0 ? 'disabled' : ''} title="上移">

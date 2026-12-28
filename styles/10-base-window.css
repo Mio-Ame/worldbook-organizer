@@ -2829,28 +2829,7 @@ body.no-blur :is(
 }
 
 .wbo-modal-header-actions > .wbo-modal-close:not(:first-child) {
-    margin-inline-start: 10px !important;
-}
-
-.wbo-modal-header-actions > .wbo-modal-close:not(:first-child)::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: -7px;
-    top: 50%;
-    width: 1px;
-    height: 14px;
-    transform: translateY(-50%);
-    background: color-mix(in srgb, var(--wbo-fg) 14%, transparent);
-    pointer-events: none;
-}
-
-@media (max-width: 767px), (pointer: coarse) {
-    .wbo-modal-header-actions > .wbo-modal-close:not(:first-child) {
-        margin-inline-start: 12px !important;
-    }
-    .wbo-modal-header-actions > .wbo-modal-close:not(:first-child)::before {
-        inset-inline-start: -8px;
-    }
+    margin-inline-start: 4px !important;
 }
 
 .wbo-modal-header .wbo-modal-close svg {
@@ -3935,12 +3914,32 @@ body.no-blur :is(
     max-width: calc(100vw - 16px) !important;
 }
 
+.wbo-fullscreen-editor-modal .wbo-modal-header {
+    gap: 10px;
+}
+
+.wbo-fullscreen-editor-modal .wbo-modal-title {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-fullscreen-editor-modal .wbo-acc-stats,
+.wbo-fullscreen-editor-modal [data-fse-stats] {
+    flex-shrink: 0;
+    white-space: nowrap;
+    margin-inline-end: 4px;
+}
+
 .wbo-fse-body {
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 10px 12px !important;
+    padding: 0 !important;
 }
 
 .wbo-fse-textarea {
@@ -3948,7 +3947,13 @@ body.no-blur :is(
     width: 100%;
     min-height: 240px;
     resize: none;
-    line-height: 1.55;
+    line-height: 1.6;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 14px 16px !important;
+    outline: none !important;
 }
 
 .wbo-fse-textarea.is-mono {
@@ -4162,6 +4167,10 @@ body.no-blur :is(
     margin-bottom: 8px;
 }
 
+.wbo-settings-font-surface .wbo-step-scroll {
+    padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+}
+
 .wbo-material-card {
     display: flex;
     flex-direction: column;
@@ -4169,7 +4178,7 @@ body.no-blur :is(
     gap: 4px;
     padding: 9px 10px 10px;
     border-radius: var(--wbo-r-card, 14px);
-    border: 1.5px solid var(--wbo-border);
+    border: 1px solid var(--wbo-border);
     background: var(--wbo-surface);
     color: var(--wbo-fg);
     text-align: left;
@@ -4342,15 +4351,70 @@ body.no-blur :is(
 }
 
 .wbo-range-slider {
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
     height: 5px;
-    margin: 2px 0;
+    margin: 6px 0;
+    border-radius: 999px;
+    background: linear-gradient(
+        90deg,
+        var(--wbo-accent) 0%,
+        var(--wbo-accent) var(--wbo-slider-pct, 50%),
+        color-mix(in srgb, var(--wbo-fg) 14%, transparent) var(--wbo-slider-pct, 50%),
+        color-mix(in srgb, var(--wbo-fg) 14%, transparent) 100%
+    );
     accent-color: var(--wbo-accent);
+    cursor: pointer;
+    outline: none;
+}
+
+.wbo-range-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 1px solid color-mix(in srgb, var(--wbo-fg) 16%, transparent);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
+    cursor: pointer;
+}
+
+.wbo-range-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 1px solid color-mix(in srgb, var(--wbo-fg) 16%, transparent);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
     cursor: pointer;
 }
 
 .wbo-range-slider:disabled {
     cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.wbo-ios-blur-optin-row {
+    margin-top: 2px;
+}
+
+.wbo-ios-blur-warn {
+    color: var(--wbo-fg-muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+    margin-top: -4px;
+}
+
+/* Common-layer flex overflow protection for compact count/status badges and similar list rows */
+.wbo-modal .wbo-tag {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.wbo-modal :is(.wbo-undo-title, .wbo-scope-title) {
+    min-width: 0;
 }
 
 .wbo-appearance-reset-btn {
@@ -4368,7 +4432,7 @@ body.no-blur :is(
     padding: 3px;
     gap: 2px;
     border-radius: var(--wbo-r-control, 999px);
-    background: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
+    background: color-mix(in srgb, var(--wbo-fg) 8.5%, transparent);
     border: 1px solid color-mix(in srgb, var(--wbo-fg) 8%, transparent);
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
 }
