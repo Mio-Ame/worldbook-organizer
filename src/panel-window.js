@@ -5,7 +5,8 @@ import {
     showToast,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
-import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
+import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
+import { bindSegmentedTracks } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -551,6 +552,35 @@ const PANEL_UI_STYLE_ROOTS = [
     '.weg-floating-menu',
 ].join(', ');
 
+function computeLiquidShellAlphaPct(opacity) {
+    const clamped = normalizeLiquidOpacity(opacity);
+    return Math.round(Math.max(54, Math.min(92, 98 - clamped * 0.52)));
+}
+
+function applyLiquidMaterialProps(el, theme, liquid, isWeg = false) {
+    if (!(el instanceof HTMLElement)) return;
+    el.setAttribute('data-wbo-corner-style', normalizePanelCornerStyle(theme.panelCornerStyle));
+    if (liquid) {
+        const preset = resolveLiquidPreset(theme.liquidPreset);
+        const alphaPct = computeLiquidShellAlphaPct(theme.liquidOpacity);
+        const blurPx = normalizeLiquidBlur(theme.liquidBlur);
+        el.setAttribute('data-wbo-liquid-preset', preset);
+        if (isWeg) {
+            el.style.setProperty('--weg-liq-shell-alpha', `${alphaPct}%`);
+            el.style.setProperty('--weg-liq-blur', `${blurPx}px`);
+        } else {
+            el.style.setProperty('--wbo-liquid-shell-alpha', `${alphaPct}%`);
+            el.style.setProperty('--wbo-liquid-blur', `${blurPx}px`);
+        }
+    } else {
+        el.removeAttribute('data-wbo-liquid-preset');
+        el.style.removeProperty('--wbo-liquid-shell-alpha');
+        el.style.removeProperty('--wbo-liquid-blur');
+        el.style.removeProperty('--weg-liq-shell-alpha');
+        el.style.removeProperty('--weg-liq-blur');
+    }
+}
+
 function syncOpenPanelUiStyle() {
     const settings = _callbacks?.getState?.()?.settings;
     const liquid = settings?.uiStyle === 'liquid';
@@ -574,6 +604,7 @@ function syncOpenPanelUiStyle() {
             root.removeAttribute('data-wbo-liquid-palette');
             clearAmbientLiquidVars(root, isWeg ? 'weg' : 'wbo');
         }
+        applyLiquidMaterialProps(root, theme, liquid, isWeg);
         if (isWeg) {
             root.classList.toggle('weg-ui-liquid', liquid);
             if (liquid) root.setAttribute('data-weg-palette', liquidPalette);
@@ -641,6 +672,7 @@ function applyThemeClass(el) {
         const { seed, neutral } = getLiquidPaletteSeed(theme.liquidPalette, theme.liquidCustomAccent, hostLiquidRaw);
         applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: theme.liquidPalette === 'custom' }), 'wbo');
     }
+    applyLiquidMaterialProps(el, theme, liquid, false);
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');
         else el.removeAttribute('data-wbo-manager-glass');
@@ -657,7 +689,17 @@ function getPanelTheme() {
         ? preference
         : (detectHostThemeClass() === 'wbo-theme-light' ? 'light' : 'dark');
     const uiStyle = settings?.uiStyle === 'liquid' ? 'liquid' : 'classic';
-    return { mode, palette, uiStyle, liquidPalette: resolveLiquidPalette(settings?.liquidPalette), liquidCustomAccent: normalizeLiquidCustomAccent(settings?.liquidCustomAccent) };
+    return {
+        mode,
+        palette,
+        uiStyle,
+        liquidPalette: resolveLiquidPalette(settings?.liquidPalette),
+        liquidCustomAccent: normalizeLiquidCustomAccent(settings?.liquidCustomAccent),
+        liquidPreset: resolveLiquidPreset(settings?.liquidPreset),
+        liquidOpacity: normalizeLiquidOpacity(settings?.liquidOpacity),
+        liquidBlur: normalizeLiquidBlur(settings?.liquidBlur),
+        panelCornerStyle: normalizePanelCornerStyle(settings?.panelCornerStyle),
+    };
 }
 
 /**
@@ -2343,6 +2385,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
+    const cleanupSegmentedTracks = bindSegmentedTracks(modal);
     const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
     syncHeavyModalLayers();
     const modalLifecycle = new AbortController();
@@ -2354,6 +2397,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         cleaned = true;
         modalLifecycle.abort();
         cleanupPromptViewport?.();
+        try { cleanupSegmentedTracks?.(); } catch { /* ignore */ }
         try { subWinCleanup?.(); } catch { /* ignore */ }
         if (typeof onCleanup === 'function') {
             try { onCleanup(); } catch { /* ignore */ }

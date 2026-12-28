@@ -167,3 +167,157 @@ export function bindScrollTopMicroButton(scrollHost, container) {
         btn.removeEventListener('click', onTop);
     };
 }
+
+const SEGMENTED_TRACK_SELECTOR = [
+    '#wbo-settings-tabs .wbo-tabs',
+    '.wbo-tabs',
+    '.wbo-mode-group',
+    '.wbo-tok-tabs',
+    '.wbo-replace-segment-tabs',
+    '.wbo-stitch-kind-seg',
+    '.wbo-acc-mode-seg',
+    '.wbo-import-suffix-mode-group',
+].join(', ');
+
+const SEGMENTED_ITEM_SELECTOR = ':scope > button:not([hidden])';
+
+/**
+ * Attach an Apple-style sliding capsule indicator (`transform: translateX(...)`) to a
+ * segmented control or tab bar track. Degrades gracefully in headless/mock DOMs without layout.
+ * @param {HTMLElement | null} trackEl
+ * @param {{ itemSelector?: string, activeSelector?: string }} [opts]
+ * @returns {{ sync: () => void, destroy: () => void }}
+ */
+export function attachSlidingIndicator(trackEl, {
+    itemSelector = SEGMENTED_ITEM_SELECTOR,
+    activeSelector = '.is-active, [aria-selected="true"], [aria-pressed="true"]',
+} = {}) {
+    if (!(trackEl instanceof HTMLElement)) {
+        return { sync: () => {}, destroy: () => {} };
+    }
+    if (trackEl._wboSlidingApi) {
+        trackEl._wboSlidingApi.sync();
+        return trackEl._wboSlidingApi;
+    }
+
+    trackEl.classList.add('wbo-seg-track');
+    let indicator = trackEl.querySelector(':scope > .wbo-seg-indicator');
+    if (!(indicator instanceof HTMLElement)) {
+        indicator = globalThis.document?.createElement('span');
+        if (!indicator) return { sync: () => {}, destroy: () => {} };
+        indicator.className = 'wbo-seg-indicator';
+        indicator.setAttribute('aria-hidden', 'true');
+        trackEl.insertBefore(indicator, trackEl.firstChild);
+    }
+
+    let rafId = 0;
+    let mounted = false;
+
+    const measureAndPlace = () => {
+        rafId = 0;
+        if (!trackEl.isConnected) return;
+        let items = [];
+        try {
+            items = [...trackEl.querySelectorAll(itemSelector)];
+        } catch {
+            items = [...trackEl.children].filter((el) => el.tagName === 'BUTTON' && !el.hidden);
+        }
+        const active = items.find((el) => el.matches?.(activeSelector) || el.classList?.contains('is-active'));
+        if (!(active instanceof HTMLElement)) {
+            trackEl.classList.remove('has-seg-indicator');
+            indicator.style.opacity = '0';
+            return;
+        }
+        const width = active.offsetWidth || 0;
+        const height = active.offsetHeight || 0;
+        if (width <= 0 || height <= 0) {
+            // Mock DOM or hidden pane: keep native active styling visible without empty thumb.
+            trackEl.classList.remove('has-seg-indicator');
+            indicator.style.opacity = '0';
+            return;
+        }
+        const x = active.offsetLeft || 0;
+        const y = active.offsetTop || 0;
+        if (!mounted) {
+            indicator.style.transition = 'none';
+        }
+        indicator.style.width = `${Math.round(width)}px`;
+        indicator.style.height = `${Math.round(height)}px`;
+        indicator.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+        indicator.style.opacity = '1';
+        trackEl.classList.add('has-seg-indicator');
+        if (!mounted) {
+            mounted = true;
+            // Re-enable CSS transition after initial paint so opening a modal never flies from x=0.
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => { indicator.style.transition = ''; });
+            } else {
+                indicator.style.transition = '';
+            }
+        }
+    };
+
+    const scheduleSync = () => {
+        if (rafId) return;
+        if (typeof requestAnimationFrame === 'function') {
+            rafId = requestAnimationFrame(measureAndPlace);
+        } else {
+            measureAndPlace();
+        }
+    };
+
+    const onClick = () => scheduleSync();
+    trackEl.addEventListener('click', onClick);
+
+    let observer = null;
+    if (typeof MutationObserver === 'function') {
+        observer = new MutationObserver(() => scheduleSync());
+        observer.observe(trackEl, {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['class', 'aria-selected', 'aria-pressed', 'hidden'],
+            childList: true,
+        });
+    }
+
+    let resizeObserver = null;
+    if (typeof ResizeObserver === 'function') {
+        resizeObserver = new ResizeObserver(() => scheduleSync());
+        resizeObserver.observe(trackEl);
+    }
+    const onResize = () => scheduleSync();
+    globalThis.addEventListener?.('resize', onResize, { passive: true });
+
+    measureAndPlace();
+    scheduleSync();
+
+    const api = {
+        sync: scheduleSync,
+        destroy: () => {
+            if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+            rafId = 0;
+            trackEl.removeEventListener('click', onClick);
+            observer?.disconnect();
+            resizeObserver?.disconnect();
+            globalThis.removeEventListener?.('resize', onResize);
+            delete trackEl._wboSlidingApi;
+        },
+    };
+    trackEl._wboSlidingApi = api;
+    return api;
+}
+
+/**
+ * Bind sliding capsule indicators to all segmented controls and tab bars inside `rootEl`.
+ * @param {Element | null} rootEl
+ * @returns {{ syncAll: () => void, destroy: () => void }}
+ */
+export function bindSegmentedTracks(rootEl) {
+    if (!rootEl?.querySelectorAll) return { syncAll: () => {}, destroy: () => {} };
+    const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
+    const apis = tracks.map((el) => attachSlidingIndicator(el));
+    return {
+        syncAll: () => { apis.forEach((a) => a.sync()); },
+        destroy: () => { apis.forEach((a) => a.destroy()); },
+    };
+}

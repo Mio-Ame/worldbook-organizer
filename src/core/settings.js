@@ -9,7 +9,7 @@ import { createGroupId } from './bindings.js';
 import { isPotentiallySensitiveTitle } from './classify.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
 import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
-import { DEFAULT_LIQUID_CUSTOM_ACCENT, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
+import { DEFAULT_LIQUID_BLUR, DEFAULT_LIQUID_CUSTOM_ACCENT, DEFAULT_LIQUID_OPACITY, DEFAULT_LIQUID_PRESET, DEFAULT_PANEL_CORNER_STYLE, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPreset } from '../liquid-palettes.js';
 
 export const MODULE_NAME = 'worldbook_organizer';
 
@@ -169,6 +169,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'host'
     liquidPalette: 'glacier',           // Independent glass material palette
     liquidCustomAccent: DEFAULT_LIQUID_CUSTOM_ACCENT,
+    liquidPreset: DEFAULT_LIQUID_PRESET, // 'liquid' | 'frosted' | 'minimal'
+    liquidOpacity: DEFAULT_LIQUID_OPACITY,
+    liquidBlur: DEFAULT_LIQUID_BLUR,
+    panelCornerStyle: DEFAULT_PANEL_CORNER_STYLE, // 'round' | 'sharp'
     uiStyle: 'liquid',                  // 'classic' | 'liquid' (new users default to liquid; legacy configs without uiStyle stay classic)
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
@@ -406,6 +410,10 @@ export function normalizeSettings(raw) {
         merged.liquidPalette = DEFAULT_SETTINGS.liquidPalette;
     }
     merged.liquidCustomAccent = normalizeLiquidCustomAccent(merged.liquidCustomAccent);
+    merged.liquidPreset = resolveLiquidPreset(merged.liquidPreset);
+    merged.liquidOpacity = normalizeLiquidOpacity(merged.liquidOpacity);
+    merged.liquidBlur = normalizeLiquidBlur(merged.liquidBlur);
+    merged.panelCornerStyle = normalizePanelCornerStyle(merged.panelCornerStyle);
     const isExistingLegacyConfig = Boolean(
         raw && typeof raw === 'object' && Object.keys(raw).length > 0 && !Object.hasOwn(raw, 'uiStyle')
     );

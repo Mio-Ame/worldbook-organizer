@@ -1013,7 +1013,8 @@
     align-items: center;
     gap: 6px;
     overflow-x: auto;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
     padding-bottom: 2px;
 }
 
@@ -2835,5 +2836,17 @@
 @media (min-width: 768px) {
     .wbo-preview-entry-content {
         font-size: var(--wbo-reading-font-size, clamp(13px, var(--mainFontSize, 14px), 18px));
+    }
+}
+
+@media (pointer: coarse), (hover: none) {
+    .wbo-preview-group-pills {
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+        mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+    }
+    .wbo-preview-group-pills::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
     }
 }

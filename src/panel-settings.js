@@ -1,4 +1,18 @@
-import { LIQUID_CUSTOM_ACCENT_PRESETS, LIQUID_PALETTES, normalizeLiquidCustomAccent, resolveLiquidPalette } from './liquid-palettes.js';
+import {
+    DEFAULT_LIQUID_BLUR,
+    DEFAULT_LIQUID_OPACITY,
+    DEFAULT_LIQUID_PRESET,
+    DEFAULT_PANEL_CORNER_STYLE,
+    LIQUID_CUSTOM_ACCENT_PRESETS,
+    LIQUID_MATERIAL_PRESETS,
+    LIQUID_PALETTES,
+    normalizeLiquidBlur,
+    normalizeLiquidCustomAccent,
+    normalizeLiquidOpacity,
+    normalizePanelCornerStyle,
+    resolveLiquidPalette,
+    resolveLiquidPreset,
+} from './liquid-palettes.js';
 /** Organizer settings and configuration import/export. */
 
 import { triggerBlobDownload } from './download-url.js';
@@ -40,6 +54,15 @@ import { wboIcon } from './icons.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
+function isIosBlurDisabledEnv() {
+    try {
+        if (typeof globalThis.CSS?.supports === 'function' && globalThis.CSS.supports('-webkit-touch-callout', 'none')) return true;
+    } catch { /* ignore */ }
+    const ua = String(globalThis.navigator?.userAgent || '');
+    const platform = String(globalThis.navigator?.platform || '');
+    return /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && (globalThis.navigator?.maxTouchPoints || 0) > 1);
+}
+
 function isEntryGroupingEnabled(settings) {
     return isEntryGroupingEnabledSetting(settings);
 }
@@ -286,17 +309,57 @@ function openSettingsModal() {
     };
 
     const initialCustomAccent = normalizeLiquidCustomAccent(settings.liquidCustomAccent);
-    const paletteButtonsHtml = [...THEME_PALETTES.map(p => ({ ...p, field: 'theme' })), ...LIQUID_PALETTES.map(p => ({ ...p, field: 'liquid' }))].map((p) => {
-        const accentColor = p.field === 'liquid' && p.id === 'custom' ? initialCustomAccent : p.accent;
+    const isInitialLiquid = settings.uiStyle === 'liquid';
+    const initialLiquidPreset = resolveLiquidPreset(settings.liquidPreset);
+    const initialLiquidOpacity = normalizeLiquidOpacity(settings.liquidOpacity);
+    const initialLiquidBlur = normalizeLiquidBlur(settings.liquidBlur);
+    const initialCornerStyle = normalizePanelCornerStyle(settings.panelCornerStyle);
+    const iosBlurDisabled = isIosBlurDisabledEnv();
+
+    const getActivePaletteLabel = (cur) => {
+        if (cur?.uiStyle === 'liquid') {
+            const lpId = resolveLiquidPalette(cur.liquidPalette);
+            const found = LIQUID_PALETTES.find((p) => p.id === lpId);
+            return lpId === 'custom'
+                ? `自定义 · ${normalizeLiquidCustomAccent(cur.liquidCustomAccent)}`
+                : (found?.label || '冰川雾蓝');
+        }
+        const tpId = cur?.themePalette || 'classic';
+        return THEME_PALETTES.find((p) => p.id === tpId)?.label || '素雅纸墨';
+    };
+
+    const classicPaletteButtonsHtml = THEME_PALETTES.map((p) => `
+        <button type="button"
+            class="wbo-palette-chip${(settings.themePalette || 'classic') === p.id ? ' is-active' : ''}"
+            data-theme-palette="${esc(p.id)}"${isInitialLiquid ? ' hidden' : ''}>
+            <span class="wbo-palette-swatch" style="background:linear-gradient(135deg, ${p.lightBg} 48%, ${p.accent} 52%)"></span>
+            <span>${esc(p.label)}</span>
+        </button>
+    `).join('');
+
+    const liquidPaletteButtonsHtml = LIQUID_PALETTES.map((p) => {
+        const isActive = resolveLiquidPalette(settings.liquidPalette) === p.id;
+        const isCustom = p.id === 'custom';
+        const isHost = p.id === 'host';
+        const orbClass = `wbo-liquid-orb-btn${isActive ? ' is-active' : ''}${isCustom ? ' is-custom-orb' : ''}${isHost ? ' is-host-orb' : ''}`;
+        const orbStyle = isCustom
+            ? ''
+            : isHost
+                ? `background:linear-gradient(135deg, ${p.lightBg} 46%, ${p.accent} 54%)`
+                : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg} 100%)`;
         return `
         <button type="button"
-            class="wbo-palette-chip${(p.field === 'liquid' ? resolveLiquidPalette(settings.liquidPalette) : settings.themePalette) === p.id ? ' is-active' : ''}"
-            data-${p.field}-palette="${esc(p.id)}"${(p.field === 'liquid') !== (settings.uiStyle === 'liquid') ? ' hidden' : ''}>
-            <span class="wbo-palette-swatch"${p.field === 'liquid' && p.id === 'custom' ? ' data-liquid-custom-swatch' : ''} style="background:linear-gradient(135deg, ${p.lightBg} 48%, ${accentColor} 52%)"></span>
-            <span>${esc(p.label)}</span>
+            class="${orbClass}"
+            data-liquid-palette="${esc(p.id)}"
+            title="${esc(p.label)}"
+            aria-label="${esc(p.label)}"
+            aria-pressed="${isActive ? 'true' : 'false'}"${isInitialLiquid ? '' : ' hidden'}>
+            <span class="wbo-liquid-orb-swatch"${isCustom ? ' data-liquid-custom-swatch' : ''}${orbStyle ? ` style="${orbStyle}"` : ''}></span>
+            <span class="wbo-sr-only">${esc(p.label)}</span>
         </button>
     `;
     }).join('');
+
     const customAccentDotsHtml = LIQUID_CUSTOM_ACCENT_PRESETS.map((hex) => `
         <button type="button"
             class="wbo-liquid-color-dot${initialCustomAccent === hex ? ' is-active' : ''}"
@@ -305,26 +368,42 @@ function openSettingsModal() {
             title="${esc(hex)}"
             aria-label="预设强调色 ${esc(hex)}"></button>
     `).join('');
-    const showCustomBarInitially = settings.uiStyle === 'liquid' && resolveLiquidPalette(settings.liquidPalette) === 'custom';
+    const showCustomBarInitially = isInitialLiquid && resolveLiquidPalette(settings.liquidPalette) === 'custom';
 
     const modeButtonsHtml = [
-        { id: 'auto', label: '跟随酒馆' },
         { id: 'light', label: '浅色' },
         { id: 'dark', label: '深色' },
+        { id: 'auto', label: '跟随酒馆' },
     ].map((m) => `
         <button type="button"
             class="wbo-mode-chip${(settings.themeMode || 'auto') === m.id ? ' is-active' : ''}"
             data-theme-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
-    const uiStyleButtonsHtml = [
-        { id: 'classic', label: '经典纯色' },
-        { id: 'liquid', label: '液态玻璃' },
-    ].map(({ id, label }) => {
-        const active = (settings.uiStyle || 'classic') === id;
-        return `<button type="button" class="wbo-mode-chip${active ? ' is-active' : ''}"
-            data-ui-style="${id}" aria-pressed="${active}">${label}</button>`;
+    const materialCardsHtml = LIQUID_MATERIAL_PRESETS.map((preset) => {
+        const isSolid = preset.id === 'solid';
+        const active = isSolid ? !isInitialLiquid : (isInitialLiquid && initialLiquidPreset === preset.id);
+        const uiStyleAttr = isSolid ? ' data-ui-style="classic"' : (preset.id === 'liquid' ? ' data-ui-style="liquid"' : '');
+        return `
+            <button type="button"
+                class="wbo-material-card is-preset-${esc(preset.id)}${active ? ' is-active' : ''}"
+                data-liquid-preset="${esc(preset.id)}"${uiStyleAttr}
+                aria-pressed="${active ? 'true' : 'false'}">
+                <span class="wbo-material-preview" aria-hidden="true"></span>
+                <span class="wbo-material-title">${esc(preset.label)}</span>
+                <span class="wbo-material-sub">${esc(preset.subtitle)}</span>
+            </button>
+        `;
     }).join('');
+
+    const cornerButtonsHtml = [
+        { id: 'round', label: '圆润' },
+        { id: 'sharp', label: '利落' },
+    ].map((c) => `
+        <button type="button"
+            class="wbo-mode-chip${initialCornerStyle === c.id ? ' is-active' : ''}"
+            data-corner-style="${esc(c.id)}">${esc(c.label)}</button>
+    `).join('');
 
     const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(settings.settingsLastTab)
         ? settings.settingsLastTab
@@ -344,7 +423,7 @@ function openSettingsModal() {
         '设置',
         `
             <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
-                <div class="wbo-tabs">
+                <div class="wbo-tabs wbo-seg-track">
                     <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
                     <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
                     <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
@@ -355,11 +434,57 @@ function openSettingsModal() {
 
             <div class="wbo-step-scroll">
             <div class="wbo-settings-tab-pane" data-settings-pane="appearance"${initialSettingsTab === 'appearance' ? '' : ' hidden'}>
-                <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>主面板外观</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>界面风格</span>
-                        <div class="wbo-mode-group" role="group" aria-label="界面风格">${uiStyleButtonsHtml}</div>
+                <div class="wbo-card wbo-appearance-card">
+                    <div class="wbo-ai-section-head"><span>明暗外观</span></div>
+                    <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="明暗外观">${modeButtonsHtml}</div>
+                </div>
+
+                <div class="wbo-card wbo-appearance-card">
+                    <div class="wbo-ai-section-head"><span>质感预设</span></div>
+                    <div class="wbo-material-grid" role="group" aria-label="质感预设">${materialCardsHtml}</div>
+                    <div class="wbo-subtle-tip">磨砂与玻璃模糊会增加设备显存与耗电；如遇卡顿或闪退，可切换「清晰实底」。</div>
+                </div>
+
+                <div class="wbo-card wbo-appearance-card">
+                    <div class="wbo-ai-section-head">
+                        <span>氛围色调</span>
+                        <span class="wbo-palette-badge" data-wbo-palette-badge>${esc(getActivePaletteLabel(settings))}</span>
+                    </div>
+                    <div class="wbo-palette-grid${isInitialLiquid ? ' is-liquid-orbs' : ''}" data-wbo-palette-grid>${classicPaletteButtonsHtml}${liquidPaletteButtonsHtml}</div>
+                    <div class="wbo-liquid-custom-bar" data-liquid-custom-bar${showCustomBarInitially ? '' : ' hidden'}>
+                        <label class="wbo-liquid-color-picker-wrap" title="取色器">
+                            <input type="color" class="wbo-liquid-color-picker" spellcheck="false" data-liquid-custom-color value="${esc(initialCustomAccent)}" aria-label="选择自定义强调色">
+                        </label>
+                        <input type="text" class="wbo-input wbo-liquid-color-hex" data-liquid-custom-hex value="${esc(initialCustomAccent)}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="自定义强调色十六进制值">
+                        <div class="wbo-liquid-color-dots" role="group" aria-label="精选低饱和快捷色">${customAccentDotsHtml}</div>
+                    </div>
+                </div>
+
+                <div class="wbo-card wbo-appearance-card">
+                    <div class="wbo-ai-section-head">
+                        <span>细节微调</span>
+                        <button type="button" class="wbo-btn wbo-btn-sm wbo-appearance-reset-btn" data-wbo-appearance-reset>恢复默认</button>
+                    </div>
+                    <div class="wbo-liquid-tuning-rows" data-liquid-tuning-rows${isInitialLiquid ? '' : ' hidden'}>
+                        <label class="wbo-slider-row">
+                            <span class="wbo-slider-head">
+                                <span>通透度</span>
+                                <span class="wbo-slider-val" data-liquid-opacity-val>${initialLiquidOpacity}%</span>
+                            </span>
+                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" data-liquid-opacity-slider aria-label="通透度">
+                        </label>
+                        <label class="wbo-slider-row${iosBlurDisabled ? ' is-disabled' : ''}">
+                            <span class="wbo-slider-head">
+                                <span>模糊度</span>
+                                <span class="wbo-slider-val" data-liquid-blur-val>${iosBlurDisabled ? '已自动关闭' : `${initialLiquidBlur}px`}</span>
+                            </span>
+                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" data-liquid-blur-slider aria-label="模糊度"${iosBlurDisabled ? ' disabled' : ''}>
+                        </label>
+                        ${iosBlurDisabled ? '<div class="wbo-subtle-tip">iOS 端已自动关闭实时模糊以防白屏，改以渐变高光呈现质感。</div>' : ''}
+                    </div>
+                    <div class="wbo-setting-stack-row">
+                        <span class="wbo-setting-subhead">圆角风格</span>
+                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="圆角风格">${cornerButtonsHtml}</div>
                     </div>
                     <label class="wbo-setting-inline-row">
                         <span>字体来源</span>
@@ -374,7 +499,12 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="mainPanelGlass">
                         <span>主面板磨砂</span>
                     </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="outsideDropdownFollowHostTheme">
+                        <span>插件面板外的下拉筛选框跟随酒馆主题</span>
+                    </label>
                 </div>
+
                 <div class="wbo-card wbo-entry-settings-card">
                     <div class="wbo-ai-section-head"><span>${wboIcon('layers', 13)} 条目分组（测试）</span></div>
                     <label class="wbo-check-line">
@@ -389,31 +519,12 @@ function openSettingsModal() {
                         </label>
                     </div>
                 </div>
-                <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>面板配色</span></div>
-                    <div class="wbo-palette-grid" data-wbo-palette-grid>${paletteButtonsHtml}</div>
-                    <div class="wbo-liquid-custom-bar" data-liquid-custom-bar${showCustomBarInitially ? '' : ' hidden'}>
-                        <label class="wbo-liquid-color-picker-wrap" title="取色器">
-                            <input type="color" class="wbo-liquid-color-picker" spellcheck="false" data-liquid-custom-color value="${esc(initialCustomAccent)}" aria-label="选择自定义强调色">
-                        </label>
-                        <input type="text" class="wbo-input wbo-liquid-color-hex" data-liquid-custom-hex value="${esc(initialCustomAccent)}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="自定义强调色十六进制值">
-                        <div class="wbo-liquid-color-dots" role="group" aria-label="精选低饱和快捷色">${customAccentDotsHtml}</div>
-                    </div>
-                    <div class="wbo-setting-inline-row wbo-setting-theme-mode-row">
-                        <span class="wbo-setting-subhead">明暗模式</span>
-                        <div class="wbo-mode-group">${modeButtonsHtml}</div>
-                    </div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="outsideDropdownFollowHostTheme">
-                        <span>插件面板外的下拉筛选框跟随酒馆主题</span>
-                    </label>
-                </div>
 
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>世界书原生面板快捷按钮</span></div>
                     <div class="wbo-setting-inline-row">
                         <span>顶栏右侧入口样式</span>
-                        <div class="wbo-mode-group">${quickModeButtonsHtml}</div>
+                        <div class="wbo-mode-group wbo-seg-track">${quickModeButtonsHtml}</div>
                     </div>
                     <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(settings.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
                         <label class="wbo-check-line">
@@ -636,7 +747,7 @@ function openSettingsModal() {
                     <div class="wbo-import-protect-suffix-box" id="wbo-import-protect-suffix-box">
                         <div class="wbo-setting-inline-row">
                             <span>默认顺延后缀</span>
-                            <div class="wbo-import-suffix-mode-group" role="group" aria-label="默认顺延后缀">
+                            <div class="wbo-import-suffix-mode-group wbo-seg-track" role="group" aria-label="默认顺延后缀">
                                 <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="number" aria-pressed="true">数字 (1)</button>
                                 <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="date" aria-pressed="false">日期</button>
                                 <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="custom" aria-pressed="false">自定义</button>
@@ -998,6 +1109,14 @@ function openSettingsModal() {
     const liquidCustomColorInput = modal.querySelector('[data-liquid-custom-color]');
     const liquidCustomHexInput = modal.querySelector('[data-liquid-custom-hex]');
     const liquidCustomSwatch = modal.querySelector('[data-liquid-custom-swatch]');
+    const paletteGrid = modal.querySelector('[data-wbo-palette-grid]');
+    const paletteBadge = modal.querySelector('[data-wbo-palette-badge]');
+    const liquidTuningRows = modal.querySelector('[data-liquid-tuning-rows]');
+    const opacitySlider = modal.querySelector('[data-liquid-opacity-slider]');
+    const opacityValEl = modal.querySelector('[data-liquid-opacity-val]');
+    const blurSlider = modal.querySelector('[data-liquid-blur-slider]');
+    const blurValEl = modal.querySelector('[data-liquid-blur-val]');
+
     const syncLiquidCustomUi = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const hex = normalizeLiquidCustomAccent(cur.liquidCustomAccent);
@@ -1005,31 +1124,55 @@ function openSettingsModal() {
         if (liquidCustomBar) liquidCustomBar.hidden = !visible;
         if (liquidCustomColorInput && liquidCustomColorInput.value !== hex) liquidCustomColorInput.value = hex;
         if (liquidCustomHexInput && document.activeElement !== liquidCustomHexInput) liquidCustomHexInput.value = hex;
-        if (liquidCustomSwatch) liquidCustomSwatch.style.background = `linear-gradient(135deg, #eef1f6 48%, ${hex} 52%)`;
+        if (liquidCustomSwatch) liquidCustomSwatch.style.setProperty('--wbo-custom-orb-ring', hex);
         modal.querySelectorAll('[data-liquid-custom-preset]').forEach((dot) => {
             dot.classList.toggle('is-active', dot.getAttribute('data-liquid-custom-preset') === hex);
         });
     };
-    const syncLiquidPaletteTip = () => {
-        const cur = _callbacks?.getState?.()?.settings || settings;
-        syncLiquidCustomUi();
-    };
-    const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');
+
     const syncUiStyleChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        uiStyleButtons.forEach((btn) => {
-            const active = btn.dataset.uiStyle === (cur.uiStyle || 'classic');
+        const isLiquid = cur.uiStyle === 'liquid';
+        const activePreset = isLiquid ? resolveLiquidPreset(cur.liquidPreset) : 'solid';
+        modal.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
+            const active = btn.getAttribute('data-liquid-preset') === activePreset;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', String(active));
         });
+        if (liquidTuningRows instanceof HTMLElement) {
+            liquidTuningRows.hidden = !isLiquid;
+        }
+        const opacityVal = normalizeLiquidOpacity(cur.liquidOpacity);
+        const blurVal = normalizeLiquidBlur(cur.liquidBlur);
+        if (opacitySlider instanceof HTMLInputElement && opacitySlider.value !== String(opacityVal)) {
+            opacitySlider.value = String(opacityVal);
+        }
+        if (opacityValEl) opacityValEl.textContent = `${opacityVal}%`;
+        if (blurSlider instanceof HTMLInputElement && blurSlider.value !== String(blurVal)) {
+            blurSlider.value = String(blurVal);
+        }
+        if (blurValEl) blurValEl.textContent = iosBlurDisabled ? '已自动关闭' : `${blurVal}px`;
+        const cornerVal = normalizePanelCornerStyle(cur.panelCornerStyle);
+        modal.querySelectorAll('[data-corner-style]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-corner-style') === cornerVal);
+        });
     };
-    uiStyleButtons.forEach((btn) => {
+
+    modal.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
         btn.addEventListener('click', async () => {
             if (!_callbacks) return;
             const cur = _callbacks.getState().settings;
-            const style = btn.dataset.uiStyle;
-            if ((style !== 'classic' && style !== 'liquid') || cur.uiStyle === style) return;
-            cur.uiStyle = style;
+            const preset = btn.getAttribute('data-liquid-preset');
+            if (!preset) return;
+            if (preset === 'solid') {
+                if (cur.uiStyle === 'classic') return;
+                cur.uiStyle = 'classic';
+            } else {
+                const resolved = resolveLiquidPreset(preset);
+                if (cur.uiStyle === 'liquid' && resolveLiquidPreset(cur.liquidPreset) === resolved) return;
+                cur.uiStyle = 'liquid';
+                cur.liquidPreset = resolved;
+            }
             syncUiStyleChips();
             syncThemeChips();
             syncAllOpenModalsTheme();
@@ -1038,20 +1181,91 @@ function openSettingsModal() {
     });
 
     const syncThemeChips = () => {
-        syncLiquidPaletteTip();
+        syncLiquidCustomUi();
         const cur = _callbacks?.getState?.()?.settings || settings;
+        const isLiquid = cur.uiStyle === 'liquid';
+        paletteGrid?.classList.toggle('is-liquid-orbs', isLiquid);
+        if (paletteBadge) paletteBadge.textContent = getActivePaletteLabel(cur);
         modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
-            btn.hidden = cur.uiStyle === 'liquid';
+            btn.hidden = isLiquid;
             btn.classList.toggle('is-active', btn.getAttribute('data-theme-palette') === (cur.themePalette || 'classic'));
         });
-        modal.querySelectorAll('[data-liquid-palette]').forEach(btn => {
-            btn.hidden = cur.uiStyle !== 'liquid';
-            btn.classList.toggle('is-active', btn.dataset.liquidPalette === resolveLiquidPalette(cur.liquidPalette));
+        modal.querySelectorAll('[data-liquid-palette]').forEach((btn) => {
+            const active = btn.dataset.liquidPalette === resolveLiquidPalette(cur.liquidPalette);
+            btn.hidden = !isLiquid;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
         });
         modal.querySelectorAll('[data-theme-mode]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-theme-mode') === (cur.themeMode || 'auto'));
         });
     };
+
+    opacitySlider?.addEventListener('input', () => {
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur) return;
+        cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+        if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
+        syncAllOpenModalsTheme();
+    });
+    opacitySlider?.addEventListener('change', async () => {
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur || !_callbacks) return;
+        cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+        await _callbacks.onMutation({ save: true, uiOnly: true });
+    });
+
+    blurSlider?.addEventListener('input', () => {
+        if (iosBlurDisabled) return;
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur) return;
+        cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+        if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
+        syncAllOpenModalsTheme();
+    });
+    blurSlider?.addEventListener('change', async () => {
+        if (iosBlurDisabled) return;
+        const cur = _callbacks?.getState?.()?.settings;
+        if (!cur || !_callbacks) return;
+        cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+        await _callbacks.onMutation({ save: true, uiOnly: true });
+    });
+
+    modal.querySelectorAll('[data-corner-style]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const val = btn.getAttribute('data-corner-style');
+            if (!val || !_callbacks) return;
+            const cur = _callbacks.getState().settings;
+            cur.panelCornerStyle = normalizePanelCornerStyle(val);
+            syncUiStyleChips();
+            syncAllOpenModalsTheme();
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
+    });
+
+    modal.querySelector('[data-wbo-appearance-reset]')?.addEventListener('click', async () => {
+        if (!_callbacks) return;
+        const cur = _callbacks.getState().settings;
+        cur.themeMode = 'auto';
+        cur.liquidPreset = DEFAULT_LIQUID_PRESET;
+        cur.liquidOpacity = DEFAULT_LIQUID_OPACITY;
+        cur.liquidBlur = DEFAULT_LIQUID_BLUR;
+        cur.panelCornerStyle = DEFAULT_PANEL_CORNER_STYLE;
+        cur.mainPanelFont = 'follow';
+        cur.mainPanelGlass = false;
+        if (cur.uiStyle === 'liquid') {
+            cur.liquidPalette = 'glacier';
+        } else {
+            cur.themePalette = 'classic';
+        }
+        syncSettingControlsInPlace(modal, cur);
+        syncUiStyleChips();
+        syncThemeChips();
+        syncMainPanelFont('follow');
+        syncAllOpenModalsTheme();
+        await _callbacks.onMutation({ save: true, uiOnly: true });
+        showToast('success', '已恢复外观默认设置');
+    });
 
     modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
         btn.addEventListener('click', async () => {

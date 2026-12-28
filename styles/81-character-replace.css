@@ -2458,3 +2458,26 @@
         min-width: 0;
     }
 }
+
+/* Responsive scrollbar alignment for Character Replace modal */
+@media (pointer: coarse), (hover: none) {
+    .wbo-replace-comparison .wbo-replace-section-root,
+    .wbo-replace-overview [data-replace-pane] .wbo-stitch-list,
+    .wbo-replace-pair-list {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .wbo-replace-comparison .wbo-replace-section-root::-webkit-scrollbar,
+    .wbo-replace-overview [data-replace-pane] .wbo-stitch-list::-webkit-scrollbar,
+    .wbo-replace-pair-list::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+    .wbo-greeting-filters,
+    .wbo-settings-filters {
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+        mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
+    }
+}

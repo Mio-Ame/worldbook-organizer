@@ -1,6 +1,39 @@
 /** Material palettes are independent of the classic themePalette preference. */
 export const DEFAULT_LIQUID_CUSTOM_ACCENT = '#4a78a8';
 
+export const LIQUID_MATERIAL_PRESETS = Object.freeze([
+    { id: 'liquid', label: '液态玻璃', desc: '高通透 · 折射高光边', uiStyle: 'liquid' },
+    { id: 'frosted', label: '柔雾磨砂', desc: '适中厚度 · 柔和哑光', uiStyle: 'liquid' },
+    { id: 'minimal', label: '清透极简', desc: '清爽轻透 · 高可读性', uiStyle: 'liquid' },
+    { id: 'solid', label: '清晰实底', desc: '纯色不透 · 极致流畅', uiStyle: 'classic' },
+]);
+
+export const DEFAULT_LIQUID_PRESET = 'liquid';
+export const DEFAULT_LIQUID_OPACITY = 46;
+export const DEFAULT_LIQUID_BLUR = 18;
+export const DEFAULT_PANEL_CORNER_STYLE = 'round';
+
+export function resolveLiquidPreset(value) {
+    return ['liquid', 'frosted', 'minimal'].includes(value) ? value : DEFAULT_LIQUID_PRESET;
+}
+
+export function normalizeLiquidOpacity(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return DEFAULT_LIQUID_OPACITY;
+    return Math.min(90, Math.max(15, Math.round(num)));
+}
+
+export function normalizeLiquidBlur(value) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return DEFAULT_LIQUID_BLUR;
+    return Math.min(32, Math.max(0, Math.round(num)));
+}
+
+export function normalizePanelCornerStyle(value) {
+    return value === 'sharp' ? 'sharp' : DEFAULT_PANEL_CORNER_STYLE;
+}
+
+
 export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
     '#4a78a8',
     '#4f7d69',
@@ -257,8 +290,12 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
     const hue = isNeutral ? 0 : h;
 
     if (isLight) {
-        const shellS = isNeutral ? 0 : Number(clamp(11 + (rawS / 80) * 7, 11, 18).toFixed(1));
-        const shellL = isNeutral ? 96 : 94.8;
+        const isYellowZone = hue >= 40 && hue <= 72;
+        const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
+        const shellS = isNeutral
+            ? 0
+            : Number(clamp(preserveAccent && isYellowZone ? 11 + (rawS / 120) * 4 : 11 + (rawS / 80) * 7, 11, preserveAccent && isYellowZone ? 15 : 18).toFixed(1));
+        const shellL = isNeutral ? 96 : (preserveAccent && isYellowZone ? 95.2 : 94.8);
         const shell = hslToHex(hue, shellS, shellL);
 
         const tileS = isNeutral ? 0 : Number(clamp(shellS * 0.55, 6, 10).toFixed(1));
@@ -266,8 +303,6 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
         const tileStrong = hslToHex(hue, tileS, 96.5);
         const tileSoft = hslToHex(hue, isNeutral ? 0 : Number(clamp(shellS * 0.72, 7, 12).toFixed(1)), 96.2);
 
-        const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
-        const isYellowZone = hue >= 40 && hue <= 72;
         const darkTintHue = (preserveAccent && isYellowZone) ? Math.max(32, hue - 10) : hue;
         const lineS = isNeutral ? 0 : Number(clamp(shellS * 1.4, 14, 26).toFixed(1));
         const hairline = hslaCss(darkTintHue, lineS, 24, 0.095);

@@ -1,6 +1,6 @@
 /** Modal palette, host contrast and font synchronization. */
 import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
-import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidCustomAccent } from '../liquid-palettes.js';
+import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPreset } from '../liquid-palettes.js';
 import { detectHostColorScheme, getSettings } from './host.js';
 
 function getEntryGroupsTheme(settings) {
@@ -15,6 +15,10 @@ function getEntryGroupsTheme(settings) {
         mode: modePref === 'auto' ? detectHostColorScheme() : modePref,
         uiStyle: main.uiStyle === 'liquid' ? 'liquid' : 'classic',
         liquidCustomAccent: normalizeLiquidCustomAccent(main.liquidCustomAccent),
+        liquidPreset: resolveLiquidPreset(main.liquidPreset),
+        liquidOpacity: normalizeLiquidOpacity(main.liquidOpacity),
+        liquidBlur: normalizeLiquidBlur(main.liquidBlur),
+        panelCornerStyle: normalizePanelCornerStyle(main.panelCornerStyle),
     };
 }
 
@@ -138,11 +142,22 @@ function syncHostModalPaletteSample(modalEl, palette, mode, glass = false) {
 function applyModalThemeAttributes(modalEl) {
     if (!modalEl) return;
     const settings = getSettings();
-    const { palette, mode, uiStyle, liquidCustomAccent } = getEntryGroupsTheme(settings);
+    const { palette, mode, uiStyle, liquidCustomAccent, liquidPreset, liquidOpacity, liquidBlur, panelCornerStyle } = getEntryGroupsTheme(settings);
     const liquid = uiStyle === 'liquid';
     modalEl.setAttribute('data-weg-palette', palette);
-    if (liquid) modalEl.setAttribute('data-wbo-liquid-palette', palette);
-    else modalEl.removeAttribute('data-wbo-liquid-palette');
+    modalEl.setAttribute('data-wbo-corner-style', normalizePanelCornerStyle(panelCornerStyle));
+    if (liquid) {
+        const alphaPct = Math.round(Math.max(54, Math.min(92, 98 - normalizeLiquidOpacity(liquidOpacity) * 0.52)));
+        modalEl.setAttribute('data-wbo-liquid-palette', palette);
+        modalEl.setAttribute('data-wbo-liquid-preset', resolveLiquidPreset(liquidPreset));
+        modalEl.style.setProperty('--weg-liq-shell-alpha', `${alphaPct}%`);
+        modalEl.style.setProperty('--weg-liq-blur', `${normalizeLiquidBlur(liquidBlur)}px`);
+    } else {
+        modalEl.removeAttribute('data-wbo-liquid-palette');
+        modalEl.removeAttribute('data-wbo-liquid-preset');
+        modalEl.style.removeProperty('--weg-liq-shell-alpha');
+        modalEl.style.removeProperty('--weg-liq-blur');
+    }
     modalEl.classList.toggle('weg-theme-light', mode === 'light');
     modalEl.classList.toggle('weg-theme-dark', mode !== 'light');
     modalEl.classList.toggle('wbo-ui-liquid', liquid);
