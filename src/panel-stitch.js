@@ -1623,9 +1623,11 @@ function scheduleDeferredSyntaxScan() {
         // 3. No remembered target for `kind`:
         //    - If currently viewing 收藏库, switch to empty state of `kind`
         //    - If currently viewing another loaded book/preset, keep it visible while browsing dropdown
+        //      and update ONLY the kind toggle + selector in place (zero full-pane DOM wipe/flash).
+        const keepLoadedContent = curLoadedKind !== 'favorites';
         if (side === 'left') {
             state.leftBrowseKind = kind;
-            if (curLoadedKind === 'favorites') {
+            if (!keepLoadedContent) {
                 state.leftKind = kind;
                 state.leftTarget = '';
                 state.leftRawEntries = [];
@@ -1633,12 +1635,17 @@ function scheduleDeferredSyntaxScan() {
             }
         } else {
             state.rightBrowseKind = kind;
-            if (curLoadedKind === 'favorites') {
+            if (!keepLoadedContent) {
                 state.rightKind = kind;
                 state.rightTarget = '';
                 state.rightRawEntries = [];
                 state.rightGroupConfig = null;
             }
+        }
+        if (keepLoadedContent) {
+            syncSideBrowseControlsInPlace(side);
+            if (kind === 'preset') await ensurePresetListLoaded();
+            return;
         }
         state[side === 'left' ? 'loadingLeft' : 'loadingRight'] = false;
         releaseCleanStitchSnapshots(session);
@@ -7212,6 +7219,79 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             regexError: '',
         };
         refreshOpenPortalMenus();
+    }
+
+    /** Update only the kind segmented buttons and selector control when loaded content did not change. */
+    function syncSideBrowseControlsInPlace(side) {
+        const paneEl = root.querySelector(`[data-stitch-pane="${side}"]`);
+        if (!paneEl) return;
+        const isLeft = side === 'left';
+        const browseKind = isLeft ? state.leftBrowseKind : state.rightBrowseKind;
+        const loadedKind = isLeft ? state.leftKind : state.rightKind;
+        const targetName = isLeft ? state.leftTarget : state.rightTarget;
+        const isShowingSameKind = browseKind === loadedKind;
+        const worldList = [...new Set([...getWorldNames(), ...((isShowingSameKind && targetName && loadedKind === 'worldbook') ? [targetName] : [])])].sort(compareZhCn);
+        paneEl.querySelectorAll('[data-kind-switch]').forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-kind') === browseKind);
+        });
+        const wrap = paneEl.querySelector('.wbo-stitch-book-wrap');
+        if (!wrap) return;
+        detachGroupedSelectsIn(wrap);
+        let selectorHtml = '';
+        if (browseKind === 'preset') {
+            const selectedVal = isShowingSameKind ? targetName : '';
+            const isVirtualPreset = Boolean(selectedVal && isVirtualSide(side));
+            const pickerOpen = state.presetPickerSide === side;
+            const displayTitle = selectedVal ? `${isVirtualPreset ? '[临时] ' : ''}${presetLabel(selectedVal)}` : '选择预设';
+            selectorHtml = `
+                <div class="wbo-stitch-preset-picker" data-preset-picker="${side}">
+                    <button type="button" class="wbo-stitch-preset-trigger${pickerOpen ? ' is-open' : ''}" data-preset-picker-trigger="${side}" aria-expanded="${pickerOpen ? 'true' : 'false'}" title="${esc(displayTitle)}">
+                        <span class="wbo-stitch-preset-trigger-text">${selectedVal ? middleNameHtml(displayTitle, esc) : '选择预设'}</span>
+                        <i class="fa-solid ${pickerOpen ? 'fa-chevron-up' : 'fa-chevron-down'}" aria-hidden="true"></i>
+                    </button>
+                </div>
+            `;
+        } else {
+            const selectedVal = isShowingSameKind ? targetName : '';
+            const hasSyntheticVirtual = Boolean(selectedVal && isVirtualSide(side) && !worldList.includes(selectedVal));
+            selectorHtml = `
+                <select class="wbo-select wbo-stitch-book-select" data-target-select="${side}" data-target-kind="worldbook" aria-label="选择世界书" title="${esc(selectedVal || '选择世界书')}">
+                    <option value="">选择世界书</option>
+                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}
+                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+                </select>
+            `;
+        }
+        wrap.classList.toggle('is-empty', !selectorHtml);
+        wrap.innerHTML = selectorHtml;
+        wrap.querySelectorAll('[data-preset-picker-trigger]').forEach((btn) => {
+            btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                const s = btn.getAttribute('data-preset-picker-trigger');
+                const nextOpen = state.presetPickerSide === s ? null : s;
+                clearOpenMenuStates('presetPickerSide');
+                state.presetPickerSide = nextOpen;
+                state.presetPickerQuery = '';
+                refreshOpenPortalMenus();
+                if (state.presetPickerSide) void ensurePresetListLoaded();
+            });
+        });
+        wrap.querySelectorAll('[data-target-select]').forEach((sel) => {
+            const s = sel.getAttribute('data-target-select');
+            const k = sel.getAttribute('data-target-kind');
+            sel.addEventListener('change', () => {
+                loadSide(s, sel.value);
+            });
+            if (k === 'worldbook') {
+                try {
+                    attachGroupedSelectControl(sel, {
+                        placeholder: '选择世界书',
+                        collapseCharByDefault: false,
+                        diagnosticRole: 'stitch-picker',
+                    });
+                } catch { /* ignore */ }
+            }
+        });
     }
 
     /** Bind listeners owned by one pane so replacing that pane never duplicates handlers on its sibling. */

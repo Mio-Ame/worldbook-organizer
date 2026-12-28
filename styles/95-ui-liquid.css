@@ -209,8 +209,7 @@
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
 ),
-.wbo-modal.wbo-ui-liquid[data-wbo-palette="host"] .wbo-modal-header,
-.wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
+.wbo-modal.wbo-ui-liquid[data-wbo-palette="host"] .wbo-modal-header {
     background: var(--wbo-liquid-header-bg) color-mix(in srgb, var(--wbo-liquid-canvas-base) 88%, transparent) !important;
     border-bottom: 1px solid color-mix(in srgb, var(--wbo-liquid-hairline) 72%, transparent) !important;
     border-top-left-radius: var(--wbo-liquid-edge-radius, var(--wbo-r-window));
@@ -221,10 +220,16 @@
 .wbo-modal.wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) :is(
     .wbo-modal-header, .wbo-modal-header-top, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
 ),
+.wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top,
 body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-modal-header-top, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
 ) {
     background: var(--wbo-liquid-header-bg) var(--wbo-liquid-canvas-base) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-liquid-hairline) 72%, transparent) !important;
+    border-top-left-radius: var(--wbo-liquid-edge-radius, var(--wbo-r-window));
+    border-top-right-radius: var(--wbo-liquid-edge-radius, var(--wbo-r-window));
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top), 0 1px 10px rgba(15, 23, 42, 0.03);
+    color: var(--wbo-liquid-title-ink);
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-modal-title, .wbo-diffview-title-text, .wbo-stitch-fs-title, .wbo-dedup-title) {
     color: var(--wbo-liquid-title-ink) !important;
@@ -1183,7 +1188,8 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         }
         .wbo-modal.wbo-ui-liquid :is(
             .wbo-modal-header, .wbo-modal-header-top, .wbo-diffview-topbar, .wbo-stitch-fs-topbar
-        ) {
+        ),
+        .wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
             background: var(--wbo-liquid-header-bg) var(--wbo-liquid-canvas-base) !important;
         }
     }
