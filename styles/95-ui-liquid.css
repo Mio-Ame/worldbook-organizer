@@ -772,7 +772,8 @@
 ) {
     --wbo-track-off: var(--wbo-liquid-switch-off);
     --wbo-track-on: var(--wbo-liquid-accent);
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 0 0 1px var(--wbo-liquid-switch-border) !important;
+    border: none !important;
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-tool-switch > input:checked + .wbo-switch-track,
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
@@ -782,8 +783,10 @@
         0 1px 4px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track::after {
+    top: 2px !important;
+    left: 2px !important;
     background: #ffffff !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24), 0 0 0 0.5px rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
 }
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
@@ -798,7 +801,7 @@
     --wbo-st-switch-on: var(--wbo-liquid-accent);
     --wbo-st-switch-thumb-off: #ffffff;
     --wbo-st-switch-thumb-on: #ffffff;
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 0 0 1px var(--wbo-liquid-switch-border) !important;
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:is(.is-on, [aria-checked="true"]):not(:where(
     .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
@@ -1133,16 +1136,40 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     }
 }
 
-/* Layer 5 · Sub-modal & overlay backdrop scrim, anti-bleed opaque surface & 3D floating elevation */
-.wbo-modal-overlay:is(.wbo-submodal-overlay:not(.wbo-floating-overlay), .wbo-prompt-overlay, .wbo-gm-floating-overlay):has(> .wbo-modal.wbo-ui-liquid.wbo-theme-light) {
-    background: rgba(15, 23, 42, 0.30) !important;
-}
-.wbo-modal-overlay:is(.wbo-submodal-overlay:not(.wbo-floating-overlay), .wbo-prompt-overlay, .wbo-gm-floating-overlay):has(> .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light)) {
-    background: rgba(0, 0, 0, 0.55) !important;
+/* Layer 5 · Sub-modal & overlay light mist backdrop (<= 0.08 light) & L3 frosted elevation */
+.wbo-modal-overlay:is(.wbo-submodal-overlay:not(.wbo-floating-overlay), .wbo-prompt-overlay, .wbo-gm-floating-overlay) {
+    background: rgba(15, 23, 42, 0.06) !important;
 }
 :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid {
     --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
-    background-color: var(--wbo-liquid-canvas-base) !important;
+    background-color: var(--wbo-liquid-shell-bg) !important;
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
+        body:not(.no-blur) :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid.wbo-theme-light:not(.wbo-touch-window, [data-tt-mobile-surface]) {
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 86%, transparent);
+            backdrop-filter: blur(18px) saturate(140%);
+            -webkit-backdrop-filter: blur(18px) saturate(140%);
+        }
+        body:not(.no-blur) :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light, .wbo-touch-window, [data-tt-mobile-surface]) {
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 90%, transparent);
+            backdrop-filter: blur(18px) saturate(140%);
+            -webkit-backdrop-filter: blur(18px) saturate(140%);
+        }
+        body:not(.no-blur) .wbo-modal.wbo-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) .wbo-pagination-capsule {
+            background: color-mix(in srgb, var(--wbo-liquid-canvas-base) 86%, transparent) !important;
+            backdrop-filter: blur(16px) saturate(140%);
+            -webkit-backdrop-filter: blur(16px) saturate(140%);
+        }
+    }
+    @supports (-webkit-touch-callout: none) {
+        :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid,
+        .wbo-modal.wbo-ui-liquid .wbo-pagination-capsule {
+            --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+    }
 }
 :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid.wbo-theme-light {
     border: 1px solid rgba(15, 23, 42, 0.14) !important;
