@@ -394,7 +394,7 @@ function openSettingsModal() {
                 aria-pressed="${active ? 'true' : 'false'}">
                 <span class="wbo-material-preview" aria-hidden="true"></span>
                 <span class="wbo-material-title">${esc(preset.label)}</span>
-                <span class="wbo-material-sub">${esc(preset.desc || '')}</span>
+                <span class="wbo-material-sub">${esc(preset.desc)}</span>
             </button>
         `;
     }).join('');
@@ -474,7 +474,7 @@ function openSettingsModal() {
                                 <span>通透度</span>
                                 <span class="wbo-slider-val" data-liquid-opacity-val>${initialLiquidOpacity}%</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" style="--wbo-slider-pct:${calcSliderPct(initialLiquidOpacity, 15, 90)}" data-liquid-opacity-slider aria-label="通透度">
+                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" style="--wbo-slider-pct:${Math.round(((initialLiquidOpacity - 15) / 75) * 100)}%" data-liquid-opacity-slider aria-label="通透度">
                         </label>
                         ${iosBlurEnv ? `
                         <label class="wbo-check-line wbo-ios-blur-optin-row">
@@ -487,7 +487,7 @@ function openSettingsModal() {
                                 <span>模糊度</span>
                                 <span class="wbo-slider-val" data-liquid-blur-val>${iosBlurLockedInitial ? '默认关闭' : `${initialLiquidBlur}px`}</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${calcSliderPct(initialLiquidBlur, 0, 32)}" data-liquid-blur-slider aria-label="模糊度"${iosBlurLockedInitial ? ' disabled' : ''}>
+                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurDisabled ? ' disabled' : ''}>
                         </label>
                     </div>
                     <div class="wbo-setting-stack-row">
@@ -502,10 +502,6 @@ function openSettingsModal() {
                             <option value="sans">无衬线</option>
                             <option value="serif">衬线</option>
                         </select>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="mainPanelGlass">
-                        <span>主面板磨砂</span>
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="outsideDropdownFollowHostTheme">
@@ -1152,17 +1148,14 @@ function openSettingsModal() {
         }
         const opacityVal = normalizeLiquidOpacity(cur.liquidOpacity);
         const blurVal = normalizeLiquidBlur(cur.liquidBlur);
-        const blurLocked = iosBlurEnv && !cur.liquidIosBlurOptIn;
-        const blurRowEl = modal.querySelector('[data-liquid-blur-row]');
         if (opacitySlider instanceof HTMLInputElement) {
             if (opacitySlider.value !== String(opacityVal)) opacitySlider.value = String(opacityVal);
-            opacitySlider.style.setProperty('--wbo-slider-pct', calcSliderPct(opacityVal, 15, 90));
+            opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((opacityVal - 15) / 75) * 100)}%`);
         }
         if (opacityValEl) opacityValEl.textContent = `${opacityVal}%`;
         if (blurSlider instanceof HTMLInputElement) {
             if (blurSlider.value !== String(blurVal)) blurSlider.value = String(blurVal);
-            blurSlider.disabled = blurLocked;
-            blurSlider.style.setProperty('--wbo-slider-pct', calcSliderPct(blurVal, 0, 32));
+            blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((blurVal / 32) * 100)}%`);
         }
         blurRowEl?.classList.toggle('is-disabled', blurLocked);
         if (blurValEl) blurValEl.textContent = blurLocked ? '默认关闭' : `${blurVal}px`;
@@ -1219,7 +1212,7 @@ function openSettingsModal() {
         const cur = _callbacks?.getState?.()?.settings;
         if (!cur) return;
         cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
-        opacitySlider.style.setProperty('--wbo-slider-pct', calcSliderPct(cur.liquidOpacity, 15, 90));
+        opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((cur.liquidOpacity - 15) / 75) * 100)}%`);
         if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
         syncAllOpenModalsTheme();
     });
@@ -1244,7 +1237,7 @@ function openSettingsModal() {
         const cur = _callbacks?.getState?.()?.settings;
         if (!cur || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
         cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
-        blurSlider.style.setProperty('--wbo-slider-pct', calcSliderPct(cur.liquidBlur, 0, 32));
+        blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((cur.liquidBlur / 32) * 100)}%`);
         if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
         syncAllOpenModalsTheme();
     });

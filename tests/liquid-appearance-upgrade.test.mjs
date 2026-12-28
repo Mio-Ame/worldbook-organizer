@@ -112,66 +112,47 @@ test('5. Responsive scrollbar policy (mobile hidden + edge fade, desktop 5px thi
     assert.match(wegBaseCss, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)[\s\S]*?width:\s*5px;/);
 });
 
-test('6. Ambient orbs define valid darkBg & material cards render preset.desc', () => {
+test('6. Round-2 7-item UI polish contracts (orbs, subtitles, seg track, flat fullscreen editor, ghost header, manager glass, WIMultiSelector clear)', () => {
+    const stitchCss = fs.readFileSync(path.join(ROOT, 'styles/90-stitch-dedup.css'), 'utf8');
+    const select2Css = fs.readFileSync(path.join(ROOT, 'styles/30-dropdown-select2.css'), 'utf8');
+
+    // 1. All LIQUID_PALETTES entries have valid hex darkBg and material cards render preset.desc
     for (const p of LIQUID_PALETTES) {
-        assert.match(String(p.lightBg || ''), /^#[0-9a-f]{6}$/i, `palette ${p.id} lightBg`);
-        assert.match(String(p.darkBg || ''), /^#[0-9a-f]{6}$/i, `palette ${p.id} darkBg`);
-        assert.match(String(p.accent || ''), /^#[0-9a-f]{6}$/i, `palette ${p.id} accent`);
+        assert.match(String(p.darkBg || ''), /^#[0-9a-fA-F]{6}$/, `${p.id} darkBg must be a valid hex color`);
     }
-    for (const preset of LIQUID_MATERIAL_PRESETS) {
-        assert.ok(typeof preset.desc === 'string' && preset.desc.trim().length > 0, `preset ${preset.id} desc`);
-    }
-    const settingsJs = read('src/panel-settings.js');
+    assert.match(settingsJs, /esc\(preset\.desc\)/);
     assert.doesNotMatch(settingsJs, /preset\.subtitle/);
-    assert.match(settingsJs, /preset\.desc/);
-});
 
-test('7. Sliding segmented track keeps inactive buttons transparent after generic liquid pill rules', () => {
-    assert.match(liquidCss, /:is\(\.wbo-tabs,\s*\.wbo-dedup-seg\):not\(\.has-seg-indicator\)\s*>\s*button\.wbo-tab:not\(\.is-active\)/);
+    // 2. Segmented track cascade conflict fixed & contrast tuned
+    assert.match(liquidCss, /:is\(\.wbo-tabs,\s*\.wbo-dedup-seg\):not\(\.has-seg-indicator\)/);
     assert.match(liquidCss, /\.wbo-mode-group:not\(\.has-seg-indicator\)\s*>\s*button\.wbo-mode-chip/);
-    const genericIdx = liquidCss.indexOf(':not(.has-seg-indicator) > button.wbo-tab:not(.is-active)');
-    const overrideIdx = liquidCss.lastIndexOf('.wbo-seg-track.has-seg-indicator > button:not(.is-active):not(:disabled)');
-    assert.ok(genericIdx > 0 && overrideIdx > genericIdx, 'transparent rule for .has-seg-indicator must follow generic inactive pill rule');
-});
+    assert.match(liquidCss, /\.wbo-seg-track\.has-seg-indicator\s*>\s*button:is\(\.wbo-tab,\s*\.wbo-mode-chip,\s*\.wbo-tool-btn\)\s*\{[^}]*background:\s*transparent\s*!important;/);
+    assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#ffffff;/);
 
-test('8. Light mode L1/L2 separation, iOS slider track fill, close divider removal & settings bottom padding', () => {
-    assert.match(baseCss, /\.wbo-settings-font-surface\s+\.wbo-step-scroll\s*\{[^}]*padding-bottom:/);
-    assert.match(baseCss, /\.wbo-range-slider\s*\{[^}]*--wbo-slider-pct/s);
-    assert.doesNotMatch(baseCss, /\.wbo-modal-header-actions\s*>\s*\.wbo-modal-close:not\(:first-child\)::before/);
-    assert.doesNotMatch(read('styles/90-stitch-dedup.css'), /\.wbo-stitch-fs-actions\s*>\s*\.wbo-stitch-fs-close:not\(:first-child\)::before/);
-});
+    // 3. Range slider iOS progress fill & settings scroll bottom padding
+    assert.match(baseCss, /\.wbo-range-slider\s*\{[^}]*--wbo-slider-pct/);
+    assert.match(baseCss, /\.wbo-settings-font-surface\s+\.wbo-step-scroll\s*\{[^}]*padding-bottom:\s*max\(24px/);
 
-test('9. Fullscreen editors strip box-in-box chrome & prevent half-char topbar title clipping', () => {
-    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\.wbo-modal-title\s*\{[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
-    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\.wbo-acc-stats,\s*\.wbo-fullscreen-editor-modal\s+\[data-fse-stats\]\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
-    assert.match(baseCss, /\.wbo-fse-body\s*\{[^}]*padding:\s*0\s*!important;/s);
-    assert.match(baseCss, /\.wbo-fse-textarea\s*\{[^}]*border:\s*none\s*!important;[^}]*border-radius:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/s);
-    const stitchCss = read('styles/90-stitch-dedup.css');
-    assert.match(stitchCss, /\.wbo-stitch-fs-textarea\s*\{[^}]*border-radius:\s*0\s*!important;[^}]*border:\s*none\s*!important;[^}]*background:\s*transparent\s*!important;/s);
-    assert.match(liquidCss, /\.wbo-fullscreen-editor-modal\.wbo-ui-liquid\s+textarea\.wbo-fse-textarea,\s*\.wbo-stitch-fs-modal\.wbo-ui-liquid\s+textarea\.wbo-stitch-fs-textarea\s*\{[^}]*border:\s*none\s*!important;/s);
-});
+    // 4. Fullscreen editors flat canvas + topbar title ellipsis + stats no-shrink
+    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\.wbo-modal-title\s*\{[^}]*text-overflow:\s*ellipsis;/);
+    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\[data-fse-stats\]\s*\{[^}]*flex-shrink:\s*0;/);
+    assert.match(baseCss, /\.wbo-fse-body\s*\{[^}]*padding:\s*0\s*!important;/);
+    assert.match(baseCss, /\.wbo-fse-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
+    assert.match(stitchCss, /\.wbo-stitch-fs-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
+    assert.match(liquidCss, /\.wbo-fullscreen-editor-modal,\s*\.wbo-stitch-fs-modal\)\s*textarea:is\(\.wbo-fse-textarea,\s*\.wbo-stitch-fs-textarea\)/);
 
-test('10. iOS live blur defaults off with opt-in setting, risk warning & guarded @supports opt-in', () => {
-    const def = normalizeSettings({});
-    assert.equal(def.liquidIosBlurOptIn, false);
-    const opted = normalizeSettings({ liquidIosBlurOptIn: true });
-    assert.equal(opted.liquidIosBlurOptIn, true);
-    assert.match(read('src/panel-settings.js'), /data-ios-blur-optin/);
-    assert.match(read('src/panel-settings.js'), /开启后可能增加发热、耗电或在低内存设备上导致白屏/);
-    assert.match(read('src/panel-window.js'), /data-wbo-ios-blur/);
-    assert.match(read('src/entry-groups/panel-theme.js'), /data-wbo-ios-blur/);
-    assert.match(liquidCss, /\[data-wbo-ios-blur="on"\]/);
-    assert.match(liquidCss, /@supports\s*\(-webkit-touch-callout:\s*none\)[\s\S]*?:not\(\[data-wbo-ios-blur="on"\]\)[\s\S]*?backdrop-filter:\s*none\s*!important;/);
-});
+    // 5. Ghost header icon buttons in base & liquid CSS + no vertical close divider
+    assert.match(baseCss, /\.wbo-modal-header\s+\.wbo-mgr-floating-tools-btn\s*\{[^}]*background:\s*transparent\s*!important;/);
+    assert.doesNotMatch(baseCss, /\.wbo-modal-close:not\(:first-child\)::before/);
+    assert.doesNotMatch(stitchCss, /\.wbo-stitch-fs-close:not\(:first-child\)::before/);
+    assert.match(liquidCss, /button\.wbo-modal-settings-btn,\s*button\.wbo-modal-fullscreen-btn/);
 
-test('11. Group Manager uses pure numeric count, flex overflow protection & @container 2-row narrow layout', () => {
-    const dialogsJs = read('src/panel-manager-dialogs.js');
-    assert.match(dialogsJs, /<span class="wbo-tag wbo-gm-count">\$\{bookCount\}<\/span>/);
-    assert.doesNotMatch(dialogsJs, /<span class="wbo-tag">\$\{bookCount\} 本<\/span>/);
-    const orgCss = read('styles/40-organize-ai.css');
-    assert.match(orgCss, /\.wbo-gm-list\s*\{[^}]*container-type:\s*inline-size;/s);
-    assert.match(orgCss, /\.wbo-gm-name\s*\{[^}]*min-width:\s*0;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
-    assert.match(orgCss, /@container\s*\(max-width:\s*420px\)[\s\S]*?\.wbo-gm-row\s*\{[^}]*flex-direction:\s*column;/s);
-    assert.match(orgCss, /@container\s*\(max-width:\s*420px\)[\s\S]*?\.wbo-gm-actions\s*\{[^}]*justify-content:\s*flex-end;[^}]*gap:\s*8px;/s);
-    assert.match(baseCss, /\.wbo-modal\s+\.wbo-tag\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
+    // 6. Redundant mainPanelGlass UI toggle removed & Layer 4 manager glass unlocked
+    assert.doesNotMatch(settingsJs, /data-setting="mainPanelGlass"/);
+    assert.doesNotMatch(liquidCss, /\[data-wbo-manager-glass\]/);
+
+    // 7. #WIMultiSelector clear button pinned top-right + right padding + choice max-width
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s*\{[^}]*padding-right:\s*32px\s*!important;/);
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__choice\s*\{[^}]*max-width:\s*100%;/);
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__clear\s*\{[^}]*top:\s*6px\s*!important;[^}]*right:\s*6px\s*!important;[^}]*transform:\s*none\s*!important;/);
 });

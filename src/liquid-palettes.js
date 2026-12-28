@@ -43,12 +43,12 @@ export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
 ]);
 
 export const LIQUID_PALETTES = Object.freeze([
-    { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', darkBg: '#1c3b52', accent: '#39759b' },
-    { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', darkBg: '#2b323d', accent: '#525e6f' },
-    { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', darkBg: '#1c3f32', accent: '#39775f' },
-    { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', darkBg: '#7a2f4d', accent: '#cc6b90' },
-    { id: 'custom', label: '自定义色', lightBg: '#eff2f6', darkBg: '#243c59', accent: DEFAULT_LIQUID_CUSTOM_ACCENT },
-    { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', darkBg: '#323f4d', accent: '#65778a' },
+    { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b', darkBg: '#1c4057' },
+    { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f', darkBg: '#2e3540' },
+    { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f', darkBg: '#1d4536' },
+    { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#cc6b90', darkBg: '#7a3150' },
+    { id: 'custom', label: '自定义色', lightBg: '#eff2f6', accent: DEFAULT_LIQUID_CUSTOM_ACCENT, darkBg: '#2b4766' },
+    { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', accent: '#65778a', darkBg: '#394654' },
 ]);
 
 export function resolveLiquidPalette(value) {

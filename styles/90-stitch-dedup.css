@@ -3330,6 +3330,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin-inline-start: 4px !important;
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+    .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
+        margin-inline-start: 6px !important;
+    }
+}
+
 @media (max-width: 767px) {
     .wbo-stitch-fs-modal:not(.is-resized) {
         width: 100vw !important;
@@ -3344,7 +3350,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
     .wbo-stitch-fs-shell {
         padding: 0;
-        padding-bottom: var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px));
+        padding-bottom: max(0px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
 }
 
@@ -3356,7 +3362,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 0 0 auto;
     padding: 8px 12px;
     border-radius: 0;
-    border: none;
+    border: 0;
     border-bottom: 1px solid var(--wbo-st-border, #D4D3CE);
     background: var(--wbo-st-card-on, #F8F8F6);
 }
@@ -3386,7 +3392,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     min-height: 0;
     width: 100%;
     border-radius: 0 !important;
-    border: none !important;
+    border: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
     color: var(--wbo-st-fg, #1E2024);
