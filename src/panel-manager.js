@@ -2,7 +2,7 @@
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
 import { resetStitchSessionStore } from './stitch-draft.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
-import { syncIconClass } from './group-chevron-icon.js';
+import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
 import { flushHostScrollGuard } from './scroll-guard.js';
@@ -1524,7 +1524,7 @@ function openManagerModal() {
                         if (toggleBtn) {
                             toggleBtn.setAttribute('aria-expanded', 'false');
                             const chev = toggleBtn.querySelector('.wbo-chevron');
-                            if (chev) syncIconClass(chev, 'fa-chevron-down', 'fa-chevron-right');
+                            if (chev) syncChevronIcon(chev, 'right', 'wbo-chevron');
                         }
                         const bodyEl = groupEl.querySelector(':scope > .wbo-group-body');
                         if (bodyEl) bodyEl.remove();

@@ -10,9 +10,10 @@
  *   NEVER removed until the store write succeeds AND read-back verification passes.
  */
 
-import { fetchWorldInfoUncached, saveSettings, writeWorldInfoDirect } from './host.js';
+import { deleteWorldbooksFromHost, fetchWorldInfoUncached, saveSettings, writeWorldInfoDirect } from './host.js';
 import {
     FAVORITE_ENTRIES_STORE_WORLD_NAME,
+    LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES,
     buildFavoriteStorePayload,
     extractFavoriteBodiesFromStorePayload,
     hasInlineFavoriteContent,
@@ -61,16 +62,54 @@ export function getFavoriteBodyLookup() {
     };
 }
 
+async function migrateLegacyFavoriteStoreIfNeeded(legacyName, legacyPayload, { signal } = {}) {
+    if (!legacyPayload || typeof legacyPayload !== 'object') return legacyPayload;
+    const migratedPayload = { ...legacyPayload, name: FAVORITE_ENTRIES_STORE_WORLD_NAME };
+    try {
+        const writeRes = await writeWorldInfoDirect(FAVORITE_ENTRIES_STORE_WORLD_NAME, migratedPayload);
+        if (!writeRes?.ok) return legacyPayload;
+        const readback = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
+            bypassInFlight: true,
+            signal,
+        });
+        if (signal?.aborted || !readback || typeof readback !== 'object') return legacyPayload;
+        const legacyExtracted = extractFavoriteBodiesFromStorePayload(legacyPayload);
+        const newExtracted = extractFavoriteBodiesFromStorePayload(readback);
+        if (newExtracted.byStoreUid.size >= legacyExtracted.byStoreUid.size && newExtracted.byFavId.size >= legacyExtracted.byFavId.size) {
+                try { await deleteWorldbooksFromHost([legacyName], { deferRefresh: true }); } catch { /* keep legacy filtered if delete fails */ }
+            return readback;
+        }
+    } catch {
+        // Fall back to serving legacy payload in-memory without data loss.
+    }
+    return legacyPayload;
+}
+
 export async function loadFavoriteStoreOnDemand({ force = false, signal } = {}) {
     if (_loaded && !force) {
         return { ok: true, exists: true, lookup: getFavoriteBodyLookup() };
     }
-    const payload = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
+    let payload = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
         bypassInFlight: force,
         signal,
     });
     if (signal?.aborted) {
         return { ok: false, aborted: true, lookup: getFavoriteBodyLookup() };
+    }
+    if (!payload || typeof payload !== 'object') {
+        for (const legacyName of LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES) {
+            const legacyPayload = await fetchWorldInfoUncached(legacyName, {
+                bypassInFlight: force,
+                signal,
+            });
+            if (signal?.aborted) {
+                return { ok: false, aborted: true, lookup: getFavoriteBodyLookup() };
+            }
+            if (legacyPayload && typeof legacyPayload === 'object') {
+                payload = await migrateLegacyFavoriteStoreIfNeeded(legacyName, legacyPayload, { signal });
+                break;
+            }
+        }
     }
     if (!payload || typeof payload !== 'object') {
         _bodiesByStoreUid = new Map();

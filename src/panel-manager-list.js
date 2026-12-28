@@ -1397,7 +1397,7 @@ export function createManagerList(panel, {
                 }
                 if (sec.kind === 'character' && classification.charCount > 0) {
                     if (includeCharExplicitly) {
-                        pushSectionSpec(sec, { isSingleView: filterId === SPECIAL_GROUPS.CHARACTER, isMovable: false });
+                        pushSectionSpec(sec, { isSingleView: false, isMovable: false });
                     } else if (filterId === SPECIAL_GROUPS.DEFAULT && q) {
                         const matchedCharBooks = sec.books.filter((b) => matchesSearch(b, q, searchOpts));
                         if (matchedCharBooks.length > 0) {

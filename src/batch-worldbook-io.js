@@ -903,6 +903,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     compact = false,
     includeGroupManifest = false,
     groupMetadata = null,
+    allowExceedLimit = false,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -952,7 +953,7 @@ export async function exportWorldbooksSequentially(bookNames, {
         if (currentBucket.length === 0) return;
         const manifestEntry = await packManifestEntry(currentBucket);
         const zipEntries = manifestEntry ? [...currentBucket, manifestEntry] : currentBucket;
-        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: limits.maxZipBytes });
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: allowExceedLimit ? Number.MAX_SAFE_INTEGER : limits.maxZipBytes });
         const blob = new Blob(parts, { type: 'application/zip' });
         volumeBuckets.push({
             kind: 'zip',
@@ -973,8 +974,10 @@ export async function exportWorldbooksSequentially(bookNames, {
                 throw new Error('世界书文件标识已变化、不唯一或不在当前目录');
             }
             const payload = await loadWorldbook(name);
-            const limit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
-            const perFileLimit = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : limit;
+            const _rawLimit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
+            const limit = allowExceedLimit ? Number.MAX_SAFE_INTEGER : _rawLimit;
+            const _rawPerFileLimit = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : limit;
+            const perFileLimit = allowExceedLimit ? Number.MAX_SAFE_INTEGER : _rawPerFileLimit;
             reservedFilename = allocateSafeExportFilename(name, used, '.json');
             const entryOverhead = 76 + (utf8ByteLength(reservedFilename) * 2);
 
@@ -1074,7 +1077,7 @@ export async function exportWorldbooksSequentially(bookNames, {
         }
     }
     const exportManifest = exported.map(({ filename }) => ({ filename }));
-    if (zipLimitFailure) return { blob: null, filename: '', exported: [], failed, error: zipLimitFailure };
+    if (zipLimitFailure) return { blob: null, filename: '', exported: [], failed, error: zipLimitFailure, exceededLimit: true, estimatedBytes: totalBytes, limitBytes: Number(limits.maxZipBytes) || Number(limits.maxTotalBytes) || 24 * 1024 * 1024 };
     if (exported.length === 0) return { blob: null, filename: '', exported: exportManifest, failed, error: failed[0]?.error || '没有可导出的世界书' };
     if (names.length === 1) {
         const blob = new Blob([exported[0].data], { type: 'application/json' });
@@ -1111,7 +1114,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     try {
         const manifestEntry = await packManifestEntry(exported);
         const zipEntries = manifestEntry ? [...exported, manifestEntry] : exported;
-        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: limits.maxZipBytes });
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: allowExceedLimit ? Number.MAX_SAFE_INTEGER : limits.maxZipBytes });
         const blob = new Blob(parts, { type: 'application/zip' });
         return { blob, filename: 'worldbooks.zip', volumes: [{ blob, filename: 'worldbooks.zip', count: exported.length, bytes: blob.size }], exported: exportManifest, failed };
     } catch (error) {
@@ -1499,10 +1502,37 @@ export async function openBatchWorldbookImportDialog(files, {
             if (details) details.hidden = true;
             progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
             const fetchedExistingNames = await fetchExistingNames();
+            const hasOverLimitFile = Boolean(inspection?.items?.some((it) => it?.status === 'failed' && /超过上限|体积|数量/.test(String(it?.reason || ''))));
+            let effectiveImportLimits = limits;
+            let effectivePreflight = inspection;
+            if (hasOverLimitFile) {
+                const continueLargeImport = await confirmDialog({
+                    title: '导入体积或数量超过安全建议阈值',
+                    message: `所选文件超过当前设备的建议安全阈值（单文件 ${formatBytes(limits.maxFileBytes)} / 总计 ${formatBytes(limits.maxTotalBytes)}），在低内存设备上可能造成卡顿。\n\n是否仍要忽略阈值限制并分批继续导入？`,
+                    confirmText: '继续分批导入',
+                    cancelText: '取消',
+                });
+                if (!continueLargeImport) {
+                    running = false;
+                    start.disabled = false;
+                    close.disabled = false;
+                    if (formCard) formCard.hidden = false;
+                    progress.hidden = true;
+                    return;
+                }
+                effectiveImportLimits = {
+                    ...limits,
+                    maxFiles: Number.MAX_SAFE_INTEGER,
+                    maxFileBytes: Number.MAX_SAFE_INTEGER,
+                    maxTotalBytes: Number.MAX_SAFE_INTEGER,
+                    maxZipBytes: Number.MAX_SAFE_INTEGER,
+                };
+                effectivePreflight = await inspectBatchImportSources(selected, effectiveImportLimits);
+            }
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
-                limits,
-                preflight: inspection,
+                limits: effectiveImportLimits,
+                preflight: effectivePreflight,
                 autoBatch: true,
                 skipPerBookDirectoryCheck: Array.isArray(fetchedExistingNames),
                 existingNames: fetchedExistingNames || getWorldNames(),
@@ -1699,6 +1729,7 @@ export function createWorldbookExportSession(bookNames, {
                     limits: resolveLimits(),
                     compact,
                     splitVolumes: shouldSplitVolumes,
+                    allowExceedLimit: Boolean(exportOptions.allowExceedLimit),
                     onProgress,
                 });
                 if (disposed) { releaseExportResult(result); return null; }
@@ -1722,6 +1753,30 @@ export function createWorldbookExportSession(bookNames, {
             } finally { busy = false; }
         },
         dispose() { disposed = true; release(); },
+    };
+}
+
+/** Single-source-of-truth export result row & failure counter (prevents duplicate global+book failure rows). */
+export function summarizeExportResultRows(result) {
+    const exported = Array.isArray(result?.exported) ? result.exported : [];
+    const failed = Array.isArray(result?.failed) ? result.failed : [];
+    const globalError = String(result?.error || '').trim();
+    const rows = [
+        ...exported.map((e) => ({ filename: e.filename, status: 'imported', reason: '已打包' })),
+        ...failed.map((e) => ({ filename: e.name, status: 'failed', reason: e.error })),
+    ];
+    const errorAlreadyInFailed = Boolean(globalError) && failed.some((e) => String(e?.error || '').trim() === globalError);
+    if (globalError && !errorAlreadyInFailed) {
+        rows.push({ filename: '', status: 'failed', reason: globalError });
+    }
+    const failedRowCount = rows.filter((r) => r.status === 'failed').length;
+    const summaryText = `查看 ${rows.length} 条导出明细${failedRowCount ? `（含 ${failedRowCount} 条失败）` : ''}`;
+    return {
+        rows,
+        exportedCount: exported.length,
+        failedCount: failedRowCount,
+        summaryText,
+        hasGlobalOnlyError: Boolean(globalError && !errorAlreadyInFailed),
     };
 }
 
@@ -2006,13 +2061,48 @@ export async function exportBatchWorldbooks(bookNames, {
             activeVolumes = result.volumes || [];
             const batchPrefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '';
             const totalVolBytes = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
-            if (result.failed.length === 0 && !result.error) {
+            if (result.exceededLimit && !closed) {
+                const limitLabel = formatBytes(result.limitBytes || (lowMemory ? 24 * 1024 * 1024 : 128 * 1024 * 1024));
+                const useSplit = await showConfirm({
+                    title: '导出体积超过安全建议阈值',
+                    message: `当前所选世界书总体积已超过安全建议阈值（${limitLabel}），在移动端或低内存浏览器中打包单个大 ZIP 可能导致卡顿或闪退。\n\n建议「自动拆分为多分卷 ZIP」，也可以选择「继续导出单个大 ZIP」。`,
+                    confirmText: '自动拆分为多分卷 ZIP（推荐）',
+                    cancelText: '继续导出单个大 ZIP',
+                });
+                if (!closed) {
+                    session?.dispose?.();
+                    session = createWorldbookExportSession(activeNames, {
+                        mode: useSplit ? 'volume' : 'single',
+                        batchSize: readBatchSize(),
+                        volumeLimitMb: readVolumeLimitMb(),
+                        compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
+                        includeGroupManifest,
+                        groupMetadata,
+                        allowExceedLimit: !useSplit,
+                        limits: getBatchIoLimits(lowMemory),
+                        exportBatch: async (batch, options) => {
+                            const existingNames = await fetchWorldbookDirectoryNames();
+                            if (closed) return { blob: null, volumes: [], exported: [], failed: [] };
+                            return exportWorldbooksSequentially(batch, { ...options, existingNames });
+                        },
+                    });
+                    result = await session.next({ onProgress: ({ done, total, currentName }) => {
+                        if (closed) return;
+                        progress.textContent = `正在导出 · ${done}/${total} · ${currentName}`;
+                    } });
+                    if (closed || !result) return null;
+                    activeVolumes = result.volumes || [];
+                }
+            }
+            const totalVolBytesFinal = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
+            const resultSummary = summarizeExportResultRows(result);
+            if (resultSummary.failedCount === 0 && !result.error) {
                 const volSummary = activeVolumes.length > 1
                     ? `共 ${activeVolumes.length} 个分卷`
-                    : formatBytes(totalVolBytes);
-                progress.textContent = `${batchPrefix}已导出 ${result.exported.length} 本（${volSummary}）`;
+                    : formatBytes(totalVolBytesFinal);
+                progress.textContent = `${batchPrefix}已导出 ${resultSummary.exportedCount} 本（${volSummary}）`;
             } else {
-                progress.textContent = `${batchPrefix}已导出 ${result.exported.length} 本 · 失败 ${result.failed.length} 本${result.error ? `：${result.error}` : ''}`;
+                progress.textContent = `${batchPrefix}已导出 ${resultSummary.exportedCount} 本 · 失败 ${resultSummary.failedCount} 本${result.error ? `：${result.error}` : ''}`;
             }
             if (activeVolumes.length) {
                 volumesEl.hidden = false;
@@ -2031,15 +2121,10 @@ export async function exportBatchWorldbooks(bookNames, {
                     </div>`).join('');
                 if (!multiple) triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
             }
-            const rows = [
-                ...result.exported.map(e => ({ filename: e.filename, status: 'imported', reason: '已打包' })),
-                ...result.failed.map(e => ({ filename: e.name, status: 'failed', reason: e.error })),
-            ];
-            if (result.error) rows.push({ filename: '', status: 'failed', reason: result.error });
-            list.innerHTML = rows.map(resultRowHtml).join('');
-            details.hidden = !rows.length;
-            details.open = Boolean(result.failed.length || result.error);
-            summary.textContent = `查看 ${rows.length} 条导出明细${result.failed.length ? `（含 ${result.failed.length} 条失败）` : ''}`;
+            list.innerHTML = resultSummary.rows.map(resultRowHtml).join('');
+            details.hidden = !resultSummary.rows.length;
+            details.open = Boolean(resultSummary.failedCount > 0 || result.error);
+            summary.textContent = resultSummary.summaryText;
             return result;
         } catch (error) {
             const message = `批量导出失败：${String(error?.message || error)}`;

@@ -2,10 +2,21 @@ import { normalizePresetRole } from './core-preset-role.js';
 
 export const FAVORITE_GROUP_ALL = '__all__';
 export const FAVORITE_GROUP_UNGROUPED = '__ungrouped__';
-export const FAVORITE_ENTRIES_STORE_WORLD_NAME = '__wbo_favorites_store__';
+export const FAVORITE_ENTRIES_STORE_WORLD_NAME = '世界书使用优化插件 · 收藏库条目';
+export const LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES = Object.freeze(['__wbo_favorites_store__']);
+
+const FAVORITES_STORE_NAME_SET = new Set([
+    FAVORITE_ENTRIES_STORE_WORLD_NAME.toLowerCase(),
+    ...LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES.map((n) => n.toLowerCase()),
+]);
+
+export function isFavoritesStoreBook(name) {
+    const clean = String(name ?? '').trim().toLowerCase();
+    return Boolean(clean) && FAVORITES_STORE_NAME_SET.has(clean);
+}
 
 export function isInternalPluginWorldbook(name) {
-    return String(name ?? '').trim().toLowerCase() === FAVORITE_ENTRIES_STORE_WORLD_NAME;
+    return isFavoritesStoreBook(name);
 }
 
 export function hasInlineFavoriteContent(settings) {
