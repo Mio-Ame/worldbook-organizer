@@ -564,11 +564,11 @@ export function mountEntryAccordion(
                                 </label>
                                 <div class="wbo-acc-mode-seg" role="radiogroup" aria-label="触发灯模式">
                                     <input type="hidden" data-acc-field="mode" value="${entry.constant ? 'blue' : 'green'}">
-                                    <button type="button" class="wbo-acc-mode-btn${entry.constant ? ' is-active' : ''}" data-acc-mode-opt="blue" role="radio" aria-checked="${entry.constant ? 'true' : 'false'}">
-                                        <span class="wbo-eb-dot is-const" aria-hidden="true"></span><span>蓝灯 · 常驻</span>
+                                    <button type="button" class="wbo-acc-mode-btn${entry.constant ? ' is-active' : ''}" data-acc-mode-opt="blue" role="radio" aria-checked="${entry.constant ? 'true' : 'false'}" title="蓝灯 · 常驻">
+                                        <span class="wbo-eb-dot is-const" aria-hidden="true"></span><span>常驻</span>
                                     </button>
-                                    <button type="button" class="wbo-acc-mode-btn${!entry.constant ? ' is-active' : ''}" data-acc-mode-opt="green" role="radio" aria-checked="${!entry.constant ? 'true' : 'false'}">
-                                        <span class="wbo-eb-dot is-key" aria-hidden="true"></span><span>绿灯 · 关键词</span>
+                                    <button type="button" class="wbo-acc-mode-btn${!entry.constant ? ' is-active' : ''}" data-acc-mode-opt="green" role="radio" aria-checked="${!entry.constant ? 'true' : 'false'}" title="绿灯 · 关键词">
+                                        <span class="wbo-eb-dot is-key" aria-hidden="true"></span><span>关键词</span>
                                     </button>
                                 </div>
                             </div>
@@ -1023,6 +1023,7 @@ export function mountEntryAccordion(
             const cur = readFormSnapshot();
             return Object.keys(baseline).some((k) => cur[k] !== baseline[k]);
         };
+        const footerEl = slotEl.querySelector('.wbo-acc-editor-footer');
         const savePrimaryWrap = slotEl.querySelector('.wbo-acc-footer-primary');
         const syncSaveState = () => {
             const dirty = isDirty();
@@ -1032,6 +1033,9 @@ export function mountEntryAccordion(
             }
             if (savePrimaryWrap instanceof HTMLElement) {
                 savePrimaryWrap.hidden = !dirty;
+            }
+            if (footerEl instanceof HTMLElement) {
+                footerEl.classList.toggle('is-dirty', dirty);
             }
         };
         syncSaveState();

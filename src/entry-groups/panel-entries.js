@@ -1197,9 +1197,13 @@ export function createEntryView(panel, {
         const isSaving = Boolean(state.saving);
         const isExtDeleted = Boolean(state.externalDeleted);
         const disableSave = state.loading || isSaving || Boolean(state.error) || isExtDeleted;
+        const actionsEl = panelEl.querySelector('.weg-acc-actions');
         if (saveBtn instanceof HTMLButtonElement) {
             saveBtn.disabled = disableSave;
             saveBtn.hidden = !(state.dirty || isSaving);
+        }
+        if (actionsEl instanceof HTMLElement) {
+            actionsEl.classList.toggle('is-dirty', Boolean(state.dirty || isSaving));
         }
         if (collapseBtn instanceof HTMLButtonElement) collapseBtn.disabled = isSaving;
         if (locateBtn instanceof HTMLButtonElement) locateBtn.disabled = isSaving || Boolean(state.loading) || isExtDeleted;

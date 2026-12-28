@@ -213,8 +213,8 @@ test('entry accordion uses pill toggle and compact blue/green segmented control 
     assert.match(src, /data-acc-field="enabled"/);
     assert.match(src, /class="wbo-acc-mode-seg" role="radiogroup"/);
     assert.match(src, /<input type="hidden" data-acc-field="mode"/);
-    assert.match(src, /data-acc-mode-opt="blue"[\s\S]*?蓝灯 · 常驻/);
-    assert.match(src, /data-acc-mode-opt="green"[\s\S]*?绿灯 · 关键词/);
+    assert.match(src, /data-acc-mode-opt="blue"[\s\S]*?title="蓝灯 · 常驻"[\s\S]*?<span>常驻<\/span>/);
+    assert.match(src, /data-acc-mode-opt="green"[\s\S]*?title="绿灯 · 关键词"[\s\S]*?<span>关键词<\/span>/);
     assert.match(src, /syncModeSegUi\(nextMode\);/);
 
     const accCss = read('styles/70-accordion-editor.css');
