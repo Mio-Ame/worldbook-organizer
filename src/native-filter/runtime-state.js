@@ -1398,25 +1398,46 @@ function setPendingClearedEditingWorld(value) { _pendingClearedEditingWorld = va
  * @param {HTMLSelectElement} selectEl
  * @param {{ currentAvatar?: string | null, prioritizeCharGroup?: boolean, pinSelectedSection?: boolean, preserveNames?: Set<string> }} [opts]
  */
+const _popupGroupedCache = new WeakMap();
+
 function buildPopupGroupedSections(
     selectEl,
     { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null } = {},
 ) {
+    const opts = selectEl.options || selectEl.querySelectorAll('option');
+    const optLen = opts.length;
+    const firstOpt = optLen > 0 ? opts[0] : null;
+    const lastOpt = optLen > 0 ? opts[optLen - 1] : null;
+    const cacheable = !pinSelectedSection && !preserveNames;
+    const cacheKey = cacheable
+        ? `${optLen}|${selectEl.value || ''}|${firstOpt?.value || ''}|${lastOpt?.value || ''}|${currentAvatar || ''}|${prioritizeCharGroup ? 1 : 0}|${nameFromValue ? 1 : 0}|${_latestSettings?.showCharBooks ? 1 : 0}`
+        : '';
+    if (cacheable) {
+        const cached = _popupGroupedCache.get(selectEl);
+        if (cached && cached.cls === _latestClassification && cached.key === cacheKey) {
+            return cached.result;
+        }
+    }
+
     const optByRealName = new Map();
-    selectEl.querySelectorAll('option').forEach((opt) => {
-        if (opt.value === '') return;
+    const byName = _latestClassification?.byName;
+    const showChar = Boolean(_latestSettings?.showCharBooks);
+    for (let i = 0; i < optLen; i++) {
+        const opt = opts[i];
+        if (!opt || opt.value === '') continue;
         // WHY: Current-role and active-global workbench books must survive this filter before promotion.
-        const hiddenOrdinaryChar = !opt.selected && !_latestSettings?.showCharBooks
-            && _latestClassification?.byName?.get(opt.value)?.isInCharGroup
+        const hiddenOrdinaryChar = !opt.selected && !showChar
+            && byName?.get(opt.value)?.isInCharGroup
             && !preserveNames?.has(opt.value);
-        if (nameFromValue && (opt.matches(':disabled') || hiddenOrdinaryChar)) return;
-        const realName = nameFromValue ? opt.value : (opt.dataset.wboRealName || opt.textContent || '').trim();
-        if (isInternalPluginWorldbook(realName) && !opt.selected) return;
-        if (!nameFromValue) opt.dataset.wboRealName = realName;
+        if (nameFromValue && (opt.disabled || hiddenOrdinaryChar)) continue;
+        const realName = nameFromValue
+            ? opt.value
+            : (opt.getAttribute?.('data-wbo-real-name') || opt.dataset?.wboRealName || opt.textContent || '').trim();
+        if (isInternalPluginWorldbook(realName) && !opt.selected) continue;
         if (realName && !optByRealName.has(realName)) {
             optByRealName.set(realName, opt);
         }
-    });
+    }
 
     /** @type {Array<{ realName: string, primaryTitle: string, subtitle: string, searchableText: string, value: string, selected: boolean, isPinned?: boolean }>} */
     const bareBooks = [];
@@ -1554,7 +1575,11 @@ function buildPopupGroupedSections(
         });
     }
 
-    return { bareBooks, sections, optByRealName };
+    const result = { bareBooks, sections, optByRealName };
+    if (cacheable) {
+        _popupGroupedCache.set(selectEl, { cls: _latestClassification, key: cacheKey, result });
+    }
+    return result;
 }
 
 /** @type {MutationObserver | null} */

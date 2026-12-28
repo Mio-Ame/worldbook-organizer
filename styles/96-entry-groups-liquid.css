@@ -22,7 +22,7 @@
     --weg-liq-menu-base: var(--weg-liq-sticky-base);
     --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
     --weg-liq-shell-glow: none;
-    --weg-liq-header-bg: var(--weg-liq-sticky-base);
+    --weg-liq-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 100%);
     --weg-liq-footer-bg: var(--weg-liq-header-bg);
     --weg-liq-card-bg: rgba(255,255,255,0.075);
     --weg-liq-card-bg-strong: rgba(255,255,255,0.095);
@@ -66,7 +66,7 @@
     --weg-liq-sticky-base: var(--weg-surface, #f9f9f9);
     --weg-liq-sticky-tint: 13%;
     --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
-    --weg-liq-header-bg: linear-gradient(180deg, var(--weg-liq-sticky-base), color-mix(in srgb, var(--weg-liq-canvas-base) 45%, var(--weg-liq-sticky-base)));
+    --weg-liq-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.24) 100%);
     --weg-liq-footer-bg: var(--weg-liq-header-bg);
     --weg-liq-card-bg: var(--weg-surface, #f9f9f9);
     --weg-liq-card-bg-strong: color-mix(in srgb, var(--weg-liq-sticky-base) 86%, var(--weg-liq-canvas-base));

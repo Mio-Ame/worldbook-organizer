@@ -318,7 +318,7 @@ function openSettingsModal() {
     `).join('');
 
     const uiStyleButtonsHtml = [
-        { id: 'classic', label: '经典（原版）' },
+        { id: 'classic', label: '经典纯色' },
         { id: 'liquid', label: '液态玻璃' },
     ].map(({ id, label }) => {
         const active = (settings.uiStyle || 'classic') === id;
@@ -399,7 +399,6 @@ function openSettingsModal() {
                         <input type="text" class="wbo-input wbo-liquid-color-hex" data-liquid-custom-hex value="${esc(initialCustomAccent)}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="自定义强调色十六进制值">
                         <div class="wbo-liquid-color-dots" role="group" aria-label="精选低饱和快捷色">${customAccentDotsHtml}</div>
                     </div>
-                    <div class="wbo-subtle-tip" data-liquid-palette-tip${settings.uiStyle === 'liquid' ? '' : ' hidden'}>玻璃色板与经典配色独立保存，切换风格不会覆盖原版配色。</div>
                     <div class="wbo-setting-inline-row wbo-setting-theme-mode-row">
                         <span class="wbo-setting-subhead">明暗模式</span>
                         <div class="wbo-mode-group">${modeButtonsHtml}</div>
@@ -539,7 +538,6 @@ function openSettingsModal() {
                             min="1" max="50" step="1" inputmode="numeric" hidden
                             title="自定义展开分组数（1–50）" class="wbo-num-input-sm">
                     </div>
-                        <div class="wbo-hint wbo-mt-2">「当前角色」「已全局」各占一行；超出部分靠滚动查看。</div>
                     <div class="wbo-settings-section-divider" data-settings-section-divider></div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="pinCurrentChatCharBookInEditor">
@@ -558,7 +556,6 @@ function openSettingsModal() {
                             ${Object.entries(MANAGER_BOOK_SHORTCUTS).map(([action, { label }]) => `<option value="${action}">${label}</option>`).join('')}
                         </select>
                     </label>
-                    <p class="wbo-hint">常用操作显示在适用世界书的行尾。</p>
                     <div class="wbo-settings-subsection">
                         <div class="wbo-settings-subsection-title">固定在顶栏（关闭后会收进「工具 ▾」菜单，不会消失）</div>
                         <div class="wbo-header-tool-toggles">
@@ -715,7 +712,6 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="foreignDropdownBar">
                         <span>美化框下拉脚本的自建全局下拉：同款分组（关闭 = 原生）</span>
                     </label>
-                    <div class="wbo-hint wbo-mt-2">开启后与主全局框使用同一分组模型：已开启的全局世界书 / ★ 已收藏 / 普通分组（未分组最后），标题可折叠、胶囊可切换。关闭时不会改动美化框下拉脚本的界面。</div>
                 </div>
 
                 <div class="wbo-card" data-dropdown-script-settings data-settings-section="third-party-compatibility">
@@ -998,7 +994,6 @@ function openSettingsModal() {
         });
     });
 
-    const liquidPaletteTip = modal.querySelector('[data-liquid-palette-tip]');
     const liquidCustomBar = modal.querySelector('[data-liquid-custom-bar]');
     const liquidCustomColorInput = modal.querySelector('[data-liquid-custom-color]');
     const liquidCustomHexInput = modal.querySelector('[data-liquid-custom-hex]');
@@ -1017,7 +1012,6 @@ function openSettingsModal() {
     };
     const syncLiquidPaletteTip = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        if (liquidPaletteTip) liquidPaletteTip.hidden = cur.uiStyle !== 'liquid';
         syncLiquidCustomUi();
     };
     const uiStyleButtons = modal.querySelectorAll('[data-ui-style]');

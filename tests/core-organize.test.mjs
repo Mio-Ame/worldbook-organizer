@@ -1551,8 +1551,9 @@ test('the all-groups expand limit defaults: phone 7, tablet/desktop 8, explicit 
 });
 
 
-test('interface style defaults and resets to classic, and survives portable backups', () => {
-    assert.equal(normalizeSettings(null).uiStyle, 'classic');
+test('interface style defaults new users to liquid while preserving legacy configs as classic, and survives portable backups', () => {
+    assert.equal(normalizeSettings(null).uiStyle, 'liquid');
+    assert.equal(normalizeSettings({}).uiStyle, 'liquid');
     assert.equal(normalizeSettings({ themeMode: 'dark' }).uiStyle, 'classic');
 
     const settings = normalizeSettings(null);
@@ -1568,7 +1569,7 @@ test('interface style defaults and resets to classic, and survives portable back
     assert.equal(settings.uiStyle, 'liquid');
 
     assert.equal(importConfigData(settings, { groups: [], uiStyle: 'invalid' }).ok, true);
-    assert.equal(settings.uiStyle, 'classic');
+    assert.equal(settings.uiStyle, 'liquid');
 });
 
 test('atmosphere palettes retain their ids and appearance mode across config backups', () => {

@@ -467,7 +467,7 @@ export function attachGroupedSelectControl(
         const diagnosticOffset = (value) => Number.isFinite(value)
             ? Math.round(Math.max(-9999, Math.min(9999, value)) * 10) / 10 : null;
         const recordEntryPickerDiagnostics = ({ root, probe } = {}) => {
-            if (!entryDiagnosticRole) return;
+            if (!entryDiagnosticRole || !isDiagnosticSnapshotEnabled()) return;
             const materialReference = popover._wboDropdownMaterialReference || {};
             const shellStyle = getComputedStyle(root || popover);
             const listStyle = getComputedStyle(listEl);
@@ -653,7 +653,7 @@ export function attachGroupedSelectControl(
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
             rowQueue?.cancel();
-            rowQueue = createPickerRows(listEl, 30, multiple && role !== 'global' ? fitBookLabels : null, onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
+            rowQueue = createPickerRows(listEl, 24, multiple && role !== 'global' ? fitBookLabels : null, onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -909,7 +909,14 @@ export function attachGroupedSelectControl(
                 const pillBtn = target.closest('[data-pop-toggle-val]');
                 if (!pillBtn) return;
                 const val = pillBtn.getAttribute('data-pop-toggle-val') ?? '';
-                const opt = Array.from(selectEl.options).find((o) => o.value === val);
+                let opt = optByRealName.get(val) || null;
+                if (!opt || opt.value !== val) {
+                    const opts = selectEl.options;
+                    opt = null;
+                    for (let i = 0; i < opts.length; i++) {
+                        if (opts[i].value === val) { opt = opts[i]; break; }
+                    }
+                }
                 if (!opt) return;
                 const nextSel = !opt.selected;
                 opt.selected = nextSel;

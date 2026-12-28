@@ -815,7 +815,7 @@ test('mobile export config defers reads, warns on all mode and retains only the 
         const compact = modal.querySelector('[data-export-compact]');
         assert.equal(reads.length, 0);
         assert.equal(safe.checked, true);
-        assert.equal(compact.checked, true);
+        assert.equal(compact.checked, false);
         assert.equal(modal.querySelector('[data-batch-export-progress]').hidden, true);
         assert.equal(modal.querySelector('[data-export-batch-row]').hidden, false);
         assert.equal(modal.querySelector('[data-export-volume-row]').hidden, true);

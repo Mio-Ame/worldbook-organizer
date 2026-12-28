@@ -169,7 +169,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'host'
     liquidPalette: 'glacier',           // Independent glass material palette
     liquidCustomAccent: DEFAULT_LIQUID_CUSTOM_ACCENT,
-    uiStyle: 'classic',                 // 'classic' | 'liquid'
+    uiStyle: 'liquid',                  // 'classic' | 'liquid' (new users default to liquid; legacy configs without uiStyle stay classic)
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
@@ -406,7 +406,12 @@ export function normalizeSettings(raw) {
         merged.liquidPalette = DEFAULT_SETTINGS.liquidPalette;
     }
     merged.liquidCustomAccent = normalizeLiquidCustomAccent(merged.liquidCustomAccent);
-    if (!['classic', 'liquid'].includes(merged.uiStyle)) {
+    const isExistingLegacyConfig = Boolean(
+        raw && typeof raw === 'object' && Object.keys(raw).length > 0 && !Object.hasOwn(raw, 'uiStyle')
+    );
+    if (isExistingLegacyConfig) {
+        merged.uiStyle = 'classic';
+    } else if (!['classic', 'liquid'].includes(merged.uiStyle)) {
         merged.uiStyle = DEFAULT_SETTINGS.uiStyle;
     }
     if (!['auto', 'light', 'dark'].includes(merged.themeMode)) {

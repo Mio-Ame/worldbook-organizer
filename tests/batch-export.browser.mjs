@@ -58,7 +58,7 @@ try {
         assert.equal(await page.evaluate(()=>exportAudit.reads),0);
         const safe = page.locator('[data-export-mode="safe"]');
         assert.equal(await safe.isChecked(), width===390);
-        assert.equal(await page.locator('[data-export-compact]').isChecked(), width===390);
+        assert.equal(await page.locator('[data-export-compact]').isChecked(), false);
         assert.equal(await page.locator('[data-export-batch-size]').inputValue(),width===390?'30':'50');
         await page.locator('[data-export-mode="all"]').check();
         assert.equal(await page.locator('[data-export-risk]').isVisible(),true);

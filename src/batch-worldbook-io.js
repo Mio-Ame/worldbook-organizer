@@ -1876,7 +1876,7 @@ export async function exportBatchWorldbooks(bookNames, {
                         </div>
                     </div>
                     <label class="wbo-batch-export-toggle">
-                        <input type="checkbox" data-export-compact${lowMemory ? ' checked' : ''}>
+                        <input type="checkbox" data-export-compact>
                         <span class="wbo-batch-export-toggle-text">
                             <span class="wbo-batch-export-toggle-title">紧凑格式导出</span>
                             <span class="wbo-batch-export-toggle-desc">去除 JSON 缩进，更省内存且完全兼容酒馆导入</span>
