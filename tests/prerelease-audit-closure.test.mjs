@@ -110,7 +110,7 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
 
     // Part A: single-hue ambient luminance ladder, colored group borders, title/icon ink
     assert.match(css95, /--wbo-liquid-card-bg:\s*var\(--wbo-surface,\s*#f9f9f9\);/);
-    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(61,61,61,0\.105\);/);
+    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(15,23,42,0\.075\);/);
     assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,0\.85\);/);
     assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.10\);/);
     assert.match(css95, /color-mix\(in srgb, var\(--wbo-group-accent, var\(--wbo-liquid-accent\)\) 30%, var\(--wbo-liquid-card-border\)\)/);

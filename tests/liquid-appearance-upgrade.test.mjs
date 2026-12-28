@@ -10,6 +10,7 @@ import {
     DEFAULT_LIQUID_PRESET,
     DEFAULT_PANEL_CORNER_STYLE,
     LIQUID_MATERIAL_PRESETS,
+    LIQUID_PALETTES,
     deriveAmbientLiquidPalette,
     normalizeLiquidBlur,
     normalizeLiquidOpacity,
@@ -107,4 +108,49 @@ test('5. Responsive scrollbar policy (mobile hidden + edge fade, desktop 5px thi
     assert.match(baseCss, /@media\s*\(pointer:\s*coarse\),\s*\(hover:\s*none\)[\s\S]*?mask-image:\s*linear-gradient/);
     assert.match(baseCss, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)[\s\S]*?width:\s*5px;/);
     assert.match(wegBaseCss, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)[\s\S]*?width:\s*5px;/);
+});
+
+test('6. Round-2 7-item UI polish contracts (orbs, subtitles, seg track, flat fullscreen editor, ghost header, manager glass, WIMultiSelector clear)', () => {
+    const stitchCss = fs.readFileSync(path.join(ROOT, 'styles/90-stitch-dedup.css'), 'utf8');
+    const select2Css = fs.readFileSync(path.join(ROOT, 'styles/30-dropdown-select2.css'), 'utf8');
+
+    // 1. All LIQUID_PALETTES entries have valid hex darkBg and material cards render preset.desc
+    for (const p of LIQUID_PALETTES) {
+        assert.match(String(p.darkBg || ''), /^#[0-9a-fA-F]{6}$/, `${p.id} darkBg must be a valid hex color`);
+    }
+    assert.match(settingsJs, /esc\(preset\.desc\)/);
+    assert.doesNotMatch(settingsJs, /preset\.subtitle/);
+
+    // 2. Segmented track cascade conflict fixed & contrast tuned
+    assert.match(liquidCss, /:is\(\.wbo-tabs,\s*\.wbo-dedup-seg\):not\(\.has-seg-indicator\)/);
+    assert.match(liquidCss, /\.wbo-mode-group:not\(\.has-seg-indicator\)\s*>\s*button\.wbo-mode-chip/);
+    assert.match(liquidCss, /\.wbo-seg-track\.has-seg-indicator\s*>\s*button:is\(\.wbo-tab,\s*\.wbo-mode-chip,\s*\.wbo-tool-btn\)\s*\{[^}]*background:\s*transparent\s*!important;/);
+    assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#ffffff;/);
+
+    // 3. Range slider iOS progress fill & settings scroll bottom padding
+    assert.match(baseCss, /\.wbo-range-slider\s*\{[^}]*--wbo-slider-pct/);
+    assert.match(baseCss, /\.wbo-settings-font-surface\s+\.wbo-step-scroll\s*\{[^}]*padding-bottom:\s*max\(24px/);
+
+    // 4. Fullscreen editors flat canvas + topbar title ellipsis + stats no-shrink
+    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\.wbo-modal-title\s*\{[^}]*text-overflow:\s*ellipsis;/);
+    assert.match(baseCss, /\.wbo-fullscreen-editor-modal\s+\[data-fse-stats\]\s*\{[^}]*flex-shrink:\s*0;/);
+    assert.match(baseCss, /\.wbo-fse-body\s*\{[^}]*padding:\s*0\s*!important;/);
+    assert.match(baseCss, /\.wbo-fse-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
+    assert.match(stitchCss, /\.wbo-stitch-fs-textarea\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;/);
+    assert.match(liquidCss, /\.wbo-fullscreen-editor-modal,\s*\.wbo-stitch-fs-modal\)\s*textarea:is\(\.wbo-fse-textarea,\s*\.wbo-stitch-fs-textarea\)/);
+
+    // 5. Ghost header icon buttons in base & liquid CSS + no vertical close divider
+    assert.match(baseCss, /\.wbo-modal-header\s+\.wbo-mgr-floating-tools-btn\s*\{[^}]*background:\s*transparent\s*!important;/);
+    assert.doesNotMatch(baseCss, /\.wbo-modal-close:not\(:first-child\)::before/);
+    assert.doesNotMatch(stitchCss, /\.wbo-stitch-fs-close:not\(:first-child\)::before/);
+    assert.match(liquidCss, /button\.wbo-modal-settings-btn,\s*button\.wbo-modal-fullscreen-btn/);
+
+    // 6. Redundant mainPanelGlass UI toggle removed & Layer 4 manager glass unlocked
+    assert.doesNotMatch(settingsJs, /data-setting="mainPanelGlass"/);
+    assert.doesNotMatch(liquidCss, /\[data-wbo-manager-glass\]/);
+
+    // 7. #WIMultiSelector clear button pinned top-right + right padding + choice max-width
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s*\{[^}]*padding-right:\s*32px\s*!important;/);
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__choice\s*\{[^}]*max-width:\s*100%;/);
+    assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__clear\s*\{[^}]*top:\s*6px\s*!important;[^}]*right:\s*6px\s*!important;[^}]*transform:\s*none\s*!important;/);
 });

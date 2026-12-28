@@ -119,8 +119,8 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
     const css95 = read('styles/95-ui-liquid.css');
     const css96 = read('styles/96-entry-groups-liquid.css');
 
-    // No-blur anti-bleed (0.98) including manager-glass-off, touch, no-blur, iOS WKWebView
-    assert.match(css95, /\.wbo-modal\.wbo-ui-liquid\.wbo-manager-modal:not\(\[data-wbo-manager-glass\]\)/);
+    // Main manager panel directly follows material preset (no redundant [data-wbo-manager-glass] gate); touch/no-blur/iOS keep 0.98
+    assert.doesNotMatch(css95, /\.wbo-modal\.wbo-ui-liquid\.wbo-manager-modal:not\(\[data-wbo-manager-glass\]\)/);
     assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*--wbo-liquid-shell-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\) 98%, transparent\)/);
     assert.match(css96, /@supports \(-webkit-touch-callout: none\)[\s\S]*--weg-liq-shell-bg:\s*color-mix\(in srgb, var\(--weg-liq-canvas-base\) 98%, transparent\)/);
 

@@ -3311,10 +3311,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-fs-shell {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     flex: 1 1 auto;
     min-height: 0;
-    padding: 10px;
+    padding: 0;
     box-sizing: border-box;
     color: var(--wbo-st-fg);
 }
@@ -3327,28 +3327,12 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
-    margin-inline-start: 12px !important;
-}
-
-.wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child)::before {
-    content: '';
-    position: absolute;
-    inset-inline-start: -8px;
-    top: 50%;
-    width: 1px;
-    height: 14px;
-    transform: translateY(-50%);
-    background: color-mix(in srgb, var(--wbo-st-fg, var(--wbo-fg)) 18%, transparent);
-    pointer-events: none;
+    margin-inline-start: 4px !important;
 }
 
 @media (max-width: 767px), (pointer: coarse) {
     .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child) {
-        margin-inline-start: 14px !important;
-    }
-
-    .wbo-stitch-fs-actions > .wbo-stitch-fs-close:not(:first-child)::before {
-        inset-inline-start: -9px;
+        margin-inline-start: 6px !important;
     }
 }
 
@@ -3365,8 +3349,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-stitch-fs-shell {
-        padding: 6px;
-        padding-bottom: max(6px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
+        padding: 0;
+        padding-bottom: max(0px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
 }
 
@@ -3376,9 +3360,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     justify-content: space-between;
     gap: 10px;
     flex: 0 0 auto;
-    padding: 6px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-border, #D4D3CE);
+    padding: 8px 12px;
+    border-radius: 0;
+    border: 0;
+    border-bottom: 1px solid var(--wbo-st-border, #D4D3CE);
     background: var(--wbo-st-card-on, #F8F8F6);
 }
 
@@ -3403,14 +3388,15 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 1 1 auto;
     min-height: 0;
     width: 100%;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-st-border, #D4D3CE);
-    background: var(--wbo-st-card-on, #F8F8F6);
+    border-radius: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
     color: var(--wbo-st-fg, #1E2024);
     font-family: inherit;
     font-size: 13.5px;
     line-height: 1.65;
-    padding: 10px 12px;
+    padding: 14px 16px !important;
     resize: none;
     outline: none;
     box-sizing: border-box;

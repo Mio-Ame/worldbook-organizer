@@ -139,7 +139,7 @@ test('P2-7: settings modal uses pure-CSS Toggle switches, widescreen max-width, 
     assert.match(base, /\.wbo-modal\.wbo-settings-font-surface \.wbo-header-tool-toggles \.wbo-check-line input\[type="checkbox"\]\[data-header-tool-toggle\]:not\(\[hidden\]\):checked::after\s*\{[^}]*translate\(10px, -50%\)/);
     assert.match(base, /--wbo-track-off/);
     assert.match(base, /--wbo-track-on/);
-    assert.match(settingsJs, /<input type="checkbox" data-setting="mainPanelGlass">/);
+    assert.doesNotMatch(settingsJs, /<input type="checkbox" data-setting="mainPanelGlass">/);
     assert.match(settingsJs, /<input type="checkbox" data-entry-native-button>/);
     assert.match(settingsJs, /<input type="checkbox" data-header-tool-toggle="organize">/);
     assert.match(settingsJs, /<select class="wbo-select" data-setting-select="enhancedScriptMode">/);

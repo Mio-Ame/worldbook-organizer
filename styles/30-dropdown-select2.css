@@ -1843,12 +1843,17 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
 /* 267: broad host button/textarea rules must not paint the global Select2 trigger controls. */
 #WIMultiSelector .select2-selection--multiple {
     position: relative !important;
+    padding-right: 32px !important;
+}
+#WIMultiSelector .select2-selection--multiple .select2-selection__choice {
+    max-width: 100%;
+    box-sizing: border-box;
 }
 #WIMultiSelector .select2-selection--multiple .select2-selection__clear {
     position: absolute !important;
-    top: 50% !important;
-    right: 5px !important;
-    transform: translateY(-50%) !important;
+    top: 6px !important;
+    right: 6px !important;
+    transform: none !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
