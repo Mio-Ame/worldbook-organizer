@@ -1,3 +1,4 @@
+import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-text-editor.js';
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
@@ -1083,7 +1084,6 @@ export function createEntryView(panel, {
         panelEl.innerHTML = `
         <div class="weg-acc-state-box">
             <span>正在读取条目 #${esc(uid)}…</span>
-            <button type="button" class="weg-btn weg-btn-subtle weg-acc-mini-btn" data-weg-acc-action="collapse">收起</button>
         </div>
     `;
         panelEl.querySelector('[data-weg-acc-action="collapse"]')?.addEventListener('click', () => {
@@ -1095,7 +1095,6 @@ export function createEntryView(panel, {
         panelEl.innerHTML = `
         <div class="weg-acc-state-box is-error">
             <span>${esc(errorMsg || '读取条目失败')}</span>
-            <button type="button" class="weg-btn weg-btn-subtle weg-acc-mini-btn" data-weg-acc-action="collapse">收起</button>
         </div>
     `;
         panelEl.querySelector('[data-weg-acc-action="collapse"]')?.addEventListener('click', () => {
@@ -1372,6 +1371,7 @@ export function createEntryView(panel, {
                             <button type="button" class="weg-size-seg-btn${heightSize === 'M' ? ' is-active' : ''}" data-weg-acc-height="M" aria-pressed="${heightSize === 'M' ? 'true' : 'false'}" title="标准高度">M</button>
                             <button type="button" class="weg-size-seg-btn${heightSize === 'L' ? ' is-active' : ''}" data-weg-acc-height="L" aria-pressed="${heightSize === 'L' ? 'true' : 'false'}" title="加高视图">L</button>
                         </div>
+                        <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑正文" aria-label="全屏编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
                         <span class="weg-acc-counter" data-weg-acc-field="counter">${contentText.length} 字 · ≈ ${estimateEntryTokens(contentText)} tokens</span>
                     </div>
                 </div>
@@ -1402,7 +1402,6 @@ export function createEntryView(panel, {
                 <span class="weg-acc-status" data-weg-acc-field="status"></span>
                 <div class="weg-acc-action-btns">
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">跳原生定位</button>
-                    <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="collapse">收起</button>
                     <button type="button" class="weg-btn weg-btn-primary" data-weg-acc-action="save">保存</button>
                 </div>
             </div>
@@ -1604,6 +1603,19 @@ export function createEntryView(panel, {
             }
             const ok = await copyTextToClipboard(contentArea.value);
             showToast(ok ? 'success' : 'warning', ok ? '已复制条目正文' : '复制失败，请手动全选复制');
+        });
+        panelEl.querySelector('[data-weg-acc-action="fullscreen"]')?.addEventListener('click', () => {
+            openFullscreenTextEditor({
+                title: (commentInput?.value || '全屏编辑正文').trim() || '全屏编辑正文',
+                value: contentArea?.value ?? '',
+                mono: Boolean(contentArea?.classList.contains('is-monospace')),
+                formatStats: (txt) => `${String(txt ?? '').length} 字 · ≈ ${estimateEntryTokens(String(txt ?? ''))} tokens`,
+                onApply: (nextVal) => {
+                    if (!contentArea) return;
+                    contentArea.value = nextVal;
+                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                },
+            });
         });
 
         enabledSwitch?.addEventListener('click', () => {

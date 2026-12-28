@@ -986,15 +986,18 @@
     }
     .wbo-acc-toolbar-right {
         width: 100%;
-        flex-wrap: nowrap;
-        justify-content: space-between;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 4px;
     }
     .wbo-acc-toolbar-right > .wbo-btn-pair {
         flex: 0 0 auto;
     }
     .wbo-acc-toolbar-right > [data-acc-copy],
-    .wbo-acc-toolbar-right > [data-acc-find-toggle] {
-        flex: 1 1 0;
+    .wbo-acc-toolbar-right > [data-acc-find-toggle],
+    .wbo-acc-toolbar-right > [data-acc-mono] {
+        flex: 0 1 auto;
+        white-space: nowrap;
     }
     .wbo-acc-editor-footer {
         display: grid;
@@ -1002,8 +1005,9 @@
         gap: 8px;
     }
     .wbo-acc-footer-tools {
-        display: grid;
-        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
         gap: 5px;
         width: 100%;
     }

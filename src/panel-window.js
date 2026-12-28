@@ -887,8 +887,10 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
         } catch { /* ignore */ }
     };
     globalThis.addEventListener?.('resize', sync, { passive: true });
+    globalThis.addEventListener?.('orientationchange', sync, { passive: true });
     return () => {
         globalThis.removeEventListener?.('resize', sync);
+        globalThis.removeEventListener?.('orientationchange', sync);
     };
 }
 

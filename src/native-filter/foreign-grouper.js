@@ -491,7 +491,7 @@ function styleEmpty(el) {
         'width:100%',
         'padding:6px 8px',
         'margin:0',
-        'font-size:12px',
+        'font-size:var(--wbo-fs-sm, 12px)',
         'line-height:1.5',
         'opacity:0.7',
         'pointer-events:none',

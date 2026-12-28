@@ -20,6 +20,7 @@
     --wbo-r-window: var(--wbo-radius-xl);
     --wbo-r-card: var(--wbo-radius-md);
     --wbo-r-control: var(--wbo-radius-sm);
+    --wbo-fs-lg: 15px;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
     --wbo-fs-xs: 11.5px;
@@ -2291,7 +2292,7 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
 .wbo-modal {
     position: relative;
     width: min(480px, 100%);
-    min-width: 340px;
+    min-width: min(320px, calc(100vw - 16px));
     min-height: 280px;
     max-height: min(86svh, calc(100vh - 28px));
     display: flex;
@@ -3862,5 +3863,138 @@ body.no-blur :is(
     .wbo-db-memory-book-name {
         padding: 9px 10px;
         font-size: 12.5px;
+    }
+}
+
+/* === Batch 2 Charter Alignment: Fullscreen Text Editor, Compact Toolbox Discoverability, Touch Targets & Canonical iOS 16px === */
+.wbo-modal-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wbo-acc-expand-btn,
+.weg-acc-expand-btn {
+    padding: 0 7px !important;
+    min-width: 28px;
+}
+
+.wbo-fullscreen-editor-modal {
+    width: min(920px, calc(100vw - 24px)) !important;
+    height: min(86vh, calc(100vh - 24px)) !important;
+    max-width: calc(100vw - 16px) !important;
+}
+
+.wbo-fse-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 10px 12px !important;
+}
+
+.wbo-fse-textarea {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 240px;
+    resize: none;
+    line-height: 1.55;
+}
+
+.wbo-fse-textarea.is-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.wbo-fse-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* Compact toolbox persistent capsule cue & first-time onboarding bubble (A.2) */
+.wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]),
+.wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn:not([hidden]) {
+    position: relative;
+    width: auto !important;
+    padding: 0 9px !important;
+    gap: 4px;
+    border-radius: var(--wbo-radius-pill) !important;
+    border: 1px solid var(--wbo-border-strong) !important;
+    background: var(--wbo-surface) !important;
+}
+
+.wbo-mgr-tools-pill-label {
+    font-size: var(--wbo-fs-xs, 11.5px);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.wbo-mgr-tools-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--wbo-accent, #2563a8);
+    flex-shrink: 0;
+}
+
+@container plugin-win (max-width: 359px) {
+    .wbo-mgr-tools-pill-label {
+        display: none;
+    }
+    .wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]) {
+        padding: 0 7px !important;
+    }
+}
+
+.wbo-mgr-tools-onboard-tip {
+    position: absolute;
+    top: 44px;
+    right: 12px;
+    z-index: 40;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--wbo-radius-md);
+    border: 1px solid var(--wbo-border-strong);
+    background: var(--wbo-bg);
+    color: var(--wbo-fg);
+    font-size: var(--wbo-fs-xs, 11.5px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+}
+
+.wbo-mgr-tools-tip-close {
+    border: 0;
+    background: transparent;
+    color: var(--wbo-fg-muted);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 2px 4px;
+}
+
+/* iPad portrait/landscape adaptive widths & coarse pointer >= 36px touch targets (B.2) */
+@media (min-width: 768px) and (max-width: 1024px) {
+    .wbo-modal.is-wide:not(.is-resized):not([data-wbo-desktop-window]) {
+        width: min(720px, calc(100vw - 32px));
+    }
+}
+
+@media (pointer: coarse) {
+    .wbo-modal .wbo-icon-btn,
+    .wbo-modal .wbo-acc-mini-btn,
+    .wbo-modal .wbo-group-actions .wbo-icon-btn,
+    .weg-modal .weg-icon-btn {
+        min-width: 36px !important;
+        min-height: 36px !important;
+    }
+}
+
+/* Canonical single iOS 16px anti-zoom guard at stylesheet bottom (B.1) */
+@supports (-webkit-touch-callout: none) {
+    .wbo-modal :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select),
+    .weg-modal :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select) {
+        font-size: 16px !important;
     }
 }

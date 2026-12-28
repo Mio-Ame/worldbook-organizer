@@ -1,3 +1,4 @@
+import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
 /**
  * Worldbook Organizer — Shared Multi-Open Accordion Entry List & Inline Editor.
  *
@@ -510,8 +511,8 @@ export function mountEntryAccordion(
                         <div class="wbo-acc-toolbar-left">
                             <span class="wbo-label">条目正文</span>
                             <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
-                            <button type="button" class="wbo-btn wbo-acc-mini-btn${initialTall ? ' is-active' : ''}" data-acc-tall aria-pressed="${initialTall ? 'true' : 'false'}" title="${initialTall ? '恢复默认编辑区高度' : '加高编辑区以便阅读和修改长文本'}">
-                                ${wboIcon('move-vertical', 12)}<span>${initialTall ? '默认' : '加高'}</span>
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑正文" aria-label="全屏编辑正文">
+                                ${FULLSCREEN_EXPAND_SVG}
                             </button>
                         </div>
                         <div class="wbo-acc-toolbar-right">
@@ -611,7 +612,6 @@ export function mountEntryAccordion(
                         </button>
                     </div>
                     <span class="wbo-btn-pair wbo-acc-footer-primary">
-                        <button type="button" class="wbo-btn" data-acc-collapse>收起</button>
                         <button type="button" class="wbo-btn" data-acc-save>保存</button>
                     </span>
                 </div>
@@ -935,6 +935,19 @@ export function mountEntryAccordion(
                 statusEl.className = `wbo-acc-save-status${copied ? ' is-success' : ' is-error'}`;
             }
             showToast(copied ? 'success' : 'warning', copied ? '已复制条目正文' : '剪贴板受限，请手动全选复制');
+        });
+        slotEl.querySelector('[data-acc-fullscreen]')?.addEventListener('click', () => {
+            openFullscreenTextEditor({
+                title: (commentInput?.value || entry.comment || '全屏编辑正文').trim() || '全屏编辑正文',
+                value: contentArea?.value ?? '',
+                mono: Boolean(contentArea?.classList.contains('is-mono')),
+                formatStats: formatContentStats,
+                onApply: (nextVal) => {
+                    if (!contentArea) return;
+                    contentArea.value = nextVal;
+                    contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                },
+            });
         });
 
         if (findInput instanceof HTMLInputElement) {
