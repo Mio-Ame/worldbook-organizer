@@ -622,9 +622,11 @@ export function installMockNativeFilterDom({ innerWidth = 390, innerHeight = 844
             return this.isConnected ? [this.getBoundingClientRect()] : [];
         }
         addEventListener(type, fn, opts) {
+            if (opts?.signal?.aborted) return;
             const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
             if (!this._listeners.has(type)) this._listeners.set(type, []);
             this._listeners.get(type).push({ fn, capture });
+            opts?.signal?.addEventListener('abort', () => this.removeEventListener(type, fn, capture), { once: true });
         }
         removeEventListener(type, fn, opts) {
             const capture = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);

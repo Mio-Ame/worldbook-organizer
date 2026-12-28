@@ -5,7 +5,7 @@
  * Extracted from src/native-filter.js with behavior preserved.
  */
 import { isLowMemMobile } from '../core/env.js';
-import { bindControlTaps, createPillRenderer, pillRestoreTask } from './picker-controls.js';
+import { bindControlTaps, createListScrollGuard, createPillRenderer, pillRestoreTask } from './picker-controls.js';
 import { createPickerRows } from './picker-rows.js';
 import {
     SPECIAL_GROUPS,
@@ -1038,14 +1038,14 @@ export function openMobileEditorPickerSheet() {
 
     popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
 
-    const handleControlClick = bindControlTaps(document, pillsEl, listEl, button => {
-        if (button.dataset.mpPill != null) switchPill(button);
-        else if (!listMovedDuringGesture) toggleSection(button);
-    }, hostDialogLifecycle.signal, overlay);
-    pillsEl?.addEventListener('click', ev => {
-        const btn = ev.target.closest?.('[data-mp-pill]');
-        if (btn) handleControlClick(ev, btn);
-    });
+    const dragged = createListScrollGuard(listEl, hostDialogLifecycle.signal);
+    bindControlTaps(document, pillsEl, listEl, (button, action) => {
+        if (action === 'pin') togglePin(button);
+        else if (action === 'val') selectBook(button);
+        else if (action === 'toggle') toggleSection(button);
+        else if (action === 'pill') switchPill(button);
+    }, hostDialogLifecycle.signal, { dragged });
+
     function switchPill(btn) {
         saveViewScrollNow();
         const gid = btn.getAttribute('data-mp-pill') || SPECIAL_GROUPS.ALL;
@@ -1083,20 +1083,6 @@ export function openMobileEditorPickerSheet() {
             viewScrollTimer = null;
             saveViewScrollNow();
         }, 150);
-    }, { passive: true });
-
-    // Track touch/pointer scroll distance so swiping through a long list NEVER accidentally selects an item
-    let listPointerStart = null;
-    let listMovedDuringGesture = false;
-    listEl?.addEventListener('pointerdown', (ev) => {
-        listPointerStart = { x: ev.clientX, y: ev.clientY };
-        listMovedDuringGesture = false;
-    }, { passive: true });
-    listEl?.addEventListener('pointermove', (ev) => {
-        if (!listPointerStart) return;
-        if (Math.hypot(ev.clientX - listPointerStart.x, ev.clientY - listPointerStart.y) > 8) {
-            listMovedDuringGesture = true;
-        }
     }, { passive: true });
 
     function toggleSection(toggleBtn) {
@@ -1224,104 +1210,90 @@ export function openMobileEditorPickerSheet() {
         return;
     }
 
-    listEl?.addEventListener('click', (ev) => {
-        if (listMovedDuringGesture) {
-            listMovedDuringGesture = false;
-            return;
-        }
-        const target = ev.target instanceof Element ? ev.target : null;
-        if (!target) return;
-        const pinBtn = target.closest('[data-mp-pin]');
-        if (pinBtn) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            const pinWorld = pinBtn.getAttribute('data-mp-pin') || '';
-            if (pinWorld) {
-                const nextPinned = toggleWorldPinFromNative(pinWorld);
-                for (const b of bareBooks) {
-                    if (b.realName === pinWorld) b.isPinned = nextPinned;
-                }
-                for (const sec of sections) {
-                    for (const b of sec.books) {
-                        if (b.realName === pinWorld) {
-                            b.isPinned = nextPinned;
-                            dirtySections.add(sec);
-                        }
+    function togglePin(pinBtn) {
+        const pinWorld = pinBtn.getAttribute('data-mp-pin') || '';
+        if (pinWorld) {
+            const nextPinned = toggleWorldPinFromNative(pinWorld);
+            for (const b of bareBooks) {
+                if (b.realName === pinWorld) b.isPinned = nextPinned;
+            }
+            for (const sec of sections) {
+                for (const b of sec.books) {
+                    if (b.realName === pinWorld) {
+                        b.isPinned = nextPinned;
+                        dirtySections.add(sec);
                     }
                 }
-                const favoritesHead = listEl.querySelector(`[data-mp-toggle="${SPECIAL_GROUPS.PINNED}"]`);
-                const favoritesSec = favoritesHead?.closest('.wbo-mp-sec');
-                const favoritesExpanded = Boolean(favoritesSec && !favoritesSec.classList.contains('is-collapsed')
-                    && favoritesHead.getAttribute('aria-expanded') !== 'false');
-                if (activePillId !== SPECIAL_GROUPS.PINNED && !favoritesExpanded) {
-                    for (const btn of listEl.querySelectorAll('[data-mp-pin]')) {
-                        if (btn.getAttribute('data-mp-pin') !== pinWorld) continue;
-                        btn.classList.toggle('is-pinned', nextPinned);
-                        btn.title = nextPinned ? '\u53d6\u6d88\u6536\u85cf' : '\u6536\u85cf\u4e16\u754c\u4e66';
-                        btn.setAttribute('aria-pressed', String(nextPinned));
-                        btn.querySelector('svg')?.setAttribute('fill', nextPinned ? 'currentColor' : 'none');
-                    }
-                    if (favoritesHead) {
-                        const mobileGlobalNames = new Set(getMobileGlobalBooks().map((b) => b.realName));
-                        const pinnedCount = getPinnedBooks().filter((b) => !mobileGlobalNames.has(b.realName)).length;
-                        const countEl = favoritesHead.querySelector('.wbo-group-count');
-                        if (countEl) countEl.textContent = String(pinnedCount);
-                    }
-                    renderPills({ refreshSurface: false });
-                    restorePillBarNextFrame();
-                    return;
+            }
+            const favoritesHead = listEl.querySelector(`[data-mp-toggle="${SPECIAL_GROUPS.PINNED}"]`);
+            const favoritesSec = favoritesHead?.closest('.wbo-mp-sec');
+            const favoritesExpanded = Boolean(favoritesSec && !favoritesSec.classList.contains('is-collapsed')
+                && favoritesHead.getAttribute('aria-expanded') !== 'false');
+            if (activePillId !== SPECIAL_GROUPS.PINNED && !favoritesExpanded) {
+                for (const btn of listEl.querySelectorAll('[data-mp-pin]')) {
+                    if (btn.getAttribute('data-mp-pin') !== pinWorld) continue;
+                    btn.classList.toggle('is-pinned', nextPinned);
+                    btn.title = nextPinned ? '\u53d6\u6d88\u6536\u85cf' : '\u6536\u85cf\u4e16\u754c\u4e66';
+                    btn.setAttribute('aria-pressed', String(nextPinned));
+                    btn.querySelector('svg')?.setAttribute('fill', nextPinned ? 'currentColor' : 'none');
                 }
-                const prevTop = listEl.scrollTop;
-                renderPills();
+                if (favoritesHead) {
+                    const mobileGlobalNames = new Set(getMobileGlobalBooks().map((b) => b.realName));
+                    const pinnedCount = getPinnedBooks().filter((b) => !mobileGlobalNames.has(b.realName)).length;
+                    const countEl = favoritesHead.querySelector('.wbo-group-count');
+                    if (countEl) countEl.textContent = String(pinnedCount);
+                }
+                renderPills({ refreshSurface: false });
                 restorePillBarNextFrame();
-                saveViewScrollNow();
-                renderList();
-                listEl.scrollTop = prevTop;
-                listEl._wboSyncStickyHeadOcclusionNow?.();
+                return;
             }
-            return;
+            const prevTop = listEl.scrollTop;
+            renderPills();
+            restorePillBarNextFrame();
+            saveViewScrollNow();
+            renderList();
+            listEl.scrollTop = prevTop;
+            listEl._wboSyncStickyHeadOcclusionNow?.();
         }
-        const toggleBtn = target.closest('[data-mp-toggle]');
-        if (toggleBtn) return handleControlClick(ev, toggleBtn);
-        const rowBtn = target.closest('[data-mp-val]');
-        if (rowBtn) {
-            const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
-            let val = rowBtn.getAttribute('data-mp-val') ?? '';
-            if (realName) {
-                const liveMap = getLiveWorldIndexMap();
-                if (liveMap.size > 0 && !liveMap.has(realName)) {
-                    setCurrentlyEditingWorld(null);
-                    setPendingClearedEditingWorld(false);
-                    val = '';
-                    const prevApplying = _isApplying;
-                    setIsApplying(true);
-                    try {
-                        syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
-                    } finally {
-                        _editorSelectObserver?.takeRecords();
-                        setIsApplying(prevApplying);
-                    }
+    }
+
+    function selectBook(rowBtn) {
+        const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
+        let val = rowBtn.getAttribute('data-mp-val') ?? '';
+        if (realName) {
+            const liveMap = getLiveWorldIndexMap();
+            if (liveMap.size > 0 && !liveMap.has(realName)) {
+                setCurrentlyEditingWorld(null);
+                setPendingClearedEditingWorld(false);
+                val = '';
+                const prevApplying = _isApplying;
+                setIsApplying(true);
+                try {
+                    syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
+                } finally {
+                    _editorSelectObserver?.takeRecords();
+                    setIsApplying(prevApplying);
+                }
+            } else {
+                ensureEditorOptionAttached(realName);
+                if (liveMap.size > 0 && liveMap.has(realName)) {
+                    val = liveMap.get(realName) ?? '';
                 } else {
-                    ensureEditorOptionAttached(realName);
-                    if (liveMap.size > 0 && liveMap.has(realName)) {
-                        val = liveMap.get(realName) ?? '';
+                    const cachedVal = optValueByRealName.get(realName);
+                    if (cachedVal !== undefined && cachedVal !== '') {
+                        val = cachedVal;
                     } else {
-                        const cachedVal = optValueByRealName.get(realName);
-                        if (cachedVal !== undefined && cachedVal !== '') {
-                            val = cachedVal;
-                        } else {
-                            const liveOpt = Array.from(selectEl.options || selectEl.querySelectorAll('option')).find(
-                                (opt) => opt.value !== '' && (opt.textContent || '').trim() === realName,
-                            );
-                            if (liveOpt) val = liveOpt.value;
-                        }
+                        const liveOpt = Array.from(selectEl.options || selectEl.querySelectorAll('option')).find(
+                            (opt) => opt.value !== '' && (opt.textContent || '').trim() === realName,
+                        );
+                        if (liveOpt) val = liveOpt.value;
                     }
                 }
             }
-            if (val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
-            selectOptionValue(val);
         }
-    });
+        if (val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
+        selectOptionValue(val);
+    }
 
     if (searchInput instanceof HTMLInputElement) {
         searchInput.addEventListener('focus', () => {

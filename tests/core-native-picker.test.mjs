@@ -5,6 +5,7 @@
  * this file are unchanged, and the shared helpers live in ./core-prelude.mjs.
  */
 import test from 'node:test';
+import { isPhoneLike } from '../src/core/env.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { classifyWorldbooks, installMockNativeFilterDom, normalizeSettings, readPanelSource, readStyleSource } from './core-prelude.mjs';
@@ -472,6 +473,10 @@ test('R6.1 toggle-closing #wbo-mobile-editor-trigger cleans up window/visualView
         const trigger = dom.doc.getElementById('wbo-mobile-editor-trigger');
         assert.ok(trigger);
 
+        // The plugin-wide device cache outlives an individual overlay.
+        isPhoneLike();
+        const baseResize = new Set(dom.winListeners.get('resize'));
+        const baseOrientation = new Set(dom.winListeners.get('orientationchange'));
         const basePointerDownCount = (dom.doc.documentElement._listeners.get('pointerdown') || []).length;
         const baseObserverCount = dom.observerInstances.length;
 
@@ -480,11 +485,11 @@ test('R6.1 toggle-closing #wbo-mobile-editor-trigger cleans up window/visualView
         const overlay = dom.doc.getElementById('wbo-mobile-picker-overlay');
         assert.ok(overlay && overlay.isConnected);
         assert.equal(trigger.classList.contains('is-open'), true);
-        assert.equal(dom.winListeners.get('resize')?.size || 0, 1);
-        assert.equal(dom.winListeners.get('orientationchange')?.size || 0, 1);
+        assert.equal(dom.winListeners.get('resize').size, baseResize.size + 1);
+        assert.equal(dom.winListeners.get('orientationchange').size, baseOrientation.size + 1);
         assert.equal(dom.vvListeners.get('resize')?.size || 0, 1);
         assert.equal(dom.vvListeners.get('scroll')?.size || 0, 1);
-        assert.equal((dom.doc.documentElement._listeners.get('pointerdown') || []).length, basePointerDownCount + 1);
+        assert.equal((dom.doc.documentElement._listeners.get('pointerdown') || []).length, basePointerDownCount + 2, 'dismissal and multi-touch tracking');
         const wiObs = dom.observerInstances[baseObserverCount];
         assert.equal(wiObs?.target, wiDrawer);
 
@@ -492,8 +497,8 @@ test('R6.1 toggle-closing #wbo-mobile-editor-trigger cleans up window/visualView
         trigger.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
         assert.equal(overlay.isConnected, false, 'toggle click must remove overlay');
         assert.equal(trigger.classList.contains('is-open'), false, 'toggle click must clear is-open');
-        assert.equal(dom.winListeners.get('resize')?.size || 0, 0, 'window resize listener must be removed on toggle close');
-        assert.equal(dom.winListeners.get('orientationchange')?.size || 0, 0, 'window orientationchange listener must be removed on toggle close');
+        assert.deepEqual(dom.winListeners.get('resize'), baseResize, 'window resize listener must be removed on toggle close');
+        assert.deepEqual(dom.winListeners.get('orientationchange'), baseOrientation, 'window orientationchange listener must be removed on toggle close');
         assert.equal(dom.vvListeners.get('resize')?.size || 0, 0, 'visualViewport resize listener must be removed on toggle close');
         assert.equal(dom.vvListeners.get('scroll')?.size || 0, 0, 'visualViewport scroll listener must be removed on toggle close');
         assert.equal((dom.doc.documentElement._listeners.get('pointerdown') || []).length, basePointerDownCount, 'document pointerdown listener must be removed on toggle close');
@@ -502,6 +507,8 @@ test('R6.1 toggle-closing #wbo-mobile-editor-trigger cleans up window/visualView
         nativeMod.teardownNativeFilters();
         dom.restore();
     }
+    assert.equal(dom.winListeners.get('resize').size, 0);
+    assert.equal(dom.winListeners.get('orientationchange').size, 0);
 });
 
 test('R6.2 .wbo-mp-backdrop pointerdown over trigger rect suppresses trailing click reopen on both #wbo-mobile-editor-trigger and .wbo-popup-select-trigger', async () => {
@@ -738,7 +745,9 @@ test('grouped-select-control closePopover always removes the full-screen backdro
     const classes = new Set(['is-open']);
     const attrs = new Map([['aria-expanded', 'true']]);
     const overlay = { isConnected: true, remove() { overlayRemoved += 1; } };
+    const popoverLifecycle = new AbortController();
     const ctx = vm.createContext({
+        popoverLifecycle,
         openOverlay: overlay,
         captureEntryPickerOnClose: null,
         diagnosticRole: null,
@@ -759,6 +768,8 @@ test('grouped-select-control closePopover always removes the full-screen backdro
     });
     vm.runInContext(`${source.slice(start, end)}\nglobalThis.closePopover = closePopover;`, ctx);
     assert.throws(() => ctx.closePopover(), /boom during dismiss teardown/);
+    assert.equal(popoverLifecycle.signal.aborted, true);
+    assert.equal(ctx.popoverLifecycle, null);
     assert.equal(overlayRemoved, 1, 'backdrop must be removed even when removeGlobalDismiss throws');
     assert.equal(classes.has('is-open'), false);
     assert.equal(attrs.get('aria-expanded'), 'false');

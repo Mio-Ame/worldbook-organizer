@@ -13,8 +13,13 @@ const managerCss = fs.readFileSync(new URL('../styles/20-manager-lists.css', imp
 
 test('Round 6 #1: in-panel grouped-select syncs native bindControlTaps, in-place pill renderer, and rendered collapsed-state toggle', () => {
     assert.match(pickerControls, /\[data-mp-pill\],\s*\[data-pop-pill\]/);
-    assert.match(pickerControls, /\[data-mp-pill\],\s*\[data-mp-toggle\],\s*\[data-pop-pill\],\s*\[data-pop-toggle\]/);
-    assert.match(groupedSelect, /import\s*\{\s*bindControlTaps,\s*createPillRenderer\s*\}\s*from\s*'\.\/picker-controls\.js'/);
+    for (const prefix of ['mp', 'pop']) {
+        for (const action of ['pill', 'toggle', 'val', 'pin']) {
+            assert.ok(pickerControls.includes(`[data-${prefix}-${action}]`));
+        }
+    }
+    assert.match(groupedSelect, /import\s*\{\s*bindControlTaps,\s*createListScrollGuard,\s*createPillRenderer,\s*groupedPickerTargets\s*\}\s*from\s*'\.\/picker-controls\.js'/);
+    assert.match(groupedSelect, /bindControlTaps\(document, pillsEl, listEl, activateControl, signal, \{ targets: groupedPickerTargets, dragged \}\)/);
     assert.match(groupedSelect, /secEl\.classList\.contains\('is-collapsed'\)/);
     assert.doesNotMatch(groupedSelect, /const willCollapse = !localCollapsed\[gid\];/);
     assert.doesNotMatch(groupedSelect, /if \(panelRoot && activePillId === gid/);

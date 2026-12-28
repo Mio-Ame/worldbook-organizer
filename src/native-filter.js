@@ -223,6 +223,8 @@ import {
     readDropdownGroupFold,
     toggleDropdownGroupCollapsed,
 } from './native-filter/fold-state.js';
+import { disposePhoneLike } from './core/env.js';
+import { clearPickerGhostClickGuards } from './native-filter/picker-controls.js';
 import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
 import { hasPendingEditorSelection, openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import {
@@ -4059,6 +4061,7 @@ export function stopNativeObservers() {
  * (used on extension disable / clean).
  */
 export function teardownNativeFilters() {
+    clearPickerGhostClickGuards();
     editorStructurePending = false;
     document.querySelectorAll('.wbo-inactive-editor-select2, .wbo-editor-select2-backed')
         .forEach((element) => element.classList.remove('wbo-inactive-editor-select2', 'wbo-editor-select2-backed'));
@@ -4124,6 +4127,8 @@ export function teardownNativeFilters() {
         setLatestClassification(null);
         setLatestSettings(null);
         setIsApplying(false);
+        // Opening a picker can lazily install the viewport cache listeners.
+        disposePhoneLike();
     }
 }
 

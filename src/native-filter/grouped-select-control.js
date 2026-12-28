@@ -41,7 +41,7 @@ import {
 } from './runtime-state.js';
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
-import { bindControlTaps, createPillRenderer } from './picker-controls.js';
+import { bindControlTaps, createListScrollGuard, createPillRenderer, groupedPickerTargets } from './picker-controls.js';
 import { bindDropdownPillsExpansion, fitBookLabels, installCharacterFitQueue, isDiagnosticSnapshotEnabled, syncMobileEditorCharacterRows } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
@@ -167,6 +167,7 @@ export function attachGroupedSelectControl(
     }
 
     let openOverlay = null;
+    let popoverLifecycle = null;
     let removeGlobalDismiss = null;
     let disposePopoverSurface = null;
     /** @type {{ disconnect: () => void } | null} 列表 scroll affordance 的回收句柄（AGENTS §21） */
@@ -178,6 +179,8 @@ export function attachGroupedSelectControl(
     let captureEntryPickerOnClose = null;
     let lastSelection = null;
     const closePopover = () => {
+        popoverLifecycle?.abort();
+        popoverLifecycle = null;
         if (!openOverlay) return false;
         const overlayToRemove = openOverlay;
         openOverlay = null;
@@ -222,6 +225,9 @@ export function attachGroupedSelectControl(
             closePopover();
             return;
         }
+        popoverLifecycle?.abort();
+        popoverLifecycle = new AbortController();
+        const { signal } = popoverLifecycle;
         closeAllOpenWorldDropdowns({ except: role });
         flushPinDirtyOnClose({ beforeOpen: true });
 
@@ -437,9 +443,7 @@ export function attachGroupedSelectControl(
         globalThis.addEventListener('orientationchange', onViewportChange);
         globalThis.visualViewport?.addEventListener('resize', onViewportChange, { passive: true });
         globalThis.visualViewport?.addEventListener('scroll', onViewportChange, { passive: true });
-        const popoverControlLifecycle = typeof AbortController === 'function' ? new AbortController() : null;
         removeGlobalDismiss = () => {
-            popoverControlLifecycle?.abort();
             document.removeEventListener('pointerdown', onGlobalDismiss, true);
             globalThis.removeEventListener('resize', onViewportChange);
             globalThis.removeEventListener('orientationchange', onViewportChange);
@@ -526,8 +530,8 @@ export function attachGroupedSelectControl(
             syncPopCharacterRows();
             listEl._wboScheduleScrollAffordance?.();
         };
-        if (popoverControlLifecycle && !(multiple && role !== 'global')) {
-            installCharacterFitQueue(listEl, refitPopTypography, popoverControlLifecycle.signal);
+        if (!multiple || role === 'global') {
+            installCharacterFitQueue(listEl, refitPopTypography, signal);
         }
         disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
             const font = syncWorldbookPickerFont(popover, selectEl);
@@ -898,58 +902,14 @@ export function attachGroupedSelectControl(
             }
         };
 
-        const handleControlClick = popoverControlLifecycle
-            ? bindControlTaps(document, pillsEl, listEl, (button) => {
-                if (button.dataset.popPill != null) switchPopPill(button);
-                else if (button.dataset.popToggle != null) togglePopSection(button);
-            }, popoverControlLifecycle.signal, overlay)
-            : (_ev, button) => {
-                if (button.dataset.popPill != null) switchPopPill(button);
-                else if (button.dataset.popToggle != null) togglePopSection(button);
-            };
+        const dragged = createListScrollGuard(listEl, signal);
+        bindControlTaps(document, pillsEl, listEl, activateControl, signal, { targets: groupedPickerTargets, dragged });
 
-        pillsEl?.addEventListener('click', (ev) => {
-            const btn = ev.target instanceof Element ? ev.target.closest('[data-pop-pill]') : null;
-            if (btn) handleControlClick(ev, btn);
-        });
-
-        // Prevent scroll-swipes from accidentally toggling or selecting a worldbook row
-        let popStart = null;
-        let popMoved = false;
-        listEl?.addEventListener('pointerdown', (ev) => {
-            popStart = { x: ev.clientX, y: ev.clientY };
-            popMoved = false;
-        }, { passive: true });
-        listEl?.addEventListener('pointermove', (ev) => {
-            if (!popStart) return;
-            if (Math.hypot(ev.clientX - popStart.x, ev.clientY - popStart.y) > 8) {
-                popMoved = true;
-            }
-        }, { passive: true });
-        listEl?.addEventListener('pointerup', () => { popStart = null; }, { passive: true });
-        listEl?.addEventListener('pointercancel', () => { popStart = null; popMoved = false; }, { passive: true });
-
-        listEl?.addEventListener('click', (ev) => {
-            const target = ev.target instanceof Element ? ev.target : null;
-            if (!target) return;
-            const toggleBtn = target.closest('[data-pop-toggle]');
-            if (toggleBtn) {
-                if (popMoved) {
-                    popMoved = false;
-                    return;
-                }
-                handleControlClick(ev, toggleBtn);
-                return;
-            }
-            if (popMoved) {
-                popMoved = false;
-                return;
-            }
-            const pinBtn = target.closest('[data-pop-pin]');
-            if (pinBtn) {
-                ev.preventDefault();
-                ev.stopPropagation();
-                const pinWorld = pinBtn.getAttribute('data-pop-pin') || '';
+        function activateControl(button, action) {
+            if (action === 'pill') return switchPopPill(button);
+            if (action === 'toggle') return togglePopSection(button);
+            if (action === 'pin') {
+                const pinWorld = button.getAttribute('data-pop-pin') || '';
                 if (pinWorld) {
                     const nextPinned = toggleWorldPinFromNative(pinWorld);
                     for (const b of bareBooks) {
@@ -968,9 +928,8 @@ export function attachGroupedSelectControl(
                 }
                 return;
             }
-            if (multiple) {
-                const pillBtn = target.closest('[data-pop-toggle-val]');
-                if (!pillBtn) return;
+            if (multiple && action === 'toggle-val') {
+                const pillBtn = button;
                 const val = pillBtn.getAttribute('data-pop-toggle-val') ?? '';
                 let opt = optByRealName.get(val) || null;
                 if (!opt || opt.value !== val) {
@@ -995,8 +954,8 @@ export function attachGroupedSelectControl(
                 }
                 return;
             }
-            const rowBtn = target.closest('[data-pop-val]');
-            if (rowBtn) {
+            if (!multiple && action === 'val') {
+                const rowBtn = button;
                 const val = rowBtn.getAttribute('data-pop-val') ?? '';
                 if (panelRoot) {
                     const row = rowBtn.closest('.wbo-mp-row');
@@ -1025,7 +984,7 @@ export function attachGroupedSelectControl(
                 };
                 closePopover();
             }
-        });
+        }
 
         if (searchInput instanceof HTMLInputElement) {
             let searchTimer = null;

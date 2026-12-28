@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindControlTaps, createPillRenderer, pillRestoreTask } from '../src/native-filter/picker-controls.js';
+import { getEventListeners } from 'node:events';
+import { installMockNativeFilterDom } from './core-prelude.mjs';
+import { teardownNativeFilters } from '../src/native-filter.js';
+import {
+    bindControlTaps, clearPickerGhostClickGuards, createListScrollGuard,
+    createPillRenderer, groupedPickerTargets, pillRestoreTask,
+} from '../src/native-filter/picker-controls.js';
 
 test('pill activation keeps nodes and updates pressed state', () => {
     let writes = 0;
@@ -33,29 +39,98 @@ test('touch cancels queued horizontal restore', async () => {
     assert.equal(writes, 0);
 });
 
-function fixture(t, dataset) {
+function pointer(el, type, x = 0, id = 1, props = {}) {
+    el.dispatchEvent(Object.assign(new Event(type), {
+        pointerType: 'touch', pointerId: id, clientX: x, clientY: 0, ...props,
+    }));
+}
+
+function gesture(t) {
+    t.mock.timers.enable({ apis: ['Date'] });
+    const list = Object.assign(new EventTarget(), { scrollTop: 80, scrollLeft: 5 });
+    const ac = new AbortController();
+    const dragged = createListScrollGuard(list, ac.signal);
+    const send = (type, x, id) => pointer(list, type, x, id);
+    send('pointerdown');
+    return { list, ac, dragged, send };
+}
+
+test('scroll guard allows 10px pressure drift at nonzero offsets and ignores other fingers', t => {
+    const { send, dragged } = gesture(t);
+    send('pointerdown', 60, 2);
+    send('pointermove', 95, 2);
+    send('pointercancel', 95, 2);
+    send('pointermove', 10);
+    send('pointerup', 10);
+    assert.equal(dragged(1), false);
+});
+
+for (const [name, drag] of Object.entries({
+    scroll: f => f.send('scroll'),
+    vertical: f => f.list.scrollTop++,
+    horizontal: f => f.list.scrollLeft--,
+    excursion: f => f.send('pointermove', 13),
+    cancelled: f => f.send('pointercancel'),
+    captureLost: f => f.send('lostpointercapture'),
+})) test('scroll guard isolates ' + name + ' even without a subsequent click', t => {
+    const f = gesture(t);
+    drag(f);
+    f.send('pointerup');
+    assert.equal(f.dragged(1), true);
+    assert.equal(f.dragged(2), false);
+    f.send('pointerdown');
+    f.send('pointerup', 12);
+    assert.equal(f.dragged(1), false);
+    f.send('pointerdown');
+    f.send('pointerup', 13);
+    t.mock.timers.tick(300);
+    assert.equal(f.dragged(1), false);
+    f.ac.abort();
+    for (const type of ['pointerdown', 'pointerup', 'pointermove', 'lostpointercapture', 'pointercancel', 'scroll']) {
+        assert.equal(getEventListeners(f.list, type).length, 0);
+    }
+});
+
+function fixture(t, dataset, { close = false, dragged, start } = {}) {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const doc = new EventTarget(), box = new EventTarget(), ac = new AbortController();
     const button = { isConnected: true, dataset, closest: () => button };
-    doc.closest = doc.elementFromPoint = () => button;
+    doc.closest = box.closest = doc.elementFromPoint = () => button;
     box.contains = b => b === button;
-    box.scrollTop = 0;
-    let n = 0;
-    const click = bindControlTaps(doc, box, box, () => n++, ac.signal);
-    const send = (type, x = 0, id = 1) => doc.dispatchEvent(Object.assign(new Event('pointer' + type),
-        { pointerType: 'touch', pointerId: id, clientX: x, clientY: 0 }));
-    send('down');
-    return { send, box, ac, click: () => click({ pointerId: 1 }, button),
-        finish() { send('up'); t.mock.timers.tick(100); }, count: () => n };
+    box.scrollTop = 14;
+    box.scrollLeft = 7;
+    const actions = [];
+    const targets = Object.keys(dataset).some(k => k.startsWith('pop')) ? groupedPickerTargets : undefined;
+    bindControlTaps(doc, box, box, (_, action) => {
+        actions.push(action);
+        if (close) ac.abort();
+    }, ac.signal, { targets, dragged });
+    const send = (type, x, id, props) => pointer(doc, 'pointer' + type, x, id, props);
+    send('down', 0, 1, start);
+    t.after(() => { ac.abort(); clearPickerGhostClickGuards(); });
+    return { send, box, doc, button, actions, ac,
+        click: () => pointer(box, 'click', 0, 1, { detail: 1 }),
+        finish() { send('up'); t.mock.timers.tick(100); }, count: () => actions.length };
 }
-for (const field of ['mpPill', 'mpToggle']) {
-    test(field + ' compensates once and ignores late click', t => {
+
+for (const [field, action] of Object.entries({
+    mpPill: 'pill', mpToggle: 'toggle', mpVal: 'val', mpPin: 'pin',
+    popPill: 'pill', popToggle: 'toggle', popVal: 'val', popPin: 'pin', popToggleVal: 'toggle-val',
+})) {
+    test(field + ' compensates once at 80ms and ignores late click', t => {
         const f = fixture(t, { [field]: 'a' });
-        f.send('move', 8);
-        f.finish();
-        assert.equal(f.count(), 1);
+        f.send('move', 12);
+        f.send('up');
+        pointer(f.doc, 'lostpointercapture');
+        t.mock.timers.tick(79);
+        assert.equal(f.count(), 0);
+        t.mock.timers.tick(1);
+        assert.deepEqual(f.actions, [action]);
         f.click();
         assert.equal(f.count(), 1);
+        f.send('down');
+        f.finish();
+        assert.equal(f.count(), 2);
     });
 }
 test('native click wins', t => {
@@ -65,13 +140,119 @@ test('native click wins', t => {
     t.mock.timers.tick(100);
     assert.equal(f.count(), 1);
 });
+test('pin wins over the surrounding book and toggle', t => {
+    const f = fixture(t, { popPin: 'a', popVal: '1', popToggleVal: '1' });
+    f.finish();
+    f.click();
+    assert.deepEqual(f.actions, ['pin']);
+});
 for (const [name, action] of Object.entries({
-    excursion: f => f.send('move', 9), scroll: f => f.box.dispatchEvent(new Event('scroll')),
+    excursion: f => f.send('move', 13), scroll: f => f.box.dispatchEvent(new Event('scroll')),
     offset: f => f.box.scrollTop++, cancel: f => f.send('cancel'), multi: f => f.send('down', 0, 2),
-    hold: (_, t) => t.mock.timers.tick(500), close: f => f.ac.abort(),
+    hold: (_, t) => t.mock.timers.tick(450), close: f => f.ac.abort(),
+    contextMenu: f => f.doc.dispatchEvent(new Event('contextmenu')),
+    lost: f => pointer(f.doc, 'lostpointercapture'),
+    offTarget: f => f.doc.elementFromPoint = () => null,
+    wrongPointer: f => f.send('up', 0, 1, { pointerType: 'mouse' }),
+    coalesced: f => f.send('move', 1, 1, { getCoalescedEvents: () => [{ clientX: 14, clientY: 0 }] }),
 })) test('reject ' + name, t => {
-    const f = fixture(t, { mpPill: 'a' });
+    const f = fixture(t, { mpVal: 'a' });
     action(f, t);
     f.finish();
     assert.equal(f.count(), 0);
+});
+
+for (const [name, action] of Object.entries({
+    scroll: f => f.box.dispatchEvent(new Event('scroll')),
+    horizontal: f => f.box.scrollLeft++,
+    disabled: f => f.button.disabled = true,
+    disconnected: f => f.button.isConnected = false,
+    renamed: f => f.button.dataset.mpWorld = 'other',
+    nextTouch: f => f.send('down', 0, 2),
+    aborted: f => f.ac.abort(),
+})) test('revalidate before compensation after ' + name, t => {
+    const f = fixture(t, { mpVal: '1', mpWorld: 'A' });
+    f.send('up');
+    t.mock.timers.tick(79);
+    action(f);
+    t.mock.timers.tick(1);
+    assert.equal(f.count(), 0);
+});
+
+for (const start of [{ pointerType: 'mouse' }, { pointerType: 'pen' }, { isPrimary: false }]) {
+    test('no compensation for ' + JSON.stringify(start), t => {
+        const f = fixture(t, { mpVal: 'A' }, { start });
+        f.finish();
+        assert.equal(f.count(), 0);
+    });
+}
+test('scroll veto applies to native and missing clicks', t => {
+    const f = fixture(t, { popVal: '1' }, { dragged: () => true });
+    f.finish();
+    f.click();
+    assert.equal(f.count(), 0);
+});
+
+function dismiss(t) {
+    const f = fixture(t, { mpVal: 'A' }, { close: true });
+    const schedule = t.mock.method(globalThis, 'setTimeout');
+    const clear = t.mock.method(globalThis, 'clearTimeout');
+    f.send('up');
+    t.mock.timers.tick(80);
+    assert.deepEqual(f.actions, ['val']);
+    const listeners = () => ['pointerdown', 'click'].map(k => getEventListeners(f.doc, k).length);
+    assert.deepEqual(listeners(), [1, 1]);
+    const click = (props = {}) => {
+        const e = Object.assign(new Event('click', { cancelable: true }), {
+            pointerId: 1, detail: 1, clientX: 0, clientY: 0, ...props,
+        });
+        Object.defineProperty(e, 'isTrusted', { value: props.trusted ?? true });
+        let leaked = false;
+        const underlying = () => { leaked = true; };
+        f.doc.addEventListener('click', underlying);
+        f.doc.dispatchEvent(e);
+        f.doc.removeEventListener('click', underlying);
+        assert.equal(leaked, !e.defaultPrevented);
+        return e.defaultPrevented;
+    };
+    const timer = schedule.mock.calls.find(call => call.arguments[1] === 350).result;
+    const assertClean = () => {
+        assert.deepEqual(listeners(), [0, 0]);
+        assert.ok(clear.mock.calls.some(call => call.arguments[0] === timer));
+    };
+    return { ...f, click, listeners, assertClean };
+}
+
+for (const [ms, props] of [[90, { clientX: 100 }], [300, { pointerId: 9, clientX: 24 }]]) {
+    test('dismissal blocks exactly one trusted late click at ' + ms + 'ms', t => {
+        const f = dismiss(t);
+        t.mock.timers.tick(ms - 80);
+        assert.equal(f.click(props), true);
+        f.assertClean();
+        assert.equal(f.click(props), false);
+    });
+}
+test('keyboard, untrusted and unrelated clicks are let through, guard self-expires', t => {
+    const f = dismiss(t);
+    assert.equal(f.click({ detail: 0 }), false);
+    assert.equal(f.click({ trusted: false }), false);
+    assert.equal(f.click({ pointerId: 8, clientX: 25 }), false);
+    t.mock.timers.tick(349);
+    assert.deepEqual(f.listeners(), [1, 1]);
+    t.mock.timers.tick(1);
+    f.assertClean();
+    assert.equal(f.click(), false);
+});
+test('next pointerdown immediately disarms dismissal', t => {
+    const f = dismiss(t);
+    f.send('down');
+    f.assertClean();
+    assert.equal(f.click(), false);
+});
+test('teardown disarms an independent dismissal guard', t => {
+    const f = dismiss(t);
+    const dom = installMockNativeFilterDom();
+    try { teardownNativeFilters(); } finally { dom.restore(); }
+    f.assertClean();
+    assert.equal(f.click(), false);
 });
