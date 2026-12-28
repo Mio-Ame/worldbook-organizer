@@ -107,7 +107,7 @@ test('non-fixed host background moves to locked shell pseudo layers while conten
         assert.doesNotMatch(css, /contain: layout style paint/);
     }
     assert.match(select2, /\.select2-dropdown\[data-wbo-instance-role\]:not\(\[data-wbo-fixed-host-texture\]\) \{\s*background-image: none !important;\s*overflow: hidden !important;\s*\}/);
-    assert.match(base, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.wbo-mp-top, \.wbo-mp-pills-row, #wbo-mp-list\) \{\s*position: relative !important;\s*z-index: 1;/);
+    assert.match(base, /:not\(\[data-wbo-fixed-host-texture\]\) :is\(\.wbo-mp-top, \.wbo-mp-pills-row, #wbo-mp-list, #wbo-pop-list\) \{\s*position: relative !important;\s*z-index: 1;/);
     const select2LayerRule = select2.match(/\.select2-dropdown\[data-wbo-instance-role\]:not\(\[data-wbo-fixed-host-texture\]\)[^{]*\{([\s\S]*?)\n\}/g)?.find((rule) => rule.includes('z-index: 1;'));
     assert.ok(select2LayerRule);
     assert.match(select2LayerRule, /:not\(\[data-wbo-fixed-host-texture\]\) > \*,/);

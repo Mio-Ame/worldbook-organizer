@@ -217,11 +217,11 @@ test('sampled dark mobile host overrides local tokens and search/pill text, icon
     assert.match(tokens, /--wbo-border:\s*color-mix\(in srgb, var\(--wbo-fg\) 22%, transparent\);/);
     assert.match(tokens, /--wbo-border-strong:\s*color-mix\(in srgb, var\(--wbo-fg\) 38%, transparent\);/);
     const scope = '\\.wbo-mp-popover\\[data-wbo-palette="host"\\]\\[data-wbo-sampled-tone="dark"\\]';
-    assert.match(css, new RegExp(`${scope} #wbo-mp-search \\{[^}]*color:\\s*var\\(--wbo-fg\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg\\) !important;`));
-    assert.match(css, new RegExp(`${scope} #wbo-mp-search::placeholder \\{[^}]*color:\\s*var\\(--wbo-fg-muted\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg-muted\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-search(?:,[^{]*)? \\{[^}]*color:\\s*var\\(--wbo-fg\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-search::placeholder(?:,[^{]*)? \\{[^}]*color:\\s*var\\(--wbo-fg-muted\\) !important;[^}]*-webkit-text-fill-color:\\s*var\\(--wbo-fg-muted\\) !important;`));
     assert.match(css, new RegExp(`${scope} \\.wbo-mp-top \\.wbo-picker-search > i \\{[^}]*color:\\s*var\\(--wbo-fg-muted\\) !important;`));
-    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill \\{[^}]*background-color:\\s*var\\(--wbo-surface\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
-    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill\\.is-active \\{[^}]*background-color:\\s*var\\(--wbo-surface-hover\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill(?:,[^{]*)? \\{[^}]*background-color:\\s*var\\(--wbo-surface\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
+    assert.match(css, new RegExp(`${scope} #wbo-mp-pills > \\.wbo-pill\\.is-active(?:,[^{]*)? \\{[^}]*background-color:\\s*var\\(--wbo-surface-hover\\) !important;[^}]*color:\\s*var\\(--wbo-fg\\) !important;`));
 });
 
 test('mobile picker callback synchronizes theme classes from sampled tone when following host palette', () => {

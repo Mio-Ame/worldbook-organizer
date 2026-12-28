@@ -111,7 +111,7 @@ test('248 ⑤ 静态守卫：角色世界书两行仍 36px，两行合计 <= 34p
     const css = readStyleSource('10-base-window.css');
     const ruleText = (selector) => {
         const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const m = css.match(new RegExp(`(?:^|\\n)\\s*${esc}\\s*\\{([\\s\\S]*?)\\n\\}`));
+        const m = css.match(new RegExp(`(?:^|\\n)\\s*${esc}(?:\\s*,[^\\{]*)?\\s*\\{([\\s\\S]*?)\\n\\}`));
         return m ? m[1] : '';
     };
     const charRow = ruleText('#wbo-mp-list .wbo-mp-char-sec .wbo-mp-row');
