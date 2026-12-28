@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fitMiddleLabel, installCharacterFitQueue, syncMobileEditorCharacterRows } from '../src/native-filter/dropdown-bar.js';
+
+function globals(t, values) {
+    for (const [key, value] of Object.entries(values)) {
+        const saved = Object.getOwnPropertyDescriptor(globalThis, key);
+        globalThis[key] = value;
+        t.after(() => {
+            if (saved) Object.defineProperty(globalThis, key, saved);
+            else delete globalThis[key];
+        });
+    }
+}
+
+function fixture(t) {
+    const frames = new Map(), fonts = new EventTarget(), ac = new AbortController();
+    let id = 0, scroll = 0, resize, disconnected = 0, outerReads = 0;
+    const reads = [];
+    const context = { measureText: s => ({ width: s.length * 10 }) };
+    globals(t, {
+        document: { fonts, createElement: () => ({ getContext: () => context }) },
+        getComputedStyle: () => ({ font: '12px sans-serif' }),
+        requestAnimationFrame: fn => { frames.set(++id, fn); return id; },
+        cancelAnimationFrame: token => frames.delete(token),
+        ResizeObserver: class {
+            constructor(fn) { resize = width => fn([{ contentRect: { width } }]); }
+            observe() { resize(300); }
+            disconnect() { disconnected++; }
+        },
+    });
+    const rows = Array.from({ length: 100 }, (_, i) => {
+        const label = { dataset: { wboBookLabel: 'long-book-title-' + i + '（2）' },
+            get clientWidth() { reads.push(i); return 90; } };
+        return { label, classList: { contains: () => true },
+            getBoundingClientRect: () => ({ top: i * 52 - scroll, bottom: (i + 1) * 52 - scroll }),
+            querySelectorAll: selector => selector.includes('book-label') ? [label]
+                : [{ get clientWidth() { outerReads++; return 120; } }] };
+    });
+    const list = Object.assign(new EventTarget(), {
+        isConnected: true, dataset: { wboCharacterLayout: 'double' },
+        getBoundingClientRect: () => ({ top: 0, bottom: 260 }),
+        getElementsByClassName: () => rows, contains: row => rows.includes(row),
+        querySelectorAll: sel => rows.flatMap(row => row.querySelectorAll(sel)),
+    });
+    const refresh = () => syncMobileEditorCharacterRows(list);
+    const queue = installCharacterFitQueue(list, refresh, ac.signal);
+    t.after(() => ac.abort());
+    function tick() {
+        const [key, run] = frames.entries().next().value;
+        frames.delete(key);
+        run();
+    }
+    return { rows, list, frames, reads, queue, fonts, refresh, tick, resize,
+        scroll() { scroll = 80 * 52; list.dispatchEvent(new Event('scroll')); },
+        outer: () => outerReads, close: () => ac.abort(), disconnected: () => disconnected };
+}
+
+test('locked double append skips layout reads but still fits labels', t => {
+    const f = fixture(t);
+    syncMobileEditorCharacterRows(f.list, f.rows.slice(0, 2));
+    assert.equal(f.outer(), 0);
+    assert.deepEqual(f.reads, [0, 1]);
+    assert.match(f.rows[0].label.textContent, /….*（2）$/);
+});
+
+test('estimate and exact fallback preserve maximal prefix and suffix at every width', () => {
+    for (const full of ['i'.repeat(80) + '宽宽宽（1）', '宽'.repeat(55) + 'i'.repeat(27) + '（2）']) {
+        const measure = s => [...s].reduce((n, c) => n + (c === 'i' ? 3 : 14), 0);
+        for (let width = 1; width < measure(full); width++) {
+            let expected;
+            for (let n = 5; n < full.length; n++) {
+                const tail = Math.min(6, n - 2);
+                const text = full.slice(0, n - tail - 1) + '…' + full.slice(-tail);
+                if (n === 5 || measure(text) <= width) expected = text;
+            }
+            assert.equal(fitMiddleLabel(full, width, measure(full), measure), expected);
+        }
+    }
+});
+
+test('viewport ahead of backlog after fast scroll', t => {
+    const f = fixture(t);
+    f.refresh();
+    assert.equal(f.reads.length, 8);
+    f.reads.length = 0;
+    f.scroll();
+    f.tick();
+    assert.ok(f.reads.slice(0, 5).includes(80));
+    assert.equal(f.reads.length, 16);
+});
+
+test('font loading, theme epoch and width invalidate stale batches', t => {
+    const f = fixture(t);
+    f.refresh();
+    const old = f.frames.values().next().value;
+    f.reads.length = 0;
+    f.fonts.dispatchEvent(new Event('loadingdone'));
+    old();
+    assert.equal(f.reads.length, 8);
+    f.list._wboTypographyEpoch++;
+    f.tick();
+    assert.equal(f.reads.length, 16);
+    f.resize(400);
+    f.tick();
+    assert.equal(f.reads.length, 24);
+    assert.equal(f.frames.size, 1);
+});
+
+test('switch cancels pending work and close releases resize, font and scroll tasks', t => {
+    const f = fixture(t);
+    f.refresh();
+    const old = f.frames.values().next().value;
+    f.queue.cancel();
+    old();
+    assert.equal(f.frames.size, 0);
+    f.refresh();
+    f.resize(320);
+    f.close();
+    f.scroll();
+    f.fonts.dispatchEvent(new Event('loadingdone'));
+    assert.equal(f.frames.size, 0);
+    assert.equal(f.disconnected(), 1);
+    assert.equal(f.reads.length, 16);
+});

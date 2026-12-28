@@ -1,4 +1,5 @@
 /** Dropdown toolbars, labels, geometry and visual snapshots. */
+import { createCharacterFitQueue } from './character-fit.js';
 import {
     ACTIVE_GLOBAL_SECTION_ID,
     _activeEnhancedObservers,
@@ -161,6 +162,25 @@ function getFitBookLabelContext() {
 const labelMetrics = new WeakMap();
 let lastCanvasFont;
 
+// Probe the proportional estimate and its neighbor, then search only the
+// unproven interval. Intermediate candidates are deliberately not cached.
+export function fitMiddleLabel(full, width, fullWidth, measure) {
+    let lo = 5, hi = full.length - 1;
+    let best = middleEllipsis(full, lo);
+    let next = Math.min(hi, Math.max(lo, Math.floor(full.length * width / fullWidth)));
+    for (let probe = 0; lo <= hi; probe++) {
+        const mid = probe < 2 ? next : (lo + hi) >> 1;
+        const candidate = middleEllipsis(full, mid);
+        if (measure(candidate) <= width) {
+            best = candidate;
+            next = lo = mid + 1;
+        } else {
+            next = hi = mid - 1;
+        }
+    }
+    return best;
+}
+
 function fitBookLabels(root, rows) {
     const selector = '[data-wbo-book-label]';
     const labels = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...root.querySelectorAll(selector)];
@@ -180,7 +200,7 @@ function fitBookLabels(root, rows) {
     const ready = document.fonts?.status !== 'loading';
     let metrics = labelMetrics.get(root);
     if (!ready || !metrics || metrics.font !== font || metrics.epoch !== epoch) {
-        metrics = { font, epoch, widths: new Map() };
+        metrics = { font, epoch, widths: new Map(), results: new Map() };
         if (ready) labelMetrics.set(root, metrics);
         else labelMetrics.delete(root);
     }
@@ -206,20 +226,13 @@ function fitBookLabels(root, rows) {
         }
         let text = full;
         if (full.length > 5 && measure(full) > width) {
-            let lo = 5;
-            let hi = full.length - 1;
-            let best = middleEllipsis(full, 5);
-            while (lo <= hi) {
-                const mid = (lo + hi) >> 1;
-                const candidate = middleEllipsis(full, mid);
-                if (measure(candidate) <= width) {
-                    best = candidate;
-                    lo = mid + 1;
-                } else {
-                    hi = mid - 1;
-                }
+            const cached = metrics.results.get(full);
+            if (cached?.width === width) text = cached.text;
+            else {
+                text = fitMiddleLabel(full, width, measure(full), candidate => context.measureText(candidate).width);
+                if (metrics.results.size >= 4096) metrics.results.clear();
+                metrics.results.set(full, { width, text });
             }
-            text = best;
         }
         if (ready) fittedLabels.set(label, { width, full, font, epoch, text });
         else fittedLabels.delete(label);
@@ -233,19 +246,37 @@ function fitBookLabels(root, rows) {
     }
 }
 
+const characterQueues = new WeakMap();
+
+export function installCharacterFitQueue(list, refit, signal) {
+    document.fonts?.addEventListener?.('loadingdone', () => {
+        list._wboTypographyEpoch = (list._wboTypographyEpoch || 0) + 1;
+        refit();
+    }, { signal });
+    if (!list.getElementsByClassName || !globalThis.requestAnimationFrame) return null;
+    const queue = createCharacterFitQueue(list, fitBookLabels, refit, signal);
+    characterQueues.set(list, queue);
+    signal.addEventListener('abort', () => characterQueues.delete(list), { once: true });
+    return queue;
+}
+
 function syncMobileEditorCharacterRows(list, rows) {
-    const selector = '.wbo-mp-character-row .wbo-mp-row-text';
-    const texts = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...list.querySelectorAll(selector)];
-    if (!texts.length) return;
-    // Choose once for the entire rendered row type from its available text boxes.
-    const widths = texts.map(el => el.clientWidth).filter(width => width > 0);
-    const layout = (rows && list.dataset.wboCharacterLayout === 'double') || (widths.length && Math.min(...widths) < 140) ? 'double' : 'single';
-    if (list.dataset.wboCharacterLayout !== layout) {
-        list.dataset.wboCharacterLayout = layout;
-        // Changing the shared layout invalidates widths of earlier batches too.
-        rows = undefined;
+    const queue = characterQueues.get(list);
+    if (!rows) queue?.cancel();
+    if (!rows || list.dataset.wboCharacterLayout !== 'double') {
+        const selector = '.wbo-mp-character-row .wbo-mp-row-text';
+        const texts = rows ? rows.flatMap(row => [...row.querySelectorAll(selector)]) : [...list.querySelectorAll(selector)];
+        if (!texts.length) return;
+        const widths = texts.map(el => el.clientWidth);
+        const layout = widths.some(width => width > 0 && width < 140) ? 'double' : 'single';
+        if (list.dataset.wboCharacterLayout !== layout) {
+            list.dataset.wboCharacterLayout = layout;
+            // Changing the shared layout invalidates widths of earlier batches too.
+            rows = undefined;
+        }
     }
-    fitBookLabels(list, rows);
+    if (queue) queue.add(rows);
+    else fitBookLabels(list, rows);
 }
 
 function rememberEditorListAnchor(name, row, host, groupId) {

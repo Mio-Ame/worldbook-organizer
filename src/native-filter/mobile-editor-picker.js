@@ -89,6 +89,7 @@ import {
     isDiagnosticSnapshotEnabled,
     rememberEditorListAnchor,
     restoreEditorListPosition,
+    installCharacterFitQueue,
     syncMobileEditorCharacterRows,
 } from './dropdown-bar.js';
 import {
@@ -567,10 +568,7 @@ export function openMobileEditorPickerSheet() {
         syncMobileEditorCharacterRows(listEl);
         listEl._wboScheduleScrollAffordance?.();
     };
-    document.fonts?.addEventListener?.('loadingdone', () => {
-        listEl._wboTypographyEpoch = (listEl._wboTypographyEpoch || 0) + 1;
-        refitTypography();
-    }, { signal: hostDialogLifecycle.signal });
+    const characterFits = installCharacterFitQueue(listEl, refitTypography, hostDialogLifecycle.signal);
     // T2-M: the sticky section heads must use the same effective surface as the book rows,
     // not the fixed light/dark colours that predate host-theme following.
     const releasePopoverSurface = ensureDropdownSurface(popover, listEl, () => {
@@ -792,6 +790,7 @@ export function openMobileEditorPickerSheet() {
         sectionBooks.clear();
         refreshPinnedOrder();
         if (!listEl || pickerClosed) return;
+        characterFits?.cancel();
         rows?.cancel();
         cancelSectionRowQueues();
         clearTimeout(viewScrollTimer);
@@ -1104,6 +1103,7 @@ export function openMobileEditorPickerSheet() {
         if (searchQuery.trim()) return;
         const gid = toggleBtn.getAttribute('data-mp-toggle');
         if (!gid) return;
+        characterFits?.cancel();
         const secEl = toggleBtn.closest('.wbo-mp-sec');
         const wasCollapsed = Boolean(secEl?.classList.contains('is-collapsed'));
         // Rendering and clicking must use the same store for this view (v2.35.233).
@@ -1344,6 +1344,7 @@ export function openMobileEditorPickerSheet() {
         bindPickerSearch(searchInput, (query, immediate) => {
             if (pickerClosed) return;
             clearTimeout(searchTimer);
+            characterFits?.cancel();
             rows?.cancel();
             cancelSectionRowQueues();
             searchQuery = query;
