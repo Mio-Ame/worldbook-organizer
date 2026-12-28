@@ -990,11 +990,12 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             // Second click on title MUST deterministically collapse
             expandBtn.click();
             assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking title again reliably collapses inline panel');
-            // Expand again and verify 收起 button also collapses cleanly
+            // Round 11: redundant footer 收起 button is omitted because clicking the title collapses
             expandBtn.click();
             assert.ok(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'));
-            handle.modal.querySelector('[data-ie-collapse="left"]').click();
-            assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking 收起 reliably collapses inline panel');
+            assert.equal(handle.modal.querySelector('[data-ie-collapse="left"]'), null, 'redundant 收起 button is removed from stitch footer');
+            expandBtn.click();
+            assert.equal(handle.modal.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-inline-panel'), null, 'clicking title collapses inline panel');
 
             // Verify Stitch/Diff/Dedup tokens bind cleanly to Settings `--wbo-*` palette & honor host/compact guardrails
             assert.match(stitchCss, /--wbo-st-canvas:\s*var\(--wbo-bg,/i);
@@ -2289,10 +2290,10 @@ test('mobile UI polish: preset group ··· SVG order, AI create hides disable-o
         assert.ok(moreBtn?.querySelector('svg'), 'preset group more button uses SVG ellipsis icon');
         assert.equal(moreBtn?.textContent.trim(), '', 'preset group more button has no raw ··· text');
 
-        // 2. Inline edit on worldbook right pane renders 触发 with is-grow + 深度/顺序 fields
+        // 2. Inline edit on worldbook right pane renders 触发 + 深度 + 顺序 in one compact row
         handle.modal.querySelector('[data-stitch-pane="right"] [data-toggle-expand="right"]')?.click();
         const rightIe = handle.modal.querySelector('[data-stitch-pane="right"] .wbo-stitch-ie-grid');
-        assert.ok(rightIe?.querySelector('[data-ie-field="constant"]')?.closest('.wbo-diffview-field.is-grow'));
+        assert.ok(rightIe?.querySelector('[data-ie-field="constant"]')?.closest('.wbo-stitch-ie-compact-row'));
         assert.ok(rightIe?.querySelector('[data-ie-field="depth"]'));
         assert.ok(rightIe?.querySelector('[data-ie-field="order"]'));
 

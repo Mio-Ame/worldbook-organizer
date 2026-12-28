@@ -22,6 +22,7 @@ import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } 
 import { isLowMemMobile } from './core/env.js';
 import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 import { triggerBlobDownload } from './download-url.js';
+import { FULLSCREEN_EXPAND_SVG } from './fullscreen-text-editor.js';
 
 import {
     _callbacks,
@@ -5502,12 +5503,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             <div class="wbo-stitch-inline-panel" data-inline-panel="${esc(side)}:${esc(entry.uid)}">
                 ${renderInlineSyntaxBannerHtml(side, entry)}
                 <div class="wbo-stitch-ie-content-field">
-                    <div class="wbo-stitch-ie-content-head">
-                        <div class="wbo-stitch-ie-content-head-left">
-                            <span class="wbo-stitch-ie-content-label">条目内容</span>
-                            ${contentHits.length > 0 ? `<button type="button" class="wbo-stitch-locate-btn" data-ie-locate-hit="${esc(side)}" data-uid="${esc(entry.uid)}" data-hit-idx="${hitButtonIndex}" title="定位正文中的下一个搜索命中">${wboIcon('search', 11)}<span>${esc(hitButtonLabel)}</span></button>` : ''}
-                        </div>
-                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="在可拖动小窗里放大编辑正文">${wboIcon('maximize-2', 12)}放大编辑</button>
+                    <div class="wbo-stitch-ie-content-head${contentHits.length > 0 ? '' : ' is-end-only'}">
+                        ${contentHits.length > 0 ? `<div class="wbo-stitch-ie-content-head-left">
+                            <button type="button" class="wbo-stitch-locate-btn" data-ie-locate-hit="${esc(side)}" data-uid="${esc(entry.uid)}" data-hit-idx="${hitButtonIndex}" title="定位正文中的下一个搜索命中">${wboIcon('search', 11)}<span>${esc(hitButtonLabel)}</span></button>
+                        </div>` : ''}
+                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="放大编辑正文" aria-label="放大编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
                     ${showHighlightPreview
                         ? `<div class="wbo-stitch-inline-textarea wbo-stitch-inline-preview" data-ie-preview-content data-uid="${esc(entry.uid)}" tabindex="0" role="textbox" aria-readonly="true">${previewHtml}</div>`
@@ -5540,23 +5540,33 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                                         <option value="1"${dPos === 1 ? ' selected' : ''}>@D</option>
                                     </select>
                                 </label>
-                            ` : `
-                                <label class="wbo-diffview-field is-grow">
-                                    <span>触发：</span>
-                                    <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
-                                        <option value="1"${dConst ? ' selected' : ''}>常驻</option>
-                                        <option value="0"${!dConst ? ' selected' : ''}>关键词</option>
-                                    </select>
+                                <label class="wbo-diffview-field is-num">
+                                    <span>深度：</span>
+                                    <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
                                 </label>
+                                <label class="wbo-diffview-field is-num">
+                                    <span>顺序：</span>
+                                    <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
+                                </label>
+                            ` : `
+                                <div class="wbo-stitch-ie-compact-row">
+                                    <label class="wbo-diffview-field is-trigger">
+                                        <span>触发：</span>
+                                        <select class="wbo-select wbo-stitch-policy-select" data-ie-field="constant" aria-label="触发方式">
+                                            <option value="1"${dConst ? ' selected' : ''}>常驻</option>
+                                            <option value="0"${!dConst ? ' selected' : ''}>关键词</option>
+                                        </select>
+                                    </label>
+                                    <label class="wbo-diffview-field is-num">
+                                        <span>深度：</span>
+                                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
+                                    </label>
+                                    <label class="wbo-diffview-field is-num">
+                                        <span>顺序：</span>
+                                        <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
+                                    </label>
+                                </div>
                             `}
-                            <label class="wbo-diffview-field is-num">
-                                <span>深度：</span>
-                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="depth" value="${esc(safeDepth)}" aria-label="深度">
-                            </label>
-                            <label class="wbo-diffview-field is-num">
-                                <span>顺序：</span>
-                                <input type="number" class="wbo-input wbo-stitch-num-input" data-ie-field="order" value="${esc(safeOrder)}" aria-label="顺序">
-                            </label>
                         </div>
                         ${!isPreset ? `
                             <div class="wbo-stitch-ie-row">

@@ -13,7 +13,6 @@ export function renderStitchEntryFooter({ side, uid, readOnly = false, hasPendin
             <button type="button" class="wbo-stitch-chip-btn" data-ie-duplicate${disabled}>复制</button>
         </div>
         <div class="wbo-stitch-inline-foot-right">
-            <button type="button" class="wbo-stitch-chip-btn" data-ie-collapse="${sideAttr}" data-uid="${uidAttr}">收起</button>
             <button type="button" class="${saveClass}" data-ie-save="${sideAttr}" data-uid="${uidAttr}"${disabled}${saveHidden}>确认</button>
         </div>
     </div>`;
