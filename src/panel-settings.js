@@ -1751,7 +1751,7 @@ function openSettingsModal() {
         menu.className = 'wbo-diag-menu wbo-theme-scope';
         menu.setAttribute('role', 'menu');
         menu.innerHTML = `
-            <button type="button" role="menuitem" data-diag="upload" class="is-primary">${wboIcon('cloud-upload', 14)} 上传详细诊断<span>可附现象描述与截图</span></button>
+            <button type="button" role="menuitem" data-diag="upload">${wboIcon('cloud-upload', 14)} 上传详细诊断<span>可附现象描述与截图</span></button>
             <button type="button" role="menuitem" data-diag="dev">${wboIcon('file-down', 14)} 下载详细诊断<span>生成 .txt，自己发送</span></button>
             <button type="button" role="menuitem" data-diag="env">${wboIcon('smartphone', 14)} 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>

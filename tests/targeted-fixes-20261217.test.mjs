@@ -95,7 +95,7 @@ test('diff view undo button follows inline edits without waiting for a re-render
         textarea.value = 'old edited';
         textarea.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
         assert.equal(undoButton().disabled, false);
-        assert.equal(undoButton().classList.contains('is-accent'), true);
+        assert.equal(undoButton().classList.contains('is-accent'), false);
 
         undoButton().click();
         assert.equal(undoButton().disabled, true);

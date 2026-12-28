@@ -1010,7 +1010,7 @@ test('preset group switching is offered only when the compatible script is detec
                 small: text.length < 1024,
             };
         }), { head: true, takeover: true, action: true, stray: true, small: true });
-        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), true);
+        assert.equal(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu [data-diag="upload"]')?.classList.contains('is-primary')), false);
         assert.match(await cdp.evalFn(() => document.querySelector('#wbo-diag-menu .wbo-diag-menu-note')?.textContent || ''), /discord|niviskitten/i);
         // Text must stay readable: never the same colour as the panel background.
         assert.equal(await cdp.evalFn(() => {
