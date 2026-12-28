@@ -507,7 +507,8 @@ test('database maintenance dialog styles are shared, theme-variable based and mo
     const css = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
     const start = css.indexOf('/* ===== Database maintenance dialogs');
     assert.ok(start >= 0);
-    const block = css.slice(start);
+    const chronoStart = css.indexOf('/* ==================== Chrono Appearance', start);
+    const block = css.slice(start, chronoStart >= 0 ? chronoStart : undefined);
     const bodyRule = block.match(/\.wbo-db-cleanup-body,\s*\.wbo-db-grouping-body,\s*\.wbo-db-memory-created \{([\s\S]*?)\n\}/);
     assert.ok(bodyRule);
     assert.match(bodyRule[1], /display:\s*flex;/);

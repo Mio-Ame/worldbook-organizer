@@ -16,8 +16,8 @@ test('Round 12 #1: stitch kind switch updates browse controls in place without w
 test('Round 12 #2: touch resized liquid glass sticky header-top uses opaque canvas base with matching specificity', () => {
     const css = read('styles/95-ui-liquid.css');
     const blocks = css.split('}');
-    const translucentHeaderBlock = blocks.find((b) => b.includes('color-mix(in srgb, var(--wbo-liquid-canvas-base) 88%, transparent)'));
-    assert.ok(translucentHeaderBlock, 'desktop translucent header block still exists');
+    const translucentHeaderBlock = blocks.find((b) => b.includes('background: var(--wbo-liquid-header-bg) var(--wbo-liquid-shell-bg) !important;'));
+    assert.ok(translucentHeaderBlock, 'desktop liquid header block still exists');
     assert.ok(
         !translucentHeaderBlock.includes('.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top'),
         'touch resized sticky header-top must NOT sit in the 88% translucent rule',

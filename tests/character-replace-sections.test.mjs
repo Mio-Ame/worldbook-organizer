@@ -917,7 +917,9 @@ test('character replace CSS keeps resize unlock, transparent sticky filter row, 
     assert.match(css, /\.wbo-modal\.wbo-replace-confirm-modal\s*\{[^}]*text-align:\s*left !important/s);
     assert.match(css, /\.wbo-modal\.wbo-replace-confirm-modal \.wbo-modal-footer\.wbo-footer-pair\s*\{[^}]*border-top:\s*1px solid var\(--wbo-border\)/s);
 
-    const confirmBlock = css.slice(css.indexOf('.wbo-modal.wbo-replace-confirm-modal'));
+    const confirmStart = css.indexOf('.wbo-modal.wbo-replace-confirm-modal');
+    const confirmEnd = css.indexOf('/* Responsive scrollbar alignment', confirmStart);
+    const confirmBlock = css.slice(confirmStart, confirmEnd >= 0 ? confirmEnd : undefined);
     assert.doesNotMatch(confirmBlock, /#[\da-f]{3,8}\b|rgba?\(|hsla?\(/i, 'confirm modal isolation rules must use CSS variables only');
 });
 

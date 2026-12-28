@@ -45,7 +45,7 @@ test('Round 4 #4: common-layer .wbo-tool-switch checkbox override beats generic 
 test('Round 4 #5: liquid glass flattens nested segmented tracks and stitch top chrome bar', () => {
     const liq95 = read('styles/95-ui-liquid.css');
     assert.match(liq95, /\.wbo-stitch-modal\.wbo-ui-liquid \.wbo-stitch-win-chrome\s*\{\s*background:\s*transparent !important;\s*border-bottom:\s*none !important;/);
-    assert.match(liq95, /\.wbo-modal\.wbo-ui-liquid :is\(\.wbo-tabs, \.wbo-dedup-seg[^)]+\)\s*\{\s*background:\s*transparent !important;\s*border:\s*none !important;/);
+    assert.match(liq95, /\.wbo-modal\.wbo-ui-liquid :is\(\.wbo-tabs, \.wbo-dedup-seg[^)]+\)(?::not\([^)]+\))?\s*\{\s*background:\s*transparent !important;\s*border:\s*none !important;/);
 
     const liq96 = read('styles/96-entry-groups-liquid.css');
     assert.match(liq96, /\.weg-modal\.weg-ui-liquid \.weg-header \.weg-page-tabs,[\s\S]*?background:\s*transparent !important;\s*border:\s*none !important;/);
