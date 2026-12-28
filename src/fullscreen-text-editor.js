@@ -106,8 +106,6 @@ export function openFullscreenTextEditor({
         onApply(nextVal, { mono: isMono });
     });
 
-    if (ta && typeof ta.focus === 'function') {
-        try { ta.focus(); } catch { /* ignore */ }
-    }
+    // Keep read-first state on open; let the user tap/click the textarea when ready to edit.
     return { overlay, modal };
 }

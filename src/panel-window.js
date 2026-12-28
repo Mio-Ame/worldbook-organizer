@@ -568,7 +568,7 @@ function syncOpenPanelUiStyle() {
                     ? (globalThis.getComputedStyle?.(root)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '')
                     : '';
                 const { seed, neutral } = getLiquidPaletteSeed(liquidPalette, theme.liquidCustomAccent, hostRaw);
-                applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral }), 'wbo');
+                applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral, preserveAccent: liquidPalette === 'custom' }), 'wbo');
             }
         } else {
             root.removeAttribute('data-wbo-liquid-palette');
@@ -628,7 +628,7 @@ function applyThemeClass(el) {
     if (liquid && theme.liquidPalette === 'custom') {
         const customAccent = normalizeLiquidCustomAccent(theme.liquidCustomAccent);
         const { seed, neutral } = getLiquidPaletteSeed('custom', customAccent);
-        const customAmbient = deriveAmbientLiquidPalette(seed, mode, { neutral });
+        const customAmbient = deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: true });
         el.style.setProperty('--wbo-liquid-custom-accent', customAccent);
         el.style.setProperty('--wbo-liquid-custom-accent-fg', computeContrastAccentFg(customAccent));
         el.style.setProperty('--wbo-liquid-custom-ink', customAmbient.accentInk);
@@ -639,7 +639,7 @@ function applyThemeClass(el) {
     }
     if (liquid) {
         const { seed, neutral } = getLiquidPaletteSeed(theme.liquidPalette, theme.liquidCustomAccent, hostLiquidRaw);
-        applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral }), 'wbo');
+        applyAmbientLiquidVars(el, deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: theme.liquidPalette === 'custom' }), 'wbo');
     }
     if (el.classList.contains('wbo-manager-modal')) {
         if (_callbacks?.getState?.()?.settings?.mainPanelGlass) el.setAttribute('data-wbo-manager-glass', '');

@@ -13,8 +13,8 @@ test('A.8: 液态玻璃二级弹窗去除重暗色遮罩，使用轻雾遮罩与
     assert.ok(!l95.includes('rgba(0, 0, 0, 0.55)'), '95 深色遮罩不得使用 0.55 压暗');
     assert.ok(!l96.includes('rgba(15, 23, 42, 0.30)'), '96 浅色遮罩不得使用 0.30 重灰');
     assert.ok(!l96.includes('rgba(0, 0, 0, 0.55)'), '96 深色遮罩不得使用 0.55 压暗');
-    assert.ok(l95.includes('rgba(15, 23, 42, 0.06)'));
-    assert.ok(l96.includes('rgba(15, 23, 42, 0.06)'));
+    assert.ok(l95.includes('background: transparent !important;'));
+    assert.ok(l96.includes('background: transparent !important;'));
 });
 
 test('A.9: 液态玻璃胶囊开关去除生硬 1px 内描边并统一 2px 呼吸边', () => {

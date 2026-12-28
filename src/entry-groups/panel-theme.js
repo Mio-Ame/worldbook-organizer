@@ -156,7 +156,7 @@ function applyModalThemeAttributes(modalEl) {
             ? (modalEl.style.getPropertyValue('--weg-host-glass-accent')?.trim() || '')
             : '';
         const { seed, neutral } = getLiquidPaletteSeed(palette, liquidCustomAccent, hostQuote);
-        const ambient = deriveAmbientLiquidPalette(seed, mode, { neutral });
+        const ambient = deriveAmbientLiquidPalette(seed, mode, { neutral, preserveAccent: palette === 'custom' });
         applyAmbientLiquidVars(modalEl, ambient, 'weg');
         if (palette === 'custom') {
             const customAccent = normalizeLiquidCustomAccent(liquidCustomAccent);

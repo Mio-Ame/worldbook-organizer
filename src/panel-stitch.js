@@ -6531,8 +6531,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
             if (savedOk) closeFs();
         });
-        // 只在桌面端自动聚焦（手机上不弹键盘、不引起视口跳动）
-        if (fsTa && isDesktopAutoFocusAllowed()) fsTa.focus({ preventScroll: true });
+        // 打开全屏查看/编辑窗时默认保持阅读态，由用户点击正文区后再进入输入状态
     };
 
     const syncInlineSaveBtn = (panelEl, dirty) => {

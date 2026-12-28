@@ -266,10 +266,13 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
         const tileStrong = hslToHex(hue, tileS, 96.5);
         const tileSoft = hslToHex(hue, isNeutral ? 0 : Number(clamp(shellS * 0.72, 7, 12).toFixed(1)), 96.2);
 
+        const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
+        const isYellowZone = hue >= 40 && hue <= 72;
+        const darkTintHue = (preserveAccent && isYellowZone) ? Math.max(32, hue - 10) : hue;
         const lineS = isNeutral ? 0 : Number(clamp(shellS * 1.4, 14, 26).toFixed(1));
-        const hairline = hslaCss(hue, lineS, 24, 0.095);
-        const cardBorder = hslaCss(hue, lineS, 24, 0.105);
-        const btnBorder = hslaCss(hue, lineS, 24, 0.125);
+        const hairline = hslaCss(darkTintHue, lineS, 24, 0.095);
+        const cardBorder = hslaCss(darkTintHue, lineS, 24, 0.105);
+        const btnBorder = hslaCss(darkTintHue, lineS, 24, 0.125);
         const rimTop = 'rgba(255, 255, 255, 0.85)';
         const rimInner = 'rgba(255, 255, 255, 0.68)';
 
@@ -286,12 +289,20 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
         const iconInk = hslaCss(hue, textS, 18, 0.68);
 
         const tileLum = rgbLuminance(hexToRgb(tile));
-        const accentSat = isNeutral ? 0 : clamp(rawS, 28, 66);
-        const accentInk = solveHueContrastHex(hue, accentSat, clamp(rawL, 24, 46), tileLum, 'darker', 4.6);
+        const inkHue = (preserveAccent && isYellowZone) ? Math.max(32, hue - 12) : hue;
+        const accentSat = isNeutral ? 0 : (preserveAccent ? clamp(rawS, 52, 86) : clamp(rawS, 28, 66));
+        const accentInk = solveHueContrastHex(inkHue, accentSat, clamp(rawL, 24, 46), tileLum, 'darker', 4.6);
 
-        const ctaSat = isNeutral ? 0 : clamp(rawS, 24, 64);
-        const cta = solveHueContrastHex(hue, ctaSat, clamp(rawL, 28, 52), 1.0, 'darker', 4.6);
-        const ctaFg = '#ffffff';
+        let cta;
+        let ctaFg;
+        if (preserveAccent) {
+            cta = rawL > 92 ? hslToHex(hue, rawS, 86) : normalized;
+            ctaFg = computeContrastAccentFg(cta);
+        } else {
+            const ctaSat = isNeutral ? 0 : clamp(rawS, 24, 64);
+            cta = solveHueContrastHex(hue, ctaSat, clamp(rawL, 28, 52), 1.0, 'darker', 4.6);
+            ctaFg = '#ffffff';
+        }
         const stitchIndicator = hslaCss(hue, isNeutral ? 0 : clamp(rawS * 0.45, 16, 36), 46, 0.34);
 
         return {
@@ -359,14 +370,22 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
     const fgMuted = hslToHex(hue, textS, 69);
     const iconInk = hslaCss(hue, textS, 90, 0.76);
 
+    const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
     const tileSolidLum = rgbLuminance(tileSolidRgb);
-    const accentSat = isNeutral ? 0 : clamp(rawS * 0.78, 22, 56);
-    const accentInk = solveHueContrastHex(hue, accentSat, clamp(Math.max(rawL, 68), 64, 78), tileSolidLum, 'lighter', 4.8);
+    const accentSat = isNeutral ? 0 : (preserveAccent ? clamp(rawS, 48, 92) : clamp(rawS * 0.78, 22, 56));
+    const accentInk = solveHueContrastHex(hue, accentSat, preserveAccent ? clamp(rawL, 48, 78) : clamp(Math.max(rawL, 68), 64, 78), tileSolidLum, 'lighter', 4.8);
 
-    const ctaSat = isNeutral ? 0 : clamp(rawS * 0.72, 18, 54);
-    const darkInkLum = rgbLuminance([16, 21, 27]);
-    const cta = solveHueContrastHex(hue, ctaSat, clamp(Math.max(rawL, 66), 64, 78), darkInkLum, 'lighter', 4.8);
-    const ctaFg = '#10151b';
+    let cta;
+    let ctaFg;
+    if (preserveAccent) {
+        cta = rawL < 12 ? hslToHex(hue, rawS, 22) : normalized;
+        ctaFg = computeContrastAccentFg(cta);
+    } else {
+        const ctaSat = isNeutral ? 0 : clamp(rawS * 0.72, 18, 54);
+        const darkInkLum = rgbLuminance([16, 21, 27]);
+        cta = solveHueContrastHex(hue, ctaSat, clamp(Math.max(rawL, 66), 64, 78), darkInkLum, 'lighter', 4.8);
+        ctaFg = '#10151b';
+    }
     const stitchIndicator = hslaCss(hue, isNeutral ? 0 : clamp(rawS * 0.45, 16, 36), 72, 0.28);
 
     return {
