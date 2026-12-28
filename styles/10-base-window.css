@@ -1707,9 +1707,52 @@
 
 .wbo-tool-btn:focus-visible,
 .wbo-btn:focus-visible,
-.wbo-icon-btn:focus-visible {
+.wbo-icon-btn:focus-visible,
+.wbo-compact-icon-btn:focus-visible {
     outline: 2px solid var(--wbo-accent) !important;
     outline-offset: 1px;
+}
+
+/* 公共紧凑圆形纯图标操作按钮（删除 / 复制 / 全屏等行内同排图标操作统一使用） */
+.wbo-compact-icon-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    min-height: 26px !important;
+    padding: 0 !important;
+    border: 1px solid var(--wbo-border, #D4D3CE) !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted, #6B7280) !important;
+    line-height: 1 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wbo-compact-icon-btn:hover:not(:disabled),
+.wbo-compact-icon-btn:focus-visible:not(:disabled) {
+    color: var(--wbo-fg, #1E2024) !important;
+    border-color: var(--wbo-border-strong, #5E6470) !important;
+    background: var(--wbo-surface-hover, rgba(0, 0, 0, 0.04)) !important;
+}
+
+.wbo-compact-icon-btn.is-danger-outline:hover:not(:disabled),
+.wbo-compact-icon-btn.is-danger-outline:focus-visible:not(:disabled),
+.wbo-compact-icon-btn.is-danger-outline:active:not(:disabled),
+.wbo-compact-icon-btn.is-danger-outline.is-armed:not(:disabled) {
+    color: var(--wbo-danger, #C53030) !important;
+    background: var(--wbo-danger-bg, rgba(197, 48, 48, 0.13)) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger, #C53030) 52%, transparent) !important;
+}
+
+.wbo-compact-icon-btn:disabled {
+    opacity: 0.42 !important;
+    cursor: not-allowed;
 }
 
 .wbo-btn.wbo-btn-primary {

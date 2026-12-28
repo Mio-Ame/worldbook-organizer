@@ -671,7 +671,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-stitch-seg-btn, button.wbo-stitch-status-pill,
     button.wbo-stitch-switch, button.wbo-stitch-chrome-btn,
     button.wbo-stitch-toolbox-btn, button.wbo-stitch-multi-btn,
-    button.wbo-stitch-undo-btn, button.wbo-stitch-zoom-btn,
+    button.wbo-stitch-undo-btn, button.wbo-stitch-zoom-btn, button.wbo-compact-icon-btn,
     button.wbo-dedup-threshold-btn, button.wbo-replace-segment-tab,
     button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-pill, button.wbo-tok-sort-btn,
     button.wbo-acc-tool-btn, button.wbo-acc-mode-btn, button.wbo-acc-mini-btn,

@@ -3346,7 +3346,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-ie-adv-toggle {
     display: flex !important;
     align-items: center !important;
-    gap: 6px !important;
+    gap: 5px !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
     padding: 2px 2px !important;
@@ -3359,6 +3359,48 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     text-align: left !important;
     box-shadow: none !important;
     cursor: pointer;
+}
+
+.wbo-stitch-ie-adv-label {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.wbo-stitch-ie-adv-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.76;
+}
+
+.wbo-stitch-ie-adv-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+}
+
+.wbo-stitch-ie-adv-actions [data-ie-save][hidden] {
+    display: none !important;
+}
+
+.wbo-stitch-ie-adv-actions .wbo-stitch-ie-confirm {
+    flex-shrink: 0;
+    height: 26px !important;
+    min-height: 26px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    white-space: nowrap;
+}
+
+.wbo-stitch-ie-adv-actions .wbo-stitch-ie-confirm.is-dirty-confirm {
+    background: color-mix(in srgb, var(--wbo-st-active, var(--wbo-accent, #4A6578)) 18%, var(--wbo-st-card-on)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-active, var(--wbo-accent, #4A6578)) 58%, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-active, var(--wbo-accent, #4A6578)) !important;
+    font-weight: 600;
 }
 
 .wbo-stitch-ie-adv-toggle:hover {

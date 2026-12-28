@@ -453,9 +453,11 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
                 <div class="wbo-modal-footer wbo-pinned-footer wbo-footer-pair">
                     <button type="button" class="wbo-btn" id="wbo-ai-copy-prompt-btn">
-                        <i class="fa-regular fa-copy"></i> 复制提示词
+                        ${wboIcon('copy', 12)} 复制提示词
                     </button>
-                    <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-ai-parse-paste-btn">解析并预览</button>
+                    <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-ai-parse-paste-btn">
+                        ${wboIcon('check', 12)} 解析并预览
+                    </button>
                 </div>
             </div>
 
@@ -526,11 +528,13 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 <div class="wbo-modal-footer wbo-pinned-footer wbo-ai-footer wbo-ai-footer-single">
                     <div class="wbo-ai-footer-left">
                         <button type="button" class="wbo-btn" id="wbo-presets-reset-btn">
-                            <i class="fa-solid fa-rotate-left"></i> 恢复默认预设
+                            ${wboIcon('rotate-ccw', 12)} 恢复默认预设
                         </button>
                     </div>
                     <div class="wbo-ai-footer-right">
-                        <button type="button" class="wbo-btn" id="wbo-presets-done-btn">完成返回</button>
+                        <button type="button" class="wbo-btn" id="wbo-presets-done-btn">
+                            ${wboIcon('check', 12)} 完成返回
+                        </button>
                     </div>
                 </div>
             </div>

@@ -125,7 +125,7 @@ import {
     attachGroupedSelectControl,
     closeGroupedSelectControl,
 } from './native-filter.js';
-import { renderStitchEntryFooter } from './stitch-entry-footer.js';
+import { renderStitchInlineActionIcons } from './stitch-entry-footer.js';
 import { middleNameHtml } from './middle-name.js';
 import {
     ensureFavoriteStoreLoadedAndMigrated,
@@ -5522,11 +5522,19 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 </div>
                 <div class="wbo-stitch-ie-adv" data-ie-adv>
                     <div class="wbo-stitch-ie-adv-head">
-                        <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false">
+                        <button type="button" class="wbo-stitch-ie-adv-toggle" data-ie-adv-toggle aria-expanded="false" title="属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）">
                             <i class="fa-solid fa-chevron-right wbo-chevron" aria-hidden="true"></i>
-                            <span>属性设置（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
+                            <span class="wbo-stitch-ie-adv-label">属性设置</span>
+                            <span class="wbo-stitch-ie-adv-hint">（标题 / ${isPreset ? 'Role / 位置' : '关键词 / 触发'} / 顺序 / 深度）</span>
                         </button>
-                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
+                        <div class="wbo-stitch-ie-adv-actions">
+                            ${renderStitchInlineActionIcons({ side, uid: entry.uid, readOnly: isVirtualSide(side) }, esc, {
+                                deleteIcon: wboIcon('trash-2', 13),
+                                duplicateIcon: wboIcon('copy', 13),
+                            })}
+                            <button type="button" class="wbo-compact-icon-btn wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
+                            <button type="button" class="wbo-stitch-chip-btn wbo-stitch-ie-confirm${hasPendingEdit ? ' is-dirty-confirm' : ''}" data-ie-save="${esc(side)}" data-uid="${esc(entry.uid)}"${isVirtualSide(side) ? ' disabled title="临时载入的 JSON 只读"' : ''}${hasPendingEdit ? '' : ' hidden'}>确认</button>
+                        </div>
                     </div>
                     <div class="wbo-stitch-ie-adv-body" data-ie-adv-body hidden>
                         <div class="wbo-stitch-ie-grid">
@@ -5591,7 +5599,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ` : ''}
                     </div>
                 </div>
-                ${renderStitchEntryFooter({ side, uid: entry.uid, readOnly: isVirtualSide(side), hasPendingEdit }, esc, wboIcon('trash-2', 13))}
             </div>
         `;
     }
@@ -5969,13 +5976,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <button type="button" class="wbo-stitch-sel-btn" data-select-clear="${side}">清空</button>
                 </div>
                 <div class="wbo-stitch-sel-links is-right">
-                    ${batchToggleAllowed ? `<button type="button" class="wbo-stitch-sel-btn" data-batch-toggle-enabled="${side}" data-batch-toggle-next="${anySelectedEnabled ? 'off' : 'on'}" title="${esc(batchToggleTitle)}">${batchToggleLabel}</button>` : ''}
-                    ${canCopyToOther ? `<button type="button" class="wbo-stitch-sel-btn is-primary-soft" data-batch-copy-other="${side}" title="按当前遇重策略把所选条目复制到对侧草稿">${copyOtherLabel}</button>` : ''}
-                    ${canMigrate ? `<button type="button" class="wbo-stitch-sel-btn" data-migrate-counterpart="${side}" title="把所选差异写到对侧同名条目的原位置">原位迁移</button>` : ''}
-                    ${kind === 'preset' ? `<button type="button" class="wbo-stitch-sel-btn" data-preset-group-selected="${side}">归入新分组</button>` : ''}
-                    ${kind === 'favorites' ? `<button type="button" class="wbo-stitch-sel-btn" data-fav-batch-move-group="${side}" title="将已选收藏批量移入目标分组">移入分组</button>` : ''}
-                    ${canBatchFavorite ? `<button type="button" class="wbo-stitch-sel-btn is-fav-soft" data-batch-favorite="${side}" title="将所选条目批量加入收藏库并选择分组">${wboIcon('star', 12)}<span>收藏</span></button>` : ''}
-                    <button type="button" class="wbo-stitch-sel-btn is-danger-soft" data-batch-delete="${side}">${kind === 'favorites' ? '移出' : '删除'}</button>
+                    ${batchToggleAllowed ? `<button type="button" class="wbo-stitch-sel-btn" data-batch-toggle-enabled="${side}" data-batch-toggle-next="${anySelectedEnabled ? 'off' : 'on'}" title="${esc(batchToggleTitle)}">${wboIcon(anySelectedEnabled ? 'eye-off' : 'check', 12)} ${batchToggleLabel}</button>` : ''}
+                    ${canCopyToOther ? `<button type="button" class="wbo-stitch-sel-btn is-primary-soft" data-batch-copy-other="${side}" title="按当前遇重策略把所选条目复制到对侧草稿">${wboIcon('copy', 12)} ${copyOtherLabel}</button>` : ''}
+                    ${canMigrate ? `<button type="button" class="wbo-stitch-sel-btn" data-migrate-counterpart="${side}" title="把所选差异写到对侧同名条目的原位置">${wboIcon('arrow-right', 12)} 原位迁移</button>` : ''}
+                    ${kind === 'preset' ? `<button type="button" class="wbo-stitch-sel-btn" data-preset-group-selected="${side}">${wboIcon('folder-tree', 12)} 归入新分组</button>` : ''}
+                    ${kind === 'favorites' ? `<button type="button" class="wbo-stitch-sel-btn" data-fav-batch-move-group="${side}" title="将已选收藏批量移入目标分组">${wboIcon('folder-tree', 12)} 移入分组</button>` : ''}
+                    ${canBatchFavorite ? `<button type="button" class="wbo-stitch-sel-btn is-fav-soft" data-batch-favorite="${side}" title="将所选条目批量加入收藏库并选择分组">${wboIcon('star', 12)} 收藏</button>` : ''}
+                    <button type="button" class="wbo-stitch-sel-btn is-danger-soft" data-batch-delete="${side}">${wboIcon('trash-2', 12)} ${kind === 'favorites' ? '移出' : '删除'}</button>
                 </div>
             </div>
         `;

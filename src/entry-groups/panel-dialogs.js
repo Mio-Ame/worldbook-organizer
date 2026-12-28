@@ -1,4 +1,5 @@
 /** Entry and group menus, confirmations and batch operations. */
+import { wboIcon } from '../icons.js';
 import { closeSubModal, createSubModal, isDesktopAutoFocusAllowed } from '../panel-window.js';
 import {
     GROUP_MODES,
@@ -1086,10 +1087,10 @@ export function createPanelDialogs(panel, {
                     </div>
                     ${scanReady ? '</details>' : ''}
                     <div class="weg-detect-actions">
-                        <button type="button" class="weg-btn" id="weg-detect-scan-all" aria-describedby="weg-detect-scan-scope" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${bulk?.phase === 'ready' ? '重新扫描书库' : '扫描书库'}</button>
-                        ${scanReady && bulk.done < bulk.total ? '<button type="button" class="weg-btn weg-btn-primary" id="weg-detect-continue">继续扫描下一批</button>' : ''}
-                        ${scanning ? '<button type="button" class="weg-btn" id="weg-detect-stop">停止扫描</button>' : ''}
-                        <button type="button" class="weg-btn" id="weg-detect-manage-schemes" ${scanning || applying ? 'disabled' : ''}><i class="fa-solid fa-sliders" aria-hidden="true"></i> 管理自定义方案</button>
+                        <button type="button" class="weg-btn" id="weg-detect-scan-all" aria-describedby="weg-detect-scan-scope" ${scanning || applying ? 'disabled' : ''}>${wboIcon('layers', 12)} ${bulk?.phase === 'ready' ? '重新扫描书库' : '扫描书库'}</button>
+                        ${scanReady && bulk.done < bulk.total ? `<button type="button" class="weg-btn weg-btn-primary" id="weg-detect-continue">${wboIcon('arrow-right', 12)} 继续扫描下一批</button>` : ''}
+                        ${scanning ? `<button type="button" class="weg-btn" id="weg-detect-stop">${wboIcon('stop', 12)} 停止扫描</button>` : ''}
+                        <button type="button" class="weg-btn" id="weg-detect-manage-schemes" ${scanning || applying ? 'disabled' : ''}>${wboIcon('sliders-horizontal', 12)} 管理自定义方案</button>
                     </div>
                     <p class="weg-detect-status" id="weg-detect-scan-scope">只扫描书库中已保存的世界书。仅内嵌在角色卡里的书需先导入书库。</p>
                     ${scanning ? `<p id="weg-detect-progress" class="weg-detect-status" role="status">正在扫描 ${bulk.done} / ${bulk.total} 本世界书</p>`

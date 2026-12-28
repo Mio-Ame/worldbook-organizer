@@ -473,7 +473,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <span class="wbo-cmb-live-info" id="wbo-cmb-live-info"></span>
                         <span class="wbo-cmb-live-actions">
                             <button type="button" class="wbo-btn wbo-sens-undo-btn" id="wbo-cmb-undo-btn" hidden>${UNDO_SVG}<span>撤回切换</span></button>
-                            <button type="button" class="wbo-btn" id="wbo-cmb-clear-global-btn">关闭所有全局</button>
+                            <button type="button" class="wbo-btn" id="wbo-cmb-clear-global-btn">${wboIcon('x', 12)}<span>关闭所有全局</span></button>
                         </span>
                     </div>
                     <div class="wbo-cmb-create-row">
@@ -678,19 +678,19 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                     <div class="wbo-cmb-card-books">${bookTags}</div>
                     <div class="wbo-cmb-card-actions">
                         <button type="button" class="wbo-btn wbo-btn-soft-primary" data-cmb-act="apply" data-cmb-id="${esc(p.id)}">
-                            应用
+                            ${wboIcon('check', 12)} 应用
                         </button>
                         <button type="button" class="wbo-btn" data-cmb-act="add" data-cmb-id="${esc(p.id)}" title="保留当前已开启的世界书，额外开启本组合中的世界书">
-                            + 叠加开启
+                            ${wboIcon('plus', 12)} 叠加开启
                         </button>
                         <button type="button" class="wbo-btn" data-cmb-act="overwrite-current" data-cmb-id="${esc(p.id)}" ${activeGlobals.size === 0 ? 'disabled' : ''} title="用当前全局已开启的世界书更新此组合">
-                            更新为当前
+                            ${wboIcon('refresh', 12)} 更新为当前
                         </button>
                         <button type="button" class="wbo-btn" data-cmb-act="edit" data-cmb-id="${esc(p.id)}">
-                            <i class="fa-solid fa-pen"></i> 编辑
+                            ${wboIcon('pencil', 12)} 编辑
                         </button>
                         <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cmb-act="delete" data-cmb-id="${esc(p.id)}">
-                            <i class="fa-regular fa-trash-can"></i> 删除
+                            ${wboIcon('trash-2', 12)} 删除
                         </button>
                     </div>
                 </div>
