@@ -540,9 +540,11 @@ test('global dropdown 900-book open: gates diagnostics, batch-mounts via Documen
         assert.equal(grp2Rows[0].classList.contains('wbo-global-group-collapsed'), false, 'grp_2 should expand on click');
         assert.ok(grp2Rows[0].querySelector('.wbo-s2-pin-btn'), 'expanded grp_2 row should lazily receive pin button');
 
-        // Static check: layoutGlobalGroupRows uses DocumentFragment and syncResults calls enforceSelect2GroupOrder once
+        // Static check: layoutGlobalGroupRows aligns in-place via reverse cursor (no DocumentFragment full detach) and syncResults calls enforceSelect2GroupOrder once
         const gdSrc = readFileSync(new URL('../src/native-filter/global-dropdown.js', import.meta.url), 'utf8');
-        assert.match(gdSrc, /const frag = document\.createDocumentFragment\(\);/);
+        assert.doesNotMatch(gdSrc, /document\.createDocumentFragment\(\)/);
+        assert.match(gdSrc, /node\.nextElementSibling !== next/);
+        assert.match(gdSrc, /resultsList\.insertBefore\(node, next\)/);
         assert.equal((gdSrc.match(/enforceSelect2GroupOrder\(resultsList\)/g) || []).length, 1);
     } finally {
         teardownNativeFilters();

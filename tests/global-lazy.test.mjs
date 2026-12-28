@@ -364,3 +364,129 @@ test('enforceSelect2GroupOrder exits in O(G) without walking row siblings when a
     const orderedHeads = [...list.querySelectorAll('li.select2-results__group')].map(h => h.getAttribute('data-wbo-dd-group'));
     assert.deepEqual(orderedHeads, ['x', 'y']);
 });
+
+test('finish aligns 120+ global rows in place with O(heads + floating) DOM moves when mounted books float to top', t => {
+    const extra = Array.from({ length: 120 }, (_, i) => `Book${String(i).padStart(3, '0')}`);
+    const allNames = ['A', 'B', 'C', ...extra];
+    const mountedNames = ['Book015', 'Book045', 'Book085', 'Book110'];
+    const { doc, global } = setup(t, { extraNames: extra });
+    const savedCancel = globalThis.cancelAnimationFrame;
+    const savedRaf = globalThis.requestAnimationFrame;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.requestAnimationFrame = fn => { fn(); return 1; };
+    t.after(() => {
+        globalThis.cancelAnimationFrame = savedCancel;
+        globalThis.requestAnimationFrame = savedRaf;
+    });
+
+    for (const o of global.options) o.selected = mountedNames.includes(o.textContent);
+    state.setActiveGlobalPillId(SPECIAL_GROUPS.ALL);
+    state.setSessionGlobalPillId(SPECIAL_GROUPS.ALL);
+
+    const dropdownEl = doc.createElement('div');
+    dropdownEl.className = 'select2-dropdown';
+    dropdownEl.innerHTML = '<span class="select2-results"><ul class="select2-results__options"></ul></span>';
+    doc.body.appendChild(dropdownEl);
+    const list = dropdownEl.querySelector('ul');
+    const inst = { $dropdown: [dropdownEl], $results: [list], on() {}, off() {}, trigger() {} };
+    globalThis.jQuery = el => el === global
+        ? { data: () => inst, val: () => [], on() {}, off() {} }
+        : el;
+    global.dataset.wboS2Ready = '1';
+
+    resetGlobalOptionTemplateQuota();
+    for (const name of allNames) {
+        const element = global.options.find(o => o.textContent === name);
+        const data = { id: element.value, text: name, element };
+        const row = doc.createElement('li');
+        row.className = 'select2-results__option select2-results__option--selectable';
+        const template = globalOptionTemplate(data, true);
+        if (typeof template === 'string') row.innerHTML = template;
+        else row.appendChild(template);
+        Object.defineProperty(row, 'firstElementChild', { get: () => row.children[0] });
+        list.appendChild(row);
+    }
+
+    let insertBeforeCalls = 0;
+    let appendCalls = 0;
+    const origInsertBefore = list.insertBefore.bind(list);
+    const origAppend = list.append.bind(list);
+    list.insertBefore = (...args) => {
+        insertBeforeCalls++;
+        return origInsertBefore(...args);
+    };
+    list.append = (...args) => {
+        appendCalls++;
+        return origAppend(...args);
+    };
+
+    enhanceOpenGlobalDropdown(global);
+
+    // 4 floating mounted books + 3 group heads (globals, x, y) => strictly O(heads + floating), far below 123 rows.
+    assert.ok(insertBeforeCalls + appendCalls <= 15, `expected minimal DOM moves, got insertBefore=${insertBeforeCalls}, append=${appendCalls}`);
+    const children = [...list.children];
+    const heads = children.filter(el => el.classList.contains('wbo-global-group-head'));
+    const rowEls = children.filter(el => el.classList.contains('select2-results__option'));
+    assert.equal(heads.length, 3);
+    assert.equal(rowEls.length, allNames.length);
+    assert.equal(children.length, heads.length + rowEls.length);
+    assert.deepEqual(
+        heads.map(h => h.getAttribute('data-wbo-dd-group')),
+        [state.ACTIVE_GLOBAL_SECTION_ID, 'x', 'y'],
+    );
+    const rowName = el => el.querySelector('[data-wbo-deferred-world]')?.dataset?.wboDeferredWorld
+        || el.querySelector('.wbo-s2-title')?.textContent
+        || el.textContent.trim();
+    const firstFourRows = children.slice(1, 5).map(rowName);
+    assert.deepEqual(firstFourRows, mountedNames);
+    state.cleanupOpenGlobalDropdown(global);
+});
+
+test('deferred hydrated global rows still enforce capTextBadges at most 2 text badges', t => {
+    const books = Array.from({ length: 40 }, (_, i) => `BadgeBook${i}`);
+    const frames = new Map();
+    let frameId = 0;
+    const raf = {
+        request: fn => { frames.set(++frameId, fn); return frameId; },
+        cancel: id => { frames.delete(id); },
+    };
+    const { rows } = dropdown(t, { books, extraNames: books, pill: 'y', raf });
+    const targetRow = rows.get('BadgeBook35');
+    // Confirm row 35 is still a deferred stub before rAF hydration.
+    assert.ok(targetRow.firstElementChild?.dataset?.wboDeferredWorld);
+
+    // Inject extra text badges inside the deferred row once hydrated by wrapping hydrate via DOM mutation after first tick:
+    // Simulate a row that ends up with 4 text badges (editing, global, current-char, origin) during hydration.
+    const origSetInner = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(targetRow), 'innerHTML')
+        || Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    Object.defineProperty(targetRow, 'innerHTML', {
+        configurable: true,
+        get() { return origSetInner.get.call(this); },
+        set(val) {
+            origSetInner.set.call(this, val);
+            const right = this.querySelector('.wbo-s2-right');
+            if (right) {
+                for (const [cls, text] of [
+                    ['wbo-s2-badge is-editing', '编辑中'],
+                    ['wbo-s2-badge is-global', '全局'],
+                    ['wbo-s2-badge is-current-char', '当前角色'],
+                    ['wbo-s2-badge is-origin', '来源'],
+                ]) {
+                    const span = document.createElement('span');
+                    span.className = cls;
+                    span.textContent = text;
+                    right.appendChild(span);
+                }
+            }
+        },
+    });
+
+    const current = [...frames.entries()];
+    frames.clear();
+    for (const [, fn] of current) fn();
+
+    const badges = [...targetRow.querySelectorAll('.wbo-s2-right .wbo-s2-badge, .wbo-s2-right .wbo-origin-badge')];
+    assert.equal(badges.length, 2);
+    assert.ok(badges[0].classList.contains('is-editing'));
+    assert.ok(badges[1].classList.contains('is-global'));
+});

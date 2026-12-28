@@ -607,8 +607,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
     let mountedPinnedCountForNote = 0;
 
-    const layoutGlobalGroupRows = (rows, searching, liveRows) => {
-        resultsList.querySelectorAll('li.wbo-global-group-head, li[data-wbo-empty="1"]').forEach((node) => node.remove());
+    const layoutGlobalGroupRows = (rows, searching) => {
+        resultsList.querySelectorAll('li.wbo-global-group-head, li[data-wbo-empty="1"], li[data-wbo-isolated-empty]').forEach((node) => node.remove());
         if (searching) {
             for (const row of rows) delete row.dataset.wboFoldRowGroup;
             rows.forEach(hydrateGlobalRow);
@@ -628,26 +628,28 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         const sectionName = (gid) => labels.get(gid)
             || (gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
-        // Keep host rows in place for already ordered queries.
-        // Unordered or nested host results still use one batched insertion.
+        // Align in place with a single reverse cursor pass so untouched rows stay put
+        // with zero DOM churn even when mounted/pinned books float to the top.
         const desired = [];
         const place = node => desired.push(node);
         const finish = () => {
-            let index = 0;
-            const inOrder = desired.every(node => {
-                if (!node.classList.contains('select2-results__option')) return true;
-                return node === liveRows[index++] && node.parentElement === resultsList;
-            }) && index === rows.length;
-            if (!inOrder) {
-                const frag = document.createDocumentFragment();
-                for (const node of desired) frag.appendChild(node);
-                resultsList.append(frag);
-                return;
+            const floating = _activeGlobalPillId === SPECIAL_GROUPS.ALL
+                ? [...mountedRows, ...pinnedRows]
+                : mountedRows;
+            let headAnchor = resultsList.children[0] || null;
+            for (const row of floating) {
+                if (row.parentElement === resultsList && row === headAnchor) {
+                    headAnchor = headAnchor.nextElementSibling;
+                } else {
+                    resultsList.insertBefore(row, headAnchor);
+                }
             }
             let next = null;
             for (let i = desired.length - 1; i >= 0; i--) {
                 const node = desired[i];
-                if (node.parentElement !== resultsList) resultsList.insertBefore(node, next);
+                if (node.parentElement !== resultsList || node.nextElementSibling !== next) {
+                    resultsList.insertBefore(node, next);
+                }
                 next = node;
             }
         };
@@ -795,7 +797,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         batch.forEach(hydrateGlobalRow);
         ensureSelect2RowsHavePinBtn(resultsList, batch);
         ensureCurrentCharBadges(batch);
-        capTextBadges(batch);
+        batch.forEach(capTextBadges);
         fitBookLabels(resultsList, batch);
     };
     const takeViewportHydrationRows = () => {
@@ -896,7 +898,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 row.classList.toggle('wbo-dd-pin-hidden', hideForPin);
             }
         }
-        layoutGlobalGroupRows(ordered, searching, rows);
+        layoutGlobalGroupRows(ordered, searching);
         const group = _activeGlobalPillId === SPECIAL_GROUPS.PINNED
             ? { id: SPECIAL_GROUPS.PINNED, name: '已收藏' }
             : (_latestClassification.orderedSections || []).find((section) => section.id === _activeGlobalPillId);

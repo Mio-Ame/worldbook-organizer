@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fitMiddleLabel, installCharacterFitQueue, syncMobileEditorCharacterRows } from '../src/native-filter/dropdown-bar.js';
+import { createPickerRows } from '../src/native-filter/picker-rows.js';
 
 function globals(t, values) {
     for (const [key, value] of Object.entries(values)) {
@@ -177,4 +178,60 @@ test('switch cancels pending work and close releases resize, font and scroll tas
     assert.equal(f.frames.size, 0);
     assert.equal(f.disconnected(), 1);
     assert.equal(f.reads.length, 16);
+});
+
+test('paused scroll throttles viewport fits and yields picker-rows insertAdjacentHTML by one frame', t => {
+    const f = fixture(t);
+    let now = 1000;
+    const origNow = Date.now;
+    Date.now = () => now;
+    t.after(() => { Date.now = origNow; });
+
+    let inserts = 0;
+    const marker = {
+        dataset: { wboTail: '0' },
+        isConnected: true,
+        previousSibling: null,
+        previousElementSibling: null,
+        insertAdjacentHTML() { inserts++; },
+        remove() {},
+    };
+    const wrap = { isConnected: true, querySelectorAll: () => [marker] };
+    const rowQueue = createPickerRows(wrap, 0, null, null, { batchSize: 1, scrollList: f.list });
+    rowQueue.html(['a', 'b', 'c'], String);
+    rowQueue.mount();
+
+    f.queue.setPaused(true);
+    syncMobileEditorCharacterRows(f.list, f.rows.slice(0, 90));
+
+    // First scroll during drain sets _wboYieldDrainFrame and schedules a character-fit read frame.
+    f.scroll();
+    assert.equal(f.list._wboYieldDrainFrame, true);
+    assert.equal(f.frames.size, 2); // 1 for picker-rows, 1 for character-fit
+
+    // Tick both callbacks in the same animation frame: picker-rows yields (0 inserts), character-fit reads cleanly.
+    const batch1 = [...f.frames.entries()];
+    f.frames.clear();
+    for (const [, fn] of batch1) fn();
+    assert.equal(inserts, 0);
+    assert.equal(f.list._wboYieldDrainFrame, false);
+    assert.ok(f.reads.includes(80));
+
+    // Subsequent scroll within 120ms throttle window does NOT schedule another immediate character-fit rAF.
+    f.reads.length = 0;
+    now += 30;
+    f.scroll();
+    // Only picker-rows' deferred frame is queued; character-fit is throttled.
+    assert.equal(f.frames.size, 1);
+
+    // Next frame executes the deferred picker-rows write cleanly with zero character-fit reads.
+    f.tick();
+    assert.equal(inserts, 1);
+    assert.deepEqual(f.reads, []);
+
+    // Cancel clears yield flag and pending timers cleanly.
+    f.list._wboYieldDrainFrame = true;
+    rowQueue.cancel();
+    f.queue.cancel();
+    assert.equal(f.list._wboYieldDrainFrame, false);
 });

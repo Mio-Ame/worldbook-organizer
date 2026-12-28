@@ -282,3 +282,80 @@ test('a narrow tail switches to double layout and refits earlier titles at their
     assert.ok(tail.querySelector('span').textContent.includes('…'));
     assert.equal(measured.filter(text => text === title.textContent).length, 1);
 });
+
+test('installListScrollAffordance skips scrollHeight reflow on scroll while draining and resets on complete or cancel', t => {
+    const { doc } = fixture(t);
+    const { flush } = fakeFrames(t);
+    const list = doc.createElement('div');
+    list.id = 'wbo-mp-list';
+    doc.body.appendChild(list);
+    list.clientHeight = 100;
+    let rawScrollHeight = 300;
+    let scrollHeightReads = 0;
+    Object.defineProperty(list, 'scrollHeight', {
+        configurable: true,
+        get() {
+            scrollHeightReads++;
+            return rawScrollHeight;
+        },
+        set(v) {
+            rawScrollHeight = v;
+        },
+    });
+
+    const hint = installListScrollAffordance(list);
+    flush(); // initial syncEnd
+    assert.ok(list.classList.contains('is-scrollable'));
+    scrollHeightReads = 0;
+
+    const makeQueue = (count) => {
+        const marker = {
+            dataset: { wboTail: '0' },
+            isConnected: true,
+            insertAdjacentHTML() {
+                const row = { previousSibling: this.previousSibling, previousElementSibling: this.previousElementSibling };
+                this.previousSibling = this.previousElementSibling = row;
+                rawScrollHeight += 40;
+            },
+            remove() {},
+        };
+        const wrap = { isConnected: true, querySelectorAll: () => [marker] };
+        const q = createPickerRows(wrap, 0, null, null, { scrollList: list, batchSize: 1 });
+        q.html(Array(count).fill('x'), String);
+        q.mount();
+        return q;
+    };
+
+    // Case A: scroll during active drain skips scrollHeight reads, then restores on completion.
+    const q1 = makeQueue(2);
+    list.scrollTop = 120;
+    list.dispatchEvent(new Event('scroll'));
+    assert.ok(list.classList.contains('is-scrolling'));
+    assert.equal(scrollHeightReads, 0);
+
+    flush(); // batch 1 of 2 (still draining)
+    list.dispatchEvent(new Event('scroll'));
+    assert.equal(scrollHeightReads, 0);
+
+    flush(); // batch 2 of 2 (complete === true -> schedules syncFrame)
+    assert.equal(scrollHeightReads, 0);
+    list.scrollTop = rawScrollHeight - list.clientHeight;
+    flush(); // runSyncFrame restores is-scrollable / is-scroll-end
+    assert.ok(scrollHeightReads > 0);
+    assert.ok(list.classList.contains('is-scrollable'));
+    assert.ok(list.classList.contains('is-scroll-end'));
+
+    // Case B: early cancel() resets draining and restores affordance on next frame.
+    scrollHeightReads = 0;
+    const q2 = makeQueue(3);
+    list.scrollTop = 0;
+    list.dispatchEvent(new Event('scroll'));
+    assert.equal(scrollHeightReads, 0);
+    q2.cancel();
+    flush();
+    assert.ok(scrollHeightReads > 0);
+    assert.ok(list.classList.contains('is-scrollable'));
+    assert.ok(!list.classList.contains('is-scroll-end'));
+
+    hint.disconnect();
+});

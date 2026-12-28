@@ -873,6 +873,10 @@ export function attachGroupedSelectControl(
                     chev.classList.toggle('fa-chevron-right', willCollapse);
                     chev.classList.toggle('fa-chevron-down', !willCollapse);
                 }
+                if (willCollapse) {
+                    rowQueue?.cancel();
+                    syncCharacterFitPause();
+                }
                 secEl.querySelector('.wbo-mp-sec-body')?.remove();
                 if (!willCollapse && targetSec.books.length > 0) {
                     const selectedSet = getSelectedValSet();

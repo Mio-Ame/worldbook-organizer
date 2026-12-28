@@ -28,18 +28,33 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
         }
         frame = null;
         pending.length = 0;
+        scrollList._wboYieldDrainFrame = false;
+        scrollList._wboSetDraining?.(false);
     }
 
     function mount() {
         if (!pending.length) return;
+        scrollList._wboYieldDrainFrame = false;
+        scrollList._wboSetDraining?.(true);
         for (const marker of list.querySelectorAll('template[data-wbo-tail]')) {
             pending[Number(marker.dataset.wboTail)].marker = marker;
         }
         let firstBatch = true;
         const gen = renderListGen;
         function flushDeferredRows() {
-            if (gen !== renderListGen || !list.isConnected) return;
+            if (gen !== renderListGen || !list.isConnected) {
+                if (gen === renderListGen) {
+                    scrollList._wboYieldDrainFrame = false;
+                    scrollList._wboSetDraining?.(false);
+                }
+                return;
+            }
             frame = null;
+            if (scrollList._wboYieldDrainFrame) {
+                scrollList._wboYieldDrainFrame = false;
+                frame = schedule(flushDeferredRows);
+                return;
+            }
             let remaining = frameLimit;
             const added = [];
             const owned = new Set();

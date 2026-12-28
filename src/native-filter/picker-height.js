@@ -1073,6 +1073,7 @@ function installListScrollAffordance(listEl) {
     // 真机上表现为 ResizeObserver loop completed with undelivered notifications。
     let lastEnd = null;
     let lastScrollable = null;
+    let draining = false;
     const syncEnd = () => {
         if (disposed || !listEl.isConnected) return;
         const atEnd = listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 4;
@@ -1090,6 +1091,7 @@ function installListScrollAffordance(listEl) {
     const disconnect = () => {
         if (disposed) return;
         disposed = true;
+        draining = false;
         try { mo?.disconnect(); } catch { /* ignore */ }
         listEl.removeEventListener('scroll', onScroll);
         if (syncFrame !== null) {
@@ -1102,6 +1104,7 @@ function installListScrollAffordance(listEl) {
         listEl._wboSyncStickyHeadOcclusionNow = null;
         listEl._wboScheduleScrollAffordance = null;
         listEl._wboRowsInserted = null;
+        listEl._wboSetDraining = null;
         if (timer) { clearTimeout(timer); timer = null; }
         delete listEl.dataset.wboScrollHint;
     };
@@ -1113,7 +1116,7 @@ function installListScrollAffordance(listEl) {
     };
     const runSyncFrame = () => {
         syncFrame = null;
-        if (disposed || !listEl.isConnected) return;
+        if (disposed || !listEl.isConnected || draining) return;
         syncEnd();
         if (hasStickyHeadOcclusion) syncStickyHeadOcclusion();
     };
@@ -1121,15 +1124,27 @@ function installListScrollAffordance(listEl) {
         if (disposed || syncFrame !== null || !listEl.isConnected) return;
         syncFrame = requestAnimationFrame(runSyncFrame);
     };
+    listEl._wboSetDraining = (next) => {
+        const flag = Boolean(next);
+        if (draining === flag) return;
+        draining = flag;
+        if (!draining) {
+            sectionCache = null;
+            scheduleSyncFrame();
+        }
+    };
     listEl._wboScheduleScrollAffordance = () => {
+        draining = false;
         sectionCache = null;
         scheduleSyncFrame();
     };
     const onScroll = () => {
         if (disposed) return;
         listEl.classList.add('is-scrolling');
-        if (hasStickyHeadOcclusion) scheduleSyncFrame();
-        else syncEnd();
+        if (!draining) {
+            if (hasStickyHeadOcclusion) scheduleSyncFrame();
+            else syncEnd();
+        }
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
             timer = null;
@@ -1158,11 +1173,16 @@ function installListScrollAffordance(listEl) {
     // Drain only records belonging to this insertion (including whitespace and tail markers).
     // External changes queued before it still need a full refresh.
     listEl._wboRowsInserted = (owned, first, complete) => {
+        draining = !complete;
         sectionCache = null;
+        if (draining && lastEnd) {
+            lastEnd = false;
+            listEl.classList.toggle('is-scroll-end', false);
+        }
         const records = mo?.takeRecords?.() || [];
         const external = records.filter(r => [...r.addedNodes, ...r.removedNodes].some(node => !owned.has(node)));
         if (external.length) onMutations(external);
-        else if (first || complete || lastEnd || !lastScrollable) scheduleSyncFrame();
+        else if (complete) scheduleSyncFrame();
     };
     try { mo?.observe(listEl, { childList: true, subtree: true }); } catch { /* ignore */ }
     // 不挂 window resize：滚动 + 内容变化（MutationObserver）已足够，避免全局监听计数与泄漏。
