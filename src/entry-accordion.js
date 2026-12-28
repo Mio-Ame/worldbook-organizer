@@ -943,10 +943,18 @@ export function mountEntryAccordion(
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-mono')),
                 formatStats: formatContentStats,
+                applyText: '仅应用',
                 onApply: (nextVal) => {
                     if (!contentArea) return;
                     contentArea.value = nextVal;
                     contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                },
+                onSave: async (nextVal) => {
+                    if (contentArea) {
+                        contentArea.value = nextVal;
+                        contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    return await saveEntryNow();
                 },
             });
         });
@@ -1242,8 +1250,8 @@ export function mountEntryAccordion(
             }
         });
 
-        saveBtn?.addEventListener('click', async () => {
-            if (entryWriteBusy) return;
+        const saveEntryNow = async () => {
+            if (entryWriteBusy) return false;
             entryWriteBusy = true;
             if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = true;
             if (statusEl) {
@@ -1280,11 +1288,11 @@ export function mountEntryAccordion(
                     statusEl.className = 'wbo-acc-save-status';
                 }
                 if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = false;
-                return;
+                return true;
             }
 
             const res = await saveWorldbookEntryPatch(cleanWorld, uid, patch);
-            if (destroyed || !slotEl.isConnected) return;
+            if (destroyed || !slotEl.isConnected) return false;
 
             if (!res.ok) {
                 if (statusEl) {
@@ -1292,7 +1300,7 @@ export function mountEntryAccordion(
                     statusEl.className = 'wbo-acc-save-status is-error';
                 }
                 showToast('error', res.error || '保存条目失败');
-                return;
+                return false;
             }
 
             if (res.entry) {
@@ -1343,6 +1351,7 @@ export function mountEntryAccordion(
             }
             if (hasNewUnsavedChanges) showToast('info', '本次修改已保存，仍有新修改未保存');
             else showToast('success', '条目已保存');
+            return true;
             } catch (err) {
                 if (!destroyed && slotEl.isConnected) {
                     const msg = err?.message || '保存条目失败';
@@ -1352,13 +1361,16 @@ export function mountEntryAccordion(
                     }
                     showToast('error', msg);
                 }
+                return false;
             } finally {
                 entryWriteBusy = false;
                 if (!destroyed && slotEl.isConnected && saveBtn instanceof HTMLButtonElement) {
                     saveBtn.disabled = false;
                 }
             }
-        });
+        };
+
+        saveBtn?.addEventListener('click', async () => { if (entryWriteBusy) return; await saveEntryNow(); });
 
         return {
             loading: false,

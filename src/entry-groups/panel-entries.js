@@ -1656,10 +1656,18 @@ export function createEntryView(panel, {
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-monospace')),
                 formatStats: (txt) => `${String(txt ?? '').length} 字 · ≈ ${estimateEntryTokens(String(txt ?? ''))} tokens`,
+                applyText: '仅应用',
                 onApply: (nextVal) => {
                     if (!contentArea) return;
                     contentArea.value = nextVal;
                     contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                },
+                onSave: async (nextVal) => {
+                    if (contentArea) {
+                        contentArea.value = nextVal;
+                        contentArea.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    return await handleSaveAccordionEntry(uid);
                 },
             });
         });

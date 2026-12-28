@@ -4010,6 +4010,104 @@ body.no-blur :is(
     gap: 8px;
 }
 
+.wbo-fse-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.16));
+    flex-shrink: 0;
+}
+
+.wbo-fse-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--wbo-fg, inherit);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.wbo-fse-tool-btn:hover:not(:disabled) {
+    background: var(--wbo-hover, rgba(128, 128, 128, 0.14));
+}
+
+.wbo-fse-tool-btn.is-active {
+    background: var(--wbo-accent-soft, rgba(128, 128, 128, 0.18));
+    color: var(--wbo-accent, var(--wbo-fg, inherit));
+}
+
+.wbo-fse-tool-btn:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+}
+
+.wbo-fse-find-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--wbo-border, rgba(128, 128, 128, 0.16));
+    background: var(--wbo-surface-subtle, rgba(128, 128, 128, 0.05));
+    flex-shrink: 0;
+}
+
+.wbo-fse-find-bar[hidden] {
+    display: none;
+}
+
+.wbo-fse-find-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.wbo-fse-find-input {
+    flex: 1 1 120px;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+}
+
+.wbo-fse-find-count {
+    font-size: 12px;
+    color: var(--wbo-fg-muted, inherit);
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-width: 34px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.wbo-fse-find-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+    .wbo-fse-tool-btn {
+        min-width: 36px;
+        min-height: 36px;
+    }
+    .wbo-fse-find-input,
+    .wbo-fse-find-btn {
+        min-height: 34px;
+    }
+}
+
 /* Compact toolbox icon button aligns identically with sibling header icon buttons */
 .wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn:not([hidden]),
 .wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn:not([hidden]) {
