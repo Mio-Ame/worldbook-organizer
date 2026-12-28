@@ -207,11 +207,11 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     assert.match(liquidCss, /\.wbo-group-header\s*\{[^}]*box-shadow:\s*inset 0 1px 0 var\(--wbo-liquid-rim-top\)\s*!important;/s);
 
     // 3. Sub-modal backdrop scrim, anti-bleed opaque surface & floating shadow/border in WBO + WEG
-    assert.match(liquidCss, /\.wbo-modal-overlay:is\(\.wbo-submodal-overlay:not\(\.wbo-floating-overlay\), \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\)\s*\{[^}]*rgba\(15, 23, 42, 0\.06\)/s);
+    assert.match(liquidCss, /\.wbo-modal-overlay:is\(\.wbo-submodal-overlay:not\(\.wbo-floating-overlay\), \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\)\s*\{[^}]*background:\s*transparent !important;/s);
     assert.doesNotMatch(liquidCss, /\.wbo-modal-overlay:is\([^)]*\)[^}]*rgba\((?:15, 23, 42, 0\.30|0, 0, 0, 0\.55)\)/s);
-    assert.match(liquidCss, /:is\(\.wbo-submodal-overlay, \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\) > \.wbo-modal\.wbo-ui-liquid\.wbo-theme-light\s*\{[^}]*border:\s*1px solid rgba\(15, 23, 42, 0\.14\)\s*!important;[^}]*box-shadow:\s*0 20px 48px rgba\(15, 23, 42, 0\.20\)/s);
-    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-host\s*\{[^}]*rgba\(15, 23, 42, 0\.06\)/s);
-    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid rgba\(15, 23, 42, 0\.14\)\s*!important;/s);
+    assert.match(liquidCss, /:is\(\.wbo-submodal-overlay, \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\) > \.wbo-modal\.wbo-ui-liquid\.wbo-theme-light\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--wbo-liquid-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;[^}]*box-shadow:\s*0 24px 60px rgba\(15, 23, 42, 0\.24\)/s);
+    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-host,[\s\S]*?\.weg-submodal-host\s*\{[^}]*background:\s*transparent !important;/s);
+    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--weg-liq-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;/s);
 
     // 4. Default liquid palette is glacier (冰川雾蓝) and listed first in LIQUID_PALETTES
     assert.match(settingsJs, /liquidPalette:\s*'glacier'/);
