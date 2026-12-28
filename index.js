@@ -825,6 +825,35 @@ function cancelPendingIdleRefresh() {
  * Debounced refresh triggered by character or worldbook mutation events.
  * @param {number} [delayMs=450]
  */
+let _indicatorSyncFrame = null;
+let _indicatorSyncTimer = null;
+
+function cancelEmbeddedPanelIndicatorSync() {
+    if (_indicatorSyncFrame !== null) {
+        globalThis.cancelAnimationFrame?.(_indicatorSyncFrame);
+        _indicatorSyncFrame = null;
+    }
+    if (_indicatorSyncTimer !== null) {
+        clearTimeout(_indicatorSyncTimer);
+        _indicatorSyncTimer = null;
+    }
+}
+
+function scheduleEmbeddedPanelIndicatorSync() {
+    if (_indicatorSyncFrame !== null || _indicatorSyncTimer !== null) return;
+    const run = () => {
+        _indicatorSyncFrame = null;
+        _indicatorSyncTimer = null;
+        if (!_initialized) return;
+        syncEmbeddedPanelIndicators();
+    };
+    if (typeof globalThis.requestAnimationFrame === 'function') {
+        _indicatorSyncFrame = globalThis.requestAnimationFrame(run);
+    } else {
+        _indicatorSyncTimer = setTimeout(run, 0);
+    }
+}
+
 function scheduleRefresh(delayMs = 550) {
     invalidatePrimaryGlobalChange();
     clearTimeout(_debounceTimer);
@@ -1057,7 +1086,7 @@ async function init() {
     if ($) {
         _domWorldInfoChangeHandler = (ev) => {
             notePrimaryGlobalChange(ev?.target);
-            syncEmbeddedPanelIndicators();
+            scheduleEmbeddedPanelIndicatorSync();
             // Active globals sit at the top of the editor picker, so invalidate its ordering.
             globalSelectionChangedForEditor();
             scheduleMobileEditorTriggerPlacement();
@@ -1292,6 +1321,7 @@ export function onDisable() {
     clearTimeout(_debounceTimer);
     _debounceTimer = null;
     cancelPendingIdleRefresh();
+    cancelEmbeddedPanelIndicatorSync();
     clearTimeout(_deferredSaveTimer);
     _deferredSaveTimer = null;
     if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);

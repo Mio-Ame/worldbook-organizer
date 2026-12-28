@@ -3222,6 +3222,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     };
     let nativeGlobalPress = null;
     let nativeGlobalTapTimer = null;
+    let recentGlobalClearGuard = null;
     const resolveNativeGlobalOpener = target => {
         if (!(target instanceof Element) || target.closest('.select2-selection__choice__remove, .select2-selection__clear')) return null;
         const selection = target.closest('.select2-selection');
@@ -3262,8 +3263,16 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         clearTimeout(nativeGlobalTapTimer);
         nativeGlobalTapTimer = null;
         nativeGlobalPress = null;
-        if (event.pointerType !== 'touch' || !isNativeMobileSelectMode()
-            || _latestSettings?.enhancedScriptMode === 'off' || !document.querySelector(ENHANCED_STYLE_SELECTOR)) return;
+        const clearBtn = event.target instanceof Element ? event.target.closest('.select2-selection__clear') : null;
+        if (clearBtn) {
+            const selection = clearBtn.closest('.select2-selection');
+            const select = selection && getGlobalSelectEls().find(el => globalThis.jQuery?.(el).data('select2')?.$container?.[0]?.contains(selection));
+            if (select && !visibleGlobalResult(select)) {
+                recentGlobalClearGuard = { select, until: Date.now() + 350 };
+            }
+            return;
+        }
+        if (event.pointerType !== 'touch' || !isNativeMobileSelectMode()) return;
         const opener = resolveNativeGlobalOpener(event.target);
         if (!opener) return;
         const record = { downAt: Date.now(), pointerId: event.pointerId, trigger: 'native-select2',
@@ -3272,7 +3281,16 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const attempts = _diag.globalOpenAttempts ??= [];
         attempts.push(record);
         if (attempts.length > 12) attempts.shift();
-        nativeGlobalPress = { ...opener, record, id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+        nativeGlobalPress = {
+            ...opener,
+            record,
+            id: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            scrollTop: opener.selection.scrollTop || 0,
+            editorValue: document.getElementById('world_editor_select')?.value ?? '',
+            moved: false,
+        };
     };
     const onNativeGlobalMove = event => {
         if (nativeGlobalPress?.id === event.pointerId && Math.hypot(event.clientX - nativeGlobalPress.x, event.clientY - nativeGlobalPress.y) > 8) {
@@ -3296,6 +3314,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             nativeGlobalTapTimer = null;
             if (nativeGlobalPress !== press || !press.selection.isConnected
                 || document.getElementById('WorldInfo')?.classList.contains('closedDrawer')) return;
+            if (Math.abs((press.selection.scrollTop || 0) - press.scrollTop) > 2) {
+                press.record.reason = 'scroll'; return;
+            }
+            if ((document.getElementById('world_editor_select')?.value ?? '') !== press.editorValue) {
+                press.record.reason = 'editor-jump'; return;
+            }
             if (press.record.before.visible) { press.record.reason = 'already-open'; press.record.after = resultSample(press.select); return; }
             if (visibleGlobalResult(press.select)) {
                 press.record.reason = 'host-opened'; press.record.after = resultSample(press.select); return;
@@ -3330,6 +3354,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     enhancedGlobalClickHandler = () => {
         clearTimeout(nativeGlobalTapTimer);
         nativeGlobalPress = null;
+        recentGlobalClearGuard = null;
         for (const [type, listener] of nativeGlobalEvents) document.removeEventListener(type, listener, true);
         document.removeEventListener('pointerdown', rememberPress, true);
         document.removeEventListener('click', recoverClick, true);
@@ -3569,6 +3594,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();
             } else if (isGlobalSelectElement(ev?.target)) {
+                if (recentGlobalClearGuard?.select === ev.target && Date.now() <= recentGlobalClearGuard.until) {
+                    recentGlobalClearGuard = null;
+                    ev.preventDefault?.();
+                    return;
+                }
+                recentGlobalClearGuard = null;
                 resetGlobalOptionTemplateQuota();
                 if (ev.target === getPrimaryGlobalSelectEl()) flushPrimarySettle(primarySession);
                 flushDeferredGlobalFilter();

@@ -901,6 +901,7 @@
     scrollbar-gutter: stable;
 }
 
+
 .wbo-native-scroll-boundary {
     overscroll-behavior-y: contain;
 }
@@ -4671,4 +4672,12 @@ body.no-blur :is(
 .wbo-eb-dot.is-vec {
     background: #8b5cf6;
     box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.20);
+}
+
+/* iOS WKWebView: prevent content-visibility: auto from skipping paint on visible entries */
+@supports (-webkit-touch-callout: none) {
+    #world_popup_entries_list > .world_entry:not(.dormant):not(.weg-native-group-collapsed) {
+        content-visibility: visible;
+        contain-intrinsic-block-size: auto;
+    }
 }
