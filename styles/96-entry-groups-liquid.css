@@ -221,21 +221,20 @@
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs,
 .weg-modal.weg-ui-liquid .weg-settings-tabs,
 .weg-modal.weg-ui-liquid .weg-size-seg {
-    border-radius: 999px !important;
-    background: var(--weg-liq-seg-track) !important;
-    border: 1px solid var(--weg-liq-hairline) !important;
-    box-shadow: var(--weg-liq-input-shadow);
-    padding: 3px !important;
-    gap: 2px !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    gap: 5px !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs .weg-filter-pill,
 .weg-modal.weg-ui-liquid .weg-settings-tab,
 .weg-modal.weg-ui-liquid .weg-size-seg-btn {
     border-radius: 999px !important;
-    background: transparent !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
+    background: var(--weg-liq-btn-bg) !important;
+    border: 1px solid var(--weg-liq-btn-border) !important;
+    box-shadow: var(--weg-liq-btn-shadow) !important;
     color: var(--weg-fg-muted) !important;
 }
 

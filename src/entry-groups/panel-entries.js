@@ -1185,7 +1185,10 @@ export function createEntryView(panel, {
         const isSaving = Boolean(state.saving);
         const isExtDeleted = Boolean(state.externalDeleted);
         const disableSave = state.loading || isSaving || Boolean(state.error) || isExtDeleted;
-        if (saveBtn instanceof HTMLButtonElement) saveBtn.disabled = disableSave;
+        if (saveBtn instanceof HTMLButtonElement) {
+            saveBtn.disabled = disableSave;
+            saveBtn.hidden = !(state.dirty || isSaving);
+        }
         if (collapseBtn instanceof HTMLButtonElement) collapseBtn.disabled = isSaving;
         if (locateBtn instanceof HTMLButtonElement) locateBtn.disabled = isSaving || Boolean(state.loading) || isExtDeleted;
     }
@@ -1259,7 +1262,10 @@ export function createEntryView(panel, {
         <div class="weg-acc-form">
             <div class="weg-acc-top-row">
                 <div class="weg-acc-title-col">
-                    <label class="weg-field-label" for="weg-acc-comment-${safeId}">条目标题</label>
+                    <div class="weg-acc-title-head">
+                        <label class="weg-field-label" for="weg-acc-comment-${safeId}">条目标题</label>
+                        <span class="weg-acc-counter" data-weg-acc-field="counter">${contentText.length} 字 · ≈ ${estimateEntryTokens(contentText)} tokens</span>
+                    </div>
                     <div class="weg-input-with-clear">
                         <input type="text" class="weg-input" id="weg-acc-comment-${safeId}" data-weg-acc-field="comment" placeholder="填写条目标题或备注…" autocomplete="off" spellcheck="false" />
                         <button type="button" class="weg-clear-input-btn" data-weg-acc-clear="comment">清空</button>
@@ -1337,7 +1343,6 @@ export function createEntryView(panel, {
 
             <div class="weg-acc-content-wrap">
                 <div class="weg-acc-content-head">
-                    <label class="weg-field-label" for="weg-acc-content-${safeId}">条目正文</label>
                     <div class="weg-acc-editor-tools">
                         <button
                             type="button"
@@ -1372,7 +1377,6 @@ export function createEntryView(panel, {
                             <button type="button" class="weg-size-seg-btn${heightSize === 'L' ? ' is-active' : ''}" data-weg-acc-height="L" aria-pressed="${heightSize === 'L' ? 'true' : 'false'}" title="加高视图">L</button>
                         </div>
                         <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑正文" aria-label="全屏编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
-                        <span class="weg-acc-counter" data-weg-acc-field="counter">${contentText.length} 字 · ≈ ${estimateEntryTokens(contentText)} tokens</span>
                     </div>
                 </div>
                 <div class="weg-acc-find-row">
@@ -1402,7 +1406,7 @@ export function createEntryView(panel, {
                 <span class="weg-acc-status" data-weg-acc-field="status"></span>
                 <div class="weg-acc-action-btns">
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">跳原生定位</button>
-                    <button type="button" class="weg-btn weg-btn-primary" data-weg-acc-action="save">保存</button>
+                    <button type="button" class="weg-btn weg-btn-primary" data-weg-acc-action="save" hidden>保存</button>
                 </div>
             </div>
         </div>

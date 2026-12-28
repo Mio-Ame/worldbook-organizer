@@ -503,18 +503,14 @@ export function mountEntryAccordion(
         slotEl.innerHTML = `
             <div class="wbo-acc-editor" data-acc-editor-uid="${esc(uid)}">
                 <div class="wbo-field wbo-acc-title-field">
-                    <label class="wbo-label">条目标题（注释）</label>
+                    <div class="wbo-acc-title-head">
+                        <label class="wbo-label">条目标题（注释）</label>
+                        <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
+                    </div>
                     <input type="text" class="wbo-input" data-acc-field="comment" value="${esc(entry.comment)}" placeholder="用于列表识别的条目标题" spellcheck="false">
                 </div>
                 <div class="wbo-field wbo-acc-content-field">
                     <div class="wbo-acc-editor-toolbar">
-                        <div class="wbo-acc-toolbar-left">
-                            <span class="wbo-label">条目正文</span>
-                            <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
-                            <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑正文" aria-label="全屏编辑正文">
-                                ${FULLSCREEN_EXPAND_SVG}
-                            </button>
-                        </div>
                         <div class="wbo-acc-toolbar-right">
                             <span class="wbo-btn-pair">
                                 <button type="button" class="wbo-btn wbo-acc-mini-btn" data-acc-undo disabled title="撤回上一步正文修改 (Ctrl+Z)">
@@ -532,6 +528,9 @@ export function mountEntryAccordion(
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
                                 ${wboIcon('code', 12)}<span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
+                            </button>
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑正文" aria-label="全屏编辑正文">
+                                ${FULLSCREEN_EXPAND_SVG}
                             </button>
                         </div>
                     </div>
@@ -611,8 +610,8 @@ export function mountEntryAccordion(
                             ${wboIcon('trash-2', 12)} 删除条目
                         </button>
                     </div>
-                    <span class="wbo-btn-pair wbo-acc-footer-primary">
-                        <button type="button" class="wbo-btn" data-acc-save>保存</button>
+                    <span class="wbo-btn-pair wbo-acc-footer-primary" hidden>
+                        <button type="button" class="wbo-btn" data-acc-save hidden>保存</button>
                     </span>
                 </div>
             </div>
@@ -1024,9 +1023,15 @@ export function mountEntryAccordion(
             const cur = readFormSnapshot();
             return Object.keys(baseline).some((k) => cur[k] !== baseline[k]);
         };
+        const savePrimaryWrap = slotEl.querySelector('.wbo-acc-footer-primary');
         const syncSaveState = () => {
+            const dirty = isDirty();
             if (saveBtn instanceof HTMLButtonElement) {
-                saveBtn.classList.toggle('is-dirty', isDirty());
+                saveBtn.classList.toggle('is-dirty', dirty);
+                saveBtn.hidden = !dirty;
+            }
+            if (savePrimaryWrap instanceof HTMLElement) {
+                savePrimaryWrap.hidden = !dirty;
             }
         };
         syncSaveState();

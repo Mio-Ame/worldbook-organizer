@@ -34,7 +34,7 @@ test('Round 2 #4: mobile/touch liquid shells stay 100% opaque to prevent ghost c
     const liq96 = read('styles/96-entry-groups-liquid.css');
     assert.match(liq96, /\.weg-modal\.weg-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\], \[data-tt-mobile-surface\]\)\s*\{[^}]*background-color:\s*var\(--weg-liq-canvas-base\) !important;/);
     const accCss = read('styles/70-accordion-editor.css');
-    assert.match(accCss, /\.wbo-acc-footer-primary\s*\{[^}]*display:\s*flex;/);
+    assert.match(accCss, /\.wbo-acc-footer-primary\s*\{[^}]*display:\s*inline-flex;/);
 });
 
 test('Round 2 #5: scrollbars are hidden strictly inside WBO and WEG namespaces without polluting host', () => {

@@ -2018,6 +2018,19 @@
     min-width: 0;
 }
 
+.weg-acc-title-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+
+.weg-acc-title-head > .weg-acc-counter {
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
 .weg-acc-enable-col {
     flex-shrink: 0;
     display: flex;

@@ -2022,6 +2022,38 @@
     transform: translate(-50%, -50%) scale(1) !important;
 }
 
+/* Common-layer guard: native checkbox inside ANY .wbo-tool-switch stays visually hidden and out of flex flow
+   (higher specificity than generic .wbo-modal input[type="checkbox"]:not(...) above so switches like
+   .wbo-acc-status-switch and .wbo-tok-switch never leave a phantom 17px+gap blank box in front of the track). */
+.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([hidden]),
+.wbo-modal label.wbo-tool-switch > input[type="checkbox"]:not([hidden]) {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    opacity: 0 !important;
+    width: 1px !important;
+    height: 1px !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    pointer-events: none !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+}
+
+.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::before,
+.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::after,
+.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked::after,
+.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):indeterminate::after {
+    display: none !important;
+    content: none !important;
+}
+
 .wbo-up-chip {
     display: inline-flex;
     align-items: center;

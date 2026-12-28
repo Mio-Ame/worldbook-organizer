@@ -2318,7 +2318,7 @@ test('M3 R4: mountEntryAccordion supports custom/order/title sort, DOM reconcili
         assert.ok(hostEl.querySelector('[data-acc-delete]'), 'v2.35.1 delete entry button preserved');
         const tallBtn = hostEl.querySelector('[data-acc-fullscreen]');
         assert.ok(tallBtn, 'fullscreen expand button replaces the tall toggle');
-        assert.ok(tallBtn.closest('.wbo-acc-toolbar-left'), 'fullscreen expand stays beside the content heading and stats');
+        assert.ok(tallBtn.closest('.wbo-acc-toolbar-right'), 'fullscreen expand sits on the same toolbar row as undo/redo/copy/find');
         assert.ok(hostEl.querySelector('[data-acc-ta-backdrop]'), 'v2.35.1 find backdrop preserved');
         assert.ok(hostEl.querySelector('.wbo-acc-find-nav'), 'v2.35.1 find nav preserved');
         assert.ok(hostEl.querySelector('.wbo-undo-svg'), 'v2.35.1 undo SVG preserved');

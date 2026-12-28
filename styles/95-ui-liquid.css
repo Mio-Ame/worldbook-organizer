@@ -207,7 +207,7 @@
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-modal-header, .wbo-diffview-topbar, .wbo-stitch-fs-topbar,
-    .wbo-dedup-topbar, .wbo-stitch-win-chrome
+    .wbo-dedup-topbar
 ),
 .wbo-modal.wbo-ui-liquid[data-wbo-palette="host"] .wbo-modal-header,
 .wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
@@ -222,8 +222,9 @@
     color: var(--wbo-liquid-title-ink) !important;
 }
 .wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-win-chrome {
-    border-top-left-radius: var(--wbo-liquid-edge-radius, var(--wbo-r-card));
-    border-top-right-radius: var(--wbo-liquid-edge-radius, var(--wbo-r-card));
+    background: transparent !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
     padding-inline: 8px;
 }
 .wbo-modal.wbo-ui-liquid :is(
@@ -526,15 +527,15 @@
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-mode-group, #wbo-settings-tabs .wbo-tabs, .wbo-stitch-kind-seg, .wbo-stitch-toolbox-kind-seg,
-    .wbo-stitch-tools-policy-seg, .wbo-stitch-replace-scope-seg,
+    .wbo-stitch-tools-policy-seg, .wbo-stitch-replace-scope-seg, .wbo-acc-mode-seg,
     .wbo-replace-segment-tabs, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-dedup-threshold-pills
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
-    border-radius: var(--wbo-r-control) !important;
-    background: var(--wbo-liquid-seg-track) !important;
-    border-color: var(--wbo-liquid-hairline) !important;
-    box-shadow: var(--wbo-liquid-input-shadow);
-    padding: 3px;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    gap: 5px;
 }
 .wbo-manager-modal.wbo-ui-liquid .wbo-mgr-tools-menu,
 .wbo-mgr-tools-menu.wbo-ui-liquid,
@@ -837,18 +838,17 @@
     box-shadow: var(--wbo-liquid-input-shadow) !important;
     color: var(--wbo-fg);
 }
-.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg, .wbo-mode-group, .wbo-stitch-kind-seg, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-replace-segment-tabs) {
-    background: var(--wbo-liquid-seg-track) !important;
-    border: 1px solid var(--wbo-liquid-hairline) !important;
-    border-radius: var(--wbo-r-control) !important;
-    box-shadow: var(--wbo-liquid-input-shadow);
-    padding: 3px;
+.wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg, .wbo-mode-group, .wbo-stitch-kind-seg, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-replace-segment-tabs, .wbo-acc-mode-seg) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg) > button.wbo-tab:not(.is-active):not(:disabled),
-.wbo-modal.wbo-ui-liquid .wbo-tok-filter-group > button.wbo-tok-seg:not(.is-active):not(:disabled) {
-    background: transparent !important;
-    border-color: transparent !important;
-    box-shadow: none !important;
+.wbo-modal.wbo-ui-liquid :is(.wbo-mode-group > button.wbo-mode-chip, .wbo-stitch-kind-seg > button.wbo-stitch-seg-btn, .wbo-stitch-toolbox-kind-seg > button.wbo-stitch-seg-btn, .wbo-dedup-threshold-pills > button.wbo-dedup-threshold-btn, .wbo-tok-tabs > button.wbo-tok-tab, .wbo-tok-filter-group > button.wbo-tok-seg, .wbo-replace-segment-tabs > button.wbo-replace-segment-tab, .wbo-acc-mode-seg > button.wbo-acc-mode-btn):not(.is-active):not([aria-selected="true"]):not(:disabled) {
+    background: var(--wbo-liquid-btn-bg) !important;
+    border: 1px solid var(--wbo-liquid-btn-border) !important;
+    box-shadow: var(--wbo-liquid-btn-shadow) !important;
     border-radius: var(--wbo-r-control) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-tok-filter-group > button.wbo-tok-seg:is(.is-active, .is-blue.is-active, .is-green.is-active) {
