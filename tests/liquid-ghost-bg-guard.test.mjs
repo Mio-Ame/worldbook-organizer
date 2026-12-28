@@ -161,7 +161,7 @@ test('Polish: sakura light rose pink accent, Token filter segmented pill track, 
 
     // 1b. Token Inspector filter group uses rounded liquid segmented pill track + frosted active slider
     assert.match(css95, /\.wbo-tok-tabs,\s*\.wbo-tok-filter-group/);
-    assert.match(css95, /\.wbo-tok-filter-group > button\.wbo-tok-seg:is\(\.is-active, \.is-blue\.is-active, \.is-green\.is-active\)/);
+    assert.match(css95, /\.wbo-tok-filter-group(?::not\(\.has-seg-indicator\))? > button\.wbo-tok-seg:is\(\.is-active, \.is-blue\.is-active, \.is-green\.is-active\)/);
 
     // 2. Special group cards use real DOM data-group-id values with crisp borders in light & dark liquid glass
     assert.match(css95, /\.wbo-theme-light \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\]\)\s*\{[^}]*border-color:\s*rgba\(15, 23, 42, 0\.20\) !important;[^}]*0 1px 4px rgba\(15, 23, 42, 0\.07\) !important;/s);

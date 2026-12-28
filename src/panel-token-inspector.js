@@ -280,7 +280,7 @@ export function openTokenInspectorModal(opts = {}) {
                     ${wboIcon('search', 13, { className: 'wbo-tok-search-icon' })}
                     <input type="search" class="wbo-input wbo-tok-search" data-tok-search placeholder="搜索世界书或条目名..." autocomplete="off" spellcheck="false">
                 </div>
-                <div class="wbo-tok-filter-group" role="group" aria-label="触发类型筛选">
+                <div class="wbo-tok-filter-group wbo-seg-track" role="group" aria-label="触发类型筛选">
                     <button type="button" class="wbo-tok-seg is-active" data-tok-light="all">全部</button>
                     <button type="button" class="wbo-tok-seg is-blue" data-tok-light="blue">常驻</button>
                     <button type="button" class="wbo-tok-seg is-green" data-tok-light="green">关键词</button>

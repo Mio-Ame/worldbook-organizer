@@ -518,8 +518,7 @@
     .wbo-mobile-editor-trigger {
         min-width: 96px !important;
     }
-    .wbo-ee-row-2col,
-    .wbo-ee-row-3col {
+    .wbo-ee-row-2col {
         grid-template-columns: 1fr;
     }
     .wbo-eb-keys {

@@ -8,7 +8,7 @@ export function renderDedupToolbar(state, thresholds) {
             <div class="wbo-dedup-topbar">
                 <div class="wbo-dedup-topbar-left">
                     <div class="wbo-dedup-topbar-row1">
-                        <div class="wbo-dedup-seg wbo-tabs" aria-label="去重类别" role="tablist">
+                        <div class="wbo-dedup-seg wbo-tabs wbo-seg-track" aria-label="去重类别" role="tablist">
                             <button type="button" class="wbo-tab wbo-stitch-seg-btn${state.activeCategory === 'exact' ? ' is-active' : ''}" data-dedup-cat="exact" role="tab" aria-selected="${state.activeCategory === 'exact' ? 'true' : 'false'}">完全一致${res ? ` (${exactCnt})` : ''}</button>
                             <button type="button" class="wbo-tab wbo-stitch-seg-btn${state.activeCategory === 'similar' ? ' is-active' : ''}${state.similarDelta ? ' is-pulse-changed' : ''}" data-dedup-cat="similar" role="tab" aria-selected="${state.activeCategory === 'similar' ? 'true' : 'false'}"><span>高度相似${res ? ` (${simCnt})` : ''}</span>${state.similarDelta && state.similarDelta.changed ? `<span class="wbo-dedup-delta-badge" data-dedup-delta-badge>${state.similarDelta.from} → ${state.similarDelta.to}</span>` : (state.similarDelta ? '<span class="wbo-dedup-delta-dot" data-dedup-delta-badge aria-hidden="true"></span>' : '')}</button>
                             <button type="button" class="wbo-tab wbo-stitch-seg-btn${state.activeCategory === 'variant' ? ' is-active' : ''}" data-dedup-cat="variant" role="tab" aria-selected="${state.activeCategory === 'variant' ? 'true' : 'false'}">同名变体${res ? ` (${varCnt})` : ''}</button>

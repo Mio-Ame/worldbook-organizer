@@ -635,16 +635,19 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: inline-flex !important;
     align-items: center !important;
     gap: 5px !important;
-    background: color-mix(in srgb, var(--wbo-st-danger, #C53030) 6%, transparent) !important;
-    border-color: color-mix(in srgb, var(--wbo-st-danger, #C53030) 34%, var(--wbo-st-border)) !important;
-    color: color-mix(in srgb, var(--wbo-st-danger, #C53030) 68%, var(--wbo-st-fg)) !important;
+    background: transparent !important;
+    border-color: var(--wbo-st-border, var(--wbo-border)) !important;
+    color: var(--wbo-st-fg-muted, var(--wbo-fg-muted)) !important;
     font-weight: 500 !important;
 }
 
 .wbo-stitch-chip-btn.is-danger-ghost:hover,
-.wbo-stitch-chip-btn.is-danger-ghost:focus-visible {
+.wbo-stitch-chip-btn.is-danger-ghost:focus-visible,
+.wbo-stitch-chip-btn.is-danger-ghost:active,
+.wbo-stitch-chip-btn.is-danger-ghost.is-armed {
     background: var(--wbo-st-danger-bg, rgba(197, 48, 48, 0.13)) !important;
     border-color: color-mix(in srgb, var(--wbo-st-danger, #C53030) 56%, var(--wbo-st-border)) !important;
+    color: var(--wbo-st-danger, #C53030) !important;
 }
 
 .wbo-stitch-chip-btn:disabled {
@@ -2819,7 +2822,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-ie-compact-row {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: minmax(98px, 1.25fr) minmax(72px, 0.9fr) minmax(72px, 0.9fr);
+    grid-template-columns: minmax(112px, 1.5fr) minmax(56px, 0.75fr) minmax(56px, 0.75fr);
     align-items: center;
     gap: 6px 8px;
     width: 100%;
@@ -3053,7 +3056,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: var(--wbo-st-teal-bg, var(--wbo-st-hover)) !important;
 }
 
-.wbo-stitch-row-act.is-danger:hover {
+.wbo-stitch-row-act.is-danger:hover,
+.wbo-stitch-row-act.is-danger:focus-visible,
+.wbo-stitch-row-act.is-danger:active,
+.wbo-stitch-row-act.is-danger.is-armed {
     color: var(--wbo-st-danger) !important;
     border-color: color-mix(in srgb, var(--wbo-st-danger) 38%, var(--wbo-st-border)) !important;
     background: var(--wbo-st-danger-bg, var(--wbo-st-hover)) !important;
@@ -3491,15 +3497,20 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-weight: 600;
 }
 
-/* 克制的红字淡红描边删除键（替代刺眼大红实心块） */
+/* 常规删除入口默认中性态，悬停/聚焦/二次确认态浮现警示红 */
 .wbo-stitch-chip-btn.is-danger-outline {
-    color: var(--wbo-st-danger, #C53030) !important;
+    color: var(--wbo-st-fg-muted, var(--wbo-fg-muted)) !important;
     background: transparent !important;
-    border: 1px solid color-mix(in srgb, var(--wbo-st-danger, #C53030) 42%, transparent) !important;
+    border: 1px solid var(--wbo-st-border, var(--wbo-border)) !important;
 }
 
-.wbo-stitch-chip-btn.is-danger-outline:hover {
+.wbo-stitch-chip-btn.is-danger-outline:hover,
+.wbo-stitch-chip-btn.is-danger-outline:focus-visible,
+.wbo-stitch-chip-btn.is-danger-outline:active,
+.wbo-stitch-chip-btn.is-danger-outline.is-armed {
+    color: var(--wbo-st-danger, #C53030) !important;
     background: var(--wbo-st-danger-bg, rgba(197, 48, 48, 0.13)) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-danger, #C53030) 52%, transparent) !important;
 }
 
 /* 统一纯图标放大按钮：与主面板/条目分组的 FULLSCREEN_EXPAND_SVG 视觉一致 */
@@ -3647,8 +3658,17 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-sel-btn.is-danger-soft {
+    background: transparent !important;
+    border-color: var(--wbo-st-border, var(--wbo-border)) !important;
+    color: var(--wbo-st-fg-muted, var(--wbo-fg-muted)) !important;
+}
+
+.wbo-stitch-sel-btn.is-danger-soft:hover,
+.wbo-stitch-sel-btn.is-danger-soft:focus-visible,
+.wbo-stitch-sel-btn.is-danger-soft:active,
+.wbo-stitch-sel-btn.is-danger-soft.is-armed {
     background: var(--wbo-st-danger-bg) !important;
-    border-color: color-mix(in srgb, var(--wbo-st-danger) 36%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-st-danger) 50%, transparent) !important;
     color: var(--wbo-st-danger) !important;
 }
 
@@ -4168,7 +4188,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     align-items: center;
     justify-content: center;
     padding: 16px;
-    background: rgba(24, 26, 31, 0.28);
+    background: transparent;
 }
 
 .wbo-diffview-confirm-card {

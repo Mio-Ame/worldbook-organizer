@@ -36,7 +36,7 @@ test('batch import and Token occupancy stay available from the tools menu, and b
     assert.match(style, /\.wbo-manager-modal \.wbo-batch-bar-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(style, /\.wbo-manager-modal \.wbo-batch-bar\.has-pair-actions \.wbo-batch-bar-actions\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(read('src/panel-manager-list.js'), /classList\.toggle\('has-pair-actions', panel\.batchMode && count === 2\)/);
-    assert.match(style, /\.wbo-manager-modal \.wbo-batch-top-actions > \.wbo-batch-done-btn\s*\{[^}]*background:\s*var\(--wbo-accent\);[^}]*color:\s*var\(--wbo-accent-fg\)/);
+    assert.match(style, /\.wbo-manager-modal \.wbo-batch-top-actions > \.wbo-batch-done-btn\s*\{[^}]*background:\s*var\(--wbo-accent-soft\);[^}]*color:\s*var\(--wbo-accent\)/);
 });
 
 test('new groups use an inline empty-group form from both group entry points', () => {

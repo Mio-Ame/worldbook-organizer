@@ -2050,7 +2050,7 @@
     gap: 8px;
 }
 
-.weg-acc-meta-grid:has(.weg-acc-depth-field[hidden]) {
+.weg-acc-meta-grid.is-no-depth {
     grid-template-columns: 1.25fr 1.45fr 0.75fr;
 }
 
@@ -2116,8 +2116,11 @@
 }
 
 .weg-editor-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     height: 24px;
-    padding: 0 8px;
+    padding: 0 7px;
     border-radius: 5px;
     border: 1px solid var(--weg-border);
     background-color: var(--weg-surface-base, var(--weg-surface));
@@ -2133,6 +2136,13 @@
     background: var(--weg-surface-hover);
     border-color: var(--weg-border-strong);
     color: var(--weg-fg);
+}
+
+.weg-editor-tool-btn.is-active {
+    background: var(--weg-accent-soft, color-mix(in srgb, var(--weg-accent) 14%, transparent));
+    border-color: color-mix(in srgb, var(--weg-accent) 48%, var(--weg-border));
+    color: var(--weg-accent);
+    font-weight: 600;
 }
 
 .weg-editor-tool-btn:disabled {
@@ -3291,7 +3301,14 @@
     }
 
     .weg-acc-meta-grid {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(112px, 1.5fr) minmax(56px, 0.75fr) minmax(56px, 0.75fr);
+        gap: 6px 8px;
+    }
+    .weg-acc-meta-grid > .weg-acc-field:first-child {
+        grid-column: 1 / -1;
+    }
+    .weg-acc-meta-grid.is-no-depth {
+        grid-template-columns: minmax(112px, 1.5fr) minmax(56px, 0.75fr);
     }
 
     .weg-acc-keys-grid {

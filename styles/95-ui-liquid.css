@@ -667,7 +667,13 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 .wbo-manager-modal.wbo-ui-liquid #wbo-mgr-pills > button.wbo-pill:first-child {
     box-shadow: var(--wbo-liquid-btn-shadow) !important;
 }
-.wbo-manager-modal.wbo-ui-liquid #wbo-mgr-pills > button.wbo-pill.is-active,
+.wbo-manager-modal.wbo-ui-liquid #wbo-mgr-pills > button.wbo-pill.is-active {
+    background: var(--wbo-accent-soft) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 44%, var(--wbo-liquid-hairline)) !important;
+    color: var(--wbo-liquid-accent-ink) !important;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
 .wbo-modal.wbo-ui-liquid :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: var(--wbo-liquid-accent) !important;
@@ -928,18 +934,18 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
     background: linear-gradient(var(--wbo-liquid-seg-track), var(--wbo-liquid-seg-track)) var(--wbo-liquid-canvas-base) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-tabs, .wbo-dedup-seg):not(.has-seg-indicator) > button.wbo-tab:not(.is-active):not(:disabled),
-.wbo-modal.wbo-ui-liquid :is(.wbo-mode-group:not(.has-seg-indicator) > button.wbo-mode-chip, .wbo-stitch-kind-seg > button.wbo-stitch-seg-btn, .wbo-stitch-toolbox-kind-seg > button.wbo-stitch-seg-btn, .wbo-dedup-threshold-pills > button.wbo-dedup-threshold-btn, .wbo-tok-tabs > button.wbo-tok-tab, .wbo-tok-filter-group > button.wbo-tok-seg, .wbo-replace-segment-tabs > button.wbo-replace-segment-tab, .wbo-acc-mode-seg > button.wbo-acc-mode-btn):not(.is-active):not([aria-selected="true"]):not(:disabled) {
+.wbo-modal.wbo-ui-liquid :is(.wbo-mode-group:not(.has-seg-indicator) > button.wbo-mode-chip, .wbo-stitch-kind-seg:not(.has-seg-indicator) > button.wbo-stitch-seg-btn, .wbo-stitch-toolbox-kind-seg:not(.has-seg-indicator) > button.wbo-stitch-seg-btn, .wbo-dedup-threshold-pills:not(.has-seg-indicator) > button.wbo-dedup-threshold-btn, .wbo-tok-tabs:not(.has-seg-indicator) > button.wbo-tok-tab, .wbo-tok-filter-group:not(.has-seg-indicator) > button.wbo-tok-seg, .wbo-replace-segment-tabs:not(.has-seg-indicator) > button.wbo-replace-segment-tab, .wbo-acc-mode-seg:not(.has-seg-indicator) > button.wbo-acc-mode-btn):not(.is-active):not([aria-selected="true"]):not(:disabled) {
     background: var(--wbo-liquid-btn-bg) !important;
     border: 1px solid var(--wbo-liquid-btn-border) !important;
     box-shadow: var(--wbo-liquid-btn-shadow) !important;
     border-radius: var(--wbo-r-control) !important;
 }
-.wbo-modal.wbo-ui-liquid .wbo-seg-track.has-seg-indicator > button:is(.wbo-tab, .wbo-mode-chip, .wbo-tool-btn) {
+:is(.wbo-modal, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox).wbo-ui-liquid .wbo-seg-track.has-seg-indicator > button:is(.wbo-tab, .wbo-mode-chip, .wbo-tool-btn, .wbo-tok-seg, .wbo-tok-tab, .wbo-stitch-seg-btn, .wbo-replace-segment-tab, .wbo-acc-mode-btn) {
     background: transparent !important;
     border-color: transparent !important;
     box-shadow: none !important;
 }
-.wbo-modal.wbo-ui-liquid .wbo-tok-filter-group > button.wbo-tok-seg:is(.is-active, .is-blue.is-active, .is-green.is-active) {
+.wbo-modal.wbo-ui-liquid .wbo-tok-filter-group:not(.has-seg-indicator) > button.wbo-tok-seg:is(.is-active, .is-blue.is-active, .is-green.is-active) {
     background: linear-gradient(var(--wbo-liquid-seg-on-bg), var(--wbo-liquid-seg-on-bg))
         var(--wbo-liquid-seg-on-base, transparent) !important;
     border: 1px solid var(--wbo-liquid-hairline) !important;
@@ -991,9 +997,14 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
         0 2px 8px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-acc-del-entry-btn:not(:disabled) {
-    background: color-mix(in srgb, var(--wbo-danger) 8%, transparent) !important;
+    background: transparent !important;
+    color: var(--wbo-fg-muted) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
+}
+.wbo-modal.wbo-ui-liquid .wbo-acc-del-entry-btn:not(:disabled):is(:hover, :focus-visible, :active, .is-armed) {
+    background: color-mix(in srgb, var(--wbo-danger) 10%, transparent) !important;
     color: var(--wbo-danger) !important;
-    border-color: color-mix(in srgb, var(--wbo-danger) 25%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 45%, transparent) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-preview {
     margin: 0 !important;
@@ -1205,7 +1216,6 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 }
 
 /* Sakura light: airy cherry-blossom rose pink (#cc6b90) for active pills, CTA buttons & switches */
-.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] #wbo-mgr-pills > button.wbo-pill.is-active,
 .wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *, .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
     color: #ffffff !important;

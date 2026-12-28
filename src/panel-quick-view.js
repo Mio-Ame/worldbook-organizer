@@ -480,7 +480,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <button type="button" class="wbo-btn" id="wbo-cmb-save-current-btn">
                             <i class="fa-solid fa-floppy-disk"></i> 存当前全局为组合
                         </button>
-                        <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-cmb-free-new-btn">
+                        <button type="button" class="wbo-btn" id="wbo-cmb-free-new-btn">
                             <i class="fa-solid fa-plus"></i> 自由勾选新建组合
                         </button>
                     </div>

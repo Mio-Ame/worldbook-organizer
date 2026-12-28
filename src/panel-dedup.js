@@ -16,6 +16,7 @@ import {
     esc,
 } from './panel-window.js';
 import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { syncSegmentedTracks } from './interaction-primitives.js';
 import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
 import {
@@ -1519,6 +1520,8 @@ async function openPairCompareDiff(bookA, bookB) {
                 if (box) item.appendChild(box);
             });
         });
+
+        syncSegmentedTracks(root);
 
         root.querySelectorAll('[data-dedup-threshold-val]').forEach((btn) => {
             btn.addEventListener('click', () => {

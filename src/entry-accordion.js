@@ -171,7 +171,7 @@ export function mountEntryAccordion(
                         ${onOpenEntryGroups ? `<button type="button" class="wbo-btn wbo-acc-group-btn" data-acc-extra="open-entry-groups">
                             ${wboIcon('folder-tree', 13)} 条目分组
                         </button>` : ''}
-                        <button type="button" class="wbo-btn wbo-btn-primary wbo-acc-new-btn">
+                        <button type="button" class="wbo-btn wbo-acc-new-btn">
                             ${wboIcon('plus', 13)} 新建条目
                         </button>
                     </div>
@@ -527,7 +527,7 @@ export function mountEntryAccordion(
                                 ${wboIcon('search', 12)}<span>查找</span>
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
-                                ${wboIcon('code', 12)}<span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
+                                ${wboIcon('code', 12)}<span>等宽</span>
                             </button>
                             <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑" aria-label="全屏编辑">
                                 ${FULLSCREEN_EXPAND_SVG}
@@ -1074,8 +1074,7 @@ export function mountEntryAccordion(
             if (monoBtn instanceof HTMLElement) {
                 monoBtn.classList.toggle('is-active', monoOn);
                 monoBtn.setAttribute('aria-pressed', monoOn ? 'true' : 'false');
-                const span = monoBtn.querySelector('span');
-                if (span) span.textContent = monoOn ? '常规字体' : '等宽代码字体';
+                // Keep fixed label「等宽」; active state indicates monospace mode.
             }
             syncBackdropMetrics();
         };

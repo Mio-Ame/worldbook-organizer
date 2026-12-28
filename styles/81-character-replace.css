@@ -201,9 +201,9 @@
 }
 
 .wbo-replace-comparison .wbo-modal-footer button[data-wbo-replace-confirm] {
-    border-color: var(--wbo-fg) !important;
-    background: var(--wbo-fg) !important;
-    color: var(--wbo-bg) !important;
+    border-color: var(--wbo-accent) !important;
+    background: var(--wbo-accent) !important;
+    color: var(--wbo-accent-fg) !important;
     -webkit-text-fill-color: currentColor !important;
     font-weight: 600;
 }

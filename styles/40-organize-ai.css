@@ -170,9 +170,9 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-preset-chip.is-active {
-    border-color: var(--wbo-accent) !important;
-    background: var(--wbo-accent) !important;
-    color: var(--wbo-accent-fg) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border)) !important;
+    background: var(--wbo-accent-soft) !important;
+    color: var(--wbo-accent) !important;
     font-weight: 600 !important;
 }
 
@@ -1255,9 +1255,9 @@ details[open] > summary .wbo-details-chev {
 }
 
 .wbo-redo-chip.is-active {
-    border-color: var(--wbo-accent) !important;
-    background: var(--wbo-accent) !important;
-    color: var(--wbo-accent-fg) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border)) !important;
+    background: var(--wbo-accent-soft) !important;
+    color: var(--wbo-accent) !important;
     font-weight: 600 !important;
 }
 

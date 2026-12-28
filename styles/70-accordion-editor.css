@@ -653,18 +653,30 @@
 }
 
 .wbo-acc-del-entry-btn {
-    color: var(--wbo-danger) !important;
-    border-color: color-mix(in srgb, var(--wbo-danger) 32%, transparent) !important;
+    color: var(--wbo-fg-muted) !important;
+    border-color: var(--wbo-border) !important;
 }
 
-.wbo-acc-del-entry-btn:hover {
+.wbo-acc-del-entry-btn:hover,
+.wbo-acc-del-entry-btn:focus-visible,
+.wbo-acc-del-entry-btn:active,
+.wbo-acc-del-entry-btn.is-armed {
+    color: var(--wbo-danger) !important;
     background: color-mix(in srgb, var(--wbo-danger) 10%, transparent) !important;
     border-color: color-mix(in srgb, var(--wbo-danger) 55%, transparent) !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn {
+    color: var(--wbo-fg-muted) !important;
+    border-color: var(--wbo-border) !important;
+}
+
+.wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn:hover,
+.wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn:focus-visible,
+.wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn:active,
+.wbo-modal.wbo-theme-dark .wbo-acc-del-entry-btn.is-armed {
     color: var(--wbo-danger) !important;
-    border-color: color-mix(in srgb, var(--wbo-danger) 34%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger) 55%, transparent) !important;
 }
 
 .wbo-acc-find-row,
@@ -1231,8 +1243,7 @@
     }
     .wbo-acc-editor-grid,
     .wbo-acc-editor-grid-3,
-    .wbo-ee-row-2col,
-    .wbo-ee-row-3col {
+    .wbo-ee-row-2col {
         grid-template-columns: 1fr;
     }
 }
@@ -1384,13 +1395,18 @@
     }
 }
 
-/* Accordion status & trigger-light compact row: pill toggle + blue/green segmented control. */
+@container plugin-win (max-width: 260px) {
+    .wbo-ee-row-3col {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Accordion status & trigger-light stacked field: label top-left, controls left-aligned row below. */
 .wbo-acc-status-field {
     display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 12px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
 }
 
 .wbo-acc-status-label {
@@ -1400,12 +1416,12 @@
 }
 
 .wbo-acc-status-controls {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: flex-start;
     flex-wrap: wrap;
     gap: 8px 12px;
     height: auto;
-    flex: 0 1 auto;
 }
 
 .wbo-acc-status-switch {

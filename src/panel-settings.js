@@ -120,6 +120,17 @@ function syncSettingControlsInPlace(container, settings) {
         if (key) el.checked = key === 'entryGroupsEnabled'
             ? isEntryGroupingEnabled(settings) : Boolean(settings[key]);
     });
+    container.querySelectorAll('[data-setting-seg]').forEach((group) => {
+        const key = group.getAttribute('data-setting-seg');
+        if (!key || key === 'mainPanelFont') return;
+        const val = String(settings[key] ?? '');
+        group.querySelectorAll('button[data-setting-seg-val]').forEach((btn) => {
+            const active = btn.getAttribute('data-setting-seg-val') === val;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        syncSegmentedTracks(group);
+    });
     container.querySelectorAll('select[data-setting-select]').forEach((el) => {
         if (!(el instanceof HTMLSelectElement)) return;
         const key = el.getAttribute('data-setting-select');
@@ -243,6 +254,27 @@ function bindSettingControlListeners(container) {
         });
     });
 
+    container.querySelectorAll('[data-setting-seg]').forEach((group) => {
+        const key = group.getAttribute('data-setting-seg');
+        if (!key || key === 'mainPanelFont') return;
+        group.querySelectorAll('button[data-setting-seg-val]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                if (!_callbacks) return;
+                const val = btn.getAttribute('data-setting-seg-val') ?? '';
+                const { settings } = _callbacks.getState();
+                if (String(settings[key] ?? '') === val) return;
+                settings[key] = val;
+                group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
+                    const active = item === btn;
+                    item.classList.toggle('is-active', active);
+                    item.setAttribute('aria-pressed', active ? 'true' : 'false');
+                });
+                syncSegmentedTracks(group);
+                group.dispatchEvent(new Event('change', { bubbles: true }));
+                await _callbacks.onMutation({ save: true });
+            });
+        });
+    });
     container.querySelectorAll('select[data-setting-select]').forEach((el) => {
         el.addEventListener('change', async () => {
             if (!(el instanceof HTMLSelectElement) || !_callbacks) return;
@@ -573,18 +605,18 @@ function openSettingsModal() {
                     <div class="wbo-ai-section-head"><span>标题显示</span></div>
                     <div class="wbo-setting-inline-row">
                         <span>角色书标题</span>
-                        <select class="wbo-select" data-setting-select="charBookTitleMode">
-                            <option value="char_with_sub">角色名 + 小字原标题</option>
-                            <option value="char_only">仅角色名</option>
-                            <option value="original">原标题</option>
-                        </select>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书标题" data-setting-seg="charBookTitleMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_with_sub" aria-pressed="false" title="角色名 + 小字原标题">角色+原名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_only" aria-pressed="false" title="仅角色名">仅角色名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="original" aria-pressed="false" title="原标题">原标题</button>
+                        </div>
                     </div>
                     <div class="wbo-setting-inline-row">
                         <span>显示名展示方式</span>
-                        <select class="wbo-select" data-setting-select="aliasTitleMode">
-                            <option value="alias_with_sub">显示名 + 小字原名</option>
-                            <option value="alias_only">仅显示名</option>
-                        </select>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="显示名展示方式" data-setting-seg="aliasTitleMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_with_sub" aria-pressed="false" title="显示名 + 小字原名">显示名+原名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_only" aria-pressed="false" title="仅显示名">仅显示名</button>
+                        </div>
                     </div>
                     <div class="wbo-setting-inline-row">
                         <span id="wbo-alias-count-label">当前已自定义 ${Object.keys(settings.aliases || {}).length} 个显示名</span>
@@ -695,23 +727,23 @@ function openSettingsModal() {
                 </div>
                 <div class="wbo-card" data-settings-section="stitch-rules">
                     <div class="wbo-ai-section-head"><span>缝合默认规则</span></div>
-                    <label class="wbo-setting-inline-row">
+                    <div class="wbo-setting-inline-row">
                         <span>拖入重复条目处理</span>
-                        <select class="wbo-select" data-setting-select="stitchDuplicatePolicy">
-                            <option value="ask">有冲突时询问（推荐）</option>
-                            <option value="copy">直接作为编号副本插入</option>
-                            <option value="overwrite">覆盖目标已有条目</option>
-                            <option value="skip">跳过相同条目</option>
-                        </select>
-                    </label>
-                    <label class="wbo-setting-inline-row">
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="拖入重复条目处理" data-setting-seg="stitchDuplicatePolicy">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="ask" aria-pressed="false" title="有冲突时询问（推荐）">询问</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="copy" aria-pressed="false" title="直接作为编号副本插入">副本</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="overwrite" aria-pressed="false" title="覆盖目标已有条目">覆盖</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="skip" aria-pressed="false" title="跳过相同条目">跳过</button>
+                        </div>
+                    </div>
+                    <div class="wbo-setting-inline-row">
                         <span>对比界面默认只看</span>
-                        <select class="wbo-select" data-setting-select="stitchCompareDefaultFilter">
-                            <option value="modified">仅看有差异</option>
-                            <option value="skip-identical">优先有差异，其次仅左侧或仅右侧</option>
-                            <option value="all">全部</option>
-                        </select>
-                    </label>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="对比界面默认只看" data-setting-seg="stitchCompareDefaultFilter">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="modified" aria-pressed="false" title="仅看有差异">仅差异</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="skip-identical" aria-pressed="false" title="优先有差异，其次仅左侧或仅右侧">含单侧</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="all" aria-pressed="false" title="全部">全部</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -754,10 +786,10 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-setting-inline-row" id="wbo-import-protect-mode-row">
                         <span>重名处理方式</span>
-                        <select class="wbo-select" data-setting-select="protectWorldbookImportMode">
-                            <option value="ask">每次弹窗确认</option>
-                            <option value="auto">自动顺延后缀，不再弹窗</option>
-                        </select>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="重名处理方式" data-setting-seg="protectWorldbookImportMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="ask" aria-pressed="false" title="每次弹窗确认">弹窗确认</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="auto" aria-pressed="false" title="自动顺延后缀，不再弹窗">自动顺延</button>
+                        </div>
                     </div>
                     <div class="wbo-import-protect-suffix-box" id="wbo-import-protect-suffix-box">
                         <div class="wbo-setting-inline-row">
@@ -901,7 +933,7 @@ function openSettingsModal() {
     };
     // WHY: Recovery of a hidden native entry must remain above secondary settings.
     moveTo(modal.querySelector('.wbo-entry-settings-card'), organizePane, organizePane?.firstElementChild);
-    const titleCard = worldbookPane?.querySelector('[data-setting-select="charBookTitleMode"]')?.closest('.wbo-card');
+    const titleCard = worldbookPane?.querySelector('[data-setting-seg="charBookTitleMode"], [data-setting-select="charBookTitleMode"]')?.closest('.wbo-card');
     moveTo(titleCard, organizePane);
     const quickActionsCard = modal.querySelector('[data-quick-actions-mode]')?.closest('.wbo-card');
     moveTo(quickActionsCard, organizePane);

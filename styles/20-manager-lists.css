@@ -90,8 +90,9 @@
 
 .wbo-manager-modal.wbo-touch-window .wbo-mgr-floating-tools-btn[aria-expanded="true"],
 .wbo-manager-modal.is-compact-tools .wbo-mgr-floating-tools-btn[aria-expanded="true"] {
-    background: var(--wbo-accent) !important;
-    color: var(--wbo-accent-fg) !important;
+    background: color-mix(in srgb, var(--wbo-accent) 12%, transparent) !important;
+    border-color: transparent !important;
+    color: var(--wbo-accent) !important;
 }
 
 /* WHY: In narrow/short manager windows, collapse top tools & group pills by default so the
@@ -559,9 +560,9 @@
 }
 
 .wbo-manager-modal .wbo-batch-top-actions > .wbo-batch-done-btn {
-    border-color: var(--wbo-accent);
-    background: var(--wbo-accent);
-    color: var(--wbo-accent-fg);
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border));
+    background: var(--wbo-accent-soft);
+    color: var(--wbo-accent);
     font-weight: 650;
 }
 

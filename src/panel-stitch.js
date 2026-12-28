@@ -1,3 +1,4 @@
+import { syncSegmentedTracks } from './interaction-primitives.js';
 /**
  * Independent Dual-Pane Worldbook / Preset Stitch Workbench (`src/panel-stitch.js`).
  * - Zero bulky header title and zero cross-module tabs; `×` closes back to manager.
@@ -2873,7 +2874,7 @@ function showFavUndoToast(message, record, index) {
                                         <div class="wbo-stitch-proj-item-actions">
                                             <button type="button" class="wbo-stitch-chip-btn" data-proj-load="${esc(p.id)}"${busy ? ' disabled' : ''}>载入</button>
                                             <button type="button" class="wbo-stitch-chip-btn" data-proj-rename="${esc(p.id)}"${busy ? ' disabled' : ''}>重命名</button>
-                                            <button type="button" class="wbo-stitch-chip-btn is-danger" data-proj-delete="${esc(p.id)}"${busy ? ' disabled' : ''}>删除</button>
+                                            <button type="button" class="wbo-stitch-chip-btn is-danger-outline" data-proj-delete="${esc(p.id)}"${busy ? ' disabled' : ''}>删除</button>
                                         </div>
                                     </div>
                                 `;
@@ -8194,7 +8195,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                             <span class="wbo-stitch-tools-policy-title">遇重时</span>
                         </div>
                         <div class="wbo-stitch-tools-policy-desc" data-dup-policy-desc>${esc(curOpt.desc)}</div>
-                        <div class="wbo-stitch-kind-seg wbo-stitch-tools-policy-seg" role="radiogroup" aria-label="遇到重复条目时">
+                        <div class="wbo-stitch-kind-seg wbo-stitch-tools-policy-seg wbo-seg-track" role="radiogroup" aria-label="遇到重复条目时">
                             ${DUP_POLICY_OPTIONS.map((o) => `
                                 <button type="button" class="wbo-stitch-seg-btn${o.id === curPolicy ? ' is-active' : ''}" data-dup-choice="${o.id}" role="menuitemradio" aria-checked="${o.id === curPolicy ? 'true' : 'false'}" title="${esc(o.desc)}">${esc(o.short)}</button>
                             `).join('')}
@@ -8202,6 +8203,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     </div>
                 `;
                 document.body.appendChild(menu);
+                syncSegmentedTracks(menu);
                 const stopToolsPosition = positionAnchoredPortal(toolsAnchor, menu, { gap: 6, align: 'end', minWidth: 236 });
                 const closeToolsMenu = () => {
                     state.chromeToolsMenu = false;
@@ -8463,7 +8465,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         <button type="button" class="wbo-stitch-chip-btn wbo-stitch-toolbox-create-btn" data-toolbox-create="${tbSide}">${browseKind === 'favorites' ? '+ 分组' : '+ 新建'} ${wboIcon('chevron-down', 12)}</button>
                     </div>
                     <div class="wbo-stitch-toolbox-sec">
-                        <div class="wbo-stitch-kind-seg wbo-stitch-toolbox-kind-seg" role="group" aria-label="来源类型">
+                        <div class="wbo-stitch-kind-seg wbo-stitch-toolbox-kind-seg wbo-seg-track" role="group" aria-label="来源类型">
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'worldbook' ? ' is-active' : ''}" data-toolbox-kind="worldbook">世界书</button>
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'preset' ? ' is-active' : ''}" data-toolbox-kind="preset">预设</button>
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'favorites' ? ' is-active' : ''}" data-toolbox-kind="favorites">收藏库</button>
@@ -8494,6 +8496,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     ` : ''}
                 `;
                 document.body.appendChild(menu);
+                syncSegmentedTracks(menu);
                 const stopToolboxPosition = positionAnchoredPortal(tbAnchor, menu, { gap: 6, align: 'end', minWidth: 256 });
                 const closeToolbox = () => {
                     if (!state.paneToolbox) return;

@@ -618,12 +618,17 @@
 }
 
 .wbo-tok-book-btn.is-danger {
-    color: var(--wbo-danger);
-    border-color: color-mix(in srgb, var(--wbo-danger) 35%, var(--wbo-border));
+    color: var(--wbo-fg-muted);
+    border-color: var(--wbo-border);
     background: transparent;
 }
 
-.wbo-tok-book-btn.is-danger:hover {
+.wbo-tok-book-btn.is-danger:hover,
+.wbo-tok-book-btn.is-danger:focus-visible,
+.wbo-tok-book-btn.is-danger:active,
+.wbo-tok-book-btn.is-danger.is-armed {
+    color: var(--wbo-danger);
+    border-color: color-mix(in srgb, var(--wbo-danger) 50%, var(--wbo-border));
     background: color-mix(in srgb, var(--wbo-danger) 10%, transparent);
 }
 

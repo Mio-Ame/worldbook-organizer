@@ -199,3 +199,77 @@ test('7. Round-3 common-layer polish contracts (single-shell header, 4-step warm
     // 6. Classic/liquid style boundary: no --wbo-liquid-* tokens leaked into 10-base-window.css
     assert.doesNotMatch(baseCss, /--wbo-liquid-/);
 });
+
+
+test('8. Round-4 common-layer polish contracts (neutral create/nav, 3-col row, neutral deletes, settings segs, unified tracks & toolbar, soft accents)', () => {
+    const accordionJs = fs.readFileSync(new URL('../src/entry-accordion.js', import.meta.url), 'utf8');
+    const organizeJs = fs.readFileSync(new URL('../src/panel-organize.js', import.meta.url), 'utf8');
+    const quickJs = fs.readFileSync(new URL('../src/panel-quick-view.js', import.meta.url), 'utf8');
+    const tokJs = fs.readFileSync(new URL('../src/panel-token-inspector.js', import.meta.url), 'utf8');
+    const stitchJs = fs.readFileSync(new URL('../src/panel-stitch.js', import.meta.url), 'utf8');
+    const dedupLayoutJs = fs.readFileSync(new URL('../src/dedup-layout.js', import.meta.url), 'utf8');
+    const entriesJs = fs.readFileSync(new URL('../src/entry-groups/panel-entries.js', import.meta.url), 'utf8');
+    const accCss = fs.readFileSync(new URL('../styles/70-accordion-editor.css', import.meta.url), 'utf8');
+    const mediaCss = fs.readFileSync(new URL('../styles/60-responsive-media.css', import.meta.url), 'utf8');
+    const ebCss = fs.readFileSync(new URL('../styles/50-entry-browser.css', import.meta.url), 'utf8');
+    const mgrCss = fs.readFileSync(new URL('../styles/20-manager-lists.css', import.meta.url), 'utf8');
+    const orgCss = fs.readFileSync(new URL('../styles/40-organize-ai.css', import.meta.url), 'utf8');
+    const repCss = fs.readFileSync(new URL('../styles/81-character-replace.css', import.meta.url), 'utf8');
+    const tokCss = fs.readFileSync(new URL('../styles/83-token-inspector.css', import.meta.url), 'utf8');
+    const stitchCss = fs.readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+    const egCss = fs.readFileSync(new URL('../src/entry-groups/style.css', import.meta.url), 'utf8');
+    const interactionJs = fs.readFileSync(new URL('../src/interaction-primitives.js', import.meta.url), 'utf8');
+
+    // 1. Neutral create & navigation-back buttons
+    assert.match(accordionJs, /class="wbo-btn wbo-acc-new-btn"/);
+    assert.doesNotMatch(accordionJs, /wbo-btn-primary wbo-acc-new-btn/);
+    assert.match(organizeJs, /class="wbo-btn" id="wbo-back-to-organize-btn"/);
+    assert.match(organizeJs, /class="wbo-btn" id="wbo-presets-done-btn"/);
+    assert.match(quickJs, /class="wbo-btn" id="wbo-cmb-free-new-btn"/);
+
+    // 2. Vertical status field + unified 3-col compact row (only <260px stacks)
+    assert.match(accCss, /\.wbo-acc-status-field\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch;/);
+    assert.match(ebCss, /\.wbo-ee-row-3col\s*\{[^}]*grid-template-columns:\s*minmax\(112px,\s*1\.5fr\)\s+minmax\(56px,\s*0\.75fr\)\s+minmax\(56px,\s*0\.75fr\);/);
+    assert.doesNotMatch(mediaCss, /\.wbo-ee-row-3col\s*\{\s*grid-template-columns:\s*1fr;/);
+    assert.match(accCss, /@container\s+plugin-win\s*\(max-width:\s*260px\)[\s\S]*?\.wbo-ee-row-3col\s*\{\s*grid-template-columns:\s*1fr;/);
+    assert.match(egCss, /\.weg-acc-meta-grid\s*\{[^}]*minmax\(112px,\s*1\.5fr\)/);
+
+    // 3. Routine delete triggers neutral by default, danger red on hover/focus-visible/active/armed
+    assert.match(baseCss, /\.wbo-btn\.wbo-btn-danger-ghost\s*\{[^}]*color:\s*var\(--wbo-fg-muted\)\s*!important;/);
+    assert.match(accCss, /\.wbo-acc-del-entry-btn\s*\{[^}]*color:\s*var\(--wbo-fg-muted\)\s*!important;/);
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-acc-del-entry-btn:not\(:disabled\)\s*\{[^}]*color:\s*var\(--wbo-fg-muted\)\s*!important;/);
+    assert.match(tokCss, /\.wbo-tok-book-btn\.is-danger\s*\{[^}]*color:\s*var\(--wbo-fg-muted\);/);
+    assert.match(stitchCss, /\.wbo-stitch-chip-btn\.is-danger-outline\s*\{[^}]*color:\s*var\(--wbo-st-fg-muted/);
+    assert.match(stitchJs, /class="wbo-stitch-chip-btn is-danger-outline" data-proj-delete=/);
+
+    // 4. Settings 2-4 option controls converted to .wbo-seg-track preserving keys
+    for (const key of ['charBookTitleMode', 'aliasTitleMode', 'stitchDuplicatePolicy', 'stitchCompareDefaultFilter', 'protectWorldbookImportMode', 'mainPanelFont']) {
+        assert.match(settingsJs, new RegExp(`data-setting-seg="${key}"`), `${key} must use .wbo-seg-track`);
+    }
+
+    // 5. Remaining segmented tracks wired into .wbo-seg-track
+    assert.match(tokJs, /class="wbo-tok-filter-group wbo-seg-track"/);
+    assert.match(dedupLayoutJs, /class="wbo-dedup-seg wbo-tabs wbo-seg-track"/);
+    assert.match(stitchJs, /class="wbo-stitch-kind-seg wbo-stitch-tools-policy-seg wbo-seg-track"/);
+    assert.match(stitchJs, /class="wbo-stitch-kind-seg wbo-stitch-toolbox-kind-seg wbo-seg-track"/);
+    assert.match(interactionJs, /'\.wbo-tok-filter-group'/);
+    assert.match(interactionJs, /'\.wbo-dedup-seg'/);
+
+    // 6. Unified editor toolbar (accordion vs entry-groups) with fixed「等宽」label
+    assert.match(accordionJs, /<span>等宽<\/span>/);
+    assert.doesNotMatch(accordionJs, /<span>等宽代码字体<\/span>|'等宽代码字体'|"等宽代码字体"/);
+    assert.match(entriesJs, /<span>等宽<\/span>/);
+    assert.match(entriesJs, /data-weg-acc-action="toggle-find"/);
+    assert.match(entriesJs, /\$\{REDO_SVG\}<span>重做<\/span>/);
+
+    // 7. Soft-accent active chips/pills, ghost expanded tools button, tokenized replace CTA, no dark scrim
+    assert.match(orgCss, /\.wbo-preset-chip\.is-active\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(orgCss, /\.wbo-redo-chip\.is-active\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(ebCss, /\.wbo-redo-toggle\.is-active\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(ebCss, /\.wbo-cov-action-pill\.is-primary\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(baseCss, /\.wbo-mp-toggle-pill\.is-on\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(mgrCss, /\.wbo-mgr-floating-tools-btn\[aria-expanded="true"\]\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--wbo-accent\)\s*12%,\s*transparent\)/);
+    assert.match(liquidCss, /#wbo-mgr-pills\s*>\s*button\.wbo-pill\.is-active\s*\{[^}]*background:\s*var\(--wbo-accent-soft\)/);
+    assert.match(repCss, /button\[data-wbo-replace-confirm\]\s*\{[^}]*background:\s*var\(--wbo-accent\)\s*!important;/);
+    assert.doesNotMatch(stitchCss, /background:\s*rgba\(24,\s*26,\s*31,\s*0\.28\);/);
+});

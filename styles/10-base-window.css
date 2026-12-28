@@ -1187,25 +1187,25 @@
 }
 
 .wbo-mp-toggle-pill.is-on {
-    border-color: var(--wbo-on-bg) !important;
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border)) !important;
+    background: var(--wbo-accent-soft) !important;
+    color: var(--wbo-accent) !important;
     font-weight: 600 !important;
 }
 
 .wbo-mp-toggle-pill.is-on > i {
     font-size: 10px !important;
-    color: var(--wbo-on-fg) !important;
+    color: var(--wbo-accent) !important;
 }
 
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-toggle-pill.is-on {
-    border-color: var(--wbo-border-strong) !important;
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
+    border-color: color-mix(in srgb, var(--wbo-accent) 48%, var(--wbo-border-strong)) !important;
+    background: var(--wbo-accent-soft) !important;
+    color: var(--wbo-accent) !important;
 }
 
 .wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-toggle-pill.is-on > i {
-    color: var(--wbo-on-fg) !important;
+    color: var(--wbo-accent) !important;
 }
 
 .wbo-mp-pills-row {
@@ -1706,14 +1706,19 @@
 }
 
 .wbo-btn.wbo-btn-danger-ghost {
-    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 7%, transparent) !important;
-    border: 1px solid color-mix(in srgb, var(--wbo-danger, #c43b3b) 42%, var(--wbo-border)) !important;
-    color: var(--wbo-danger, #c43b3b) !important;
+    background: transparent !important;
+    border: 1px solid var(--wbo-border) !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
-.wbo-btn.wbo-btn-danger-ghost:hover {
-    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 14%, transparent) !important;
-    border-color: color-mix(in srgb, var(--wbo-danger, #c43b3b) 62%, var(--wbo-border)) !important;
+.wbo-btn.wbo-btn-danger-ghost:hover,
+.wbo-btn.wbo-btn-danger-ghost:focus-visible,
+.wbo-btn.wbo-btn-danger-ghost:active,
+.wbo-btn.wbo-btn-danger-ghost.is-armed,
+.wbo-confirm-modal .wbo-btn.wbo-btn-danger-ghost {
+    background: color-mix(in srgb, var(--wbo-danger, #c43b3b) 12%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-danger, #c43b3b) 56%, var(--wbo-border)) !important;
+    color: var(--wbo-danger, #c43b3b) !important;
 }
 
 .wbo-confirm-body {

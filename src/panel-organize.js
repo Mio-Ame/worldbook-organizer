@@ -501,7 +501,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                 </div>
                 </div>
                 <div class="wbo-modal-footer wbo-pinned-footer">
-                    <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-back-to-organize-btn">返回整理</button>
+                    <button type="button" class="wbo-btn" id="wbo-back-to-organize-btn">返回整理</button>
                 </div>
             </div>
 
@@ -530,7 +530,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         </button>
                     </div>
                     <div class="wbo-ai-footer-right">
-                        <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-presets-done-btn">完成返回</button>
+                        <button type="button" class="wbo-btn" id="wbo-presets-done-btn">完成返回</button>
                     </div>
                 </div>
             </div>

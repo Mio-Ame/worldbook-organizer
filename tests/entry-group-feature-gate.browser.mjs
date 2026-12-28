@@ -351,7 +351,7 @@ for (const device of ['desktop', 'mobile']) {
                 return { children: [...actions.children].map(node => node.className),
                     noLeftSlot: Math.abs(b.left - a.left - parseFloat(style.paddingLeft || 0)) < 2,
                     noRightSlot: Math.abs(a.right - b.right - parseFloat(style.paddingRight || 0)) < 2 };
-            }), { children: ['wbo-btn wbo-btn-primary wbo-acc-new-btn'], noLeftSlot: true, noRightSlot: true },
+            }), { children: ['wbo-btn wbo-acc-new-btn'], noLeftSlot: true, noRightSlot: true },
             'removing the grouping button leaves only the create button, with no reserved empty slot');
             assert.deepEqual(await read(), { available: false, native: false, stylesheet: false, entryButtons: 0 });
             assert.equal(await cdp.evalFn(() => !!document.querySelector('.weg-native-page-size')), false,

@@ -2,6 +2,7 @@ import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-t
 import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
+const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
 import { scrollContentToItem } from '../content-scroll.js';
@@ -1235,7 +1236,10 @@ export function createEntryView(panel, {
         if (posSelect instanceof HTMLSelectElement) posSelect.value = String(data.position ?? WORLD_INFO_POSITION.BEFORE);
         const depthWrap = panelEl.querySelector('[data-weg-acc-depth-wrap]');
         const isAtDepthNow = Number(data.position) === WORLD_INFO_POSITION.AT_DEPTH;
-        if (depthWrap instanceof HTMLElement) depthWrap.hidden = !isAtDepthNow;
+        if (depthWrap instanceof HTMLElement) {
+            depthWrap.hidden = !isAtDepthNow;
+            depthWrap.closest('.weg-acc-meta-grid')?.classList.toggle('is-no-depth', !isAtDepthNow);
+        }
         if (depthInput instanceof HTMLInputElement) {
             depthInput.value = String(data.depth ?? 4);
             depthInput.disabled = !isAtDepthNow;
@@ -1307,7 +1311,7 @@ export function createEntryView(panel, {
             <details class="weg-acc-advanced" ${state.advancedOpen ? 'open' : ''}>
                 <summary>触发与插入设置</summary>
                 <div class="weg-acc-advanced-fields">
-            <div class="weg-acc-meta-grid">
+            <div class="weg-acc-meta-grid${isAtDepth ? '' : ' is-no-depth'}">
                 <div class="weg-acc-field">
                     <label class="weg-field-label" for="weg-acc-mode-${safeId}">触发方式</label>
                     <select class="weg-select" id="weg-acc-mode-${safeId}" data-weg-acc-field="mode">
@@ -1367,27 +1371,34 @@ export function createEntryView(panel, {
                             data-weg-acc-action="undo"
                             title="撤回正文改动 (Ctrl+Z)"
                             disabled
-                        >${UNDO_SVG} 撤回</button>
+                        >${UNDO_SVG}<span>撤回</span></button>
                         <button
                             type="button"
                             class="weg-editor-tool-btn"
                             data-weg-acc-action="redo"
-                            title="取消撤回 (Ctrl+Y / Ctrl+Shift+Z)"
+                            title="重做 / 取消撤回 (Ctrl+Y / Ctrl+Shift+Z)"
                             disabled
-                        >${UNDO_SVG} 重做</button>
+                        >${REDO_SVG}<span>重做</span></button>
                         <button
                             type="button"
                             class="weg-editor-tool-btn"
                             data-weg-acc-action="copy-content"
                             title="复制完整条目正文"
-                        >复制正文</button>
+                        >${wboIcon('copy', 12)}<span>复制正文</span></button>
+                        <button
+                            type="button"
+                            class="weg-editor-tool-btn"
+                            data-weg-acc-action="toggle-find"
+                            aria-pressed="false"
+                            title="在正文中查找关键词"
+                        >${wboIcon('search', 12)}<span>查找</span></button>
                         <button
                             type="button"
                             class="weg-editor-tool-btn${isMono ? ' is-active' : ''}"
                             data-weg-acc-action="toggle-monospace"
                             aria-pressed="${isMono ? 'true' : 'false'}"
                             title="切换等宽代码字体 / 常规字体"
-                        >等宽代码字体</button>
+                        >${wboIcon('code', 12)}<span>等宽</span></button>
                         <div class="weg-size-seg" role="group" aria-label="编辑框高度">
                             <button type="button" class="weg-size-seg-btn${heightSize === 'S' ? ' is-active' : ''}" data-weg-acc-height="S" aria-pressed="${heightSize === 'S' ? 'true' : 'false'}" title="紧凑高度">S</button>
                             <button type="button" class="weg-size-seg-btn${heightSize === 'M' ? ' is-active' : ''}" data-weg-acc-height="M" aria-pressed="${heightSize === 'M' ? 'true' : 'false'}" title="标准高度">M</button>
@@ -1396,7 +1407,7 @@ export function createEntryView(panel, {
                         <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
                 </div>
-                <div class="weg-acc-find-row">
+                <div class="weg-acc-find-row" data-weg-acc-find-row hidden>
                     <input
                         type="text"
                         class="weg-input weg-acc-find-input"
@@ -1468,7 +1479,10 @@ export function createEntryView(panel, {
 
             const depthWrap = panelEl.querySelector('[data-weg-acc-depth-wrap]');
             const nextAtDepth = nextPos === WORLD_INFO_POSITION.AT_DEPTH;
-            if (depthWrap instanceof HTMLElement) depthWrap.hidden = !nextAtDepth;
+            if (depthWrap instanceof HTMLElement) {
+                depthWrap.hidden = !nextAtDepth;
+                depthWrap.closest('.weg-acc-meta-grid')?.classList.toggle('is-no-depth', !nextAtDepth);
+            }
             if (depthInput instanceof HTMLInputElement) {
                 depthInput.disabled = !nextAtDepth;
             }
@@ -1657,6 +1671,21 @@ export function createEntryView(panel, {
                     if (isDesktopAutoFocusAllowed()) inp.focus({ preventScroll: true });
                 }
             });
+        });
+
+        panelEl.querySelector('[data-weg-acc-action="toggle-find"]')?.addEventListener('click', (ev) => {
+            const btn = ev.currentTarget;
+            const row = panelEl.querySelector('[data-weg-acc-find-row]');
+            if (!(row instanceof HTMLElement)) return;
+            const opening = row.hidden;
+            row.hidden = !opening;
+            if (btn instanceof HTMLElement) {
+                btn.classList.toggle('is-active', opening);
+                btn.setAttribute('aria-pressed', opening ? 'true' : 'false');
+            }
+            if (opening && isDesktopAutoFocusAllowed()) {
+                row.querySelector('[data-weg-acc-field="find-query"]')?.focus?.();
+            }
         });
 
         panelEl.querySelector('[data-weg-acc-action="toggle-monospace"]')?.addEventListener('click', () => {

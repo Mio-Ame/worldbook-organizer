@@ -118,7 +118,7 @@ test('audit P1-11: semantic theme tokens drive status/button colors and workbenc
     assert.match(status, /\.wbo-ai-status\.is-error\s*\{[^}]*var\(--wbo-danger\)/);
     assert.match(status, /\.wbo-ai-status\.is-success\s*\{[^}]*var\(--wbo-success\)/);
     const editor = read('styles/70-accordion-editor.css');
-    assert.match(editor, /\.wbo-acc-del-entry-btn\s*\{[^}]*color:\s*var\(--wbo-danger\)/);
+    assert.match(editor, /\.wbo-acc-del-entry-btn:hover,[\s\S]*?color:\s*var\(--wbo-danger\)/);
     assert.match(editor, /\.wbo-acc-dirty-dot\s*\{[^}]*color:\s*var\(--wbo-warning\)/);
 
     const workbench = read('styles/90-stitch-dedup.css');
