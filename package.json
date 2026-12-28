@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node scripts/run-tests.mjs"
+    "test": "node scripts/run-tests.mjs",
+    "verify": "node scripts/audit-wbo-redlines.mjs && node scripts/run-tests.mjs"
   },
   "engines": {
     "node": ">=22.12"
