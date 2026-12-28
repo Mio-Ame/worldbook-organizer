@@ -82,13 +82,13 @@ test('R46: narrow action-row matrix uses production CSS without clipping or hidd
             const chip = t => b(t, 'wbo-stitch-chip-btn');
             // The same nested flex structures/classes used by the production renderers.
             const rows = {
-                '主面板展开底栏': `<div class="wbo-acc-editor-footer"><span class="wbo-btn-pair">${b('保存')}${b('收起')}</span>${b('跳原生定位')}${b('去缝合')}<span class="wbo-acc-save-status"></span>${b('删除条目', 'wbo-btn wbo-acc-del-entry-btn')}</div>`,
+                '主面板展开底栏': `<div class="wbo-acc-editor-footer"><span class="wbo-btn-pair">${b('保存')}${b('收起')}</span>${b('原生定位')}${b('缝合')}<span class="wbo-acc-save-status"></span>${b('删除条目', 'wbo-btn wbo-acc-del-entry-btn')}</div>`,
                 '主面板条目工具栏': `<div class="wbo-acc-toolbar"><input class="wbo-input" placeholder="搜索"><div class="wbo-acc-toolbar-actions">${b('条目分组')}${b('新建')}</div></div>`,
                 '缝合展开底栏': `<div class="wbo-stitch-inline-foot"><div class="wbo-stitch-inline-foot-left">${chip('删除')}${chip('复制')}</div><div class="wbo-stitch-inline-foot-right">${chip('收起')}${chip('确认')}</div></div>`,
                 '缝合多选底栏': `<div class="wbo-stitch-sel-bar"><div class="wbo-stitch-sel-links">${chip('全选')}${chip('选仅本侧')}${chip('归入新分组')}${chip('清空')}</div><div class="wbo-stitch-sel-links is-right">${chip('迁移到对侧 (12)')}${chip('批量删除 (12)')}</div></div>`,
                 '对比次级工具栏': `<div class="wbo-diffview-topbar-sub"><label>高亮差异</label><div class="wbo-diffview-sub-actions">${chip('左覆盖右')}${chip('右覆盖左')}${chip('恢复')}${chip('行级 Diff')}</div></div>`,
                 '对比确认底栏': `<div class="wbo-diffview-confirm-actions">${chip('取消')}${chip('确认覆盖')}</div>`,
-                '去重卡片头': `<div class="wbo-dedup-card-head"><span>完全一致 12 本</span><div class="wbo-dedup-card-btns">${chip('对比')}${chip('去缝合')}</div></div>`,
+                '去重卡片头': `<div class="wbo-dedup-card-head"><span>完全一致 12 本</span><div class="wbo-dedup-card-btns">${chip('对比')}${chip('缝合')}</div></div>`,
                 '去重批量底栏': `<div class="wbo-dedup-footer"><span>已选 12 本</span><div class="wbo-dedup-footer-actions">${chip('清空')}${chip('删除选中 (12)')}</div></div>`,
                 '设置底栏': `<div class="wbo-modal-footer wbo-pinned-footer">${b('导出配置')}${b('导入配置')}${b('诊断')}</div>`,
                 '归入分组底栏': `<div class="wbo-modal-footer wbo-pinned-footer wbo-footer-pair">${b('保存')}${b('取消')}</div>`,

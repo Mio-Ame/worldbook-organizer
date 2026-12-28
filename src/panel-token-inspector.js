@@ -444,7 +444,7 @@ export function openTokenInspectorModal(opts = {}) {
             <div class="wbo-tok-entry-preview-bar">
                 <span class="wbo-tok-entry-preview-keys">${esc(keysText)}</span>
                 <button type="button" class="wbo-tok-entry-edit-link" data-tok-open-entry-editor="${esc(bookName)}" data-tok-uid="${esc(uid)}" title="在原生编辑器中定位并编辑此条目">
-                    ${wboIcon('external-link', 11)}<span>去编辑</span>
+                    ${wboIcon('external-link', 11)}<span>原生定位</span>
                 </button>
             </div>
         `;

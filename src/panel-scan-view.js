@@ -558,7 +558,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     </div>
                     <div class="wbo-cov-match-actions">
                         <button type="button" class="wbo-cov-action-pill" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色世界书</button>
-                        <button type="button" class="wbo-cov-action-pill" data-cov-bind-avatar="${esc(m.avatar)}" data-cov-bind-book="${esc(m.worldName)}">去绑定</button>
+                        <button type="button" class="wbo-cov-action-pill" data-cov-bind-avatar="${esc(m.avatar)}" data-cov-bind-book="${esc(m.worldName)}">绑定</button>
                         ${compareButton}
                         ${embedded ? `<button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(m.avatar)}" data-cov-import-char="${esc(m.charName)}" title="自动生成「${esc(resolveUniqueWorldbookName(m.worldName, worldNamesSet))}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>` : ''}
                         <button type="button" class="wbo-cov-action-pill is-danger" data-cov-delete-book="${esc(m.worldName)}">删除</button>
@@ -1639,7 +1639,7 @@ const bindHandlers = () => {
                                 <i class="fa-regular fa-pen-to-square"></i> 插件内查看/编辑条目
                             </button>
                             <button type="button" class="wbo-btn" data-cov-native-edit="${esc(worldName)}">
-                                <i class="fa-solid fa-arrow-up-right-from-square"></i> 跳去原生编辑器
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> 原生编辑器打开
                             </button>
                             ${canUnbind ? `
                                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-strip-extra-key="${esc(btn.getAttribute('data-cov-unbind-extra-key') || '')}" data-cov-strip-require-orphan="${btn.getAttribute('data-cov-unbind-require-orphan') === 'true' ? 'true' : 'false'}" data-cov-world="${esc(worldName)}">

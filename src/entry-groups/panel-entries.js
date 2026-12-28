@@ -1,4 +1,5 @@
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-text-editor.js';
+import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
@@ -1421,7 +1422,7 @@ export function createEntryView(panel, {
             <div class="weg-acc-actions">
                 <span class="weg-acc-status" data-weg-acc-field="status"></span>
                 <div class="weg-acc-action-btns">
-                    <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">跳原生定位</button>
+                    <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">${wboIcon('external-link', 12)} 原生定位</button>
                     <button type="button" class="weg-btn weg-btn-primary" data-weg-acc-action="save" hidden>保存</button>
                 </div>
             </div>

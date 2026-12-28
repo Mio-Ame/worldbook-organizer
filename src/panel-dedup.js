@@ -1324,8 +1324,8 @@ async function openPairCompareDiff(bookA, bookB) {
                                 <div class="wbo-dedup-card-head">
                                     <span class="wbo-dedup-card-title"><strong>${g.books.length} 本完全相同</strong> · ${g.entryCount} 条</span>
                                     <div class="wbo-dedup-card-btns">
-                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">对比</button>` : ''}
-                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">去缝合</button>` : ''}
+                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">${wboIcon('columns-2', 12)}<span>对比</span></button>` : ''}
+                                        ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">${wboIcon('code-compare', 12)}<span>缝合</span></button>` : ''}
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
@@ -1352,8 +1352,8 @@ async function openPairCompareDiff(bookA, bookB) {
                                 <div class="wbo-dedup-card-head">
                                     <span class="wbo-dedup-card-title" title="${esc(relationLabel)} · 共同 ${sharedEntries} 条"><strong>${esc(relationLabel)}</strong> · 共同 ${sharedEntries} 条</span>
                                     <div class="wbo-dedup-card-btns">
-                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(books))}">对比</button>
-                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(books))}">去缝合</button>
+                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(books))}">${wboIcon('columns-2', 12)}<span>对比</span></button>
+                                        <button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(books))}">${wboIcon('code-compare', 12)}<span>缝合</span></button>
                                     </div>
                                 </div>
                                 ${p.kind === 'similar' && Math.round(p.jaccard * 100) === 100 ? '<div class="wbo-dedup-card-subnote">正文一致，但条目开关、参数、顺序或内嵌元数据有差异（可点「对比」查看）</div>' : ''}
@@ -1383,8 +1383,8 @@ async function openPairCompareDiff(bookA, bookB) {
                             <div class="wbo-dedup-card-head">
                                 <span class="wbo-dedup-card-title is-variant" title="基准名：${esc(g.baseName)}（${g.books.length} 本）"><span class="wbo-dedup-card-title-prefix">基准名：</span><strong class="wbo-dedup-card-title-main">${esc(g.baseName)}</strong><span class="wbo-dedup-card-title-suffix">（${g.books.length} 本）</span></span>
                                 <div class="wbo-dedup-card-btns">
-                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">对比</button>` : ''}
-                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">去缝合</button>` : ''}
+                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-compare="${esc(JSON.stringify(groupBooks))}">${wboIcon('columns-2', 12)}<span>对比</span></button>` : ''}
+                                    ${groupBooks.length >= 2 ? `<button type="button" class="wbo-stitch-chip-btn" data-dedup-stitch="${esc(JSON.stringify(groupBooks))}">${wboIcon('code-compare', 12)}<span>缝合</span></button>` : ''}
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">

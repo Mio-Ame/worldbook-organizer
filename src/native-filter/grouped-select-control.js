@@ -42,7 +42,7 @@ import {
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
 import { bindControlTaps, createPillRenderer } from './picker-controls.js';
-import { bindDropdownPillsExpansion, fitBookLabels, isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
+import { bindDropdownPillsExpansion, fitBookLabels, installCharacterFitQueue, isDiagnosticSnapshotEnabled, syncMobileEditorCharacterRows } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
     detectMobilePickerThemeClass,
@@ -512,9 +512,32 @@ export function attachGroupedSelectControl(
             });
         };
         captureEntryPickerOnClose = entryDiagnosticRole ? recordEntryPickerDiagnostics : null;
+        let fittedEpoch = listEl._wboTypographyEpoch;
+        const syncPopCharacterRows = (added) => {
+            if (multiple && role !== 'global') {
+                fitBookLabels(listEl, added);
+                return;
+            }
+            syncMobileEditorCharacterRows(listEl, added);
+        };
+        const refitPopTypography = () => {
+            if (openOverlay !== overlay || !listEl.isConnected) return;
+            fittedEpoch = listEl._wboTypographyEpoch;
+            syncPopCharacterRows();
+            listEl._wboScheduleScrollAffordance?.();
+        };
+        if (popoverControlLifecycle && !(multiple && role !== 'global')) {
+            installCharacterFitQueue(listEl, refitPopTypography, popoverControlLifecycle.signal);
+        }
         disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
             const font = syncWorldbookPickerFont(popover, selectEl);
             if (font && trigger.style.fontFamily !== font) trigger.style.fontFamily = font;
+            if (getOutsideDropdownPalette() === 'host' && popover.dataset.wboSampledTone) {
+                const isDark = popover.dataset.wboSampledTone === 'dark';
+                popover.classList.toggle('wbo-theme-dark', isDark);
+                popover.classList.toggle('wbo-theme-light', !isDark);
+            }
+            if (fittedEpoch !== listEl._wboTypographyEpoch) refitPopTypography();
             recordEntryPickerDiagnostics(sample);
         }, {
             inkContrastFloor: 4.5,
@@ -618,9 +641,10 @@ export function attachGroupedSelectControl(
             const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
             const isPinned = Boolean(_latestClassification?.byName?.get(b.realName)?.isPinned ?? b.isPinned);
     const pinHtml = `<button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-pop-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
+            const isCharRow = Boolean(owner && rowSub);
             if (multiple) {
                 return `
-                    <div class="wbo-mp-row is-multi-row${isSel ? ' is-selected' : ''}" data-pop-row-val="${escHtml(b.value)}">
+                    <div class="wbo-mp-row is-multi-row${isSel ? ' is-selected' : ''}${isCharRow ? ' wbo-mp-character-row' : ''}" data-pop-row-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
                             <span class="wbo-mp-row-title" ${rowSub ? '' : `data-wbo-book-label="${escHtml(rowTitle)}"`} title="${escHtml(rowTitle)}">${escHtml(rowTitle)}</span>
                             ${rowSub ? `<span class="wbo-mp-row-sub" data-wbo-book-label="${escHtml(rowSub)}" title="${escHtml(rowSub)}">${escHtml(rowSub)}</span>` : ''}
@@ -634,20 +658,20 @@ export function attachGroupedSelectControl(
                     </div>
                 `;
             }
-            // WHY: Workbench priority rows use the same fixed single-line box as the native editor.
-            const title = inlineSubtitle ? rowTitle : (b.primaryTitle || b.realName);
-            const subtitle = inlineSubtitle ? rowSub : b.subtitle;
+            // Keep character-name + original-book-name formatting and layout identical to the native editor picker.
+            const title = rowTitle;
+            const subtitle = rowSub;
             const label = subtitle ? `${title} · ${subtitle}` : title;
             const option = optByRealName.get(b.realName);
             const status = bookJump
                 ? bookJumpStatusLabel(b, option, selectEl.value, activeGlobalNames, bookJump.status)
                 : '';
             return `
-                <div class="wbo-mp-row${isSel ? ' is-selected' : ''}">
+                <div class="wbo-mp-row${isSel ? ' is-selected' : ''}${isCharRow ? ' wbo-mp-character-row' : ''}">
                     <button type="button" class="wbo-mp-row-main" title="${escHtml(label)}" data-pop-val="${escHtml(b.value)}">
                         <span class="wbo-mp-row-text">
                             <span class="wbo-mp-row-title">${escHtml(title)}</span>
-                            ${subtitle ? `<span class="wbo-mp-row-sub${inlineSubtitle ? ' is-inline' : ''}">${escHtml(subtitle)}</span>` : ''}
+                            ${subtitle ? `<span class="wbo-mp-row-sub${inlineSubtitle ? ' is-inline' : ''}"${owner ? ` data-wbo-book-label="${escHtml(subtitle)}" title="${escHtml(subtitle)}"` : ''}>${escHtml(subtitle)}</span>` : ''}
                         </span>
                     </button>
                     <div class="wbo-mp-row-actions">
@@ -661,7 +685,7 @@ export function attachGroupedSelectControl(
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
             rowQueue?.cancel();
-            rowQueue = createPickerRows(listEl, 24, multiple && role !== 'global' ? fitBookLabels : null, onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
+            rowQueue = createPickerRows(listEl, 24, (_target, added) => syncPopCharacterRows(added), onComplete, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -719,7 +743,7 @@ export function attachGroupedSelectControl(
                     : rowQueue.html(books, b => renderPopRowHtml(b, selectedSet));
 
                 return `
-                    <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}">
+                    <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}${sec.id === SPECIAL_GROUPS.CHARACTER ? ' wbo-mp-char-sec' : ''}">
                         <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-pop-toggle="${escHtml(sec.id)}" aria-expanded="${!collapsed}">
                             ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
                             <span class="wbo-group-name">${escHtml(sec.name)}</span>
@@ -746,8 +770,8 @@ export function attachGroupedSelectControl(
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         applyPickerListCap(listEl, { isolated: isIsolated });
+        syncPopCharacterRows();
         if (multiple && role !== 'global') {
-            fitBookLabels(listEl);
             if (isDiagnosticSnapshotEnabled()) {
                 const rows = [...listEl.querySelectorAll('.is-multi-row')].filter((row) => row.getClientRects().length);
                 const box = listEl.getBoundingClientRect();
@@ -843,18 +867,20 @@ export function attachGroupedSelectControl(
                         bodyEl.innerHTML = targetSec.books.map((b) => renderPopRowHtml(b, selectedSet)).join('');
                         secEl.appendChild(bodyEl);
                         if (multiple && role !== 'global') fitBookLabels(bodyEl);
+                        else syncMobileEditorCharacterRows(listEl);
                     } else {
                         rowQueue?.cancel();
                         rowQueue = createPickerRows(
                             listEl,
                             24,
-                            multiple && role !== 'global' ? fitBookLabels : null,
+                            (_target, added) => syncPopCharacterRows(added),
                             null,
                             { batchSize: isNativeMobileSelectMode() ? 20 : 24 },
                         );
                         bodyEl.innerHTML = rowQueue.html(targetSec.books, (b) => renderPopRowHtml(b, selectedSet));
                         secEl.appendChild(bodyEl);
                         rowQueue.mount();
+                        if (!(multiple && role !== 'global')) syncMobileEditorCharacterRows(listEl);
                     }
                 }
                 applyPickerListCap(listEl, { isolated: isIsolatedNow, collapsed: isIsolatedNow && willCollapse });

@@ -5031,6 +5031,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     height: 26px !important;
     min-height: 26px !important;
     padding: 0 9px !important;
+    gap: 4px !important;
     font-size: 12px !important;
     border-radius: 6px !important;
 }

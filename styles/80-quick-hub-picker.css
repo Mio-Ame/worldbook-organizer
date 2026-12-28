@@ -814,19 +814,22 @@
 }
 
 /* Ordinary mobile editor only; global and character-binding renderers keep their own rows. */
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row {
     box-sizing: border-box;
     height: 36px !important;
     min-height: 36px !important;
     max-height: none !important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-text {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-text,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-text {
     display: flex !important;
     flex-direction: row !important;
     align-items: baseline;
     gap: 8px !important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-title {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-title,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-title {
     display: block !important;
     flex: 0 0 auto;
     font-size: 13px !important;
@@ -835,7 +838,8 @@
     white-space: nowrap !important;
     overflow: visible !important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-sub {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-sub,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-sub {
     display: block !important;
     flex: 1 1 auto;
     min-width: 0;
@@ -848,11 +852,13 @@
     text-overflow: clip !important;
     margin: 0 !important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row {
     height: 52px !important;
     min-height: 52px !important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text {
+.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text,
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text {
     flex-direction: column !important;
     align-items: stretch;
     gap: 0 !important;

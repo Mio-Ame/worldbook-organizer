@@ -601,10 +601,12 @@ export function mountEntryAccordion(
                 </details>
                 <div class="wbo-acc-editor-footer">
                     <div class="wbo-acc-footer-tools">
-                        <button type="button" class="wbo-btn" data-acc-native title="跳转到酒馆原生编辑器定位该条目">
-                            ${wboIcon('external-link', 12)} 跳原生定位
+                        <button type="button" class="wbo-btn" data-acc-native title="在酒馆原生编辑器中定位该条目">
+                            ${wboIcon('external-link', 12)} 原生定位
                         </button>
-                        <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">去缝合</button>
+                        <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">
+                            ${wboIcon('code-compare', 12)} 缝合
+                        </button>
                         <span class="wbo-acc-save-status" data-acc-status></span>
                         <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
                             ${wboIcon('trash-2', 12)} 删除条目
