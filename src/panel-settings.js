@@ -51,6 +51,7 @@ import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-grou
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
+import { syncSegmentedTracks } from './interaction-primitives.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
@@ -408,6 +409,21 @@ function openSettingsModal() {
             data-corner-style="${esc(c.id)}">${esc(c.label)}</button>
     `).join('');
 
+    const initialMainPanelFont = ['follow', 'system', 'sans', 'serif'].includes(settings.mainPanelFont)
+        ? settings.mainPanelFont
+        : 'follow';
+    const fontButtonsHtml = [
+        { id: 'follow', label: '跟随' },
+        { id: 'system', label: '系统' },
+        { id: 'sans', label: '无衬线' },
+        { id: 'serif', label: '衬线' },
+    ].map((f) => `
+        <button type="button"
+            class="wbo-mode-chip${initialMainPanelFont === f.id ? ' is-active' : ''}"
+            data-main-panel-font="${esc(f.id)}"
+            aria-pressed="${initialMainPanelFont === f.id ? 'true' : 'false'}">${esc(f.label)}</button>
+    `).join('');
+
     const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(settings.settingsLastTab)
         ? settings.settingsLastTab
         : 'appearance';
@@ -494,15 +510,10 @@ function openSettingsModal() {
                         <span class="wbo-setting-subhead">圆角风格</span>
                         <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="圆角风格">${cornerButtonsHtml}</div>
                     </div>
-                    <label class="wbo-setting-inline-row">
-                        <span>字体来源</span>
-                        <select class="wbo-select" data-setting-select="mainPanelFont">
-                            <option value="follow">跟随酒馆（默认）</option>
-                            <option value="system">系统字体</option>
-                            <option value="sans">无衬线</option>
-                            <option value="serif">衬线</option>
-                        </select>
-                    </label>
+                    <div class="wbo-setting-stack-row">
+                        <span class="wbo-setting-subhead">字体来源</span>
+                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="字体来源" data-setting-seg="mainPanelFont">${fontButtonsHtml}</div>
+                    </div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="outsideDropdownFollowHostTheme">
                         <span>插件面板外的下拉筛选框跟随酒馆主题</span>
@@ -923,6 +934,7 @@ function openSettingsModal() {
             });
             const scrollEl = modal.querySelector('.wbo-step-scroll');
             if (scrollEl) scrollEl.scrollTop = 0;
+            syncSegmentedTracks(modal);
         });
     });
 
@@ -975,6 +987,9 @@ function openSettingsModal() {
             const sample = resolveUniqueWorldbookName('世界书A', ['世界书A'], opts);
             suffixPreviewEl.textContent = `示例：世界书A → ${sample}`;
         }
+        if (suffixBox instanceof HTMLElement && !suffixBox.hidden) {
+            syncSegmentedTracks(suffixBox);
+        }
     };
     syncImportProtectControls();
     modal.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
@@ -1019,9 +1034,26 @@ function openSettingsModal() {
             void persistCustomSuffix(customSuffixInput.value);
         });
     }
-    modal.querySelector('[data-setting-select="mainPanelFont"]')?.addEventListener('change', (event) => {
-        const nextFont = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : 'follow';
-        syncMainPanelFont(nextFont);
+    const syncMainPanelFontChips = () => {
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        const fontVal = ['follow', 'system', 'sans', 'serif'].includes(cur.mainPanelFont) ? cur.mainPanelFont : 'follow';
+        modal.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
+            const active = btn.getAttribute('data-main-panel-font') === fontVal;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+    };
+    modal.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+            const nextFont = btn.getAttribute('data-main-panel-font');
+            if (!nextFont || !['follow', 'system', 'sans', 'serif'].includes(nextFont) || !_callbacks) return;
+            const cur = _callbacks.getState().settings;
+            if (cur.mainPanelFont === nextFont) return;
+            cur.mainPanelFont = nextFont;
+            syncMainPanelFontChips();
+            syncMainPanelFont(nextFont);
+            await _callbacks.onMutation({ save: true, uiOnly: true });
+        });
     });
     modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
         // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
@@ -1282,6 +1314,7 @@ function openSettingsModal() {
         syncSettingControlsInPlace(modal, cur);
         syncUiStyleChips();
         syncThemeChips();
+        syncMainPanelFontChips();
         syncMainPanelFont('follow');
         syncAllOpenModalsTheme();
         await _callbacks.onMutation({ save: true, uiOnly: true });

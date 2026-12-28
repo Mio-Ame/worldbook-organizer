@@ -821,7 +821,7 @@ details[open] > summary .wbo-details-chev {
 .wbo-gm-actions {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     flex-shrink: 0;
     flex-wrap: nowrap;
 }
@@ -831,12 +831,39 @@ details[open] > summary .wbo-details-chev {
     white-space: nowrap;
 }
 
-@container (max-width: 420px) {
+.wbo-gm-actions > .wbo-icon-btn {
+    width: 28px !important;
+    min-width: 28px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: var(--wbo-fg-muted);
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.wbo-gm-actions > .wbo-icon-btn:not(:disabled):is(:hover, :active, :focus-visible) {
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+    color: var(--wbo-fg);
+}
+
+.wbo-gm-actions > .wbo-icon-btn.wbo-icon-danger:not(:disabled):is(:hover, :active, :focus-visible) {
+    background: color-mix(in srgb, var(--wbo-danger, #c53030) 12%, transparent) !important;
+    color: var(--wbo-danger, #c53030);
+}
+
+@container (max-width: 280px) {
     .wbo-gm-row {
         flex-direction: column;
         align-items: stretch;
-        gap: 8px;
-        padding: 9px 11px;
+        gap: 6px;
+        padding: 8px 10px;
     }
 
     .wbo-gm-main {
@@ -846,20 +873,7 @@ details[open] > summary .wbo-details-chev {
     .wbo-gm-actions {
         width: 100%;
         justify-content: flex-end;
-        gap: 8px;
-        padding-top: 2px;
-    }
-
-    .wbo-gm-actions > button {
-        min-height: 36px;
-        min-width: 36px;
-    }
-
-    .wbo-gm-actions > .wbo-icon-btn {
-        width: 36px;
-        height: 36px;
-        padding: 0;
-        aspect-ratio: 1 / 1;
+        gap: 4px;
     }
 }
 

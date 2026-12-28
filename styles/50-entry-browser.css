@@ -2619,12 +2619,13 @@
 }
 
 .wbo-import-suffix-mode-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 2px;
     min-width: 0;
-    flex: 1 1 auto;
-    justify-content: flex-end;
+    flex: 0 1 auto;
+    width: auto;
+    justify-content: flex-start;
 }
 
 .wbo-import-suffix-mode-btn {

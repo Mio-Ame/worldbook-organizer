@@ -169,6 +169,7 @@ export function bindScrollTopMicroButton(scrollHost, container) {
 }
 
 const SEGMENTED_TRACK_SELECTOR = [
+    '.wbo-seg-track',
     '#wbo-settings-tabs .wbo-tabs',
     '.wbo-tabs',
     '.wbo-mode-group',
@@ -320,4 +321,21 @@ export function bindSegmentedTracks(rootEl) {
         syncAll: () => { apis.forEach((a) => a.sync()); },
         destroy: () => { apis.forEach((a) => a.destroy()); },
     };
+}
+
+/**
+ * Re-measure and synchronize all segmented tracks inside `rootEl` (e.g. after switching
+ * into a previously hidden tab pane or toggling conditional rows).
+ * @param {Element | null} rootEl
+ */
+export function syncSegmentedTracks(rootEl) {
+    if (!rootEl?.querySelectorAll) return;
+    const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
+    for (const el of tracks) {
+        if (el._wboSlidingApi) {
+            el._wboSlidingApi.sync();
+        } else {
+            attachSlidingIndicator(el).sync();
+        }
+    }
 }

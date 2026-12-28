@@ -18,7 +18,7 @@ test('Round 5 #1: header icon buttons stay strictly square/circular on coarse po
 
 test('Round 5 #2: touch/mobile/no-blur/iOS sticky headers are 100% opaque (zero bleed-through)', () => {
     assert.doesNotMatch(liquidCss, /color-mix\(in srgb,\s*var\(--wbo-liquid-canvas-base\)\s*56%,\s*transparent\)/);
-    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid:is\(\.wbo-touch-window,\s*\[data-tt-mobile-surface\]\)\s*:is\([\s\S]*?\.wbo-modal-header-top[\s\S]*?\)\s*,[\s\S]*?body\.no-blur\s+\.wbo-modal\.wbo-ui-liquid\s*:is\([\s\S]*?\.wbo-modal-header-top[\s\S]*?\)\s*\{\s*background:\s*var\(--wbo-liquid-header-bg\)\s+var\(--wbo-liquid-canvas-base\)\s*!important;/);
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid:is\(\.wbo-touch-window,\s*\[data-tt-mobile-surface\]\)\s*:is\([\s\S]*?\.wbo-modal-header[\s\S]*?\)\s*,\s*\.wbo-modal\.wbo-ui-liquid\.wbo-touch-window\.is-resized\s+\.wbo-mgr-window-scroll\s+\.wbo-modal-header-top,\s*body\.no-blur\s+\.wbo-modal\.wbo-ui-liquid\s*:is\([\s\S]*?\.wbo-modal-header[\s\S]*?\)\s*\{\s*background:\s*var\(--wbo-liquid-header-bg\)\s+var\(--wbo-liquid-canvas-base\)\s*!important;/);
     assert.match(liquidCss, /@supports\s*\(-webkit-touch-callout:\s*none\)[\s\S]*?\.wbo-modal-header-top[\s\S]*?background:\s*var\(--wbo-liquid-header-bg\)\s+var\(--wbo-liquid-canvas-base\)\s*!important;/);
 });
 

@@ -2401,7 +2401,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         cleaned = true;
         modalLifecycle.abort();
         cleanupPromptViewport?.();
-        try { cleanupSegmentedTracks?.(); } catch { /* ignore */ }
+        try { cleanupSegmentedTracks?.destroy?.(); } catch { /* ignore */ }
         try { subWinCleanup?.(); } catch { /* ignore */ }
         if (typeof onCleanup === 'function') {
             try { onCleanup(); } catch { /* ignore */ }

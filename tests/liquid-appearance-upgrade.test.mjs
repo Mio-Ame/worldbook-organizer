@@ -127,10 +127,10 @@ test('6. Round-2 7-item UI polish contracts (orbs, subtitles, seg track, flat fu
     assert.match(liquidCss, /:is\(\.wbo-tabs,\s*\.wbo-dedup-seg\):not\(\.has-seg-indicator\)/);
     assert.match(liquidCss, /\.wbo-mode-group:not\(\.has-seg-indicator\)\s*>\s*button\.wbo-mode-chip/);
     assert.match(liquidCss, /\.wbo-seg-track\.has-seg-indicator\s*>\s*button:is\(\.wbo-tab,\s*\.wbo-mode-chip,\s*\.wbo-tool-btn\)\s*\{[^}]*background:\s*transparent\s*!important;/);
-    assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#ffffff;/);
+    assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#fdfcfa;/);
 
     // 3. Range slider iOS progress fill & settings scroll bottom padding
-    assert.match(baseCss, /\.wbo-range-slider\s*\{[^}]*--wbo-slider-pct/);
+    assert.match(baseCss, /\.wbo-range-slider[\s\S]*?\{[^}]*--wbo-slider-pct/);
     assert.match(baseCss, /\.wbo-settings-font-surface\s+\.wbo-step-scroll\s*\{[^}]*padding-bottom:\s*max\(24px/);
 
     // 4. Fullscreen editors flat canvas + topbar title ellipsis + stats no-shrink
@@ -155,4 +155,47 @@ test('6. Round-2 7-item UI polish contracts (orbs, subtitles, seg track, flat fu
     assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s*\{[^}]*padding-right:\s*32px\s*!important;/);
     assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__choice\s*\{[^}]*max-width:\s*100%;/);
     assert.match(select2Css, /#WIMultiSelector\s+\.select2-selection--multiple\s+\.select2-selection__clear\s*\{[^}]*top:\s*6px\s*!important;[^}]*right:\s*6px\s*!important;[^}]*transform:\s*none\s*!important;/);
+});
+
+test('7. Round-3 common-layer polish contracts (single-shell header, 4-step warm light ladder, seg track resync + font seg, slider focus lock, GM single-row, classic/liquid boundary)', () => {
+    const organizeCss = fs.readFileSync(path.join(ROOT, 'styles/40-organize-ai.css'), 'utf8');
+    const entryBrowserCss = fs.readFileSync(path.join(ROOT, 'styles/50-entry-browser.css'), 'utf8');
+    const primitivesJs = fs.readFileSync(path.join(ROOT, 'src/interaction-primitives.js'), 'utf8');
+
+    // 1. Single-shell modal header: .wbo-modal-header-top forced transparent by default, only resized touch sticky retains opaque backing
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid \.wbo-modal-header-top\s*\{[^}]*background:\s*transparent\s*!important;[^}]*border:\s*none\s*!important;[^}]*border-radius:\s*0\s*!important;[^}]*box-shadow:\s*none\s*!important;/);
+    assert.doesNotMatch(liquidCss, /\.wbo-modal-header,\s*\.wbo-modal-header-top/);
+    assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\.wbo-touch-window\.is-resized \.wbo-mgr-window-scroll \.wbo-modal-header-top/);
+
+    // 2. 4-step eye-friendly light luminance ladder + high-contrast ink
+    assert.match(baseCss, /--wbo-bg:\s*#e8e6e0;/);
+    assert.match(baseCss, /--wbo-surface:\s*#f6f4ef;/);
+    assert.match(baseCss, /--wbo-fg:\s*#1f1e1c;/);
+    assert.match(liquidCss, /--wbo-liquid-title-ink:\s*#1f1e1c;/);
+    assert.match(liquidCss, /--wbo-liquid-seg-track:\s*rgba\(28,25,23,0\.10\);/);
+    assert.match(liquidCss, /--wbo-liquid-seg-on-bg:\s*#fdfcfa;/);
+
+    // 3. Segmented tracks excluded from legacy transparent wipe, resync on hidden tab reveal, mainPanelFont converted to 4-option segmented track
+    assert.match(liquidCss, /\.wbo-dedup-threshold-pills\s*\):not\(\.wbo-seg-track\)/);
+    assert.match(primitivesJs, /export function syncSegmentedTracks\(/);
+    assert.match(settingsJs, /syncSegmentedTracks\(modal\)/);
+    assert.match(settingsJs, /data-setting-seg="mainPanelFont"/);
+    assert.match(settingsJs, /aria-label="字体来源"/);
+    assert.match(settingsJs, /cur\.mainPanelFont\s*=\s*nextFont/);
+    assert.doesNotMatch(settingsJs, /data-setting-select="mainPanelFont"/);
+    assert.match(entryBrowserCss, /\.wbo-import-suffix-mode-group\s*\{[^}]*display:\s*inline-flex;/);
+
+    // 4. Range slider: no duplicate thumb rules, tap highlight transparent, focus/active locked against white flash
+    assert.equal((baseCss.match(/\.wbo-range-slider::-webkit-slider-thumb/g) || []).length, 1);
+    assert.equal((baseCss.match(/\.wbo-range-slider::-moz-range-thumb/g) || []).length, 1);
+    assert.match(baseCss, /\.wbo-range-slider:focus,[\s\S]*?-webkit-tap-highlight-color:\s*transparent;/);
+    assert.match(baseCss, /\.wbo-range-slider:focus,[\s\S]*?border:\s*0\s*!important;[\s\S]*?box-shadow:\s*none\s*!important;/);
+
+    // 5. Group Manager stays single-row on phones (wraps only <= 280px) with compact 28x32 ghost icons
+    assert.doesNotMatch(organizeCss, /@container\s*\(max-width:\s*420px\)/);
+    assert.match(organizeCss, /@container\s*\(max-width:\s*280px\)/);
+    assert.match(organizeCss, /\.wbo-gm-actions\s*>\s*\.wbo-icon-btn\s*\{[^}]*width:\s*28px\s*!important;[^}]*height:\s*32px\s*!important;/);
+
+    // 6. Classic/liquid style boundary: no --wbo-liquid-* tokens leaked into 10-base-window.css
+    assert.doesNotMatch(baseCss, /--wbo-liquid-/);
 });
