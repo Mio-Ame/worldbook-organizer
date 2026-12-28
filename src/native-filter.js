@@ -23,6 +23,7 @@
  *    - Lightweight MutationObserver injects a filter bar that hides OTHER characters'
  *      worldbooks by default while preserving the current character's own books.
  */
+import { groupLabel } from './worldbook-labels.js';
 import {
     _latestSettings,
     _latestClassification,
@@ -1540,7 +1541,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
 
     const orderedSections = orderSectionsForExternalDropdown(classification.orderedSections || []).map((s) => ({
         id: s.id,
-        label: s.name,
+        label: groupLabel(s.id, s.name),
     }));
 
     const nonEmptySections = orderedSections.filter((sec) => (visibleByGroup.get(sec.id)?.length || 0) > 0);

@@ -1,3 +1,4 @@
+import { ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 /**
  * Third-party enhanced dropdown popover adapter (borrowed container grouping,
@@ -744,8 +745,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const headEl = document.createElement('div');
         headEl.className = `${ENHANCED_POPOVER_SELECTORS.groupLabelClass} wbo-dd-group-head`;
         headEl.setAttribute('data-wbo-dd-group', sec.id);
-        headEl.dataset.wboGroupLabel = sec.name;
-        headEl.textContent = `${sec.name} (${items.length})`;
+        headEl.dataset.wboGroupLabel = groupLabel(sec.id, sec.name);
+        headEl.textContent = `${headEl.dataset.wboGroupLabel} (${items.length})`;
         headEl.title = '点击展开或折叠该分组';
 
         const bodyEl = document.createElement('div');
@@ -810,6 +811,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             }
         }
     }
+    const globalsLabel = isGlobalPopover ? ACTIVE_GLOBALS_LABEL : GLOBALS_LABEL;
     const mountedRows = new Set(mountedGlobalOptions);
     if (mountedGlobalOptions.length >= (isGlobalPopover ? 1 : 3)) {
         globalsSectionEl = document.createElement('div');
@@ -818,8 +820,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const headEl = document.createElement('div');
         headEl.className = `${ENHANCED_POPOVER_SELECTORS.groupLabelClass} wbo-dd-group-head`;
         headEl.setAttribute('data-wbo-dd-group', EDITOR_GLOBALS_GROUP_ID);
-        headEl.dataset.wboGroupLabel = '已开启的全局世界书';
-        headEl.textContent = `已开启的全局世界书 (${mountedGlobalOptions.length})`;
+        headEl.dataset.wboGroupLabel = globalsLabel;
+        headEl.textContent = `${globalsLabel} (${mountedGlobalOptions.length})`;
         headEl.title = '点击展开或折叠该分组';
         if (mountedAndPinned.length > 0) {
             const noteEl = document.createElement('span');
@@ -877,7 +879,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 if (right && !right.querySelector('.is-origin')) {
                     const origin = document.createElement('span');
                     origin.className = 'wbo-s2-badge is-search-origin is-origin';
-                    origin.textContent = _latestClassification?.byName?.get(getOptionText(optEl))?.groupName || '未分组';
+                    origin.textContent = bookGroupLabel(_latestClassification?.byName?.get(getOptionText(optEl)));
                     right.prepend(origin);
                 }
             }
@@ -1544,7 +1546,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                     '        <span class="wbo-esp-title">' + escHtml(meta.primaryTitle || meta.realName) + '</span>',
                     (meta.subtitle ? '        <span class="wbo-esp-sub">' + escHtml(meta.subtitle) + '</span>' : ''),
                     '    </span>',
-                    '    <span class="wbo-esp-origin">' + escHtml(meta.groupName || '未分组') + '</span>',
+                    '    <span class="wbo-esp-origin">' + escHtml(bookGroupLabel(meta)) + '</span>',
                     '</button>',
                 ].join('');
             });
@@ -1733,11 +1735,11 @@ export function enhanceCustomDropdownPopover(containerEl) {
                     ? [{ id: SPECIAL_GROUPS.PINNED, label: `${isGlobalPopover ? '已收藏' : '★ 已收藏'} ${initialPopPinnedCount}` }]
                     : []),
                 ...(globalsSectionEl
-                    ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: `全局世界书 ${mountedGlobalOptions.length}` }]
+                    ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: `${globalsLabel} ${mountedGlobalOptions.length}` }]
                     : []),
                 ...orderedSections.map((sec) => ({
                     id: sec.id,
-                    label: `${sec.name} ${(bucketByGroup.get(sec.id) || []).length + (isGlobalPopover
+                    label: `${groupLabel(sec.id, sec.name)} ${(bucketByGroup.get(sec.id) || []).length + (isGlobalPopover
                         ? (bareCounts.get(sec.id) || 0) : 0)}`,
                 })),
             ],

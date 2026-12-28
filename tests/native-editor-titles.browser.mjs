@@ -76,7 +76,7 @@ test('title report contains structure only, never a book or character name', asy
             return {
                 leaksBook: text.includes(name),
                 leaksChar: text.includes('中性角色甲'),
-                leaksGroup: text.includes('角色世界书') || text.includes('未分组'),
+                leaksGroup: /角色(?:世界)?书/.test(text) || text.includes('未分组'),
                 titleMode: parsed.titleMode,
                 charGroupBooks: parsed.classification?.charGroupBooks,
             };

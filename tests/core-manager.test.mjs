@@ -1324,7 +1324,7 @@ test('M4 P1 regression F2.5: applyEditorWorldSelectFilter preserves empty placeh
         const mpOverlay = dom.doc.getElementById('wbo-mobile-picker-overlay');
         assert.ok(mpOverlay, 'mobile picker overlay should open');
         const heads = mpOverlay.querySelectorAll('.wbo-mp-sec-head').map((h) => h.textContent.trim());
-        assert.equal(heads.some((h) => h.includes('角色世界书')), false, 'hidden edited char book must NOT be wrapped under 角色世界书');
+        assert.equal(heads.some((h) => /角色(?:世界)?书/.test(h)), false, 'hidden edited char book must NOT be wrapped under 角色世界书');
         const editedRow = mpOverlay.querySelectorAll('.wbo-mp-row').find((r) => r.textContent.includes('隐藏角色书'));
         assert.ok(editedRow, '隐藏角色书 must render bare in mobile picker');
         assert.ok(editedRow.textContent.includes('当前编辑'), '隐藏角色书 bare row must display 当前编辑 badge');

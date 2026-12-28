@@ -648,11 +648,11 @@ function openManagerModal() {
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                     <span>整理</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="自由组合全局世界书并保存方案">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="选择全局书并保存为组合">
                     <i class="fa-solid fa-bookmark"></i>
                     <span id="wbo-mgr-combo-label">组合</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色世界书">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色书">
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
                     <span id="wbo-mgr-scan-badge" class="wbo-tool-badge" hidden></span>
@@ -1289,7 +1289,7 @@ function openManagerModal() {
                 const targetName = targetGroupId === SPECIAL_GROUPS.UNGROUPED
                     ? '未分组'
                     : targetGroupId === SPECIAL_GROUPS.CHARACTER
-                        ? '角色世界书'
+                        ? '角色书'
                         : settings.groups.find((g) => g.id === targetGroupId)?.name || '分组';
                 const msg = movedCount > 1
                     ? `已将 ${movedCount} 本世界书移入「${targetName}」`
@@ -1707,7 +1707,7 @@ function openManagerModal() {
                         recordUndo: false,
                     });
                     if (res.ok) {
-                        showToast('info', `已撤回，恢复切换前的 ${res.nextActive.length} 本全局世界书`);
+                        showToast('info', `已撤回，恢复切换前的 ${res.nextActive.length} 本全局书`);
                     }
                 }
                 break;

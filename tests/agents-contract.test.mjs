@@ -1,45 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
-/**
- * 用户需求契约守卫（AGENTS §0 + docs/用户需求-冻结-v1.md）。
- * 目的：任何人都不能"顺手"改掉用户的需求；改需求必须先得到用户同意，
- * 并同时更新冻结副本——否则这里必须红。
- */
-const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const norm = (s) => s.split('\n').map((line) => line.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const norm = s => s.split('\n').map(line => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+const agents = read('../AGENTS.md');
+const index = agents.match(/^## 0\. 用户需求权威清单\n([\s\S]*?)\n## 1\. /m)?.[1] ?? '';
+const frozen = read('../docs/用户需求-冻结-v1.md');
+const block = norm(frozen.match(/<!-- FROZEN-BEGIN -->([\s\S]*?)<!-- FROZEN-END -->/)?.[1] ?? '');
+const ids = Array.from({ length: 68 }, (_, i) => i + 1);
 
-function sectionZero(md) {
-    const start = md.indexOf('## 0. 用户需求权威清单');
-    assert.ok(start >= 0, 'AGENTS.md 必须保留 §0 用户需求权威清单');
-    const end = md.indexOf('\n## 1. ', start);
-    assert.ok(end > start, '§0 之后必须紧跟 §1，避免把别的内容吞进契约区');
-    return norm(md.slice(start, end));
-}
-
-test('AGENTS §0 与冻结副本完全一致（改需求必须用户批准并同步两份文件）', () => {
-    const agents = sectionZero(read('../AGENTS.md'));
-    const frozenRaw = read('../docs/用户需求-冻结-v1.md');
-    const begin = frozenRaw.indexOf('<!-- FROZEN-BEGIN -->');
-    const finish = frozenRaw.indexOf('<!-- FROZEN-END -->');
-    assert.ok(begin >= 0 && finish > begin, '冻结副本缺少 FROZEN-BEGIN/END 标记');
-    const frozen = norm(frozenRaw.slice(begin + '<!-- FROZEN-BEGIN -->'.length, finish));
-    assert.equal(
-        agents,
-        frozen,
-        'AGENTS §0 与 docs/用户需求-冻结-v1.md 不一致：需求变更必须先征得用户明确同意，然后同时更新两份文件（禁止先改测试）',
-    );
+test('AGENTS §0 indexes all frozen requirements and pins the entire normalized contract', () => {
+    assert.ok(index.includes('](docs/用户需求-冻结-v1.md)'));
+    assert.ok(block.startsWith('## 0. 用户需求权威清单'));
+    const digest = createHash('sha256').update(block).digest('hex');
+    assert.equal(index.match(/<!-- FROZEN-SHA256: ([a-f0-9]{64}) -->/)?.[1], digest,
+        '冻结需求变更须经用户同意并同步 AGENTS §0 与冻结文档');
+    const referenced = new Set();
+    for (const [, start, end] of index.matchAll(/R(\d+)(?:–R(\d+))?/g)) {
+        for (let i = Number(start); i <= Number(end ?? start); i++) referenced.add(i);
+    }
+    assert.deepEqual([...referenced].sort((a, b) => a - b), ids);
+    assert.doesNotMatch(agents, /\b20\d\d-\d\d-\d\d|\bv?\d+\.\d+\.\d+\b|### 变更记录/);
+    assert.ok(Buffer.byteLength(agents) <= 24 * 1024, '开发指南须在宿主自动注入预算内');
 });
 
-test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
-    const agents = read('../AGENTS.md');
-    for (let i = 1; i <= 66; i += 1) {
-        const head = `### R${i} `;
-        assert.ok(agents.includes(head), `缺少需求条目 ${head.trim()}`);
-    }
-    const block = sectionZero(agents);
+test('§0 必须覆盖 R1~R68 且保留验收判据', () => {
+    assert.deepEqual([...block.matchAll(/^### R(\d+) /gm)].map(m => Number(m[1])), ids);
     const r3 = block.slice(block.indexOf('### R3 '), block.indexOf('### R4 '));
     assert.ok(r3.includes('只展开或收回胶囊栏'), 'R3 胶囊按钮只能改变胶囊栏');
     assert.ok(r3.includes('各组书行的可见性及折叠记忆保持不变'), 'R3 必须保护书行原状态');
@@ -109,9 +97,7 @@ test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
     ]) {
         const start = block.indexOf('### R' + id + ' ');
         const next = block.indexOf('### R' + (id + 1) + ' ', start + 1);
-        const history = block.indexOf('### 变更记录', start + 1);
-        const end = next >= 0 && (history < 0 || next < history) ? next : history;
-        const requirement = block.slice(start, end);
+        const requirement = block.slice(start, next < 0 ? undefined : next);
         for (const term of terms) assert.ok(requirement.includes(term), 'R' + id + ' 缺少判据 ' + term);
     }
     const r62 = block.slice(block.indexOf('### R62 '), block.indexOf('### R63 '));
@@ -120,13 +106,14 @@ test('§0 必须覆盖 R1~R66 且保留验收判据', () => {
         '派生 UID 和虚拟组 ID 不进入', '未分组批量选择', '开关方案捕获／应用', '聊天代次重读', '不得全库轮询',
         '请求期间临时生成项', '宿主写入 0 次', '真实 SillyTavern',
     ]) assert.ok(r62.includes(term), `R62 缺少判据 ${term}`);
+    assert.ok(block.includes('**手机 7 行**、**桌面 8 行**'));
+    assert.ok(block.includes('chevron-down') && block.includes('底部「调整分组」按钮'));
     for (const token of ['判据', '手机默认 6 行', '桌面默认 8 行', '严格', 'pxEffective', 'pills ≥ 2', 'title.left', 'editorPillGroupId']) {
         assert.ok(block.includes(token), `§0 缺少关键判据：${token}`);
     }
 });
 
 test('R63 保留原生世界书入口、吸顶与列标题验收判据', () => {
-    const block = sectionZero(read('../AGENTS.md'));
     const requirement = block.split('### R63 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['4–6px', '150–175px', '紧跟分页栏每页条数右侧', '保持原生第二行单行', '不增加行数或挤压顶部工具', '3px 状态色条', '未分组', '当前组可撤销', '折叠首组、全部折叠',
         '高度变化 ≤1px', '下缘可见条目标题和开关无压切', '移除最小化', '列表托盘', '360／390px']) {
@@ -135,7 +122,6 @@ test('R63 保留原生世界书入口、吸顶与列标题验收判据', () => {
 });
 
 test('R64 固定原生混排、拖拽落位和写入边界', () => {
-    const block = sectionZero(read('../AGENTS.md'));
     const requirement = block.split('### R64 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['合成「未分组」行数为 0', '条目 UID 与组 ID', '保留未归组筛选',
         '缩进插入线', '全宽插入线', '整表重渲染次数为 0', '25／页', '原生世界书写入次数为 0']) {
@@ -144,7 +130,7 @@ test('R64 固定原生混排、拖拽落位和写入边界', () => {
 });
 
 test('R65 固定搜索书卡层次、展开态与定位验收', () => {
-    const requirement = sectionZero(read('../AGENTS.md')).split('### R65 ')[1]?.split('\n### ')[0] ?? '';
+    const requirement = block.split('### R65 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['扫描中可见', '无孤立数字标签', '当前书卡片边界内吸顶', '编辑', '原生定位',
         '1–2 行摘要', '展开摘要可见数 0', '每卡命中胶囊数 1', '五套主题', '圆角处不透出已滚动条目', '独立滚动', '固定薄底栏', '38–42px', '页数 ≤1 时隐藏', '双引号 HTML 实体', '高度上限 260px', '标题行展开或收起', '打开弹窗不自动扫描或聚焦输入', '柔和 1px 细边框', '10px 14px', '与「原生定位」按钮右边缘对齐', '弹窗标题右侧', '孤立数字框可见数为 0', '标题／正文命中徽章可见数为 0', '分组名与命中数合并为一个轻标签', '插件查看', '触屏端清晰常驻',
         '无边框轻量线性 SVG 图标按钮', '精简为「N条」', '永不截断']) {
@@ -153,7 +139,7 @@ test('R65 固定搜索书卡层次、展开态与定位验收', () => {
 });
 
 test('R66 固定排除分组弹窗的跟随与主题验收', () => {
-    const requirement = sectionZero(read('../AGENTS.md')).split('### R66 ')[1]?.split('\n### ')[0] ?? '';
+    const requirement = block.split('### R66 ')[1]?.split('\n### ')[0] ?? '';
     for (const token of ['不透明主题实底', '当前跟随全局设置', '保留已存编辑框的独立列表',
         '无边框文字', '勾号和「已排除」后缀数量为 0', '五套主题', '恢复旧独立列表', '独立「组合」入口不挂载排除界面', '组合页须为 0']) {
         assert.ok(requirement.includes(token), 'R66 缺少验收判据：' + token);
@@ -161,7 +147,6 @@ test('R66 固定排除分组弹窗的跟随与主题验收', () => {
 });
 
 test('去重包含与新旧缝合保留新版排序、迁移和保存判据', () => {
-    const block = sectionZero(read('../AGENTS.md'));
     const dedup = block.slice(block.indexOf('### R44 '), block.indexOf('### R45 '));
     const stitch = block.slice(block.indexOf('### R61 '), block.indexOf('### R62 '));
     for (const term of ['至少多 5 条', '小书条数的 10%', '覆盖率 ≥90%', '上方基本包含下方', '46／45 不判包含']) {
@@ -170,5 +155,15 @@ test('去重包含与新旧缝合保留新版排序、迁移和保存判据', ()
     for (const term of ['「正文差异」「属性差异」「仅改标题」', '只有改名时增加「旧名」副行', '允许全部迁入对侧',
         '「仅更新旧世界书」', '「用新卡替换角色」', '手机专用「从相册选卡」', '对侧空栏同一行显示迁入操作', '详情的关闭键返回列表', '移动端正文聚焦时进入专注编辑', '按触点映射到编辑框实际字符位置']) {
         assert.ok(stitch.includes(term), 'R61 缺少判据 ' + term);
+    }
+});
+
+test('R67 and R68 retain storage, preset, import and interaction boundaries', () => {
+    const [projects, interaction] = block.split('### R67 ')[1].split('### R68 ');
+    for (const term of ['IndexedDB', 'listSummaries', 'prompt_order', 'pm.savePreset', 'setSelectionRange']) {
+        assert.ok(projects.includes(term), 'R67 缺少 ' + term);
+    }
+    for (const term of ['全屏编辑', 'openConfirmDialog', 'onlyWhenMissing: true', 'onlyWhenMissing: false', 'visibleWidth - 20px']) {
+        assert.ok(interaction.includes(term), 'R68 缺少 ' + term);
     }
 });

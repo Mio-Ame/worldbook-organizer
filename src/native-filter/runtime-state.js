@@ -1,4 +1,5 @@
 /** Shared native select state, host lookups and live editor bindings. */
+import { bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { closeGroupVisibilityPopover } from '../panel-window.js';
 import {
     getHostContext,
@@ -1069,7 +1070,7 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
         ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
         : '';
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
-        ? `<span class="wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}" title="${escHtml(meta.groupName)}">${escHtml(meta.groupName)}</span>`
+        ? `<span class="wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}" title="${escHtml(bookGroupLabel(meta))}">${escHtml(bookGroupLabel(meta))}</span>`
         : '';
         const subHtml = meta.subtitle
         ? `<span class="wbo-s2-sub" data-wbo-book-label="${escHtml(meta.subtitle)}" title="${escHtml(meta.realName)}">${escHtml(meta.subtitle)}</span>`
@@ -1546,7 +1547,7 @@ function buildPopupGroupedSections(
             });
             sections.push({
                 id: sec.id,
-                name: sec.name,
+                name: groupLabel(sec.id, sec.name),
                 color: sec.color || '#8c99a6',
                 books,
             });

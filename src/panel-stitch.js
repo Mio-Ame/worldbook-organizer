@@ -5514,7 +5514,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ${contentHits.length > 0 ? `<div class="wbo-stitch-ie-content-head-left">
                             <button type="button" class="wbo-stitch-locate-btn" data-ie-locate-hit="${esc(side)}" data-uid="${esc(entry.uid)}" data-hit-idx="${hitButtonIndex}" title="定位正文中的下一个搜索命中">${wboIcon('search', 11)}<span>${esc(hitButtonLabel)}</span></button>
                         </div>` : ''}
-                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑正文" aria-label="全屏编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
+                        <button type="button" class="wbo-stitch-zoom-btn" data-ie-fullscreen="${esc(side)}" data-uid="${esc(entry.uid)}" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
                     ${showHighlightPreview
                         ? `<div class="wbo-stitch-inline-textarea wbo-stitch-inline-preview" data-ie-preview-content data-uid="${esc(entry.uid)}" tabindex="0" role="textbox" aria-readonly="true">${previewHtml}</div>`
@@ -6441,7 +6441,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             && (side === 'left' ? state.leftTarget : state.rightTarget) === originTarget
         );
         const inlineTa = panel.querySelector('[data-ie-field="content"]');
-        const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '编辑条目内容';
+        const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '全屏编辑';
         let fsOverlay = null;
         let fsTa = null;
         let fsClosed = false;

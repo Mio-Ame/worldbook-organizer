@@ -116,7 +116,7 @@ test('mobile current-view priority and shared favorite height follow the picker 
         groupTitles: [...document.querySelectorAll('#book-fixture .wbo-mp-sec:not(.wbo-mp-bare-sec) .wbo-group-name')].map(node => node.textContent),
     }));
     assert.deepEqual(noRolePriority.bare, ['全局收藏']);
-    assert.ok(noRolePriority.groupTitles.includes('角色世界书'), JSON.stringify(noRolePriority));
+    assert.ok(noRolePriority.groupTitles.includes('角色书'), JSON.stringify(noRolePriority));
 
     await cdp.evalFn(async () => {
         const native = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
@@ -141,7 +141,7 @@ test('mobile current-view priority and shared favorite height follow the picker 
     assert.deepEqual(favorites.rows, ['短收藏甲', '短收藏乙']);
     assert.equal(favorites.count, favorites.rows.length);
     assert.equal(favorites.notes.length, 1);
-    assert.match(favorites.notes[0], /1 本已在「全局世界书」中/);
+    assert.match(favorites.notes[0], /1 本已在「全局」中/);
     assert.ok(favorites.height <= favorites.sectionHeight + 4, JSON.stringify({ allHeight, favorites }));
     assert.ok(favorites.scrollHeight <= favorites.height + 1);
     assert.ok(allHeight > favorites.height + 20, JSON.stringify({ allHeight, favorites }));
@@ -191,7 +191,7 @@ test('mobile current-view priority and shared favorite height follow the picker 
     assert.equal(allGlobalFavorites.count, 0, JSON.stringify(allGlobalFavorites));
     assert.equal(allGlobalFavorites.rows, 0, JSON.stringify(allGlobalFavorites));
     assert.equal(allGlobalFavorites.headingNotes.length, 1, JSON.stringify(allGlobalFavorites));
-    assert.match(allGlobalFavorites.headingNotes[0], /1 本已在「全局世界书」中/);
+    assert.match(allGlobalFavorites.headingNotes[0], /1 本已在「全局」中/);
     assert.equal(allGlobalFavorites.bodyNotes, 0, JSON.stringify(allGlobalFavorites));
     assert.equal(allGlobalFavorites.bodyText, '暂无可在此处显示的收藏世界书');
     assert.doesNotMatch(allGlobalFavorites.bodyText, /\d/);

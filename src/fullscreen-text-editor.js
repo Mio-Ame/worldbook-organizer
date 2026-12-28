@@ -24,7 +24,7 @@ function defaultFormatStats(text) {
 }
 
 export function openFullscreenTextEditor({
-    title = '全屏编辑正文',
+    title = '全屏编辑',
     value = '',
     mono = false,
     formatStats = defaultFormatStats,
@@ -34,7 +34,7 @@ export function openFullscreenTextEditor({
     let isMono = Boolean(mono);
 
     let requestCloseRef = null;
-    const { overlay, modal } = createSubModal(title, `
+    const { overlay, modal } = createSubModal(String(title ?? '').trim() || '全屏编辑', `
             <div class="wbo-fse-body">
                 <textarea class="wbo-textarea wbo-fse-textarea${isMono ? ' is-mono' : ''}" data-fse-textarea spellcheck="false" placeholder="输入世界书条目正文..."></textarea>
             </div>

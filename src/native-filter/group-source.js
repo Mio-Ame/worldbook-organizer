@@ -1,3 +1,4 @@
+import { groupLabel } from '../worldbook-labels.js';
 /**
  * 241-nofilter: the only allowed filter is books.length > 0.
  * Never filter by mounted state, visible rows, select options, or mobileGlobalNames.
@@ -14,7 +15,7 @@ export function groupsRawFromSections(sections = [], {
             const count = byNameCounts instanceof Map
                 ? (byNameCounts.get(section.id) || 0)
                 : fallbackCount;
-            return { id: section.id, label: `${section.name} ${count}`, count };
+            return { id: section.id, label: `${groupLabel(section.id, section.name)} ${count}`, count };
         })
         .filter(Boolean);
     if (pinnedCount > 0 && !raw.some((group) => group.id === pinnedId)) {
@@ -47,8 +48,8 @@ export function groupsFromHeads(heads = []) {
         .map((head) => {
             const id = head?.getAttribute?.('data-wbo-group-id');
             if (!id) return null;
-            const baseLabel = head.getAttribute('data-wbo-group-label')
-                || (head.textContent || '').trim();
+            const baseLabel = groupLabel(id, head.getAttribute('data-wbo-group-label')
+                || (head.textContent || '').trim());
             const count = Number(head.getAttribute('data-wbo-group-count')) || 0;
             return { id, label: count > 0 ? `${baseLabel} ${count}` : baseLabel, count };
         })

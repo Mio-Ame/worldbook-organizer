@@ -2562,7 +2562,7 @@ test('desktop ordinary editor: character book names have breathing room and row 
             const dropdown = document.querySelector('.select2-dropdown[data-wbo-instance-role="editor"]');
             const search = dropdown?.querySelector('.select2-search__field');
             const roleGroup = [...(dropdown?.querySelectorAll('li.select2-results__option--group') || [])]
-                .find(group => group.textContent.includes('角色世界书'));
+                .find(group => group.textContent.includes('角色书'));
             const rows = [...(roleGroup?.querySelectorAll('li.select2-results__option') || [])]
                 .filter(row => row.querySelector('.wbo-s2-item.wbo-s2-char-row'));
             const pick = row => {
@@ -2618,7 +2618,7 @@ test('desktop ordinary editor: character book names have breathing room and row 
         assert.equal(metrics.themeBorderToken, 'transparent');
         assert.notEqual(metrics.dropdownInkToken, 'transparent');
         assert.equal(metrics.groupId, '__char__', `role rows must be measured beneath the actual custom group parent: ${JSON.stringify(metrics)}`);
-        assert.match(metrics.groupLabel, /角色世界书\s*\(3\)/);
+        assert.match(metrics.groupLabel, /角色书\s*\(3\)/);
         assert.ok(metrics.rows.length >= 3, `expected three or more actual character rows inside the role group: ${JSON.stringify(metrics)}`);
         assert.deepEqual(metrics.rows.map(row => row.title).sort(), owners.slice(1).sort(),
             `character names remain visible with their original book names: ${JSON.stringify(metrics.rows)}`);
@@ -4134,7 +4134,7 @@ test('entering the globals pill expands it', async () => {
                 stored: SillyTavern.getContext().extensionSettings.worldbook_organizer.dropdownCollapsedSingle.__globals__,
             };
         });
-        assert.equal(state.collapsed, false, 'entering 全局世界书 must expand the block');
+        assert.equal(state.collapsed, false, 'entering 全局 must expand the block');
         assert.equal(state.hasBody, true, 'the expanded globals block must have a body');
         assert.ok(state.rows > 0, 'the globals block must render rows');
         assert.equal(state.stored, false, 'the single-view store is forced to false');
@@ -4155,10 +4155,10 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
             return {
                 collapsed: Boolean(sec?.classList.contains('is-collapsed')),
                 count: sec?.querySelector('.wbo-group-count')?.textContent?.trim() || '',
-                hint: /另有\s*2\s*本已在「全局世界书」中/.test(sec?.textContent || ''),
+                hint: /另有\s*2\s*本已在「全局」中/.test(sec?.textContent || ''),
                 hasBody: Boolean(body),
-                bodyRepeats: /已在「全局世界书」中/.test(body?.textContent || ''),
-                bodyNeutral: /2\s*本已在「全局世界书」中/.test(body?.textContent || ''),
+                bodyRepeats: /已在「全局」中/.test(body?.textContent || ''),
+                bodyNeutral: /2\s*本已在「全局」中/.test(body?.textContent || ''),
                 listHeight: list.clientHeight,
                 rowH,
             };
@@ -4181,7 +4181,7 @@ test('a pinned-only hint keeps the favorites block visible', async () => {
             const sec = head?.closest('.wbo-mp-sec');
             return {
                 text: head?.textContent || '',
-                match: /另有\s*2\s*本已在「全局世界书」中/.test(head?.textContent || ''),
+                match: /另有\s*2\s*本已在「全局」中/.test(head?.textContent || ''),
                 collapsed: Boolean(sec?.classList.contains('is-collapsed')),
             };
         });
@@ -4210,7 +4210,7 @@ test('entering the favorites pill keeps the globals block folded', async () => {
             };
         });
         assert.equal(state.globalsPresent, true, 'the globals block is still rendered');
-        assert.equal(state.globalsCollapsed, true, 'entering 已收藏 must not expand 全局世界书');
+        assert.equal(state.globalsCollapsed, true, 'entering 已收藏 must not expand 全局');
         assert.equal(state.globalsHasBody, false, 'the collapsed globals block has no body');
         assert.equal(state.pinnedCollapsed, false, 'the active favorites block is expanded');
         assert.equal(state.singleGlobals, undefined, 'only the active pill may be written');
@@ -4225,7 +4225,7 @@ test('the pinned hint appears once', async () => {
         await switchMobilePill(cdp, '__pinned__');
         const state = await cdp.evalFn(() => {
             const list = document.getElementById('wbo-mp-list');
-            const phrase = '已在「全局世界书」中';
+            const phrase = '已在「全局」中';
             const directTextMatches = [...list.querySelectorAll('*')].filter((el) => {
                 const own = [...el.childNodes]
                     .filter((node) => node.nodeType === Node.TEXT_NODE)
@@ -4243,8 +4243,8 @@ test('the pinned hint appears once', async () => {
         });
         assert.equal(state.count, 1, `the difference hint must appear exactly once: ${JSON.stringify(state)}`);
         // 248 / ③: body 为空时由 body 里那一行承担提示（标题栏不再重复第二条）。
-        assert.match(state.bodyText, /2\s*本已在「全局世界书」中/);
-        assert.equal(state.noteText.includes('已在「全局世界书」中'), false,
+        assert.match(state.bodyText, /2\s*本已在「全局」中/);
+        assert.equal(state.noteText.includes('已在「全局」中'), false,
             'an empty favorites body must not also duplicate the note in the head');
     }, 'mobile=1');
 });
@@ -4496,7 +4496,7 @@ test('246 U1: inline badge and pin share one box on mobile and desktop', async (
             if (viewport.mobile) {
                 await cdp.clickSelector('#wbo-mobile-editor-trigger');
                 await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-mp-list')));
-                // 248 / ②: synthetic blocks start collapsed; the 全局世界书 pill opens its block.
+                // 248 / ②: synthetic blocks start collapsed; the 全局 pill opens its block.
                 await switchMobilePill(cdp, '__globals__');
                 await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-mp-list [data-wbo-global-badge]')));
             } else {
@@ -4587,7 +4587,7 @@ test('248 ③: favorites diagnostics are recorded and an empty body gets a neutr
             assert.ok(Number.isFinite(state.favorites[key]), `${key}: ${JSON.stringify(state.favorites)}`);
         }
         assert.equal(state.favorites.bodyRendered, true, JSON.stringify(state.favorites));
-        assert.match(state.bodyText, /2\s*本已在「全局世界书」中/, JSON.stringify(state));
+        assert.match(state.bodyText, /2\s*本已在「全局」中/, JSON.stringify(state));
         assert.equal(state.bodyRows, 0, JSON.stringify(state));
     }, 'mobile=1');
 });

@@ -662,7 +662,7 @@ async function openPairCompareDiff(bookA, bookB) {
 
     function buildBindingHoverTitle(meta) {
         const lines = [];
-        if (meta.isGlobal) lines.push('全局世界书（当前生效）');
+        if (meta.isGlobal) lines.push('全局（当前生效）');
         if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
             const list = meta.charBindings.slice(0, 6).map((c) => {
                 const tag = formatCharBindingSourceLabel(c.source);
@@ -703,7 +703,7 @@ async function openPairCompareDiff(bookA, bookB) {
         const meta = state.metaMap.get(bookName) || {};
         const items = [];
         if (meta.isGlobal) {
-            items.push('<li><strong>全局生效</strong>：已启用为当前全局世界书</li>');
+            items.push('<li><strong>全局生效</strong>：已在全局启用</li>');
         }
         if (Array.isArray(meta.charBindings) && meta.charBindings.length > 0) {
             const conflictingAvatars = state.bindingAvatarConflictsByBook.get(bookName) || new Set();

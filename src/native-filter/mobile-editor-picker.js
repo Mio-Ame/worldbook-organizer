@@ -4,6 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+import { GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { isLowMemMobile } from '../core/env.js';
 import { bindControlTaps, createListScrollGuard, createPillRenderer, pillRestoreTask } from './picker-controls.js';
 import { createPickerRows } from './picker-rows.js';
@@ -216,7 +217,7 @@ export function openMobileEditorPickerSheet() {
                 const books = sortSectionBooksPinnedFirst(
                     (sec.books || []).filter((b) => optValueByRealName.has(b.realName) && !bareNames.has(b.realName)),
                 );
-                return { id: sec.id, name: sec.name, color: sec.color, books };
+                return { id: sec.id, name: groupLabel(sec.id, sec.name), color: sec.color, books };
             })
             .filter((sec) => sec.books.length > 0);
 
@@ -670,7 +671,7 @@ export function openMobileEditorPickerSheet() {
                 ? [{ id: SPECIAL_GROUPS.PINNED, label: '已收藏', color: '' }]
                 : []),
             ...(mobileGlobals.length >= 3
-                ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: '全局世界书', color: '' }]
+                ? [{ id: EDITOR_GLOBALS_GROUP_ID, label: GLOBALS_LABEL, color: '' }]
                 : []),
             ...sections.map((s) => ({ id: s.id, label: s.name, color: s.color })),
         ];
@@ -819,7 +820,7 @@ export function openMobileEditorPickerSheet() {
         if (q) {
             // Search across every group so favorites / globals pills never come up empty.
             const matchesTokens = (book) => tokens.every((tok) => (book.searchableText || book.realName.toLowerCase()).includes(tok));
-            const originOf = (book) => _latestClassification?.byName?.get(book.realName)?.groupName || '未分组';
+            const originOf = (book) => bookGroupLabel(_latestClassification?.byName?.get(book.realName));
             const pool = [...bareBooks, ...sections.flatMap((sec) => sec.books)];
             const seen = new Set();
             const matched = [];
@@ -875,7 +876,7 @@ export function openMobileEditorPickerSheet() {
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
                         ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
-                        <span class="wbo-group-name">全局世界书</span>
+                        <span class="wbo-group-name">${GLOBALS_LABEL}</span>
                         <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
                     </button>
                     ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rows.html(mobileGlobalBooks, b => renderMpRowHtml(b, { inlineSub: true }))}</div>`}
@@ -895,7 +896,7 @@ export function openMobileEditorPickerSheet() {
             const allPinned = getPinnedBooks();
             const pinned = allPinned.filter((book) => !mobileGlobalNames.has(book.realName));
             const hiddenByGlobals = Math.max(0, allPinned.length - pinned.length);
-            const hint = hiddenByGlobals > 0 ? `另有 ${hiddenByGlobals} 本已在「全局世界书」中` : '';
+            const hint = hiddenByGlobals > 0 ? `另有 ${hiddenByGlobals} 本已在「全局」中` : '';
             const pinnedFold = readDropdownGroupFold(SPECIAL_GROUPS.PINNED, { isolated: isIsolated }); const collapsed = !q && pinnedFold !== false;
             // Count = rows actually rendered here. A favorite that lives in 全局世界书 is not
             // repeated in this block, so the head must not claim the raw pin count.
@@ -905,7 +906,7 @@ export function openMobileEditorPickerSheet() {
             sectionBooks.set(SPECIAL_GROUPS.PINNED, pinned);
             const favoritesBody = collapsed ? '' : pinned.length > 0
                 ? rows.html(pinned, renderMpRowHtml)
-                : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局世界书」中</div>`;
+                : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局」中</div>`;
             // 信息只出现一次：body 为空且展开时由 body 那一行承担；折叠/有行时才放回标题栏。
             const headNote = hint && (pinned.length > 0 || collapsed)
                 ? `<span class="wbo-dd-group-note" title="${escHtml(hint)}">${escHtml(hint)}</span>`

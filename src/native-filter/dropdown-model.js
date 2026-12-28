@@ -13,6 +13,7 @@
  *   4. 空块必须给一句中性文案，绝不允许空 body。
  */
 
+import { ACTIVE_GLOBALS_LABEL, groupLabel } from '../worldbook-labels.js';
 import { orderSectionsForExternalDropdown } from '../core/settings.js';
 
 export const ALL_PILL = '__all__';
@@ -21,7 +22,6 @@ export const GLOBALS_BLOCK = '__active_globals__';
 export const PINNED_BLOCK = '__pinned__';
 export const UNGROUPED_BLOCK = '__ungrouped__';
 
-const GLOBALS_LABEL = '已开启的全局世界书';
 const PINNED_LABEL = '已收藏';
 const PINNED_NOTE_SUFFIX = '本已全局，位于全局分组';
 
@@ -65,10 +65,10 @@ export function buildDropdownModel({
     blocks.push({
         id: GLOBALS_BLOCK,
         kind: 'globals',
-        label: GLOBALS_LABEL,
+        label: ACTIVE_GLOBALS_LABEL,
         names: mountedNames,
         count: mountedNames.length,
-        emptyText: '暂无已开启的全局世界书',
+        emptyText: '暂无已开启的全局书',
         defaultCollapsed: true,
         order: 0,
     });
@@ -169,7 +169,7 @@ function groupsPush(blocks, id, name, rows, total = 0) {
     blocks.push({
         id,
         kind: 'group',
-        label: String(name || id),
+        label: groupLabel(id, String(name || id)),
         names: rows,
         count: rows.length,
         total,

@@ -353,7 +353,7 @@ test('desktop native global picker keeps its search, filters by group and opens 
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         const groupHeads = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-results__options > li.wbo-global-group-head')]
             .map((head) => `${head.textContent.trim()}|${head.getAttribute('aria-expanded')}`));
-        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|false', '已收藏 (1)|false', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
+        assert.deepEqual(await groupHeads(), ['已开启的全局 (1)|false', '已收藏 (1)|false', '角色书 (1)|true', '测试分组乙 (1)|true']);
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')]
             .map((head) => head.querySelector('.wbo-chevron')?.getBoundingClientRect().width > 0)), [true, true, true, true]);
         const desktopLimit = await cdp.evalFn(() => {
@@ -386,7 +386,7 @@ test('desktop native global picker keeps its search, filters by group and opens 
         }, label);
         assert.equal(await foldHead('已收藏'), true);
         assert.deepEqual(await visible(), [favorite, characterBook, other]);
-        assert.deepEqual(await groupHeads(), ['已开启的全局世界书 (1)|false', '已收藏 (1)|true', '角色世界书 (1)|true', '测试分组乙 (1)|true']);
+        assert.deepEqual(await groupHeads(), ['已开启的全局 (1)|false', '已收藏 (1)|true', '角色书 (1)|true', '测试分组乙 (1)|true']);
         await foldHead('已收藏');
         assert.deepEqual(await visible(), [characterBook, other]);
         await foldHead('测试分组乙');
@@ -1119,7 +1119,7 @@ test('mobile global dropdown handles direct option rows without native search', 
         assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-pop-search').getAttribute('spellcheck')), 'false');
         await cdp.clickSelector(`${bar} [data-wbo-pill="__all__"]`);
         // The globals block stays on top in every pill, so the first head is the globals one.
-        assert.match(await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container .wbo-pop-section .wbo-dd-group-head').textContent), /已开启的全局世界书/);
+        assert.match(await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container .wbo-pop-section .wbo-dd-group-head').textContent), /已开启的全局/);
         assert.equal((await visible())[0], globalBook);
         await cdp.evalFn(() => document.querySelector('#gr-global-dropdown-container [data-wbo-pill="g-b"]').click());
         await cdp.typeInto(`${pop} .wbo-pop-search`, '普通');
@@ -2630,7 +2630,7 @@ test('editor dropdown groups 3+ mounted globals into a foldable block above the 
                 firstGroup: document.querySelector('.select2-dropdown .select2-results__options > li')?.getAttribute('data-wbo-dd-group'),
             };
         });
-        assert.match(info.head, /全局世界书 \(3\)/);
+        assert.match(info.head, /全局 \(3\)/);
         assert.deepEqual(info.mirrors, [...threeGlobals].sort());
         assert.equal(info.pills[1], '__globals__');
         assert.equal(info.firstGroup, '__globals__');
@@ -2702,7 +2702,7 @@ test('global dropdown keeps a pinned+mounted book only in the mounted block and 
         assert.equal(await activePill(), '__pinned__');
         await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]');
         const heads = await cdp.evalFn(() => [...document.querySelectorAll('li.wbo-global-group-head')].map((head) => head.textContent.trim()));
-        assert.deepEqual(heads, ['已开启的全局世界书 (1)', '已收藏 (0)1 本已全局，位于全局分组', '未分组 (1)']);
+        assert.deepEqual(heads, ['已开启的全局 (1)', '已收藏 (0)1 本已全局，位于全局分组', '未分组 (1)']);
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.select2-dropdown .wbo-global-search-wrap, .select2-dropdown .select2-search__field'))), true);
         await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
         await cdp.clickSelector('#WIMultiSelector .select2-container');
@@ -2845,8 +2845,8 @@ test('global dropdown keeps a mounted book in place until reopen', async () => {
         await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
         await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-results__options > li.wbo-global-group-head')]
-            .some((head) => head.textContent.includes('已开启的全局世界书 (1)')));
-        assert.deepEqual(await heads(), ['已开启的全局世界书 (1)', '测试分组乙 (2)']);
+            .some((head) => head.textContent.includes('已开启的全局 (1)')));
+        assert.deepEqual(await heads(), ['已开启的全局 (1)', '测试分组乙 (2)']);
     }, [], mountSeed);
 });
 
@@ -2930,7 +2930,7 @@ test('editor dropdown shows every global book once and folds mounted favorites i
         assert.match(favoritesHead.head, /已收藏 \(1\)1 本已全局，位于全局分组/);
         assert.equal(favoritesHead.rows.length, 1);
         assert.match(favoritesHead.rows[0], /普通乙/);
-        // 已收藏 sits right below 全局世界书, same as the global drawer.
+        // 已收藏 sits right below 全局, same as the global drawer.
         const blockOrder = await cdp.evalFn(() => [...document.querySelectorAll('.select2-dropdown .select2-results__options > li.select2-results__option--group')]
             .map((row) => row.getAttribute('data-wbo-dd-group')));
         assert.deepEqual(blockOrder.slice(0, 2), ['__globals__', '__pinned__']);
@@ -3296,7 +3296,7 @@ test('enhanced dropdown gets a globals block and a flat favorites list', async (
                 firstSection: document.querySelector('#gr-global-dropdown-container .wbo-pop-section')?.getAttribute('data-wbo-dd-group'),
             };
         }, threeGlobals);
-        assert.match(globalsSection.head, /全局世界书 \(3\)/);
+        assert.match(globalsSection.head, /全局 \(3\)/);
         assert.deepEqual([...globalsSection.rows].sort(), [...threeGlobals].sort());
         assert.equal(globalsSection.firstSection, '__globals__');
         // The favorites pill is one flat list with an origin badge instead of per-group sections.
@@ -3396,7 +3396,7 @@ test('R-01: the entered group title stays pinned above the globals block after s
     }, [], stickySeed);
 });
 
-test('R-01/25: searching keeps the 已开启的全局世界书 block instead of deleting its title', async () => {
+test('R-01/25: searching keeps the 已开启的全局 block instead of deleting its title', async () => {
     const mounted = ['全局甲', '全局乙'];
     const searchSeed = createDefaultSeed({
         characters: [],
@@ -3419,7 +3419,7 @@ test('R-01/25: searching keeps the 已开启的全局世界书 block instead of 
         // All hits are mounted globals: the globals block must survive on its own.
         await typeTerm('全');
         await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-dropdown li.wbo-global-group-head')]
-            .some((head) => /已开启的全局世界书/.test(head.textContent || '')));
+            .some((head) => /已开启的全局/.test(head.textContent || '')));
         const mountedOnly = await cdp.evalFn(() => ({
             heads: [...document.querySelectorAll('.select2-dropdown li.wbo-global-group-head')].map((head) => head.textContent.trim()),
             rows: [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
@@ -3427,7 +3427,7 @@ test('R-01/25: searching keeps the 已开启的全局世界书 block instead of 
                 .map((row) => (row.textContent || '').replace(/\s+/g, ' ').trim()),
             firstGroup: document.querySelector('.select2-dropdown .select2-results__options > li')?.getAttribute('data-wbo-dd-group'),
         }));
-        assert.deepEqual(mountedOnly.heads, ['已开启的全局世界书 (2)']);
+        assert.deepEqual(mountedOnly.heads, ['已开启的全局 (2)']);
         assert.equal(mountedOnly.firstGroup, '__active_globals__');
         assert.equal(mountedOnly.rows.length, 2);
         // Mixed hits: the globals block comes first, the remaining hits get the search head.

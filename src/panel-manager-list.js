@@ -1,4 +1,5 @@
 /** Manager list, inline previews, selection and floating toolbar layout. */
+import { ACTIVE_GLOBALS_LABEL, groupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isLowMemMobile } from './core/env.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
@@ -383,7 +384,7 @@ export function createManagerList(panel, {
         const countLabel = activeCount > 0 ? `${activeCount}/${books.length}` : `${books.length}`;
         const charTitlePill = id === SPECIAL_GROUPS.CHARACTER
             ? `
-            <button type="button" class="wbo-char-mode-pill" data-action="cycle-char-title-mode" title="切换角色世界书标题显示：角色+原名 / 仅角色名 / 原标题">
+            <button type="button" class="wbo-char-mode-pill" data-action="cycle-char-title-mode" title="切换角色书标题显示：角色+原名 / 仅角色名 / 原标题">
                 <i class="fa-solid fa-font"></i>
                 <span>${esc(getCharTitleModeShortLabel(charBookTitleMode))}</span>
             </button>
@@ -1033,7 +1034,7 @@ export function createManagerList(panel, {
         if (promptEl instanceof HTMLElement) {
             if (autoScanProgress) {
                 promptEl.hidden = false;
-                promptEl.textContent = `正在后台识别角色世界书 ${autoScanProgress.done}/${autoScanProgress.total}…`;
+                promptEl.textContent = `正在后台识别角色书 ${autoScanProgress.done}/${autoScanProgress.total}…`;
             } else if (scanPrompt.shouldShowPrompt) {
                 const actionLabel = scanPrompt.promptKind === 'manual_scan' ? '立即扫描' : '查看处理';
                 const targetTab = scanPrompt.sameNameNeedConfirmCount > 0 ? 'same_name' : '';
@@ -1064,7 +1065,7 @@ export function createManagerList(panel, {
             ...pillSections
                 .map((sec) => ({
                     id: sec.id,
-                    label: sec.name,
+                    label: groupLabel(sec.id, sec.name),
                     color: sec.kind === 'custom' ? sec.color : undefined,
                     count: sec.books.length,
                 })),
@@ -1261,7 +1262,7 @@ export function createManagerList(panel, {
                 renderSpecs.push({
                     type: 'section',
                     id: SPECIAL_GROUPS.UNGROUPED,
-                    name: hasCustomGroups ? '未分组' : '非角色世界书',
+                    name: hasCustomGroups ? '未分组' : '非角色书',
                     color: '#8c99a6',
                     collapsed: (Boolean(q) || isSingleView || forceOpen) ? false : Boolean(settings.ungroupedCollapsed),
                     isCustom: false,
@@ -1283,7 +1284,7 @@ export function createManagerList(panel, {
                 renderSpecs.push({
                     type: 'section',
                     id: SPECIAL_GROUPS.CHARACTER,
-                    name: '角色世界书',
+                    name: '角色书',
                     color: '#7c8594',
                     collapsed: (Boolean(q) || isSingleView || forceOpen) ? false : Boolean(settings.charGroupCollapsed),
                     isCustom: false,
@@ -1303,7 +1304,7 @@ export function createManagerList(panel, {
                 renderSpecs.push({
                     type: 'section',
                     id: CURRENT_CHAR_BOOK_SECTION_ID,
-                    name: '当前角色世界书',
+                    name: '当前角色',
                     color: '#b98cd6',
                     // Foldable like every other group, expanded by default.
                     collapsed: Boolean(settings.currentCharGroupCollapsed),
@@ -1317,7 +1318,7 @@ export function createManagerList(panel, {
                 renderSpecs.push({
                     type: 'section',
                     id: ACTIVE_GLOBAL_SECTION_ID,
-                    name: '已开启的全局世界书',
+                    name: ACTIVE_GLOBALS_LABEL,
                     color: '#6b8d85',
                     collapsed: Boolean(settings.activeGlobalGroupCollapsed),
                     isCustom: false,

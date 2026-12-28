@@ -59,7 +59,7 @@ test('274 mobile picker pills are names only and section counts equal rendered r
         await waitForCondition(cdp, () => document.getElementById('wbo-mobile-editor-trigger'));
         await cdp.clickSelector('#wbo-mobile-editor-trigger');
         await waitForCondition(cdp, () => document.querySelector('#wbo-mp-pills .wbo-pill'));
-        await assertMobilePills(cdp, ['全部', '已收藏', '全局世界书', '剧情', '文风']);
+        await assertMobilePills(cdp, ['全部', '已收藏', '全局', '剧情', '文风']);
 
         const all = await cdp.evalFn(() => [...document.querySelectorAll('#wbo-mp-list .wbo-mp-sec-head')].map((head) => {
             const section = head.closest('.wbo-mp-sec');
@@ -71,14 +71,14 @@ test('274 mobile picker pills are names only and section counts equal rendered r
             };
         }));
         assert.ok(all.length >= 3, JSON.stringify(all));
-        assert.ok(all.every((section) => section.count === ({ '全局世界书': 3, '剧情': 3, '文风': 1 }[section.name])
+        assert.ok(all.every((section) => section.count === ({ '全局': 3, '剧情': 3, '文风': 1 }[section.name])
             && (section.expanded !== 'true' || section.count === section.rows)), JSON.stringify(all));
         assert.deepEqual(Object.fromEntries(all.map(({ name, count }) => [name, count])),
-            { '全局世界书': 3, '剧情': 3, '文风': 1 }, JSON.stringify(all));
+            { '全局': 3, '剧情': 3, '文风': 1 }, JSON.stringify(all));
 
         await cdp.evalFn(() => document.querySelector('#wbo-mp-pills [data-mp-pill=\"story\"]').click());
         await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list [data-mp-toggle=\"story\"]'));
-        await assertMobilePills(cdp, ['全部', '已收藏', '全局世界书', '剧情', '文风']);
+        await assertMobilePills(cdp, ['全部', '已收藏', '全局', '剧情', '文风']);
         const group = await cdp.evalFn(() => {
             const head = document.querySelector('#wbo-mp-list [data-mp-toggle=\"story\"]');
             return {
@@ -90,7 +90,7 @@ test('274 mobile picker pills are names only and section counts equal rendered r
 
         await cdp.evalFn(() => document.querySelector('#wbo-mp-pills [data-mp-pill=\"__pinned__\"]').click());
         await waitForCondition(cdp, () => document.querySelector('#wbo-mp-list [data-mp-toggle=\"__pinned__\"]'));
-        await assertMobilePills(cdp, ['全部', '已收藏', '全局世界书', '剧情', '文风']);
+        await assertMobilePills(cdp, ['全部', '已收藏', '全局', '剧情', '文风']);
         const favorites = await cdp.evalFn(() => {
             const head = document.querySelector('#wbo-mp-list [data-mp-toggle=\"__pinned__\"]');
             return {
@@ -166,7 +166,7 @@ test('274 desktop editor and shared editor popover pills hide counts while group
             };
         });
         assert.equal(shared.countNodes, 0, JSON.stringify(shared));
-        assert.deepEqual(shared.labels, ['全部', '已收藏', '全局世界书', '剧情', '文风'], JSON.stringify(shared));
+        assert.deepEqual(shared.labels, ['全部', '已收藏', '全局', '剧情', '文风'], JSON.stringify(shared));
         assert.ok(shared.sections.length >= 2 && shared.sections.every((section) => section.count === section.rows), JSON.stringify(shared.sections));
         assert.deepEqual(native.labels, ['全部', '已收藏', '全局', '剧情', '文风'], JSON.stringify(native));
         t.diagnostic(JSON.stringify({ native, shared }));

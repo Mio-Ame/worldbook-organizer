@@ -5,6 +5,7 @@
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+import { ACTIVE_GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
@@ -516,7 +517,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         for (const row of rows) {
             const right = row.querySelector('.wbo-s2-right');
             if (!(right instanceof HTMLElement)) continue;
-            const groupName = _latestClassification?.byName?.get(rowWorldName(row))?.groupName || '未分组';
+            const groupName = bookGroupLabel(_latestClassification?.byName?.get(rowWorldName(row)));
             // The template already prints the group name in some views; never double it.
             const shown = [...right.querySelectorAll('.wbo-s2-badge')].map((badge) => badge.textContent.trim());
             if (!shown.includes(groupName) && !right.querySelector('.is-search-origin')) {
@@ -548,9 +549,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             globalsHead.setAttribute('role', 'presentation');
             globalsHead.setAttribute('data-wbo-dd-group', ACTIVE_GLOBAL_SECTION_ID);
             globalsHead.setAttribute('data-wbo-group-id', ACTIVE_GLOBAL_SECTION_ID);
-            globalsHead.setAttribute('data-wbo-group-label', '已开启的全局世界书');
+            globalsHead.setAttribute('data-wbo-group-label', ACTIVE_GLOBALS_LABEL);
             globalsHead.setAttribute('data-wbo-group-count', String(mountedHitRows.length));
-            globalsHead.textContent = `已开启的全局世界书 (${mountedHitRows.length})`;
+            globalsHead.textContent = `${ACTIVE_GLOBALS_LABEL} (${mountedHitRows.length})`;
             resultsList.insertBefore(globalsHead, resultsList.firstElementChild);
             for (const row of mountedHitRows) resultsList.insertBefore(row, globalsHead.nextSibling);
         }
@@ -589,7 +590,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // derivation, and headings and pills can never disagree about the source.
         const sections = groupSections;
         const { buckets, pinnedRows, mountedRows, mountedPinnedCount } = previousLayout.index;
-        const labels = new Map(sections.map(section => [section.id, section.name]));
+        const labels = new Map(sections.map(section => [section.id, groupLabel(section.id, section.name)]));
         const orderedIds = [...labels.keys()].filter(id => buckets.has(id));
         for (const gid of buckets.keys()) {
             if (!labels.has(gid)) orderedIds.push(gid);
@@ -656,7 +657,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             }
         };
         mountedPinnedCountForNote = mountedPinnedCount;
-        if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, '已开启的全局世界书', mountedRows);
+        if (mountedRows.length > 0) appendGroup(ACTIVE_GLOBAL_SECTION_ID, ACTIVE_GLOBALS_LABEL, mountedRows);
         if (_activeGlobalPillId !== SPECIAL_GROUPS.ALL) {
             // Mounted books stay available even while another pill is filtered or folded.
             const mountedRowSet = new Set(mountedRows);
@@ -812,8 +813,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // (below the globals block), so the outside heading must not show — otherwise it visually
         // reads as 「文风 → 已开启的全局世界书 → …」.
         groupHeading.hidden = !group || searching;
-        groupHeading.textContent = group?.name || '';
-        groupHeading.dataset.wboGroupLabel = group?.name || '';
+        groupHeading.textContent = groupLabel(group?.id, group?.name || '');
+        groupHeading.dataset.wboGroupLabel = groupHeading.textContent;
         const activeRows = rows.filter((row) => row.dataset.wboPillRow === '1'
             && !sessionActiveGlobals.has(rowWorldName(row))
             && matchesGlobalDropdownGroup(_latestClassification.byName.get(rowWorldName(row)), _activeGlobalPillId));
@@ -886,9 +887,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         observer.takeRecords();
     };
     const foldGroups = () => [
-        { id: ACTIVE_GLOBAL_SECTION_ID, label: '已开启的全局世界书' },
+        { id: ACTIVE_GLOBAL_SECTION_ID, label: ACTIVE_GLOBALS_LABEL },
         { id: SPECIAL_GROUPS.PINNED, label: '已收藏' },
-        ...groupSections.map((section) => ({ id: section.id, label: section.name })),
+        ...groupSections.map((section) => ({ id: section.id, label: groupLabel(section.id, section.name) })),
     ];
     let ownFoldMutationDepth = 0;
     let foldDiagnosticFrame = null;

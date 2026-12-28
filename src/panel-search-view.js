@@ -1,5 +1,6 @@
 /** Cross-worldbook entry search and entry browser. */
 
+import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
 import { noteDiagStat } from './core/diag-stats.js';
 import { isLowMemMobile } from './core/env.js';
 import { syncIconClass } from './group-chevron-icon.js';
@@ -406,7 +407,7 @@ async function runManagerInlineEntrySearch() {
                     <div class="wbo-es-book-head">
                         <div class="wbo-es-book-info">
                             <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
-                            ${meta?.groupName ? `<span class="wbo-tag">${esc(meta.groupName)}</span>` : ''}
+                            ${meta?.groupName ? `<span class="wbo-tag">${esc(bookGroupLabel(meta))}</span>` : ''}
                             ${moreTag}
                         </div>
                         <span class="wbo-es-book-actions">
@@ -609,7 +610,7 @@ function openEntrySearchModal(initialQuery = '') {
         { value: '__all__', label: `全部世界书含角色书 (${allBooks.length} 本)` },
         ...(classification.orderedSections || [])
             .filter((s) => (s.books?.length || 0) > 0)
-            .map((s) => ({ value: s.id, label: `仅「${s.name}」 (${s.books.length} 本)` })),
+            .map((s) => ({ value: s.id, label: `仅「${groupLabel(s.id, s.name)}」 (${s.books.length} 本)` })),
     ];
     const validScopeSet = new Set(scopeOptions.map((o) => o.value));
     const effectiveScope = validScopeSet.has(settings.entrySearchScope) ? settings.entrySearchScope : '__nonchar__';

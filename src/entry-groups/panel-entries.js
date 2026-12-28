@@ -1393,7 +1393,7 @@ export function createEntryView(panel, {
                             <button type="button" class="weg-size-seg-btn${heightSize === 'M' ? ' is-active' : ''}" data-weg-acc-height="M" aria-pressed="${heightSize === 'M' ? 'true' : 'false'}" title="标准高度">M</button>
                             <button type="button" class="weg-size-seg-btn${heightSize === 'L' ? ' is-active' : ''}" data-weg-acc-height="L" aria-pressed="${heightSize === 'L' ? 'true' : 'false'}" title="加高视图">L</button>
                         </div>
-                        <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑正文" aria-label="全屏编辑正文">${FULLSCREEN_EXPAND_SVG}</button>
+                        <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
                 </div>
                 <div class="weg-acc-find-row">
@@ -1627,7 +1627,7 @@ export function createEntryView(panel, {
         });
         panelEl.querySelector('[data-weg-acc-action="fullscreen"]')?.addEventListener('click', () => {
             openFullscreenTextEditor({
-                title: (commentInput?.value || '全屏编辑正文').trim() || '全屏编辑正文',
+                title: (commentInput?.value || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-monospace')),
                 formatStats: (txt) => `${String(txt ?? '').length} 字 · ≈ ${estimateEntryTokens(String(txt ?? ''))} tokens`,

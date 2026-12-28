@@ -84,7 +84,7 @@ export function renderPinnedFavoriteSection({
 } = {}) {
     if (allPinnedBooks.length === 0) return '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
     const hidden = Math.max(0, Number(hiddenByGlobals) || 0);
-    const hint = hidden > 0 ? '另有 ' + hidden + ' 本已在「全局世界书」中' : '';
+    const hint = hidden > 0 ? '另有 ' + hidden + ' 本已在「全局」中' : '';
     const headNote = hint
         ? '<span class="wbo-dd-group-note" title="' + hint + '">' + hint + '</span>'
         : '';

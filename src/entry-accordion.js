@@ -529,7 +529,7 @@ export function mountEntryAccordion(
                             <button type="button" class="wbo-btn wbo-acc-mini-btn${initialMono ? ' is-active' : ''}" data-acc-mono aria-pressed="${initialMono ? 'true' : 'false'}" title="切换等宽代码字体 / 常规字体">
                                 ${wboIcon('code', 12)}<span>${initialMono ? '常规字体' : '等宽代码字体'}</span>
                             </button>
-                            <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑正文" aria-label="全屏编辑正文">
+                            <button type="button" class="wbo-btn wbo-acc-mini-btn wbo-acc-expand-btn" data-acc-fullscreen title="全屏编辑" aria-label="全屏编辑">
                                 ${FULLSCREEN_EXPAND_SVG}
                             </button>
                         </div>
@@ -939,7 +939,7 @@ export function mountEntryAccordion(
         });
         slotEl.querySelector('[data-acc-fullscreen]')?.addEventListener('click', () => {
             openFullscreenTextEditor({
-                title: (commentInput?.value || entry.comment || '全屏编辑正文').trim() || '全屏编辑正文',
+                title: (commentInput?.value || entry.comment || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-mono')),
                 formatStats: formatContentStats,

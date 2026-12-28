@@ -1,4 +1,5 @@
 /** Group management, batch operations and book metadata dialogs. */
+import { bookGroupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isPhoneLike } from './core/env.js';
 import { createChunkedDomSync } from './chunked-dom-sync.js';
@@ -612,7 +613,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         const options = [
             ...settings.groups.map((g) => ({ id: g.id, label: g.name, color: g.color })),
-            { id: SPECIAL_GROUPS.CHARACTER, label: '角色世界书', color: '#7c8594' },
+            { id: SPECIAL_GROUPS.CHARACTER, label: '角色书', color: '#7c8594' },
             { id: SPECIAL_GROUPS.UNGROUPED, label: '未分组', color: '#8c99a6' },
         ];
 
@@ -1014,7 +1015,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             <label class="wbo-ai-pick-row wbo-gp-row" data-gp-row-sec="${esc(sectionKind)}" data-gp-group-id="${esc(b.groupId)}" data-pick-search="${esc(b.searchableText || b.realName.toLowerCase())}">
                 <input type="checkbox" class="wbo-group-pick-check" value="${esc(b.realName)}"${checked}>
                 <span class="wbo-ai-pick-name" title="${esc(b.realName)}">${esc(b.primaryTitle)}${b.subtitle ? ` <small>${esc(b.subtitle)}</small>` : ''}</span>
-                <span class="wbo-tag">${esc(b.groupName)}</span>
+                <span class="wbo-tag">${esc(bookGroupLabel(b))}</span>
             </label>
         `;
         };
@@ -1613,15 +1614,15 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             })),
             {
                 id: SPECIAL_GROUPS.CHARACTER,
-                label: '角色世界书',
+                label: '角色书',
                 color: '#7c8594',
                 desc: bookMeta.isCharBound
                     ? bookMeta.charOwners.map((o) => o.charName).join('、')
-                    : '手动归入角色世界书',
+                    : '手动归入角色书',
             },
             {
                 id: SPECIAL_GROUPS.UNGROUPED,
-                label: bookMeta.isCharBound ? '移出角色世界书' : '未分组',
+                label: bookMeta.isCharBound ? '移出角色书' : '未分组',
                 color: '#8c99a6',
                 desc: '',
             },

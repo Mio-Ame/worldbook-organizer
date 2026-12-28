@@ -4,6 +4,7 @@
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+import { GLOBALS_LABEL, bookGroupLabel } from '../worldbook-labels.js';
 import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
@@ -368,8 +369,8 @@ export function enhanceOpenEditorDropdown() {
     if (hasEditorGlobalBlock) {
         const entry = {
             id: EDITOR_GLOBALS_GROUP_ID,
-            fullLabel: '全局世界书',
-            shortName: '全局',
+            fullLabel: GLOBALS_LABEL,
+            shortName: GLOBALS_LABEL,
             count: editorGlobalNames.length,
         };
         const charIdx = groups.findIndex((group) => group.id === SPECIAL_GROUPS.CHARACTER);
@@ -508,7 +509,7 @@ export function enhanceOpenEditorDropdown() {
             resultsList.querySelectorAll(`li[data-wbo-dd-group="${EDITOR_GLOBALS_GROUP_ID}"], li[data-wbo-dd-group="${SPECIAL_GROUPS.PINNED}"]`).forEach((el) => el.remove());
             return false;
         }
-        let rebuilt = buildEditorMirrorBlock(EDITOR_GLOBALS_GROUP_ID, '全局世界书', hasEditorGlobalBlock ? editorGlobalNames : []);
+        let rebuilt = buildEditorMirrorBlock(EDITOR_GLOBALS_GROUP_ID, GLOBALS_LABEL, hasEditorGlobalBlock ? editorGlobalNames : []);
         // WHY: The favorites pill needs the same titled, counted, foldable block as the all view (R3/R7).
         if ([SPECIAL_GROUPS.ALL, SPECIAL_GROUPS.PINNED].includes(activePillGroupId) && showFavorites) {
             // A book that is both favorited and mounted belongs to the global area only, so it
@@ -817,7 +818,7 @@ export function enhanceOpenEditorDropdown() {
                 existing?.remove();
                 return;
             }
-            const name = _latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组';
+            const name = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
             if (existing) {
                 if (existing.textContent !== name) existing.textContent = name;
                 return;
@@ -961,7 +962,7 @@ export function enhanceOpenEditorDropdown() {
                 if (!right.querySelector('.is-search-origin')) {
                     const originBadge = document.createElement("span");
                     originBadge.className = "wbo-s2-badge is-search-origin";
-                    originBadge.textContent = _latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组';
+                    originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
                     right.prepend(originBadge);
                 }
                 if (matchRows.length === 1 && !right.querySelector('.is-search-match')) {
@@ -1100,7 +1101,7 @@ export function enhanceOpenEditorDropdown() {
                 if (!right.querySelector('.is-search-origin')) {
                     const originBadge = document.createElement('span');
                     originBadge.className = 'wbo-s2-badge is-search-origin';
-                    originBadge.textContent = `${_latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组'}`;
+                    originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
                     right.prepend(originBadge);
                 }
             }
@@ -1121,7 +1122,7 @@ export function enhanceOpenEditorDropdown() {
             if (right && !right.querySelector('.is-search-origin')) {
                 const originBadge = document.createElement('span');
                 originBadge.className = 'wbo-s2-badge is-search-origin';
-                originBadge.textContent = `${_latestClassification?.byName?.get(getDropdownOptionWorldName(row))?.groupName || '未分组'}`;
+                originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
                 right.prepend(originBadge);
             }
             nested.appendChild(row);

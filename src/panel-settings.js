@@ -270,7 +270,7 @@ function openSettingsModal() {
     const { settings, classification } = _callbacks.getState();
 
     const sectionOptions = [
-        { id: SPECIAL_GROUPS.CHARACTER, name: '角色世界书', color: '#9b72cf' },
+        { id: SPECIAL_GROUPS.CHARACTER, name: '角色书', color: '#9b72cf' },
         ...(settings.groups || []).map((g) => ({ id: g.id, name: g.name, color: g.color || '#5b8def' })),
         { id: SPECIAL_GROUPS.UNGROUPED, name: '未分组', color: '#8c99a6' },
     ];
@@ -446,7 +446,7 @@ function openSettingsModal() {
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>标题显示</span></div>
                     <div class="wbo-setting-inline-row">
-                        <span>角色世界书标题</span>
+                        <span>角色书标题</span>
                         <select class="wbo-select" data-setting-select="charBookTitleMode">
                             <option value="char_with_sub">角色名 + 小字原标题</option>
                             <option value="char_only">仅角色名</option>
@@ -600,7 +600,7 @@ function openSettingsModal() {
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="includeExtraCharBooks">
-                        <span>将角色附加世界书归入角色世界书</span>
+                        <span>将角色附加世界书归入角色书</span>
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="includeEmbeddedNameMatch">
@@ -669,7 +669,7 @@ function openSettingsModal() {
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="autoHideInCharBindPopup">
-                        <span>角色卡绑定弹窗默认排除其他角色世界书</span>
+                        <span>角色卡绑定弹窗默认排除其他角色书</span>
                     </label>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="adaptPersonaBindPopup">

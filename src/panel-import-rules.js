@@ -43,7 +43,7 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
 
     const { overlay, modal } = createSubModal('导入归类', `
         <div class="wbo-step-scroll wbo-import-rules">
-            <p class="wbo-subtle-tip">导入时只看世界书文件标题。角色世界书和已有分组的书会跳过。</p>
+            <p class="wbo-subtle-tip">导入时只看世界书文件标题。角色书和已有分组的书会跳过。</p>
             <section class="wbo-card">
                 <div class="wbo-ai-section-head"><span>疑似敏感世界书</span></div>
                 ${intro ? '<p>检测到有疑似敏感的世界书。要按标题把这类书自动归到一个分组吗？</p>' : ''}

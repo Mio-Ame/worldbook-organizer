@@ -1,5 +1,6 @@
 /** Local and AI-assisted worldbook organization. */
 
+import { groupLabel } from './worldbook-labels.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { wboIcon } from './icons.js';
@@ -1139,7 +1140,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         if (!counts.has(current) || counts.size < 2) bookGroupByTab[activeBookTab] = '';
         const tabs = [{ id: '', name: '全部', count: books.length }];
         for (const group of classification.orderedSections || []) {
-            if (counts.has(group.id)) tabs.push({ id: group.id, name: group.name, count: counts.get(group.id) });
+            if (counts.has(group.id)) tabs.push({ id: group.id, name: groupLabel(group.id, group.name), count: counts.get(group.id) });
         }
         bookGroupTabs.innerHTML = tabs.map(({ id, name, count }) => {
             const active = id === bookGroupByTab[activeBookTab];

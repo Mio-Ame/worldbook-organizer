@@ -746,7 +746,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
                 if (!latest.hasDoneInitialAutoScan) scheduleRefresh(120);
             }
             if (_classification?.charCount > 0 && latest.hideCharBooksByDefault) {
-                showToast('info', `已自动识别并收纳 ${_classification.charCount} 本角色世界书，点「角色书」开关可随时查看`);
+                showToast('info', `已自动识别并收纳 ${_classification.charCount} 本角色书，点「角色书」开关可随时查看`);
             }
         } catch {
             // A later host refresh or manual scan can resume from the last checkpoint.
@@ -905,7 +905,7 @@ function registerSlashCommands(ctx) {
                     }
                     if (action === 'rescan') {
                         await performManualRescan();
-                        showToast('success', '已重新扫描角色世界书绑定');
+                        showToast('success', '已重新扫描角色书绑定');
                         return 'rescanned';
                     }
                     // toggle：显隐标志与两个下拉的排除列表一起翻。
@@ -927,7 +927,7 @@ function registerSlashCommands(ctx) {
                         enumList: ['toggle', 'show', 'hide', 'rescan'],
                     }),
                 ],
-                helpString: '切换角色世界书显隐或重新扫描绑定：/wbo [toggle|show|hide|rescan]',
+                helpString: '切换角色书显隐或重新扫描绑定：/wbo [toggle|show|hide|rescan]',
             }),
         );
     } catch {

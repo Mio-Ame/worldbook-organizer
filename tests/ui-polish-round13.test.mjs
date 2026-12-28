@@ -40,8 +40,20 @@ test('Round 13 #2: action buttons, form colons, tooltips, and search placeholder
 
     const stitch = read('src/panel-stitch.js');
     assert.ok(!stitch.includes("confirmText: '创建分组'"), 'stitch uses 新建分组');
-    assert.ok(!stitch.includes('放大编辑正文'), 'stitch zoom button title matches 全屏编辑正文');
+    assert.ok(!stitch.includes('放大编辑正文'), 'stitch zoom button title matches 全屏编辑');
     for (const oldLabel of ['<span>标题：</span>', '<span>触发：</span>', '<span>深度：</span>', '<span>顺序：</span>', '<span>关键词：</span>', '<span>位置：</span>']) {
         assert.ok(!stitch.includes(oldLabel), `stitch drops trailing colon in ${oldLabel}`);
+    }
+});
+
+test('all three fullscreen actions use the shared icon, accessible name and blank-title fallback', () => {
+    const editor = read('src/fullscreen-text-editor.js');
+    assert.match(editor, /title = '全屏编辑'/);
+    assert.match(editor, /trim\(\) \|\| '全屏编辑'/);
+    for (const file of ['src/entry-accordion.js', 'src/entry-groups/panel-entries.js', 'src/panel-stitch.js']) {
+        const source = read(file);
+        assert.match(source, /title="全屏编辑" aria-label="全屏编辑">\s*\$\{FULLSCREEN_EXPAND_SVG\}\s*<\/button>/, file);
+        assert.match(source, /trim\(\) \|\| '全屏编辑'/, file);
+        assert.ok(!source.includes('全屏编辑正文'), file);
     }
 });

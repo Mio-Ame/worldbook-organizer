@@ -1,5 +1,6 @@
 /** Global worldbook combinations and host shortcuts. */
 
+import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -162,8 +163,8 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     if (!headerRow) return null;
 
     const defs = {
-        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局世界书组合、设置排除分组、搜条目或查看 Token 占用"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
-        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局世界书组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局组合、设置排除分组、搜条目或查看 Token 占用"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
         exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
         entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
         token: `<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关">${wboIcon('bar-chart-3', 12)}<span>占用</span></div>`,
@@ -222,7 +223,7 @@ function ensureHeaderBar() {
     btn.className = 'menu_button fa-solid fa-fw fa-user-slash wbo-native-char-btn';
     btn.tabIndex = 0;
     btn.setAttribute('role', 'button');
-    btn.title = '角色世界书已隐藏，点击显示（右键或长按可自定义排除分组）';
+    btn.title = '角色书已隐藏，点击显示（右键或长按可自定义排除分组）';
 
     if (importBtn && importBtn.parentElement === editorRow) {
         editorRow.insertBefore(btn, importBtn);
@@ -277,7 +278,7 @@ export function paintCharacterBookToggle(button, shown) {
     icon.classList.toggle('fa-user-slash', !shown);
     button.classList.toggle('is-active', shown);
     button.setAttribute('aria-pressed', String(shown));
-    button.setAttribute('aria-label', shown ? '隐藏角色世界书' : '显示角色世界书');
+    button.setAttribute('aria-label', shown ? '隐藏角色书' : '显示角色书');
 }
 
 export function toggleCharacterBooks(onPaint) {
@@ -359,15 +360,15 @@ function syncNativeQuickActionsUi() {
         const allHiddenIds = [...new Set([...gHidden, ...eHidden])];
         const hasExtraExcluded = allHiddenIds.some((id) => id !== SPECIAL_GROUPS.CHARACTER);
         if (hasExtraExcluded) {
-            const nameById = new Map((classification.orderedSections || []).map((s) => [s.id, s.name]));
+            const nameById = new Map((classification.orderedSections || []).map((s) => [s.id, groupLabel(s.id, s.name)]));
             const names = allHiddenIds.map((id) => nameById.get(id)).filter(Boolean);
             showCharBtn.title = shown
                 ? `正在显示全部已隐藏分组（${names.join('、')}），点击收起`
                 : `已默认隐藏 ${names.join('、')}，点击全部显示`;
         } else {
             showCharBtn.title = shown
-                ? `正在显示角色世界书（${classification.charCount} 本），点击隐藏`
-                : `已隐藏角色世界书（${classification.charCount} 本），点击显示`;
+                ? `正在显示角色书（${classification.charCount} 本），点击隐藏`
+                : `已隐藏角色书（${classification.charCount} 本），点击显示`;
         }
     }
 }
@@ -387,7 +388,7 @@ function syncNativeQuickComboTitles() {
         mergedBtn.classList.toggle('is-active', Boolean(matched));
     }
     if (comboBtn instanceof HTMLElement) {
-        comboBtn.title = `全局世界书组合${comboSuffix}`;
+        comboBtn.title = `全局组合${comboSuffix}`;
         comboBtn.classList.toggle('is-active', Boolean(matched));
     }
 }
@@ -409,7 +410,7 @@ function syncManagerComboStripUi() {
         comboBtn.classList.toggle('is-active', Boolean(matched));
         comboBtn.title = matched
             ? `全局组合（当前生效：${matched.name}）`
-            : '自由组合全局世界书并保存方案';
+            : '选择全局书并保存为组合';
     }
     if (comboLbl) {
         comboLbl.textContent = presets.length > 0 ? `组合 ${presets.length}` : '组合';
@@ -429,7 +430,7 @@ function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切�
         } else if (res.reason === 'invalid-targets') {
             showToast('warning', `组合包含 ${res.invalidCount} 个无效目标，已保留现有全局选择`);
         } else {
-            showToast('warning', '当前全局世界书选择框不可用，已保留现有全局选择');
+            showToast('warning', '当前全局选择框不可用，已保留现有全局选择');
         }
         return res;
     }
@@ -464,7 +465,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     );
 
     const { overlay, modal } = createSubModal(
-        '全局世界书组合',
+        '全局组合',
         `
             <div class="wbo-ai-step wbo-cmb-step" id="wbo-cmb-step-list"${startInEdit ? ' hidden' : ''}>
                 <div class="wbo-pinned-top wbo-cmb-topbar">
@@ -513,7 +514,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                     <div class="wbo-gp-toolbar wbo-cmb-toolbar">
                         <input type="search" class="wbo-input wbo-group-pick-filter" id="wbo-cmb-book-filter" placeholder="搜索世界书名 / 显示名 / 分组..." autocomplete="off" spellcheck="false">
                         <div class="wbo-cmb-toolbar-actions">
-                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-seed-active-btn" title="把当前已开启的全局世界书加入勾选">加入已开全局</button>
+                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-seed-active-btn" title="勾选当前已开启的全局书">加入已开全局</button>
                             <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-toggle-visible-btn">全选当前可见</button>
                             <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-clear-pick-btn">清空勾选</button>
                         </div>
@@ -617,8 +618,8 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
 
         if (liveInfoEl) {
             liveInfoEl.innerHTML = matched
-                ? `当前已开 <b>${activeGlobals.size}</b> 本全局世界书 · 生效组合：<b>「${esc(matched.name)}」</b>`
-                : `当前已开 <b>${activeGlobals.size}</b> 本全局世界书`;
+                ? `当前已开 <b>${activeGlobals.size}</b> 本全局书 · 生效组合：<b>「${esc(matched.name)}」</b>`
+                : `当前已开 <b>${activeGlobals.size}</b> 本全局书`;
         }
         if (undoBtn instanceof HTMLElement) {
             undoBtn.hidden = !_lastGlobalSwitchUndo;
@@ -895,7 +896,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                                 <input type="checkbox" class="wbo-cmb-book-check" value="${esc(b.realName)}"${checked}>
                                 <span class="wbo-ai-pick-name" title="${esc(b.realName)}">${esc(b.primaryTitle)}${b.subtitle ? ` <small>${esc(b.subtitle)}</small>` : ''}</span>
                                 ${isLiveGlobal ? '<span class="wbo-tag is-on-tag">已全局</span>' : ''}
-                                <span class="wbo-tag" data-cmb-group-badge>${esc(b.groupName)}</span>
+                                <span class="wbo-tag" data-cmb-group-badge>${esc(bookGroupLabel(b))}</span>
                             </label>
                         `;
                     }).join('');
@@ -904,7 +905,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <div class="wbo-gp-sec${folded ? ' is-folded' : ''}" data-cmb-sec="${esc(sec.id)}">
                             <button type="button" class="wbo-gp-sec-toggle wbo-cmb-sec-toggle" data-cmb-fold="${esc(sec.id)}" aria-expanded="${folded ? 'false' : 'true'}">
                                 <i class="fa-solid fa-chevron-down wbo-gp-chev" aria-hidden="true"></i>
-                                <span>${esc(sec.name)} <small>(${sec.books.length})</small></span>
+                                <span>${esc(groupLabel(sec.id, sec.name))} <small>(${sec.books.length})</small></span>
                             </button>
                             <div class="wbo-gp-sec-body">${rows}</div>
                         </div>
@@ -980,7 +981,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         });
         if (sw.ok) {
             renderListView();
-            showToast('info', `已关闭全部 ${sw.prevActive.length} 本全局世界书（可点「撤回切换」恢复）`);
+            showToast('info', `已关闭全部 ${sw.prevActive.length} 本全局书（可点「撤回切换」恢复）`);
         }
     });
     undoBtn?.addEventListener('click', () => {
@@ -990,7 +991,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         const sw = executeGlobalBooksSwitch(snap.prevBooks, { mode: 'replace', recordUndo: false });
         if (sw.ok) {
             renderListView();
-            showToast('info', `已撤回，恢复 ${sw.nextActive.length} 本全局世界书`);
+            showToast('info', `已撤回，恢复 ${sw.nextActive.length} 本全局书`);
         }
     });
 
@@ -1025,7 +1026,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             if (activeGlobals.size === 0) return;
             if (!(await openConfirmDialog({
                 title: '更新全局组合',
-                message: `确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局世界书？`,
+                message: `确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局书？`,
                 confirmText: '更新',
                 mountRoot,
             }))) return;
@@ -1076,7 +1077,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         for (const name of activeGlobals) pickedSet.add(name);
         syncEditPickedBadge();
         applyEditFilters();
-        setPickFeedback(activeGlobals.length ? `已勾选 ${activeGlobals.length} 本已开启的全局世界书` : '当前没有已开启的全局世界书');
+        setPickFeedback(activeGlobals.length ? `已勾选 ${activeGlobals.length} 本已开启的全局书` : '当前没有已开启的全局书');
     });
     modal.querySelector('#wbo-cmb-clear-pick-btn')?.addEventListener('click', () => {
         checkboxDomDirty = true;
@@ -1222,7 +1223,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     let selectedQhubPresetId = '';
 
     const sectionOptions = [
-        { id: SPECIAL_GROUPS.CHARACTER, name: '角色世界书', color: '#9b72cf' },
+        { id: SPECIAL_GROUPS.CHARACTER, name: '角色书', color: '#9b72cf' },
         ...(settings.groups || []).map((g) => ({ id: g.id, name: g.name, color: g.color || '#5b8def' })),
         { id: SPECIAL_GROUPS.UNGROUPED, name: '未分组', color: '#8c99a6' },
     ];
@@ -1424,7 +1425,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                         <span class="wbo-qhub-combo-sub">${esc(`${previewTitles}${moreCnt}`)}</span>
                     </button>
                     <div class="wbo-qhub-combo-acts">
-                        <button type="button" class="wbo-btn wbo-btn-soft-primary wbo-qhub-mini-btn" data-qhub-apply="${esc(p.id)}" title="将当前全局世界书切换为此组合" aria-label="应用 ${esc(p.name)}">应用</button>
+                        <button type="button" class="wbo-btn wbo-btn-soft-primary wbo-qhub-mini-btn" data-qhub-apply="${esc(p.id)}" title="切换到此全局组合" aria-label="应用 ${esc(p.name)}">应用</button>
                         <button type="button" class="wbo-btn wbo-qhub-mini-btn" data-qhub-add="${esc(p.id)}" title="保留已开并叠加开启">+叠加</button>
                         <button type="button" class="wbo-icon-btn wbo-qhub-more-btn" data-qhub-more="${esc(p.id)}" title="更多操作" aria-label="更多操作 ${esc(p.name)}" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
                     </div>
@@ -1521,7 +1522,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         });
         if (sw.ok) {
             renderQhubCombos();
-            showToast('info', `已关闭全部 ${sw.prevActive.length} 本全局世界书`);
+            showToast('info', `已关闭全部 ${sw.prevActive.length} 本全局书`);
         }
     });
     pop.querySelector('#wbo-qhub-undo-btn')?.addEventListener('click', () => {
@@ -1531,7 +1532,7 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         const sw = executeGlobalBooksSwitch(snap.prevBooks, { mode: 'replace', recordUndo: false });
         if (sw.ok) {
             renderQhubCombos();
-            showToast('info', `已撤回，恢复 ${sw.nextActive.length} 本全局世界书`);
+            showToast('info', `已撤回，恢复 ${sw.nextActive.length} 本全局书`);
         }
     });
     qhubListEl?.addEventListener('click', async (ev) => {

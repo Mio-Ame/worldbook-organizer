@@ -866,7 +866,7 @@ export function openTokenInspectorModal(opts = {}) {
         }
 
         if (state.books.length === 0) {
-            listEl.innerHTML = `<div class="wbo-tok-empty">${wboIcon('book-open', 20)}<span>当前没有已挂载的全局或角色世界书</span></div>`;
+            listEl.innerHTML = `<div class="wbo-tok-empty">${wboIcon('book-open', 20)}<span>当前没有已挂载的全局或角色书</span></div>`;
             syncExpandAllBtn();
             return;
         }
@@ -1353,7 +1353,7 @@ export function openTokenInspectorModal(opts = {}) {
         suppressSelfWorldInfoUntil = Date.now() + 1500;
         const ok = setGlobalWorldActive(bookName, checked);
         if (!ok) {
-            showToast('warning', '当前无法切换全局世界书状态');
+            showToast('warning', '当前无法切换全局书状态');
             updateBookCardInPlace(book);
             return;
         }

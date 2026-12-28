@@ -557,7 +557,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                         </div>
                     </div>
                     <div class="wbo-cov-match-actions">
-                        <button type="button" class="wbo-cov-action-pill" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色世界书</button>
+                        <button type="button" class="wbo-cov-action-pill" data-cov-assign-char="${esc(m.worldName)}" data-cov-match-kind="${m.kind}">归入角色书</button>
                         <button type="button" class="wbo-cov-action-pill" data-cov-bind-avatar="${esc(m.avatar)}" data-cov-bind-book="${esc(m.worldName)}">绑定</button>
                         ${compareButton}
                         ${embedded ? `<button type="button" class="wbo-cov-action-pill" data-cov-import-rename="${esc(m.avatar)}" data-cov-import-char="${esc(m.charName)}" title="自动生成「${esc(resolveUniqueWorldbookName(m.worldName, worldNamesSet))}」并仅绑定此卡，不覆盖旧书">另存为新世界书并绑定此卡</button>` : ''}
@@ -576,9 +576,9 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     <div class="wbo-cov-same-name-alert">
                         <p>以下 <b>${totalSameNameCount}</b> 本世界书与角色卡绑定的世界书同名或相近，但没有绑定到角色卡。</p>
                         <p>原因可能是角色的旧版本世界书、角色卡未扫描，或需要手动绑定到对应角色。</p>
-                        <p>目前暂未自动归入「角色世界书」，确认属于角色时可一键归类。</p>
+                        <p>目前暂未自动归入「角色书」，确认属于角色时可一键归类。</p>
                         <div class="wbo-cov-same-name-batch">
-                            <button type="button" class="wbo-btn wbo-btn-primary" data-cov-assign-all-char>全部归入角色世界书（${totalSameNameCount} 本）</button>
+                            <button type="button" class="wbo-btn wbo-btn-primary" data-cov-assign-all-char>全部归入角色书（${totalSameNameCount} 本）</button>
                         </div>
                     </div>
                     ${renderCovTable(rowsHtml, '角色名')}
@@ -908,7 +908,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             <div class="wbo-scan-summary">
                 <div class="wbo-scan-summary-stats">
                     <span>角色卡：<b>${characters.length}</b> 张</span>
-                    <span>已识别角色世界书：<b>${classification.charCount}</b> 本</span>
+                    <span>已识别角色书：<b>${classification.charCount}</b> 本</span>
                     ${unboundChars.length > 0 ? `<button type="button" class="wbo-link-btn" data-cov-open-unbound>未绑定世界书的角色：<b>${unboundChars.length}</b> 张</button>` : ''}
                     <span>User 人设绑定：<b>${personaSummary.totalBoundCount}</b> 项${personaSummary.anomalyCount > 0 ? `（异常 ${personaSummary.anomalyCount}）` : ''}</span>
                     ${unscannedShallow.length > 0 ? `<span>待扫描：<b>${unscannedShallow.length}</b> 张</span>` : ''}
@@ -930,7 +930,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
     let renderGen = 0;
     const scanPreviewKeys = new Set();
     let covActionBusy = false;
-    const { modal, overlay } = createSubModal('扫描角色世界书', renderModalBody(), {
+    const { modal, overlay } = createSubModal('扫描角色书', renderModalBody(), {
         wide: true,
         pinnedLayout: true,
         desktopWindowId: 'scan',
@@ -1526,8 +1526,8 @@ const bindHandlers = () => {
                 if (moved === 0) return;
                 await _callbacks.onMutation({ save: true });
                 if (!modal.isConnected) return;
-                showToast('success', `已将 ${moved} 本归入「角色世界书」`);
-                rerenderScanBody(tabKey, `已将 ${moved} 本归入「角色世界书」`, 'success');
+                showToast('success', `已将 ${moved} 本归入「角色书」`);
+                rerenderScanBody(tabKey, `已将 ${moved} 本归入「角色书」`, 'success');
             } finally {
                 covActionBusy = false;
             }
@@ -1552,8 +1552,8 @@ const bindHandlers = () => {
                 }
                 delete curSettings.assignments[worldName];
                 await _callbacks.onMutation({ save: true });
-                showToast('success', `已将「${worldName}」归入「角色世界书」`);
-                rerenderScanBody(tabKey, `已将「${worldName}」归入「角色世界书」`, 'success');
+                showToast('success', `已将「${worldName}」归入「角色书」`);
+                rerenderScanBody(tabKey, `已将「${worldName}」归入「角色书」`, 'success');
             });
         });
 
@@ -1912,7 +1912,7 @@ if (body) {
             if (savedWithoutBinding > 0) {
                 showToast('warning', `${savedWithoutBinding} 本世界书已保存，但未能确认角色绑定，请检查当前绑定。`);
             } else if (imported > 0) {
-                showToast('success', `已导入 ${imported} 本角色世界书`);
+                showToast('success', `已导入 ${imported} 本角色书`);
             }
         });
     };

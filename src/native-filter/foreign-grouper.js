@@ -13,6 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
+import { bookGroupLabel } from '../worldbook-labels.js';
 import {
     _enhancedSearchKeyboardIntent,
     _latestClassification,
@@ -420,7 +421,7 @@ function ensureForeignActions(row, name, showGroupPill, pinnedSet = null) {
         const meta = _latestClassification?.byName?.get(String(name).trim());
         const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
         if (showGroupPill && meta && (hasCustomGroups || meta.isInCharGroup)) {
-            const label = String(meta.groupName ?? '');
+            const label = bookGroupLabel(meta);
             const badge = document.createElement('span');
             badge.className = `wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}`;
             badge.title = label;

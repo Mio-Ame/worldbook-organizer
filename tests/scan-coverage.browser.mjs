@@ -70,7 +70,7 @@ test('scan opens full-text comparison, confirms deletion, and links to unbound c
                 }),
             };
         });
-        assert.match(layout.note, /目前暂未自动归入「角色世界书」/);
+        assert.match(layout.note, /目前暂未自动归入「角色书」/);
         assert.equal(layout.rows.length, 2);
         assert.ok(layout.rows.every(([roleTop, bookTop, actionLeft]) => roleTop === bookTop && actionLeft === layout.rows[0][2]));
         const expectComparison = async (button, labels, bodies) => {

@@ -14,7 +14,7 @@ export function createForeignComboShortcut(dock) {
     button.type = 'button';
     button.dataset.wboForeignCombo = '';
     button.textContent = '组合';
-    button.title = '新建或切换全局世界书组合';
+    button.title = '新建或切换全局组合';
     const character = document.createElement('button');
     character.type = 'button';
     character.dataset.wboForeignCharacter = '';
