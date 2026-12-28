@@ -30,7 +30,7 @@ try {
             const { SPECIAL_GROUPS: ids, classifyWorldbooks, buildCharacterBindingIndex } = await import('/src/core.js');
             const api = await import('/src/native-filter.js');
             const state = await import('/src/native-filter/runtime-state.js');
-            const { enhanceOpenGlobalDropdown } = await import('/src/native-filter/global-dropdown.js');
+            const { enhanceOpenGlobalDropdown, globalSelect2Matcher, globalOptionTemplate } = await import('/src/native-filter/global-dropdown.js');
             const ctx = { world_names: worldNames, characters: input.characters, extensionSettings: { worldbook_organizer: settings } };
             window.SillyTavern = { getContext: () => ctx };
             const cls = classifyWorldbooks({ worldNames, settings, bindingMap: buildCharacterBindingIndex(input) });
@@ -47,15 +47,15 @@ try {
             document.body.append(dropdown);
             const list = dropdown.querySelector('ul');
             const field = dropdown.querySelector('input');
-            window.jQuery = target => typeof target === 'string' ? target :
+            window.jQuery = target => target instanceof HTMLSpanElement ? target.outerHTML : typeof target === 'string' ? target :
                 { data: () => ({ $dropdown: [dropdown] }), trigger() {}, hasClass: () => false };
             let queries = 0;
             const paint = () => {
                 queries++;
-                list.innerHTML = Array.from(select.options).filter(o => field.value ? o.text.includes(field.value)
-                    : o.selected || state.matchesGlobalDropdownGroup(cls.byName.get(o.text), state._activeGlobalPillId))
-                    .map(o => '<li class="select2-results__option">' + api.renderSelect2OptionResult(
-                        { id: o.value, element: o, text: o.text }, { showGroupPill: state._activeGlobalPillId === ids.ALL }) + '</li>').join('');
+                const params = { term: field.value };
+                list.innerHTML = Array.from(select.options, element => ({ id: element.value, element, text: element.text }))
+                    .filter(data => globalSelect2Matcher(params, data))
+                    .map(data => '<li class="select2-results__option">' + globalOptionTemplate(data, true) + '</li>').join('');
             };
             field.addEventListener('input', paint);
             state.setSessionGlobalPillId(ids.ALL);
@@ -86,9 +86,10 @@ try {
             list.scrollTop = target.getBoundingClientRect().top - list.getBoundingClientRect().top - 90;
             await frame();
             const y = neighbor.getBoundingClientRect().top;
-            const initial = queries;
-            let mutations = 0;
-            const observer = new MutationObserver(records => { mutations += records.length; });
+            const originalGroup = target.dataset.wboFoldRowGroup;
+            const originalY = target.getBoundingClientRect().top;
+            const mutations = [];
+            const observer = new MutationObserver(records => mutations.push(...records));
             observer.observe(list, { subtree: true, childList: true, attributes: true });
             const toggle = async selected => {
                 option.selected = selected;
@@ -96,15 +97,24 @@ try {
                 await frame();
                 await frame();
             };
-            await time('mount', () => toggle(true));
-            times.writes = mutations;
-            times.shift = Math.abs(neighbor.getBoundingClientRect().top - y);
-            times.retained = neighbor.isConnected;
-            times.mounted = target.dataset.wboFoldRowGroup === state.ACTIVE_GLOBAL_SECTION_ID;
-            await time('unmount', () => toggle(false));
-            times.reverseShift = Math.abs(neighbor.getBoundingClientRect().top - y);
-            times.queries = queries - initial;
-            times.order = list.querySelectorAll('li.select2-results__option')[index] === target;
+            for (const [action, selected] of [['mount', true], ['unmount', false]]) {
+                const initial = queries;
+                mutations.length = 0;
+                await time(action, () => toggle(selected));
+                const current = list.querySelectorAll('li.select2-results__option');
+                if (originalGroup !== ids.CHARACTER || target.dataset.wboFoldRowGroup !== originalGroup
+                    || current[index] !== target || current[index + 1] !== neighbor) throw Error(action + ' moved rows');
+                if (option.selected !== selected || target.getAttribute('aria-selected') !== String(selected)) {
+                    throw Error(action + ' selection mismatch');
+                }
+                times[action + 'Stats'] = {
+                    queries: queries - initial,
+                    writes: mutations.length,
+                    structural: mutations.filter(r => r.type === 'childList').length,
+                    shift: Math.abs(neighbor.getBoundingClientRect().top - y),
+                    targetShift: Math.abs(target.getBoundingClientRect().top - originalY),
+                };
+            }
             observer.disconnect();
             pill(ids.ALL);
             if (tier[1] === 828) {
@@ -116,11 +126,52 @@ try {
                 head.click();
                 await frame();
                 if (row.getClientRects().length) throw Error('collapse failed');
+                const findRow = book => [...list.querySelectorAll('li.select2-results__option')].find(item =>
+                    (item.firstElementChild?.dataset.wboDeferredWorld || item.firstElementChild?.dataset.wboWorld) === book);
+                const allTarget = findRow(name);
                 const allInitial = queries;
                 await toggle(true);
-                if (row.isConnected === false || !list.querySelector(`[data-wbo-fold-row-group="${state.ACTIVE_GLOBAL_SECTION_ID}"]`)) throw Error('ALL mount');
+                if (findRow(name) !== allTarget || allTarget.dataset.wboFoldRowGroup !== ids.CHARACTER
+                    || allTarget.getAttribute('aria-selected') !== 'true') throw Error('ALL mount');
                 await toggle(false);
-                if (queries !== allInitial || row.getClientRects().length) throw Error('ALL unmount');
+                if (queries !== allInitial || findRow(name) !== allTarget || allTarget.getClientRects().length
+                    || allTarget.getAttribute('aria-selected') !== 'false') throw Error('ALL unmount');
+
+                const search = async term => {
+                    field.value = term;
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                    await frame();
+                };
+                await search('普通');
+                const hit = findRow(name);
+                const beforeSearchToggle = queries;
+                await toggle(true);
+                if (!hit || findRow(name) !== hit || queries !== beforeSearchToggle
+                    || hit.getAttribute('aria-selected') !== 'true') throw Error('search mount');
+                await search('');
+                if (findRow(name)?.dataset.wboFoldRowGroup !== ids.CHARACTER) throw Error('search clear moved book');
+                pill(ids.PINNED);
+                if (findRow(name)) throw Error('new mount leaked into another pill');
+                pill(ids.ALL);
+                state.cleanupOpenGlobalDropdown(select);
+                paint();
+                enhanceOpenGlobalDropdown(select);
+                if (findRow(name)?.dataset.wboFoldRowGroup !== state.ACTIVE_GLOBAL_SECTION_ID) throw Error('reopen mount');
+                pill(ids.PINNED);
+                const globalRow = findRow(name);
+                const beforeClear = queries;
+                await toggle(false);
+                if (queries !== beforeClear || findRow(name) !== globalRow || globalRow.getAttribute('aria-selected') !== 'false'
+                    || globalRow.dataset.wboFoldRowGroup !== state.ACTIVE_GLOBAL_SECTION_ID) throw Error('external clear');
+                await search('普通');
+                await search('');
+                if (findRow(name)?.dataset.wboFoldRowGroup !== state.ACTIVE_GLOBAL_SECTION_ID) throw Error('lost cleared global');
+                pill(ids.ALL);
+                state.cleanupOpenGlobalDropdown(select);
+                paint();
+                enhanceOpenGlobalDropdown(select);
+                if (list.querySelector('[data-wbo-dd-group="__active_globals__"]')
+                    || findRow(name)?.dataset.wboFoldRowGroup !== ids.CHARACTER) throw Error('reopen unmount');
             }
             times.all = list.querySelectorAll('li.select2-results__option').length;
             state.cleanupOpenGlobalDropdown(select);
@@ -157,10 +208,9 @@ try {
         console.log(JSON.stringify(stats));
         assert.deepEqual(errors, []);
         assert.equal(stats.all, tier[1]);
-        assert.ok(stats.retained && stats.mounted && stats.order);
-        assert.equal(stats.queries, 0);
-        assert.ok(stats.writes < 150);
-        if (tier[1] >= 80) assert.ok(stats.shift <= 2 && stats.reverseShift <= 2);
+        for (const result of [stats.mountStats, stats.unmountStats]) {
+            assert.deepEqual(result, { queries: 0, writes: 1, structural: 0, shift: 0, targetShift: 0 });
+        }
         await page.close();
     }
 } finally {

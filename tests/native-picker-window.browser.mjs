@@ -2809,7 +2809,7 @@ test('editor search badges never stack when the pill changes', async () => {
     }, [], badgeSeed);
 });
 
-test('global dropdown re-buckets a book as soon as it is mounted', async () => {
+test('global dropdown keeps a mounted book in place until reopen', async () => {
     const mountSeed = createDefaultSeed({
         characters: [],
         worldbooks: Object.fromEntries(['甲书', '乙书', '丙书'].map((name) => [name, { entries: {} }])),
@@ -2828,7 +2828,7 @@ test('global dropdown re-buckets a book as soon as it is mounted', async () => {
         const heads = () => cdp.evalFn(() => [...document.querySelectorAll('.select2-results__options > li.wbo-global-group-head')]
             .map((head) => head.textContent.trim()));
         assert.deepEqual(await heads(), ['测试分组甲 (1)', '测试分组乙 (2)']);
-        // Mounting while open must move it into the mounted block immediately.
+        // The native selection is live, but group membership settles only on reopen.
         await cdp.evalFn((name) => {
             const row = [...document.querySelectorAll('.select2-dropdown li.select2-results__option')]
                 .find((item) => item.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') === name);
@@ -2836,6 +2836,14 @@ test('global dropdown re-buckets a book as soon as it is mounted', async () => {
             row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
             row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         }, '甲书');
+        await waitForCondition(cdp, () => {
+            const row = document.querySelector('.select2-dropdown [data-wbo-world="甲书"]')?.closest('li');
+            return row?.getAttribute('aria-selected') === 'true' && row.dataset.wboFoldRowGroup === 'g-a'
+                && [...document.getElementById('world_info').selectedOptions].some(o => o.textContent === '甲书');
+        });
+        assert.deepEqual(await heads(), ['测试分组甲 (1)', '测试分组乙 (2)']);
+        await cdp.evalFn(() => window.jQuery('#world_info').select2('close'));
+        await cdp.clickSelector('#WIMultiSelector .select2-container');
         await waitForCondition(cdp, () => [...document.querySelectorAll('.select2-results__options > li.wbo-global-group-head')]
             .some((head) => head.textContent.includes('已开启的全局世界书 (1)')));
         assert.deepEqual(await heads(), ['已开启的全局世界书 (1)', '测试分组乙 (2)']);

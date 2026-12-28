@@ -4,7 +4,7 @@ import { classifyWorldbooks, normalizeSettings, SPECIAL_GROUPS } from '../src/co
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 import * as api from '../src/native-filter.js';
 import * as state from '../src/native-filter/runtime-state.js';
-import { globalOptionTemplate, enhanceOpenGlobalDropdown } from '../src/native-filter/global-dropdown.js';
+import { globalOptionTemplate, globalSelect2Matcher, enhanceOpenGlobalDropdown } from '../src/native-filter/global-dropdown.js';
 
 function setup(t) {
     const dom = installMockNativeFilterDom({ innerWidth: 1024, innerHeight: 860 });
@@ -77,7 +77,7 @@ test('window capture flushes before third party document pointerdown reads', t =
     assert.equal(attached(), true);
 });
 
-function dropdown(t) {
+function dropdown(t, { books = ['A'], selected = [], pill = SPECIAL_GROUPS.ALL } = {}) {
     const cancel = globalThis.cancelAnimationFrame;
     globalThis.cancelAnimationFrame = () => {};
     t.after(() => { globalThis.cancelAnimationFrame = cancel; });
@@ -87,19 +87,40 @@ function dropdown(t) {
     dropdown.innerHTML = '<span class="select2-results"><ul class="select2-results__options"></ul></span>';
     doc.body.appendChild(dropdown);
     const list = dropdown.querySelector('ul');
-    const row = doc.createElement('li');
-    row.className = 'select2-results__option';
+    const option = name => global.options.find(o => o.textContent === name);
+    for (const o of global.options) o.selected = selected.includes(o.textContent);
+    state.setActiveGlobalPillId(pill);
+    state.setSessionGlobalPillId(pill);
     let queries = 0;
+    const handlers = new Map();
     const inst = { $dropdown: [dropdown], $results: [list], on() {}, off() {},
         trigger(type) { if (type === 'query') queries++; } };
-    globalThis.jQuery = el => el === global ? { data: () => inst, on() {}, off() {}, val: () => [] } : el;
-    const stub = globalOptionTemplate({ id: '0', text: 'A' }, true);
-    row.appendChild(stub);
-    Object.defineProperty(row, 'firstElementChild', { get: () => row.children[0] });
-    list.appendChild(row);
+    globalThis.jQuery = el => el === global ? { data: () => inst, val: () => [],
+        on(type, fn) { handlers.set(type, fn); }, off(type) { handlers.delete(type); } } : el;
+    const rows = new Map();
+    const open = () => {
+        list.innerHTML = '';
+        rows.clear();
+        for (const name of books) {
+            const element = option(name);
+            const data = { id: element.value, text: name, element };
+            if (!globalSelect2Matcher({}, data)) continue;
+            const row = doc.createElement('li');
+            row.className = 'select2-results__option select2-results__option--selectable';
+            const template = globalOptionTemplate(data, true);
+            if (typeof template === 'string') row.innerHTML = template;
+            else row.appendChild(template);
+            Object.defineProperty(row, 'firstElementChild', { get: () => row.children[0] });
+            list.appendChild(row);
+            rows.set(name, row);
+        }
+        enhanceOpenGlobalDropdown(global);
+    };
+    const close = () => state.cleanupOpenGlobalDropdown(global);
+    const change = () => global.dispatchEvent(new Event('change'));
     global.dataset.wboS2Ready = '1';
-    enhanceOpenGlobalDropdown(global);
-    return { global, row, list, queries: () => queries };
+    open();
+    return { global, row: rows.get(books[0]), rows, list, queries: () => queries, option, change, close, open, handlers };
 }
 
 test('all-stub global open skips requery and expands to full title, star and SVG', t => {
@@ -121,4 +142,110 @@ test('zero selection delta with intact rows skips query, detached result forces 
     row.remove();
     global.dispatchEvent(new Event('change'));
     assert.equal(queries(), 1);
+});
+
+test('ordinary mount and immediate undo keep the same row, group and neighbor', t => {
+    const { row, rows, list, option, change, queries } = dropdown(t, { books: ['B', 'C'] });
+    const before = [...list.children];
+    for (const selected of [true, false]) {
+        option('B').selected = selected;
+        change();
+        assert.equal(option('B').selected, selected);
+        assert.equal(row.getAttribute('aria-selected'), String(selected));
+        assert.equal(row.classList.contains('select2-results__option--selected'), selected);
+        assert.equal(row.dataset.wboFoldRowGroup, 'y');
+        assert.equal(row.nextElementSibling, rows.get('C'));
+        assert.deepEqual([...list.children], before);
+        assert.equal(queries(), 0);
+    }
+});
+
+test('unmount and reselect a global in its original block', t => {
+    const { row, option, change, queries } = dropdown(t, { selected: ['A'] });
+    for (const selected of [false, true]) {
+        option('A').selected = selected;
+        change();
+        assert.equal(row.dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
+        assert.equal(row.getAttribute('aria-selected'), String(selected));
+        assert.ok(row.isConnected);
+        assert.equal(queries(), 0);
+    }
+});
+
+test('external clear in another pill keeps globals, including on subsequent matching, until close', t => {
+    const { rows, option, close, open, handlers, queries, list } = dropdown(t, {
+        books: ['A', 'B', 'C'], selected: ['A', 'B'], pill: 'y',
+    });
+    for (const name of ['A', 'B']) option(name).selected = false;
+    handlers.get('change.select2.wboKeepInPlace')();
+    for (const name of ['A', 'B']) {
+        assert.equal(rows.get(name).dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
+        assert.equal(rows.get(name).getAttribute('aria-selected'), 'false');
+    }
+    const data = { text: 'A', element: option('A') };
+    assert.equal(globalSelect2Matcher({}, data), data);
+    assert.equal(queries(), 0);
+    close();
+    assert.equal(handlers.size, 0);
+    assert.equal(globalSelect2Matcher({}, data), null);
+    assert.equal(option('A').selected, false);
+    open();
+    assert.equal(list.querySelector('[data-wbo-dd-group="__active_globals__"]'), null);
+    assert.equal(rows.get('B').dataset.wboFoldRowGroup, 'y');
+});
+
+test('reopen settles both directions and resets the deferred template', t => {
+    const { rows, option, change, open, close, queries } = dropdown(t, { books: ['B', 'C'], selected: ['C'] });
+    option('B').selected = true;
+    option('C').selected = false;
+    change();
+    const data = { id: '1', text: 'B', element: option('B') };
+    assert.equal(typeof globalOptionTemplate(data, true), 'string');
+    assert.equal(rows.get('B').dataset.wboFoldRowGroup, 'y');
+    assert.equal(rows.get('C').dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
+    close();
+    assert.equal(globalOptionTemplate(data, true).dataset.wboDeferredWorld, 'B');
+    open();
+    assert.equal(rows.get('B').dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
+    assert.equal(rows.get('C').dataset.wboFoldRowGroup, 'y');
+    assert.equal(queries(), 0);
+});
+
+test('silent losses still recover when no change was notified', t => {
+    const { option, close } = dropdown(t, { selected: ['A'] });
+    option('A').selected = false;
+    close();
+    assert.equal(option('A').selected, true);
+});
+
+test('pin refresh uses live favorites but keeps the opening globals snapshot', t => {
+    const { row, option, change, queries } = dropdown(t, { books: ['B'] });
+    option('B').selected = true;
+    change();
+    row.querySelector('.wbo-s2-pin-btn').click();
+    assert.equal(row.dataset.wboFoldRowGroup, SPECIAL_GROUPS.PINNED);
+    assert.equal(option('B').selected, true);
+    const afterPin = queries();
+    option('B').selected = false;
+    change();
+    assert.equal(row.getAttribute('aria-selected'), 'false');
+    assert.equal(row.dataset.wboFoldRowGroup, SPECIAL_GROUPS.PINNED);
+    assert.equal(queries(), afterPin);
+});
+
+test('closing cancels pending selection work and stale callbacks cannot mutate the next session', t => {
+    const { close, open, option, change, queries, rows } = dropdown(t, { books: ['B'] });
+    const raf = globalThis.requestAnimationFrame;
+    let pending, cancelled;
+    globalThis.requestAnimationFrame = fn => { pending = fn; return 42; };
+    globalThis.cancelAnimationFrame = id => { cancelled = id; };
+    option('B').selected = true;
+    change();
+    close();
+    assert.equal(cancelled, 42);
+    globalThis.requestAnimationFrame = raf;
+    open();
+    pending();
+    assert.equal(queries(), 0);
+    assert.equal(rows.get('B').dataset.wboFoldRowGroup, state.ACTIVE_GLOBAL_SECTION_ID);
 });

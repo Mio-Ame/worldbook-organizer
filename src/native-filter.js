@@ -271,7 +271,7 @@ import { installReplaceCharacterComparison } from './panel-character-replace.js'
 import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { buildDiagnosticReport } from './native-filter/diag-report.js';
 import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
-import { enhanceOpenGlobalDropdown, globalOptionTemplate } from './native-filter/global-dropdown.js';
+import { enhanceOpenGlobalDropdown, globalOptionTemplate, globalSelect2Matcher } from './native-filter/global-dropdown.js';
 import { enhanceCustomDropdownPopover } from './native-filter/enhanced-popover.js';
 import {
     _extrasCleanups,
@@ -809,16 +809,6 @@ export function flushDeferredThemeSyncIfDirty() {
  */
 
 // Diagnostic report builder & row-geometry sampler extracted to ./native-filter/diag-report.js
-function globalSelect2Matcher(params, data) {
-    // Searching must look across every group, not only inside the active pill: the hits are
-    // regrouped afterwards into 「搜索匹配到的世界书」.
-    const term = String(params?.term ?? '').trim();
-    if (term) return customSelect2Matcher(params, data);
-    const meta = _latestClassification?.byName?.get(String(data.text ?? '').trim());
-    return data.element?.selected || matchesGlobalDropdownGroup(meta, _activeGlobalPillId)
-        ? customSelect2Matcher(params, data) : null;
-}
-
 /**
  * Build Select2 `templateSelection` for `#world_editor_select` (single select).
  * Returns a plain string so the native single-line selection box, clear icon,
@@ -1291,8 +1281,8 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
 
     if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
         const patched = patchExistingSelect2InPlace($select, {
-            matcher: globalSelect2Matcher,
-            templateResult: (state) => globalOptionTemplate(state, _observersActive),
+            matcher: (params, data) => globalSelect2Matcher(params, data, selectEl),
+            templateResult: (state) => globalOptionTemplate(state, _observersActive, selectEl),
         });
         if (patched) {
             selectEl.dataset.wboS2Ready = '1';
