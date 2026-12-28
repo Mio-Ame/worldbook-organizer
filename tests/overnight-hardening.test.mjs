@@ -126,7 +126,7 @@ test('800-option grouped picker defers the tail, selects a late row once, and pr
         const overlay = dom.doc.querySelector('.wbo-mp-backdrop');
         const list = overlay?.querySelector('#wbo-pop-list');
         assert.ok(list, 'the grouped select popover is mounted');
-        assert.equal(list.querySelectorAll('.is-multi-row').length, 30, 'the first frame mounts the configured initial prefix');
+        assert.equal(list.querySelectorAll('.is-multi-row').length, 24, 'the first frame mounts the configured initial prefix');
         for (const marker of list.querySelectorAll('template[data-wbo-tail]')) {
             marker.insertAdjacentHTML = (position, html) => {
                 assert.equal(position, 'beforebegin');

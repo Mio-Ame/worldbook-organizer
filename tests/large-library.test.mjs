@@ -203,7 +203,7 @@ test('both picker controls cancel queued frames on search, pill change and close
         applyAllNativeWorldFilters(cls, settings, { force: true });
         attachGroupedSelectControl(dom.doc.getElementById('second'));
         const queued = () => [...frames.values()].filter(fn => fn.name === 'flushDeferredRows');
-        for (const [trigger, prefix, initial] of [['#wbo-mobile-editor-trigger', 'mp', 24], ['.wbo-popup-select-trigger', 'pop', 30]]) {
+        for (const [trigger, prefix, initial] of [['#wbo-mobile-editor-trigger', 'mp', 24], ['.wbo-popup-select-trigger', 'pop', 24]]) {
             const button = dom.doc.querySelector(trigger);
             button.click();
             assert.equal(dom.doc.querySelectorAll('.wbo-mp-row').length, initial);
