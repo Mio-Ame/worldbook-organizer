@@ -1008,3 +1008,11 @@
     animation: weg-locate-pulse 1.9s ease-out;
     border-radius: 6px;
 }
+
+#world_popup_entries_list.weg-native-sorted-groups > .world_entry.dormant[data-weg-force-awake="1"]:not(.weg-native-group-collapsed) {
+    content-visibility: visible;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups > .world_entry.dormant[data-weg-force-awake="1"]:not(.weg-native-group-collapsed) > .world_entry_form > .inline-drawer > .inline-drawer-header {
+    display: flex;
+}

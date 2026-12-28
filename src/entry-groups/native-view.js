@@ -13,6 +13,8 @@ const BUTTON_ID = 'weg-native-group-manager';
 const HEADING_CLASS = 'weg-native-group-heading';
 const COLLAPSED_CLASS = 'weg-native-group-collapsed';
 const DERIVED_DB_GROUP_PREFIX = 'weg-db-derived:';
+const FORCE_AWAKE_ATTR = 'data-weg-force-awake';
+const WAKE_SCROLL_SETTLE_MS = 100;
 let visibleBook = null;
 let decoratedList = null;
 let nativeActions = null;
@@ -20,6 +22,9 @@ let stickyBar = null;
 let stickyFrame = 0;
 let nativeThemeObserver = null;
 let nativeThemeFrame = 0;
+let wakeAuditFrame = 0;
+let wakeScrollTimer = 0;
+let dormantClassObserver = null;
 let groupMarkers = [];
 const groupHeadings = new Map();
 const groupVisibleRows = new Map();
@@ -127,7 +132,10 @@ function syncDisclosureRows(groupId, disclosure) {
     if (!members?.length || members.some(row => !row.isConnected)) return refreshNativeRows();
     const collapsed = groupId.startsWith(DERIVED_DB_GROUP_PREFIX)
         ? derivedCollapsedGroups.get(groupId) : collapsedGroups.has(groupId);
-    for (const row of members) row.classList.toggle(COLLAPSED_CLASS, collapsed);
+    for (const row of members) {
+        row.classList.toggle(COLLAPSED_CLASS, collapsed);
+        if (collapsed && row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
+    }
     setAttributeIfChanged(disclosure, 'aria-expanded', String(!collapsed));
 }
 
@@ -153,6 +161,7 @@ function makeGroupControls(parent, resolveGroup) {
         syncDisclosureRows(groupId, disclosure);
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
+        scheduleWakeAudit();
     });
     const toggle = document.createElement('button');
     toggle.type = 'button';
@@ -191,6 +200,7 @@ function appendDisclosureButton(parent, resolveGroup) {
         syncDisclosureRows(groupId, disclosure);
         restoreContentAnchor(scroller, heading, offset);
         scheduleStickyUpdate();
+        scheduleWakeAudit();
     });
     parent.append(button);
     return button;
@@ -281,6 +291,7 @@ function finishGroupDrag(event) {
     if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy && !rowReadOnly.has(source)) {
         void commitNativeEntryMove(book, entryUid, drop);
     }
+    scheduleWakeAudit();
 }
 
 async function commitNativeEntryMove(book, uid, drop) {
@@ -494,8 +505,104 @@ function moveGroupDrag(event) {
     if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
 }
 
+function handleDormantClassMutations(mutations) {
+    for (const mutation of mutations) {
+        const target = mutation.target;
+        if (target?.nodeType === 1 && target.hasAttribute(FORCE_AWAKE_ATTR) && !target.classList.contains('dormant')) {
+            target.removeAttribute(FORCE_AWAKE_ATTR);
+        }
+    }
+}
+
+function reconcileVisibleDormantRows(session, targetList, isFollowUp = false) {
+    wakeAuditFrame = 0;
+    if (session !== nativeSession || !decoratedList?.isConnected || decoratedList !== targetList || groupDrag) return;
+    const rows = [...targetList.querySelectorAll(':scope > .world_entry[uid]')];
+    if (!rows.length) return;
+    let visTop = 0;
+    let visBottom = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight ?? 0) : 0;
+    const drawer = typeof document !== 'undefined' ? document.getElementById('WorldInfo') : null;
+    if (drawer?.isConnected) {
+        const drawerRect = drawer.getBoundingClientRect();
+        visTop = Math.max(visTop, drawerRect.top);
+        visBottom = Math.min(visBottom, drawerRect.bottom);
+    }
+    const listStyle = typeof getComputedStyle === 'function' ? getComputedStyle(targetList) : null;
+    if (listStyle && (listStyle.overflowY === 'auto' || listStyle.overflowY === 'scroll'
+        || listStyle.overflowY === 'hidden' || listStyle.overflowY === 'clip')) {
+        const listRect = targetList.getBoundingClientRect();
+        visTop = Math.max(visTop, listRect.top);
+        visBottom = Math.min(visBottom, listRect.bottom);
+    }
+    const span = Math.max(0, visBottom - visTop);
+    if (span <= 0) {
+        for (const row of rows) {
+            if (row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
+        }
+        return;
+    }
+    const buffer = Math.round(span * 0.5);
+    const bandTop = visTop - buffer;
+    const bandBottom = visBottom + buffer;
+    let wokeCount = 0;
+    for (const row of rows) {
+        if (row.hidden || row.classList.contains(COLLAPSED_CLASS)) {
+            if (row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
+            continue;
+        }
+        const rect = row.getBoundingClientRect();
+        const inBand = rect.height > 0 && rect.bottom > bandTop && rect.top < bandBottom;
+        if (!inBand) {
+            if (row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
+            continue;
+        }
+        if (row.classList.contains('dormant')) {
+            if (row.getAttribute(FORCE_AWAKE_ATTR) !== '1') {
+                row.setAttribute(FORCE_AWAKE_ATTR, '1');
+                wokeCount++;
+            }
+            continue;
+        }
+        if (row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
+        if (typeof getComputedStyle === 'function' && getComputedStyle(row).contentVisibility === 'hidden') {
+            row.setAttribute(FORCE_AWAKE_ATTR, '1');
+            wokeCount++;
+        }
+    }
+    if (wokeCount > 0 && !isFollowUp && typeof requestAnimationFrame === 'function') {
+        wakeAuditFrame = requestAnimationFrame(() => reconcileVisibleDormantRows(session, targetList, true));
+    }
+}
+
+function scheduleWakeAudit() {
+    if (!decoratedList?.isConnected || groupDrag) return;
+    if (wakeAuditFrame) return;
+    const session = nativeSession;
+    const targetList = decoratedList;
+    if (typeof requestAnimationFrame === 'function') {
+        wakeAuditFrame = requestAnimationFrame(() => reconcileVisibleDormantRows(session, targetList));
+        return;
+    }
+    reconcileVisibleDormantRows(session, targetList);
+}
+
+function scheduleWakeAuditAfterScroll() {
+    if (!decoratedList?.isConnected || groupDrag) return;
+    if (wakeScrollTimer) clearTimeout(wakeScrollTimer);
+    const session = nativeSession;
+    const targetList = decoratedList;
+    wakeScrollTimer = setTimeout(() => {
+        wakeScrollTimer = 0;
+        if (session !== nativeSession || decoratedList !== targetList || !targetList?.isConnected || groupDrag) return;
+        scheduleWakeAudit();
+    }, WAKE_SCROLL_SETTLE_MS);
+}
+
 function handleNativeScroll(event) {
-    if (event.target === document || event.target.contains?.(decoratedList)) scheduleStickyUpdate();
+    if (event.target === document || event.target === decoratedList || event.target.contains?.(decoratedList)) {
+        scheduleStickyUpdate();
+        scheduleWakeAuditAfterScroll();
+    }
     if (groupDrag) {
         groupDrag.geometry = null;
         if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
@@ -656,6 +763,8 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (typeof MutationObserver === 'function') {
             nativeThemeObserver = new MutationObserver(scheduleNativeThemeSync);
             nativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+            dormantClassObserver = new MutationObserver(handleDormantClassMutations);
+            dormantClassObserver.observe(list, { attributes: true, subtree: true, attributeFilter: ['class'] });
         }
     }
     // Measure columns after row order and visibility settle, once per sync.
@@ -767,6 +876,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         const firstRun = isMember && firstVisibleByGroup.get(groupId) === uid;
         row.classList.toggle('weg-native-group-start', firstRun);
         row.classList.toggle(COLLAPSED_CLASS, collapsed);
+        if (collapsed && row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
         if (!firstRun) continue;
 
         let heading = existingHeadings.get(groupId);
@@ -814,6 +924,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         .sort((a, b) => (layout.groupOrder.get(a[0]) ?? 0) - (layout.groupOrder.get(b[0]) ?? 0))
         .map(([, heading]) => heading);
     syncStickyBar(list);
+    scheduleWakeAudit();
 }
 
 export function syncNativeEntryGroups(actions) {
@@ -871,6 +982,19 @@ function clearNativeGroupRows() {
     }
     nativeThemeObserver?.disconnect();
     nativeThemeObserver = null;
+    if (wakeAuditFrame) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(wakeAuditFrame);
+        wakeAuditFrame = 0;
+    }
+    if (wakeScrollTimer) {
+        clearTimeout(wakeScrollTimer);
+        wakeScrollTimer = 0;
+    }
+    dormantClassObserver?.disconnect();
+    dormantClassObserver = null;
+    for (const row of decoratedList.querySelectorAll(`.world_entry[${FORCE_AWAKE_ATTR}]`)) {
+        row.removeAttribute(FORCE_AWAKE_ATTR);
+    }
     decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark');
     decoratedList.removeAttribute('data-weg-palette');
     decoratedList.removeEventListener('click', handleNativeEntryToggle);

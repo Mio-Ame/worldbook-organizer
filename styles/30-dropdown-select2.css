@@ -1841,22 +1841,39 @@ html body .select2-dropdown[data-wbo-unchecked-control] li.select2-results__opti
     outline-offset: 0 !important;
 }
 /* 267: broad host button/textarea rules must not paint the global Select2 trigger controls. */
-#WIMultiSelector,
-#WIMultiSelector > .range-block-range,
-#WIMultiSelector #world_info + .select2-container,
-#WIMultiSelector #world_info + .select2-container .select2-selection--multiple,
-#WIMultiSelector #world_info + .select2-container .select2-selection__rendered,
-#WIMultiSelector #world_info + .select2-container .select2-search--inline {
+#WIMultiSelector {
+    width: 100%;
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
 }
-#WIMultiSelector #world_info + .select2-container .select2-search__field,
-#WIMultiSelector #world_info + .select2-container .select2-selection__choice {
+#WIMultiSelector > .range-block-range {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#WIMultiSelector #world_info ~ .select2-container {
+    display: block;
+    width: 100% !important;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#WIMultiSelector #world_info ~ .select2-container .select2-selection--multiple,
+#WIMultiSelector #world_info ~ .select2-container .select2-selection__rendered,
+#WIMultiSelector #world_info ~ .select2-container .select2-search--inline {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+#WIMultiSelector #world_info ~ .select2-container .select2-search__field,
+#WIMultiSelector #world_info ~ .select2-container .select2-selection__choice {
     max-width: calc(100% - 5px);
     box-sizing: border-box;
 }
-#WIMultiSelector #world_info + .select2-container .select2-selection__choice__display {
+#WIMultiSelector #world_info ~ .select2-container .select2-selection__choice__display {
     display: inline-block;
     max-width: 100%;
     box-sizing: border-box;

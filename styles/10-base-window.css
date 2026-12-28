@@ -907,6 +907,37 @@
 
 #WorldInfo {
     scrollbar-gutter: stable;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+}
+
+@media (max-width: 680px) {
+    #WorldInfo > .flex-container,
+    #WorldInfo #wi-holder,
+    #WorldInfo #wiTopBlock,
+    #WorldInfo #wiTopBlock > .range-block,
+    #WorldInfo #world_popup {
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    #WorldInfo > .flex-container,
+    #WorldInfo #world_popup > .flex-container {
+        min-width: 0;
+        max-width: 100%;
+        flex-wrap: wrap;
+        box-sizing: border-box;
+    }
+
+    #WorldInfo > .flex-container > h3,
+    #WorldInfo #world_popup > .flex-container > #world_editor_select,
+    #WorldInfo #world_popup > .flex-container > #world_info_search,
+    #WorldInfo #world_popup > .flex-container > #world_info_sort_order {
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
 }
 
 #world_popup_entries_list.wbo-native-contained-scroll {
