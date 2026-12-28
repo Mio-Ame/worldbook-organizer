@@ -43,7 +43,7 @@ export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
 ]);
 
 export const LIQUID_PALETTES = Object.freeze([
-    { id: 'paper', label: '素雅纸墨', lightBg: '#e7e2d8', accent: '#423f3a', darkBg: '#232428' },
+    { id: 'paper', label: '素雅纸墨', lightBg: '#f2f2ef', accent: '#3a3a3d', darkBg: '#232428' },
     { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b', darkBg: '#1c4057' },
     { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f', darkBg: '#2e3540' },
     { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f', darkBg: '#1d4536' },
@@ -264,7 +264,7 @@ export function parseCssColorToHex(value) {
 export function getLiquidPaletteSeed(paletteId, customHex = DEFAULT_LIQUID_CUSTOM_ACCENT, hostHex = '') {
     const id = resolveLiquidPalette(paletteId);
     if (id === 'paper') {
-        return { seed: '#423f3a', neutral: true, warmPaper: true };
+        return { seed: '#3a3a3d', neutral: true, warmPaper: true };
     }
     if (id === 'frost') {
         return { seed: '#525e6f', neutral: true };
@@ -299,33 +299,33 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
                 mode: 'light',
                 neutral: true,
                 warmPaper: true,
-                hue: 38,
-                shell: '#e7e2d8',
-                shellL: 87.6,
-                shellS: 20,
-                tile: '#efeae1',
-                tileSolid: '#efeae1',
-                tileStrong: '#e9e3d8',
-                tileSoft: '#e4ded2',
-                rowBg: 'rgba(239, 234, 225, 0.90)',
-                btnBg: 'linear-gradient(180deg, rgba(243, 239, 231, 0.96), rgba(230, 224, 213, 0.94))',
-                btnHover: 'linear-gradient(180deg, rgba(246, 242, 235, 0.98), rgba(235, 229, 218, 0.96))',
-                inputBg: 'rgba(223, 217, 206, 0.92)',
-                segTrack: 'rgba(42, 38, 32, 0.095)',
-                segOnBg: 'rgba(243, 239, 231, 0.96)',
-                hairline: 'rgba(42, 38, 32, 0.105)',
-                cardBorder: 'rgba(42, 38, 32, 0.115)',
-                btnBorder: 'rgba(42, 38, 32, 0.135)',
-                rimTop: 'rgba(248, 244, 236, 0.58)',
-                rimInner: 'rgba(248, 244, 236, 0.36)',
-                fg: '#2a2825',
-                fgMuted: '#656058',
-                titleInk: '#262420',
-                iconInk: 'rgba(42, 40, 37, 0.74)',
-                accentInk: '#423f3a',
-                cta: '#423f3a',
-                ctaFg: '#f3efe7',
-                stitchIndicator: 'rgba(92, 84, 72, 0.28)',
+                hue: 60,
+                shell: '#f2f2ef',
+                shellL: 94.3,
+                shellS: 10,
+                tile: '#f8f8f6',
+                tileSolid: '#f8f8f6',
+                tileStrong: '#f4f4f1',
+                tileSoft: '#eeeeeb',
+                rowBg: 'rgba(248, 248, 246, 0.90)',
+                btnBg: 'linear-gradient(180deg, rgba(250, 250, 248, 0.96), rgba(242, 242, 239, 0.94))',
+                btnHover: 'linear-gradient(180deg, rgba(252, 252, 251, 0.98), rgba(245, 245, 242, 0.96))',
+                inputBg: 'rgba(234, 234, 230, 0.92)',
+                segTrack: 'rgba(34, 34, 36, 0.08)',
+                segOnBg: 'rgba(250, 250, 248, 0.96)',
+                hairline: 'rgba(34, 34, 36, 0.09)',
+                cardBorder: 'rgba(34, 34, 36, 0.10)',
+                btnBorder: 'rgba(34, 34, 36, 0.12)',
+                rimTop: 'rgba(255, 255, 255, 0.76)',
+                rimInner: 'rgba(255, 255, 255, 0.50)',
+                fg: '#222224',
+                fgMuted: '#666668',
+                titleInk: '#1f1f21',
+                iconInk: 'rgba(34, 34, 36, 0.72)',
+                accentInk: '#3a3a3d',
+                cta: '#3a3a3d',
+                ctaFg: '#fafaf8',
+                stitchIndicator: 'rgba(58, 58, 61, 0.24)',
             };
         }
         const isYellowZone = hue >= 40 && hue <= 72;

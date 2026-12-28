@@ -243,7 +243,7 @@ test('fullscreen editor prevents textarea bleed behind footer and paper ambient 
     const paperSeed = getLiquidPaletteSeed('paper');
     assert.equal(paperSeed.warmPaper, true);
     const paperLight = deriveAmbientLiquidPalette(paperSeed.seed, 'light', paperSeed);
-    assert.equal(paperLight.shell, '#e7e2d8');
-    assert.equal(paperLight.tile, '#efeae1');
-    assert.equal(paperLight.ctaFg, '#f3efe7');
+    assert.equal(paperLight.shell, '#f2f2ef');
+    assert.equal(paperLight.tile, '#f8f8f6');
+    assert.equal(paperLight.ctaFg, '#fafaf8');
 });
