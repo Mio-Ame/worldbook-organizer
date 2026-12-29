@@ -148,6 +148,66 @@ export function createEntryView(panel, {
         if (body && card) scrollContentToItem(body, card, { align: 'start', margin: parseFloat(getComputedStyle(body).paddingTop) || 0 });
     }
 
+    function restoreMountedEditors(bodyEl, partial = false) {
+        // Re-attach live accordion editor DOM nodes or rehydrate dirty drafts for re-expanded groups & deleted-entry cards
+        for (const [uid, state] of [..._openEditors.entries()]) {
+            const slot = bodyEl.querySelector(`[data-weg-acc-slot="${cssEsc(uid)}"]`);
+            const row = bodyEl.querySelector(`[data-weg-entry-row="${cssEsc(uid)}"]`);
+            if (slot instanceof HTMLElement) {
+                if (row instanceof HTMLElement) row.classList.add('is-expanded');
+                if (_mountedEditorEls.has(uid)) {
+                    const existingPanel = _mountedEditorEls.get(uid);
+                    slot.appendChild(existingPanel);
+                    syncAccordionPanelPreferences(existingPanel);
+                    updateAccordionPanelChrome(existingPanel, state);
+                } else {
+                    const panelEl = createAccordionPanelShell(uid);
+                    _mountedEditorEls.set(uid, panelEl);
+                    slot.appendChild(panelEl);
+                    if (state.loading) {
+                        renderAccordionLoadingState(panelEl, uid);
+                    } else if (state.error) {
+                        renderAccordionErrorState(panelEl, uid, state.error);
+                    } else {
+                        const entryLoadSeq = state.loadSeq;
+                        try {
+                            const mountFn = typeof mountAccordionForm === 'function' ? mountAccordionForm : mountAccordionFormIntoPanel;
+                            mountFn(panelEl, state, { hydrateFromDraft: true });
+                        } catch (err) {
+                            applyAccordionErrorIfCurrent(
+                                uid,
+                                state,
+                                entryLoadSeq,
+                                err?.message ? `渲染条目编辑器失败：${err.message}` : '渲染条目编辑器失败',
+                                panelEl,
+                            );
+                        }
+                    }
+                }
+            } else if (!partial) {
+                const detachedPanel = _mountedEditorEls.get(uid);
+                if (detachedPanel) {
+                    detachedPanel.remove();
+                    _mountedEditorEls.delete(uid);
+                }
+                if (!state.dirty && !state.externalDeleted) {
+                    _openEditors.delete(uid);
+                }
+            }
+        }
+    }
+
+    function syncCollapseAll(backdrop, collapseTargets) {
+        const collapseAllBtn = backdrop.querySelector('#weg-collapse-all');
+        if (collapseAllBtn instanceof HTMLButtonElement) {
+            const allCollapsed = collapseTargets.every((section) => section.effectiveCollapsed);
+            collapseAllBtn.hidden = collapseTargets.length === 0;
+            collapseAllBtn.querySelector('span').textContent = allCollapsed ? '全部展开' : '全部折叠';
+            syncGroupChevronIcon(collapseAllBtn, !allCollapsed);
+            collapseAllBtn.onclick = () => toggleCollapseAllGroups(collapseTargets.map(({ id }) => id), !allCollapsed);
+        }
+    }
+
     function toggleGroupCollapse(groupId, heading) {
         if (!panel.currentBook) return;
         const settings = getSettings();
@@ -170,11 +230,30 @@ export function createEntryView(panel, {
             collapsed = grp.collapsed;
         }
         if (!filtering) saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
-        // P2-5: toggle the existing card in place when its body is already mounted;
-        // when expanding a card that was initially rendered collapsed (no mounted list/empty body),
-        // render so its entries and any incremental slice/dirty editors are mounted.
         const card = heading?.closest('.weg-group-card');
         if (card instanceof HTMLElement) {
+            const section = panel.navigationSections.find(sec => sec.id === groupId);
+            if (section) section.effectiveCollapsed = collapsed;
+            heading.setAttribute('aria-expanded', String(!collapsed));
+            const backdrop = document.getElementById(MODAL_BACKDROP_ID);
+            if (backdrop) syncCollapseAll(backdrop, panel.navigationSections.filter(sec => sec.canCollapse));
+            // An unavailable section (e.g. a database card) retains the navigation fallback.
+            if (!collapsed && section && !card.querySelector('.weg-entry-list, .weg-group-empty')) {
+                if (section.visibleEntries.length === 0) {
+                    const emptyEl = document.createElement('div');
+                    emptyEl.className = 'weg-group-empty';
+                    emptyEl.textContent = '暂无条目，可通过「多选」或条目菜单移入';
+                    card.appendChild(emptyEl);
+                } else {
+                    const list = document.createElement('div');
+                    list.className = 'weg-entry-list';
+                    const pinned = new Set(bookCfg.pinnedEntryUids || []);
+                    list.innerHTML = section.visibleEntries.map(entry => renderEntryItemHtml(entry, pinned.has(entry.uid))).join('');
+                    card.appendChild(list);
+                    restoreMountedEditors(list, true);
+                }
+                card.querySelector('.weg-badge-dirty')?.remove();
+            }
             const bodies = card.querySelectorAll('.weg-entry-list, .weg-group-empty');
             if (!collapsed && bodies.length === 0) {
                 panel.navigationGroupId = groupId;
@@ -903,52 +982,7 @@ export function createEntryView(panel, {
                 }
             }
 
-            // Re-attach live accordion editor DOM nodes or rehydrate dirty drafts for re-expanded groups & deleted-entry cards
-            for (const [uid, state] of [..._openEditors.entries()]) {
-                const slot = bodyEl.querySelector(`[data-weg-acc-slot="${cssEsc(uid)}"]`);
-                const row = bodyEl.querySelector(`[data-weg-entry-row="${cssEsc(uid)}"]`);
-                if (slot instanceof HTMLElement) {
-                    if (row instanceof HTMLElement) row.classList.add('is-expanded');
-                    if (_mountedEditorEls.has(uid)) {
-                        const existingPanel = _mountedEditorEls.get(uid);
-                        slot.appendChild(existingPanel);
-                        syncAccordionPanelPreferences(existingPanel);
-                        updateAccordionPanelChrome(existingPanel, state);
-                    } else {
-                        const panelEl = createAccordionPanelShell(uid);
-                        _mountedEditorEls.set(uid, panelEl);
-                        slot.appendChild(panelEl);
-                        if (state.loading) {
-                            renderAccordionLoadingState(panelEl, uid);
-                        } else if (state.error) {
-                            renderAccordionErrorState(panelEl, uid, state.error);
-                        } else {
-                            const entryLoadSeq = state.loadSeq;
-                            try {
-                                const mountFn = typeof mountAccordionForm === 'function' ? mountAccordionForm : mountAccordionFormIntoPanel;
-                                mountFn(panelEl, state, { hydrateFromDraft: true });
-                            } catch (err) {
-                                applyAccordionErrorIfCurrent(
-                                    uid,
-                                    state,
-                                    entryLoadSeq,
-                                    err?.message ? `渲染条目编辑器失败：${err.message}` : '渲染条目编辑器失败',
-                                    panelEl,
-                                );
-                            }
-                        }
-                    }
-                } else {
-                    const detachedPanel = _mountedEditorEls.get(uid);
-                    if (detachedPanel) {
-                        detachedPanel.remove();
-                        _mountedEditorEls.delete(uid);
-                    }
-                    if (!state.dirty && !state.externalDeleted) {
-                        _openEditors.delete(uid);
-                    }
-                }
-            }
+            restoreMountedEditors(bodyEl);
         }
 
         for (const check of bodyEl.querySelectorAll('[data-weg-group-mixed]')) check.indeterminate = true;
@@ -962,14 +996,7 @@ export function createEntryView(panel, {
             batchToggle.disabled = panel.loadedSummaries.length === 0 || panel.loadingBook;
             batchToggle.setAttribute('aria-pressed', String(panel.batchMode));
         }
-        const collapseAllBtn = backdrop.querySelector('#weg-collapse-all');
-        if (collapseAllBtn instanceof HTMLButtonElement) {
-            const allCollapsed = collapseTargets.every((section) => section.effectiveCollapsed);
-            collapseAllBtn.hidden = collapseTargets.length === 0;
-            collapseAllBtn.querySelector('span').textContent = allCollapsed ? '全部展开' : '全部折叠';
-            syncGroupChevronIcon(collapseAllBtn, !allCollapsed);
-            collapseAllBtn.onclick = () => toggleCollapseAllGroups(collapseTargets.map(({ id }) => id), !allCollapsed);
-        }
+        syncCollapseAll(backdrop, collapseTargets);
 
         if (panel.batchMode) {
             footerEl.innerHTML = `

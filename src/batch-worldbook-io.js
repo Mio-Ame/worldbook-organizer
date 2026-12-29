@@ -1780,9 +1780,27 @@ export function summarizeExportResultRows(result) {
     };
 }
 
+export async function chooseOversizeExport(confirmDialog, limit, closed) {
+    const split = await confirmDialog({
+        title: '导出体积超过安全建议阈值',
+        message: `已超过 ${limit}，是否自动拆分为多分卷 ZIP？`,
+        confirmText: '自动拆分', cancelText: '不拆分', dismissValue: 'dismiss',
+    });
+    if (closed()) return null;
+    if (split === true) return 'volume';
+    if (split !== false) return null;
+    const single = await confirmDialog({
+        title: '确认导出大文件',
+        message: '仍要导出单个大 ZIP，可能引发移动端卡顿或闪退，是否继续？',
+        confirmText: '继续导出单个大 ZIP', cancelText: '取消', dismissValue: 'dismiss', danger: true,
+    });
+    return !closed() && single === true ? 'single' : null;
+}
+
 export async function exportBatchWorldbooks(bookNames, {
     lowMemory = isLowMemMobile(),
     title = '导出选中世界书',
+    confirmDialog = openConfirmDialog,
     scopeOptions = null,
 } = {}) {
     const allNames = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
@@ -1911,6 +1929,7 @@ export async function exportBatchWorldbooks(bookNames, {
             closed = true;
             activeVolumes = [];
             session?.dispose();
+            session = null;
             cleanupBatchWorldbookExportUrls();
         },
         closeProtection: {
@@ -2036,8 +2055,8 @@ export async function exportBatchWorldbooks(bookNames, {
         const selectedMode = isMultiExport ? mode() : 'single';
         const includeGroupManifest = isMultiExport && Boolean(find('[data-export-include-groups]')?.checked);
         const groupMetadata = includeGroupManifest ? (_callbacks?.getState?.()?.settings || null) : null;
-        session ||= createWorldbookExportSession(activeNames, {
-            mode: selectedMode,
+        const createSession = (mode, allowExceedLimit = false) => createWorldbookExportSession(activeNames, {
+            mode, allowExceedLimit,
             batchSize: readBatchSize(),
             volumeLimitMb: readVolumeLimitMb(),
             compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
@@ -2050,6 +2069,7 @@ export async function exportBatchWorldbooks(bookNames, {
                 return exportWorldbooksSequentially(batch, { ...options, existingNames });
             },
         });
+        session ||= createSession(selectedMode);
         let result;
         try {
             result = await session.next({ onProgress: ({ done, total, currentName }) => {
@@ -2060,39 +2080,19 @@ export async function exportBatchWorldbooks(bookNames, {
             if (closed || !result) return null;
             activeVolumes = result.volumes || [];
             const batchPrefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '';
-            const totalVolBytes = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
-            if (result.exceededLimit && !closed) {
-                const limitLabel = formatBytes(result.limitBytes || (lowMemory ? 24 * 1024 * 1024 : 128 * 1024 * 1024));
-                const useSplit = await showConfirm({
-                    title: '导出体积超过安全建议阈值',
-                    message: `当前所选世界书总体积已超过安全建议阈值（${limitLabel}），在移动端或低内存浏览器中打包单个大 ZIP 可能导致卡顿或闪退。\n\n建议「自动拆分为多分卷 ZIP」，也可以选择「继续导出单个大 ZIP」。`,
-                    confirmText: '自动拆分为多分卷 ZIP（推荐）',
-                    cancelText: '继续导出单个大 ZIP',
-                });
-                if (!closed) {
-                    session?.dispose?.();
-                    session = createWorldbookExportSession(activeNames, {
-                        mode: useSplit ? 'volume' : 'single',
-                        batchSize: readBatchSize(),
-                        volumeLimitMb: readVolumeLimitMb(),
-                        compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
-                        includeGroupManifest,
-                        groupMetadata,
-                        allowExceedLimit: !useSplit,
-                        limits: getBatchIoLimits(lowMemory),
-                        exportBatch: async (batch, options) => {
-                            const existingNames = await fetchWorldbookDirectoryNames();
-                            if (closed) return { blob: null, volumes: [], exported: [], failed: [] };
-                            return exportWorldbooksSequentially(batch, { ...options, existingNames });
-                        },
-                    });
-                    result = await session.next({ onProgress: ({ done, total, currentName }) => {
-                        if (closed) return;
-                        progress.textContent = `正在导出 · ${done}/${total} · ${currentName}`;
-                    } });
-                    if (closed || !result) return null;
-                    activeVolumes = result.volumes || [];
-                }
+            if (result.exceededLimit) {
+                const limitLabel = formatBytes(result.limitBytes || (lowMemory ? 24 : 128) * 1024 * 1024);
+                session.dispose();
+                session = null;
+                activeVolumes = [];
+                const choice = await chooseOversizeExport(confirmDialog, limitLabel, () => closed || !overlay.isConnected);
+                if (!choice || closed || !overlay.isConnected) return null;
+                session = createSession(choice, choice === 'single');
+                result = await session.next({ onProgress: ({ done, total, currentName }) => {
+                    if (!closed) progress.textContent = `正在导出 · ${done}/${total} · ${currentName}`;
+                } });
+                if (closed || !result) return null;
+                activeVolumes = result.volumes || [];
             }
             const totalVolBytesFinal = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
             const resultSummary = summarizeExportResultRows(result);
@@ -2137,10 +2137,17 @@ export async function exportBatchWorldbooks(bookNames, {
             if (!closed) {
                 close.disabled = false;
                 start.disabled = false;
-                start.hidden = !session.hasNext;
-                find('[data-export-next-note]').hidden = !session.hasNext || !activeVolumes.length;
-                if (session.hasNext) {
-                    start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
+                if (!session) {
+                    config.hidden = false;
+                    progress.hidden = true;
+                    start.hidden = false;
+                    updateConfig();
+                } else {
+                    start.hidden = !session.hasNext;
+                    find('[data-export-next-note]').hidden = !session.hasNext || !activeVolumes.length;
+                    if (session.hasNext) {
+                        start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
+                    }
                 }
             }
         }

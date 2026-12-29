@@ -2,6 +2,29 @@
 export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime = globalThis } = {}) {
     const perFrameLimit = Number.isFinite(chunkSize) && chunkSize > 0 ? Math.floor(chunkSize) : 30;
     const pending = new Map();
+    const expansions = new Map();
+    function cancelGroup(id) {
+        pending.delete(id);
+        expansions.get(id)?.reset();
+        expansions.delete(id);
+    }
+
+    function expandGroup(id, books, body, context, renderRows) {
+        cancelGroup(id);
+        const live = () => body.isConnected && body.closest('.wbo-group')?.getAttribute('data-group-id') === id;
+        if (!live()) return;
+        const child = createManagerRowQueue({ firstRows, chunkSize, runtime });
+        expansions.set(id, child);
+        const first = child.partition(id, books, context);
+        const html = renderRows(first, context);
+        if (!live() || expansions.get(id) !== child) return;
+        body.innerHTML = html;
+        if (!child.has(id)) return;
+        body.setAttribute('data-wbo-defer-group', id);
+        body.classList.add('wbo-group-body-deferred');
+        child.schedule(body.parentElement, renderRows, () => live() && expansions.get(id) === child);
+    }
+
     let remaining = firstRows;
     let generation = 0;
     let frame = null;
@@ -15,6 +38,8 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
         if (timer !== null) runtime.clearTimeout?.(timer);
         frame = idle = timer = null;
         pending.clear();
+        for (const child of expansions.values()) child.reset();
+        expansions.clear();
         remaining = firstRows;
     }
 
@@ -26,7 +51,7 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
         return books.slice(0, count);
     }
 
-    function schedule(list, renderRows) {
+    function schedule(list, renderRows, valid = () => true) {
         if (!pending.size) return;
         const token = generation;
         const bodyCache = new Map();
@@ -57,13 +82,15 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
                     bodyCache.delete(id);
                     body = null;
                 }
-                if (!body) {
+                if (!body || !valid() || body.getAttribute('data-wbo-defer-group') !== id) {
                     pending.delete(id);
                     continue;
                 }
                 const batch = spec.books.slice(spec.offset, spec.offset + budget);
                 if (batch.length > 0) {
-                    body.insertAdjacentHTML('beforeend', renderRows(batch, spec.context));
+                    const html = renderRows(batch, spec.context);
+                    if (!valid() || body.isConnected === false || pending.get(id) !== spec) continue;
+                    body.insertAdjacentHTML('beforeend', html);
                     spec.offset += batch.length;
                     budget -= batch.length;
                 }
@@ -80,5 +107,5 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
         queueNext(flush);
     }
 
-    return { reset, partition, schedule, has: id => pending.has(id) };
+    return { reset, partition, schedule, cancelGroup, expandGroup, has: id => pending.has(id) || Boolean(expansions.get(id)?.has(id)) };
 }

@@ -49,6 +49,19 @@ export function createManagerList(panel, {
 }) {
     let batchSelectionSyncGen = 0;
     let batchSelectionSyncFrame = 0;
+    const groupRows = new Map();
+    const searchCollapsed = new Set();
+    let foldSignature;
+    function foldKey(settings) {
+        return JSON.stringify([settings.charGroupCollapsed, settings.currentCharGroupCollapsed,
+            settings.activeGlobalGroupCollapsed, settings.ungroupedCollapsed, settings.pinnedGroupCollapsed,
+            settings.groups.map(g => [g.id, Boolean(g.collapsed)])]);
+    }
+    function clearGroupRows() {
+        groupRows.clear();
+        searchCollapsed.clear();
+        foldSignature = undefined;
+    }
     const _renderedEmptyCustomGroupIds = new Set();
 
     function cancelBatchSelectionDomSync() {
@@ -441,6 +454,7 @@ export function createManagerList(panel, {
         `
             : '';
 
+        groupRows.set(id, { books, embeddedMatchSet });
         const visibleBooks = collapsed ? [] : _managerRowQueue.partition(
             id, books, embeddedMatchSet, deferRows);
         const pendingRows = _managerRowQueue.has(id);
@@ -1109,13 +1123,46 @@ export function createManagerList(panel, {
         panel.syncFloatingGroupManager?.();
     }
 
+    function renderLiveRows(books, embeddedMatchSet) {
+        const activeGlobals = getActiveGlobalWorldSet();
+        const currentEditor = getCurrentEditorWorldName();
+        const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
+        return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
+    }
+
     function scheduleDeferredGroupMaterialization(listEl) {
-        _managerRowQueue.schedule(listEl, (books, embeddedMatchSet) => {
-            const activeGlobals = getActiveGlobalWorldSet();
-            const currentEditor = getCurrentEditorWorldName();
-            const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
-            return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
-        });
+        _managerRowQueue.schedule(listEl, renderLiveRows);
+    }
+
+    function foldGroup(group, id, collapse, settings, searching) {
+        const rows = groupRows.get(id);
+        if (!rows || !group.isConnected) return;
+        if (searching) {
+            if (collapse) searchCollapsed.add(id);
+            else searchCollapsed.delete(id);
+        }
+        foldSignature = foldKey(settings);
+        _managerRowQueue.cancelGroup(id);
+        group.classList.toggle('is-collapsed', collapse);
+        if (collapse) {
+            for (const book of rows.books) {
+                const controller = _activePreviewControllers.get(book.realName);
+                if (!controller) continue;
+                controller.destroy?.();
+                _activePreviewControllers.delete(book.realName);
+            }
+            group.querySelector('.wbo-group-body')?.remove();
+            return;
+        }
+        const body = document.createElement('div');
+        body.className = 'wbo-group-body';
+        group.appendChild(body);
+        if (!rows.books.length) {
+            body.classList.add('wbo-empty-hint');
+            body.textContent = '暂无世界书，可直接拖动世界书到此处';
+        } else {
+            _managerRowQueue.expandGroup(id, rows.books, body, rows.embeddedMatchSet, renderLiveRows);
+        }
     }
 
     /**
@@ -1180,11 +1227,6 @@ export function createManagerList(panel, {
             settings.aliasTitleMode,
             settings.managerBookShortcut,
             Boolean(settings.showCharBooks),
-            Boolean(settings.charGroupCollapsed),
-            Boolean(settings.currentCharGroupCollapsed),
-            Boolean(settings.activeGlobalGroupCollapsed),
-            Boolean(settings.ungroupedCollapsed),
-            Boolean(settings.pinnedGroupCollapsed),
             searchOpts.searchBookName,
             searchOpts.searchCharName,
             Boolean(settings.mgrSearchInEntries),
@@ -1196,16 +1238,19 @@ export function createManagerList(panel, {
                 sec.id,
                 sec.name,
                 sec.color,
-                sec.kind === 'custom' ? Boolean(liveGroupById.get(sec.id)?.collapsed) : false,
                 sec.books.map((b) => `${b.realName}|${b.primaryTitle}|${b.subtitle}|${b.note}|${b.isPinned ? 1 : 0}`).join(','),
             ]),
         ]);
-        if (structSig === panel.lastModalListSig && listEl.childElementCount > 0) {
+        if (!q) searchCollapsed.clear();
+        const folds = foldKey(settings);
+        if (folds === foldSignature && structSig === panel.lastModalListSig && listEl.childElementCount > 0) {
             if (!skipIndicatorSync) {
                 syncEmbeddedPanelIndicators();
             }
             return false;
         }
+        foldSignature = folds;
+        groupRows.clear();
         panel.lastModalListSig = structSig;
         listEl.dataset.wboActiveGlobals = activeGlobalKey;
 
@@ -1429,6 +1474,7 @@ export function createManagerList(panel, {
         const sections = renderSpecs.map((spec) => {
             if (spec.type === 'raw') return spec.html;
             const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;
+            if (q && !spec.isSingleView) spec.collapsed = searchCollapsed.has(spec.id);
             const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed;
             return renderGroupSectionHtml({
                 shortcutAction: settings.managerBookShortcut,
@@ -1485,6 +1531,7 @@ export function createManagerList(panel, {
 
     return {
         bindFloatingManagerTools,
+        clearGroupRows, foldGroup,
         confirmDiscardDirtyPreviewEditors,
         destroyAllPreviewControllers,
         getRenderedGroupBookNames,

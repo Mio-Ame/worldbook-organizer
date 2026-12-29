@@ -2249,6 +2249,7 @@ function openConfirmDialog({
     dismissValue = false,
     mountRoot,
 } = {}) {
+    if (typeof document === 'undefined') return Promise.resolve(dismissValue);
     return new Promise((resolve) => {
         let settled = false;
         let dlgOverlay = null;
@@ -2292,7 +2293,8 @@ function openConfirmDialog({
         dlgOverlay = dlg?.overlay || null;
         const dlgModal = dlg?.modal || null;
         if (!dlgModal) {
-            resolve(false);
+            settled = true;
+            resolve(dismissValue);
             return;
         }
         document.addEventListener('keydown', onEsc, true);
@@ -2308,7 +2310,9 @@ function openConfirmDialog({
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
 function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
+    if (typeof document === 'undefined') return { overlay: null, modal: null };
     const resolvedMountRoot = resolveModalMountRoot(mountRoot);
+    if (!resolvedMountRoot) return { overlay: null, modal: null };
     const stackParent = _subModalStack.at(-1);
     const resolvedParent = parentOverlay instanceof HTMLElement && parentOverlay.isConnected
         ? parentOverlay

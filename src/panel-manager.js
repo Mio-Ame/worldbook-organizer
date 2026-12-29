@@ -151,6 +151,7 @@ const panel = {
 
 const {
     bindFloatingManagerTools,
+    clearGroupRows, foldGroup,
     cancelBatchSelectionDomSync,
     confirmDiscardDirtyPreviewEditors,
     destroyAllPreviewControllers,
@@ -501,6 +502,7 @@ function closeManagerModal() {
     flushHostScrollGuard();
     cancelBatchSelectionDomSync();
     _managerRowQueue.reset();
+    if (typeof clearGroupRows === 'function') clearGroupRows();
     window.removeEventListener(ENTRY_GROUPING_STATE_CHANGED, syncPreviewEntryGrouping);
     _managerMinimized = false;
     // WHY: phones never mount the restore pill, so syncRestorePill cannot release these
@@ -1491,56 +1493,32 @@ function openManagerModal() {
             case 'toggle-group-collapse': {
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('折叠分组'))) return;
                 const gid = target.getAttribute('data-group-id');
-                let willCollapse = false;
-                if (gid === SPECIAL_GROUPS.CHARACTER) {
-                    settings.charGroupCollapsed = !settings.charGroupCollapsed;
-                    willCollapse = settings.charGroupCollapsed;
-                } else if (gid === SPECIAL_GROUPS.UNGROUPED) {
-                    settings.ungroupedCollapsed = !settings.ungroupedCollapsed;
-                    willCollapse = settings.ungroupedCollapsed;
-                } else if (gid === SPECIAL_GROUPS.PINNED) {
-                    settings.pinnedGroupCollapsed = !settings.pinnedGroupCollapsed;
-                    willCollapse = settings.pinnedGroupCollapsed;
-                } else if (gid === CURRENT_CHAR_BOOK_SECTION_ID) {
-                    settings.currentCharGroupCollapsed = !settings.currentCharGroupCollapsed;
-                    willCollapse = settings.currentCharGroupCollapsed;
-                } else if (gid === ACTIVE_GLOBAL_SECTION_ID) {
-                    settings.activeGlobalGroupCollapsed = !settings.activeGlobalGroupCollapsed;
-                    willCollapse = settings.activeGlobalGroupCollapsed;
-                } else {
-                    const grp = settings.groups.find((g) => g.id === gid);
-                    if (grp) {
-                        grp.collapsed = !grp.collapsed;
-                        willCollapse = grp.collapsed;
+                const group = target.closest('.wbo-group');
+                if (!gid || !group?.isConnected) return;
+                const searching = Boolean(_lastRenderedSearchQuery.trim());
+                const collapse = !group.classList.contains('is-collapsed');
+                if (!searching) {
+                    const field = new Map([
+                        [SPECIAL_GROUPS.CHARACTER, 'charGroupCollapsed'],
+                        [SPECIAL_GROUPS.UNGROUPED, 'ungroupedCollapsed'],
+                        [SPECIAL_GROUPS.PINNED, 'pinnedGroupCollapsed'],
+                        [CURRENT_CHAR_BOOK_SECTION_ID, 'currentCharGroupCollapsed'],
+                        [ACTIVE_GLOBAL_SECTION_ID, 'activeGlobalGroupCollapsed'],
+                    ]).get(gid);
+                    if (field) settings[field] = collapse;
+                    else {
+                        const grp = settings.groups.find(g => g.id === gid);
+                        if (!grp) return;
+                        grp.collapsed = collapse;
                     }
                 }
-                let handledInPlace = false;
-                if (willCollapse && gid) {
-                    const listHost = modal.querySelector('#wbo-mgr-groups-list');
-                    const groupEl = listHost?.querySelector(`.wbo-group[data-group-id="${CSS.escape(gid)}"]`);
-                    if (groupEl) {
-                        groupEl.classList.add('is-collapsed');
-                        const toggleBtn = groupEl.querySelector('.wbo-group-toggle[data-action="toggle-group-collapse"]');
-                        if (toggleBtn) {
-                            toggleBtn.setAttribute('aria-expanded', 'false');
-                            const chev = toggleBtn.querySelector('.wbo-chevron');
-                            if (chev) syncChevronIcon(chev, 'right', 'wbo-chevron');
-                        }
-                        const bodyEl = groupEl.querySelector(':scope > .wbo-group-body');
-                        if (bodyEl) bodyEl.remove();
-                        _lastModalListSig = '';
-                        scrollContentToItem(listHost, groupEl);
-                        handledInPlace = true;
-                    }
-                }
-                if (!handledInPlace) {
-                    renderManagerGroupsListOnly();
-                    if (willCollapse && gid) {
-                        const collapsedEl = modal.querySelector(`#wbo-mgr-groups-list .wbo-group[data-group-id="${CSS.escape(gid)}"]`);
-                        if (collapsedEl) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), collapsedEl);
-                    }
-                }
-                await _callbacks.onMutation({ save: true, uiOnly: true });
+                foldGroup(group, gid, collapse, settings, searching);
+                target.setAttribute('aria-expanded', String(!collapse));
+                const chev = target.querySelector('.wbo-chevron');
+                if (chev && collapse) syncChevronIcon(chev, 'right', 'wbo-chevron');
+                else if (chev) syncChevronIcon(chev, 'down', 'wbo-chevron');
+                if (collapse) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), group);
+                if (!searching) await _callbacks.onMutation({ save: true, uiOnly: true });
                 break;
             }
             case 'move-section-up': {

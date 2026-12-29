@@ -5668,7 +5668,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         return `<button type="button" class="wbo-stitch-ie-warn-banner" data-jump-issue="${esc(side)}" data-uid="${esc(entry.uid)}" title="${esc(tip)}">${wboIcon('alert-triangle', 13)}<span>${esc(firstMsg)}${info.issues.length > 1 ? `（共 ${info.issues.length} 处）` : ''} · 点击定位</span></button>`;
     }
 
-    function renderPaneListHtml(side) {
+    function renderPaneListHtml(side, bodyGroupId = null) {
         const isLeft = side === 'left';
         const kind = isLeft ? state.leftKind : state.rightKind;
         const targetName = isLeft ? state.leftTarget : state.rightTarget;
@@ -5815,6 +5815,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ? buildGroupedSectionsForEntries(visible, groupCfg, { hideEmpty: Boolean(query || paneStatusFilter !== 'all' || onlyEnabled) })
             : null;
 
+    if (bodyGroupId !== null) {
+        const group = sections?.find(sec => sec.id === bodyGroupId);
+        return group?.entries.map(renderEntryRowHtml).join('') || '';
+    }
     if (!sections) {
         return visible.map(renderEntryRowHtml).join('');
     }
@@ -6854,14 +6858,22 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const side = groupToggle.getAttribute('data-group-toggle');
                 const gid = groupToggle.getAttribute('data-group-id');
                 const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
-                if (collapsed.has(gid)) collapsed.delete(gid);
-                else collapsed.add(gid);
-                const paneListEl = root.querySelector(`[data-pane-list="${side}"]`);
-                const savedTop = paneListEl ? paneListEl.scrollTop : 0;
-                if (paneListEl) {
-                    paneListEl.innerHTML = renderPaneListHtml(side);
-                    bindPaneListRowEvents(paneListEl);
-                    paneListEl.scrollTop = savedTop;
+                const section = groupToggle.closest('.wbo-stitch-group-sec');
+                if (!section) return;
+                const hidden = !section.classList.contains('is-collapsed');
+                if (hidden) collapsed.add(gid);
+                else collapsed.delete(gid);
+                section.classList.toggle('is-collapsed', hidden);
+                groupToggle.setAttribute('aria-expanded', String(!hidden));
+                groupToggle.querySelector('.wbo-stitch-group-chev').innerHTML =
+                    wboIcon(hidden ? 'chevron-right' : 'chevron-down', 12, { strokeWidth: 2 });
+                section.querySelector('.wbo-stitch-group-body')?.remove();
+                if (!hidden) {
+                    const body = document.createElement('div');
+                    body.className = 'wbo-stitch-group-body';
+                    body.innerHTML = renderPaneListHtml(side, gid);
+                    section.appendChild(body);
+                    bindPaneListRowEvents(body);
                 }
                 const toggleAllBtn = root.querySelector(`[data-toggle-all-groups="${side}"]`);
                 const gcfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
@@ -8985,19 +8997,16 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 pop.style.left = `${Math.round(left)}px`;
                 pop.style.top = `${Math.round(top)}px`;
 
-                const bindOpts = (container) => {
-                    container.querySelectorAll('[data-preset-picker-opt]').forEach((opt) => {
-                        opt.addEventListener('click', () => {
-                            const name = opt.getAttribute('data-preset-name') || '';
-                            state.presetPickerSide = null;
-                            state.presetPickerQuery = '';
-                            cleanupBodyPortals();
-                            if (name) void loadSide(side, name, { explicitKind: 'preset' });
-                            else refreshOpenPortalMenus();
-                        });
-                    });
-                };
-                bindOpts(pop);
+                pop.addEventListener('click', ev => {
+                    const opt = ev.target.closest?.('[data-preset-picker-opt]');
+                    if (!opt || !pop.contains(opt)) return;
+                    const name = opt.getAttribute('data-preset-name') || '';
+                    state.presetPickerSide = null;
+                    state.presetPickerQuery = '';
+                    cleanupBodyPortals();
+                    if (name) void loadSide(side, name, { explicitKind: 'preset' });
+                    else refreshOpenPortalMenus();
+                });
                 const popSearchInp = pop.querySelector(`[data-preset-picker-search="${side}"]`);
                 if (popSearchInp) {
                     let popComposing = false;
@@ -9012,7 +9021,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         listEl.innerHTML = nextList.length === 0
                             ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
                             : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
-                        bindOpts(listEl);
                     };
                     popSearchInp.addEventListener('compositionstart', () => { popComposing = true; });
                     popSearchInp.addEventListener('compositionend', () => { popComposing = false; applyPopPresetFilter(); });
