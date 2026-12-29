@@ -18,6 +18,7 @@ import {
     clearRuntimeBookSnapshots,
     ensureWorldInfoModule,
     getCurrentCharacterPrimaryWorldName,
+    getCurrentEditorWorldName,
     getHostContext,
     getNativeGroupingPreferences,
     getSettings,
@@ -44,7 +45,9 @@ import {
 import { hasEnabledLegacyGrouping, isLegacyGroupingMounted } from './legacy.js';
 import { isEntryGroupingEnabled } from './feature-gate.js';
 import { beginBookSwitchTiming, clearDiagTraces, markBookSwitchEntryMount } from '../diag-trace.js';
+import { createNativeRowSync } from './native-row-sync.js';
 
+let _rowSync = null;
 let _initialized = false;
 let _lifecycleEpoch = 0;
 let _mountJob = null;
@@ -133,6 +136,8 @@ function scheduleChatSaveRouteSync(reason, delayMs) {
 }
 
 function stopNativeEditorObserver() {
+    _rowSync?.dispose();
+    _rowSync = null;
     _nativeMountObserver?.disconnect();
     _nativeMountObserver = null;
     _nativeMountTarget = null;
@@ -157,7 +162,7 @@ function scheduleNativeEntrySync() {
     _mountJob?.();
     const id = setTimeout(() => {
         _mountJob = null;
-        if (_initialized) syncNativeEditorIntegration();
+        if (_initialized && (!_rowSync || _rowSync.ready())) syncNativeEditorIntegration();
     }, NATIVE_ENTRY_SYNC_DEBOUNCE_MS);
     _mountJob = () => clearTimeout(id);
 }
@@ -168,32 +173,19 @@ function startNativeEditorObserver(scheduleSync) {
     const drawer = document.getElementById('WorldInfo');
     const target = drawer?.contains(popup) ? drawer : popup || drawer;
     if (_nativeMountTarget === target) return;
-    _nativeMountObserver?.disconnect();
-    _nativeMountObserver = null;
+    stopNativeEditorObserver();
     _nativeMountTarget = target;
     if (!target) return;
 
-    const nativeParts = '#world_popup, #world_info_pagination, #world_info_pagination select, #world_popup_entries_list, #WIEntryHeaderTitlesPC, .world_entry[uid]';
-    _nativeMountObserver = new MutationObserver((records) => {
-        let entryAdded = false;
-        const changed = records.some((record) => {
-            if (record.target instanceof Element && record.target.closest('.world_entry[uid]')) return false;
-            const addedHit = [...record.addedNodes].some((node) => {
-                if (!(node instanceof Element)) return false;
-                if (node.matches('.world_entry[uid]') || node.querySelector('.world_entry[uid]')) entryAdded = true;
-                return node.matches(nativeParts) || Boolean(node.querySelector(nativeParts));
-            });
-            if (addedHit) return true;
-            return [...record.removedNodes].some((node) =>
-                node instanceof Element && (node.matches(nativeParts) || node.querySelector(nativeParts)),
-            );
-        });
-        if (entryAdded) {
-            const count = document.getElementById('world_popup_entries_list')?.querySelectorAll('.world_entry[uid]').length || 0;
-            markBookSwitchEntryMount(count);
-        }
-        if (changed) scheduleSync();
+    _rowSync = createNativeRowSync({
+        currentBook: getCurrentEditorWorldName,
+        active: () => _initialized && getNativeGroupingPreferences().active,
+        sync: syncNativeEditorIntegration,
+        defer: scheduleSync,
+        cancelDeferred: () => { _mountJob?.(); _mountJob = null; },
+        mounted: markBookSwitchEntryMount,
     });
+    _nativeMountObserver = new MutationObserver(_rowSync.observe);
     _nativeMountObserver.observe(target, { childList: true, subtree: true });
 }
 
@@ -389,6 +381,7 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
 
     const onEditorChange = (event) => {
         if (event.target?.id === 'world_editor_select') {
+            _rowSync?.change();
             beginBookSwitchTiming();
             scheduleNativeEntrySync();
         }

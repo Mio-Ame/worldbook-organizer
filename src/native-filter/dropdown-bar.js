@@ -1,4 +1,6 @@
 /** Dropdown toolbars, labels, geometry and visual snapshots. */
+import { bindExpandButton } from './expand-button.js';
+import { railBounds } from './global-rail-fit.js';
 import { createCharacterFitQueue } from './character-fit.js';
 import {
     ACTIVE_GLOBAL_SECTION_ID,
@@ -373,7 +375,7 @@ function findScrollableListEl(startEl, boundaryEl) {
  * @param {string} [extraClass='']
  * @returns {{ barEl: HTMLDivElement, scrollEl: HTMLDivElement }}
  */
-function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '', { remember = true, expanded = false, namesOnly = false } = {}) {
+function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '', { remember = true, expanded = false, namesOnly = false, onToggle } = {}) {
     const barEl = document.createElement('div');
     barEl.className = `wbo-dd-filter-bar${extraClass ? ` ${extraClass}` : ''}`;
     // Mobile/iOS: tapping a pill blurs the search box, and the host closes the popover on that
@@ -420,7 +422,7 @@ function createDropdownFilterBar(groupItems, activePillGroupId, extraClass = '',
     expandBtn.hidden = true;
     expandBtn.innerHTML = '<i class="wbo-toolbar-chevron" aria-hidden="true"></i>';
     barEl.append(allBtn, divider, scrollEl, expandBtn);
-    const sync = bindDropdownPillsExpansion(scrollEl, expandBtn, { expandedEl: barEl, remember, expanded, persistExpanded: namesOnly });
+    const sync = bindDropdownPillsExpansion(scrollEl, expandBtn, { expandedEl: barEl, remember, expanded, persistExpanded: namesOnly, onToggle });
     return { barEl, scrollEl, dispose: sync.dispose };
 }
 
@@ -480,6 +482,7 @@ function recordDropdownToolbarFrame(bar, phase) {
             : root.dataset.wboInstanceRole || (bar.classList.contains('wbo-foreign-dd-bar') ? 'foreignGlobal' : null);
     if (!role) return;
     const toolbar = readDropdownToolbar(bar, { includeList: false });
+    if (bar.classList.contains('wbo-global-dd-bar')) toolbar.bounds = railBounds(root, root.querySelector('.select2-results__options'));
     const frames = [...(bar._wboToolbarFrames || []), { at: Date.now(), phase, ...toolbar }].slice(-4);
     bar._wboToolbarFrames = frames;
     updateDropdownInstance(role, { instanceId: ensureDropdownInstanceId(root), toolbar, toolbarFrames: frames });
@@ -487,14 +490,11 @@ function recordDropdownToolbarFrame(bar, phase) {
     if (list) scheduleOpenSnapshot(role, { root, bar, list });
 }
 
-function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false } = {}) {
+function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remember = false, sticky = false, expanded = false, persistExpanded = false, onToggle } = {}) {
     if (!pills || !button) return () => {};
     let preferExpanded = expanded || Boolean(remember && _dropdownMemory.pillsExpanded);
     button.hidden = true;
-    let syncRescheduled = false;
-    // 展开态是"我们让 DOM 变宽"的量，必须在单行态下测量；但测量本身会写 class + inline style
-    // （读 scrollWidth 前必须先把按钮移出流）→ 每帧两次强制布局。所以：
-    // 同一个"签名"（子节点数 + 宽度）只测一次，值没变就什么都不写（AGENTS §17 / 卡顿 H2）。
+    let syncRescheduled;
     let lastMeasureSig = '';
     let lastMeasuredOverflow = false;
     const measureOverflow = () => {
@@ -525,7 +525,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         if (pillsState.guardUntil() > Date.now()) {
             // 守卫期内不翻转状态，但**排一次补算**，保证布局稳定后仍能得到正确结果。
             const remain = pillsState.guardUntil() - Date.now();
-            if (!syncRescheduled) { syncRescheduled = true; setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
+            if (!syncRescheduled) { syncRescheduled = setTimeout(() => { syncRescheduled = false; sync(); }, remain + 30); }
             return;
         }
         const overflows = measureOverflow();
@@ -556,14 +556,9 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.preventDefault();
         ev.stopPropagation();
     });
-    button.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (button.hidden) return;
+    const releaseButton = bindExpandButton(button, () => {
         const bar = expandedEl.matches('.wbo-dd-filter-bar') ? expandedEl : button.closest('.wbo-pills-rail');
         recordDropdownToolbarFrame(bar, 'before-toggle');
-        // 立刻切换视觉状态（class + 图标 + aria），不要等 sync：
-        // 之前要等 400ms 守卫结束图标才变，手感上就是"点了半天才反应"（用户 2026-11-30）。
         preferExpanded = !expandedEl.classList.contains('is-expanded');
         if (remember) _dropdownMemory.pillsExpanded = preferExpanded;
         expandedEl.classList.toggle('is-expanded', preferExpanded);
@@ -576,9 +571,11 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         syncIconClass(iconNow, preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down');
         button.closest('[data-wbo-editor-picker]')?._wboRefreshToolbarSurface?.();
         recordDropdownToolbarFrame(bar, 'after-toggle');
+        onToggle?.();
         pillsState.setGuard(400);
         pillsState.schedule(sync);
-    });
+    }, Boolean(onToggle));
+    sync.dispose = () => { releaseButton(); clearTimeout(syncRescheduled); pillsState.dispose(); };
     if (typeof globalThis.ResizeObserver === 'function') {
         // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
         // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
@@ -598,10 +595,11 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         pillsObserver.observe(pills, { childList: true, subtree: true, characterData: true });
         sizeObserver.observe(pills);
         // 显式回收（AGENTS §21）：只靠 RO 回调里"发现节点没了"来断，实测会在每次开合留下 1 个 MO。
+        const cleanup = sync.dispose;
         sync.dispose = () => {
             try { pillsObserver.disconnect(); } catch { /* ignore */ }
             try { sizeObserver.disconnect(); } catch { /* ignore */ }
-            pillsState.dispose();
+            cleanup();
         };
     } else {
         pillsState.schedule(sync);

@@ -76,6 +76,7 @@ import {
     readDropdownGroupFold,
     setDropdownGroupCollapsed,
 } from './fold-state.js';
+import { watchGlobalRail } from './global-rail-fit.js';
 import { applyDesktopResultsFit, capTextBadges } from './picker-height.js';
 import {
     collectRowGeometry,
@@ -350,36 +351,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const sibling = globalSel.nextElementSibling;
     const selectionHost = inst.$container?.[0] || (sibling?.matches('.select2-container') ? sibling : globalSel.parentElement);
     const selectionEl = selectionHost?.querySelector('.select2-selection');
-    let selectionResizeObserver = null;
-    let repositionFrame = null;
-    let repositionTimer = null;
-    if (selectionEl && typeof globalThis.ResizeObserver === 'function') {
-        let lastSelectionHeight = selectionEl.getBoundingClientRect?.().height ?? 0;
-        const scheduleReposition = () => {
-            if (repositionFrame !== null || repositionTimer !== null) return;
-            const run = () => {
-                repositionFrame = null;
-                repositionTimer = null;
-                if (!dropdownEl.isConnected) return;
-                try { inst?.dropdown?._positionDropdown?.(); } catch { /* ignore */ }
-            };
-            if (typeof globalThis.requestAnimationFrame === 'function') {
-                repositionFrame = globalThis.requestAnimationFrame(run);
-            } else {
-                repositionTimer = setTimeout(run, 0);
-            }
-        };
-        selectionResizeObserver = new globalThis.ResizeObserver((entries) => {
-            if (!dropdownEl.isConnected) return;
-            const entry = entries?.at(-1);
-            const nextHeight = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.borderBoxSize?.blockSize
-                ?? selectionEl.getBoundingClientRect?.().height ?? entry?.contentRect?.height ?? lastSelectionHeight;
-            if (Math.abs(nextHeight - lastSelectionHeight) < 1) return;
-            lastSelectionHeight = nextHeight;
-            scheduleReposition();
-        });
-        selectionResizeObserver.observe(selectionEl);
-    }
+    const railFit = watchGlobalRail(dropdownEl, resultsList, selectionEl, inst.dropdown);
     const liveInlineField = () => selectionHost?.querySelector('.select2-selection .select2-search__field') || null;
     // 真机证据（2.35.133 的诊断）：这个框在 SillyTavern 1.19.0 上是一个 textarea 元素
     // （class 为 select2-search__field），不是 input；上一版只认 HTMLInputElement，
@@ -1220,7 +1192,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         barTapAbort = null;
         disposeBar?.();
         barEl?.remove();
-        const built = createDropdownFilterBar(groups, _activeGlobalPillId, 'wbo-global-dd-bar', { namesOnly: true });
+        const built = createDropdownFilterBar(groups, _activeGlobalPillId, 'wbo-global-dd-bar', { namesOnly: true, onToggle: railFit.changed });
         barEl = built.barEl;
         pillScrollEl = built.scrollEl;
         disposeBar = built.dispose;
@@ -1400,6 +1372,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         previousLayout = null;
         globalSel.removeEventListener('change', scheduleMountSync);
         $global.off?.('change.select2.wboKeepInPlace', scheduleMountSync);
+        disposeBar?.();
         if (mountSyncFrame !== null) globalThis.cancelAnimationFrame?.(mountSyncFrame);
         mountSyncFrame = null;
         delete dropdownEl._wboRefreshSurface;
@@ -1407,17 +1380,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         cancelPillScrollRestore();
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
-        selectionResizeObserver?.disconnect();
-        selectionResizeObserver = null;
-        if (repositionFrame !== null) {
-            globalThis.cancelAnimationFrame?.(repositionFrame);
-            repositionFrame = null;
-        }
-        if (repositionTimer !== null) {
-            clearTimeout(repositionTimer);
-            repositionTimer = null;
-        }
-        disposeBar?.();
+        railFit.dispose();
         separateSearch?.removeEventListener('input', onSeparateSearch);
         separateSearch?.removeEventListener('compositionstart', onSeparateCompositionStart);
         separateSearch?.removeEventListener('compositionend', onSeparateCompositionEnd);

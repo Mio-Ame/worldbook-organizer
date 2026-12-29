@@ -41,7 +41,7 @@ async function withNative(device, run) {
             pager.innerHTML = '<select style="height:28px"><option>25</option></select>';
             document.getElementById('world_popup_entries_list').before(pager);
             const style = document.createElement('style');
-            style.textContent = `#world_popup_entries_list{position:fixed;inset:110px 12px 12px;height:auto;max-height:none;overflow:auto}
+            style.textContent = `#WorldInfo #world_popup_entries_list{position:fixed;inset:110px 12px 12px;height:auto;max-height:none;overflow:auto}
                 #world_popup_entries_list>.world_entry{min-height:50px;box-sizing:border-box}
                 .drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;cursor:grab;touch-action:none}`;
             document.head.append(style);
@@ -73,6 +73,52 @@ async function withNative(device, run) {
     }
 }
 
+test('R11 real batches sync once per frame, never mid-drag', async () => {
+    await withNative('desktop', async cdp => {
+        const from = await point(cdp, '.world_entry[uid="2"] .drag-handle');
+        const mouse = (type, buttons) => cdp.send('Input.dispatchMouseEvent', {
+            type, ...from, button: 'left', buttons, clickCount: 1,
+        });
+        await mouse('mousePressed', 1);
+        const during = await cdp.evalFn(async () => {
+            const list = document.getElementById('world_popup_entries_list');
+            const query = list.querySelectorAll.bind(list);
+            window.syncCount = 0;
+            list.querySelectorAll = selector => {
+                if (selector === '.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)') window.syncCount++;
+                return query(selector);
+            };
+            window.batchRows = start => {
+                for (let i = start; i < start + 25; i++) {
+                    const row = document.createElement('div');
+                    row.className = 'world_entry';
+                    row.setAttribute('uid', i);
+                    list.append(row);
+                }
+            };
+            window.batchRows(10);
+            await new Promise(resolve => setTimeout(resolve, 100));
+            return [!!list.querySelector('.weg-native-group-dragging'), window.syncCount];
+        });
+        assert.deepEqual(during, [true, 0]);
+        await mouse('mouseReleased', 0);
+        await waitForCondition(cdp, () => window.syncCount > 0);
+        await settle(cdp);
+        const counts = await cdp.evalFn(async () => {
+            const result = [];
+            for (let i = 0; i < 4; i++) {
+                window.syncCount = 0;
+                window.batchRows(40 + 25 * i);
+                await Promise.resolve();
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                result.push(window.syncCount);
+            }
+            return result;
+        });
+        assert.deepEqual(counts, [1, 1, 1, 1]);
+    });
+});
+
 const point = (cdp, selector, dy = null) => cdp.evalFn((sel, offset) => {
     const rect = document.querySelector(sel).getBoundingClientRect();
     return { x: Math.round(rect.left + rect.width / 2), y: Math.round(offset === null ? rect.top + rect.height / 2 : rect.top + offset) };
@@ -100,8 +146,8 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-pin, .weg-native-group-menu').length), 0,
                 'native headers no longer render a pin or menu');
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelector('.weg-native-group-heading').children].map((child) => child.className)),
-                ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
-                'undo sits left of the count and the switch closes the row');
+                ['weg-native-group-disclosure', 'weg-native-group-count', 'weg-native-group-switch'],
+                'no standalone undo button, and the switch closes the row');
             const before = await getServerState(baseUrl);
 
             await drag(cdp, device, await point(cdp, '.world_entry[uid="2"] .drag-handle'), await point(cdp, '.world_entry[uid="3"]', 45));
@@ -113,7 +159,7 @@ for (const device of ['desktop', 'mobile']) {
                 .map((row) => Number(row.getAttribute('uid')))) === JSON.stringify([0, 4, 1, 3, 2, 5]));
 
             // Hovering a folder body moves the row into that folder.
-            await drag(cdp, device, await point(cdp, '.world_entry[uid="5"] .drag-handle'), await point(cdp, '[data-group-id="a"] .weg-native-group-disclosure'));
+            await drag(cdp, device, await point(cdp, '.world_entry[uid="5"] .drag-handle'), await point(cdp, '.weg-native-group-heading[data-group-id="a"]'));
             await waitForCondition(cdp, () => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生混排拖动书'].assignments['5'] === 'a');
             await settle(cdp);
 

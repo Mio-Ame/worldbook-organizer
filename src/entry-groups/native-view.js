@@ -283,7 +283,7 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
 
 function finishGroupDrag(event) {
     if (!groupDrag || (event && event.pointerId !== groupDrag.pointerId)) return;
-    const { source, pointerId, book, entryUid, drop, frame } = groupDrag;
+    const { source, pointerId, book, entryUid, drop, frame, pendingSync } = groupDrag;
     if (frame) cancelAnimationFrame(frame);
     groupDrag = null;
     source.classList.remove('weg-native-group-dragging');
@@ -292,6 +292,8 @@ function finishGroupDrag(event) {
     if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy && !rowReadOnly.has(source)) {
         void commitNativeEntryMove(book, entryUid, drop);
     }
+    if (event && pendingSync?.list?.isConnected && getCurrentEditorWorldName() === pendingSync.worldName
+        && pendingSync.list === document.getElementById('world_popup_entries_list')) syncNativeEntryGroups(pendingSync.actions);
     scheduleWakeAudit();
 }
 
@@ -707,7 +709,7 @@ function syncStickyBar(list) {
 }
 
 function refreshNativeRows() {
-    if (!decoratedList || !visibleBook) return;
+    if (!decoratedList || !visibleBook || groupDrag) return;
     syncGroupRows(decoratedList, getNativeGroupingState(visibleBook));
     updateNativeLayout();
 }
@@ -935,21 +937,18 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
 export function syncNativeEntryGroups(actions) {
     if (typeof document === 'undefined') return;
     nativeActions = actions;
-    const pagination = document.getElementById('world_info_pagination');
-    const list = document.getElementById('world_popup_entries_list');
-    const worldName = getCurrentEditorWorldName();
-    // Compute once per explicit sync, never normalize all settings on scroll.
-    const state = getNativeGroupingState(worldName);
+    const list = document.getElementById('world_popup_entries_list'), worldName = getCurrentEditorWorldName();
+    // WHY: Defer row mounts and async refreshes until drag ends.
+    if (groupDrag) { groupDrag.pendingSync = { actions, list, worldName }; return; }
     if (visibleBook !== worldName) {
         clearNativeGroupRows();
         visibleBook = worldName;
         collapsedGroups.clear();
         derivedCollapsedGroups.clear();
     }
-
-    const button = document.getElementById(BUTTON_ID);
+    const state = getNativeGroupingState(worldName);
     syncGroupRows(list, state);
-    syncNativeLayout(list, pagination, button);
+    syncNativeLayout(list, document.getElementById('world_info_pagination'), document.getElementById(BUTTON_ID));
     syncNativePinnedEntries(list, worldName, state.config);
 }
 

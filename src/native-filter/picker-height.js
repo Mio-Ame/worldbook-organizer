@@ -1193,7 +1193,7 @@ function installListScrollAffordance(listEl) {
 }
 
 export {
-    applyDesktopResultsFit,
+    applyDesktopResultsFit, applyDropdownHeight,
     applyPickerListCap,
     installListScrollAffordance,
     keepLeadingBareSectionVisible,
