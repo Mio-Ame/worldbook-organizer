@@ -131,6 +131,206 @@ export async function executeDeleteGroups({
     };
 }
 
+const GROUP_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * Strictly validate a 6-digit CSS hex color (`#rrggbb`) to reject invalid strings and prevent CSS injection.
+ * @param {unknown} raw
+ * @returns {string | null}
+ */
+export function parseStrictGroupHexColor(raw) {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!GROUP_HEX_COLOR_RE.test(trimmed)) return null;
+    return trimmed.toLowerCase();
+}
+
+/**
+ * Normalize a group color to a strict 6-digit hex string with a safe palette fallback.
+ * @param {unknown} raw
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function normalizeGroupHexColor(raw, fallback = GROUP_COLOR_PALETTE[0]) {
+    return parseStrictGroupHexColor(raw)
+        || parseStrictGroupHexColor(fallback)
+        || GROUP_COLOR_PALETTE[0];
+}
+
+function isPaletteGroupColor(hex) {
+    const normalized = parseStrictGroupHexColor(hex);
+    if (!normalized) return false;
+    return GROUP_COLOR_PALETTE.some((c) => c.toLowerCase() === normalized);
+}
+
+/**
+ * Render shared group color picker (preset palette swatches + custom color picker + 6-digit HEX input).
+ * @param {{ initialColor?: string, fallbackColor?: string, variant?: 'inline' | 'modal' }} [opts]
+ * @returns {string}
+ */
+export function renderGroupColorPickerHtml({
+    initialColor = '',
+    fallbackColor = GROUP_COLOR_PALETTE[0],
+    variant = 'modal',
+} = {}) {
+    const safeColor = normalizeGroupHexColor(initialColor, fallbackColor);
+    const isCustom = !isPaletteGroupColor(safeColor);
+    const customControlsHtml = `
+        <div class="wbo-group-color-custom-group" data-group-color-custom-group>
+            <label class="wbo-group-color-custom-btn${isCustom ? ' is-selected' : ''}" data-group-color-custom-wrap style="--wbo-group-custom-color:${esc(safeColor)}" title="自定义颜色">
+                <span class="wbo-group-color-custom-dot" aria-hidden="true"></span>
+                <input type="color" class="wbo-group-color-native" spellcheck="false" data-group-color-native value="${esc(safeColor)}" aria-label="自定义分组颜色">
+                <span class="wbo-group-color-custom-text">自定义</span>
+            </label>
+            <input type="text" class="wbo-input wbo-group-color-hex" data-group-color-hex value="${esc(safeColor)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#rrggbb" aria-label="自定义分组颜色十六进制值">
+        </div>
+    `;
+    if (variant === 'inline') {
+        const presetHtml = GROUP_COLOR_PALETTE.map((color, index) => {
+            const selected = color.toLowerCase() === safeColor;
+            return `<button type="button" class="wbo-inline-group-swatch${selected ? ' is-selected' : ''}" data-inline-group-color="${esc(color)}" style="--wbo-inline-group-color:${esc(color)}" role="radio" aria-checked="${selected}" aria-label="颜色 ${index + 1}" title="颜色 ${index + 1}"><span aria-hidden="true"></span></button>`;
+        }).join('');
+        return `
+            <div class="wbo-group-color-picker is-inline" data-group-color-picker>
+                <div class="wbo-inline-group-palette" role="radiogroup" aria-label="分组颜色">
+                    ${presetHtml}
+                </div>
+                ${customControlsHtml}
+            </div>
+        `;
+    }
+    const presetHtml = GROUP_COLOR_PALETTE.map((color) => {
+        const selected = color.toLowerCase() === safeColor;
+        return `<button type="button" class="wbo-swatch${selected ? ' is-selected' : ''}" data-color="${esc(color)}" style="background:${esc(color)}" aria-label="颜色 ${esc(color)}"></button>`;
+    }).join('');
+    return `
+        <div class="wbo-group-color-picker is-modal" data-group-color-picker>
+            <div class="wbo-swatches">${presetHtml}</div>
+            ${customControlsHtml}
+        </div>
+    `;
+}
+
+/**
+ * Bind interactive preset/custom color selection for a shared group color picker root.
+ * @param {HTMLElement | null} root
+ * @param {{ initialColor?: string, fallbackColor?: string }} [opts]
+ * @returns {{ getColor: () => string, isHexInputValid: () => boolean, setColor: (raw: unknown) => boolean }}
+ */
+export function bindGroupColorPicker(root, {
+    initialColor = '',
+    fallbackColor = GROUP_COLOR_PALETTE[0],
+} = {}) {
+    let chosenColor = normalizeGroupHexColor(initialColor, fallbackColor);
+    if (!root) {
+        return {
+            getColor: () => chosenColor,
+            isHexInputValid: () => true,
+            setColor: (raw) => {
+                const parsed = parseStrictGroupHexColor(raw);
+                if (!parsed) return false;
+                chosenColor = parsed;
+                return true;
+            },
+        };
+    }
+
+    const customWrap = root.querySelector('[data-group-color-custom-wrap]');
+    const nativeInput = root.querySelector('[data-group-color-native]');
+    const hexInput = root.querySelector('[data-group-color-hex]');
+
+    const syncVisuals = ({ syncHexText = true } = {}) => {
+        let matchedPreset = false;
+        const presetBtns = root.querySelectorAll('[data-inline-group-color], .wbo-swatch[data-color]');
+        presetBtns.forEach((btn) => {
+            const c = parseStrictGroupHexColor(btn.getAttribute('data-inline-group-color') || btn.getAttribute('data-color') || '');
+            const selected = Boolean(c && c === chosenColor);
+            if (selected) matchedPreset = true;
+            btn.classList.toggle('is-selected', selected);
+            if (btn.hasAttribute('aria-checked')) btn.setAttribute('aria-checked', String(selected));
+        });
+        if (customWrap) {
+            customWrap.classList.toggle('is-selected', !matchedPreset);
+            customWrap.style?.setProperty('--wbo-group-custom-color', chosenColor);
+        }
+        if (nativeInput && nativeInput.value !== chosenColor) {
+            nativeInput.value = chosenColor;
+        }
+        if (syncHexText && hexInput) {
+            hexInput.value = chosenColor;
+            hexInput.classList.remove('is-invalid');
+            hexInput.removeAttribute('aria-invalid');
+        }
+    };
+
+    const setColor = (raw, { syncHexText = true } = {}) => {
+        const parsed = parseStrictGroupHexColor(raw);
+        if (!parsed) return false;
+        chosenColor = parsed;
+        syncVisuals({ syncHexText });
+        return true;
+    };
+
+    root.addEventListener('click', (event) => {
+        const target = event.target;
+        const swatch = target?.closest?.('[data-inline-group-color], .wbo-swatch[data-color]');
+        if (!swatch || !root.contains(swatch)) return;
+        const raw = swatch.getAttribute('data-inline-group-color') || swatch.getAttribute('data-color') || '';
+        setColor(raw, { syncHexText: true });
+    });
+
+    const onNativeColor = () => {
+        if (!nativeInput) return;
+        setColor(nativeInput.value, { syncHexText: true });
+    };
+    nativeInput?.addEventListener('input', onNativeColor);
+    nativeInput?.addEventListener('change', onNativeColor);
+
+    const onHexInput = () => {
+        if (!hexInput) return;
+        const parsed = parseStrictGroupHexColor(hexInput.value);
+        if (parsed) {
+            chosenColor = parsed;
+            hexInput.classList.remove('is-invalid');
+            hexInput.removeAttribute('aria-invalid');
+            syncVisuals({ syncHexText: false });
+        } else {
+            hexInput.classList.add('is-invalid');
+            hexInput.setAttribute('aria-invalid', 'true');
+        }
+    };
+    hexInput?.addEventListener('input', onHexInput);
+    hexInput?.addEventListener('change', () => {
+        if (!hexInput) return;
+        const parsed = parseStrictGroupHexColor(hexInput.value);
+        if (parsed) {
+            setColor(parsed, { syncHexText: true });
+        } else {
+            hexInput.classList.add('is-invalid');
+            hexInput.setAttribute('aria-invalid', 'true');
+        }
+    });
+    hexInput?.addEventListener('blur', () => {
+        if (!hexInput) return;
+        const parsed = parseStrictGroupHexColor(hexInput.value);
+        if (parsed) {
+            setColor(parsed, { syncHexText: true });
+        } else {
+            hexInput.value = chosenColor;
+            hexInput.classList.remove('is-invalid');
+            hexInput.removeAttribute('aria-invalid');
+        }
+    });
+
+    syncVisuals({ syncHexText: true });
+
+    return {
+        getColor: () => chosenColor,
+        isHexInputValid: () => !hexInput || Boolean(parseStrictGroupHexColor(hexInput.value)),
+        setColor,
+    };
+}
+
 export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroupManager }) {
     function openInlineGroupCreateRow(container) {
         if (!(container instanceof HTMLElement) || !_callbacks) return;
@@ -140,7 +340,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             return;
         }
         const { settings } = _callbacks.getState();
-        let chosenColor = GROUP_COLOR_PALETTE[(settings.groups || []).length % GROUP_COLOR_PALETTE.length];
+        const fallbackColor = GROUP_COLOR_PALETTE[(settings.groups || []).length % GROUP_COLOR_PALETTE.length];
         const row = document.createElement('form');
         row.className = 'wbo-inline-group-create';
         row.setAttribute('aria-label', '新建分组');
@@ -150,24 +350,16 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 <button type="submit" class="wbo-btn wbo-btn-primary">创建</button>
                 <button type="button" class="wbo-btn" data-inline-group-cancel>取消</button>
             </div>
-            <div class="wbo-inline-group-palette" role="radiogroup" aria-label="分组颜色">
-                ${GROUP_COLOR_PALETTE.map((color, index) => `<button type="button" class="wbo-inline-group-swatch${color === chosenColor ? ' is-selected' : ''}" data-inline-group-color="${esc(color)}" style="--wbo-inline-group-color:${esc(color)}" role="radio" aria-checked="${color === chosenColor}" aria-label="颜色 ${index + 1}" title="颜色 ${index + 1}"><span aria-hidden="true"></span></button>`).join('')}
-            </div>
+            ${renderGroupColorPickerHtml({ initialColor: fallbackColor, fallbackColor, variant: 'inline' })}
         `;
         const groupBar = container.querySelector('.wbo-mgr-groupbar, .wbo-gm-toolbar');
         if (groupBar?.parentElement === container) groupBar.insertAdjacentElement('afterend', row);
         else container.appendChild(row);
 
         const nameInput = row.querySelector('[data-inline-group-name]');
-        row.querySelector('.wbo-inline-group-palette')?.addEventListener('click', (event) => {
-            const swatch = event.target.closest('[data-inline-group-color]');
-            if (!swatch || !row.contains(swatch)) return;
-            chosenColor = swatch.dataset.inlineGroupColor;
-            row.querySelectorAll('[data-inline-group-color]').forEach((item) => {
-                const selected = item === swatch;
-                item.classList.toggle('is-selected', selected);
-                item.setAttribute('aria-checked', String(selected));
-            });
+        const colorPicker = bindGroupColorPicker(row.querySelector('[data-group-color-picker]'), {
+            initialColor: fallbackColor,
+            fallbackColor,
         });
         row.querySelector('[data-inline-group-cancel]')?.addEventListener('click', () => row.remove());
         row.addEventListener('submit', async (event) => {
@@ -179,6 +371,10 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 if (isDesktopAutoFocusAllowed()) nameInput?.focus({ preventScroll: true });
                 return;
             }
+            if (!colorPicker.isHexInputValid()) {
+                showToast('warning', '请输入有效的 6 位十六进制颜色（如 #6c8ebf）');
+                return;
+            }
             const current = _callbacks.getState().settings;
             const duplicate = (current.groups || []).some((group) => group.name.trim().toLowerCase() === name.toLowerCase());
             if (duplicate) {
@@ -186,6 +382,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 if (isDesktopAutoFocusAllowed()) nameInput?.focus({ preventScroll: true });
                 return;
             }
+            const chosenColor = normalizeGroupHexColor(colorPicker.getColor(), fallbackColor);
             const created = addCustomGroup(current, { name, color: chosenColor });
             if (current.activeFilterGroupId !== SPECIAL_GROUPS.DEFAULT && current.activeFilterGroupId !== SPECIAL_GROUPS.ALL) {
                 current.activeFilterGroupId = created.id;
@@ -985,11 +1182,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         if (!_callbacks) return;
         const { settings, classification } = _callbacks.getState();
         const isEdit = Boolean(group);
-        const initialColor = group?.color || GROUP_COLOR_PALETTE[settings.groups.length % GROUP_COLOR_PALETTE.length];
-
-        const swatches = GROUP_COLOR_PALETTE.map(
-            (c) => `<button type="button" class="wbo-swatch${c === initialColor ? ' is-selected' : ''}" data-color="${c}" style="background:${c}" aria-label="颜色 ${c}"></button>`,
-        ).join('');
+        const fallbackColor = GROUP_COLOR_PALETTE[settings.groups.length % GROUP_COLOR_PALETTE.length];
+        const initialColor = normalizeGroupHexColor(group?.color, fallbackColor);
 
         const {
             currentMemberSet,
@@ -1073,7 +1267,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 </div>
                 <div class="wbo-field">
                     <label class="wbo-label">标识颜色</label>
-                    <div class="wbo-swatches">${swatches}</div>
+                    ${renderGroupColorPickerHtml({ initialColor, fallbackColor, variant: 'modal' })}
                 </div>
                 ${pickSectionHtml}
             </div>
@@ -1094,13 +1288,9 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             },
         );
 
-        let chosenColor = initialColor;
-        modal.querySelectorAll('.wbo-swatch').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                chosenColor = btn.getAttribute('data-color') || initialColor;
-                modal.querySelectorAll('.wbo-swatch').forEach((b) => b.classList.remove('is-selected'));
-                btn.classList.add('is-selected');
-            });
+        const colorPicker = bindGroupColorPicker(modal.querySelector('[data-group-color-picker]'), {
+            initialColor,
+            fallbackColor,
         });
 
         const pickListEl = modal.querySelector('#wbo-group-pick-list');
@@ -1331,6 +1521,12 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 }
                 return;
             }
+
+            if (!colorPicker.isHexInputValid()) {
+                showToast('warning', '请输入有效的 6 位十六进制颜色（如 #6c8ebf）');
+                return;
+            }
+            const chosenColor = normalizeGroupHexColor(colorPicker.getColor(), fallbackColor);
 
             if (isEdit && group) {
                 group.name = name;
