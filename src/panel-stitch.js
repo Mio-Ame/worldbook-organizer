@@ -7372,6 +7372,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         const loadedKind = isLeft ? state.leftKind : state.rightKind;
         const targetName = isLeft ? state.leftTarget : state.rightTarget;
         const isShowingSameKind = browseKind === loadedKind;
+        // WHY: switching the picker in place skips the list render, including its empty hint.
+        if (!targetName && loadedKind !== 'favorites' && !(isLeft ? state.loadingLeft : state.loadingRight)) {
+            const hint = paneEl.querySelector('[data-pane-list] .wbo-empty-state');
+            if (hint) hint.textContent = browseKind === 'preset' ? '请选择预设' : '请选择世界书';
+        }
         const worldList = allWorldNames();
         paneEl.querySelectorAll('[data-kind-switch]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-kind') === browseKind);

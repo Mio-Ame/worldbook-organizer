@@ -972,6 +972,8 @@ test('R52-R56: single interface picker, API scheme row, synced empty state and a
         }, { path: plugin });
         await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-pane="left"] .wbo-empty-state'));
 
+        await waitForCondition(cdp, () => !!document.querySelector('link[data-wbo-workbench-style]')
+            && [...document.querySelectorAll('link[data-wbo-workbench-style]')].every(link => link.sheet));
         // R52: the empty state follows the browsed type, not the last loaded one.
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-stitch-pane="left"] .wbo-empty-state')?.textContent.trim()), '请选择世界书');
         await cdp.clickSelector('[data-kind-switch="left"][data-kind="preset"]', { scroll: false });
@@ -981,6 +983,7 @@ test('R52-R56: single interface picker, API scheme row, synced empty state and a
 
         await cdp.clickSelector('[data-kind-switch="left"][data-kind="worldbook"]', { scroll: false });
         await waitForCondition(cdp, () => !!document.querySelector('[data-target-select="left"]'));
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-pane-list="left"] .wbo-empty-state')?.textContent.trim()), '请选择世界书');
         await cdp.evalFn((name) => {
             const sel = document.querySelector('[data-target-select="left"]');
             sel.value = name;
