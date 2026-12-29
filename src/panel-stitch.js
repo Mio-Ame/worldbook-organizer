@@ -123,6 +123,7 @@ import {
 } from './core/syntax.js';
 import {
     attachGroupedSelectControl,
+    canVirtualizeGroupedSelect,
     closeGroupedSelectControl,
 } from './native-filter.js';
 import { renderStitchInlineActionIcons } from './stitch-entry-footer.js';
@@ -177,6 +178,21 @@ export function loadBookIntoActiveStitchModal(bookName) {
     return _activeStitchBridge.loadWorldbookSmart(String(bookName));
 }
 
+// Compare the full ordered directory: hosts can replace the middle in place.
+export function createStitchDirectory(readNames, compare = compareZhCn) {
+    let previous;
+    let current;
+    return () => {
+        const live = readNames();
+        if (!previous || previous.length !== live.length || live.some((name, i) => previous[i] !== name)) {
+            previous = [...live];
+            current = Object.freeze([...new Set(previous)].sort(compare));
+        }
+        return current;
+    };
+}
+const allWorldNames = createStitchDirectory(getWorldNames);
+
 export function openWorldbookStitchModal({
     leftKind = 'worldbook',
     rightKind = 'worldbook',
@@ -188,7 +204,6 @@ export function openWorldbookStitchModal({
     stack = true,
 } = {}) {
     void loadWorkbenchStyles();
-    const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
     const initialWorlds = allWorldNames();
     const normalizeKind = (k) => (k === 'preset' ? 'preset' : (k === 'favorites' ? 'favorites' : 'worldbook'));
     const session = getStitchSessionStore();
@@ -1270,6 +1285,73 @@ function scheduleDeferredSyntaxScan() {
         } else {
             state.rightRawEntries = entries;
             state.loadingRight = false;
+        }
+    }
+
+    function renderStitchWorldbookOptionsHtml(side, selectedVal, worldList) {
+        const hasSyntheticVirtual = Boolean(selectedVal && isVirtualSide(side) && !worldList.includes(selectedVal));
+        if (canVirtualizeGroupedSelect()) {
+            const activeLabel = hasSyntheticVirtual ? `[临时] ${esc(selectedVal)}` : esc(selectedVal);
+            return `<option value="">选择世界书</option>${selectedVal ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>${activeLabel}</option>` : ''}`;
+        }
+        return `<option value="">选择世界书</option>${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}`;
+    }
+
+    function replaceSelectOptions(sel, nodes) {
+        if (typeof sel.replaceChildren === 'function') {
+            sel.replaceChildren(...nodes);
+            return;
+        }
+        for (const child of [...(sel.childNodes || [])]) child.remove?.();
+        for (const node of nodes) sel.appendChild(node);
+    }
+
+    function ensureNativeWorldbookSelectFallback(sel) {
+        const names = allWorldNames();
+        const selected = sel.value;
+        const existingValues = new Set(Array.from(sel.options).map((o) => o.value));
+        if (names.every((n) => existingValues.has(n))) return;
+        const keep = Array.from(sel.options).filter((opt) => !opt.value || (opt.selected && !names.includes(opt.value)));
+        const fullOpts = names.map((name) => {
+            const opt = document.createElement('option');
+            opt.value = opt.textContent = opt.dataset.wboRealName = name;
+            return opt;
+        });
+        replaceSelectOptions(sel, [...keep, ...fullOpts]);
+        sel.value = selected;
+    }
+
+    function mountStitchWorldbookSelect(sel) {
+        try {
+            attachGroupedSelectControl(sel, {
+                placeholder: '选择世界书',
+                collapseCharByDefault: false,
+                diagnosticRole: 'stitch-picker',
+                candidateSource: allWorldNames,
+            });
+            if (sel.dataset.wboGroupedControl === '1') {
+                attachedSelects.add(sel);
+            } else {
+                ensureNativeWorldbookSelectFallback(sel);
+            }
+        } catch {
+            ensureNativeWorldbookSelectFallback(sel);
+        }
+    }
+
+    async function switchPickerTarget(side, sel) {
+        const requested = sel.value;
+        await loadSide(side, requested);
+        if (disposed || !sel.isConnected || sel.value !== requested) return;
+        const current = side === 'left' ? state.leftTarget : state.rightTarget;
+        if (current !== requested) {
+            sel.value = current || '';
+            if (sel.dataset.wboGroupedControl === '1') {
+                const keep = Array.from(sel.options).filter((opt) => !opt.value || opt.value === sel.value);
+                replaceSelectOptions(sel, keep);
+                sel.value = current || '';
+            }
+            attachedSelects.has(sel) && attachGroupedSelectControl(sel);
         }
     }
 
@@ -6026,12 +6108,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             `;
         } else {
             const selectedVal = isShowingSameKind ? targetName : '';
-            const hasSyntheticVirtual = Boolean(selectedVal && isVirtualSide(side) && !worldList.includes(selectedVal));
             selectorHtml = `
                 <select class="wbo-select wbo-stitch-book-select" data-target-select="${side}" data-target-kind="worldbook" aria-label="选择世界书" title="${esc(selectedVal || '选择世界书')}">
-                    <option value="">选择世界书</option>
-                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}
-                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+                    ${renderStitchWorldbookOptionsHtml(side, selectedVal, worldList)}
                 </select>
             `;
         }
@@ -7221,7 +7300,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         const loadedKind = isLeft ? state.leftKind : state.rightKind;
         const targetName = isLeft ? state.leftTarget : state.rightTarget;
         const isShowingSameKind = browseKind === loadedKind;
-        const worldList = [...new Set([...getWorldNames(), ...((isShowingSameKind && targetName && loadedKind === 'worldbook') ? [targetName] : [])])].sort(compareZhCn);
+        const worldList = allWorldNames();
         paneEl.querySelectorAll('[data-kind-switch]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-kind') === browseKind);
         });
@@ -7244,12 +7323,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             `;
         } else {
             const selectedVal = isShowingSameKind ? targetName : '';
-            const hasSyntheticVirtual = Boolean(selectedVal && isVirtualSide(side) && !worldList.includes(selectedVal));
             selectorHtml = `
                 <select class="wbo-select wbo-stitch-book-select" data-target-select="${side}" data-target-kind="worldbook" aria-label="选择世界书" title="${esc(selectedVal || '选择世界书')}">
-                    <option value="">选择世界书</option>
-                    ${hasSyntheticVirtual ? `<option value="${esc(selectedVal)}" data-wbo-real-name="${esc(selectedVal)}" selected>[临时] ${esc(selectedVal)}</option>` : ''}
-                    ${worldList.map((n) => `<option value="${esc(n)}" data-wbo-real-name="${esc(n)}"${n === selectedVal ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+                    ${renderStitchWorldbookOptionsHtml(side, selectedVal, worldList)}
                 </select>
             `;
         }
@@ -7271,17 +7347,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const s = sel.getAttribute('data-target-select');
             const k = sel.getAttribute('data-target-kind');
             sel.addEventListener('change', () => {
-                loadSide(s, sel.value);
+                void switchPickerTarget(s, sel);
             });
-            if (k === 'worldbook') {
-                try {
-                    attachGroupedSelectControl(sel, {
-                        placeholder: '选择世界书',
-                        collapseCharByDefault: false,
-                        diagnosticRole: 'stitch-picker',
-                    });
-                } catch { /* ignore */ }
-            }
+            if (k === 'worldbook') mountStitchWorldbookSelect(sel);
         });
     }
 
@@ -7335,18 +7403,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const side = sel.getAttribute('data-target-select');
             const kind = sel.getAttribute('data-target-kind');
             sel.addEventListener('change', () => {
-                loadSide(side, sel.value);
+                void switchPickerTarget(side, sel);
             });
-            if (kind === 'worldbook') {
-                try {
-                    attachGroupedSelectControl(sel, {
-                        placeholder: '选择世界书',
-                        collapseCharByDefault: false,
-                        diagnosticRole: 'stitch-picker',
-                    });
-                    attachedSelects.add(sel);
-                } catch { /* fall back to native select */ }
-            }
+            if (kind === 'worldbook') mountStitchWorldbookSelect(sel);
         });
 
         paneEl.querySelectorAll('[data-syntax-panel-toggle]').forEach((btn) => {

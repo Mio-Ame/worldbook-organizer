@@ -81,12 +81,17 @@ export function detachGroupedSelectControl(selectEl) {
         return false;
     }
     control.closePopover();
+    control.restoreOptions?.();
     control.trigger?.remove();
     selectEl.removeEventListener('change', control.syncTriggerText);
     groupedSelectControls.delete(selectEl);
     selectEl.classList.remove('wbo-mobile-select-hidden');
     delete selectEl.dataset.wboGroupedControl;
     return true;
+}
+
+export function canVirtualizeGroupedSelect() {
+    return Boolean(_latestClassification && _latestSettings);
 }
 
 export function attachGroupedSelectControl(
@@ -100,6 +105,7 @@ export function attachGroupedSelectControl(
         prioritizeCharGroup = false,
         placeholder = '--- 未选择 ---',
         bookJump = null,
+        candidateSource = null,
     } = {},
 ) {
     if (!selectEl) return;
@@ -109,7 +115,32 @@ export function attachGroupedSelectControl(
         return;
     }
     if (!_latestClassification || !_latestSettings) return;
-    selectEl.dataset.wboGroupedControl = '1';
+    const directory = !multiple && !selectEl.multiple && !bookJump && !role
+        && diagnosticRole === 'stitch-picker' && selectEl.matches('.wbo-stitch-book-select[data-target-kind="worldbook"]')
+        && typeof candidateSource === 'function' ? candidateSource : null;
+    const makeOption = name => {
+        const opt = document.createElement('option');
+        opt.value = opt.textContent = opt.dataset.wboRealName = name;
+        return opt;
+    };
+    const replaceOptions = (nodes) => {
+        if (typeof selectEl.replaceChildren === 'function') {
+            selectEl.replaceChildren(...nodes);
+            return;
+        }
+        for (const child of [...(selectEl.childNodes || [])]) child.remove?.();
+        for (const node of nodes) selectEl.appendChild(node);
+    };
+    const restoreOptions = () => {
+        if (Object.prototype.hasOwnProperty.call(selectEl, 'value')) {
+            delete selectEl.value;
+        }
+        const selected = selectEl.value;
+        const names = directory();
+        const keep = [...selectEl.options].filter(opt => !opt.value || (opt.selected && !names.includes(opt.value)));
+        replaceOptions([...keep, ...names.map(makeOption)]);
+        selectEl.value = selected;
+    };
     const panelRoot = selectEl.closest('.weg-modal-backdrop');
 
     const trigger = document.createElement('button');
@@ -235,6 +266,7 @@ export function attachGroupedSelectControl(
             currentAvatar,
             prioritizeCharGroup,
             pinSelectedSection: multiple && role !== 'global',
+            candidateSource: directory,
         };
         const grouped = bookJump
             ? buildBookJumpGroups({
@@ -807,7 +839,7 @@ export function attachGroupedSelectControl(
         }
         };
 
-        const fireSelectChange = () => {
+        const fireSelectChange = record => {
             // A NATIVE bubbling change event is the only form every listener sees. jQuery's
             // `.trigger('change')` runs jQuery handlers only and never dispatches a DOM event, so a
             // host that tracks state with `select.addEventListener('change', …)` misses it
@@ -817,6 +849,7 @@ export function attachGroupedSelectControl(
             // too, so dispatching natively covers both cases without double-firing.
             for (const target of [selectEl, liveDialogSelectFor(selectEl)]) {
                 if (!(target instanceof HTMLSelectElement)) continue;
+                if (record) record.changes++;
                 try { target.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* ignore */ }
             }
             syncTriggerText();
@@ -913,7 +946,7 @@ export function attachGroupedSelectControl(
         const dragged = createListScrollGuard(listEl, signal);
         bindControlTaps(document, pillsEl, listEl, activateControl, signal, { targets: groupedPickerTargets, dragged });
 
-        function activateControl(button, action) {
+        function activateControl(button, action, record) {
             if (action === 'pill') return switchPopPill(button);
             if (action === 'toggle') return togglePopSection(button);
             if (action === 'pin') {
@@ -975,10 +1008,16 @@ export function attachGroupedSelectControl(
                         searching: Boolean(searchQuery.trim()),
                     };
                 }
+                if (directory) {
+                    if (!directory().includes(val)) { overlay._wboRefreshBooks(); return; }
+                    // Retain the current option until the pane confirms or rejects the change.
+                    if (![...selectEl.options].some(opt => opt.value === val)) selectEl.appendChild(makeOption(val));
+                }
                 const liveSelect = liveDialogSelectFor(selectEl);
                 if (liveSelect) liveSelect.value = val;
                 selectEl.value = val;
-                fireSelectChange();
+                if (record) Object.assign(record, { connected: selectEl.isConnected, valueMatches: selectEl.value === val });
+                fireSelectChange(record);
                 // Diagnostics only: a host dialog reads this value on confirm. If our write did not
                 // stick (value not in the option list) the host aborts silently — record that fact,
                 // together with whether the element we just wrote to is still in the document.
@@ -1065,10 +1104,52 @@ export function attachGroupedSelectControl(
         openPopover();
     });
 
-    selectEl.insertAdjacentElement('afterend', trigger);
-    mirrorNativeSelectAppearance(selectEl, trigger);
-    selectEl.classList.add('wbo-mobile-select-hidden');
-    selectEl.addEventListener('change', syncTriggerText);
-    groupedSelectControls.set(selectEl, { syncTriggerText, closePopover, trigger, refreshBooks: () => openOverlay?._wboRefreshBooks?.() });
-    syncTriggerText();
+    try {
+        selectEl.insertAdjacentElement('afterend', trigger);
+        mirrorNativeSelectAppearance(selectEl, trigger);
+        syncTriggerText();
+        if (!trigger.parentNode) throw new Error('Picker was not mounted');
+        selectEl.dataset.wboGroupedControl = '1';
+        selectEl.classList.add('wbo-mobile-select-hidden');
+        selectEl.addEventListener('change', syncTriggerText);
+        groupedSelectControls.set(selectEl, { syncTriggerText, closePopover, trigger,
+            restoreOptions: directory ? restoreOptions : null, refreshBooks: () => openOverlay?._wboRefreshBooks?.() });
+        if (directory) {
+            const selected = selectEl.value;
+            const keep = Array.from(selectEl.options).filter(option => !option.value || option.selected);
+            replaceOptions(keep);
+            selectEl.value = selected;
+            let proto = Object.getPrototypeOf(selectEl);
+            let protoValue = null;
+            while (proto && !protoValue) {
+                protoValue = Object.getOwnPropertyDescriptor(proto, 'value');
+                proto = Object.getPrototypeOf(proto);
+            }
+            if (protoValue?.get && protoValue?.set) {
+                Object.defineProperty(selectEl, 'value', {
+                    configurable: true,
+                    get() {
+                        return protoValue.get.call(this);
+                    },
+                    set(next) {
+                        const str = String(next ?? '');
+                        if (str && !Array.from(this.options).some(opt => opt.value === str) && directory().includes(str)) {
+                            this.appendChild(makeOption(str));
+                        }
+                        protoValue.set.call(this, str);
+                    },
+                });
+            }
+        }
+    } catch (error) {
+        if (Object.prototype.hasOwnProperty.call(selectEl, 'value')) {
+            delete selectEl.value;
+        }
+        trigger.remove();
+        selectEl.removeEventListener('change', syncTriggerText);
+        groupedSelectControls.delete(selectEl);
+        selectEl.classList.remove('wbo-mobile-select-hidden');
+        delete selectEl.dataset.wboGroupedControl;
+        throw error;
+    }
 }

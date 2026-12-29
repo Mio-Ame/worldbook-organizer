@@ -151,7 +151,7 @@ const panel = {
 
 const {
     bindFloatingManagerTools,
-    clearGroupRows, foldGroup,
+    clearGroupRows, foldGroup, getCharTitleModeShortLabel,
     cancelBatchSelectionDomSync,
     confirmDiscardDirtyPreviewEditors,
     destroyAllPreviewControllers,
@@ -498,7 +498,19 @@ function wakeHostChatAfterManagerClose(overlay) {
     });
 }
 
+let titleFrame = null;
+let titleFrameIsTimeout = false;
+function commitTitleMode() {
+    if (titleFrame === null) return;
+    if (titleFrameIsTimeout) clearTimeout(titleFrame);
+    else globalThis.cancelAnimationFrame?.(titleFrame);
+    titleFrame = null;
+    titleFrameIsTimeout = false;
+    void _callbacks?.onMutation({ save: true, titleModeOnly: true });
+}
+
 function closeManagerModal() {
+    commitTitleMode();
     flushHostScrollGuard();
     cancelBatchSelectionDomSync();
     _managerRowQueue.reset();
@@ -1967,7 +1979,18 @@ function openManagerModal() {
                 const curIdx = order.indexOf(settings.charBookTitleMode);
                 const nextMode = order[(curIdx + 1) % order.length];
                 settings.charBookTitleMode = nextMode;
-                await _callbacks.onMutation({ save: true });
+                target.querySelector('span').textContent = getCharTitleModeShortLabel(nextMode);
+                _managerRowQueue.reset();
+                document.getElementById('wbo-mobile-picker-overlay')?._wboCancelBookRows?.();
+                if (titleFrame === null) {
+                    if (typeof globalThis.requestAnimationFrame === 'function') {
+                        titleFrameIsTimeout = false;
+                        titleFrame = globalThis.requestAnimationFrame(commitTitleMode);
+                    } else {
+                        titleFrameIsTimeout = true;
+                        titleFrame = setTimeout(commitTitleMode, 0);
+                    }
+                }
                 break;
             }
         }

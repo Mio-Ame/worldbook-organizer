@@ -1,3 +1,4 @@
+import { beginPickerGesture } from './diagnostics.js';
 /**
  * Desktop ordinary Select2 editor worldbook dropdown enhancer
  * (group pill bar, fold controls, scroll anchor restoration, and surface sync).
@@ -1001,6 +1002,33 @@ export function enhanceOpenEditorDropdown() {
         delete resultsList.dataset.wboHeightAction;
     }, isSearching, { protectRelease: true });
 
+    let desktopTrace;
+    const tracePress = e => {
+        desktopTrace = beginPickerGesture('desktop', 'select2');
+        if (desktopTrace) Object.assign(desktopTrace, { x: e.clientX, y: e.clientY,
+            top: resultsList.scrollTop, left: resultsList.scrollLeft });
+    };
+    const traceRelease = e => {
+        const r = desktopTrace;
+        if (!r) return;
+        const hit = document.elementFromPoint?.(e.clientX, e.clientY);
+        Object.assign(r, { up: hit?.closest?.('.select2-results__option') ? 'option' : 'outside',
+            dx: e.clientX - r.x, dy: e.clientY - r.y, top: resultsList.scrollTop - r.top, left: resultsList.scrollLeft - r.left });
+        delete r.x;
+        delete r.y;
+    };
+    const traceChange = event => {
+        if (!desktopTrace) return;
+        desktopTrace.path = event.originalEvent ? 'native' : 'jquery';
+        desktopTrace.connected = selectEl.isConnected;
+        desktopTrace.changes++;
+    };
+    if (isDiagnosticSnapshotEnabled()) {
+        resultsList.addEventListener('pointerdown', tracePress, true);
+        resultsList.addEventListener('pointerup', traceRelease, true);
+        $(selectEl).on?.('change.wboPickerTrace', traceChange);
+    }
+
     // Mirrored rows in the globals block select the real option.
     const onMirrorMouseDown = (ev) => {
         if (ev.target instanceof Element && ev.target.closest('.wbo-s2-pin-btn')) return;
@@ -1379,6 +1407,9 @@ export function enhanceOpenEditorDropdown() {
     }
 
     const cleanup = () => {
+        resultsList.removeEventListener('pointerdown', tracePress, true);
+        resultsList.removeEventListener('pointerup', traceRelease, true);
+        $(selectEl).off?.('change.wboPickerTrace', traceChange);
         delete dropdownEl._wboRefreshSurface;
         scrollOcclusion.dispose();
         releaseSurface();

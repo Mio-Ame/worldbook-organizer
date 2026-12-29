@@ -211,6 +211,7 @@ import {
     groupedSelectControls,
     detachGroupedSelectControl,
     attachGroupedSelectControl,
+    canVirtualizeGroupedSelect,
     closeGroupedSelectControl,
 } from './native-filter/grouped-select-control.js';
 import {
@@ -1971,7 +1972,7 @@ function reconcileEditorEntrypoint(selectEl) {
  * @param {Record<string, any>} settings
  * @param {{ force?: boolean, deferGlobal?: boolean }} [opts]
  */
-export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan } = {}) {
+export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan, deferClosedEditor = false } = {}) {
     setLatestClassification(classification);
     setLatestSettings(settings);
     syncForeignBookJump(_lifecycle?.signal, settings);
@@ -1995,7 +1996,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         } else {
             const generation = pinGeneration;
             applyGlobalWorldSelectFilter(classification, settings);
-            applyEditorWorldSelectFilter(classification, settings, { skipSelectionSync, scan: editorScan });
+            if (!deferClosedEditor) applyEditorWorldSelectFilter(classification, settings, { skipSelectionSync, scan: editorScan });
             if (generation === pinGeneration) {
                 invalidatePinTask();
                 _pinDirtyOnClose = false;
@@ -2010,6 +2011,13 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         setIsApplying(false);
     }
 
+    if (deferClosedEditor) {
+        globalSelectionChangedForEditor();
+        for (const sel of document.querySelectorAll('select[data-wbo-grouped-control="1"]')) {
+            const control = groupedSelectControls.get(sel);
+            if (control?.trigger?.getAttribute('aria-expanded') === 'true') control.refreshBooks?.();
+        }
+    }
     if (deferGlobal) {
         _deferredGlobalTimer = setTimeout(() => {
             _deferredGlobalTimer = null;
@@ -4157,6 +4165,7 @@ export function teardownNativeFilters() {
         document.querySelectorAll('.wbo-charpopup-bar').forEach((el) => el.remove());
         syncMobileEditorTrigger(document.getElementById('world_editor_select'), false);
     } finally {
+        if (_diag.pickerGestures) _diag.pickerGestures = [];
         setLatestClassification(null);
         setLatestSettings(null);
         setIsApplying(false);
@@ -4227,6 +4236,7 @@ export {
     bindDropdownPillsExpansion,
     bindSelect2PinHandlers,
     buildPopupGroupedSections,
+    canVirtualizeGroupedSelect,
     captureMobilePickerSnapshot,
     captureOpenVisualSnapshot,
     cleanupOpenGlobalDropdown,

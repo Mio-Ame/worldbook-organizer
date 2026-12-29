@@ -1,3 +1,5 @@
+import { beginPickerGesture } from './diagnostics.js';
+
 export function createPillRenderer(bar, markup) {
     let signature;
     return (items, active) => {
@@ -129,6 +131,7 @@ const controlKey = (button, field) => JSON.stringify([field, button.dataset[fiel
 // Native clicks and the WKWebView fallback share one action, never a synthetic click.
 export function bindControlTaps(doc, pills, list, activate, signal, {
     targets = editorTargets, key = controlKey, dragged = () => false, scrollBox = pills, restore,
+    trace = (action) => beginPickerGesture(targets === groupedPickerTargets ? 'shared' : 'mobile', action),
 } = {}) {
     const control = el => {
         for (const [action, selector, field] of targets) {
@@ -139,12 +142,19 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         }
     };
     let tap, timer, completed;
-    const cancel = () => { clearTimeout(timer); if (tap) restore?.clear(); tap = null; };
+    const cancel = (reason = 'superseded') => {
+        clearTimeout(timer);
+        if (tap) {
+            if (tap.record && reason) tap.record.cancel = typeof reason === 'string' ? reason : reason.type;
+            restore?.clear();
+        }
+        tap = null;
+    };
     const pointers = new Set();
     const listen = (el, type, fn) => el?.addEventListener(type, fn, { signal, capture: true, passive: true });
     signal.addEventListener('abort', cancel, { once: true });
     listen(doc, 'pointerdown', e => {
-        cancel();
+        cancel(pointers.size ? 'multitouch' : 'superseded');
         if (e.pointerType !== 'touch') { restore?.clear(); completed = null; return; }
         if (completed?.id === e.pointerId) completed = null;
         pointers.add(e.pointerId);
@@ -153,32 +163,42 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         if (!hit) return restore?.clear();
         const { button, box, field, action } = hit;
         const scroller = action === 'pill' ? (scrollBox || box) : box;
-        tap = { ...hit, scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
+        tap = { ...hit, record: trace?.(action), scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
             left: scroller.scrollLeft, top: scroller.scrollTop, start: Date.now() };
         restore?.start(tap);
     });
-    const valid = t => !signal.aborted && t.button.isConnected && !t.button.disabled && t.box.contains(t.button)
-        && key(t.button, t.field) === t.key && !scrolled(t.scrollBox, t) && (t.box !== list || !dragged(t.id));
+    const invalid = t => signal.aborted ? 'abort' : !t.button.isConnected ? 'detached'
+        : t.button.disabled ? 'disabled' : !t.box.contains(t.button) || key(t.button, t.field) !== t.key ? 'replaced'
+        : scrolled(t.scrollBox, t) ? 'scroll' : t.box === list && dragged(t.id) ? 'drag' : '';
     listen(doc, 'pointermove', e => {
-        if (tap && tap.id === e.pointerId && (moved(tap, e) || !valid(tap))) cancel();
+        if (tap && tap.id === e.pointerId) {
+            const reason = moved(tap, e) ? 'motion' : invalid(tap);
+            if (reason) cancel(reason);
+        }
     });
-    listen(doc, 'pointercancel', e => { pointers.delete(e.pointerId); cancel(); });
+    listen(doc, 'pointercancel', e => { pointers.delete(e.pointerId); cancel('pointercancel'); });
     listen(doc, 'lostpointercapture', e => {
         // Implicit capture is normally released just AFTER pointerup.
-        if (pointers.delete(e.pointerId) && tap?.id === e.pointerId) cancel();
+        if (pointers.delete(e.pointerId) && tap?.id === e.pointerId) cancel('capture');
     });
     listen(doc, 'contextmenu', cancel);
     listen(doc, 'pointerup', e => {
         const t = tap;
         if (!pointers.delete(e.pointerId) || !t || t.id !== e.pointerId) return;
-        if (e.pointerType !== 'touch' || e.isPrimary === false || moved(t, e) || Date.now() - t.start >= 450 || !valid(t)
-            || control(doc.elementFromPoint?.(e.clientX, e.clientY))?.button !== t.button) return cancel();
+        const reason = e.pointerType !== 'touch' || e.isPrimary === false ? 'pointer'
+            : moved(t, e) ? 'motion' : Date.now() - t.start >= 450 ? 'duration' : invalid(t);
+        const hit = (!reason || t.record) && control(doc.elementFromPoint?.(e.clientX, e.clientY));
+        if (t.record) Object.assign(t.record, { up: hit?.action || 'outside', same: hit?.button === t.button,
+            dx: e.clientX - t.x, dy: e.clientY - t.y, top: t.scrollBox.scrollTop - t.top, left: t.scrollBox.scrollLeft - t.left });
+        if (reason || hit?.button !== t.button) return cancel(reason || 'hit');
         timer = setTimeout(() => {
-            cancel();
-            if (!valid(t)) return;
+            cancel(null);
+            const why = invalid(t);
+            if (why) { if (t.record) t.record.cancel = why; return; }
+            if (t.record) t.record.path = '80ms';
             completed = { key: t.key, id: t.id, until: Date.now() + 700 };
             const generation = teardownGeneration;
-            activate(t.button, t.action);
+            activate(t.button, t.action, t.record);
             if (generation === teardownGeneration && (signal.aborted || !t.button.isConnected)) guardDismissedTap(doc, t);
         }, 80);
     });
@@ -196,13 +216,18 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             completed = null;
             return;
         }
-        cancel();
+        const record = tap?.button === button ? tap.record : trace?.(action);
+        cancel(tap?.button === button ? null : 'different-click');
         completed = null;
-        if (box === list && (id || e.detail !== 0) && dragged(id)) return;
-        activate(button, action);
+        if (box === list && (id || e.detail !== 0) && dragged(id)) {
+            if (record) record.cancel = 'drag';
+            return;
+        }
+        if (record) record.path = 'click';
+        activate(button, action, record);
     };
     for (const box of new Set([scrollBox || pills, list])) {
-        listen(box, 'scroll', e => { if (tap?.scrollBox === e.target && !restore?.restored(e)) cancel(); });
+        listen(box, 'scroll', e => { if (tap?.scrollBox === e.target && !restore?.restored(e)) cancel('scroll'); });
     }
     for (const box of new Set([pills, list])) {
         box?.addEventListener('click', click, { signal });

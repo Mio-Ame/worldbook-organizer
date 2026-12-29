@@ -1531,7 +1531,7 @@ export function createManagerList(panel, {
 
     return {
         bindFloatingManagerTools,
-        clearGroupRows, foldGroup,
+        clearGroupRows, foldGroup, getCharTitleModeShortLabel,
         confirmDiscardDirtyPreviewEditors,
         destroyAllPreviewControllers,
         getRenderedGroupBookNames,

@@ -1403,9 +1403,11 @@ const _popupGroupedCache = new WeakMap();
 
 function buildPopupGroupedSections(
     selectEl,
-    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null } = {},
+    { currentAvatar = null, prioritizeCharGroup = false, pinSelectedSection = false, nameFromValue = false, preserveNames = null, candidateSource = null } = {},
 ) {
-    const opts = selectEl.options || selectEl.querySelectorAll('option');
+    const directory = candidateSource?.();
+    const opts = directory || selectEl.options || selectEl.querySelectorAll('option');
+    const selectedValue = selectEl.value;
     const optLen = opts.length;
     const firstOpt = optLen > 0 ? opts[0] : null;
     const lastOpt = optLen > 0 ? opts[optLen - 1] : null;
@@ -1415,7 +1417,7 @@ function buildPopupGroupedSections(
         : '';
     if (cacheable) {
         const cached = _popupGroupedCache.get(selectEl);
-        if (cached && cached.cls === _latestClassification && cached.key === cacheKey) {
+        if (cached && cached.cls === _latestClassification && cached.directory === directory && cached.key === cacheKey) {
             return cached.result;
         }
     }
@@ -1424,7 +1426,7 @@ function buildPopupGroupedSections(
     const byName = _latestClassification?.byName;
     const showChar = Boolean(_latestSettings?.showCharBooks);
     for (let i = 0; i < optLen; i++) {
-        const opt = opts[i];
+        const opt = directory ? { value: opts[i], textContent: opts[i], selected: opts[i] === selectedValue } : opts[i];
         if (!opt || opt.value === '') continue;
         // WHY: Current-role and active-global workbench books must survive this filter before promotion.
         const hiddenOrdinaryChar = !opt.selected && !showChar
@@ -1578,7 +1580,7 @@ function buildPopupGroupedSections(
 
     const result = { bareBooks, sections, optByRealName };
     if (cacheable) {
-        _popupGroupedCache.set(selectEl, { cls: _latestClassification, key: cacheKey, result });
+        _popupGroupedCache.set(selectEl, { cls: _latestClassification, key: cacheKey, directory, result });
     }
     return result;
 }

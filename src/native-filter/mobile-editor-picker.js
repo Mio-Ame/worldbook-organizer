@@ -1,3 +1,4 @@
+import { beginPickerGesture } from './diagnostics.js';
 /**
  * Mobile ordinary editor worldbook picker sheet (two-stage chunked row rendering,
  * pill bar horizontal scroll memory, fold persistence, and R16 height cap).
@@ -491,6 +492,7 @@ export function openMobileEditorPickerSheet() {
         }
         paintAllFrame = null;
         overlay._wboRefreshBooks = null;
+        overlay._wboCancelBookRows = null;
         popover._wboRefreshSurface = null;
         releasePopoverSurface();
     };
@@ -1016,14 +1018,17 @@ export function openMobileEditorPickerSheet() {
         syncCharacterFitPause();
     };
 
-    const selectOptionValue = (val) => {
+    const selectOptionValue = (val, record) => {
         saveViewScrollNow();
         const ticket = {};
         pendingSelection.set(selectEl, ticket);
+        if (record) record.ticket = 'issued';
         selectEl.value = val;
         syncMobileEditorTriggerLabel();
         closePicker();
         const triggerHostChange = () => {
+            if (record) Object.assign(record, { ticket: pendingSelection.get(selectEl) === ticket ? 'current' : 'stale',
+                connected: selectEl.isConnected, valueMatches: selectEl.value === val });
             if (pendingSelection.get(selectEl) !== ticket) return;
             pendingSelection.delete(selectEl);
             if (!selectEl.isConnected) return;
@@ -1032,6 +1037,7 @@ export function openMobileEditorPickerSheet() {
                 return;
             }
             const $ = globalThis.jQuery;
+            if (record) record.changes++;
             if ($) {
                 $(selectEl).trigger('change');
             } else {
@@ -1048,12 +1054,12 @@ export function openMobileEditorPickerSheet() {
     popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
 
     const dragged = createListScrollGuard(listEl, hostDialogLifecycle.signal, scroll);
-    bindControlTaps(document, pillsEl, listEl, (button, action) => {
+    bindControlTaps(document, pillsEl, listEl, (button, action, record) => {
         if (action === 'pin') togglePin(button);
-        else if (action === 'val') selectBook(button);
+        else if (action === 'val') selectBook(button, record);
         else if (action === 'toggle') toggleSection(button);
         else if (action === 'pill') switchPill(button);
-    }, hostDialogLifecycle.signal, { dragged, restore: scroll });
+    }, hostDialogLifecycle.signal, { dragged, restore: scroll, trace: action => beginPickerGesture('mobile', action) });
 
     function switchPill(btn) {
         saveViewScrollNow();
@@ -1270,11 +1276,12 @@ export function openMobileEditorPickerSheet() {
         }
     }
 
-    function selectBook(rowBtn) {
+    function selectBook(rowBtn, record) {
         const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
         let val = rowBtn.getAttribute('data-mp-val') ?? '';
         if (realName) {
             const liveMap = getLiveWorldIndexMap();
+            if (record) record.mapping = !liveMap.size ? 'fallback' : liveMap.has(realName) ? 'live' : 'missing';
             if (liveMap.size > 0 && !liveMap.has(realName)) {
                 setCurrentlyEditingWorld(null);
                 setPendingClearedEditingWorld(false);
@@ -1305,7 +1312,8 @@ export function openMobileEditorPickerSheet() {
             }
         }
         if (val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
-        selectOptionValue(val);
+        if (record) record.attached = Array.from(selectEl.options).some(opt => opt.value === val);
+        selectOptionValue(val, record);
     }
 
     if (searchInput instanceof HTMLInputElement) {
@@ -1339,6 +1347,11 @@ export function openMobileEditorPickerSheet() {
         });
     }
 
+    overlay._wboCancelBookRows = () => {
+        characterFits?.cancel();
+        rows?.cancel();
+        cancelSectionRowQueues();
+    };
     overlay._wboRefreshBooks = () => {
         readPickerBooks();
         if (![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)

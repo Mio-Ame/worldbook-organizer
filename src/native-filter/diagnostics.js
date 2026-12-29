@@ -30,6 +30,16 @@ import { _foreignGroupingStats } from './foreign-grouper.js';
 import { readCrumbs } from '../core/crumbs.js';
 import { getEffectiveHiddenGroupIds } from '../core.js';
 
+let pickerSequence = 0;
+export function beginPickerGesture(entry, action) {
+    if (!(_diag.snapshotCaptureEnabled || _latestSettings?.diagnosticMode || globalThis.__WBO_DIAG_CAPTURE__)) return;
+    const record = { id: ++pickerSequence, entry, action, changes: 0, host: 'unknown' };
+    const history = _diag.pickerGestures ??= [];
+    history.push(record);
+    if (history.length > 16) history.shift();
+    return record;
+}
+
 function diagPathLength(event) {
     try {
         return typeof event?.composedPath === 'function' ? event.composedPath().length : -1;
@@ -1380,7 +1390,7 @@ export function collectNativeEntryDiagnostics() {
                 return `${id}:${label}${insideList ? '' : ':outside'}`;
             });
     });
-    section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; });
+    section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; result.pickerGestures = _diag.pickerGestures || []; });
     // 第三方世界书优化会把全局下拉整个接管（自有 DOM，不再走 Select2）。分组不显示就是从那来的。
     // 这里只记录**结构**（标签、类名、行数、行文本长度），不记录任何书名，够写适配器用。
     section('foreignWorldbook', () => {

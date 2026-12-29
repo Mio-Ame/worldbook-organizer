@@ -196,6 +196,7 @@ const SEGMENTED_ITEM_SELECTOR = ':scope > button:not([hidden])';
  * @returns {{ sync: () => void, destroy: () => void }}
  */
 export function attachSlidingIndicator(trackEl, {
+    batch = null,
     itemSelector = SEGMENTED_ITEM_SELECTOR,
     activeSelector = '.is-active, [aria-selected="true"], [aria-pressed="true"]',
 } = {}) {
@@ -220,9 +221,10 @@ export function attachSlidingIndicator(trackEl, {
     let rafId = 0;
     let mounted = false;
 
-    const measureAndPlace = () => {
+    const measureAndPlace = (writes = null) => {
+        const place = fn => Array.isArray(writes) ? writes.push(fn) : fn();
         rafId = 0;
-        if (!trackEl.isConnected) return;
+        if (!trackEl.isConnected || trackEl.closest?.('[data-settings-pane][hidden]')) return;
         let items = [];
         try {
             items = [...trackEl.querySelectorAll(itemSelector)];
@@ -231,40 +233,41 @@ export function attachSlidingIndicator(trackEl, {
         }
         const active = items.find((el) => el.matches?.(activeSelector) || el.classList?.contains('is-active'));
         if (!(active instanceof HTMLElement)) {
-            trackEl.classList.remove('has-seg-indicator');
-            indicator.style.opacity = '0';
+            place(() => { trackEl.classList.remove('has-seg-indicator'); indicator.style.opacity = '0'; });
             return;
         }
         const width = active.offsetWidth || 0;
         const height = active.offsetHeight || 0;
         if (width <= 0 || height <= 0) {
             // Mock DOM or hidden pane: keep native active styling visible without empty thumb.
-            trackEl.classList.remove('has-seg-indicator');
-            indicator.style.opacity = '0';
+            place(() => { trackEl.classList.remove('has-seg-indicator'); indicator.style.opacity = '0'; });
             return;
         }
         const x = active.offsetLeft || 0;
         const y = active.offsetTop || 0;
-        if (!mounted) {
-            indicator.style.transition = 'none';
-        }
-        indicator.style.width = `${Math.round(width)}px`;
-        indicator.style.height = `${Math.round(height)}px`;
-        indicator.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-        indicator.style.opacity = '1';
-        trackEl.classList.add('has-seg-indicator');
-        if (!mounted) {
-            mounted = true;
-            // Re-enable CSS transition after initial paint so opening a modal never flies from x=0.
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(() => { indicator.style.transition = ''; });
-            } else {
-                indicator.style.transition = '';
+        place(() => {
+            if (!mounted) {
+                indicator.style.transition = 'none';
             }
-        }
+            indicator.style.width = `${Math.round(width)}px`;
+            indicator.style.height = `${Math.round(height)}px`;
+            indicator.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+            indicator.style.opacity = '1';
+            trackEl.classList.add('has-seg-indicator');
+            if (!mounted) {
+                mounted = true;
+                // Re-enable CSS transition after initial paint so opening a modal never flies from x=0.
+                if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => { indicator.style.transition = ''; });
+                } else {
+                    indicator.style.transition = '';
+                }
+            }
+        });
     };
 
     const scheduleSync = () => {
+        if (batch) { batch.schedule(measureAndPlace); return; }
         if (rafId) return;
         if (typeof requestAnimationFrame === 'function') {
             rafId = requestAnimationFrame(measureAndPlace);
@@ -295,7 +298,7 @@ export function attachSlidingIndicator(trackEl, {
     const onResize = () => scheduleSync();
     globalThis.addEventListener?.('resize', onResize, { passive: true });
 
-    measureAndPlace();
+    if (!batch) measureAndPlace();
     scheduleSync();
 
     const api = {
@@ -322,6 +325,43 @@ export function attachSlidingIndicator(trackEl, {
 export function bindSegmentedTracks(rootEl) {
     if (!rootEl?.querySelectorAll) return { syncAll: () => {}, destroy: () => {} };
     const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
+    if (rootEl.querySelector?.('[data-settings-pane]')) {
+        const scheduleFrame = typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame
+            : (fn) => setTimeout(fn, 0);
+        const cancelFrame = typeof cancelAnimationFrame === 'function'
+            ? cancelAnimationFrame
+            : clearTimeout;
+        const pending = new Set();
+        let frame = null;
+        const flush = () => {
+            frame = null;
+            const writes = [];
+            for (const measure of pending) measure(writes);
+            pending.clear();
+            for (const write of writes) write();
+        };
+        const batch = { schedule(measure) {
+            pending.add(measure);
+            if (frame === null) frame = scheduleFrame(flush);
+        } };
+        const bound = new Map();
+        const syncAll = () => {
+            for (const el of tracks) {
+                if (el.closest('[data-settings-pane][hidden]')) continue;
+                if (!bound.has(el)) bound.set(el, attachSlidingIndicator(el, { batch }));
+                else bound.get(el).sync();
+            }
+        };
+        rootEl._wboVisibleTracks = syncAll;
+        syncAll();
+        return { syncAll, destroy() {
+            delete rootEl._wboVisibleTracks;
+            if (frame !== null) cancelFrame(frame);
+            pending.clear();
+            for (const api of bound.values()) api.destroy();
+        } };
+    }
     const apis = tracks.map((el) => attachSlidingIndicator(el));
     return {
         syncAll: () => { apis.forEach((a) => a.sync()); },
@@ -337,7 +377,9 @@ export function bindSegmentedTracks(rootEl) {
 export function syncSegmentedTracks(rootEl) {
     if (!rootEl?.querySelectorAll) return;
     const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
+    if (rootEl._wboVisibleTracks) return rootEl._wboVisibleTracks();
     for (const el of tracks) {
+        if (el.closest?.('[data-settings-pane][hidden]')) continue;
         if (el._wboSlidingApi) {
             el._wboSlidingApi.sync();
         } else {

@@ -635,7 +635,7 @@ async function setEntryGroupingEnabled(enabled) {
     return true;
 }
 
-function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}) {
+function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}, titleModeOnly = false) {
     if (_disabled) return;
     invalidatePrimaryGlobalChange();
     _classificationInputs = null;
@@ -708,7 +708,8 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         }
     }
 
-    if (!skipNativeFilters) applyAllNativeWorldFilters(_classification, settings, { deferGlobal });
+    if (titleModeOnly) applyAllNativeWorldFilters(_classification, settings, { deferClosedEditor: true });
+    else if (!skipNativeFilters) applyAllNativeWorldFilters(_classification, settings, { deferGlobal });
     renderEmbeddedPanel({ backgroundCatchUp });
     if (importedMovedCount > 0) showToast('success', `已按标题将 ${importedMovedCount} 本导入世界书归组`);
 
@@ -1029,7 +1030,7 @@ async function init() {
             bindingMap: _bindingMap,
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
-        onMutation: async ({ save = true, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
+        onMutation: async ({ save = true, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             invalidatePrimaryGlobalChange();
             if (uiOnly) {
                 if (_autoScanSignal && getSettings().autoScanNewCharacters === false) cancelBackgroundScan();
@@ -1061,7 +1062,7 @@ async function init() {
                 applyCharToggleFastPath({ save });
                 return;
             }
-            recomputeAndRender({ save });
+            recomputeAndRender({ save }, titleModeOnly);
         },
         onRescan: performManualRescan,
         onEntryGroupingToggle: setEntryGroupingEnabled,
