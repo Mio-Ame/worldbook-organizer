@@ -10,6 +10,7 @@ const NATIVE_COLUMNS = new Map([
 
 let nativeLayout = null;
 let promotedTitleHeader = null;
+let cachedColumnGeometry = null;
 
 export function ensureNativeTitleHeader(list) {
     if (promotedTitleHeader && promotedTitleHeader.list !== list) restoreNativeTitleHeader();
@@ -75,7 +76,7 @@ export function syncNativeLayout(list, pagination, button) {
         nativeLayout.update();
         return;
     }
-    clearNativeLayout();
+    clearNativeLayout({ keepGeometryCache: cachedColumnGeometry?.list === list });
     const row = findVisibleMeasureRow(list);
     if (!list && (!sizeControl || !button)) return;
 
@@ -123,6 +124,7 @@ export function syncNativeLayout(list, pagination, button) {
         const hasEntries = Boolean(list?.querySelector('.world_entry[uid]'));
         if (heading && !hasEntries) {
             // An empty book must fall back to the native header layout instead of applying stale measured columns.
+            cachedColumnGeometry = null;
             clearNativeColumnAlignment(heading);
         }
         // A fully folded list has no measurable entry controls. Keep only real, previously measured column geometry.
@@ -140,14 +142,40 @@ export function syncNativeLayout(list, pagination, button) {
                     : replacement?.matches('.select2-container, .gr-select2-display') ? replacement : null;
                 return [label, visible?.getBoundingClientRect()];
             });
+            const snapshot = new Map();
             for (const [label, rect] of geometry) {
+                const key = label.getAttribute('data-i18n') || '';
                 if (rect?.width) label.removeAttribute('data-weg-column-hidden');
                 else if (!label.hasAttribute('data-weg-column-hidden')) label.setAttribute('data-weg-column-hidden', '');
-                if (!rect?.width) continue;
+                if (!rect?.width) {
+                    if (key) snapshot.set(key, { hidden: true, center: '', width: '' });
+                    continue;
+                }
                 measuredColumn = true;
                 const { left, width } = rect;
-                setVar(label, '--weg-native-column-center', `${(left + width / 2 - headerLeft) / scale - border}px`);
-                setVar(label, '--weg-native-column-width', `${width / scale}px`);
+                const centerVal = `${(left + width / 2 - headerLeft) / scale - border}px`;
+                const widthVal = `${width / scale}px`;
+                setVar(label, '--weg-native-column-center', centerVal);
+                setVar(label, '--weg-native-column-width', widthVal);
+                if (key) snapshot.set(key, { hidden: false, center: centerVal, width: widthVal });
+            }
+            if (measuredColumn && list && list.clientWidth > 0) {
+                cachedColumnGeometry = { list, clientWidth: list.clientWidth, columns: snapshot };
+            }
+        } else if (heading && hasEntries && !hasMeasuredNativeColumns(heading)
+            && cachedColumnGeometry?.list === list
+            && list.clientWidth > 0 && cachedColumnGeometry.clientWidth === list.clientWidth) {
+            for (const label of [...(heading.children || [])]) {
+                const key = label.getAttribute('data-i18n') || '';
+                const entry = cachedColumnGeometry.columns.get(key);
+                if (!entry) continue;
+                if (entry.hidden) {
+                    if (!label.hasAttribute('data-weg-column-hidden')) label.setAttribute('data-weg-column-hidden', '');
+                } else {
+                    label.removeAttribute('data-weg-column-hidden');
+                    setVar(label, '--weg-native-column-center', entry.center);
+                    setVar(label, '--weg-native-column-width', entry.width);
+                }
             }
         }
         if (heading && (measuredColumn || (hasEntries && hasMeasuredNativeColumns(heading)))) {
@@ -170,14 +198,16 @@ export function syncNativeLayout(list, pagination, button) {
     nativeLayout = { list, heading, row, sizeControl, button, observer, schedule, update,
         cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; } };
     observeSample(row);
-    schedule();
+    if (row) update();
+    else schedule();
 }
 
 export function updateNativeLayout() {
     nativeLayout?.update();
 }
 
-export function clearNativeLayout() {
+export function clearNativeLayout({ keepGeometryCache = false } = {}) {
+    if (!keepGeometryCache) cachedColumnGeometry = null;
     nativeLayout?.observer?.disconnect();
     nativeLayout?.cancel?.();
     nativeLayout?.list?.classList.remove('weg-native-scroll-boundary');

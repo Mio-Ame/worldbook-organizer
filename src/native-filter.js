@@ -571,6 +571,7 @@ let _deferredGlobalTimer = null;
 // runs on re-decoration and must never schedule a structural refresh.
 let primarySession = null;
 let primarySettleTimer = null;
+let pendingGlobalClearChange = null;
 
 function selectedGlobalOptions(select) {
     const selected = new Map();
@@ -595,10 +596,17 @@ function primaryIsOpen(session) {
 
 export function invalidatePrimaryGlobalChange() {
     if (primarySession) primarySession.changedAt = null;
+    pendingGlobalClearChange = null;
 }
 
 export function notePrimaryGlobalChange(select) {
-    invalidatePrimaryGlobalChange();
+    const keepPendingClear = Boolean(
+        pendingGlobalClearChange
+        && pendingGlobalClearChange.select === select
+        && Date.now() - pendingGlobalClearChange.changedAt <= 250,
+    );
+    if (primarySession) primarySession.changedAt = null;
+    if (!keepPendingClear) pendingGlobalClearChange = null;
     const session = primarySession;
     if (!session || session.select !== select || _syncingGlobalSelects || _isApplying || !primaryIsOpen(session)) return;
     const next = selectedGlobalOptions(select);
@@ -608,6 +616,19 @@ export function notePrimaryGlobalChange(select) {
 }
 
 export function consumePrimaryGlobalChange() {
+    if (pendingGlobalClearChange) {
+        const clearRec = pendingGlobalClearChange;
+        pendingGlobalClearChange = null;
+        const elapsed = Date.now() - clearRec.changedAt;
+        if (elapsed >= 0 && elapsed <= 250
+            && clearRec.select === getPrimaryGlobalSelectEl()
+            && clearRec.select?.isConnected
+            && _observersActive
+            && selectedGlobalOptions(clearRec.select).size === 0) {
+            if (primarySession) primarySession.changedAt = null;
+            return true;
+        }
+    }
     const session = primarySession;
     if (session?.changedAt == null) return false;
     const elapsed = Date.now() - session.changedAt;
@@ -3355,16 +3376,79 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         nativeGlobalPress.record.clickAt = Date.now();
         nativeGlobalPress.record.clickPhase = event.eventPhase;
     };
+    let lastMergedGlobalClear = null;
+    const resolveGlobalClearTarget = (event) => {
+        const clearBtn = event.target instanceof Element
+            ? event.target.closest('#WIMultiSelector .select2-selection__clear')
+            : null;
+        if (!clearBtn) return null;
+        const selection = clearBtn.closest('.select2-selection');
+        if (!selection) return null;
+        const select = getGlobalSelectEls().find((el) => globalThis.jQuery?.(el).data('select2')?.$container?.[0]?.contains(selection));
+        if (!select) return null;
+        const inst = globalThis.jQuery?.(select).data('select2');
+        if (!inst || typeof inst.trigger !== 'function' || typeof inst.selection?._handleClear !== 'function') return null;
+        return { clearBtn, select };
+    };
+    const executeSinglePassGlobalClear = (select) => {
+        const selected = Array.from(select.selectedOptions || []).filter((opt) => opt.value !== '');
+        if (selected.length === 0) return false;
+        for (const opt of selected) opt.selected = false;
+        if (select === getPrimaryGlobalSelectEl()) {
+            pendingGlobalClearChange = { select, changedAt: Date.now() };
+        }
+        const $ = globalThis.jQuery;
+        if ($) $(select).trigger('change');
+        else select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    };
+    const onGlobalClearMouseDown = (event) => {
+        if (event.button && event.button !== 0) return;
+        const resolved = resolveGlobalClearTarget(event);
+        if (!resolved) return;
+        const { select } = resolved;
+        if (!visibleGlobalResult(select)) {
+            recentGlobalClearGuard = { select, until: Date.now() + 350 };
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation?.();
+        lastMergedGlobalClear = { select, at: Date.now() };
+        executeSinglePassGlobalClear(select);
+    };
+    const onGlobalClearClick = (event) => {
+        const resolved = resolveGlobalClearTarget(event);
+        if (!resolved) return;
+        const { select } = resolved;
+        if (!visibleGlobalResult(select)) {
+            recentGlobalClearGuard = { select, until: Date.now() + 350 };
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation?.();
+        if (lastMergedGlobalClear?.select === select && Date.now() - lastMergedGlobalClear.at < 250) {
+            lastMergedGlobalClear = null;
+            return;
+        }
+        lastMergedGlobalClear = { select, at: Date.now() };
+        executeSinglePassGlobalClear(select);
+    };
     const nativeGlobalEvents = [['pointerdown', onNativeGlobalDown], ['pointermove', onNativeGlobalMove],
         ['pointercancel', onNativeGlobalCancel], ['pointerup', onNativeGlobalUp], ['click', onNativeGlobalClick]];
     for (const [type, listener] of nativeGlobalEvents) document.addEventListener(type, listener, { capture: true, passive: true, signal });
+    document.addEventListener('mousedown', onGlobalClearMouseDown, { capture: true, signal });
+    document.addEventListener('click', onGlobalClearClick, { capture: true, signal });
     document.addEventListener('pointerdown', rememberPress, true);
     document.addEventListener('click', recoverClick, true);
     enhancedGlobalClickHandler = () => {
         clearTimeout(nativeGlobalTapTimer);
         nativeGlobalPress = null;
         recentGlobalClearGuard = null;
+        lastMergedGlobalClear = null;
+        pendingGlobalClearChange = null;
         for (const [type, listener] of nativeGlobalEvents) document.removeEventListener(type, listener, true);
+        document.removeEventListener('mousedown', onGlobalClearMouseDown, true);
+        document.removeEventListener('click', onGlobalClearClick, true);
         document.removeEventListener('pointerdown', rememberPress, true);
         document.removeEventListener('click', recoverClick, true);
     };

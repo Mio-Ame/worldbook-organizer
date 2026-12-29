@@ -1143,9 +1143,10 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         cancelPillScrollRestore();
         // Per-pill scroll memory: leaving 文风 at its bottom must not drag 剧情 to the bottom
         // too — save the position of the pill being left, restore the one being entered.
+        const rememberScroll = _latestSettings?.rememberDropdownScroll !== false;
         const leavingPill = _activeGlobalPillId;
         const host = findScrollableListEl(resultsList, resultsList.closest('.select2-dropdown') || resultsList.parentElement);
-        if (host && host.clientHeight > 0) {
+        if (rememberScroll && host && host.clientHeight > 0) {
             _dropdownMemory.scrollTopByGroup['g:' + leavingPill] = host.scrollTop;
         }
         const id = button.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
@@ -1161,7 +1162,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         });
         refreshResults();
         const enteredPill = _activeGlobalPillId;
-        const rememberedTop = _dropdownMemory.scrollTopByGroup['g:' + enteredPill] ?? 0;
+        const rememberedTop = rememberScroll ? (_dropdownMemory.scrollTopByGroup['g:' + enteredPill] ?? 0) : 0;
         let restoredHost = null;
         let restoredTop = 0;
         let userScrolled = false;
@@ -1270,6 +1271,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // A notified change (including an external clear) is intentional. Only
         // silent losses without a change event qualify for the close safety net.
         mountTouchedByUser = true;
+        railFit.runNow();
         if (pendingHydration.size) selectionFrames = 2;
         if (mountSyncFrame !== null) globalThis.cancelAnimationFrame?.(mountSyncFrame);
         mountSyncFrame = requestAnimationFrame(() => {

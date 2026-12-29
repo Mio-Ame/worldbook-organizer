@@ -81,7 +81,7 @@ export function bindManagerHeaderMenu(modal) {
 
     let listening = false;
     let portalled = false;
-    let floatingScrollHost = null;
+    let scrollHosts = [];
 
     const clearPortalPlacement = () => {
         menu.classList.remove('is-floating-portal');
@@ -145,10 +145,10 @@ export function bindManagerHeaderMenu(modal) {
             document.removeEventListener('pointerdown', onOutsidePointerDown, true);
             document.removeEventListener('keydown', onEscape, true);
             window.removeEventListener('resize', onReposition);
-            if (floatingScrollHost) {
-                floatingScrollHost.removeEventListener('scroll', onReposition);
-                floatingScrollHost = null;
+            for (const host of scrollHosts) {
+                host.removeEventListener('scroll', onReposition);
             }
+            scrollHosts = [];
             listening = false;
         }
     };
@@ -166,12 +166,16 @@ export function bindManagerHeaderMenu(modal) {
     const open = () => {
         if (menu.hidden === false) return close();
         if (menu.querySelectorAll('[data-manager-static-tool], [data-header-tool]').length === 0) return;
-        const flyout = trigger.closest?.('#wbo-mgr-floating-tools');
-        if (flyout && modal) {
+        if (modal) {
             modal.appendChild(menu);
             menu.classList.add('is-floating-portal');
             portalled = true;
-            floatingScrollHost = flyout;
+            const hosts = [];
+            const flyout = trigger.closest?.('#wbo-mgr-floating-tools');
+            if (flyout) hosts.push(flyout);
+            const windowScroll = modal.querySelector?.('.wbo-mgr-window-scroll');
+            if (windowScroll && !hosts.includes(windowScroll)) hosts.push(windowScroll);
+            scrollHosts = hosts;
         }
         menu.hidden = false;
         trigger.setAttribute('aria-expanded', 'true');
@@ -180,8 +184,8 @@ export function bindManagerHeaderMenu(modal) {
             document.addEventListener('pointerdown', onOutsidePointerDown, true);
             document.addEventListener('keydown', onEscape, true);
             window.addEventListener('resize', onReposition);
-            if (floatingScrollHost) {
-                floatingScrollHost.addEventListener('scroll', onReposition, { passive: true });
+            for (const host of scrollHosts) {
+                host.addEventListener('scroll', onReposition, { passive: true });
             }
             listening = true;
         }

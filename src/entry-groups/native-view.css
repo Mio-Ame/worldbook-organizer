@@ -431,6 +431,12 @@
     box-sizing: border-box;
 }
 
+#WIEntryHeaderTitlesPC.weg-native-aligned-columns > :is([data-i18n="Depth"], [data-i18n="Order"], [data-i18n="Trigger %"]) {
+    width: max-content !important;
+    min-width: var(--weg-native-column-width) !important;
+    white-space: nowrap;
+}
+
 #WIEntryHeaderTitlesPC.weg-native-aligned-columns > [data-weg-column-hidden] {
     display: none;
 }

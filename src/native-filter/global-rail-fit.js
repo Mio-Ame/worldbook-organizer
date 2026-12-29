@@ -37,6 +37,17 @@ export function watchGlobalRail(root, list, selection, dropdown) {
         if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(run);
         else timer = setTimeout(run, 0);
     }
+    function runNow() {
+        if (frame !== null) {
+            globalThis.cancelAnimationFrame?.(frame);
+            frame = null;
+        }
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        run();
+    }
     let observer;
     if (selection && typeof ResizeObserver === 'function') {
         let height = selection.getBoundingClientRect().height;
@@ -53,7 +64,7 @@ export function watchGlobalRail(root, list, selection, dropdown) {
     view?.addEventListener?.('resize', changed);
     view?.addEventListener?.('scroll', changed);
     globalThis.addEventListener?.('resize', changed);
-    return { changed, dispose() {
+    return { changed, runNow, dispose() {
         observer?.disconnect();
         if (frame !== null) globalThis.cancelAnimationFrame?.(frame);
         if (timer !== null) clearTimeout(timer);

@@ -468,7 +468,7 @@
 }
 /* Keep the ordinary heading translucent, and cover solid shared headings with the dialog paint. */
 .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head {
-    background-color: transparent !important;
+    background-color: var(--wbo-shared-head-cover, var(--wbo-dropdown-head-base, var(--wbo-bg-elevated))) !important;
 }
 
 .wbo-mp-popover[data-wbo-palette="host"] #wbo-mp-list .wbo-mp-sec-head:not(.is-static) {
@@ -5007,4 +5007,22 @@ body.no-blur :is(
         content-visibility: visible;
         contain-intrinsic-block-size: auto;
     }
+}
+
+/* R12 D1: Stabilize #WIMultiSelector height on 0 -> 1 and collapse inline search beside chips (zero :has()). */
+#WIMultiSelector .select2-selection--multiple {
+    min-height: 41px;
+}
+
+#WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline,
+#WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline .select2-search__field,
+#WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline,
+#WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline .select2-search__field {
+    width: 0 !important;
+    min-width: 0 !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
 }

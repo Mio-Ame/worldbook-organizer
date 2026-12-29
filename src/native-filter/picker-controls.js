@@ -140,6 +140,24 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             const box = action === 'pill' ? pills : list;
             if (box?.contains(button)) return { button, box, action, field };
         }
+        const row = el?.closest?.('.wbo-mp-row');
+        if (row && list?.contains(row) && !el?.closest?.('[data-mp-pin], [data-pop-pin]')) {
+            if (targets === groupedPickerTargets) {
+                const toggleBtn = row.querySelector?.('[data-pop-toggle-val]');
+                if (toggleBtn?.dataset?.popToggleVal != null) {
+                    return { button: toggleBtn, box: list, action: 'toggle-val', field: 'popToggleVal' };
+                }
+                const valBtn = row.querySelector?.('[data-pop-val]');
+                if (valBtn?.dataset?.popVal != null) {
+                    return { button: valBtn, box: list, action: 'val', field: 'popVal' };
+                }
+            } else {
+                const valBtn = row.querySelector?.('[data-mp-val]');
+                if (valBtn?.dataset?.mpVal != null) {
+                    return { button: valBtn, box: list, action: 'val', field: 'mpVal' };
+                }
+            }
+        }
     };
     let tap, timer, completed;
     const cancel = (reason = 'superseded') => {

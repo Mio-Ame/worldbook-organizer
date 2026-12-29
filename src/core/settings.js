@@ -204,6 +204,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     enhancedScriptMode: 'auto',
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
+    rememberDropdownScroll: true,
     showNativeCharToggleBtn: true,
     nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,

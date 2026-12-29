@@ -1229,7 +1229,7 @@ export function enhanceOpenEditorDropdown() {
             ev.preventDefault();
             cancelRestore();
             const scrollHost = getScrollHost();
-            if (!isSearching() && scrollHost.clientHeight > 0) {
+            if (shouldRememberScroll() && !isSearching() && scrollHost.clientHeight > 0) {
                 _dropdownMemory.scrollTopByGroup[activePillGroupId] = scrollHost.scrollTop;
             }
             const gid = btn.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
@@ -1254,7 +1254,7 @@ export function enhanceOpenEditorDropdown() {
                 pinFlow.afterReturn = readPinCounts();
                 updateDropdownInstance('editor', { pinFlow: { ...pinFlow } });
             }
-            const targetTop = _dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0;
+            const targetTop = shouldRememberScroll() ? (_dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0) : 0;
             scrollHost.scrollTop = targetTop;
         });
 
@@ -1291,12 +1291,13 @@ export function enhanceOpenEditorDropdown() {
 
     const scrollHost = getScrollHost();
     // A host can reset a still-connected results list before delivering its close event.
+    const shouldRememberScroll = () => _latestSettings?.rememberDropdownScroll !== false;
     let selectionSnapshotCommitted = false;
     const saveCurrentScroll = () => {
         if (selectionSnapshotCommitted) return;
         const host = getScrollHost();
         // CRITICAL: ignore detached/hidden `scrollTop === 0` after Select2 starts closing!
-        if (!isSearching() && host.isConnected && host.clientHeight > 0) {
+        if (shouldRememberScroll() && !isSearching() && host.isConnected && host.clientHeight > 0) {
             _dropdownMemory.scrollTopByGroup[activePillGroupId] = host.scrollTop;
         }
         if (pillScrollEl && pillScrollEl.isConnected && pillScrollEl.clientWidth > 0) {
@@ -1332,7 +1333,7 @@ export function enhanceOpenEditorDropdown() {
             if (ev.type === 'pointerdown' || ev.type === 'mousedown') selectionSnapshotCommitted = false;
             cancelRestore();
             saveCurrentScroll();
-            rememberEditorListAnchor(getDropdownOptionWorldName(row), row, getScrollHost(), activePillGroupId);
+            if (shouldRememberScroll()) rememberEditorListAnchor(getDropdownOptionWorldName(row), row, getScrollHost(), activePillGroupId);
             if (ev.type === 'mouseup' || ev.type === 'click') selectionSnapshotCommitted = true;
         }
     };
@@ -1381,12 +1382,15 @@ export function enhanceOpenEditorDropdown() {
     const applySavedScrollPositions = () => {
         if (!isRestoringScroll) return;
         restorePillScroll();
+        if (!shouldRememberScroll()) return;
         restoreEditorListPosition(getScrollHost(), activePillGroupId, (name) =>
             resultsList.querySelector(`[data-wbo-world="${CSS.escape(name)}"]`)?.closest('.select2-results__option'));
     };
 
-    const hasSavedListScroll = (_dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0) > 0
-        || Boolean(_dropdownMemory.editorAnchor?.groupId === activePillGroupId && _dropdownMemory.editorAnchor?.name);
+    const hasSavedListScroll = shouldRememberScroll() && (
+        (_dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0) > 0
+        || Boolean(_dropdownMemory.editorAnchor?.groupId === activePillGroupId && _dropdownMemory.editorAnchor?.name)
+    );
     const hasSavedPillScroll = (_dropdownMemory.pillBarScrollLeft ?? 0) > 0;
     if (hasSavedListScroll || hasSavedPillScroll) {
         restoreTimers.push(
@@ -1420,7 +1424,7 @@ export function enhanceOpenEditorDropdown() {
         cancelRestore();
         // Only snapshot scroll if the list is still visibly laid out (never overwrite with 0 when hidden!)
         const closingScrollHost = getScrollHost();
-        if (!selectionSnapshotCommitted && !isSearching() && closingScrollHost.isConnected && closingScrollHost.clientHeight > 0) {
+        if (shouldRememberScroll() && !selectionSnapshotCommitted && !isSearching() && closingScrollHost.isConnected && closingScrollHost.clientHeight > 0) {
             _dropdownMemory.scrollTopByGroup[activePillGroupId] = closingScrollHost.scrollTop;
         }
         if (pillScrollEl && pillScrollEl.isConnected && pillScrollEl.clientWidth > 0) {
@@ -1451,6 +1455,9 @@ export function enhanceOpenEditorDropdown() {
 
     decorateGroupItems();
     if (hasSavedListScroll || hasSavedPillScroll) {
+        applySavedScrollPositions();
         restoreFrame = requestAnimationFrame(applySavedScrollPositions);
+    } else if (!shouldRememberScroll()) {
+        getScrollHost().scrollTop = 0;
     }
 }

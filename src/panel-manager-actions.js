@@ -28,6 +28,8 @@ import {
 } from './core.js';
 import { closePanelsThenOpenNative, setGlobalWorldActive } from './native-filter.js';
 import { openCharacterBindingModal } from './panel-binding.js';
+import { exportWorldbooksSequentially } from './batch-worldbook-io.js';
+import { triggerBlobDownload } from './download-url.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 
 // The search, scan and shortcut panels call the same manager instance without importing its entry.
@@ -306,6 +308,21 @@ export function createBookActions({
                     stack: true,
                 });
                 break;
+            case 'export-single-book': {
+                try {
+                    const result = await exportWorldbooksSequentially([book.realName], { yieldBetween: false });
+                    if (result?.error || !result?.blob || !result?.filename) {
+                        const reason = result?.error || result?.failed?.[0]?.error || '导出失败';
+                        showToast('error', `导出世界书失败：${reason}`);
+                        break;
+                    }
+                    triggerBlobDownload(result.blob, result.filename);
+                    showToast('success', `已导出「${result.filename}」`);
+                } catch (error) {
+                    showToast('error', `导出世界书失败：${String(error?.message || error)}`);
+                }
+                break;
+            }
             case 'delete-single-book': await confirmAndDeleteWorldbooks([book.realName]); break;
         }
     }
@@ -364,6 +381,9 @@ export function createBookActions({
         </button>
         <button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch">
             <i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span>
+        </button>
+        <button type="button" class="wbo-book-more-item" data-more-act="export-single-book">
+            <i class="fa-solid fa-file-export" aria-hidden="true"></i><span>导出</span>
         </button>
         ${deleteInMenu ? `
             <div class="wbo-book-more-divider"></div>

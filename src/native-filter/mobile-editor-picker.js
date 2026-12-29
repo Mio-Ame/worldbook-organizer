@@ -402,8 +402,9 @@ export function openMobileEditorPickerSheet() {
     function viewScrollKey() {
         return String(activePillId || SPECIAL_GROUPS.ALL);
     }
+    const shouldRememberScroll = () => _latestSettings?.rememberDropdownScroll !== false;
     function saveViewScrollNow() {
-        if (!listEl || searchQuery.trim() || pendingScroll) return;
+        if (!shouldRememberScroll() || !listEl || searchQuery.trim() || pendingScroll) return;
         const key = viewScrollKey();
         _dropdownMemory.scrollTopByGroup[key] = listEl.scrollTop;
         const anchor = _dropdownMemory.editorAnchor;
@@ -809,12 +810,15 @@ export function openMobileEditorPickerSheet() {
         scroll.reset();
         mountedForList = mountedGlobalsForRender();
         editingForList = editingWorldForRender();
-        if (restore && !searchQuery.trim()) {
+        if (restore && !searchQuery.trim() && shouldRememberScroll()) {
             const key = viewScrollKey();
             const saved = Number(_dropdownMemory.scrollTopByGroup[key]) || 0;
             const last = _dropdownMemory.editorAnchor;
             const anchor = opening && last?.groupId === key && last.name === editingForList ? last : null;
             pendingScroll = { key, saved, anchor };
+        } else if (!shouldRememberScroll()) {
+            pendingScroll = null;
+            listEl.scrollTop = 0;
         }
         const pickerBatchSize = isLowMemMobile() ? 20 : 24;
         rows = createPickerRows(listEl, 24, (list, added) => {
@@ -1311,7 +1315,7 @@ export function openMobileEditorPickerSheet() {
                 }
             }
         }
-        if (val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
+        if (shouldRememberScroll() && val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
         if (record) record.attached = Array.from(selectEl.options).some(opt => opt.value === val);
         selectOptionValue(val, record);
     }

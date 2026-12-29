@@ -1086,10 +1086,6 @@ function openManagerModal() {
             if (groupHeader) groupHeader.setAttribute('draggable', 'true');
             return;
         }
-        const groupHeader = target.closest('.wbo-group-header[data-drag-group-id]');
-        if (groupHeader && !target.closest('button, input, select, textarea, a, label, .wbo-group-actions')) {
-            groupHeader.setAttribute('draggable', 'true');
-        }
     };
     modal.addEventListener('pointerdown', enableHandleDraggable, true);
     modal.addEventListener('mousedown', enableHandleDraggable, true);

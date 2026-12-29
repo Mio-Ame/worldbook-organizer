@@ -223,7 +223,7 @@ function bindSettingControlListeners(container) {
             }
             if (key === 'editorHiddenGroupsFollowGlobal') {
                 syncCharBooksVisibilityFromExclusions(settings);
-                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
+                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
             }
             if (key === 'hideCharBooksByDefault') {
                 const hiddenListKeys = settings.editorHiddenGroupsFollowGlobal === true ? ['globalHiddenGroupIds'] : ['globalHiddenGroupIds', 'editorHiddenGroupIds'];
@@ -239,14 +239,14 @@ function bindSettingControlListeners(container) {
                 }
                 // 列表是唯一口径：显隐标志由它推出来（小人图标读同一份判定）。
                 syncCharBooksVisibilityFromExclusions(settings);
-                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips'));
+                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
                 return;
             }
 
-            if (key === 'syncEntryOrderOnDrag') {
+            if (key === 'syncEntryOrderOnDrag' || key === 'rememberDropdownScroll') {
                 await _callbacks.onMutation({ save: true, uiOnly: true });
                 return;
             }
@@ -475,22 +475,8 @@ function openSettingsModal() {
             data-quick-actions-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
-    let closeDiagMenu = () => {};
-    const { modal, overlay } = createSubModal(
-        '设置',
-        `
-            <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
-                <div class="wbo-tabs wbo-seg-track">
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'imports' ? ' is-active' : ''}" data-settings-tab="imports">角色与导入</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">兼容与脚本</button>
-                </div>
-            </div>
-
-            <div class="wbo-step-scroll">
-            <div class="wbo-settings-tab-pane" data-settings-pane="appearance"${initialSettingsTab === 'appearance' ? '' : ' hidden'}>
+    const paneBuilders = {
+        appearance: () => `
                 <div class="wbo-card wbo-appearance-card">
                     <div class="wbo-ai-section-head"><span>明暗外观</span></div>
                     <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="明暗外观">${modeButtonsHtml}</div>
@@ -505,9 +491,9 @@ function openSettingsModal() {
                 <div class="wbo-card wbo-appearance-card">
                     <div class="wbo-ai-section-head">
                         <span>氛围色调</span>
-                        <span class="wbo-palette-badge" data-wbo-palette-badge>${esc(getActivePaletteLabel(settings))}</span>
+                        <span class="wbo-palette-badge" data-wbo-palette-badge>${esc(getActivePaletteLabel(_callbacks?.getState?.()?.settings || settings))}</span>
                     </div>
-                    <div class="wbo-palette-grid${isInitialLiquid ? ' is-liquid-orbs' : ''}" data-wbo-palette-grid>${classicPaletteButtonsHtml}${liquidPaletteButtonsHtml}</div>
+                    <div class="wbo-palette-grid${((_callbacks?.getState?.()?.settings || settings).uiStyle === 'liquid') ? ' is-liquid-orbs' : ''}" data-wbo-palette-grid>${classicPaletteButtonsHtml}${liquidPaletteButtonsHtml}</div>
                     <div class="wbo-liquid-custom-bar" data-liquid-custom-bar${showCustomBarInitially ? '' : ' hidden'}>
                         <label class="wbo-liquid-color-picker-wrap" title="取色器">
                             <input type="color" class="wbo-liquid-color-picker" spellcheck="false" data-liquid-custom-color value="${esc(initialCustomAccent)}" aria-label="选择自定义强调色">
@@ -557,94 +543,15 @@ function openSettingsModal() {
                         <span>插件面板外的下拉筛选框跟随酒馆主题</span>
                     </label>
                 </div>
-
-                <div class="wbo-card wbo-entry-settings-card">
-                    <div class="wbo-ai-section-head"><span>${wboIcon('layers', 13)} 条目分组（测试）</span></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="entryGroupsEnabled">
-                        <strong>启用条目分组</strong>
-                    </label>
-                    <div class="wbo-subtle-tip">关闭后隐藏所有入口，保留分组记录。</div>
-                    <div data-entry-native-options hidden>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-entry-native-button>
-                            <span>在原生编辑器显示条目分组入口</span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>世界书原生面板快捷按钮</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>顶栏右侧入口样式</span>
-                        <div class="wbo-mode-group wbo-seg-track">${quickModeButtonsHtml}</div>
-                    </div>
-                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(settings.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeComboBtn">
-                            <span>显示顶栏右侧「组合」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeExcludeBtn">
-                            <span>显示顶栏右侧「排除」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeEntrySearchBtn">
-                            <span>显示顶栏右侧「搜条目」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeTokenBtn">
-                            <span>显示顶栏右侧「占用」快捷按钮</span>
-                        </label>
-                    </div>
-                    <div class="wbo-local-divider"></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="showNativeCharToggleBtn">
-                        <span>显示编辑下拉框旁「角色书显隐」按钮</span>
-                    </label>
-                    <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
-                </div>
-            </div>
-
-            <div class="wbo-settings-tab-pane" data-settings-pane="worldbook"${initialSettingsTab === 'worldbook' ? '' : ' hidden'}>
-                <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>标题显示</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>角色书标题</span>
-                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书标题" data-setting-seg="charBookTitleMode">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_with_sub" aria-pressed="false" title="角色名 + 小字原标题">角色+原名</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_only" aria-pressed="false" title="仅角色名">仅角色名</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="original" aria-pressed="false" title="原标题">原标题</button>
-                        </div>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span>显示名展示方式</span>
-                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="显示名展示方式" data-setting-seg="aliasTitleMode">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_with_sub" aria-pressed="false" title="显示名 + 小字原名">显示名+原名</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_only" aria-pressed="false" title="仅显示名">仅显示名</button>
-                        </div>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span id="wbo-alias-count-label">当前已自定义 ${Object.keys(settings.aliases || {}).length} 个显示名</span>
-                        <button type="button" class="wbo-btn" id="wbo-reset-all-aliases-btn"${Object.keys(settings.aliases || {}).length === 0 ? ' disabled' : ''}>
-                            ${wboIcon('rotate-ccw', 13)} 全部恢复为文件名
-                        </button>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span id="wbo-note-count-label">当前共有 ${Object.keys(settings.notes || {}).length} 条备注说明</span>
-                        <button type="button" class="wbo-btn" id="wbo-clear-all-notes-btn"${Object.keys(settings.notes || {}).length === 0 ? ' disabled' : ''}>
-                            ${wboIcon('trash-2', 13)} 清空全部说明
-                        </button>
-                    </div>
-                </div>
-
+        `,
+        worldbook: (cur) => `
                 <div class="wbo-card" data-settings-section="exclusions">
                     <div class="wbo-ai-section-head"><span>下拉框默认排除分组</span></div>
                     <div class="wbo-exclude-block" data-exclude-area="global">
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>全局激活框</span>
-                                <span class="wbo-exclude-count" data-exclude-count="globalHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(settings, 'global').includes(s.id)).length, sectionOptions.length)}</span>
+                                <span class="wbo-exclude-count" data-exclude-count="globalHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(cur, 'global').includes(s.id)).length, sectionOptions.length)}</span>
                             </span>
                             <span class="wbo-ai-quick-picks">
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="clear" data-exclude-scope="globalHiddenGroupIds">全部显示</button>
@@ -654,7 +561,7 @@ function openSettingsModal() {
                             </span>
                         </div>
                         <div class="wbo-local-cats wbo-exclude-chips" data-exclude-list="globalHiddenGroupIds">
-                            ${renderExcludeChipsHtml('globalHiddenGroupIds', settings.globalHiddenGroupIds)}
+                            ${renderExcludeChipsHtml('globalHiddenGroupIds', cur.globalHiddenGroupIds)}
                         </div>
                     </div>
                     <div class="wbo-local-divider wbo-settings-section-divider" data-settings-section-divider></div>
@@ -664,7 +571,7 @@ function openSettingsModal() {
                         <div class="wbo-exclude-head">
                             <span class="wbo-exclude-title-wrap">
                                 <span>编辑下拉框</span>
-                                <span class="wbo-exclude-count" data-exclude-count="editorHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(settings, 'editor').includes(s.id)).length, sectionOptions.length)}</span>
+                                <span class="wbo-exclude-count" data-exclude-count="editorHiddenGroupIds">${excludeCountText(sectionOptions.filter((s) => getEffectiveHiddenGroupIds(cur, 'editor').includes(s.id)).length, sectionOptions.length)}</span>
                             </span>
                             <span class="wbo-ai-quick-picks">
                                 <button type="button" class="wbo-link-btn" data-exclude-preset="clear" data-exclude-scope="editorHiddenGroupIds">全部显示</button>
@@ -674,7 +581,7 @@ function openSettingsModal() {
                             </span>
                         </div>
                         <div class="wbo-local-cats wbo-exclude-chips" data-exclude-list="editorHiddenGroupIds">
-                            ${renderExcludeChipsHtml('editorHiddenGroupIds', getEffectiveHiddenGroupIds(settings, 'editor'))}
+                            ${renderExcludeChipsHtml('editorHiddenGroupIds', getEffectiveHiddenGroupIds(cur, 'editor'))}
                         </div>
                     </div>
                     <div class="wbo-subtle-tip">打勾的分组会显示，划掉的分组已排除，点击切换。已全局激活或正在编辑的世界书不会被隐藏。</div>
@@ -707,10 +614,27 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="pinCurrentChatCharBookInEditor">
                         <span>聊天中在编辑下拉框置顶当前角色的世界书</span>
                     </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="rememberDropdownScroll">
+                        <span>记忆下拉框上次滚动位置</span>
+                    </label>
                 </div>
-            </div>
-
-            <div class="wbo-settings-tab-pane" data-settings-pane="organize"${initialSettingsTab === 'organize' ? '' : ' hidden'}>
+        `,
+        organize: (cur) => `
+                <div class="wbo-card wbo-entry-settings-card">
+                    <div class="wbo-ai-section-head"><span>${wboIcon('layers', 13)} 条目分组（测试）</span></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="entryGroupsEnabled">
+                        <strong>启用条目分组</strong>
+                    </label>
+                    <div class="wbo-subtle-tip">关闭后隐藏所有入口，保留分组记录。</div>
+                    <div data-entry-native-options hidden>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-entry-native-button>
+                            <span>在原生编辑器显示条目分组入口</span>
+                        </label>
+                    </div>
+                </div>
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>世界书行操作</span></div>
                     <label class="wbo-setting-inline-row">
@@ -751,9 +675,76 @@ function openSettingsModal() {
                         </div>
                     </div>
                 </div>
-            </div>
-
-            <div class="wbo-settings-tab-pane" data-settings-pane="imports"${initialSettingsTab === 'imports' ? '' : ' hidden'}>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>标题显示</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>角色书标题</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书标题" data-setting-seg="charBookTitleMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_with_sub" aria-pressed="false" title="角色名 + 小字原标题">角色+原名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="char_only" aria-pressed="false" title="仅角色名">仅角色名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="original" aria-pressed="false" title="原标题">原标题</button>
+                        </div>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>显示名展示方式</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="显示名展示方式" data-setting-seg="aliasTitleMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_with_sub" aria-pressed="false" title="显示名 + 小字原名">显示名+原名</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="alias_only" aria-pressed="false" title="仅显示名">仅显示名</button>
+                        </div>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span id="wbo-alias-count-label">当前已自定义 ${Object.keys(cur.aliases || {}).length} 个显示名</span>
+                        <button type="button" class="wbo-btn" id="wbo-reset-all-aliases-btn"${Object.keys(cur.aliases || {}).length === 0 ? ' disabled' : ''}>
+                            ${wboIcon('rotate-ccw', 13)} 全部恢复为文件名
+                        </button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span id="wbo-note-count-label">当前共有 ${Object.keys(cur.notes || {}).length} 条备注说明</span>
+                        <button type="button" class="wbo-btn" id="wbo-clear-all-notes-btn"${Object.keys(cur.notes || {}).length === 0 ? ' disabled' : ''}>
+                            ${wboIcon('trash-2', 13)} 清空全部说明
+                        </button>
+                    </div>
+                </div>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>世界书原生面板快捷按钮</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>顶栏右侧入口样式</span>
+                        <div class="wbo-mode-group wbo-seg-track">${quickModeButtonsHtml}</div>
+                    </div>
+                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(cur.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeComboBtn">
+                            <span>显示顶栏右侧「组合」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeExcludeBtn">
+                            <span>显示顶栏右侧「排除」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeEntrySearchBtn">
+                            <span>显示顶栏右侧「搜条目」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeTokenBtn">
+                            <span>显示顶栏右侧「占用」快捷按钮</span>
+                        </label>
+                    </div>
+                    <div class="wbo-local-divider"></div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="showNativeCharToggleBtn">
+                        <span>显示编辑下拉框旁「角色书显隐」按钮</span>
+                    </label>
+                    <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
+                </div>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>条目整理</span></div>
+                    <label class="wbo-check-line" data-wbo-entry-order-move-source>
+                        <input type="checkbox" data-setting="syncEntryOrderOnDrag">
+                        <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
+                    </label>
+                </div>
+        `,
+        imports: () => `
                 <div class="wbo-card" data-settings-section="role-automation">
                     <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
                     <div class="wbo-settings-subsection">
@@ -817,14 +808,9 @@ function openSettingsModal() {
                         <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
                     </div>
                 </div>
-            </div>
-
-            <div class="wbo-settings-tab-pane" data-settings-pane="advanced"${initialSettingsTab === 'advanced' ? '' : ' hidden'}>
-                <label class="wbo-check-line" data-wbo-entry-order-move-source>
-                    <input type="checkbox" data-setting="syncEntryOrderOnDrag">
-                    <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
-                </label>
-
+        `,
+        // data-settings-pane="advanced"
+        advanced: () => `
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>宿主选书弹窗适配</span></div>
                     <label class="wbo-check-line">
@@ -902,7 +888,30 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-hint" data-enhanced-script-hint></div>
                 </div>
+        `,
+    };
+
+    const SETTINGS_TAB_IDS = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'];
+    const paneSlotsHtml = SETTINGS_TAB_IDS.map((tabId) => (
+        `<div class="wbo-settings-tab-pane" data-settings-pane="${tabId}"${initialSettingsTab === tabId ? '' : ' hidden'}></div>`
+    )).join('');
+
+    let closeDiagMenu = () => {};
+    const { modal, overlay } = createSubModal(
+        '设置',
+        `
+            <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
+                <div class="wbo-tabs wbo-seg-track">
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'imports' ? ' is-active' : ''}" data-settings-tab="imports">角色与导入</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">兼容与脚本</button>
+                </div>
             </div>
+
+            <div class="wbo-step-scroll">
+                ${paneSlotsHtml}
             </div>
 
             <div class="wbo-modal-footer wbo-pinned-footer">
@@ -929,53 +938,6 @@ function openSettingsModal() {
     };
     syncMainPanelFont();
 
-    // Keep the existing setting controls and listeners intact; move whole controls/cards before
-    // binding so behavior, import/export, and feature-specific event handlers remain unchanged.
-    const organizePane = modal.querySelector('[data-settings-pane="organize"]');
-    const worldbookPane = modal.querySelector('[data-settings-pane="worldbook"]');
-    const advancedPane = modal.querySelector('[data-settings-pane="advanced"]');
-    const moveTo = (node, target, before = null) => {
-        if (node && target) target.insertBefore(node, before);
-    };
-    // WHY: Recovery of a hidden native entry must remain above secondary settings.
-    moveTo(modal.querySelector('.wbo-entry-settings-card'), organizePane, organizePane?.firstElementChild);
-    const titleCard = worldbookPane?.querySelector('[data-setting-seg="charBookTitleMode"], [data-setting-select="charBookTitleMode"]')?.closest('.wbo-card');
-    moveTo(titleCard, organizePane);
-    const quickActionsCard = modal.querySelector('[data-quick-actions-mode]')?.closest('.wbo-card');
-    moveTo(quickActionsCard, organizePane);
-
-    const entryOrderLabel = advancedPane?.querySelector('[data-wbo-entry-order-move-source]')
-        || advancedPane?.querySelector('[data-setting="syncEntryOrderOnDrag"]')?.closest('label');
-    if (entryOrderLabel) {
-        const organizeCard = document.createElement('div');
-        organizeCard.className = 'wbo-card';
-        organizeCard.innerHTML = '<div class="wbo-ai-section-head"><span>条目整理</span></div>';
-        organizeCard.append(entryOrderLabel);
-        organizePane?.append(organizeCard);
-    }
-
-    modal.querySelectorAll('[data-settings-tab]').forEach((tabBtn) => {
-        tabBtn.addEventListener('click', () => {
-            const targetTab = tabBtn.getAttribute('data-settings-tab') || 'appearance';
-            if (_callbacks) {
-                const cur = _callbacks.getState().settings;
-                cur.settingsLastTab = targetTab;
-                void _callbacks.onMutation({ save: true, uiOnly: true });
-            }
-            modal.querySelectorAll('[data-settings-tab]').forEach((b) => {
-                b.classList.toggle('is-active', b.getAttribute('data-settings-tab') === targetTab);
-            });
-            modal.querySelectorAll('[data-settings-pane]').forEach((pane) => {
-                if (pane instanceof HTMLElement) {
-                    pane.hidden = pane.getAttribute('data-settings-pane') !== targetTab;
-                }
-            });
-            const scrollEl = modal.querySelector('.wbo-step-scroll');
-            if (scrollEl) scrollEl.scrollTop = 0;
-            syncSegmentedTracks(modal);
-        });
-    });
-
     const syncQuickActionsModeUi = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const curMode = cur.nativeQuickActionsMode || 'merged';
@@ -985,21 +947,7 @@ function openSettingsModal() {
         const splitBox = modal.querySelector('#wbo-split-quick-checks');
         if (splitBox instanceof HTMLElement) splitBox.hidden = curMode !== 'split';
     };
-    modal.querySelectorAll('[data-quick-actions-mode]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const val = btn.getAttribute('data-quick-actions-mode');
-            if (!val || !_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            cur.nativeQuickActionsMode = val;
-            syncQuickActionsModeUi();
-            await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
-        });
-    });
 
-    syncSettingControlsInPlace(modal, settings);
-    bindSettingControlListeners(modal);
-    const customSuffixInput = modal.querySelector('[data-import-custom-suffix]');
-    const suffixPreviewEl = modal.querySelector('[data-import-suffix-preview]');
     const syncImportProtectControls = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const hidden = cur.protectWorldbookImportOverwrite === false;
@@ -1018,6 +966,8 @@ function openSettingsModal() {
         if (customRow instanceof HTMLElement) {
             customRow.hidden = opts.suffixMode !== 'custom';
         }
+        const customSuffixInput = modal.querySelector('[data-import-custom-suffix]');
+        const suffixPreviewEl = modal.querySelector('[data-import-suffix-preview]');
         if (customSuffixInput instanceof HTMLInputElement && document.activeElement !== customSuffixInput) {
             customSuffixInput.value = cur.protectWorldbookImportCustomSuffix || '';
         }
@@ -1029,49 +979,7 @@ function openSettingsModal() {
             syncSegmentedTracks(suffixBox);
         }
     };
-    syncImportProtectControls();
-    modal.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
-    modal.querySelectorAll('[data-import-suffix-mode]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const mode = btn.getAttribute('data-import-suffix-mode');
-            if (!['number', 'date', 'custom'].includes(mode)) return;
-            const cur = _callbacks.getState().settings;
-            cur.protectWorldbookImportSuffixMode = mode;
-            syncImportProtectControls();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-    if (customSuffixInput instanceof HTMLInputElement) {
-        let saveTimer = null;
-        const persistCustomSuffix = async (rawValue) => {
-            if (!_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(rawValue);
-            syncImportProtectControls();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        };
-        customSuffixInput.addEventListener('input', () => {
-            const cur = _callbacks?.getState?.()?.settings || settings;
-            cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(customSuffixInput.value);
-            if (suffixPreviewEl) {
-                const sample = resolveUniqueWorldbookName('世界书A', ['世界书A'], normalizeSuffixOptionsFromSettings(cur));
-                suffixPreviewEl.textContent = `示例：世界书A → ${sample}`;
-            }
-            if (saveTimer) clearTimeout(saveTimer);
-            saveTimer = setTimeout(() => {
-                saveTimer = null;
-                void persistCustomSuffix(customSuffixInput.value);
-            }, 180);
-        });
-        customSuffixInput.addEventListener('change', () => {
-            if (saveTimer) {
-                clearTimeout(saveTimer);
-                saveTimer = null;
-            }
-            void persistCustomSuffix(customSuffixInput.value);
-        });
-    }
+
     const syncMainPanelFontChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const fontVal = ['follow', 'system', 'sans', 'serif'].includes(cur.mainPanelFont) ? cur.mainPanelFont : 'follow';
@@ -1081,22 +989,6 @@ function openSettingsModal() {
             btn.setAttribute('aria-pressed', String(active));
         });
     };
-    modal.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const nextFont = btn.getAttribute('data-main-panel-font');
-            if (!nextFont || !['follow', 'system', 'sans', 'serif'].includes(nextFont) || !_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            if (cur.mainPanelFont === nextFont) return;
-            cur.mainPanelFont = nextFont;
-            syncMainPanelFontChips();
-            syncMainPanelFont(nextFont);
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-    modal.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
-        // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
-        getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
-    });
 
     const syncExcludeChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
@@ -1126,75 +1018,15 @@ function openSettingsModal() {
         }
     };
     modal.addEventListener('wbo:sync-exclude-chips', syncExcludeChips);
-    syncExcludeChips();
-
-    modal.querySelectorAll('[data-exclude-target]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const targetKey = btn.getAttribute('data-exclude-target');
-            const gid = btn.getAttribute('data-exclude-gid');
-            if (!targetKey || !gid) return;
-            const cur = _callbacks.getState().settings;
-            if (targetKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
-            const set = new Set(getEffectiveHiddenGroupIds(cur, targetKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
-            if (set.has(gid)) set.delete(gid);
-            else set.add(gid);
-            cur[targetKey] = [...set];
-            if (gid === SPECIAL_GROUPS.CHARACTER) {
-                // 角色世界书是一个总开关（下拉旁的小人）：在任一 scope 改它，两个下拉一起同步，
-                // 免得出现"只放开一边"的半开状态，图标与下拉框才会同时说真话。
-                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
-            } else {
-                // 其它分组只改自己 scope 的列表，再把「角色书显隐」按唯一口径推回来。
-                // 以前只做了"一排除就隐藏"这半边，所以"取消排除 → 图标仍划掉"会一直不消失。
-                syncCharBooksVisibilityFromExclusions(cur);
-            }
-            syncExcludeChips();
-            await _callbacks.onMutation({ save: true });
-        });
-    });
-
-    modal.querySelectorAll('[data-exclude-preset]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const preset = btn.getAttribute('data-exclude-preset');
-            const scopeKey = btn.getAttribute('data-exclude-scope');
-            if (!preset || !scopeKey) return;
-            const cur = _callbacks.getState().settings;
-            if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
-            if (preset === 'clear') {
-                cur[scopeKey] = [];
-            } else if (preset === 'select-all') {
-                cur[scopeKey] = sectionOptions.map((s) => s.id);
-            } else if (preset === 'invert') {
-                const prev = new Set(getEffectiveHiddenGroupIds(cur, scopeKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
-                cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-            } else if (preset === 'char-only') {
-                cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-            }
-            // 预设也只改列表；"全部显示 / 反选到不含角色书"必须让小人恢复未划掉态。
-            syncCharBooksVisibilityFromExclusions(cur);
-            syncExcludeChips();
-            await _callbacks.onMutation({ save: true });
-        });
-    });
-
-    const liquidCustomBar = modal.querySelector('[data-liquid-custom-bar]');
-    const liquidCustomColorInput = modal.querySelector('[data-liquid-custom-color]');
-    const liquidCustomHexInput = modal.querySelector('[data-liquid-custom-hex]');
-    const liquidCustomSwatch = modal.querySelector('[data-liquid-custom-swatch]');
-    const paletteGrid = modal.querySelector('[data-wbo-palette-grid]');
-    const paletteBadge = modal.querySelector('[data-wbo-palette-badge]');
-    const liquidTuningRows = modal.querySelector('[data-liquid-tuning-rows]');
-    const opacitySlider = modal.querySelector('[data-liquid-opacity-slider]');
-    const opacityValEl = modal.querySelector('[data-liquid-opacity-val]');
-    const blurSlider = modal.querySelector('[data-liquid-blur-slider]');
-    const blurValEl = modal.querySelector('[data-liquid-blur-val]');
 
     const syncLiquidCustomUi = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const hex = normalizeLiquidCustomAccent(cur.liquidCustomAccent);
         const visible = cur.uiStyle === 'liquid' && resolveLiquidPalette(cur.liquidPalette) === 'custom';
+        const liquidCustomBar = modal.querySelector('[data-liquid-custom-bar]');
+        const liquidCustomColorInput = modal.querySelector('[data-liquid-custom-color]');
+        const liquidCustomHexInput = modal.querySelector('[data-liquid-custom-hex]');
+        const liquidCustomSwatch = modal.querySelector('[data-liquid-custom-swatch]');
         if (liquidCustomBar) liquidCustomBar.hidden = !visible;
         if (liquidCustomColorInput && liquidCustomColorInput.value !== hex) liquidCustomColorInput.value = hex;
         if (liquidCustomHexInput && document.activeElement !== liquidCustomHexInput) liquidCustomHexInput.value = hex;
@@ -1213,6 +1045,7 @@ function openSettingsModal() {
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', String(active));
         });
+        const liquidTuningRows = modal.querySelector('[data-liquid-tuning-rows]');
         if (liquidTuningRows instanceof HTMLElement) {
             liquidTuningRows.hidden = !isLiquid;
         }
@@ -1220,6 +1053,10 @@ function openSettingsModal() {
         const blurVal = normalizeLiquidBlur(cur.liquidBlur);
         const blurLocked = iosBlurEnv && !cur.liquidIosBlurOptIn;
         const blurRowEl = modal.querySelector('[data-liquid-blur-row]');
+        const opacitySlider = modal.querySelector('[data-liquid-opacity-slider]');
+        const opacityValEl = modal.querySelector('[data-liquid-opacity-val]');
+        const blurSlider = modal.querySelector('[data-liquid-blur-slider]');
+        const blurValEl = modal.querySelector('[data-liquid-blur-val]');
         if (opacitySlider instanceof HTMLInputElement) {
             if (opacitySlider.value !== String(opacityVal)) opacitySlider.value = String(opacityVal);
             opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((opacityVal - 15) / 75) * 100)}%`);
@@ -1238,32 +1075,12 @@ function openSettingsModal() {
         });
     };
 
-    modal.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            if (!_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            const preset = btn.getAttribute('data-liquid-preset');
-            if (!preset) return;
-            if (preset === 'solid') {
-                if (cur.uiStyle === 'classic') return;
-                cur.uiStyle = 'classic';
-            } else {
-                const resolved = resolveLiquidPreset(preset);
-                if (cur.uiStyle === 'liquid' && resolveLiquidPreset(cur.liquidPreset) === resolved) return;
-                cur.uiStyle = 'liquid';
-                cur.liquidPreset = resolved;
-            }
-            syncUiStyleChips();
-            syncThemeChips();
-            syncAllOpenModalsTheme();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-
     const syncThemeChips = () => {
         syncLiquidCustomUi();
         const cur = _callbacks?.getState?.()?.settings || settings;
         const isLiquid = cur.uiStyle === 'liquid';
+        const paletteGrid = modal.querySelector('[data-wbo-palette-grid]');
+        const paletteBadge = modal.querySelector('[data-wbo-palette-badge]');
         paletteGrid?.classList.toggle('is-liquid-orbs', isLiquid);
         if (paletteBadge) paletteBadge.textContent = getActivePaletteLabel(cur);
         modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
@@ -1281,201 +1098,470 @@ function openSettingsModal() {
         });
     };
 
-    opacitySlider?.addEventListener('input', () => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (!cur) return;
-        cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
-        opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((cur.liquidOpacity - 15) / 75) * 100)}%`);
-        if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
-        syncAllOpenModalsTheme();
-    });
-    opacitySlider?.addEventListener('change', async () => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (!cur || !_callbacks) return;
-        cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
-        await _callbacks.onMutation({ save: true, uiOnly: true });
-    });
+    const removeDropdownScriptCardIfUnused = () => {
+        const forcedOn = (_callbacks?.getState?.().settings?.enhancedScriptMode || 'auto') === 'on';
+        if (isEnhancedScriptActive() || forcedOn) return;
+        modal.querySelectorAll('[data-dropdown-script-settings]').forEach((node) => node.remove());
+    };
 
-    const iosBlurOptInToggle = modal.querySelector('[data-ios-blur-optin]');
-    iosBlurOptInToggle?.addEventListener('change', () => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (cur && iosBlurOptInToggle instanceof HTMLInputElement) {
-            cur.liquidIosBlurOptIn = Boolean(iosBlurOptInToggle.checked);
+    const renderEnhancedScriptStatus = () => {
+        const signals = detectEnhancedScriptSignals();
+        const mode = _callbacks?.getState?.().settings?.enhancedScriptMode || 'auto';
+        const active = isEnhancedScriptActive();
+        const statusEl = modal.querySelector('[data-enhanced-script-status]');
+        const hintEl = modal.querySelector('[data-enhanced-script-hint]');
+        const matched = [
+            signals.scriptTree ? '脚本树' : '',
+            signals.styleMarker ? '样式标记' : '',
+            signals.runtimeDom ? '运行中的下拉' : '',
+        ].filter(Boolean);
+        if (statusEl) {
+            statusEl.textContent = active
+                ? `已识别（${mode === 'on' ? '手动指定' : matched.join(' + ') || '自动'}）`
+                : '未识别';
         }
-        syncUiStyleChips();
-        syncAllOpenModalsTheme();
-    });
-
-    blurSlider?.addEventListener('input', () => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (!cur || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
-        cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
-        blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((cur.liquidBlur / 32) * 100)}%`);
-        if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
-        syncAllOpenModalsTheme();
-    });
-    blurSlider?.addEventListener('change', async () => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (!cur || !_callbacks || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
-        cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
-        await _callbacks.onMutation({ save: true, uiOnly: true });
-    });
-
-    modal.querySelectorAll('[data-corner-style]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const val = btn.getAttribute('data-corner-style');
-            if (!val || !_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            cur.panelCornerStyle = normalizePanelCornerStyle(val);
-            syncUiStyleChips();
-            syncAllOpenModalsTheme();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-
-    modal.querySelector('[data-wbo-appearance-reset]')?.addEventListener('click', async () => {
-        if (!_callbacks) return;
-        const cur = _callbacks.getState().settings;
-        cur.themeMode = 'auto';
-        cur.liquidPreset = DEFAULT_LIQUID_PRESET;
-        cur.liquidOpacity = DEFAULT_LIQUID_OPACITY;
-        cur.liquidBlur = DEFAULT_LIQUID_BLUR;
-        cur.liquidIosBlurOptIn = false;
-        cur.panelCornerStyle = DEFAULT_PANEL_CORNER_STYLE;
-        cur.mainPanelFont = 'follow';
-        cur.mainPanelGlass = false;
-        if (cur.uiStyle === 'liquid') {
-            cur.liquidPalette = 'paper';
-        } else {
-            cur.themePalette = 'classic';
-        }
-        syncSettingControlsInPlace(modal, cur);
-        syncUiStyleChips();
-        syncThemeChips();
-        syncMainPanelFontChips();
-        syncMainPanelFont('follow');
-        syncAllOpenModalsTheme();
-        await _callbacks.onMutation({ save: true, uiOnly: true });
-        showToast('success', '已恢复外观默认设置');
-    });
-
-    modal.querySelectorAll('[data-theme-palette]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const val = btn.getAttribute('data-theme-palette');
-            if (!val || !_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            cur.themePalette = val;
-            syncThemeChips();
-            syncAllOpenModalsTheme();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-
-    modal.querySelectorAll('[data-liquid-palette]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const cur = _callbacks?.getState?.()?.settings;
-            if (!cur) return;
-            cur.liquidPalette = resolveLiquidPalette(btn.dataset.liquidPalette);
-            syncThemeChips();
-            syncAllOpenModalsTheme();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
-    });
-
-    const applyCustomLiquidAccent = async (rawHex, { persist = false } = {}) => {
-        const cur = _callbacks?.getState?.()?.settings;
-        if (!cur) return;
-        const normalized = normalizeLiquidCustomAccent(rawHex);
-        cur.liquidCustomAccent = normalized;
-        if (cur.liquidPalette !== 'custom') cur.liquidPalette = 'custom';
-        syncThemeChips();
-        syncAllOpenModalsTheme();
-        if (persist) {
-            await _callbacks.onMutation({ save: true, uiOnly: true });
+        if (hintEl) {
+            hintEl.textContent = active
+                ? '下面两项只在装了该脚本时才有意义；已识别的功能会按它自动适配。'
+                : '没检测到该脚本。如果你确实装了但它较新、标记不同，可把「这个脚本在用吗」改成「当作已启用」强制适配。';
         }
     };
-    liquidCustomColorInput?.addEventListener('input', () => {
-        if (liquidCustomHexInput) liquidCustomHexInput.value = liquidCustomColorInput.value.toLowerCase();
-        applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: false });
-    });
-    liquidCustomColorInput?.addEventListener('change', () => {
-        applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: true });
-    });
-    liquidCustomHexInput?.addEventListener('input', () => {
-        const raw = String(liquidCustomHexInput.value || '').trim();
-        const candidate = raw.startsWith('#') ? raw : `#${raw}`;
-        if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(candidate)) {
-            applyCustomLiquidAccent(candidate, { persist: false });
-        }
-    });
-    liquidCustomHexInput?.addEventListener('change', () => {
-        const raw = String(liquidCustomHexInput.value || '').trim();
-        const candidate = raw.startsWith('#') ? raw : `#${raw}`;
-        const normalized = normalizeLiquidCustomAccent(candidate);
-        liquidCustomHexInput.value = normalized;
-        applyCustomLiquidAccent(normalized, { persist: true });
-    });
-    modal.querySelectorAll('[data-liquid-custom-preset]').forEach((dot) => {
-        dot.addEventListener('click', () => {
-            const hex = dot.getAttribute('data-liquid-custom-preset');
-            if (!hex) return;
-            if (liquidCustomHexInput) liquidCustomHexInput.value = hex;
-            applyCustomLiquidAccent(hex, { persist: true });
-        });
-    });
 
-    modal.querySelectorAll('[data-theme-mode]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-            const val = btn.getAttribute('data-theme-mode');
-            if (!val || !_callbacks) return;
-            const cur = _callbacks.getState().settings;
-            cur.themeMode = val;
+    const bindPaneInteractions = {
+        appearance: (pane) => {
+            pane.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const nextFont = btn.getAttribute('data-main-panel-font');
+                    if (!nextFont || !['follow', 'system', 'sans', 'serif'].includes(nextFont) || !_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    if (cur.mainPanelFont === nextFont) return;
+                    cur.mainPanelFont = nextFont;
+                    syncMainPanelFontChips();
+                    syncMainPanelFont(nextFont);
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            pane.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    const preset = btn.getAttribute('data-liquid-preset');
+                    if (!preset) return;
+                    if (preset === 'solid') {
+                        if (cur.uiStyle === 'classic') return;
+                        cur.uiStyle = 'classic';
+                    } else {
+                        const resolved = resolveLiquidPreset(preset);
+                        if (cur.uiStyle === 'liquid' && resolveLiquidPreset(cur.liquidPreset) === resolved) return;
+                        cur.uiStyle = 'liquid';
+                        cur.liquidPreset = resolved;
+                    }
+                    syncUiStyleChips();
+                    syncThemeChips();
+                    syncAllOpenModalsTheme();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            const opacitySlider = pane.querySelector('[data-liquid-opacity-slider]');
+            const opacityValEl = pane.querySelector('[data-liquid-opacity-val]');
+            opacitySlider?.addEventListener('input', () => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (!cur) return;
+                cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+                opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((cur.liquidOpacity - 15) / 75) * 100)}%`);
+                if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
+                syncAllOpenModalsTheme();
+            });
+            opacitySlider?.addEventListener('change', async () => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (!cur || !_callbacks) return;
+                cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+            });
+
+            const iosBlurOptInToggle = pane.querySelector('[data-ios-blur-optin]');
+            iosBlurOptInToggle?.addEventListener('change', () => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (cur && iosBlurOptInToggle instanceof HTMLInputElement) {
+                    cur.liquidIosBlurOptIn = Boolean(iosBlurOptInToggle.checked);
+                }
+                syncUiStyleChips();
+                syncAllOpenModalsTheme();
+            });
+
+            const blurSlider = pane.querySelector('[data-liquid-blur-slider]');
+            const blurValEl = pane.querySelector('[data-liquid-blur-val]');
+            blurSlider?.addEventListener('input', () => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (!cur || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
+                cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+                blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((cur.liquidBlur / 32) * 100)}%`);
+                if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
+                syncAllOpenModalsTheme();
+            });
+            blurSlider?.addEventListener('change', async () => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (!cur || !_callbacks || (iosBlurEnv && !cur.liquidIosBlurOptIn)) return;
+                cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+            });
+
+            pane.querySelectorAll('[data-corner-style]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const val = btn.getAttribute('data-corner-style');
+                    if (!val || !_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.panelCornerStyle = normalizePanelCornerStyle(val);
+                    syncUiStyleChips();
+                    syncAllOpenModalsTheme();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            pane.querySelector('[data-wbo-appearance-reset]')?.addEventListener('click', async () => {
+                if (!_callbacks) return;
+                const cur = _callbacks.getState().settings;
+                cur.themeMode = 'auto';
+                cur.liquidPreset = DEFAULT_LIQUID_PRESET;
+                cur.liquidOpacity = DEFAULT_LIQUID_OPACITY;
+                cur.liquidBlur = DEFAULT_LIQUID_BLUR;
+                cur.liquidIosBlurOptIn = false;
+                cur.panelCornerStyle = DEFAULT_PANEL_CORNER_STYLE;
+                cur.mainPanelFont = 'follow';
+                cur.mainPanelGlass = false;
+                if (cur.uiStyle === 'liquid') {
+                    cur.liquidPalette = 'paper';
+                } else {
+                    cur.themePalette = 'classic';
+                }
+                syncSettingControlsInPlace(modal, cur);
+                syncUiStyleChips();
+                syncThemeChips();
+                syncMainPanelFontChips();
+                syncMainPanelFont('follow');
+                syncAllOpenModalsTheme();
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+                showToast('success', '已恢复外观默认设置');
+            });
+
+            pane.querySelectorAll('[data-theme-palette]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const val = btn.getAttribute('data-theme-palette');
+                    if (!val || !_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.themePalette = val;
+                    syncThemeChips();
+                    syncAllOpenModalsTheme();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            pane.querySelectorAll('[data-liquid-palette]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const cur = _callbacks?.getState?.()?.settings;
+                    if (!cur) return;
+                    cur.liquidPalette = resolveLiquidPalette(btn.dataset.liquidPalette);
+                    syncThemeChips();
+                    syncAllOpenModalsTheme();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            const liquidCustomColorInput = pane.querySelector('[data-liquid-custom-color]');
+            const liquidCustomHexInput = pane.querySelector('[data-liquid-custom-hex]');
+            const applyCustomLiquidAccent = async (rawHex, { persist = false } = {}) => {
+                const cur = _callbacks?.getState?.()?.settings;
+                if (!cur) return;
+                const normalized = normalizeLiquidCustomAccent(rawHex);
+                cur.liquidCustomAccent = normalized;
+                if (cur.liquidPalette !== 'custom') cur.liquidPalette = 'custom';
+                syncThemeChips();
+                syncAllOpenModalsTheme();
+                if (persist) {
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                }
+            };
+            liquidCustomColorInput?.addEventListener('input', () => {
+                if (liquidCustomHexInput) liquidCustomHexInput.value = liquidCustomColorInput.value.toLowerCase();
+                applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: false });
+            });
+            liquidCustomColorInput?.addEventListener('change', () => {
+                applyCustomLiquidAccent(liquidCustomColorInput.value, { persist: true });
+            });
+            liquidCustomHexInput?.addEventListener('input', () => {
+                const raw = String(liquidCustomHexInput.value || '').trim();
+                const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+                if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(candidate)) {
+                    applyCustomLiquidAccent(candidate, { persist: false });
+                }
+            });
+            liquidCustomHexInput?.addEventListener('change', () => {
+                const raw = String(liquidCustomHexInput.value || '').trim();
+                const candidate = raw.startsWith('#') ? raw : `#${raw}`;
+                const normalized = normalizeLiquidCustomAccent(candidate);
+                liquidCustomHexInput.value = normalized;
+                applyCustomLiquidAccent(normalized, { persist: true });
+            });
+            pane.querySelectorAll('[data-liquid-custom-preset]').forEach((dot) => {
+                dot.addEventListener('click', () => {
+                    const hex = dot.getAttribute('data-liquid-custom-preset');
+                    if (!hex) return;
+                    if (liquidCustomHexInput) liquidCustomHexInput.value = hex;
+                    applyCustomLiquidAccent(hex, { persist: true });
+                });
+            });
+
+            pane.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const val = btn.getAttribute('data-theme-mode');
+                    if (!val || !_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.themeMode = val;
+                    syncThemeChips();
+                    syncAllOpenModalsTheme();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+
+            syncUiStyleChips();
             syncThemeChips();
-            syncAllOpenModalsTheme();
-            await _callbacks.onMutation({ save: true, uiOnly: true });
+            syncMainPanelFontChips();
+        },
+        worldbook: (pane) => {
+            syncExcludeChips();
+            pane.querySelectorAll('[data-exclude-target]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!_callbacks) return;
+                    const targetKey = btn.getAttribute('data-exclude-target');
+                    const gid = btn.getAttribute('data-exclude-gid');
+                    if (!targetKey || !gid) return;
+                    const cur = _callbacks.getState().settings;
+                    if (targetKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
+                    const set = new Set(getEffectiveHiddenGroupIds(cur, targetKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
+                    if (set.has(gid)) set.delete(gid);
+                    else set.add(gid);
+                    cur[targetKey] = [...set];
+                    if (gid === SPECIAL_GROUPS.CHARACTER) {
+                        setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
+                    } else {
+                        syncCharBooksVisibilityFromExclusions(cur);
+                    }
+                    syncExcludeChips();
+                    await _callbacks.onMutation({ save: true });
+                });
+            });
+            pane.querySelectorAll('[data-exclude-preset]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!_callbacks) return;
+                    const preset = btn.getAttribute('data-exclude-preset');
+                    const scopeKey = btn.getAttribute('data-exclude-scope');
+                    if (!preset || !scopeKey) return;
+                    const cur = _callbacks.getState().settings;
+                    if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
+                    if (preset === 'clear') {
+                        cur[scopeKey] = [];
+                    } else if (preset === 'select-all') {
+                        cur[scopeKey] = sectionOptions.map((s) => s.id);
+                    } else if (preset === 'invert') {
+                        const prev = new Set(getEffectiveHiddenGroupIds(cur, scopeKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
+                        cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
+                    } else if (preset === 'char-only') {
+                        cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
+                    }
+                    syncCharBooksVisibilityFromExclusions(cur);
+                    syncExcludeChips();
+                    await _callbacks.onMutation({ save: true });
+                });
+            });
+        },
+        organize: (pane) => {
+            syncQuickActionsModeUi();
+            pane.querySelectorAll('[data-quick-actions-mode]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const val = btn.getAttribute('data-quick-actions-mode');
+                    if (!val || !_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.nativeQuickActionsMode = val;
+                    syncQuickActionsModeUi();
+                    await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
+                });
+            });
+            pane.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
+                // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
+                getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
+            });
+            pane.querySelector('#wbo-reset-all-aliases-btn')?.addEventListener('click', async () => {
+                if (!_callbacks) return;
+                const cur = _callbacks.getState().settings;
+                const count = Object.keys(cur.aliases || {}).length;
+                if (count === 0) return;
+                if (!(await openConfirmDialog({
+                    title: '恢复原文件名',
+                    message: `确认清除全部 ${count} 个自定义显示名，一键恢复为世界书原文件名？\n（不会影响已有分组，且可在历史版本中回退）`,
+                    confirmText: '确认恢复',
+                    danger: true,
+                }))) return;
+                pushUndoSnapshot(cur, { count, label: '恢复原文件名' });
+                cur.aliases = {};
+                await _callbacks.onMutation({ save: true });
+                const lbl = pane.querySelector('#wbo-alias-count-label');
+                const btn = pane.querySelector('#wbo-reset-all-aliases-btn');
+                if (lbl) lbl.textContent = '当前已自定义 0 个显示名';
+                if (btn instanceof HTMLButtonElement) btn.disabled = true;
+                showToast('success', `已将 ${count} 本世界书恢复为原文件名`);
+            });
+            pane.querySelector('#wbo-clear-all-notes-btn')?.addEventListener('click', async () => {
+                if (!_callbacks) return;
+                const cur = _callbacks.getState().settings;
+                const count = Object.keys(cur.notes || {}).length;
+                if (count === 0) return;
+                if (!(await openConfirmDialog({
+                    title: '清空全部说明',
+                    message: `确认清空全部 ${count} 条世界书备注说明？\n（不会影响已有分组与名称，且可在历史版本中回退）`,
+                    confirmText: '确认清空',
+                    danger: true,
+                }))) return;
+                pushUndoSnapshot(cur, { count, label: '清空全部说明' });
+                cur.notes = {};
+                await _callbacks.onMutation({ save: true });
+                const lbl = pane.querySelector('#wbo-note-count-label');
+                const btn = pane.querySelector('#wbo-clear-all-notes-btn');
+                if (lbl) lbl.textContent = '当前共有 0 条备注说明';
+                if (btn instanceof HTMLButtonElement) btn.disabled = true;
+                showToast('success', `已清空 ${count} 条备注说明`);
+            });
+        },
+        imports: (pane) => {
+            syncExcludeChips();
+            syncImportProtectControls();
+            pane.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
+            pane.querySelectorAll('[data-import-suffix-mode]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!_callbacks) return;
+                    const mode = btn.getAttribute('data-import-suffix-mode');
+                    if (!['number', 'date', 'custom'].includes(mode)) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.protectWorldbookImportSuffixMode = mode;
+                    syncImportProtectControls();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+            const customSuffixInput = pane.querySelector('[data-import-custom-suffix]');
+            const suffixPreviewEl = pane.querySelector('[data-import-suffix-preview]');
+            if (customSuffixInput instanceof HTMLInputElement) {
+                let saveTimer = null;
+                const persistCustomSuffix = async (rawValue) => {
+                    if (!_callbacks) return;
+                    const cur = _callbacks.getState().settings;
+                    cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(rawValue);
+                    syncImportProtectControls();
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                };
+                customSuffixInput.addEventListener('input', () => {
+                    const cur = _callbacks?.getState?.()?.settings || settings;
+                    cur.protectWorldbookImportCustomSuffix = sanitizeWorldbookSuffix(customSuffixInput.value);
+                    if (suffixPreviewEl) {
+                        const sample = resolveUniqueWorldbookName('世界书A', ['世界书A'], normalizeSuffixOptionsFromSettings(cur));
+                        suffixPreviewEl.textContent = `示例：世界书A → ${sample}`;
+                    }
+                    if (saveTimer) clearTimeout(saveTimer);
+                    saveTimer = setTimeout(() => {
+                        saveTimer = null;
+                        void persistCustomSuffix(customSuffixInput.value);
+                    }, 180);
+                });
+                customSuffixInput.addEventListener('change', () => {
+                    if (saveTimer) {
+                        clearTimeout(saveTimer);
+                        saveTimer = null;
+                    }
+                    void persistCustomSuffix(customSuffixInput.value);
+                });
+            }
+            pane.querySelector('[data-open-import-rules]')?.addEventListener('click', () => openImportRulesModal({ stack: true }));
+        },
+        advanced: (pane) => {
+            pane.querySelector('[data-open-db-cleanup]')?.addEventListener('click', async () => {
+                try {
+                    const { openDatabaseCleanupModal } = await import('./panel-db-cleanup.js');
+                    await openDatabaseCleanupModal({ stack: true });
+                } catch (err) {
+                    showToast('error', err?.message || '无法打开数据库清理工具');
+                }
+            });
+            pane.querySelector('[data-open-db-grouping]')?.addEventListener('click', async () => {
+                try {
+                    const { openDatabaseGroupingModal } = await import('./panel-db-cleanup.js');
+                    await openDatabaseGroupingModal();
+                } catch (err) {
+                    showToast('error', err?.message || '无法打开数据库归类工具');
+                }
+            });
+            pane.querySelector('[data-create-db-memory]')?.addEventListener('click', async (event) => {
+                const trigger = event.currentTarget;
+                if (!trigger || trigger.disabled) return;
+                const originalDisabled = trigger.disabled;
+                const originalText = trigger.textContent;
+                trigger.disabled = true;
+                trigger.textContent = '正在创建…';
+                try {
+                    const { createDatabaseMemoryWorldbookForCurrentCharacter } = await import('./panel-db-cleanup.js');
+                    await createDatabaseMemoryWorldbookForCurrentCharacter();
+                } catch (err) {
+                    showToast('error', err?.message || '无法创建数据库记忆世界书');
+                } finally {
+                    trigger.disabled = originalDisabled;
+                    trigger.textContent = originalText;
+                }
+            });
+            removeDropdownScriptCardIfUnused();
+            renderEnhancedScriptStatus();
+            pane.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
+                setTimeout(renderEnhancedScriptStatus, 0);
+            });
+        },
+    };
+
+    const mountedTabs = new Set();
+    const ensureTabMounted = (tabId) => {
+        if (mountedTabs.has(tabId)) return;
+        const builder = paneBuilders[tabId];
+        const pane = modal.querySelector(`[data-settings-pane="${tabId}"]`);
+        if (!builder || !(pane instanceof HTMLElement)) return;
+        mountedTabs.add(tabId);
+        const cur = _callbacks?.getState?.()?.settings || settings;
+        pane.innerHTML = builder(cur);
+        syncSettingControlsInPlace(pane, cur);
+        bindSettingControlListeners(pane);
+        bindPaneInteractions[tabId]?.(pane);
+    };
+
+    ensureTabMounted(initialSettingsTab);
+    syncSegmentedTracks(modal);
+
+    modal.querySelectorAll('[data-settings-tab]').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => {
+            const targetTab = tabBtn.getAttribute('data-settings-tab') || 'appearance';
+            ensureTabMounted(targetTab);
+            if (_callbacks) {
+                const cur = _callbacks.getState().settings;
+                cur.settingsLastTab = targetTab;
+                void _callbacks.onMutation({ save: true, uiOnly: true });
+            }
+            modal.querySelectorAll('[data-settings-tab]').forEach((b) => {
+                b.classList.toggle('is-active', b.getAttribute('data-settings-tab') === targetTab);
+            });
+            modal.querySelectorAll('[data-settings-pane]').forEach((pane) => {
+                if (pane instanceof HTMLElement) {
+                    pane.hidden = pane.getAttribute('data-settings-pane') !== targetTab;
+                }
+            });
+            const scrollEl = modal.querySelector('.wbo-step-scroll');
+            if (scrollEl) scrollEl.scrollTop = 0;
+            syncSegmentedTracks(modal);
         });
-    });
-
-    modal.querySelector('#wbo-reset-all-aliases-btn')?.addEventListener('click', async () => {
-        if (!_callbacks) return;
-        const cur = _callbacks.getState().settings;
-        const count = Object.keys(cur.aliases || {}).length;
-        if (count === 0) return;
-        if (!(await openConfirmDialog({
-            title: '恢复原文件名',
-            message: `确认清除全部 ${count} 个自定义显示名，一键恢复为世界书原文件名？\n（不会影响已有分组，且可在历史版本中回退）`,
-            confirmText: '确认恢复',
-            danger: true,
-        }))) return;
-        pushUndoSnapshot(cur, { count, label: '恢复原文件名' });
-        cur.aliases = {};
-        await _callbacks.onMutation({ save: true });
-        const lbl = modal.querySelector('#wbo-alias-count-label');
-        const btn = modal.querySelector('#wbo-reset-all-aliases-btn');
-        if (lbl) lbl.textContent = '当前已自定义 0 个显示名';
-        if (btn instanceof HTMLButtonElement) btn.disabled = true;
-        showToast('success', `已将 ${count} 本世界书恢复为原文件名`);
-    });
-
-    modal.querySelector('#wbo-clear-all-notes-btn')?.addEventListener('click', async () => {
-        if (!_callbacks) return;
-        const cur = _callbacks.getState().settings;
-        const count = Object.keys(cur.notes || {}).length;
-        if (count === 0) return;
-        if (!(await openConfirmDialog({
-            title: '清空全部说明',
-            message: `确认清空全部 ${count} 条世界书备注说明？\n（不会影响已有分组与名称，且可在历史版本中回退）`,
-            confirmText: '确认清空',
-            danger: true,
-        }))) return;
-        pushUndoSnapshot(cur, { count, label: '清空全部说明' });
-        cur.notes = {};
-        await _callbacks.onMutation({ save: true });
-        const lbl = modal.querySelector('#wbo-note-count-label');
-        const btn = modal.querySelector('#wbo-clear-all-notes-btn');
-        if (lbl) lbl.textContent = '当前共有 0 条备注说明';
-        if (btn instanceof HTMLButtonElement) btn.disabled = true;
-        showToast('success', `已清空 ${count} 条备注说明`);
     });
 
     modal.querySelector('#wbo-modal-export-btn')?.addEventListener('click', triggerConfigExport);
@@ -1800,83 +1886,11 @@ function openSettingsModal() {
             syncUiStyleChips();
             syncThemeChips();
             syncQuickActionsModeUi();
+            syncImportProtectControls();
+            syncMainPanelFontChips();
             syncMainPanelFont();
             syncAllOpenModalsTheme();
         }
-    });
-    modal.querySelector('[data-open-import-rules]')?.addEventListener('click', () => openImportRulesModal({ stack: true }));
-    modal.querySelector('[data-open-db-cleanup]')?.addEventListener('click', async () => {
-        try {
-            const { openDatabaseCleanupModal } = await import('./panel-db-cleanup.js');
-            await openDatabaseCleanupModal({ stack: true });
-        } catch (err) {
-            showToast('error', err?.message || '无法打开数据库清理工具');
-        }
-    });
-    modal.querySelector('[data-open-db-grouping]')?.addEventListener('click', async () => {
-        try {
-            const { openDatabaseGroupingModal } = await import('./panel-db-cleanup.js');
-            await openDatabaseGroupingModal();
-        } catch (err) {
-            showToast('error', err?.message || '无法打开数据库归类工具');
-        }
-    });
-    modal.querySelector('[data-create-db-memory]')?.addEventListener('click', async (event) => {
-        const trigger = event.currentTarget;
-        if (!trigger || trigger.disabled) return;
-        const originalDisabled = trigger.disabled;
-        const originalText = trigger.textContent;
-        trigger.disabled = true;
-        trigger.textContent = '正在创建…';
-        try {
-            const { createDatabaseMemoryWorldbookForCurrentCharacter } = await import('./panel-db-cleanup.js');
-            await createDatabaseMemoryWorldbookForCurrentCharacter();
-        } catch (err) {
-            showToast('error', err?.message || '无法创建数据库记忆世界书');
-        } finally {
-            trigger.disabled = originalDisabled;
-            trigger.textContent = originalText;
-        }
-    });
-
-    /**
-     * 没有装那个下拉美化脚本时，这张卡片**一个节点都不建**（用户 2026-11-30 明确要求）。
-     * 判定口径与「已识别」同一套；只有在设置里显式选了「当作已启用」时才保留，
-     * 让"脚本较新、标记不同"的人仍能手动打开适配。
-     */
-    const removeDropdownScriptCardIfUnused = () => {
-        const forcedOn = (_callbacks?.getState?.().settings?.enhancedScriptMode || 'auto') === 'on';
-        if (isEnhancedScriptActive() || forcedOn) return;
-        modal.querySelectorAll('[data-dropdown-script-settings]').forEach((node) => node.remove());
-    };
-    removeDropdownScriptCardIfUnused();
-
-    // Explain the dropdown-beautify detection instead of silently hiding/showing the card.
-    const renderEnhancedScriptStatus = () => {
-        const signals = detectEnhancedScriptSignals();
-        const mode = _callbacks?.getState?.().settings?.enhancedScriptMode || 'auto';
-        const active = isEnhancedScriptActive();
-        const statusEl = modal.querySelector('[data-enhanced-script-status]');
-        const hintEl = modal.querySelector('[data-enhanced-script-hint]');
-        const matched = [
-            signals.scriptTree ? '脚本树' : '',
-            signals.styleMarker ? '样式标记' : '',
-            signals.runtimeDom ? '运行中的下拉' : '',
-        ].filter(Boolean);
-        if (statusEl) {
-            statusEl.textContent = active
-                ? `已识别（${mode === 'on' ? '手动指定' : matched.join(' + ') || '自动'}）`
-                : '未识别';
-        }
-        if (hintEl) {
-            hintEl.textContent = active
-                ? '下面两项只在装了该脚本时才有意义；已识别的功能会按它自动适配。'
-                : '没检测到该脚本。如果你确实装了但它较新、标记不同，可把「这个脚本在用吗」改成「当作已启用」强制适配。';
-        }
-    };
-    renderEnhancedScriptStatus();
-    modal.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
-        setTimeout(renderEnhancedScriptStatus, 0);
     });
     modal.querySelector('#wbo-settings-close-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
 }
