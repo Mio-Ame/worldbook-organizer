@@ -78,6 +78,8 @@ export function createEntryView(panel, {
     syncAllNativeEntryPoints,
     syncDatabaseTableUpdateBinding,
     undoWorldbookGroupChange,
+    loadEntryForEdit = loadWorldbookEntryForEditUncached,
+    mountAccordionForm = null,
 }) {
     function measureGroupNavigation() {
         if (!panel.isOpen) return;
@@ -921,7 +923,19 @@ export function createEntryView(panel, {
                         } else if (state.error) {
                             renderAccordionErrorState(panelEl, uid, state.error);
                         } else {
-                            mountAccordionFormIntoPanel(panelEl, state, { hydrateFromDraft: true });
+                            const entryLoadSeq = state.loadSeq;
+                            try {
+                                const mountFn = typeof mountAccordionForm === 'function' ? mountAccordionForm : mountAccordionFormIntoPanel;
+                                mountFn(panelEl, state, { hydrateFromDraft: true });
+                            } catch (err) {
+                                applyAccordionErrorIfCurrent(
+                                    uid,
+                                    state,
+                                    entryLoadSeq,
+                                    err?.message ? `渲染条目编辑器失败：${err.message}` : '渲染条目编辑器失败',
+                                    panelEl,
+                                );
+                            }
                         }
                     }
                 } else {
@@ -1320,7 +1334,7 @@ export function createEntryView(panel, {
                 <div class="weg-acc-field weg-acc-mode-field">
                     <span class="weg-field-label">触发方式</span>
                     ${renderTriggerModeSegmented({
-                        value: init.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE,
+                        value: entry.mode ?? ENTRY_ACTIVATION_MODES.SELECTIVE,
                         includeVector: Boolean(showVectorOption),
                         fieldAttr: `id="weg-acc-mode-${safeId}" data-weg-acc-field="mode"`,
                         ariaLabel: '触发方式',
@@ -1800,6 +1814,26 @@ export function createEntryView(panel, {
         await openAccordionEditor(targetUid);
     }
 
+    function isAccordionStateCurrent(uid, state, loadSeq) {
+        return Boolean(
+            state
+            && _openEditors.get(uid) === state
+            && state.loadSeq === loadSeq
+            && panel.isOpen
+            && state.worldName === panel.currentBook
+        );
+    }
+
+    function applyAccordionErrorIfCurrent(uid, state, loadSeq, errorMsg, panelEl = _mountedEditorEls.get(uid)) {
+        if (!isAccordionStateCurrent(uid, state, loadSeq)) return false;
+        state.loading = false;
+        state.error = errorMsg || '读取条目失败';
+        if (panelEl) {
+            renderAccordionErrorState(panelEl, uid, state.error);
+        }
+        return true;
+    }
+
     async function openAccordionEditor(uid) {
         if (typeof document === 'undefined' || !panel.isOpen || !panel.currentBook) return;
         const targetUid = String(uid ?? '').trim();
@@ -1841,15 +1875,37 @@ export function createEntryView(panel, {
         }
         updateFooterOpenEditorCount(backdrop);
 
-        let res = await loadWorldbookEntryForEditUncached(targetBook, targetUid);
+        let res;
+        try {
+            res = await loadEntryForEdit(targetBook, targetUid);
+        } catch (err) {
+            applyAccordionErrorIfCurrent(
+                targetUid,
+                state,
+                loadSeq,
+                err?.message ? `读取条目失败：${err.message}` : '读取条目失败',
+            );
+            return;
+        }
         const liveState = _openEditors.get(targetUid);
-        if (!liveState || liveState.loadSeq !== loadSeq || !panel.isOpen) {
+        if (!liveState || liveState !== state || liveState.loadSeq !== loadSeq || !panel.isOpen) {
             return;
         }
         if (liveState.worldName !== panel.currentBook) {
-            if (!res.ok) {
-                res = await loadWorldbookEntryForEditUncached(liveState.worldName, targetUid);
-                if (!_openEditors.has(targetUid) || _openEditors.get(targetUid).loadSeq !== loadSeq || !panel.isOpen) {
+            if (!res?.ok) {
+                try {
+                    res = await loadEntryForEdit(liveState.worldName, targetUid);
+                } catch (err) {
+                    applyAccordionErrorIfCurrent(
+                        targetUid,
+                        liveState,
+                        loadSeq,
+                        err?.message ? `读取条目失败：${err.message}` : '读取条目失败',
+                    );
+                    return;
+                }
+                const afterRetry = _openEditors.get(targetUid);
+                if (!afterRetry || afterRetry !== liveState || afterRetry.loadSeq !== loadSeq || !panel.isOpen) {
                     return;
                 }
             }
@@ -1860,25 +1916,33 @@ export function createEntryView(panel, {
         }
 
         const activePanel = _mountedEditorEls.get(targetUid);
-        if (!res.ok || !res.entry) {
-            liveState.loading = false;
-            liveState.error = res.error || '读取条目失败';
-            if (activePanel) {
-                renderAccordionErrorState(activePanel, targetUid, liveState.error);
-            }
+        if (!res?.ok || !res.entry) {
+            applyAccordionErrorIfCurrent(targetUid, liveState, loadSeq, res?.error || '读取条目失败', activePanel);
             return;
         }
 
         liveState.loading = false;
+        liveState.error = '';
         liveState.initialSnapshot = res.entry;
         liveState.draft = {
             ...res.entry,
-            key: [...res.entry.key],
-            keysecondary: [...res.entry.keysecondary],
+            key: [...(Array.isArray(res.entry.key) ? res.entry.key : [])],
+            keysecondary: [...(Array.isArray(res.entry.keysecondary) ? res.entry.keysecondary : [])],
         };
 
         if (activePanel) {
-            mountAccordionFormIntoPanel(activePanel, liveState, { hydrateFromDraft: false });
+            try {
+                const mountFn = typeof mountAccordionForm === 'function' ? mountAccordionForm : mountAccordionFormIntoPanel;
+                mountFn(activePanel, liveState, { hydrateFromDraft: false });
+            } catch (err) {
+                applyAccordionErrorIfCurrent(
+                    targetUid,
+                    liveState,
+                    loadSeq,
+                    err?.message ? `渲染条目编辑器失败：${err.message}` : '渲染条目编辑器失败',
+                    activePanel,
+                );
+            }
         }
     }
 
