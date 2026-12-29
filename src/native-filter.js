@@ -24,6 +24,7 @@
  *      worldbooks by default while preserving the current character's own books.
  */
 import { groupLabel } from './worldbook-labels.js';
+import { clearDiagTraces } from './diag-trace.js';
 import {
     _latestSettings,
     _latestClassification,
@@ -4166,6 +4167,7 @@ export function teardownNativeFilters() {
         syncMobileEditorTrigger(document.getElementById('world_editor_select'), false);
     } finally {
         if (_diag.pickerGestures) _diag.pickerGestures = [];
+        clearDiagTraces();
         setLatestClassification(null);
         setLatestSettings(null);
         setIsApplying(false);

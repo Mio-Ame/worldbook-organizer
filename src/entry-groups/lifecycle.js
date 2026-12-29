@@ -43,6 +43,7 @@ import {
 } from './panel.js';
 import { hasEnabledLegacyGrouping, isLegacyGroupingMounted } from './legacy.js';
 import { isEntryGroupingEnabled } from './feature-gate.js';
+import { beginBookSwitchTiming, clearDiagTraces, markBookSwitchEntryMount } from '../diag-trace.js';
 
 let _initialized = false;
 let _lifecycleEpoch = 0;
@@ -174,12 +175,23 @@ function startNativeEditorObserver(scheduleSync) {
 
     const nativeParts = '#world_popup, #world_info_pagination, #world_info_pagination select, #world_popup_entries_list, #WIEntryHeaderTitlesPC, .world_entry[uid]';
     _nativeMountObserver = new MutationObserver((records) => {
+        let entryAdded = false;
         const changed = records.some((record) => {
             if (record.target instanceof Element && record.target.closest('.world_entry[uid]')) return false;
-            return [...record.addedNodes, ...record.removedNodes].some((node) =>
+            const addedHit = [...record.addedNodes].some((node) => {
+                if (!(node instanceof Element)) return false;
+                if (node.matches('.world_entry[uid]') || node.querySelector('.world_entry[uid]')) entryAdded = true;
+                return node.matches(nativeParts) || Boolean(node.querySelector(nativeParts));
+            });
+            if (addedHit) return true;
+            return [...record.removedNodes].some((node) =>
                 node instanceof Element && (node.matches(nativeParts) || node.querySelector(nativeParts)),
             );
         });
+        if (entryAdded) {
+            const count = document.getElementById('world_popup_entries_list')?.querySelectorAll('.world_entry[uid]').length || 0;
+            markBookSwitchEntryMount(count);
+        }
         if (changed) scheduleSync();
     });
     _nativeMountObserver.observe(target, { childList: true, subtree: true });
@@ -376,7 +388,10 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
     syncNativeEditorIntegration();
 
     const onEditorChange = (event) => {
-        if (event.target?.id === 'world_editor_select') scheduleNativeEntrySync();
+        if (event.target?.id === 'world_editor_select') {
+            beginBookSwitchTiming();
+            scheduleNativeEntrySync();
+        }
     };
     const jqDocument = typeof globalThis.jQuery === 'function' ? globalThis.jQuery(document) : null;
     if (jqDocument?.on && jqDocument?.off) {
@@ -516,5 +531,6 @@ export function stopEntryGrouping() {
     _boundHostEvents.length = 0;
 
     clearRuntimeBookSnapshots();
+    clearDiagTraces();
     teardownPanels();
 }

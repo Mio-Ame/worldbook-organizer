@@ -29,6 +29,9 @@ import { getHostContext, getPowerUserSettings, isTauriTavern } from '../host.js'
 import { _foreignGroupingStats } from './foreign-grouper.js';
 import { readCrumbs } from '../core/crumbs.js';
 import { getEffectiveHiddenGroupIds } from '../core.js';
+import { readBookSwitchTimings, readFoldGestureTraces, registerDiagTraceEnabledHook } from '../diag-trace.js';
+
+registerDiagTraceEnabledHook(() => Boolean(_diag.snapshotCaptureEnabled || _latestSettings?.diagnosticMode));
 
 let pickerSequence = 0;
 export function beginPickerGesture(entry, action) {
@@ -1390,7 +1393,12 @@ export function collectNativeEntryDiagnostics() {
                 return `${id}:${label}${insideList ? '' : ':outside'}`;
             });
     });
-    section('picker', () => { result.lastPickerWrite = _diag.lastPickerWrite; result.pickerGestures = _diag.pickerGestures || []; });
+    section('picker', () => {
+        result.lastPickerWrite = _diag.lastPickerWrite;
+        result.pickerGestures = _diag.pickerGestures || [];
+        result.foldGestures = readFoldGestureTraces();
+        result.bookSwitchTimings = readBookSwitchTimings();
+    });
     // 第三方世界书优化会把全局下拉整个接管（自有 DOM，不再走 Select2）。分组不显示就是从那来的。
     // 这里只记录**结构**（标签、类名、行数、行文本长度），不记录任何书名，够写适配器用。
     section('foreignWorldbook', () => {

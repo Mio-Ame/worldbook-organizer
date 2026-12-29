@@ -1,3 +1,4 @@
+import { markBookSwitchAlignDone } from '../diag-trace.js';
 const NATIVE_COLUMNS = new Map([
     ['Title/Memo', 'textarea[name="comment"]'],
     ['Strategy', '[name="entryStateSelector"]'],
@@ -159,6 +160,7 @@ export function syncNativeLayout(list, pagination, button) {
             setVar(button, '--weg-native-page-height', `${sizeControl.getBoundingClientRect().height}px`);
             setVar(button, '--weg-native-page-font', getComputedStyle(sizeControl).fontSize);
         }
+        markBookSwitchAlignDone(list, heading);
     };
 
     observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;

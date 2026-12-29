@@ -6,6 +6,7 @@ import {
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
 import { computeNativeMixLayout } from './entry-reorder.js';
 import { clearNativeLayout, ensureNativeTitleHeader, restoreNativeTitleHeader, syncNativeLayout, updateNativeLayout } from './native-view-layout.js';
+import { markBookSwitchSyncEnd, markBookSwitchSyncStart } from '../diag-trace.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 
@@ -741,14 +742,17 @@ export function syncNativeEntryGroupsTheme(settings = null, { updateLayout = tru
 }
 
 function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) {
+    markBookSwitchSyncStart();
     const rows = [...(list?.querySelectorAll('.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)') || [])];
     if (!visibleBook || !rows?.length) {
         clearNativeGroupRows();
+        markBookSwitchSyncEnd(0, 0);
         return;
     }
     const databaseView = getNativeDatabaseView(visibleBook, rows, { config, themeSettings });
     if (!config?.groups?.length && !databaseView.sections.length) {
         clearNativeGroupRows();
+        markBookSwitchSyncEnd(rows.length, 0);
         return;
     }
     if (decoratedList !== list) {
@@ -925,6 +929,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         .map(([, heading]) => heading);
     syncStickyBar(list);
     scheduleWakeAudit();
+    markBookSwitchSyncEnd(rows.length, groupHeadings.size);
 }
 
 export function syncNativeEntryGroups(actions) {

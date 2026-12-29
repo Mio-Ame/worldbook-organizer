@@ -24,6 +24,7 @@ import { isLowMemMobile } from './core/env.js';
 import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 import { triggerBlobDownload } from './download-url.js';
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
 
 import {
     _callbacks,
@@ -557,6 +558,8 @@ export function openWorldbookStitchModal({
         paneSelectionSync.right.cancel();
         if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
         state.favUndo = null;
+        disposeStitchFoldTrace?.();
+        disposeStitchFoldTrace = null;
         stripResizeObserver?.disconnect();
         stripResizeObserver = null;
         paneResizeObserver?.disconnect();
@@ -643,6 +646,33 @@ export function openWorldbookStitchModal({
     }
 
     const root = modal.querySelector('[data-stitch-root]');
+    let disposeStitchFoldTrace = attachFoldGestureTrace(root, {
+        panel: 'stitch',
+        matchTarget: (t) => {
+            const groupToggle = t.closest('[data-group-toggle]');
+            if (groupToggle) {
+                return { kind: 'group-collapse', side: groupToggle.getAttribute('data-group-toggle'), el: groupToggle };
+            }
+            const expandBtn = t.closest('[data-toggle-expand]');
+            if (expandBtn) {
+                return { kind: 'entry-expand', side: expandBtn.getAttribute('data-toggle-expand'), el: expandBtn };
+            }
+            return null;
+        },
+        readDomState: (el) => {
+            if (!(el instanceof Element)) return 'unknown';
+            if (!el.isConnected) return 'detached';
+            if (el.hasAttribute('data-group-toggle')) {
+                const sec = el.closest('.wbo-stitch-group-sec');
+                return sec?.classList.contains('is-collapsed') ? 'collapsed' : 'expanded';
+            }
+            if (el.hasAttribute('data-toggle-expand')) {
+                const wrap = el.closest('.wbo-stitch-entry-wrap');
+                return wrap?.classList.contains('is-expanded') ? 'expanded' : 'collapsed';
+            }
+            return 'unknown';
+        },
+    });
 
     // Keep the single-row filter strip's overflow hint in sync when the floating window is resized
     // (pointer resize never fires `window.resize`). Mask-only class toggle => no layout loop.
@@ -6938,7 +6968,11 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const gid = groupToggle.getAttribute('data-group-id');
                 const collapsed = side === 'left' ? state.leftCollapsedGroups : state.rightCollapsedGroups;
                 const section = groupToggle.closest('.wbo-stitch-group-sec');
-                if (!section) return;
+                if (!section) {
+                    recordFoldTraceBranch('stitch', { kind: 'group-collapse', side, branch: 'short-circuit:no-section', targetEl: groupToggle });
+                    return;
+                }
+                const stateBefore = section.classList.contains('is-collapsed') ? 'collapsed' : 'expanded';
                 const hidden = !section.classList.contains('is-collapsed');
                 if (hidden) collapsed.add(gid);
                 else collapsed.delete(gid);
@@ -6963,6 +6997,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 if (side === 'left' ? state.leftMultiSelect : state.rightMultiSelect) {
                     updatePaneSelectionSlot(side);
                 }
+                recordFoldTraceBranch('stitch', {
+                    kind: 'group-collapse',
+                    side,
+                    branch: hidden ? 'applied:collapse' : 'applied:expand',
+                    targetEl: groupToggle,
+                    stateBefore,
+                });
                 return;
             }
             const jumpWarnBtn = target.closest('[data-jump-issue]');
@@ -7034,7 +7075,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const wrap = expandBtn.closest('.wbo-stitch-entry-wrap');
                 const items = side === 'left' ? state.leftItems : state.rightItems;
                 const entry = items.find((e) => String(e.uid) === uidKey);
-                if (!wrap || !entry) return;
+                if (!wrap || !entry) {
+                    recordFoldTraceBranch('stitch', { kind: 'entry-expand', side, branch: 'short-circuit:no-entry', targetEl: expandBtn });
+                    return;
+                }
 
                 const isCurrentlyOpen = expSet.has(uidKey)
                     || wrap.classList.contains('is-expanded')
@@ -7044,6 +7088,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     const kind = side === 'left' ? state.leftKind : state.rightKind;
                     const targetName = side === 'left' ? state.leftTarget : state.rightTarget;
                     const dKey = draftKeyFor(side, kind, targetName, uidKey);
+                    let dirtyConfirm = 'clean';
                     if (state.draftEdits.get(dKey)?.dirty) {
                         const ok = await openConfirmDialog({
                             title: '有未保存的编辑',
@@ -7052,13 +7097,32 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                             cancelText: '继续编辑',
                             danger: true,
                         });
-                        if (disposed || !ok) return;
+                        if (disposed || !ok) {
+                            recordFoldTraceBranch('stitch', {
+                                kind: 'entry-expand',
+                                side,
+                                branch: 'short-circuit:dirty-cancel',
+                                dirtyConfirm: 'cancelled',
+                                targetEl: expandBtn,
+                                stateBefore: 'expanded',
+                            });
+                            return;
+                        }
+                        dirtyConfirm = 'confirmed';
                         state.draftEdits.delete(dKey);
                     }
                     expSet.delete(uidKey);
                     state.inlineEditKeys.delete(dKey);
                     wrap.classList.remove('is-expanded');
                     wrap.querySelectorAll('.wbo-stitch-inline-panel').forEach((p) => p.remove());
+                    recordFoldTraceBranch('stitch', {
+                        kind: 'entry-expand',
+                        side,
+                        branch: 'applied:collapse',
+                        dirtyConfirm,
+                        targetEl: expandBtn,
+                        stateBefore: 'expanded',
+                    });
                 } else {
                     expSet.add(uidKey);
                     wrap.classList.add('is-expanded');
@@ -7069,6 +7133,14 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         wrap.appendChild(panel);
                         bindInlinePanelEvents(panel, wrap, side, uidKey);
                     }
+                    recordFoldTraceBranch('stitch', {
+                        kind: 'entry-expand',
+                        side,
+                        branch: 'applied:expand',
+                        slotConnected: Boolean(panel && wrap.isConnected),
+                        targetEl: expandBtn,
+                        stateBefore: 'collapsed',
+                    });
                 }
             }
         });

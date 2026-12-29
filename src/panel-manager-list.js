@@ -19,6 +19,7 @@ import {
     SPECIAL_GROUPS,
 } from './core.js';
 import { mountEntryAccordion } from './entry-accordion.js';
+import { recordFoldTraceBranch } from './diag-trace.js';
 import { closePanelsThenOpenNative } from './native-filter.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
@@ -286,18 +287,29 @@ export function createManagerList(panel, {
     async function toggleInlineBookPreview(itemEl, bookName) {
         const previewEl = itemEl.querySelector('.wbo-book-preview');
         const rowEl = itemEl.querySelector('.wbo-book-row');
-        if (!(previewEl instanceof HTMLElement)) return;
+        const readPreviewState = () => ({
+            expanded: previewEl instanceof HTMLElement ? !previewEl.hidden : false,
+            collapsed: previewEl instanceof HTMLElement ? previewEl.hidden : true,
+            bodyMounted: Boolean(previewEl?.childElementCount),
+            connected: Boolean(previewEl?.isConnected),
+        });
+        if (!(previewEl instanceof HTMLElement)) {
+            recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'short-circuit:no-slot', slotConnected: false, targetEl: itemEl, readDomState: readPreviewState });
+            return;
+        }
 
         const willOpen = previewEl.hidden;
         if (!willOpen) {
             const existingCtrl = _activePreviewControllers.get(bookName);
-            if (existingCtrl?.hasDirtyEditors?.() && !(await openConfirmDialog({
+            const hasDirty = Boolean(existingCtrl?.hasDirtyEditors?.());
+            if (hasDirty && !(await openConfirmDialog({
                 title: '有未保存的修改',
                 message: '该世界书内有未保存的条目修改，确定放弃修改并收起吗？',
                 confirmText: '放弃并收起',
                 cancelText: '继续编辑',
                 danger: true,
             }))) {
+                recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'short-circuit:dirty-cancel', slotConnected: previewEl.isConnected, dirtyConfirm: 'cancelled', targetEl: itemEl, readDomState: readPreviewState });
                 return;
             }
             existingCtrl?.destroy?.();
@@ -305,6 +317,7 @@ export function createManagerList(panel, {
             previewEl.innerHTML = '';
             previewEl.hidden = true;
             rowEl?.classList.remove('is-preview-open');
+            recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'applied', slotConnected: previewEl.isConnected, dirtyConfirm: hasDirty ? 'confirmed' : 'none', targetEl: itemEl, readDomState: readPreviewState });
             if (_activePreviewControllers.size === 0 && panel.hasPendingDeferredListRender) {
                 panel.hasPendingDeferredListRender = false;
                 renderManagerGroupsListOnly();
@@ -320,6 +333,7 @@ export function createManagerList(panel, {
 
         previewEl.hidden = false;
         rowEl?.classList.add('is-preview-open');
+        recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'applied', slotConnected: previewEl.isConnected, dirtyConfirm: 'none', targetEl: itemEl, readDomState: readPreviewState });
 
         const ctrl = mountEntryAccordion(previewEl, {
             worldName: bookName,
@@ -1136,7 +1150,9 @@ export function createManagerList(panel, {
 
     function foldGroup(group, id, collapse, settings, searching) {
         const rows = groupRows.get(id);
-        if (!rows || !group.isConnected) return;
+        if (!rows || !group.isConnected) {
+            return { applied: false, cacheHit: Boolean(rows), connected: Boolean(group?.isConnected) };
+        }
         if (searching) {
             if (collapse) searchCollapsed.add(id);
             else searchCollapsed.delete(id);
@@ -1152,7 +1168,7 @@ export function createManagerList(panel, {
                 _activePreviewControllers.delete(book.realName);
             }
             group.querySelector('.wbo-group-body')?.remove();
-            return;
+            return { applied: true, cacheHit: true, connected: group.isConnected };
         }
         const body = document.createElement('div');
         body.className = 'wbo-group-body';
@@ -1163,6 +1179,7 @@ export function createManagerList(panel, {
         } else {
             _managerRowQueue.expandGroup(id, rows.books, body, rows.embeddedMatchSet, renderLiveRows);
         }
+        return { applied: true, cacheHit: true, connected: group.isConnected };
     }
 
     /**

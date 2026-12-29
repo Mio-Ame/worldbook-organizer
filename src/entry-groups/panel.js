@@ -50,6 +50,7 @@ import {
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
 import { attachGroupedSelectControl, closeGroupedSelectControl } from '../native-filter.js';
 import { flushHostScrollGuard } from '../scroll-guard.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from '../diag-trace.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
 import {
     bindEntryGroupReordering,
@@ -121,6 +122,7 @@ let _submodal = null;
 let _windowInteractCleanup = null;
 let _modalKeydownCleanup = null;
 let _groupNavigationCleanup = null;
+let _foldTraceCleanup = null;
 let _navigationSections = [];
 let _navigationGroupId = '';
 let _editorLoadCounter = 0;
@@ -1573,9 +1575,16 @@ function wireShellEvents(modal) {
         if (databaseCollapse instanceof HTMLButtonElement) {
             ev.stopPropagation();
             const groupId = databaseCollapse.dataset.wegDbCollapse || '';
-            if (_databaseExpandedSections.has(groupId)) _databaseExpandedSections.delete(groupId);
+            const wasExpanded = _databaseExpandedSections.has(groupId);
+            if (wasExpanded) _databaseExpandedSections.delete(groupId);
             else _databaseExpandedSections.add(groupId);
             renderBodyAndFooterOnly();
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'db-group-collapse',
+                branch: wasExpanded ? 'applied:collapse' : 'applied:expand',
+                targetEl: databaseCollapse,
+                stateBefore: wasExpanded ? 'expanded' : 'collapsed',
+            });
             return;
         }
 
@@ -1810,6 +1819,36 @@ export async function openEntryGroupsModal(opts = {}) {
             if (frame) cancelAnimationFrame(frame);
         };
     }
+    if (modal instanceof HTMLElement && !_foldTraceCleanup) {
+        _foldTraceCleanup = attachFoldGestureTrace(modal, {
+            panel: 'entry-groups',
+            matchTarget: (t) => {
+                const dbBtn = t.closest('[data-weg-db-collapse]');
+                if (dbBtn) return { kind: 'db-group-collapse', el: dbBtn };
+                if (t.closest('[data-weg-pin-group], [data-weg-group-toggle], [data-weg-group-menu], [data-weg-group-batch]')) return null;
+                const grpHeader = t.closest('[data-weg-group-header]');
+                if (grpHeader) return { kind: 'group-collapse', el: grpHeader };
+                if (t.closest('.weg-acc-panel, button, input, select, a, .weg-switch, .weg-more-btn, .weg-pin-btn')) return null;
+                const entryRow = t.closest('[data-weg-entry-row]');
+                if (entryRow) return { kind: 'entry-accordion', el: entryRow };
+                return null;
+            },
+            readDomState: (el) => {
+                if (!(el instanceof Element)) return 'unknown';
+                if (!el.isConnected) return 'detached';
+                if (el.hasAttribute('data-weg-group-header') || el.hasAttribute('data-weg-db-collapse')) {
+                    const exp = el.getAttribute('aria-expanded');
+                    if (exp === 'true') return 'expanded';
+                    if (exp === 'false') return 'collapsed';
+                    return el.closest('.weg-group-card')?.classList.contains('is-collapsed') ? 'collapsed' : 'expanded';
+                }
+                if (el.hasAttribute('data-weg-entry-row')) {
+                    return el.classList.contains('is-expanded') ? 'expanded' : 'collapsed';
+                }
+                return 'unknown';
+            },
+        });
+    }
     if (modal instanceof HTMLElement && !_windowInteractCleanup) {
         const winCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'), { ensureVisibleOnMount: true });
         const adaptiveCleanup = applyPanelAdaptiveFlags(modal);
@@ -1874,6 +1913,8 @@ function closeEntryGroupsModal() {
     _sessionGroupOrder = [];
     _groupNavigationCleanup?.();
     _groupNavigationCleanup = null;
+    _foldTraceCleanup?.();
+    _foldTraceCleanup = null;
     _navigationSections = [];
     _navigationGroupId = '';
     clearAllEditors();

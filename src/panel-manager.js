@@ -81,6 +81,7 @@ import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-e
 import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token-inspector.js';
 import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs, deleteGroupRecordsOnly } from './panel-manager-dialogs.js';
 import { exportBatchWorldbooks, openBatchWorldbookImportDialog } from './batch-worldbook-io.js';
@@ -1373,9 +1374,43 @@ function openManagerModal() {
     const cleanupTouchDrag = bindManagerTouchDrag(modal, {
         start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
     });
+    const readManagerFoldState = (el) => {
+        const grp = el?.closest?.('.wbo-group');
+        if (grp) {
+            return {
+                collapsed: grp.classList.contains('is-collapsed'),
+                expanded: !grp.classList.contains('is-collapsed'),
+                bodyMounted: Boolean(grp.querySelector('.wbo-group-body')),
+                connected: grp.isConnected,
+            };
+        }
+        const item = el?.closest?.('.wbo-book-item');
+        const preview = item?.querySelector?.('.wbo-book-preview');
+        if (preview) {
+            return {
+                collapsed: preview.hidden,
+                expanded: !preview.hidden,
+                bodyMounted: Boolean(preview.childElementCount),
+                connected: preview.isConnected,
+            };
+        }
+        return null;
+    };
+    const disposeFoldTrace = attachFoldGestureTrace(modal, {
+        panel: 'manager',
+        matchTarget: (target) => {
+            const grpBtn = target.closest('.wbo-group-toggle[data-action="toggle-group-collapse"]');
+            if (grpBtn) return { kind: 'group', el: grpBtn };
+            const bookBtn = target.closest('.wbo-book-main[data-action="toggle-book-preview"]');
+            if (bookBtn) return { kind: 'accordion', el: bookBtn };
+            return null;
+        },
+        readDomState: readManagerFoldState,
+    });
     const cleanupManager = _modalWindowCleanupMap.get(modal);
     const managerHeaderMenu = bindManagerHeaderMenu(modal);
     _modalWindowCleanupMap.set(modal, () => {
+        disposeFoldTrace();
         removeHostDragGuard();
         cleanupTouchDrag();
         managerHeaderMenu.dispose();
@@ -1503,10 +1538,17 @@ function openManagerModal() {
                 break;
             }
             case 'toggle-group-collapse': {
-                if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('折叠分组'))) return;
+                const hasDirty = hasAnyDirtyPreviewEditor();
+                if (hasDirty && !(await confirmDiscardDirtyPreviewEditors('折叠分组'))) {
+                    recordFoldTraceBranch('manager', { kind: 'group', branch: 'short-circuit:dirty-cancel', dirtyConfirm: 'cancelled', targetEl: target, readDomState: readManagerFoldState });
+                    return;
+                }
                 const gid = target.getAttribute('data-group-id');
                 const group = target.closest('.wbo-group');
-                if (!gid || !group?.isConnected) return;
+                if (!gid || !group?.isConnected) {
+                    recordFoldTraceBranch('manager', { kind: 'group', branch: 'short-circuit:disconnected', slotConnected: Boolean(group?.isConnected), dirtyConfirm: hasDirty ? 'confirmed' : 'none', targetEl: target, readDomState: readManagerFoldState });
+                    return;
+                }
                 const searching = Boolean(_lastRenderedSearchQuery.trim());
                 const collapse = !group.classList.contains('is-collapsed');
                 if (!searching) {
@@ -1520,15 +1562,27 @@ function openManagerModal() {
                     if (field) settings[field] = collapse;
                     else {
                         const grp = settings.groups.find(g => g.id === gid);
-                        if (!grp) return;
+                        if (!grp) {
+                            recordFoldTraceBranch('manager', { kind: 'group', branch: 'short-circuit:group-not-found', slotConnected: group.isConnected, dirtyConfirm: hasDirty ? 'confirmed' : 'none', targetEl: target, readDomState: readManagerFoldState });
+                            return;
+                        }
                         grp.collapsed = collapse;
                     }
                 }
-                foldGroup(group, gid, collapse, settings, searching);
+                const foldRes = foldGroup(group, gid, collapse, settings, searching);
                 target.setAttribute('aria-expanded', String(!collapse));
                 const chev = target.querySelector('.wbo-chevron');
                 if (chev && collapse) syncChevronIcon(chev, 'right', 'wbo-chevron');
                 else if (chev) syncChevronIcon(chev, 'down', 'wbo-chevron');
+                recordFoldTraceBranch('manager', {
+                    kind: 'group',
+                    branch: foldRes?.applied ? 'applied' : (foldRes?.cacheHit === false ? 'short-circuit:no-group-rows' : 'short-circuit:disconnected'),
+                    cacheHit: foldRes?.cacheHit ?? null,
+                    slotConnected: foldRes?.connected ?? group.isConnected,
+                    dirtyConfirm: hasDirty ? 'confirmed' : 'none',
+                    targetEl: target,
+                    readDomState: readManagerFoldState,
+                });
                 if (collapse) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), group);
                 if (!searching) await _callbacks.onMutation({ save: true, uiOnly: true });
                 break;

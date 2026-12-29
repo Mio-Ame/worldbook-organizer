@@ -7,6 +7,7 @@ const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" heigh
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
 import { scrollContentToItem } from '../content-scroll.js';
+import { recordFoldTraceBranch } from '../diag-trace.js';
 import {
     ENTRY_ACTIVATION_MODES,
     GROUP_MODES,
@@ -209,7 +210,11 @@ export function createEntryView(panel, {
     }
 
     function toggleGroupCollapse(groupId, heading) {
-        if (!panel.currentBook) return;
+        const stateBefore = heading?.getAttribute?.('aria-expanded') === 'false' ? 'collapsed' : 'expanded';
+        if (!panel.currentBook) {
+            recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-book', targetEl: heading, stateBefore });
+            return;
+        }
         const settings = getSettings();
         const bookCfg = getBookConfigMutable(settings, panel.currentBook);
         const filtering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
@@ -220,12 +225,18 @@ export function createEntryView(panel, {
             else _filteredCollapsed.delete(groupId);
             collapsed = _filteredCollapsed.has(groupId);
         } else if (groupId === SPECIAL_GROUP_UNGROUPED) {
-            if (!bookCfg.groups.length) return;
+            if (!bookCfg.groups.length) {
+                recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-groups', targetEl: heading, stateBefore });
+                return;
+            }
             bookCfg.ungroupedCollapsed = !bookCfg.ungroupedCollapsed;
             collapsed = bookCfg.ungroupedCollapsed;
         } else {
             const grp = bookCfg.groups.find((g) => g.id === groupId);
-            if (!grp) return;
+            if (!grp) {
+                recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:group-missing', targetEl: heading, stateBefore });
+                return;
+            }
             grp.collapsed = !grp.collapsed;
             collapsed = grp.collapsed;
         }
@@ -254,6 +265,14 @@ export function createEntryView(panel, {
                 }
                 card.querySelector('.weg-badge-dirty')?.remove();
             }
+            if (!collapsed && card.querySelectorAll('.weg-entry-list, .weg-group-empty').length === 0) {
+                recordFoldTraceBranch('entry-groups', {
+                    kind: 'group-collapse',
+                    branch: 'applied:expand-rerender',
+                    targetEl: heading,
+                    stateBefore,
+                });
+            }
             const bodies = card.querySelectorAll('.weg-entry-list, .weg-group-empty');
             if (!collapsed && bodies.length === 0) {
                 panel.navigationGroupId = groupId;
@@ -266,8 +285,20 @@ export function createEntryView(panel, {
             });
             const chev = card.querySelector('[data-weg-group-header] .weg-chevron');
             if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'group-collapse',
+                branch: collapsed ? 'applied:collapse' : 'applied:expand',
+                targetEl: heading,
+                stateBefore,
+            });
         } else {
             renderBodyAndFooterOnly();
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'group-collapse',
+                branch: collapsed ? 'applied:collapse-rerender' : 'applied:expand-rerender',
+                targetEl: heading,
+                stateBefore,
+            });
         }
     }
 
@@ -1896,10 +1927,19 @@ export function createEntryView(panel, {
             panelEl = createAccordionPanelShell(targetUid);
             _mountedEditorEls.set(targetUid, panelEl);
         }
+        const slotConnected = Boolean(slot instanceof HTMLElement && slot.isConnected);
         if (slot instanceof HTMLElement) {
             slot.appendChild(panelEl);
             renderAccordionLoadingState(panelEl, targetUid);
         }
+        recordFoldTraceBranch('entry-groups', {
+            kind: 'entry-accordion',
+            branch: slotConnected ? 'applied:expand' : 'short-circuit:slot-disconnected',
+            slotConnected,
+            loadSeq,
+            targetEl: row instanceof HTMLElement ? row : null,
+            stateBefore: 'collapsed',
+        });
         updateFooterOpenEditorCount(backdrop);
 
         let res;
@@ -2021,8 +2061,28 @@ export function createEntryView(panel, {
     function requestCollapseAccordionEditor(uid) {
         const targetUid = String(uid ?? '').trim();
         const state = _openEditors.get(targetUid);
-        if (!state) return;
-        if (state.saving) return;
+        const row = typeof document !== 'undefined'
+            ? document.getElementById(MODAL_BACKDROP_ID)?.querySelector(`[data-weg-entry-row="${cssEsc(targetUid)}"]`)
+            : null;
+        if (!state) {
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'entry-accordion',
+                branch: 'short-circuit:no-state',
+                targetEl: row,
+                stateBefore: 'expanded',
+            });
+            return;
+        }
+        if (state.saving) {
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'entry-accordion',
+                branch: 'short-circuit:saving',
+                loadSeq: state.loadSeq,
+                targetEl: row,
+                stateBefore: 'expanded',
+            });
+            return;
+        }
         if (state.dirty) {
             panel.submodal = {
                 type: 'confirm-discard',
@@ -2031,9 +2091,25 @@ export function createEntryView(panel, {
                 nextAction: 'collapse',
             };
             renderSubmodalHost();
+            recordFoldTraceBranch('entry-groups', {
+                kind: 'entry-accordion',
+                branch: 'short-circuit:dirty-confirm',
+                loadSeq: state.loadSeq,
+                dirtyConfirm: 'prompted',
+                targetEl: row,
+                stateBefore: 'expanded',
+            });
             return;
         }
         collapseAccordionEditorImmediate(targetUid);
+        recordFoldTraceBranch('entry-groups', {
+            kind: 'entry-accordion',
+            branch: 'applied:collapse',
+            loadSeq: state.loadSeq,
+            dirtyConfirm: 'clean',
+            targetEl: row,
+            stateBefore: 'expanded',
+        });
     }
 
     function requestLocateFromAccordion(uid) {
