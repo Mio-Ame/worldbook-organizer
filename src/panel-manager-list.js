@@ -405,7 +405,7 @@ export function createManagerList(panel, {
         currentEditor,
         embeddedMatchSet = null,
         shortcutAction = '',
-        deferRows = false,
+        deferRows = false, keepRows = 0,
     }) {
         const activeCount = books.filter((b) => activeGlobals.has(b.realName)).length;
         const countLabel = activeCount > 0 ? `${activeCount}/${books.length}` : `${books.length}`;
@@ -470,7 +470,7 @@ export function createManagerList(panel, {
 
         groupRows.set(id, { books, embeddedMatchSet });
         const visibleBooks = collapsed ? [] : _managerRowQueue.partition(
-            id, books, embeddedMatchSet, deferRows);
+            id, books, embeddedMatchSet, deferRows, keepRows);
         const pendingRows = _managerRowQueue.has(id);
         const rowsHtml = collapsed ? '' : books.length > 0
             ? `<div class="wbo-group-body${pendingRows ? ' wbo-group-body-deferred' : ''}"${pendingRows ? ` data-wbo-defer-group="${esc(id)}"` : ''}>${visibleBooks.map((book) => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('')}</div>`
@@ -1144,8 +1144,12 @@ export function createManagerList(panel, {
         return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
     }
 
+    function queueOptions(listEl) {
+        return { scrollHost: getManagerScrollHost(listEl), complete: panel.batchMode || Boolean(panel.searchQuery.trim()) };
+    }
+
     function scheduleDeferredGroupMaterialization(listEl) {
-        _managerRowQueue.schedule(listEl, renderLiveRows);
+        _managerRowQueue.schedule(listEl, renderLiveRows, undefined, queueOptions(listEl));
     }
 
     function foldGroup(group, id, collapse, settings, searching) {
@@ -1167,7 +1171,7 @@ export function createManagerList(panel, {
                 controller.destroy?.();
                 _activePreviewControllers.delete(book.realName);
             }
-            group.querySelector('.wbo-group-body')?.remove();
+            _managerRowQueue.discardBody(id, group.querySelector('.wbo-group-body'));
             return { applied: true, cacheHit: true, connected: group.isConnected };
         }
         const body = document.createElement('div');
@@ -1177,7 +1181,8 @@ export function createManagerList(panel, {
             body.classList.add('wbo-empty-hint');
             body.textContent = '暂无世界书，可直接拖动世界书到此处';
         } else {
-            _managerRowQueue.expandGroup(id, rows.books, body, rows.embeddedMatchSet, renderLiveRows);
+            _managerRowQueue.expandGroup(id, rows.books, body, rows.embeddedMatchSet, renderLiveRows,
+                queueOptions(group.closest('#wbo-mgr-groups-list')));
         }
         return { applied: true, cacheHit: true, connected: group.isConnected };
     }
@@ -1485,14 +1490,19 @@ export function createManagerList(panel, {
         panel.renderedMovableSectionIds = visibleMovableIds;
         const boundsMap = getVisibleSectionMoveBounds(visibleMovableIds);
 
-        // 懒渲染预算：搜索 / 批量模式下必须完整（要按行做匹配与多选），单组视图本来只有一组。
         // WHY: Truncating a scrolled list clamps scrollTop before deferred rows can restore its height.
+        const keepRows = new Map();
+        if (prevScroll > 0) {
+            for (const body of listEl.querySelectorAll('.wbo-group-body')) {
+                keepRows.set(body.parentElement.dataset.groupId, body.childElementCount);
+            }
+        }
         const deferAllowed = !q && !panel.batchMode && prevScroll === 0;
         const sections = renderSpecs.map((spec) => {
             if (spec.type === 'raw') return spec.html;
             const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;
             if (q && !spec.isSingleView) spec.collapsed = searchCollapsed.has(spec.id);
-            const deferRows = deferAllowed && !spec.isSingleView && !spec.collapsed;
+            const deferRows = !spec.collapsed && (spec.books.length > 120 || (deferAllowed && !spec.isSingleView));
             return renderGroupSectionHtml({
                 shortcutAction: settings.managerBookShortcut,
                 id: spec.id,
@@ -1512,7 +1522,7 @@ export function createManagerList(panel, {
                 activeGlobals,
                 currentEditor,
                 embeddedMatchSet,
-                deferRows,
+                deferRows, keepRows: keepRows.get(spec.id),
             });
         });
         // Drop batch selections that fell outside the active search/filter before counts or actions use them.
