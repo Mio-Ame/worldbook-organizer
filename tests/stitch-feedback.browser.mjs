@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -12,16 +13,25 @@ const { createDefaultSeed, makeBook, makeEntry } = await load('fixtures.mjs');
 const { openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 const plugin = '/scripts/extensions/third-party/worldbook-organizer/';
 
-test('R41: manager stays lazy and closing dedup aborts both in-flight scans', async () => {
+test('R41: manager stays lazy and closing dedup aborts all in-flight scans', async () => {
     const server = createMockStServer();
     const url = await server.start();
     let cdp;
     try {
         cdp = await launchEdgeCdp();
         const worldbooks = Object.fromEntries(['扫描甲', '扫描乙', '扫描丙'].map((name) => [name, { entries: {} }]));
+        // WHY: Card replacement shares these two pure helpers. Only permit their
+        // baseline requests while their consumers are present, never panel code.
+        const shared = {
+            'character-replace-card.js': 'stitch.js',
+            'character-replace-sections.js': 'stitch-diff.js',
+        };
+        for (const [source, helper] of Object.entries(shared)) {
+            assert.ok(readFileSync(new URL('../src/' + source, import.meta.url), 'utf8').includes("from './core/" + helper + "'"));
+        }
         const featureSnapshot = () => cdp.evalFn(() => ({
             assets: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname.split('/').pop())
-                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch-dedup.js', 'stitch-diff.js', 'stitch.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
+                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch-dedup.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
             reads: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)
                 .filter((name) => name === '/api/worldinfo/get' || name.startsWith('/api/presets/')),
             panels: document.querySelectorAll('.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal').length,
@@ -30,6 +40,14 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
             await resetAndBoot(cdp, url, { viewport: VIEWPORTS.desktop, seed: createDefaultSeed({
                 worldbooks, pluginSettings: { autoScanNewCharacters: false, managerHeaderTools: { stitch: !hidden, dedup: !hidden } },
             }) });
+            const resources = await cdp.evalFn(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname));
+            for (const [source, helper] of Object.entries(shared)) {
+                const requests = resources.filter(path => path.endsWith('/' + helper));
+                if (requests.length) {
+                    assert.ok(resources.includes(plugin + 'src/' + source));
+                    assert.deepEqual(requests, [plugin + 'src/core/' + helper]);
+                }
+            }
             assert.deepEqual(await featureSnapshot(), { assets: [], reads: [], panels: 0 });
             await openManager(cdp);
             assert.deepEqual(await featureSnapshot(), { assets: [], reads: [], panels: 0 });
@@ -41,7 +59,7 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
 
         await cdp.clickSelector('#wbo-mgr-stitch-btn');
         await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-close]'));
-        assert.deepEqual((await featureSnapshot()).assets, ['90-stitch-dedup.css', 'host-preset.js', 'panel-stitch.js', 'stitch.js', 'syntax.js']);
+        assert.deepEqual((await featureSnapshot()).assets, ['90-stitch-dedup.css', 'host-preset.js', 'panel-stitch.js', 'syntax.js']);
         const favoritesListeners = async () => {
             const { result } = await cdp.send('Runtime.evaluate', { expression: 'window', objectGroup: 'r41-listener-check' });
             try {
@@ -59,7 +77,7 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
 
         await cdp.clickSelector('#wbo-mgr-dedup-btn');
         await waitForCondition(cdp, () => !!document.querySelector('[data-dedup-start]'));
-        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch-dedup.js', 'stitch.js', 'syntax.js'], reads: [], panels: 1 });
+        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch-dedup.js', 'syntax.js'], reads: [], panels: 1 });
         await cdp.evalFn(() => {
             const fetchOriginal = window.fetch;
             window.dedupRequests = { started: 0, aborted: 0 };
@@ -75,10 +93,10 @@ test('R41: manager stays lazy and closing dedup aborts both in-flight scans', as
             };
         });
         await cdp.clickSelector('[data-dedup-start]');
-        await waitForCondition(cdp, () => window.dedupRequests.started === 2);
+        await waitForCondition(cdp, () => window.dedupRequests.started === 3);
         await cdp.clickSelector('[data-dedup-close]');
         await waitForCondition(cdp, () => !document.querySelector('.wbo-dedup-modal'));
-        assert.deepEqual(await cdp.evalFn(() => window.dedupRequests), { started: 2, aborted: 2 });
+        assert.deepEqual(await cdp.evalFn(() => window.dedupRequests), { started: 3, aborted: 3 });
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
         await cdp?.close();

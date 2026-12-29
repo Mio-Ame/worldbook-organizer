@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { WORKBENCH_STYLE_SHEETS } from '../src/style-manifest.js';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -154,11 +155,11 @@ test('preset import JSON works when switched to preset tab without pre-selecting
         }, JSON.stringify(importedPresetPayload), '自动切预设.json');
 
         await cdp.clickSelector('[data-create-menu="right"] [data-book-import="right"]');
-        await waitForCondition(cdp, () => document.querySelector('.wbo-stitch-confirm-body')?.textContent?.includes('酒馆预设'));
+        await waitForCondition(cdp, () => document.querySelector('.wbo-confirm-body')?.textContent?.includes('酒馆预设'));
         await cdp.clickSelector('[data-wbo-confirm-ok]'); // 切换到预设并导入
         await waitForCondition(cdp, () => !!document.querySelector('#wbo-inline-prompt-ok'));
         await cdp.clickSelector('#wbo-inline-prompt-ok');
-        await waitForCondition(cdp, () => document.querySelector('.wbo-stitch-confirm-body')?.textContent?.includes('仅临时载入'));
+        await waitForCondition(cdp, () => document.querySelector('.wbo-confirm-body')?.textContent?.includes('仅临时载入'));
         await cdp.clickSelector('[data-wbo-confirm-ok]'); // 仅临时载入
         await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-pane="right"] [data-entry-wrap="right"][data-entry-uid="imp_1"]'));
         assert.equal(
@@ -404,7 +405,9 @@ test('dragging WB/multi-select/Favorites into expanded and collapsed third-party
             const { openWorldbookStitchModal } = await import(pluginPath + 'src/panel-stitch.js');
             window.__stitchReopen = openWorldbookStitchModal({ stack: true, rightBook: '目标预设', rightKind: 'preset' });
         }, plugin);
-        await waitForCondition(cdp, () => document.querySelectorAll('link[data-wbo-workbench-style]').length === 4);
+        await waitForCondition(cdp, () => [...document.querySelectorAll('link[data-wbo-workbench-style]')].some(link => link.sheet));
+        assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('link[data-wbo-workbench-style]')]
+            .map(link => new URL(link.href).pathname)), WORKBENCH_STYLE_SHEETS.map(path => plugin + path));
         await waitForCondition(cdp, () => {
             const sec = document.querySelector('[data-stitch-pane="right"] [data-group-section-id="grp_col"]');
             return [...(sec?.querySelectorAll('.wbo-stitch-entry-name') || [])].some((el) => el.textContent.includes('收藏拖入折叠'));
