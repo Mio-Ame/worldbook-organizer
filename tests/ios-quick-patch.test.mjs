@@ -213,3 +213,18 @@ test('Fix C: vanilla iOS touch tap on full-height #WIMultiSelector reopens Selec
     // 4. Teardown clears timers cleanly
     native.teardownNativeFilters();
 });
+
+test('unknown Select2 contract leaves clear mousedown and click with the host', async t => {
+    const f = await setupMobileNativeGlobal(t);
+    const seen = [];
+    for (const type of ['mousedown', 'click']) {
+        f.selection.addEventListener(type, e => seen.push([type, e.defaultPrevented]));
+    }
+    const before = [...f.primary.selectedOptions];
+    f.emitPointer('pointerdown', f.clearBtn);
+    f.emitPointer('mousedown', f.clearBtn, { button: 0 });
+    f.emitPointer('click', f.clearBtn, { button: 0 });
+    assert.deepEqual(seen, [['mousedown', false], ['click', false]]);
+    assert.ok(before.length);
+    assert.deepEqual([...f.primary.selectedOptions], before);
+});

@@ -293,3 +293,25 @@ for (const disable of [true, false]) test((disable ? 'onDisable' : 'teardown') +
     }
     assert.deepEqual(f.writes, before);
 });
+
+test('one bubbling primary clear synchronizes a reversed clone once and preserves clone-only selections', async t => {
+    const f = await boot(t, { selected: ['A', 'C'] });
+    const clone = f.doc.createElement('select');
+    clone.setAttribute('id', 'world_info_clone');
+    clone.multiple = true;
+    clone.innerHTML = '<option value="0" selected>C</option><option value="2" selected>A</option>'
+        + '<option value="9" selected>Clone only</option>';
+    f.primary.parentNode.appendChild(clone);
+    f.select2(clone);
+    assert.equal(clone.selectedOptions.length, 3);
+    assert.ok(state.getGlobalSelectEls().includes(clone));
+    const changes = [];
+    f.doc.addEventListener('change', event => changes.push(event.target.id));
+    for (const option of [...f.primary.selectedOptions]) option.selected = false;
+    f.primary.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.deepEqual(changes, []);
+    f.primary.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.deepEqual(changes, ['world_info_clone', 'world_info']);
+    assert.deepEqual([...clone.selectedOptions].map(o => o.textContent), ['Clone only']);
+    assert.equal(f.primary.selectedOptions.length, 0);
+});
