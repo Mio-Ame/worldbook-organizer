@@ -3314,6 +3314,28 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     overflow: hidden !important;
 }
 
+.wbo-stitch-fs-modal .wbo-fse-footer {
+    position: relative !important;
+    bottom: 0 !important;
+    margin: 0 !important;
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+}
+
+.wbo-stitch-fs-modal .wbo-modal-footer.wbo-fse-footer > .wbo-btn[data-fse-apply] {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 72px !important;
+    max-width: 100% !important;
+    white-space: nowrap !important;
+}
+
 @media (max-width: 767px) {
     .wbo-stitch-fs-modal:not(.is-resized) {
         width: 100vw !important;
