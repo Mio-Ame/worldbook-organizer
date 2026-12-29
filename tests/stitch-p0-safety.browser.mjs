@@ -159,7 +159,7 @@ test('P0-1/P0-4/toast restraint: stitch preserves untitled >6 keywords + selecti
         }
         await waitForCondition(cdp, () => !!document.querySelector('[data-ie-fullscreen="left"][data-uid="0"]'));
         await cdp.clickSelector('[data-ie-fullscreen="left"][data-uid="0"]');
-        await waitForCondition(cdp, () => !!document.querySelector('[data-fs-textarea]'));
+        await waitForCondition(cdp, () => !!document.querySelector('[data-fse-textarea]'));
 
         await cdp.evalFn(() => {
             const sel = document.querySelector('[data-target-select="left"]');
@@ -169,12 +169,12 @@ test('P0-1/P0-4/toast restraint: stitch preserves untitled >6 keywords + selecti
         await waitForCondition(cdp, () => document.querySelector('[data-entry-wrap="left"][data-entry-uid="0"] .wbo-stitch-entry-name')?.textContent === '乙书原条目');
 
         await cdp.evalFn(() => {
-            const fsTa = document.querySelector('[data-fs-textarea]');
+            const fsTa = document.querySelector('[data-fse-textarea]');
             fsTa.value = '来自全屏编辑器的甲书新正文';
             fsTa.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await cdp.clickSelector('[data-fs-save]');
-        await waitForCondition(cdp, () => !document.querySelector('[data-fs-textarea]'));
+        await cdp.clickSelector('[data-fse-apply]');
+        await waitForCondition(cdp, () => !document.querySelector('[data-fse-textarea]'));
         assert.equal(await cdp.evalFn(() => !!document.querySelector('[data-save-draft="left"]')), false, 'newly shown book 乙书 must remain clean');
 
         // Switch back to 甲书 and save draft to disk -> 乙书 uid 0 must stay untouched, 甲书 uid 0 must get the fullscreen edit.

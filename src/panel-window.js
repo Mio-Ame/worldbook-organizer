@@ -2454,6 +2454,7 @@ function syncExcludeChip(btn, sec, hidden) {
 }
 
 export {
+    bindPromptViewportHeight,
     markSubModalHostDialog,
     clearSubModalHostMarker,
     resolveModalMountRoot,

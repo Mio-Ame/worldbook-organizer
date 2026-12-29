@@ -1,0 +1,242 @@
+import { bindPromptViewportHeight } from './panel-window.js';
+
+const opposite = side => side === 'left' ? 'right' : 'left';
+const identity = ({ kind, targetName, uid }) => JSON.stringify([kind, targetName, String(uid)]);
+const editFields = ['content', 'title', 'keys', 'depth', 'order', 'constant', 'role', 'position'];
+
+// WHY: Side is a rendering coordinate. A book, preset and another book may
+// all contain the same UID. Only compare explicit edits to the same field.
+export function conflictingStitchEdits(edits, side = null) {
+    const seen = new Map();
+    for (const draft of edits) {
+        if (!draft?.dirty) continue;
+        const key = identity(draft);
+        const previous = seen.get(key);
+        if (previous && (!side || previous.side === side || draft.side === side) && editFields.some(field => previous[field] !== undefined
+            && draft[field] !== undefined && previous[field] !== draft[field])) return true;
+        seen.set(key, draft);
+    }
+    return false;
+}
+
+export function captureStitchPane(state, side, isVirtualSide) {
+    const kind = state[side + 'Kind'];
+    const targetName = state[side + 'Target'];
+    if (!targetName || state[side === 'left' ? 'loadingLeft' : 'loadingRight']) return null;
+    const entries = state[side + 'RawEntries'];
+    const readOnly = kind === 'favorites' || isVirtualSide(side);
+    const selected = state[side + 'Selected'];
+    const chosen = selected.size === 1 ? String([...selected][0]) : null;
+    const entry = uid => {
+        if (uid == null || uid === '') return null;
+        const item = entries.find(row => String(row.uid) === String(uid));
+        if (!item) return null;
+        return { side, kind, targetName, uid: String(uid), readOnly,
+            title: String(item.title ?? '').trim() || '全屏编辑', content: String(item.content ?? '') };
+    };
+    return { side, targetName, entries, readOnly, entry, selected: entry(chosen) };
+}
+
+export function splitDraftBuffer(drafts, keyFor, publish, conflict) {
+    const touched = new Map();
+    const key = (item, side = item.side) => keyFor(side, item.kind, item.targetName, item.uid);
+    const pair = item => [key(item), key(item, opposite(item.side))];
+    const value = item => (item.readOnly ? item.content :
+        drafts.get(key(item))?.content ?? drafts.get(key(item, opposite(item.side)))?.content ?? item.content);
+    const blocked = item => conflictingStitchEdits(pair(item).map(k => drafts.get(k)));
+    function remember(item) {
+        // WHY: closing only keeps inline drafts. Confirm after reopening must collect them too.
+        if (item && !item.readOnly && pair(item).some(k => drafts.get(k)?.dirty && drafts.get(k)?.content !== undefined)) {
+            touched.set(identity(item), item);
+        }
+    }
+    function update(item, content) {
+        if (!item || item.readOnly || value(item) === content) return;
+        if (blocked(item)) return conflict();
+        const keys = pair(item);
+        // Keep existing metadata edits on their owning inline form, including
+        // a change made before this target moved to the other display pane.
+        const owner = keys.find(k => drafts.get(k)?.content !== undefined) || keys[0];
+        const prev = drafts.get(owner);
+        const { side, kind, targetName, uid } = item;
+        const draft = { ...prev, kind, targetName, uid, side: prev?.side ?? side, content, dirty: true };
+        drafts.set(owner, draft);
+        for (const k of keys) {
+            if (k === owner || drafts.get(k)?.content === undefined) continue;
+            const other = { ...drafts.get(k) };
+            delete other.content;
+            if (editFields.some(field => other[field] !== undefined)) drafts.set(k, other);
+            else drafts.delete(k);
+        }
+        touched.set(identity(item), item);
+        publish(item, content);
+    }
+    return { value, blocked, update, touched, pair, remember };
+}
+
+export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVirtualSide,
+    createEditor, publish, apply, warn, disposers }) {
+    const origin = captureStitchPane(state, side, isVirtualSide)?.entry(uid);
+    if (!origin) return;
+    const peer = captureStitchPane(state, opposite(side), isVirtualSide);
+    const conflict = () => warn('同一条目有两份不同的修改，已保留双方。请先核对两侧草稿。');
+    const buffer = splitDraftBuffer(state.draftEdits, keyFor, publish, conflict);
+    if (buffer.blocked(origin)) return conflict();
+    // One editor per workbench. An old floating window must not overwrite newer edits.
+    for (const close of [...disposers]) close();
+    origin.title = title || origin.title;
+    if (initial != null) origin.content = initial;
+    buffer.remember(origin);
+    const primaryValue = buffer.value(origin);
+    let closed = false, applying = false, composing = false, peerItem;
+    let release, closeHandle, comparison, peerStats, lastPrimary = primaryValue, lastPeer;
+    let refreshStats = () => {};
+    const same = () => peerItem && identity(origin) === identity(peerItem);
+    const input = val => {
+        if (closed || origin.readOnly) return;
+        lastPrimary = val;
+        buffer.update(origin, val);
+        if (same() && !peerItem.readOnly && comparison && !buffer.blocked(origin)) {
+            comparison.value = val;
+            refreshStats();
+        }
+    };
+    const collect = val => {
+        if (val !== lastPrimary) input(val);
+        if (peerItem && !comparison.readOnly && comparison.value !== lastPeer) buffer.update(peerItem, comparison.value);
+    };
+    const options = {
+        title: peer ? '全屏编辑' : origin.title,
+        value: primaryValue,
+        floating: true, desktopWindowId: 'expanded-editor',
+        extraWindowClass: 'wbo-stitch-fs-modal',
+        readOnly: origin.readOnly, readOnlyTitle: '临时载入的 JSON 只读',
+        applyText: '确认', showCancel: false, confirmUnsaved: false,
+        onInput: input,
+        onClose(val) {
+            // Only input events dirty inline fields. Preserve a caller-set value on close.
+            if (!closed && !applying && val !== lastPrimary && !origin.readOnly) publish(origin, val, false);
+            closed = true;
+            release?.();
+            disposers.delete(closeHandle);
+        },
+        async onApply(val) {
+            if (closed || applying || composing) return false;
+            collect(val);
+            applying = true;
+            try {
+                if (!await apply(buffer)) { applying = false; return false; }
+                return true;
+            } catch (error) {
+                applying = false;
+                warn(error.message || '确认失败，已保留编辑内容。');
+                return false;
+            }
+        },
+    };
+    const created = createEditor(options);
+    closeHandle = created.close;
+    disposers.add(closeHandle);
+    const { modal, overlay } = created;
+    const primary = modal.querySelector('[data-fse-textarea]');
+    release = bindPromptViewportHeight(overlay);
+    modal.classList.add('wbo-split-editor');
+    modal.addEventListener('compositionstart', () => { composing = true; }, true);
+    modal.addEventListener('compositionend', () => { composing = false; }, true);
+    if (origin.readOnly) primary.disabled = false;
+    if (!peer) return;
+    if (origin.readOnly && !peer.readOnly) {
+        // The common editor disables apply for its own read-only textarea.
+        const button = modal.querySelector('[data-fse-apply]');
+        button.disabled = false;
+        button.title = '确认对侧修改';
+        button.addEventListener('click', async () => {
+            if (await options.onApply(primary.value)) closeHandle();
+        });
+    }
+    const first = modal.querySelector('.wbo-fse-body');
+    const stack = document.createElement('div');
+    stack.className = 'wbo-split-panes';
+    first.parentElement.insertBefore(stack, first);
+    stack.appendChild(first);
+    const second = document.createElement('section');
+    second.className = 'wbo-fse-body';
+    stack.appendChild(second);
+    const label = (pane, name) => {
+        const el = document.createElement('span');
+        el.textContent = name;
+        el.title = name;
+        pane.appendChild(el);
+    };
+    function toolbar(pane, position, title) {
+        pane.dataset.splitSide = position;
+        const bar = document.createElement('div');
+        bar.className = 'wbo-split-head';
+        pane.insertBefore(bar, pane.firstChild);
+        label(bar, title);
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'wbo-btn';
+        toggle.textContent = '单侧全屏';
+        toggle.setAttribute('aria-pressed', 'false');
+        toggle.addEventListener('click', () => {
+            const other = pane === first ? second : first;
+            other.hidden = !other.hidden;
+            toggle.textContent = other.hidden ? '恢复分屏' : '单侧全屏';
+            toggle.setAttribute('aria-pressed', String(other.hidden));
+        });
+        bar.appendChild(toggle);
+        return bar;
+    }
+    toolbar(first, side, origin.targetName + ' · ' + origin.title);
+    primary.setAttribute('aria-label', origin.title);
+    const header = toolbar(second, peer.side, peer.targetName);
+    const select = document.createElement('select');
+    select.className = 'wbo-input';
+    select.setAttribute('aria-label', '选择对侧条目');
+    header.insertBefore(select, header.lastElementChild);
+    function option(value, text) {
+        const el = document.createElement('option');
+        el.value = value;
+        el.textContent = text;
+        select.appendChild(el);
+    }
+    option('', peer.entries.length ? '选择条目...' : '暂无条目');
+    for (const row of peer.entries) option(String(row.uid), row.title || '全屏编辑');
+    select.disabled = !peer.entries.length;
+    select.value = peer.selected?.uid ?? '';
+    comparison = document.createElement('textarea');
+    comparison.className = 'wbo-textarea wbo-fse-textarea';
+    comparison.setAttribute('data-split-textarea', '');
+    comparison.setAttribute('aria-label', '对侧正文');
+    comparison.spellcheck = false;
+    second.appendChild(comparison);
+    peerStats = document.createElement('span');
+    peerStats.className = 'wbo-fse-stats';
+    second.appendChild(peerStats);
+    const scroll = new Map();
+    refreshStats = () => {
+        peerStats.textContent = !peerItem ? '' : (comparison.readOnly ? '只读 · ' : '') + comparison.value.length + ' 字';
+    };
+    function choose() {
+        if (closed || composing || applying) { select.value = peerItem?.uid ?? ''; return; }
+        if (peerItem) scroll.set(peerItem.uid, comparison.scrollTop);
+        peerItem = peer.entry(select.value);
+        comparison.hidden = !peerItem;
+        const locked = peerItem && buffer.blocked(peerItem);
+        if (locked) conflict();
+        else buffer.remember(peerItem);
+        comparison.readOnly = Boolean(!peerItem || peer.readOnly || same() || locked);
+        comparison.value = peerItem ? buffer.value(peerItem) : '';
+        comparison.scrollTop = scroll.get(peerItem?.uid) || 0;
+        lastPeer = comparison.value;
+        refreshStats();
+    }
+    select.addEventListener('change', choose);
+    comparison.addEventListener('input', () => {
+        if (!comparison.readOnly && !closed) buffer.update(peerItem, comparison.value);
+        lastPeer = comparison.value;
+        refreshStats();
+    });
+    choose();
+}

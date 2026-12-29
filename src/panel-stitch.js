@@ -23,6 +23,7 @@ import { describeStitchUndoRecords, filterStitchUndoRecords, recordStitchUndo } 
 import { isLowMemMobile } from './core/env.js';
 import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 import { triggerBlobDownload } from './download-url.js';
+import { conflictingStitchEdits, openStitchSplit } from './stitch-fullscreen-split.js';
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
 
@@ -890,8 +891,12 @@ export function openWorldbookStitchModal({
         });
     }
 
-    function commitOpenInlineEditsToDrafts(side) {
-        for (const [k, d] of [...state.draftEdits.entries()]) {
+    function commitOpenInlineEditsToDrafts(side, keys = null) {
+        const pending = [...state.draftEdits].filter(([k]) => !keys || keys.has(k));
+        if (conflictingStitchEdits(pending.map(([, draft]) => draft), side)) {
+            return { ok: false, error: '同一条目有两份不同的修改，请先核对两侧草稿。' };
+        }
+        for (const [k, d] of pending) {
             const parts = String(k).split(DRAFT_SEP);
             const entrySide = d?.side ?? parts[0];
             if (!d?.dirty || (side && entrySide !== side)) continue;
@@ -975,6 +980,7 @@ export function openWorldbookStitchModal({
     }
 
     let closePending = false;
+    const pendingSplitReads = new Map();
     const closeModal = () => {
         if (state.stitchBusy || closePending) return;
         if (state.inlineDiff && activeInlineDiffView?.isCloseProtected()) {
@@ -985,6 +991,10 @@ export function openWorldbookStitchModal({
             closePending = true;
             void openThreeChoiceCloseDialog().then(async (choice) => {
                 if (disposed || choice === 'cancel') return;
+                if (pendingSplitReads.size && (choice === 'keep' || choice === 'save')) {
+                    await Promise.allSettled([...pendingSplitReads.values()]);
+                    if (disposed) return;
+                }
                 if (choice === 'keep') {
                     const committed = commitOpenInlineEditsToDrafts();
                     if (!committed.ok) {
@@ -6559,87 +6569,63 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
     }
 
     const openFullscreenBodyEditor = (panel, side, uidKey) => {
-        const originKind = side === 'left' ? state.leftKind : state.rightKind;
-        const originTarget = side === 'left' ? state.leftTarget : state.rightTarget;
-        const originUid = uidKey;
-        const dKey = draftKeyFor(side, originKind, originTarget, originUid);
-        const originIsVirtual = isVirtualSide(side);
-        const isOriginActiveOnSide = () => (
-            (side === 'left' ? state.leftKind : state.rightKind) === originKind
-            && (side === 'left' ? state.leftTarget : state.rightTarget) === originTarget
-        );
-        const inlineTa = panel.querySelector('[data-ie-field="content"]');
-        const titleVal = String(panel.querySelector('[data-ie-field="title"]')?.value ?? state.draftEdits.get(dKey)?.title ?? '').trim() || '全屏编辑';
-        const initialContent = String(state.draftEdits.get(dKey)?.content ?? inlineTa?.value ?? '');
-        let closeHandle = null;
-
-        const syncBackToInline = (val, markDirty) => {
-            if (!isOriginActiveOnSide()) return;
-            const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`);
-            const liveTa = livePanel?.querySelector('[data-ie-field="content"]') || (inlineTa?.isConnected ? inlineTa : null);
-            if (liveTa) liveTa.value = val;
-            if (markDirty && !originIsVirtual) {
-                const prevDraft = state.draftEdits.get(dKey) || {};
-                state.draftEdits.set(dKey, {
-                    ...prevDraft,
-                    side,
-                    kind: originKind,
-                    targetName: originTarget,
-                    uid: originUid,
-                    content: val,
-                    dirty: true,
-                });
-            }
-            syncInlineSaveBtn(livePanel || panel, markDirty ? true : Boolean(state.draftEdits.get(dKey)?.dirty));
-        };
-
-        const created = openFullscreenTextEditor({
-            title: titleVal,
-            value: initialContent,
-            floating: true,
-            desktopWindowId: 'expanded-editor',
-            extraWindowClass: 'wbo-stitch-fs-modal',
-            readOnly: originIsVirtual,
-            readOnlyTitle: '临时载入的 JSON 只读',
-            applyText: '保存',
-            showCancel: false,
-            confirmUnsaved: false,
-            onInput: (val) => {
-                if (originIsVirtual || !isOriginActiveOnSide()) return;
-                syncBackToInline(val, true);
-            },
-            onClose: (val) => {
-                if (closeHandle) activeFullscreenDisposers.delete(closeHandle);
-                syncBackToInline(val, false);
-            },
-            onApply: async (val) => {
-                if (disposed || originIsVirtual) return false;
-                if (isOriginActiveOnSide()) {
-                    const livePanel = root.querySelector(`[data-entry-wrap="${side}"][data-entry-uid="${cssAttrEscape(originUid)}"] .wbo-stitch-inline-panel`) || panel;
-                    const liveTa = livePanel?.querySelector('[data-ie-field="content"]');
-                    if (liveTa) liveTa.value = val;
-                    const ok = await saveInlineEntryFields(side, originUid, livePanel, { ...(state.draftEdits.get(dKey) || {}), content: val });
-                    return ok;
+        // WHY: Switching the underlying pane may release the editor's clean baseline.
+        const bases = new Map(['left', 'right'].map(s => {
+            const kind = state[s + 'Kind'], name = state[s + 'Target'];
+            return [stitchDraftKey(kind, name), getDraftRecord(kind, name)];
+        }));
+        const publish = (item, value, dirty = true) => {
+            if (disposed) return;
+            const key = stitchDraftKey(item.kind, item.targetName);
+            if (dirty && !session.drafts.has(key) && !pendingSplitReads.has(key)) {
+                if (bases.get(key)) session.drafts.set(key, bases.get(key));
+                else {
+                    // The second pane may already have evicted the first pane's clean snapshot.
+                    const read = ensureInitialSnapshot(item.kind, item.targetName)
+                        .catch(() => null).finally(() => pendingSplitReads.delete(key));
+                    pendingSplitReads.set(key, read);
                 }
-                if (!originTarget || originKind === 'favorites') return false;
-                let savedOk = false;
-                await runBusy(async () => {
-                    const res = await applyTargetDraftMutation(originKind, originTarget, `修改「${titleVal}」正文`, (draftPayload) => (
-                        applyDraftPatchEntry(originKind, draftPayload, originUid, { content: String(val ?? '') })
-                    ));
-                    if (!res.ok) {
-                        showToast('error', res.error || '更新草稿失败');
-                        return;
+            }
+            const originIsVirtual = item.readOnly;
+            const syncSide = position => {
+                const isOriginActiveOnSide = () => state[position + 'Kind'] === item.kind
+                    && state[position + 'Target'] === item.targetName;
+                if (originIsVirtual || !isOriginActiveOnSide()) return;
+                const live = root.querySelector(`[data-entry-wrap="${position}"][data-entry-uid="${cssAttrEscape(item.uid)}"] .wbo-stitch-inline-panel`);
+                const textarea = live?.querySelector('[data-ie-field="content"]');
+                if (textarea) textarea.value = value;
+                if (live && dirty) syncInlineSaveBtn(live, true);
+            };
+            syncSide('left');
+            syncSide('right');
+        };
+        openStitchSplit({
+            state, side, uid: uidKey, isVirtualSide, publish, keyFor: draftKeyFor,
+            title: String(panel.querySelector('[data-ie-field="title"]')?.value ?? '').trim() || '全屏编辑',
+            initial: panel.querySelector('[data-ie-field="content"]')?.value,
+            disposers: activeFullscreenDisposers,
+            createEditor: options => openFullscreenTextEditor({ ...options }),
+            warn: message => showToast('warning', message),
+            apply: buffer => runBusy(async () => {
+                if (disposed) return false;
+                const keys = new Set();
+                for (const item of buffer.touched.values()) {
+                    if (buffer.blocked(item)) {
+                        showToast('warning', '两侧草稿有冲突，已保留修改。');
+                        return false;
                     }
-                    savedOk = true;
-                    state.draftEdits.delete(dKey);
-                    renderAfterTargetMutation(originKind, originTarget);
-                });
-                return savedOk;
-            },
+                    for (const key of buffer.pair(item)) keys.add(key);
+                    if (!await ensureInitialSnapshot(item.kind, item.targetName) || disposed) {
+                        if (!disposed) showToast('error', '无法读取原目标，已保留修改。');
+                        return false;
+                    }
+                }
+                const result = commitOpenInlineEditsToDrafts(null, keys);
+                if (!result.ok) { showToast('error', result.error); return false; }
+                if (keys.size) render({ preserveScroll: true });
+                return true;
+            }),
         });
-        closeHandle = created?.close || null;
-        if (closeHandle) activeFullscreenDisposers.add(closeHandle);
     };
 
     const syncInlineSaveBtn = (panelEl, dirty) => {
