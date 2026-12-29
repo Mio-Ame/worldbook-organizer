@@ -383,15 +383,21 @@ function openSettingsModal() {
             : isHost
                 ? `background:linear-gradient(135deg, ${p.lightBg} 46%, ${p.accent} 54%)`
                 : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg || p.accent} 100%)`;
+        const customIconHtml = isCustom
+            ? '<svg class="wbo-liquid-orb-custom-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+            : '';
+        const labelHtml = isCustom
+            ? '<span class="wbo-liquid-orb-custom-label">自定义色</span>'
+            : `<span class="wbo-sr-only">${esc(p.label)}</span>`;
         return `
         <button type="button"
             class="${orbClass}"
             data-liquid-palette="${esc(p.id)}"
-            title="${esc(p.label)}"
-            aria-label="${esc(p.label)}"
+            title="${esc(isCustom ? '自定义色' : p.label)}"
+            aria-label="${esc(isCustom ? '自定义色' : p.label)}"
             aria-pressed="${isActive ? 'true' : 'false'}"${isInitialLiquid ? '' : ' hidden'}>
-            <span class="wbo-liquid-orb-swatch"${isCustom ? ' data-liquid-custom-swatch' : ''}${orbStyle ? ` style="${orbStyle}"` : ''}></span>
-            <span class="wbo-sr-only">${esc(p.label)}</span>
+            <span class="wbo-liquid-orb-swatch"${isCustom ? ' data-liquid-custom-swatch' : ''}${orbStyle ? ` style="${orbStyle}"` : ''}>${customIconHtml}</span>
+            ${labelHtml}
         </button>
     `;
     }).join('');

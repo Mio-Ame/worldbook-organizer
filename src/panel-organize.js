@@ -51,6 +51,7 @@ import {
 } from './core.js';
 import { dismissImportRulesIntro, openImportRulesModal, shouldOfferImportRules } from './panel-import-rules.js';
 import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
+import { syncSegmentedTracks } from './interaction-primitives.js';
 
 const sensitiveDefaultWarning = '有疑似敏感世界书，发送可能会触发AI拒绝回答，因此已默认移除选中。';
 const sensitiveSelectedWarning = '已勾选了疑似敏感世界书，发送可能会触发AI拒绝回答。';
@@ -677,6 +678,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         modal.querySelectorAll('.wbo-tab').forEach((t) => {
             t.classList.toggle('is-active', t.getAttribute('data-ai-tab') === tabName);
         });
+        syncSegmentedTracks(modal);
         if (tabName === 'organize') {
             ensureAiBookPickerMounted();
         }

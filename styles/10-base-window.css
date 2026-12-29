@@ -4630,10 +4630,18 @@ body.no-blur :is(
 
 .wbo-liquid-orb-btn.is-custom-orb {
     order: 99;
+    width: auto;
+    min-width: 36px;
+    padding: 3px 10px 3px 5px;
+    gap: 6px;
+    border-radius: 999px !important;
+    border: 1.5px solid var(--wbo-border-strong, var(--wbo-border)) !important;
+    background: var(--wbo-surface) !important;
+    color: var(--wbo-fg);
 }
 
 .wbo-liquid-orb-btn:hover {
-    transform: scale(1.08);
+    transform: scale(1.06);
 }
 
 .wbo-liquid-orb-btn.is-active {
@@ -4651,7 +4659,27 @@ body.no-blur :is(
 }
 
 .wbo-liquid-orb-btn.is-custom-orb .wbo-liquid-orb-swatch {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: conic-gradient(from 0deg, #ff6b6b, #f7b731, #26de81, #45aaf2, #a55eea, #fd79a8, #ff6b6b);
+}
+
+.wbo-liquid-orb-custom-icon {
+    color: #ffffff;
+    filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.48));
+    flex-shrink: 0;
+}
+
+.wbo-liquid-orb-custom-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    color: inherit;
 }
 
 /* Fine-tuning sliders & reset button */

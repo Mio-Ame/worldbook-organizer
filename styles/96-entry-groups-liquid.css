@@ -239,9 +239,9 @@
     color: var(--weg-liq-title-ink) !important;
 }
 
-/* Segmented Page Tabs (条目分组 | 开关方案) */
+/* Segmented Page Tabs (条目分组 | 开关方案) & Sliding Segmented Tracks */
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs,
-.weg-modal.weg-ui-liquid .weg-settings-tabs,
+.weg-modal.weg-ui-liquid .weg-settings-tabs:not(.wbo-seg-track),
 .weg-modal.weg-ui-liquid .weg-size-seg {
     background: transparent !important;
     border: none !important;
@@ -250,8 +250,45 @@
     gap: 5px !important;
 }
 
+.weg-modal.weg-ui-liquid .wbo-seg-track {
+    background: var(--weg-liq-seg-track) !important;
+    border: 1px solid var(--weg-liq-hairline) !important;
+    box-shadow: var(--weg-liq-input-shadow) !important;
+    border-radius: 999px !important;
+    padding: 3px !important;
+    gap: 2px !important;
+}
+
+.weg-modal.weg-ui-liquid .wbo-seg-track > .wbo-seg-indicator {
+    background: linear-gradient(var(--weg-liq-seg-on-bg), var(--weg-liq-seg-on-bg))
+        var(--weg-liq-seg-on-base, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--weg-liq-accent) 32%, var(--weg-liq-hairline)) !important;
+    box-shadow: var(--weg-liq-seg-on-shadow) !important;
+}
+
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .wbo-seg-track > .wbo-seg-indicator {
+    background: color-mix(in srgb, var(--weg-liq-accent) 24%, var(--weg-liq-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--weg-liq-accent) 56%, var(--weg-liq-hairline)) !important;
+}
+
+.weg-modal.weg-ui-liquid .wbo-seg-track.has-seg-indicator > button {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: var(--weg-fg-muted) !important;
+}
+
+.weg-modal.weg-ui-liquid .wbo-seg-track.has-seg-indicator > button:is(.is-active, [aria-selected="true"], [aria-pressed="true"]) {
+    color: var(--weg-liq-seg-on-ink) !important;
+    font-weight: 600 !important;
+}
+
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .wbo-seg-track.has-seg-indicator > button:is(.is-active, [aria-selected="true"], [aria-pressed="true"]) {
+    color: var(--weg-liq-title-ink) !important;
+}
+
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs .weg-filter-pill,
-.weg-modal.weg-ui-liquid .weg-settings-tab,
+.weg-modal.weg-ui-liquid .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab,
 .weg-modal.weg-ui-liquid .weg-size-seg-btn {
     border-radius: 999px !important;
     background: var(--weg-liq-btn-bg) !important;
@@ -261,14 +298,22 @@
 }
 
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs .weg-filter-pill:is(.is-active, [aria-selected="true"], [aria-pressed="true"]),
-.weg-modal.weg-ui-liquid .weg-settings-tab:is(.is-active, [aria-selected="true"]),
+.weg-modal.weg-ui-liquid .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab:is(.is-active, [aria-selected="true"]),
 .weg-modal.weg-ui-liquid .weg-size-seg-btn:is(.is-active, [aria-pressed="true"]) {
     background: linear-gradient(var(--weg-liq-seg-on-bg), var(--weg-liq-seg-on-bg))
         var(--weg-liq-seg-on-base, transparent) !important;
-    border-color: var(--weg-liq-hairline) !important;
+    border-color: color-mix(in srgb, var(--weg-liq-accent) 44%, var(--weg-liq-hairline)) !important;
     color: var(--weg-liq-seg-on-ink) !important;
     font-weight: 600 !important;
     box-shadow: var(--weg-liq-seg-on-shadow) !important;
+}
+
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-header .weg-page-tabs .weg-filter-pill:is(.is-active, [aria-selected="true"], [aria-pressed="true"]),
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab:is(.is-active, [aria-selected="true"]),
+.weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-size-seg-btn:is(.is-active, [aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--weg-liq-accent) 24%, var(--weg-liq-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--weg-liq-accent) 60%, var(--weg-liq-hairline)) !important;
+    color: var(--weg-liq-title-ink) !important;
 }
 
 /* Recessed Search Bar & Inputs */
@@ -296,10 +341,10 @@
 .weg-modal.weg-ui-liquid :is(
     .weg-btn:not(.weg-btn-primary):not(.weg-btn-danger),
     .weg-mini-btn,
-    .weg-filter-pill:not(.is-active):not([aria-pressed="true"]),
-    .weg-group-nav-pill:not(.is-active),
+    .weg-filter-pill:not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]),
+    .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
     .weg-book-bar > .weg-icon-btn
-):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
+):not(.weg-page-tabs .weg-filter-pill):not(:where(.wbo-seg-track.has-seg-indicator > button)):not(.is-active):not(:disabled) {
     background: var(--weg-liq-btn-bg) !important;
     border-color: var(--weg-liq-btn-border) !important;
     box-shadow: var(--weg-liq-btn-shadow) !important;
@@ -309,18 +354,19 @@
 .weg-modal.weg-ui-liquid :is(
     .weg-btn:not(.weg-btn-primary):not(.weg-btn-danger),
     .weg-mini-btn,
-    .weg-filter-pill:not(.is-active):not([aria-pressed="true"]),
-    .weg-group-nav-pill:not(.is-active),
+    .weg-filter-pill:not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]),
+    .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
     .weg-book-bar > .weg-icon-btn
-):not(.weg-page-tabs .weg-filter-pill):hover:not(:disabled) {
+):not(.weg-page-tabs .weg-filter-pill):not(:where(.wbo-seg-track.has-seg-indicator > button)):hover:not(:disabled) {
     background: var(--weg-liq-btn-hover) !important;
 }
 
 .weg-modal.weg-ui-liquid :is(
     .weg-btn.weg-btn-primary,
-    .weg-filter-pill:is(.is-active, [aria-pressed="true"]),
-    .weg-group-nav-pill.is-active
+    .weg-filter-pill:is(.is-active, [aria-pressed="true"], [aria-selected="true"]),
+    .weg-group-nav-pill:is(.is-active, [aria-current="true"])
 ):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
+    border-radius: 999px !important;
     background: var(--weg-liq-accent) !important;
     background-image: none !important;
     border-color: transparent !important;
@@ -459,11 +505,15 @@
 
 
 
-/* Sakura light: airy cherry-blossom rose pink (#cc6b90) for active pills, CTA buttons & switches */
+/* Sakura light: airy cherry-blossom rose pink (#cc6b90) for CTA buttons, active pills & switches */
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] .weg-btn.weg-btn-primary:not(:disabled) {
+    background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 8px rgba(204, 107, 144, 0.28) !important;
+}
 .weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] :is(
-    .weg-btn.weg-btn-primary,
-    .weg-filter-pill:is(.is-active, [aria-pressed="true"]),
-    .weg-group-nav-pill.is-active
+    .weg-filter-pill:is(.is-active, [aria-pressed="true"], [aria-selected="true"]),
+    .weg-group-nav-pill:is(.is-active, [aria-current="true"])
 ):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
     background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
     color: #ffffff !important;
