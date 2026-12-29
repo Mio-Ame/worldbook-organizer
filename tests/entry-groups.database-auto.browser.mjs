@@ -644,7 +644,7 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             search.value = '普通条目';
             search.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await waitForCondition(cdp, () => document.querySelector('#weg-body [data-weg-entry-row="0"]'));
+        await waitForCondition(cdp, () => document.querySelector('#weg-search-clear')?.hidden === false && document.querySelector('#weg-body [data-weg-entry-row="0"]'));
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('#weg-body [data-weg-db-group]').length), 0,
             'search only shows matching entries and keeps the normal selection row usable');
         await cdp.evalFn(() => {
@@ -653,11 +653,11 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             search.dispatchEvent(new Event('input', { bubbles: true }));
         });
         await waitForDatabaseCards(cdp, 5);
-
         await cdp.clickSelector('.weg-batch-toggle');
         await cdp.clickSelector('[data-weg-group-batch="__ungrouped__"]');
         assert.equal(await cdp.evalFn(() => document.querySelector('.weg-footer-status').textContent.trim()), '已选 2 条',
             'ungrouped bulk selection excludes the four derived memory entries and control metadata');
+        assert.equal(await cdp.evalFn(() => document.querySelector('#weg-footer [data-weg-footer-action="batch-move"]').disabled), false);
         await cdp.clickSelector('[data-weg-footer-action="exit-batch"]');
 
         await cdp.clickSelector('.weg-batch-toggle');
@@ -724,33 +724,33 @@ test('database groups are per-book, readonly, refreshable, and safe across UID/c
             'table callback is a read hint, not a persistence signal');
 
         const beforeChatChange = await getServerState(baseUrl);
-        await cdp.evalFn((count) => { window.__dbWorldGetCountBeforeChat = count; }, beforeChatChange.metrics.worldGetCalls.length);
-        await cdp.evalFn((bookName) => {
-            const nativeFetch = window.fetch.bind(window);
+        await cdp.evalFn(async (bookName) => {
+            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
+            const nativeFetch = window.__nativeFetchBeforeDbChat = window.fetch.bind(window);
             window.__databaseChatFetchHolds = [];
-            window.__nativeFetchBeforeDbChat = nativeFetch;
             window.fetch = (input, init = {}) => {
-                let name = '';
-                try { name = JSON.parse(init.body || '{}').name || ''; } catch { /* not worldbook JSON */ }
-                if (String(input).includes('/api/worldinfo/get') && name === bookName && window.__databaseChatFetchHolds) {
-                    return new Promise((resolve, reject) => {
-                        window.__databaseChatFetchHolds.push(() => nativeFetch(input, init).then(resolve, reject));
-                    });
-                }
-                return nativeFetch(input, init);
+                if (!String(input).includes('/api/worldinfo/get') || JSON.parse(init.body || '{}').name !== bookName) return nativeFetch(input, init);
+                return new Promise((resolve, reject) => {
+                    const first = !window.__databaseChatFetchHolds.length;
+                    window.__databaseChatFetchHolds.push(() => nativeFetch(input, init).then(async response => {
+                        if (!first) return resolve(response);
+                        // WHY: Switch after shared fetch settles, before summaries can publish.
+                        const payload = await response.json();
+                        const entries = payload.entries;
+                        Object.defineProperty(payload, 'entries', { configurable: true, get() {
+                            Object.defineProperty(payload, 'entries', { value: entries });
+                            panel.handleEntryGroupsChatChanged();
+                            return entries;
+                        } });
+                        resolve({ ok: response.ok, json: async () => payload });
+                    }).catch(reject));
+                });
             };
+            panel.handleEntryGroupsChatChanged();
         }, target);
-        await cdp.evalFn(async () => {
-            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
-            panel.handleEntryGroupsChatChanged();
-        });
         await waitForCondition(cdp, () => window.__databaseChatFetchHolds.length === 1);
-        await cdp.evalFn(async () => {
-            const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
-            panel.handleEntryGroupsChatChanged();
-        });
-        await waitForCondition(cdp, () => window.__databaseChatFetchHolds.length === 2);
         await cdp.evalFn(() => window.__databaseChatFetchHolds[0]());
+        await waitForCondition(cdp, () => window.__databaseChatFetchHolds.length === 2);
         await sleep(40);
         assert.equal(await cdp.evalFn(() => document.querySelector('#weg-database-auto-control').dataset.refreshState), 'refreshing',
             'an earlier delayed response for the same book cannot complete a newer chat generation');

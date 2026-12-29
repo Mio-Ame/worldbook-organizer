@@ -360,7 +360,6 @@ export function createEntryView(panel, {
     }
 
     const entrySelectionDomSync = createChunkedDomSync({ batchSize: 90 });
-
     function syncBatchSelectionUiInPlace(backdrop, uids = []) {
         if (!backdrop) return;
         const changed = new Set(uids.map(String));
@@ -405,7 +404,8 @@ export function createEntryView(panel, {
                 batchCheck.setAttribute('aria-label', `${allSelected ? '取消全选' : '全选'} ${card.querySelector('.weg-group-name')?.textContent || ''}的${isFiltering ? '可见' : '全部'}条目`);
             }
         });
-        const footerEl = backdrop.querySelector('.weg-modal-footer');
+        // WHY: Batch updates must reach the live footer just like single-row selection.
+        const footerEl = backdrop.querySelector('#weg-footer');
         const countEl = footerEl?.querySelector('.weg-footer-status strong');
         if (countEl) countEl.textContent = String(_selectedUids.size);
         const moveBtn = footerEl?.querySelector('[data-weg-footer-action="batch-move"]');
