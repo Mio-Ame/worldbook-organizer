@@ -117,7 +117,7 @@ test('editor-dropdown reads native shell before mutating role attribute and skip
         'readEditorNativeShellMaterial(dropdownEl) must run before setting data-wbo-instance-role');
     assert.match(
         src,
-        /const hasSavedListScroll = \(_dropdownMemory\.scrollTopByGroup\[activePillGroupId\] \?\? 0\) > 0/,
+        /const hasSavedListScroll = shouldRememberScroll\(\) && \(\s*\(_dropdownMemory\.scrollTopByGroup\[activePillGroupId\] \?\? 0\) > 0/,
         'editor-dropdown must check whether saved list scroll exists before scheduling restoreTimers',
     );
     assert.match(
