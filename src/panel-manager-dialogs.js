@@ -2,7 +2,7 @@
 import { bookGroupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isPhoneLike } from './core/env.js';
-import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -1006,6 +1006,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         const pickedSet = new Set(currentMemberSet);
         const pickerDomSync = createChunkedDomSync({ batchSize: 90 });
+        const groupPickRenderer = createChunkedListRenderer({ firstBatch: 40, batchSize: 60 });
         let pickerDomDirty = false;
         let pickFilterTimer = null;
 
@@ -1019,58 +1020,6 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             </label>
         `;
         };
-
-        const currentSectionHtml = currentMembers.length > 0
-            ? `
-            <div class="wbo-gp-sec" data-gp-sec="current">
-                <div class="wbo-gp-sec-head">
-                    <span>本组内世界书 <small>(${currentMembers.length})</small></span>
-                </div>
-                <div class="wbo-gp-sec-body">
-                    ${currentMembers.map((b) => renderPickRow(b, 'current')).join('')}
-                </div>
-            </div>
-        `
-            : '';
-
-        const ungroupedSectionHtml = ungroupedBooks.length > 0
-            ? `
-            <div class="wbo-gp-sec" data-gp-sec="ungrouped">
-                <div class="wbo-gp-sec-head">
-                    <span>未分组 <small>(${ungroupedBooks.length})</small></span>
-                </div>
-                <div class="wbo-gp-sec-body">
-                    ${ungroupedBooks.map((b) => renderPickRow(b, 'ungrouped')).join('')}
-                </div>
-            </div>
-        `
-            : '';
-
-        const otherGroupsHtml = otherGroups.length > 0
-            ? `
-            <div class="wbo-gp-sec is-collapsed" data-gp-sec="other">
-                <button type="button" class="wbo-gp-sec-toggle" id="wbo-gp-other-toggle" aria-expanded="false">
-                    <i class="fa-solid fa-chevron-right wbo-gp-chev"></i>
-                    <span>已在其他分组的世界书 <small>(${otherTotalCount})</small></span>
-                </button>
-                <div class="wbo-gp-sec-body" id="wbo-gp-other-body" hidden>
-                    ${otherGroups.map((og) => `
-                        <div class="wbo-gp-sub" data-gp-sub="${esc(og.id)}">
-                            <button type="button" class="wbo-gp-sub-toggle" data-gp-sub-toggle="${esc(og.id)}" aria-expanded="true">
-                                <i class="fa-solid fa-chevron-down wbo-gp-chev"></i>
-                                <span class="wbo-group-dot" style="background:${esc(og.color)}"></span>
-                                <span class="wbo-gp-sub-name">${esc(og.name)}</span>
-                                <span class="wbo-tag">${og.books.length}</span>
-                            </button>
-                            <div class="wbo-gp-sub-body">
-                                ${og.books.map((b) => renderPickRow(b, 'other')).join('')}
-                            </div>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>
-        `
-            : '';
 
         const pickSectionHtml = allCandidates.length > 0
             ? `
@@ -1108,9 +1057,6 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     ${ungroupedBooks.length > 0 ? '<button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-gp-select-ungrouped-btn">全选当前所有未分组</button>' : ''}
                 </div>
                 <div class="wbo-ai-book-list wbo-group-pick-list" id="wbo-group-pick-list">
-                    ${currentSectionHtml}
-                    ${ungroupedSectionHtml}
-                    ${otherGroupsHtml}
                     <div class="wbo-empty-hint" id="wbo-gp-empty" hidden>当前筛选下无匹配世界书</div>
                 </div>
             </div>
@@ -1141,6 +1087,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 pinnedLayout: true,
                 onCleanup: () => {
                     pickerDomSync.cancel();
+                    groupPickRenderer.cancel();
                     if (pickFilterTimer) clearTimeout(pickFilterTimer);
                     pickFilterTimer = null;
                 },
@@ -1160,10 +1107,6 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const pickFilter = modal.querySelector('#wbo-group-pick-filter');
         const pillsWrap = modal.querySelector('#wbo-gp-pills');
         const quickUngroupedBtn = modal.querySelector('#wbo-gp-select-ungrouped-btn');
-        const otherSecEl = modal.querySelector('.wbo-gp-sec[data-gp-sec="other"]');
-        const otherToggleBtn = modal.querySelector('#wbo-gp-other-toggle');
-        const otherBodyEl = modal.querySelector('#wbo-gp-other-body');
-
         const syncPickerChecks = () => {
             if (!pickListEl) return;
             pickerDomDirty = true;
@@ -1180,6 +1123,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         let activeGpPill = 'all';
         let otherManuallyExpanded = false;
+        const collapsedSubGroups = new Set();
+        let visibleUngroupedBooks = [];
 
         const syncPickedCounters = () => {
             const badge = modal.querySelector('#wbo-gp-picked-badge');
@@ -1190,85 +1135,103 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         const syncQuickUngroupedLabel = () => {
             if (!(quickUngroupedBtn instanceof HTMLButtonElement) || !pickListEl) return;
-            const visibleUngrouped = Array.from(
-                pickListEl.querySelectorAll('.wbo-gp-row[data-gp-row-sec="ungrouped"]'),
-            ).filter((row) => row instanceof HTMLElement && !row.hidden);
-            quickUngroupedBtn.disabled = visibleUngrouped.length === 0;
-            const allChecked = visibleUngrouped.length > 0 && visibleUngrouped.every((row) => {
-                const cb = row.querySelector('.wbo-group-pick-check');
-                return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
-            });
+            quickUngroupedBtn.disabled = visibleUngroupedBooks.length === 0;
+            const allChecked = visibleUngroupedBooks.length > 0 && visibleUngroupedBooks.every((book) => pickedSet.has(book.realName));
             quickUngroupedBtn.textContent = allChecked ? '取消全选当前未分组' : '全选当前所有未分组';
         };
 
-        const applyPickerFilters = () => {
+        const applyPickerFilters = ({ preserveScroll = false } = {}) => {
             if (!pickListEl) return;
             const q = pickFilter instanceof HTMLInputElement ? pickFilter.value.trim().toLowerCase() : '';
             const groupId = activeGpPill.startsWith('group:') ? activeGpPill.slice('group:'.length) : '';
             const forceOtherOpen = Boolean(q || groupId) || activeGpPill === 'other' || activeGpPill === 'selected';
             const showOtherBody = forceOtherOpen || otherManuallyExpanded;
+            const matchesBook = (book, secKind) => {
+                if (activeGpPill === 'ungrouped' && secKind !== 'ungrouped') return false;
+                if (activeGpPill === 'current' && secKind !== 'current') return false;
+                if (activeGpPill === 'selected' && !pickedSet.has(book.realName)) return false;
+                if (activeGpPill === 'other' && secKind !== 'other') return false;
+                if (groupId && book.groupId !== groupId) return false;
+                if (!q) return true;
+                const hay = book.searchableText || book.realName.toLowerCase();
+                return hay.includes(q);
+            };
 
-            if (otherSecEl instanceof HTMLElement && otherBodyEl instanceof HTMLElement && otherToggleBtn) {
-                otherSecEl.classList.toggle('is-collapsed', !showOtherBody);
-                otherBodyEl.hidden = !showOtherBody;
-                otherToggleBtn.setAttribute('aria-expanded', showOtherBody ? 'true' : 'false');
-                syncChevronIcon(otherToggleBtn.querySelector('.wbo-gp-chev'), showOtherBody ? 'down' : 'right', 'wbo-gp-chev');
+            const matchedCurrent = currentMembers.filter((book) => matchesBook(book, 'current'));
+            const matchedUngrouped = ungroupedBooks.filter((book) => matchesBook(book, 'ungrouped'));
+            const matchedOtherGroups = otherGroups
+                .map((og) => ({ ...og, books: og.books.filter((book) => matchesBook(book, 'other')) }))
+                .filter((og) => og.books.length > 0);
+            const matchedOtherCount = matchedOtherGroups.reduce((sum, og) => sum + og.books.length, 0);
+            visibleUngroupedBooks = matchedUngrouped;
+            const totalVisibleRows = matchedCurrent.length + matchedUngrouped.length + matchedOtherCount;
+
+            const savedTop = preserveScroll ? pickListEl.scrollTop : 0;
+            pickerDomSync.cancel();
+            pickerDomDirty = false;
+            groupPickRenderer.reset();
+
+            const parts = [];
+            if (matchedCurrent.length > 0) {
+                parts.push(`
+                    <div class="wbo-gp-sec" data-gp-sec="current">
+                        <div class="wbo-gp-sec-head">
+                            <span>本组内世界书 <small>(${currentMembers.length})</small></span>
+                        </div>
+                        <div class="wbo-gp-sec-body">
+                            ${groupPickRenderer.chunkHtml(matchedCurrent, (b) => renderPickRow(b, 'current'))}
+                        </div>
+                    </div>
+                `);
             }
-
-            let totalVisibleRows = 0;
-            const visibleSubGroups = new Set();
-            const visibleSections = new Set();
-            pickListEl.querySelectorAll('.wbo-gp-row').forEach((row) => {
-                if (!(row instanceof HTMLElement)) return;
-                const secKind = row.getAttribute('data-gp-row-sec') || '';
-                const cb = row.querySelector('.wbo-group-pick-check');
-                const val = cb instanceof HTMLInputElement ? cb.value : '';
-                const hay = row.getAttribute('data-pick-search') || '';
-
-                let matchPill = true;
-                if (activeGpPill === 'ungrouped') matchPill = secKind === 'ungrouped';
-                else if (activeGpPill === 'current') matchPill = secKind === 'current';
-                else if (activeGpPill === 'selected') matchPill = Boolean(val && pickedSet.has(val));
-                else if (activeGpPill === 'other') matchPill = secKind === 'other';
-                else if (groupId) matchPill = row.getAttribute('data-gp-group-id') === groupId;
-
-                const matchSearch = !q || hay.includes(q);
-                const show = matchPill && matchSearch;
-                row.hidden = !show;
-                if (show) {
-                    totalVisibleRows += 1;
-                    const sub = row.closest('.wbo-gp-sub');
-                    const section = row.closest('.wbo-gp-sec');
-                    if (sub) visibleSubGroups.add(sub);
-                    if (section) visibleSections.add(section);
-                }
-            });
-
-            // Hide empty sub-groups & outer sections under current filter
-            pickListEl.querySelectorAll('.wbo-gp-sub').forEach((subEl) => {
-                if (!(subEl instanceof HTMLElement)) return;
-                const hasVisible = visibleSubGroups.has(subEl);
-                subEl.hidden = !hasVisible;
-                if (groupId && hasVisible) {
-                    const body = subEl.querySelector('.wbo-gp-sub-body');
-                    const toggle = subEl.querySelector('.wbo-gp-sub-toggle');
-                    if (body) body.hidden = false;
-                    if (toggle) toggle.setAttribute('aria-expanded', 'true');
-                    syncChevronIcon(toggle?.querySelector('.wbo-gp-chev'), 'down', 'wbo-gp-chev');
-                }
-            });
-            pickListEl.querySelectorAll('.wbo-gp-sec').forEach((secEl) => {
-                if (!(secEl instanceof HTMLElement)) return;
-                const hasVisible = visibleSections.has(secEl);
-                secEl.hidden = !hasVisible;
-            });
-
-            const emptyHint = pickListEl.querySelector('#wbo-gp-empty');
-            if (emptyHint instanceof HTMLElement) {
-                emptyHint.hidden = totalVisibleRows > 0;
+            if (matchedUngrouped.length > 0) {
+                parts.push(`
+                    <div class="wbo-gp-sec" data-gp-sec="ungrouped">
+                        <div class="wbo-gp-sec-head">
+                            <span>未分组 <small>(${ungroupedBooks.length})</small></span>
+                        </div>
+                        <div class="wbo-gp-sec-body">
+                            ${groupPickRenderer.chunkHtml(matchedUngrouped, (b) => renderPickRow(b, 'ungrouped'))}
+                        </div>
+                    </div>
+                `);
             }
+            if (matchedOtherCount > 0) {
+                const otherBodyHtml = showOtherBody
+                    ? matchedOtherGroups.map((og) => {
+                        const subCollapsed = !groupId && collapsedSubGroups.has(og.id);
+                        return `
+                            <div class="wbo-gp-sub" data-gp-sub="${esc(og.id)}">
+                                <button type="button" class="wbo-gp-sub-toggle" data-gp-sub-toggle="${esc(og.id)}" aria-expanded="${subCollapsed ? 'false' : 'true'}">
+                                    <i class="fa-solid fa-chevron-${subCollapsed ? 'right' : 'down'} wbo-gp-chev"></i>
+                                    <span class="wbo-group-dot" style="background:${esc(og.color)}"></span>
+                                    <span class="wbo-gp-sub-name">${esc(og.name)}</span>
+                                    <span class="wbo-tag">${og.books.length}</span>
+                                </button>
+                                <div class="wbo-gp-sub-body"${subCollapsed ? ' hidden' : ''}>
+                                    ${subCollapsed ? '' : groupPickRenderer.chunkHtml(og.books, (b) => renderPickRow(b, 'other'))}
+                                </div>
+                            </div>
+                        `;
+                    }).join('')
+                    : '';
+                parts.push(`
+                    <div class="wbo-gp-sec${showOtherBody ? '' : ' is-collapsed'}" data-gp-sec="other">
+                        <button type="button" class="wbo-gp-sec-toggle" id="wbo-gp-other-toggle" aria-expanded="${showOtherBody ? 'true' : 'false'}">
+                            <i class="fa-solid fa-chevron-${showOtherBody ? 'down' : 'right'} wbo-gp-chev"></i>
+                            <span>已在其他分组的世界书 <small>(${otherTotalCount})</small></span>
+                        </button>
+                        <div class="wbo-gp-sec-body" id="wbo-gp-other-body"${showOtherBody ? '' : ' hidden'}>
+                            ${otherBodyHtml}
+                        </div>
+                    </div>
+                `);
+            }
+            parts.push(`<div class="wbo-empty-hint" id="wbo-gp-empty"${totalVisibleRows > 0 ? ' hidden' : ''}>当前筛选下无匹配世界书</div>`);
+            pickListEl.innerHTML = parts.join('');
+            if (preserveScroll) pickListEl.scrollTop = savedTop;
             syncQuickUngroupedLabel();
-            if (pickerDomDirty) syncPickerChecks();
+            groupPickRenderer.mount(pickListEl, { isActive: () => modal.isConnected });
         };
 
         pillsWrap?.addEventListener('click', (ev) => {
@@ -1282,21 +1245,20 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             applyPickerFilters();
         });
 
-        otherToggleBtn?.addEventListener('click', () => {
-            otherManuallyExpanded = !otherManuallyExpanded;
-            applyPickerFilters();
-        });
-
         pickListEl?.addEventListener('click', (ev) => {
+            const otherToggle = ev.target instanceof Element ? ev.target.closest('#wbo-gp-other-toggle') : null;
+            if (otherToggle) {
+                otherManuallyExpanded = !otherManuallyExpanded;
+                applyPickerFilters({ preserveScroll: true });
+                return;
+            }
             const subToggle = ev.target instanceof Element ? ev.target.closest('[data-gp-sub-toggle]') : null;
             if (!subToggle) return;
-            const subEl = subToggle.closest('.wbo-gp-sub');
-            const body = subEl?.querySelector('.wbo-gp-sub-body');
-            if (!(body instanceof HTMLElement)) return;
-            const willOpen = body.hidden;
-            body.hidden = !willOpen;
-            subToggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-            syncChevronIcon(subToggle.querySelector('.wbo-gp-chev'), willOpen ? 'down' : 'right', 'wbo-gp-chev');
+            const subId = subToggle.getAttribute('data-gp-sub-toggle') || '';
+            if (!subId) return;
+            if (collapsedSubGroups.has(subId)) collapsedSubGroups.delete(subId);
+            else collapsedSubGroups.add(subId);
+            applyPickerFilters({ preserveScroll: true });
         });
 
         pickListEl?.addEventListener('change', (ev) => {
@@ -1306,27 +1268,18 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             else pickedSet.delete(cb.value);
             syncPickedCounters();
             if (activeGpPill === 'selected') {
-                applyPickerFilters();
+                applyPickerFilters({ preserveScroll: true });
             } else {
                 syncQuickUngroupedLabel();
             }
         });
 
         quickUngroupedBtn?.addEventListener('click', () => {
-            if (!pickListEl) return;
-            const visibleUngrouped = Array.from(
-                pickListEl.querySelectorAll('.wbo-gp-row[data-gp-row-sec="ungrouped"]'),
-            ).filter((row) => row instanceof HTMLElement && !row.hidden);
-            if (visibleUngrouped.length === 0) return;
-            const allChecked = visibleUngrouped.every((row) => {
-                const cb = row.querySelector('.wbo-group-pick-check');
-                return cb instanceof HTMLInputElement && pickedSet.has(cb.value);
-            });
-            for (const row of visibleUngrouped) {
-                const cb = row.querySelector('.wbo-group-pick-check');
-                if (!(cb instanceof HTMLInputElement)) continue;
-                if (!allChecked) pickedSet.add(cb.value);
-                else pickedSet.delete(cb.value);
+            if (!pickListEl || visibleUngroupedBooks.length === 0) return;
+            const allChecked = visibleUngroupedBooks.every((book) => pickedSet.has(book.realName));
+            for (const book of visibleUngroupedBooks) {
+                if (!allChecked) pickedSet.add(book.realName);
+                else pickedSet.delete(book.realName);
             }
             syncPickerChecks();
             syncPickedCounters();

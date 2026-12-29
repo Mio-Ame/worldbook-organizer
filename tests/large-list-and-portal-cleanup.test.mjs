@@ -60,13 +60,15 @@ test('manager batch selection paints visible rows first and cancels stale frame 
 test('combo batch selection keeps dirty checkbox rows synchronized across pill and row changes', () => {
     const quick = read('src/panel-quick-view.js');
     assert.match(quick, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+    assert.match(quick, /createChunkedListRenderer\(/);
     assert.match(quick, /let checkboxDomDirty = false/);
     assert.match(quick, /cancelPickCheckboxSync = \(\) =>/);
     assert.match(quick, /onCleanup:\s*\(\) => \{[\s\S]*?cancelPickCheckboxSync\(\)/);
-    const applyEditFilters = quick.slice(quick.indexOf('const applyEditFilters = () => {'), quick.indexOf('const openEditView ='));
+    const applyEditFilters = quick.slice(quick.indexOf('const applyEditFilters = ('), quick.indexOf('const openEditView ='));
     assert.doesNotMatch(applyEditFilters, /cancelPickCheckboxSync\(\)/);
-    assert.match(applyEditFilters, /if \(checkboxDomDirty\) queuePickCheckboxSync\(pickListEl\.querySelectorAll\('\.wbo-cmb-pick-row'\)\)/);
-    assert.match(quick, /syncToggleVisibleBtn\(\{ rows: visRows, allChecked: nextChecked \}\)/);
+    assert.match(applyEditFilters, /comboPickRenderer\.reset\(\)/);
+    assert.match(applyEditFilters, /comboPickRenderer\.mount\(pickListEl/);
+    assert.match(quick, /syncToggleVisibleBtn\(\{ books: visibleEditBooks, allChecked: nextChecked \}\)/);
     const changeHandler = quick.slice(quick.indexOf("pickListEl?.addEventListener('change'"), quick.indexOf("toggleVisBtn?.addEventListener('click'"));
     assert.doesNotMatch(changeHandler, /cancelPickCheckboxSync\(\)/);
     assert.match(quick, /已选 \$\{pickedSet\.size\} 本/);
@@ -234,27 +236,26 @@ test('manager single-row batch changes leave the active off-screen queue alive',
     assert.doesNotMatch(comboChange, /cancelPickCheckboxSync\(\)/);
 });
 
-test('large pickers debounce search, clear timers and mark visible sections in one row pass', () => {
+test('large pickers debounce search, clear timers and render visible sections via chunked list renderer', () => {
     const managerDialogs = read('src/panel-manager-dialogs.js');
     const organize = read('src/panel-organize.js');
     const quick = read('src/panel-quick-view.js');
     for (const source of [managerDialogs, organize, quick]) {
         assert.match(source, /setTimeout\(\(\) => \{[^\n]*apply(?:Picker|Ai|Edit)Filters\(\)|100\)/);
         assert.match(source, /onCleanup:[\s\S]*?(?:pickFilterTimer|aiBookFilterTimer)[\s\S]*?clearTimeout/);
+        assert.match(source, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
+        assert.match(source, /createChunkedListRenderer\(/);
     }
     for (const [source, start, end] of [
-        [managerDialogs, 'const applyPickerFilters = () => {', 'pillsWrap?.addEventListener'],
-        [organize, 'const applyAiFilter = () => {', 'bookGroupTabs?.addEventListener'],
-        [quick, 'const applyEditFilters = () => {', 'const openEditView ='],
+        [managerDialogs, 'const applyPickerFilters = (', 'pillsWrap?.addEventListener'],
+        [organize, 'const applyAiFilter = (', 'bookGroupTabs?.addEventListener'],
+        [quick, 'const applyEditFilters = (', 'const openEditView ='],
     ]) {
         const filter = source.slice(source.indexOf(start), source.indexOf(end));
-        assert.match(filter, /new Set\(\)/);
+        assert.match(filter, /\.chunkHtml\(/);
+        assert.match(filter, /\.mount\(/);
         assert.doesNotMatch(filter, /querySelectorAll\([^\n]*\)\.some\(/);
     }
-    assert.match(managerDialogs, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
-    assert.match(managerDialogs, /if \(pickerDomDirty\) syncPickerChecks\(\)/);
-    assert.match(organize, /createChunkedDomSync\(\{ batchSize: 90 \}\)/);
-    assert.match(organize, /queueAiBookChecks\(boxes\)/);
 });
 
 test('entry group floating menu closes on scroll, resize and list redraw', () => {
