@@ -28,7 +28,8 @@ test('lazy sheets stay before liquid on first load and after detach', async t =>
 });
 
 test('close removes overlay and schedules a scroll-neutral host paint even if either cleanup throws', () => {
-    const source = read('src/panel-manager.js');
+    // WHY: Match the LF snippet boundary on Windows without changing the source file.
+    const source = read('src/panel-manager.js').replaceAll('\r\n', '\n');
     const close = source.slice(source.indexOf('function wakeHostChatAfterManagerClose'), source.indexOf('/**\n * Open the standalone Group Manager'));
     for (const failing of ['controls', 'pill', null]) {
         let removed = false, pillCalled = false, frame;
