@@ -12,7 +12,7 @@ const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot } = await load('assert-helpers.mjs');
 const prefix = '/scripts/extensions/third-party/worldbook-organizer/';
 
-async function withPicker(verify) {
+async function withPicker(verify, diagnosticMode = false) {
     const server = createMockStServer();
     let cdp;
     try {
@@ -21,7 +21,7 @@ async function withPicker(verify) {
         await resetAndBoot(cdp, url, { viewport: VIEWPORTS.mobile, query: 'mobile=1', seed: createDefaultSeed({
             characters: [], selected_world_info: [],
             worldbooks: { '测试书甲': { entries: {} }, '测试书乙': { entries: {} } },
-            pluginSettings: { autoScanNewCharacters: false, groups: [{ id: 'test-a', name: '测试组' }], assignments: { '测试书甲': 'test-a' }, globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
+            pluginSettings: { diagnosticMode, autoScanNewCharacters: false, groups: [{ id: 'test-a', name: '测试组' }], assignments: { '测试书甲': 'test-a' }, globalHiddenGroupIds: [], editorHiddenGroupIds: [] },
         }) });
         await cdp.evalFn(() => {
             const add = EventTarget.prototype.addEventListener;
@@ -41,7 +41,7 @@ async function withPicker(verify) {
             const relevant = target => target === document || target === window || target === visualViewport;
             const capture = opts => typeof opts === 'boolean' ? opts : !!opts?.capture;
             EventTarget.prototype.addEventListener = function(type, callback, options) {
-                if (relevant(this) && types.has(type) && !tracked.some(e => e.target === this && e.type === type && e.callback === callback && e.capture === capture(options))) tracked.push({ target: this, type, callback, capture: capture(options) });
+                if (relevant(this) && types.has(type) && !tracked.some(e => e.target === this && e.type === type && e.callback === callback && e.capture === capture(options))) tracked.push({ target: this, type, callback, capture: capture(options), signal: options?.signal });
                 return add.call(this, type, callback, options);
             };
             EventTarget.prototype.removeEventListener = function(type, callback, options) {
@@ -50,7 +50,16 @@ async function withPicker(verify) {
                 return remove.call(this, type, callback, options);
             };
             // The native gesture recorder outlives the picker and has its own disable boundary.
-            window.pickerListenerCount = () => tracked.filter(listener => !isGestureTail(listener)).length;
+            // WHY: Aborting a gesture signal doesn't call the JS removeEventListener wrapper.
+            // Check the gesture hooks independently, including every post-close zero check.
+            window.pickerListenerCount = () => {
+                const active = tracked.filter(e => !isGestureTail(e) && !e.signal?.aborted);
+                const regular = active.filter(e => !e.signal).length;
+                const hooks = active.filter(e => e.signal).map(e => e.type).sort().join(',');
+                const expected = regular ? 'pointercancel,pointercancel,pointerdown,pointerup,pointerup' : '';
+                if (hooks !== expected) throw Error('Unexpected gesture listeners: ' + hooks);
+                return regular;
+            };
             window.nativeGestureTailCount = () => tracked.filter(isGestureTail).length;
             const NativeObserver = MutationObserver;
             const drawerObservers = new Set();
@@ -214,7 +223,7 @@ test('twenty open and close cycles and final stop release every picker listener'
         picker: pickerListenerCount(), gestureTail: nativeGestureTailCount(),
         overlay: !!document.getElementById('wbo-mobile-picker-overlay'),
     })), { picker: 0, gestureTail: 0, overlay: false });
-}));
+}, true));
 
 for (const activation of ['click', 'keyboard', 'pointer']) {
     test(`detached picker releases its old closer before ${activation} reopening`, async () => withPicker(async cdp => {
@@ -347,7 +356,7 @@ test('mobile picker groups mounted globals above the favorites and the opened gr
                     groups: [{ id: 'g-style', name: '文风' }],
                     assignments: { 收藏书: 'g-style', 普通甲: 'g-style', 全局甲: 'g-style' },
                     pinnedBooks: ['收藏书'],
-                    dropdownCollapsed: { '__globals__@__all__': false },
+                    dropdownCollapsed: { '__globals__': false },
                 },
             }),
         });

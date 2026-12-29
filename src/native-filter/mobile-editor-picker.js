@@ -133,12 +133,12 @@ export function openMobileEditorPickerSheet() {
 
     const scan = {};
     syncEditorBeforeOpen(scan);
-
+    // WHY: Flushing pending pins can switch back to the native select and remove this trigger.
+    if (!triggerEl.isConnected) return;
     if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
         _latestSettings.dropdownCollapsed = {};
     }
 
-    // Build live option list from `#world_editor_select` synced to live `world_names` indices.
     // Reuse the single pass map when available to avoid triple full `<option>` scans on open.
     const initialSyncedByName = scan.validated && scan.attached instanceof Map
         ? scan.attached
