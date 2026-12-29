@@ -588,6 +588,13 @@ function openSettingsModal() {
                 </div>
                 <div class="wbo-card" data-settings-section="dropdown-display">
                     <div class="wbo-ai-section-head"><span>下拉显示与行数</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>分组筛选方式</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
+                        </div>
+                    </div>
                     <label class="wbo-check-line">
                         <input type="checkbox" data-setting="showNativeOptgroups">
                         <span>编辑器下拉框按分组显示</span>

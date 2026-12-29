@@ -1,0 +1,377 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { installMockNativeFilterDom } from './core-prelude.mjs';
+import {
+    SPECIAL_GROUPS,
+    buildCharacterBindingIndex,
+    classifyWorldbooks,
+    normalizeSettings,
+} from '../src/core.js';
+
+function buildFixtureLibrary(totalBooks = 200) {
+    const groups = Array.from({ length: 8 }, (_, idx) => ({
+        id: `grp_${idx + 1}`,
+        name: `业务分组${idx + 1}`,
+        color: '#5b8def',
+        collapsed: false,
+    }));
+    const assignments = {};
+    const worldNames = [];
+    for (let i = 0; i < totalBooks; i += 1) {
+        const name = `世界书_${String(i).padStart(4, '0')}`;
+        worldNames.push(name);
+        if (i === 0) continue; // character primary book
+        if (i < totalBooks - Math.max(2, Math.floor(totalBooks * 0.08))) {
+            assignments[name] = groups[i % groups.length].id;
+        }
+    }
+    const characters = [
+        {
+            avatar: 'alice.png',
+            name: '爱丽丝',
+            data: { name: '爱丽丝', extensions: { world: worldNames[0] } },
+        },
+    ];
+    const settings = normalizeSettings({
+        groups,
+        assignments,
+        pinnedBooks: [worldNames[1], worldNames[2]].filter(Boolean),
+        globalHiddenGroupIds: [],
+        editorHiddenGroupIds: [],
+        showCharBooks: true,
+        hideCharBooksByDefault: false,
+    });
+    const bindingMap = buildCharacterBindingIndex({
+        characters,
+        charLore: [],
+        cachedCharBindings: {},
+        worldNamesSet: new Set(worldNames),
+        includeExtraCharBooks: true,
+        includeEmbeddedNameMatch: true,
+    });
+    const classification = classifyWorldbooks({
+        worldNames,
+        bindingMap,
+        settings,
+    });
+    return { worldNames, characters, groups, settings, classification };
+}
+
+test('C1 settings normalization: dropdownGroupFilterMode defaults to inline and preserves independent external group keys', () => {
+    const def = normalizeSettings({});
+    assert.equal(def.dropdownGroupFilterMode, 'inline');
+    assert.equal(def.externalGlobalGroupId, '');
+    assert.equal(def.externalEditorGroupId, '');
+
+    const ext = normalizeSettings({
+        dropdownGroupFilterMode: 'external',
+        externalGlobalGroupId: 'grp_2',
+        externalEditorGroupId: 'grp_5',
+    });
+    assert.equal(ext.dropdownGroupFilterMode, 'external');
+    assert.equal(ext.externalGlobalGroupId, 'grp_2');
+    assert.equal(ext.externalEditorGroupId, 'grp_5');
+
+    const invalid = normalizeSettings({ dropdownGroupFilterMode: 'bogus' });
+    assert.equal(invalid.dropdownGroupFilterMode, 'inline');
+});
+
+test('C1 zero intrusion in inline mode & clean hot-switch external -> inline with 0 DOM and 0 listener residue', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const nativeFilter = await import('../src/native-filter.js');
+    const panelWindow = await import('../src/panel-window.js');
+    const { openSettingsModal } = await import('../src/panel-settings.js');
+    const prevCallbacks = panelWindow._callbacks;
+
+    try {
+        const { worldNames, characters, settings, classification } = buildFixtureLibrary(60);
+        dom.doc.body.innerHTML = `
+            <div id="WorldInfo" class="drawer-content openDrawer">
+                <div id="WIMultiSelector"><select id="world_info" multiple></select></div>
+                <div id="world_popup">
+                    <div class="flex-container">
+                        <select id="world_editor_select"><option value="">--- 选择以编辑 ---</option></select>
+                        <button type="button" id="world_import_button" class="menu_button">导入</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        const globalSel = dom.doc.getElementById('world_info');
+        globalSel.multiple = true;
+        const editorSel = dom.doc.getElementById('world_editor_select');
+        const optsHtml = worldNames.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+        globalSel.innerHTML = optsHtml;
+        editorSel.innerHTML = `<option value="">--- 选择以编辑 ---</option>${optsHtml}`;
+        globalThis.SillyTavern = {
+            getContext: () => ({
+                world_names: worldNames,
+                characters,
+                characterId: 0,
+                extensionSettings: { worldbook_organizer: settings },
+            }),
+        };
+
+        // Track active document/window listeners by exact (type, fn, capture) set
+        const activeDocListeners = new Set();
+        const activeWinListeners = new Set();
+        const keyOf = (type, fn, opts) => {
+            const cap = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+            return { type, fn, cap };
+        };
+        const removeMatching = (set, type, fn, opts) => {
+            const cap = typeof opts === 'boolean' ? opts : Boolean(opts?.capture);
+            for (const item of set) {
+                if (item.type === type && item.fn === fn && item.cap === cap) {
+                    set.delete(item);
+                    break;
+                }
+            }
+        };
+        const origDocAdd = dom.doc.addEventListener.bind(dom.doc);
+        const origDocRem = dom.doc.removeEventListener.bind(dom.doc);
+        dom.doc.addEventListener = (type, fn, opts) => {
+            const rec = keyOf(type, fn, opts);
+            activeDocListeners.add(rec);
+            if (opts?.signal) opts.signal.addEventListener('abort', () => activeDocListeners.delete(rec), { once: true });
+            return origDocAdd(type, fn, opts);
+        };
+        dom.doc.removeEventListener = (type, fn, opts) => {
+            removeMatching(activeDocListeners, type, fn, opts);
+            return origDocRem(type, fn, opts);
+        };
+        const origWinAdd = globalThis.addEventListener?.bind(globalThis);
+        const origWinRem = globalThis.removeEventListener?.bind(globalThis);
+        if (origWinAdd && origWinRem) {
+            globalThis.addEventListener = (type, fn, opts) => {
+                const rec = keyOf(type, fn, opts);
+                activeWinListeners.add(rec);
+                if (opts?.signal) opts.signal.addEventListener('abort', () => activeWinListeners.delete(rec), { once: true });
+                return origWinAdd(type, fn, opts);
+            };
+            globalThis.removeEventListener = (type, fn, opts) => {
+                removeMatching(activeWinListeners, type, fn, opts);
+                return origWinRem(type, fn, opts);
+            };
+        }
+
+        // Warm up settings modal once before baseline so panel-window's one-time modal healer is already initialized
+        settings.settingsLastTab = 'worldbook';
+        panelWindow.bindPanelCallbacks({
+            getState: () => ({ settings, classification }),
+            onMutation: async () => {
+                nativeFilter.applyAllNativeWorldFilters(classification, settings);
+            },
+        });
+        openSettingsModal();
+        assert.ok(
+            dom.doc.querySelector('[data-setting-seg="dropdownGroupFilterMode"] [data-setting-seg-val="inline"].is-active'),
+            'Settings modal defaults to inline mode',
+        );
+        panelWindow.closeSubModal({ all: true, force: true });
+
+        // Default inline mode: 0 external DOM, 0 external listeners
+        nativeFilter.applyAllNativeWorldFilters(classification, settings, { force: true });
+        assert.equal(dom.doc.querySelectorAll('.wbo-ext-group-trigger, .wbo-ext-group-popover').length, 0);
+        const inlineDocBaseline = activeDocListeners.size;
+        const inlineWinBaseline = activeWinListeners.size;
+
+        const baselineGlobalOptValues = Array.from(globalSel.options, (o) => `${o.value}:${o.textContent}`);
+        const baselineEditorOptValues = Array.from(editorSel.options, (o) => `${o.value}:${o.textContent}`);
+
+        // Hot-switch via Settings modal segmented control -> external
+        openSettingsModal();
+        const extSegBtn = dom.doc.querySelector('[data-setting-seg="dropdownGroupFilterMode"] [data-setting-seg-val="external"]');
+        assert.ok(extSegBtn, 'Settings modal exposes external mode button');
+        extSegBtn.click();
+        await new Promise((r) => setTimeout(r, 0));
+        panelWindow.closeSubModal({ all: true, force: true });
+
+        assert.equal(settings.dropdownGroupFilterMode, 'external');
+        const triggers = dom.doc.querySelectorAll('.wbo-ext-group-trigger');
+        assert.equal(triggers.length, 2, 'mounts compact triggers for #world_info and #world_editor_select');
+
+        // Zero <option> trimming assertion
+        assert.deepEqual(Array.from(globalSel.options, (o) => `${o.value}:${o.textContent}`), baselineGlobalOptValues);
+        assert.deepEqual(Array.from(editorSel.options, (o) => `${o.value}:${o.textContent}`), baselineEditorOptValues);
+
+        // Open external global popover and pick grp_3; verify independent memory
+        const globalTrigger = dom.doc.getElementById('wbo-ext-global-group-trigger');
+        const editorTrigger = dom.doc.getElementById('wbo-ext-editor-group-trigger');
+
+        globalTrigger.click();
+        const pop = dom.doc.querySelector('.wbo-ext-group-popover');
+        assert.ok(pop, 'external group listbox opens');
+        assert.equal(globalTrigger.getAttribute('aria-expanded'), 'true');
+        pop.querySelector('[data-wbo-ext-gid="grp_3"]').click();
+        assert.equal(dom.doc.querySelector('.wbo-ext-group-popover'), null, 'popover closes on selection');
+        assert.equal(globalTrigger.getAttribute('aria-expanded'), 'false');
+        assert.equal(settings.externalGlobalGroupId, 'grp_3');
+        assert.notEqual(settings.externalEditorGroupId, 'grp_3', 'editor external group remains independent');
+
+        // Now pick grp_5 on editor external trigger
+        editorTrigger.click();
+        dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_5"]').click();
+        assert.equal(settings.externalEditorGroupId, 'grp_5');
+        assert.equal(settings.externalGlobalGroupId, 'grp_3');
+
+        // Still zero <option> trimming after switching external groups!
+        assert.deepEqual(Array.from(globalSel.options, (o) => `${o.value}:${o.textContent}`), baselineGlobalOptValues);
+        assert.deepEqual(Array.from(editorSel.options, (o) => `${o.value}:${o.textContent}`), baselineEditorOptValues);
+
+        // Hot-switch back to inline mode: 0 DOM nodes and 0 listener residue
+        settings.dropdownGroupFilterMode = 'inline';
+        nativeFilter.applyAllNativeWorldFilters(classification, settings);
+        assert.equal(dom.doc.querySelectorAll('.wbo-ext-group-trigger, .wbo-ext-group-popover, .wbo-ext-group-host, .wbo-has-ext-group').length, 0);
+        assert.equal(activeDocListeners.size, inlineDocBaseline, 'zero document listener residue after returning to inline');
+        assert.equal(activeWinListeners.size, inlineWinBaseline, 'zero window listener residue after returning to inline');
+    } finally {
+        panelWindow.bindPanelCallbacks(prevCallbacks);
+        panelWindow.closeSubModal({ all: true, force: true });
+        nativeFilter.teardownNativeFilters();
+        delete globalThis.SillyTavern;
+        dom.restore();
+    }
+});
+
+test('C1 matcher short-circuit, cross-group multi-select zero book loss, cross-group search, and 20/200/4466 tier benchmark', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const nativeFilter = await import('../src/native-filter.js');
+    const { globalSelect2Matcher } = await import('../src/native-filter/global-dropdown.js');
+    const { editorSelect2Matcher } = await import('../src/native-filter/external-group-filter.js');
+
+    try {
+        for (const count of [20, 200, 4466]) {
+            const { worldNames, characters, settings, classification } = buildFixtureLibrary(count);
+            dom.doc.body.innerHTML = `
+                <div id="WorldInfo" class="drawer-content openDrawer">
+                    <div id="WIMultiSelector"><select id="world_info" multiple></select></div>
+                    <div id="world_popup">
+                        <div class="flex-container">
+                            <select id="world_editor_select"><option value="">--- 选择以编辑 ---</option></select>
+                        </div>
+                    </div>
+                </div>
+            `;
+            const globalSel = dom.doc.getElementById('world_info');
+            globalSel.multiple = true;
+            const editorSel = dom.doc.getElementById('world_editor_select');
+            const optsHtml = worldNames.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+            globalSel.innerHTML = optsHtml;
+            editorSel.innerHTML = `<option value="">--- 选择以编辑 ---</option>${optsHtml}`;
+
+            // Select 2 books in grp_1 as active globals, and edit 1 book in grp_2
+            const grp1BookA = worldNames.find((n) => settings.assignments[n] === 'grp_1');
+            const grp2BookEdit = worldNames.find((n) => settings.assignments[n] === 'grp_2');
+            const grp3BookTarget = worldNames.find((n) => settings.assignments[n] === 'grp_3');
+
+            const initialGlobalOpts = globalSel.options;
+            const initialEditorOpts = editorSel.options;
+            const optGlobalA = initialGlobalOpts.find((o) => o.textContent === grp1BookA);
+            optGlobalA.selected = true;
+            const optEdit = initialEditorOpts.find((o) => o.textContent === grp2BookEdit);
+            optEdit.selected = true;
+
+            globalThis.SillyTavern = {
+                getContext: () => ({
+                    world_names: worldNames,
+                    characters,
+                    characterId: 0,
+                    selected_world_info: [grp1BookA],
+                    extensionSettings: { worldbook_organizer: settings },
+                }),
+            };
+
+            settings.dropdownGroupFilterMode = 'external';
+            settings.externalGlobalGroupId = 'grp_3';
+            settings.externalEditorGroupId = 'grp_3';
+            nativeFilter.setCurrentlyEditingWorld(grp2BookEdit);
+            nativeFilter.applyAllNativeWorldFilters(classification, settings, { force: true });
+
+            const globalOptsAfter = globalSel.options;
+            const editorOptsAfter = editorSel.options;
+            // Assert zero <option> trimming on 20 / 200 / 4,466
+            assert.equal(globalOptsAfter.length, count, `tier ${count}: #world_info keeps 100% options`);
+            assert.equal(editorOptsAfter.length, count + 1, `tier ${count}: #world_editor_select keeps 100% options + placeholder`);
+
+            // Build Select2 input structures once (mirrors Select2 SelectAdapter.current/query)
+            const globalData = Array.from(globalOptsAfter, (el) => ({ id: el.value, text: el.textContent, element: el }));
+            const editorData = Array.from(editorSel.children, (child) => {
+                if (child.tagName === 'OPTGROUP') {
+                    return {
+                        text: child.label,
+                        element: child,
+                        children: Array.from(child.children, (opt) => ({ id: opt.value, text: opt.textContent, element: opt })),
+                    };
+                }
+                return { id: child.value, text: child.textContent, element: child };
+            });
+
+            // Measure external short-circuit query time
+            const t0 = performance.now();
+            const globalMatched = globalData.filter((d) => globalSelect2Matcher({ term: '' }, d, globalSel) !== null);
+            const gElapsed = performance.now() - t0;
+
+            const t1 = performance.now();
+            const editorMatched = editorData
+                .map((d) => editorSelect2Matcher({ term: '' }, d))
+                .filter(Boolean);
+            const eElapsed = performance.now() - t1;
+
+            assert.ok(gElapsed < 80, `tier ${count}: global external matcher took ${gElapsed.toFixed(2)}ms (< 80ms)`);
+            assert.ok(eElapsed < 80, `tier ${count}: editor external matcher took ${eElapsed.toFixed(2)}ms (< 80ms)`);
+
+            // Verify global matched = active global book (grp_1) + all grp_3 books ONLY
+            const globalMatchedNames = new Set(globalMatched.map((d) => d.text));
+            assert.ok(globalMatchedNames.has(grp1BookA), 'active global from grp_1 is preserved while filtering grp_3');
+            assert.ok(globalMatchedNames.has(grp3BookTarget), 'grp_3 book is included');
+            assert.ok(!globalMatchedNames.has(grp2BookEdit), 'unselected grp_2 book is short-circuited');
+
+            // Verify editor matched = current editing (grp_2) + current char (worldNames[0]) + active global (grp_1) + grp_3
+            const editorFlatNames = new Set();
+            for (const item of editorMatched) {
+                if (Array.isArray(item.children)) {
+                    for (const c of item.children) editorFlatNames.add(c.text);
+                } else if (item.id !== '') {
+                    editorFlatNames.add(item.text);
+                }
+            }
+            assert.ok(editorFlatNames.has(grp2BookEdit), 'currently edited book from grp_2 passes editorSelect2Matcher');
+            assert.ok(editorFlatNames.has(worldNames[0]), 'pinned current chat character book passes editorSelect2Matcher');
+            assert.ok(editorFlatNames.has(grp1BookA), 'mounted global book passes editorSelect2Matcher');
+            assert.ok(editorFlatNames.has(grp3BookTarget), 'grp_3 book passes editorSelect2Matcher');
+            if (count >= 200) {
+                assert.ok(editorFlatNames.size < count / 3, `tier ${count}: editor short-circuits majority of library (${editorFlatNames.size}/${count})`);
+            }
+
+            // Cross-group search term hits books outside grp_3 in both matchers
+            const searchTerm = grp2BookEdit.toLowerCase();
+            const globalSearchHits = globalData.filter((d) => globalSelect2Matcher({ term: searchTerm }, d, globalSel) !== null);
+            assert.equal(globalSearchHits.some((d) => d.text === grp2BookEdit), true, 'non-empty search matches across all groups in global matcher');
+
+            const editorSearchHits = editorData
+                .map((d) => editorSelect2Matcher({ term: grp3BookTarget.slice(-4) }, d))
+                .filter(Boolean);
+            assert.ok(editorSearchHits.length >= 1, 'non-empty search matches across all groups in editor matcher');
+
+            // Cross-group check in grp_3 -> switch to grp_4 -> uncheck / clear -> 0 silent book loss & intact option indices
+            const optGlobalB = globalOptsAfter.find((o) => o.textContent === grp3BookTarget);
+            optGlobalB.selected = true;
+            settings.externalGlobalGroupId = 'grp_4';
+            nativeFilter.syncExternalGroupFilters(classification, settings);
+            const finalGlobalOpts = globalSel.options;
+            assert.deepEqual(
+                finalGlobalOpts.filter((o) => o.selected).map((o) => o.textContent).sort(),
+                [grp1BookA, grp3BookTarget].sort(),
+                'switching external group loses zero checked global books',
+            );
+            for (let idx = 0; idx < count; idx += 1) {
+                const opt = finalGlobalOpts[idx];
+                assert.equal(worldNames[Number(opt.value)], opt.textContent, 'option.value -> world_names[idx] mapping remains 100% intact');
+            }
+        }
+    } finally {
+        nativeFilter.teardownNativeFilters();
+        delete globalThis.SillyTavern;
+        dom.restore();
+    }
+});

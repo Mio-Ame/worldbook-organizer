@@ -79,6 +79,12 @@ import {
     getOutsideDropdownPalette,
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
+import { createEditorRowBatches } from './editor-row-batches.js';
+import {
+    getLastEditorMatcherScope,
+    isExternalDropdownGroupMode,
+    resolveExternalGroupId,
+} from './external-group-filter.js';
 
 export function cleanupOpenEditorDropdown() {
     if (_openDropdownResultsObserver) {
@@ -390,6 +396,7 @@ export function enhanceOpenEditorDropdown() {
     // 246 M5: persist the editor pill by group existence in classification, never by whether
     // the current optgroup happens to contain it. A group can disappear from the current select
     // while it still exists in settings/classification.
+    const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
     const sectionIds = new Set([
         ...((_latestClassification?.orderedSections || []).map((section) => section.id)),
         ...((_latestClassification?.customGroups || []).map((group) => group.id)),
@@ -403,7 +410,10 @@ export function enhanceOpenEditorDropdown() {
     const fromSettings = typeof _latestSettings.editorPillGroupId === 'string';
     let editorPillWhy = 'memory';
     let activePillGroupId;
-    if (savedPill === SPECIAL_GROUPS.ALL || !savedPill) {
+    if (externalGroupMode) {
+        activePillGroupId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
+        editorPillWhy = 'external';
+    } else if (savedPill === SPECIAL_GROUPS.ALL || !savedPill) {
         activePillGroupId = SPECIAL_GROUPS.ALL;
         editorPillWhy = 'all';
     } else if (sectionIds.has(savedPill)) {
@@ -413,11 +423,13 @@ export function enhanceOpenEditorDropdown() {
         activePillGroupId = SPECIAL_GROUPS.ALL;
         editorPillWhy = 'group-missing';
     }
-    if (_latestSettings.editorPillGroupId !== activePillGroupId) {
-        _latestSettings.editorPillGroupId = activePillGroupId;
-        try { saveSettings(); } catch { /* ignore */ }
+    if (!externalGroupMode) {
+        if (_latestSettings.editorPillGroupId !== activePillGroupId) {
+            _latestSettings.editorPillGroupId = activePillGroupId;
+            try { saveSettings(); } catch { /* ignore */ }
+        }
+        _dropdownMemory.activePillGroupId = activePillGroupId;
     }
-    _dropdownMemory.activePillGroupId = activePillGroupId;
     if (activePillGroupId !== SPECIAL_GROUPS.ALL) {
         setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
     }
@@ -833,8 +845,7 @@ export function enhanceOpenEditorDropdown() {
 
     const rowByName = new Map();
     const rowSelector = 'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message):not(.select2-results__option--message)';
-    const decorateVisible = (rows, synthetic) => {
-        const visible = rows.filter(row => !row.closest('.wbo-dd-group-hidden, .wbo-dd-collapsed, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
+    const rowBatches = createEditorRowBatches(resultsList, (visible, synthetic) => {
         const targets = new Set(visible);
         for (const row of visible) {
             const source = rowByName.get(row.dataset.wboMirrorOf);
@@ -845,6 +856,10 @@ export function enhanceOpenEditorDropdown() {
         syncRowTitles(targets);
         syncOriginBadges(targets, synthetic);
         syncGlobalBadges(targets);
+    });
+    const decorateVisible = (rows, synthetic) => {
+        const visible = rows.filter(row => !row.closest('.wbo-dd-group-hidden, .wbo-dd-collapsed, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
+        rowBatches.render(visible, synthetic, !isSearching() && activePillGroupId !== SPECIAL_GROUPS.ALL);
         return visible;
     };
 
@@ -942,6 +957,15 @@ export function enhanceOpenEditorDropdown() {
                 }
                 currentRow.classList.remove('wbo-dd-pin-hidden', 'wbo-dd-forced-hidden');
                 if (resultsList.firstElementChild !== currentRow) resultsList.prepend(currentRow);
+            }
+            if (activePillGroupId !== SPECIAL_GROUPS.ALL) {
+                const editingName = editingWorldForRender();
+                const editingRow = editingName ? rowByName.get(editingName) : null;
+                if (editingRow && editingRow !== currentRow && editingRow.closest('.wbo-dd-group-hidden')) {
+                    editingRow.classList.remove('wbo-dd-pin-hidden', 'wbo-dd-forced-hidden');
+                    if (currentRow) currentRow.after(editingRow);
+                    else if (resultsList.firstElementChild !== editingRow) resultsList.prepend(editingRow);
+                }
             }
         }
         // Every mirror block owns its books: park the duplicated real rows (U1).
@@ -1196,7 +1220,7 @@ export function enhanceOpenEditorDropdown() {
         };
     };
     let pinFlow;
-    if (groups.length >= 2 || initialPinnedCount > 0 || activePillGroupId === SPECIAL_GROUPS.PINNED) {
+    if (!externalGroupMode && (groups.length >= 2 || initialPinnedCount > 0 || activePillGroupId === SPECIAL_GROUPS.PINNED)) {
         const pillDescriptors = [
             ...(initialPinnedCount > 0 || activePillGroupId === SPECIAL_GROUPS.PINNED
                 ? [{ id: SPECIAL_GROUPS.PINNED, label: `★ 已收藏 ${initialPinnedCount}` }]
@@ -1246,6 +1270,13 @@ export function enhanceOpenEditorDropdown() {
                 setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
             }
             syncPillButtons();
+            if (getLastEditorMatcherScope() !== SPECIAL_GROUPS.ALL && getLastEditorMatcherScope() !== activePillGroupId) {
+                if (searchInput instanceof HTMLInputElement) {
+                    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+                } else {
+                    inst?.trigger?.('query', { term: '' });
+                }
+            }
             const returning = previousView !== SPECIAL_GROUPS.ALL && activePillGroupId === SPECIAL_GROUPS.ALL
                 && pinFlow?.sourceView === hashDiagLabel(previousView) && !pinFlow.afterReturn;
             if (returning) pinFlow.beforeReturn = readPinCounts();
@@ -1354,7 +1385,7 @@ export function enhanceOpenEditorDropdown() {
             if (_observersActive && _openDropdownCleanup === cleanup) decorateGroupItems();
         });
     };
-    const onSearchInput = () => { cancelRestore(); scheduleDecoration(); };
+    const onSearchInput = () => { rowBatches.cancel(); cancelRestore(); scheduleDecoration(); };
     const onSearchDiag = () => pushDiagAction('search-editor');
     if (searchInput instanceof HTMLInputElement) {
         searchInput.addEventListener('input', onSearchDiag);
@@ -1440,6 +1471,7 @@ export function enhanceOpenEditorDropdown() {
         resultsList.removeEventListener('mouseup', onOptionPointerDown, true);
         resultsList.removeEventListener('click', onOptionPointerDown, true);
         resultsList.removeEventListener('mousedown', onMirrorMouseDown, true);
+        rowBatches.cancel();
         unbindEditorFold();
         unbindPinHandlers();
         if (searchInput instanceof HTMLInputElement) {

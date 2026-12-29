@@ -61,6 +61,7 @@ import {
     isGlobalSelectElement,
     isTabletViewport,
     matchesGlobalDropdownGroup,
+    mountedGlobalsForRender,
     renderSelect2OptionResult,
     nextDropdownHostSeq,
     nextGlobalSelectInstanceId,
@@ -69,6 +70,11 @@ import {
     syncSplitGlobalSearch,
     updateDropdownInstance,
 } from './runtime-state.js';
+import {
+    isExternalDropdownGroupMode,
+    resolveExternalGroupId,
+    resolveFastExternalGlobalGroupId,
+} from './external-group-filter.js';
 import {
     _dropdownMemory,
     isDropdownGroupCollapsed,
@@ -111,7 +117,11 @@ const showGroupPill = () => [SPECIAL_GROUPS.ALL, SPECIAL_GROUPS.PINNED].includes
 // while it is live. Keep the primary and any cloned selects independent.
 const activeAtOpen = new WeakMap();
 function inGlobalBlock(select, state, name) {
-    return activeAtOpen.get(select)?.has(name) ?? state.element?.selected ?? state.selected;
+    const sessionSet = activeAtOpen.get(select);
+    if (sessionSet) return sessionSet.has(name);
+    if (state?.element) return Boolean(state.element.selected);
+    if (state?.selected !== undefined) return Boolean(state.selected);
+    return select === getPrimaryGlobalSelectEl() ? mountedGlobalsForRender().has(name) : false;
 }
 
 export function globalSelect2Matcher(params, data, select = data.element?.parentElement) {
@@ -121,7 +131,10 @@ export function globalSelect2Matcher(params, data, select = data.element?.parent
     if (term) return customSelect2Matcher(params, data);
     const name = String(data.text ?? '').trim();
     const meta = _latestClassification?.byName?.get(name);
-    return inGlobalBlock(select, data, name) || matchesGlobalDropdownGroup(meta, _activeGlobalPillId)
+    const targetPillId = isExternalDropdownGroupMode(_latestSettings)
+        ? resolveFastExternalGlobalGroupId()
+        : _activeGlobalPillId;
+    return inGlobalBlock(select, data, name) || matchesGlobalDropdownGroup(meta, targetPillId)
         ? customSelect2Matcher(params, data) : null;
 }
 
@@ -501,12 +514,15 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
         return groups;
     };
+    const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
     const initialGroups = readGroups();
     const defaultGlobalPillId = initialGroups[0]?.id === SPECIAL_GROUPS.PINNED ? SPECIAL_GROUPS.PINNED : SPECIAL_GROUPS.ALL;
-    const rememberedPillId = _sessionGlobalPillId
-        && (_sessionGlobalPillId === SPECIAL_GROUPS.ALL || initialGroups.some((group) => group.id === _sessionGlobalPillId))
-        ? _sessionGlobalPillId
-        : defaultGlobalPillId;
+    const rememberedPillId = externalGroupMode
+        ? resolveExternalGroupId('global', _latestClassification, _latestSettings)
+        : (_sessionGlobalPillId
+            && (_sessionGlobalPillId === SPECIAL_GROUPS.ALL || initialGroups.some((group) => group.id === _sessionGlobalPillId))
+            ? _sessionGlobalPillId
+            : defaultGlobalPillId);
     const renderedPill = _activeGlobalPillId;
     setActiveGlobalPillId(rememberedPillId);
 
@@ -736,7 +752,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         finish();
         // 240-groupsource: if the classification snapshot was empty but headings were inserted,
         // the headings are the only truth left. Rebuild the bar from their data-wbo-group-id.
-        if ((!barEl || barEl.hidden)
+        if (!externalGroupMode && (!barEl || barEl.hidden)
             && resultsList.querySelectorAll('li[data-wbo-group-id]').length >= 2) {
             const groups = readGroups();
             if (groups.length >= 2) renderBar(groups);
@@ -1292,16 +1308,16 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
     dropdownEl.addEventListener('click', onResultsOptionClick, true);
     const unbindPin = bindSelect2PinHandlers(resultsList, () => {
-        renderBar();
+        if (!externalGroupMode) renderBar();
         refreshResults();
     });
     const syncForeignPin = (event) => {
         if (event.detail?.source !== 'foreign') return;
-        renderBar();
+        if (!externalGroupMode) renderBar();
         refreshResults();
     };
     window.addEventListener('wbo:pin-changed', syncForeignPin);
-    renderBar(initialGroups);
+    if (!externalGroupMode) renderBar(initialGroups);
     // A patched Select2 has already queried and rendered this view on open.
     if (renderedPill === _activeGlobalPillId && !isGlobalSearching()
         && globalSel.dataset.wboS2Ready === '1' && resultsList.querySelector('.wbo-s2-item[data-wbo-world], [data-wbo-deferred-world]')) syncResults({ initialRows, names: sessionActiveGlobals });
@@ -1310,7 +1326,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     // C1 rebuiltAfterOpen: third-party scripts sometimes replace the dropdown's children right
     // after opening. Re-mount our bar once; never rebuild the host rows.
     let structureRebuilt = false;
-    const structureObserver = new MutationObserver(() => {
+    const structureObserver = externalGroupMode ? null : new MutationObserver(() => {
         if (structureRebuilt || !dropdownEl.isConnected) return;
         const currentBar = dropdownEl.querySelector('.wbo-global-dd-bar');
         if (currentBar && currentBar.parentElement?.closest('.select2-dropdown') === dropdownEl) return;
@@ -1318,7 +1334,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         renderBar();
         recordDropdownSnapshot(globalSel, 'open', { rebuilt: true });
     });
-    structureObserver.observe(dropdownEl, { childList: true, subtree: true });
+    structureObserver?.observe(dropdownEl, { childList: true, subtree: true });
 
     // While this dropdown is open, a click inside the drawer (创建/删除/其它控件) makes the host's
     // unpinned-drawer closer fire and the whole drawer disappears — the first time only. Put the
@@ -1407,7 +1423,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             else clearTimeout(foldDiagnosticFrame);
             foldDiagnosticFrame = null;
         }
-        structureObserver.disconnect();
+        structureObserver?.disconnect();
         unbindPin();
         dropdownEl.removeEventListener('click', onResultsOptionClick, true);
         unbindFold();

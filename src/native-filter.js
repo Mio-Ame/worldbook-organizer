@@ -277,6 +277,14 @@ import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-fo
 import { buildDiagnosticReport } from './native-filter/diag-report.js';
 import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
 import { enhanceOpenGlobalDropdown, globalOptionTemplate, globalSelect2Matcher, resetGlobalOptionTemplateQuota } from './native-filter/global-dropdown.js';
+import {
+    editorSelect2Matcher,
+    isExternalDropdownGroupMode,
+    getEditorTemplateScope,
+    resolveExternalGroupId,
+    syncExternalGroupFilters,
+    teardownExternalGroupFilters,
+} from './native-filter/external-group-filter.js';
 import { enhanceCustomDropdownPopover } from './native-filter/enhanced-popover.js';
 import {
     _extrasCleanups,
@@ -496,6 +504,7 @@ function findOwningSelectSibling(el) {
         node instanceof Element &&
         (node.classList.contains('select2-container') ||
             node.classList.contains('gr-select2-display') ||
+            node.classList.contains('wbo-ext-group-trigger') ||
             node.id === MOBILE_TRIGGER_ID);
 
     let prev = el.previousElementSibling;
@@ -527,7 +536,7 @@ function isNativeSortTriggerTarget(target) {
  */
 function isEditorSelectTriggerTarget(t) {
     if (!(t instanceof Element)) return false;
-    if (t.closest('#world_info_sort_order, #world_popup_entries_list')) return false;
+    if (t.closest('#world_info_sort_order, #world_popup_entries_list, .wbo-ext-group-trigger, .wbo-ext-group-popover')) return false;
     if (t.closest('#world_editor_select, #wbo-mobile-editor-trigger')) return true;
 
     const disp = t.closest('#world_popup .gr-select2-display');
@@ -1642,15 +1651,15 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
 
     if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
         const patched = patchExistingSelect2InPlace($select, {
-            matcher: customSelect2Matcher,
+            matcher: editorSelect2Matcher,
             templateResult: (state) => {
                 // Select2 constructs even folded results. Keep a lightweight name until
                 // the enhancer knows which rows (and mirror sources) are actually needed.
                 const gid = state.element?.parentElement?.dataset?.wboGroup;
-                const pill = _latestSettings?.editorPillGroupId || SPECIAL_GROUPS.ALL;
+                const pill = getEditorTemplateScope();
                 const isolated = pill !== SPECIAL_GROUPS.ALL;
                 if (_observersActive && gid && state.id && _latestClassification?.byName?.has(state.text)
-                    && ((isolated && gid !== pill) || isDropdownGroupCollapsed(gid, { isolated }))) {
+                    && (isolated || isDropdownGroupCollapsed(gid, { isolated }))) {
                     const stub = document.createElement('span');
                     stub.dataset.wboDeferredWorld = state.text;
                     stub.textContent = state.text;
@@ -1682,7 +1691,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     // On native mobile `<select>` (iOS Safari / iPadOS / TauriTavern iOS / Android where Select2 is skipped),
     // system menus cannot filter or collapse groups. Mount a sleek grouped picker trigger when >= 2 sections exist!
     // Option text must stay the real file name for host lookups, so titled books need our picker.
-    syncMobileEditorTrigger(selectEl, Boolean(!hasSelect2 && (useOptgroups || needsTitledPicker)));
+    syncMobileEditorTrigger(selectEl, Boolean(!hasSelect2 && (useOptgroups || needsTitledPicker || isExternalDropdownGroupMode(settings))));
     syncMobileEditorTriggerLabel();
     return true;
 }
@@ -2041,6 +2050,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         }
     }
     if (deferGlobal) {
+        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
         _deferredGlobalTimer = setTimeout(() => {
             _deferredGlobalTimer = null;
             if (_isApplying || !_latestClassification || !_latestSettings) return;
@@ -2051,10 +2061,12 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
                 _globalSelectObserver?.takeRecords();
                 setIsApplying(false);
             }
+            syncExternalGroupFilters(_latestClassification, _latestSettings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
             // 第三方把全局下拉换成自己的 DOM 时，原生这条路根本没得插；顺手补一次分组标题。
             refreshForeignGroupingIfNeeded();
         }, 60);
     } else {
+        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
         refreshForeignGroupingIfNeeded();
     }
 }
@@ -3694,6 +3706,9 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 }
                 recentGlobalClearGuard = null;
                 resetGlobalOptionTemplateQuota();
+                if (isExternalDropdownGroupMode(_latestSettings)) {
+                    setActiveGlobalPillId(resolveExternalGroupId('global', _latestClassification, _latestSettings));
+                }
                 if (ev.target === getPrimaryGlobalSelectEl()) flushPrimarySettle(primarySession);
                 flushDeferredGlobalFilter();
                 closeAllOpenWorldDropdowns({ except: 'global' });
@@ -3908,7 +3923,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const inWorldSelect = Boolean(
             inGlobalTrigger ||
             inEditorTrigger ||
-            t.closest('#WIMultiSelector .select2-container, #wbo-mobile-picker-overlay, .wbo-mp-backdrop, .wbo-mp-popover') ||
+            t.closest('#WIMultiSelector .select2-container, #wbo-mobile-picker-overlay, .wbo-mp-backdrop, .wbo-mp-popover, .wbo-ext-group-trigger, .wbo-ext-group-popover') ||
             inWorldS2Drop ||
             inWorldEnhanced,
         );
@@ -3930,11 +3945,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const inDropdownOverlay = Boolean(
             inWorldEnhanced ||
             inWorldS2Drop ||
-            t.closest?.('#wbo-mobile-picker-overlay, .wbo-mp-backdrop, .wbo-mp-popover'),
+            t.closest?.('#wbo-mobile-picker-overlay, .wbo-mp-backdrop, .wbo-mp-popover, .wbo-ext-group-trigger, .wbo-ext-group-popover'),
         );
         // A host can replace the clicked trigger before bubbling; its original path is still authoritative.
         const inWorldTriggerPath = (ev.composedPath?.() || [t]).some((node) => node instanceof Element && node.matches(
-            '#world_info, #WIMultiSelector, #world_editor_select, #wbo-mobile-editor-trigger, '
+            '#world_info, #WIMultiSelector, #world_editor_select, #wbo-mobile-editor-trigger, .wbo-ext-group-trigger, '
             + '.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]',
         ));
         const isRecentOrphanClick = _drawerOpeningGesture.protects(ev);
@@ -4201,6 +4216,8 @@ export function teardownNativeFilters() {
     clearTimeout(_deferredGlobalTimer);
     _deferredGlobalTimer = null;
     stopNativeObservers();
+    // WHY: startNativeObservers also stops observers after the initial filters have mounted.
+    teardownExternalGroupFilters();
     teardownForeignGrouping();
     disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
@@ -4344,6 +4361,7 @@ export {
     detectEnhancedScriptSignals,
     detectMobilePickerThemeClass,
     diagNow,
+    editorSelect2Matcher,
     editingWorldForRender,
     elChainText,
     elTagClass,
@@ -4373,6 +4391,7 @@ export {
     installListScrollAffordance,
     invalidateScriptTreesCache,
     isDropdownGroupCollapsed,
+    isExternalDropdownGroupMode,
     isGlobalSelectElement,
     isNativeMobileSelectMode,
     isPointInsideElementRect,
@@ -4404,6 +4423,7 @@ export {
     rememberEditorListAnchor,
     renderSelect2OptionResult,
     resolveEnhancedRowMeta,
+    resolveExternalGroupId,
     restoreEditorListPosition,
     restoreSelect2Options,
     scheduleOpenSnapshot,
@@ -4418,6 +4438,7 @@ export {
     setSessionGlobalPillId,
     storeDropdownBarCheck,
     syncEditorBeforeOpen,
+    syncExternalGroupFilters,
     syncEnhancedHostTheme,
     syncEnhancedPinButton,
     syncEnhancedWorldOptionTitle,
@@ -4429,6 +4450,7 @@ export {
     syncWorldbookPickerFont,
     themeIdentity,
     themeLabel,
+    teardownExternalGroupFilters,
     toggleDropdownGroupCollapsed,
     unbindDrawerSafeBubbleGuard,
     updateDropdownInstance,

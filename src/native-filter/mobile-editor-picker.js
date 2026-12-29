@@ -101,6 +101,10 @@ import {
     getOutsideDropdownPalette,
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
+import {
+    isExternalDropdownGroupMode,
+    resolveExternalGroupId,
+} from './external-group-filter.js';
 
 // Reopening creates a new picker closure, but the host select survives.
 const pendingSelection = new WeakMap();
@@ -225,12 +229,21 @@ export function openMobileEditorPickerSheet() {
 
     }
     readPickerBooks(initialSyncedByName);
+    const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
     const validIds = new Set(sections.map((s) => s.id));
-    let activePillId =
-        _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validIds.has(_dropdownMemory.activePillGroupId)
-            ? _dropdownMemory.activePillGroupId
-            : SPECIAL_GROUPS.ALL;
-    _dropdownMemory.activePillGroupId = activePillId;
+    let activePillId;
+    if (externalGroupMode) {
+        activePillId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
+        if (activePillId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(activePillId)) {
+            setDropdownGroupCollapsed(activePillId, false, { isolated: true });
+        }
+    } else {
+        activePillId =
+            _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validIds.has(_dropdownMemory.activePillGroupId)
+                ? _dropdownMemory.activePillGroupId
+                : SPECIAL_GROUPS.ALL;
+        _dropdownMemory.activePillGroupId = activePillId;
+    }
     let searchQuery = '';
 
     const overlay = document.createElement('div');
@@ -247,7 +260,7 @@ export function openMobileEditorPickerSheet() {
             ${pickerSearchHtml('wbo-mp-search', '搜索世界书...', '搜索世界书')}
             <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         </div>
-        <div class="wbo-mp-pills-row">
+        <div class="wbo-mp-pills-row"${externalGroupMode ? ' hidden' : ''}>
             <div class="wbo-pills-rail">
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>
                     <i class="fa-solid fa-chevron-down"></i>
@@ -1358,14 +1371,18 @@ export function openMobileEditorPickerSheet() {
     };
     overlay._wboRefreshBooks = () => {
         readPickerBooks();
-        if (![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)
-            && !sections.some(sec => sec.id === activePillId)) activePillId = SPECIAL_GROUPS.ALL;
-        renderPills({ refreshSurface: false });
+        if (externalGroupMode) {
+            activePillId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
+        } else if (![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)
+            && !sections.some(sec => sec.id === activePillId)) {
+            activePillId = SPECIAL_GROUPS.ALL;
+        }
+        if (!externalGroupMode) renderPills({ refreshSurface: false });
         renderList();
     };
-    renderPills({ refreshSurface: false });
+    if (!externalGroupMode) renderPills({ refreshSurface: false });
     renderList({ opening: true });
     // 胶囊行刚重建，等它拿到宽度后再恢复横向位置（不要在首帧前，否则会被夹成 0）。
-    restorePillBarNextFrame();
+    if (!externalGroupMode) restorePillBarNextFrame();
     searchInput?.addEventListener('input', scroll.reset, { signal: hostDialogLifecycle.signal });
 }

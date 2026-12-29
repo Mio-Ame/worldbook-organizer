@@ -205,6 +205,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
     rememberDropdownScroll: true,
+    dropdownGroupFilterMode: 'inline', // 'inline' | 'external'
+    externalGlobalGroupId: '',
+    externalEditorGroupId: '',
     showNativeCharToggleBtn: true,
     nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
@@ -476,6 +479,15 @@ export function normalizeSettings(raw) {
     merged.showNativeEntrySearchBtn = merged.showNativeEntrySearchBtn !== false;
     merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
+    if (!['inline', 'external'].includes(merged.dropdownGroupFilterMode)) {
+        merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
+    }
+    merged.externalGlobalGroupId = typeof merged.externalGlobalGroupId === 'string'
+        ? merged.externalGlobalGroupId.trim()
+        : '';
+    merged.externalEditorGroupId = typeof merged.externalEditorGroupId === 'string'
+        ? merged.externalEditorGroupId.trim()
+        : '';
     merged.entrySearchInTitle = merged.entrySearchInTitle !== false;
     merged.entrySearchInContent = merged.entrySearchInContent !== false;
     merged.entrySearchIncludeDisabled = merged.entrySearchIncludeDisabled !== false;
