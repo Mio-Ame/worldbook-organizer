@@ -1180,6 +1180,7 @@ test('M3 R4 regression: 1-click NSFW & moveBooksToNamedGroup preserve exclude_fr
 
         panelMod.openManagerModal();
         dom.doc.querySelector('[data-action="open-ai-organize"]').click();
+        dom.doc.querySelector('[data-ai-tab="organize"]').click();
 
         dom.doc.querySelector('[data-ai-book-tab="sensitive"]').click();
         dom.doc.getElementById('wbo-pick-toggle-sens').click();
