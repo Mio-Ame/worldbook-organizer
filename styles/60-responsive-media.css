@@ -1,4 +1,3 @@
-
 @media (max-width: 680px) {
     .wbo-modal-overlay:not(.wbo-floating-overlay) {
         align-items: stretch;
@@ -643,9 +642,7 @@
     color: var(--wbo-dropdown-ink, var(--wbo-fg));
 }
 
-.wbo-preset-group-hidden {
-    display: none !important;
-}
+.wbo-preset-group-hidden { display: none !important; }
 
 :is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill {
     border-radius: 6px !important;
@@ -675,9 +672,7 @@
     border-inline-start: 3px solid currentColor;
 }
 
-.wbo-enhanced-clear-option {
-    display: none !important;
-}
+.wbo-enhanced-clear-option { display: none !important; }
 
 .wbo-enhanced-picker-clear {
     grid-column: 2;
@@ -717,9 +712,7 @@
     text-transform: none;
 }
 
-[data-wbo-enhanced-style][data-wbo-enhanced-host-theme] .wbo-dd-group-head {
-    font-size: 15px !important;
-}
+[data-wbo-enhanced-style][data-wbo-enhanced-host-theme] .wbo-dd-group-head { font-size: 15px !important; }
 
 [data-wbo-enhanced-style] .wbo-dd-group-note {
     font-size: 12px;
@@ -765,6 +758,17 @@
 
 .select2-dropdown[data-wbo-instance-role] .wbo-global-search::placeholder {
     color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 55%, transparent) !important;
+}
+
+/* R11 Wave 1: keep expanded pinned "全部" above .wbo-dd-pill-scroll (below .wbo-pill-expand-btn z-index: 4) with opaque backing. */
+.wbo-global-dd-bar.is-expanded > .is-pinned-all,
+.wbo-dd-filter-bar.is-expanded > .is-pinned-all {
+    z-index: var(--wbo-z-base, 1);
+    opacity: 1;
+}
+.wbo-global-dd-bar.is-expanded > .is-pinned-all:not(.is-active),
+.wbo-dd-filter-bar.is-expanded > .is-pinned-all:not(.is-active) {
+    background: color-mix(in srgb, currentColor 5%, var(--wbo-dropdown-base, var(--wbo-enhanced-base, var(--wbo-script-bg, var(--wbo-surface, Canvas))))) !important;
 }
 
 :is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-style]:not([data-wbo-enhanced-host-theme])
@@ -836,9 +840,7 @@
     background: color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 18%, transparent) !important;
 }
 
-:is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-host-theme] .gr-theme-toggle {
-    display: none !important;
-}
+:is(#gr-global-dropdown-container, .gr-container-enhanced)[data-wbo-enhanced-host-theme] .gr-theme-toggle { display: none !important; }
 
 .wbo-gr-world-title {
     min-width: 0;
@@ -846,9 +848,7 @@
 }
 
 /* Original row text is kept in the DOM (host search reads textContent) but never shown. */
-.wbo-orig-text {
-    display: none !important;
-}
+.wbo-orig-text { display: none !important; }
 
 /* 角色名 + 原名 放在同一行，只有窄屏（手机）才允许折行 */
 .wbo-gr-world-title > small {
@@ -984,7 +984,6 @@
         border-radius: 16px !important;
     }
 
-
     .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal {
         width: min(400px, calc(100vw - 24px)) !important;
         max-width: calc(100vw - 24px) !important;
@@ -993,20 +992,13 @@
         overflow-x: hidden !important;
     }
 
-    .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal > .wbo-modal-body {
-        padding: 12px 14px;
-    }
+    .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal > .wbo-modal-body { padding: 12px 14px; }
+    .wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) { grid-column: 1 / -1; }
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .wbo-s2-pin-btn {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
-    }
-}
-
-@media (max-width: 767px) {
-    .wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) {
-        grid-column: 1 / -1;
     }
 }

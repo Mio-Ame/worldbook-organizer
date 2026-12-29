@@ -220,3 +220,55 @@ for (const width of [360, 390]) {
         });
     });
 }
+
+test('R11 Wave 1: expanded global pill bar hits pinned 全部 at center and inner edge before and after vertical scroll', async () => {
+    const groups = Array.from({ length: 24 }, (_, i) => ({ id: `g-${i + 1}`, name: `展开测试分组${String(i + 1).padStart(2, '0')}` }));
+    const assignments = { '测试书甲': 'g-1', '测试书乙': 'g-2' };
+    await withHost(async (cdp) => {
+        await cdp.clickSelector('#WIMultiSelector .select2-container');
+        await waitForCondition(cdp, () => !!document.querySelector('.wbo-global-dd-bar .is-pinned-all'));
+        await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="g-2"]');
+        const beforeSelection = await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((o) => o.textContent));
+        const beforeMounted = await cdp.evalFn(() => document.getElementById('world_info').options.length);
+        const expandSel = '.wbo-global-dd-bar .wbo-pill-expand-btn';
+        await cdp.clickSelector(expandSel);
+        await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar')?.classList.contains('is-expanded'));
+        const probeAllHit = async () => cdp.evalFn(() => {
+            const bar = document.querySelector('.wbo-global-dd-bar');
+            const all = bar.querySelector('.is-pinned-all');
+            const exp = bar.querySelector('.wbo-pill-expand-btn');
+            const r = all.getBoundingClientRect();
+            const cHit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            const eHit = document.elementFromPoint(r.right - 2, r.top + r.height / 2);
+            const re = exp.getBoundingClientRect();
+            const expHit = document.elementFromPoint(re.left + re.width / 2, re.top + re.height / 2);
+            return {
+                centerSelf: cHit === all || all.contains(cHit),
+                edgeSelf: eHit === all || all.contains(eHit),
+                expSelf: expHit === exp || exp.contains(expHit),
+                center: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+                edge: { x: r.right - 2, y: r.top + r.height / 2 },
+            };
+        });
+        const hit1 = await probeAllHit();
+        assert.equal(hit1.centerSelf, true, 'expanded 全部 center must hit itself');
+        assert.equal(hit1.edgeSelf, true, 'expanded 全部 inner edge must hit itself');
+        assert.equal(hit1.expSelf, true, 'expand arrow must hit itself');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...hit1.center, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .is-pinned-all')?.classList.contains('is-active'));
+        await cdp.clickSelector('.wbo-global-dd-bar [data-wbo-pill="g-2"]');
+        await cdp.evalFn(() => {
+            const rail = document.querySelector('.wbo-global-dd-bar .wbo-dd-pill-scroll');
+            if (rail) rail.scrollTop = 44;
+        });
+        const hit2 = await probeAllHit();
+        assert.equal(hit2.centerSelf, true, 'after vertical scroll, 全部 center must still hit itself');
+        assert.equal(hit2.edgeSelf, true, 'after vertical scroll, 全部 inner edge must still hit itself');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...hit2.edge, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar .is-pinned-all')?.classList.contains('is-active'));
+        assert.deepEqual(await cdp.evalFn(() => [...document.getElementById('world_info').selectedOptions].map((o) => o.textContent)), beforeSelection);
+        assert.equal(await cdp.evalFn(() => document.getElementById('world_info').options.length), beforeMounted);
+    }, VIEWPORTS.mobile, { groups, assignments });
+});
