@@ -788,3 +788,85 @@ test('275 pink drawer material: primary and cloned global popovers inherit the r
         await closeOrdinary(cdp);
     });
 });
+
+test('R14 global frames and external menu stay readable under body and dialog', async () => {
+    await withHost(VIEWPORTS.desktop, async cdp => {
+        await installCss(cdp, 'r14-host-input', `
+            :is(#WorldInfo, body) :is(input,textarea).select2-search__field,
+            :is(#WorldInfo, body) input.wbo-global-search {
+                border: 1px solid currentColor !important;
+                background-image: linear-gradient(black, transparent) !important;
+                box-shadow: inset 0 0 2px red !important;
+            }
+            body button span { -webkit-text-fill-color: white !important; }
+        `);
+        await openGlobal(cdp);
+        const fields = await cdp.evalFn(() => {
+            const frames = [];
+            const search = document.querySelector('input.wbo-global-search');
+            const shell = search.parentElement;
+            const selection = document.querySelector('#WIMultiSelector .select2-selection');
+            const inline = document.createElement('span');
+            inline.className = 'select2-search--inline';
+            selection.append(inline);
+            for (const type of ['input', 'textarea']) {
+                const field = document.createElement(type);
+                field.className = 'select2-search__field';
+                inline.append(field);
+                const style = getComputedStyle(field);
+                frames.push([style.borderTopWidth, style.boxShadow, style.backgroundImage]);
+            }
+            inline.remove();
+            for (const parent of [document.body, document.getElementById('WorldInfo')]) {
+                parent.append(shell);
+                const style = getComputedStyle(search);
+                frames.push([style.borderTopWidth, style.boxShadow, style.backgroundImage,
+                    getComputedStyle(search, '::before').content, search.style.backdropFilter]);
+            }
+            shell.remove();
+            return frames;
+        });
+        assert.deepEqual(fields, [['0px', 'none', 'none'], ['0px', 'none', 'none'],
+            ['1px', 'none', 'none', 'none', ''], ['1px', 'none', 'none', 'none', '']]);
+        await closePrimaryGlobal(cdp);
+        const states = await cdp.evalFn(async () => {
+            const path = '/scripts/extensions/third-party/worldbook-organizer/src/';
+            const settings = (await import(path + 'host.js')).getSettings();
+            const nf = await import(path + 'native-filter.js');
+            await (await import(path + 'liquid-styles.js')).syncLiquidStyleSheets(true);
+            const dialog = document.createElement('dialog');
+            document.body.append(dialog);
+            dialog.showModal();
+            const result = [];
+            for (const uiStyle of ['classic', 'liquid']) for (const themeMode of ['light', 'dark']) {
+                Object.assign(settings, { uiStyle, themeMode, dropdownGroupFilterMode: 'external',
+                    themePalette: 'classic', outsideDropdownFollowHostTheme: false });
+                nf.applyAllNativeWorldFilters(nf._latestClassification, settings);
+                document.getElementById('wbo-ext-global-group-trigger').click();
+                const menu = document.querySelector('.wbo-ext-group-popover');
+                menu.classList.toggle('wbo-ui-liquid', uiStyle === 'liquid');
+                for (const parent of [document.body, dialog]) {
+                    parent.append(menu);
+                    const active = menu.querySelector('[aria-selected="true"]');
+                    const check = active.querySelector('svg');
+                    const ink = getComputedStyle(active).color;
+                    const fills = [...active.querySelectorAll('span')].map(el => getComputedStyle(el).webkitTextFillColor);
+                    document.body.classList.add('no-blur');
+                    const solid = getComputedStyle(menu).backgroundColor;
+                    document.body.classList.remove('no-blur');
+                    result.push({ ink, fills, stroke: getComputedStyle(check).stroke, solid });
+                }
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            }
+            dialog.remove();
+            return result;
+        });
+        assert.equal(states.length, 8);
+        for (const state of states) {
+            assert.equal(state.ink, state.stroke);
+            assert.ok(state.fills.every(color => color === state.ink));
+            assert.ok(contrastRatio(state.ink, state.solid) >= 4.5, JSON.stringify(state));
+        }
+        assert.deepEqual(cdp.getErrors().consoleErrors, []);
+    });
+});

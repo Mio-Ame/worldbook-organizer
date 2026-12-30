@@ -5153,7 +5153,53 @@ body.no-blur :is(
     height: fit-content;
     max-height: min(320px, calc(100vh - 16px));
     z-index: var(--wbo-z-modal) !important;
-    background-color: var(--wbo-bg) !important;
+    --wbo-ext-ink: var(--wbo-dropdown-ink, var(--wbo-fg));
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
+}
+
+body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
+}
+
+/* WHY: Keep sampled shells separate from the local menu surface, including under dialog. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media (prefers-reduced-transparency: no-preference) {
+        body:not(.no-blur) .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
+            background-color: var(--wbo-dropdown-shell-base, var(--wbo-bg)) !important;
+        }
+    }
+    @media (prefers-reduced-transparency: reduce) {
+        .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
+    }
+}
+@supports (-webkit-touch-callout: none) {
+    body .wbo-modal.wbo-ext-group-popover.wbo-mp-popover[data-wbo-palette] {
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
+
+/* Only the managed inline field sits inside a second, already framed control. */
+#WIMultiSelector #world_info[data-wbo-s2-ready] ~ .select2-container .select2-search--inline :is(input, textarea).select2-search__field {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding-block: 0 !important;
+    vertical-align: middle !important;
+}
+#WIMultiSelector #world_info[data-wbo-s2-ready] ~ .select2-container .select2-selection:focus-within {
+    outline: 1px solid currentColor;
+    outline-offset: 1px;
+}
+
+/* The open search is a direct child of the results shell, with its own single border. */
+:is(body, #WIMultiSelector) .select2-dropdown[data-wbo-instance-role="primaryGlobal"] > input.wbo-global-search[type="search"][aria-label][autocomplete][spellcheck] {
+    background-image: none !important;
+    box-shadow: none !important;
 }
 
 @supports (position-anchor: --wbo-ext) and (position-try-fallbacks: flip-block) {
@@ -5168,7 +5214,11 @@ body.no-blur :is(
     }
 }
 
-.wbo-ext-group-list {
+.wbo-ext-group-popover .wbo-ext-group-list {
+    /* WHY: Paint the shared contrast backing once, above the shell image and below option states. */
+    position: relative;
+    z-index: 1;
+    background: var(--wbo-dropdown-contrast-backing, transparent) !important;
     overflow-y: auto;
     padding: 4px;
     display: flex;
@@ -5204,8 +5254,17 @@ body.no-blur :is(
     }
 }
 
-.wbo-ext-group-opt:hover {
-    background: var(--wbo-surface-hover) !important;
+.wbo-modal.wbo-ext-group-popover .wbo-ext-group-opt,
+.wbo-modal.wbo-ext-group-popover .wbo-ext-group-opt :is(span, svg) {
+    color: var(--wbo-ext-ink) !important;
+    -webkit-text-fill-color: currentColor !important;
+}
+.wbo-ext-group-opt:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--wbo-accent) 7%, transparent) !important;
+}
+.wbo-ext-group-opt:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
 }
 
 .wbo-ext-group-opt.is-active {
@@ -5235,6 +5294,5 @@ body.no-blur :is(
 .wbo-ext-group-opt-count {
     flex: 0 0 auto;
     font-size: var(--wbo-fs-xs);
-    color: var(--wbo-fg-muted);
-    opacity: 0.85;
+    color: inherit;
 }

@@ -1538,3 +1538,81 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
             `the unsupported-color fallback must preserve readable rendered text: ${JSON.stringify(unsupportedBounded)}`);
     });
 });
+
+test('R14 dark override keeps ordinary, external and shared surfaces isolated in both orders', async t => {
+    await withHost(async cdp => {
+        await cdp.evalFn(async () => {
+            const path = '/scripts/extensions/third-party/worldbook-organizer/src/';
+            const settings = (await import(path + 'host.js')).getSettings();
+            const nf = await import(path + 'native-filter.js');
+            settings.dropdownGroupFilterMode = 'external';
+            nf.applyAllNativeWorldFilters(nf._latestClassification, settings);
+            document.getElementById('WorldInfo').classList.remove('closedDrawer');
+            const style = document.createElement('style');
+            style.textContent = `
+                :root { --SmartThemeBlurTintColor: rgba(232,233,234,.76) !important; --SmartThemeBodyColor: white !important; }
+                #WorldInfo, .select2-dropdown {
+                    color: white !important; background-color: rgba(18,18,23,.18) !important;
+                    background-image: linear-gradient(135deg,rgba(255,255,255,.08),transparent 58%) !important;
+                }
+                @supports (backdrop-filter: blur(1px)) { .select2-dropdown { backdrop-filter: blur(26px) !important; } }
+                .select2-results__options, .select2-results__option { background: transparent !important; color: white !important; }
+                body :is(button,button span,input) { -webkit-text-fill-color: white !important; }
+                #r14-under { position: fixed; inset: 0; pointer-events: none; overflow: hidden;
+                    background: repeating-conic-gradient(#fff 0 25%,#111 0 50%) 0 0 / 20px 20px; }
+            `;
+            document.head.append(style);
+            const under = document.createElement('div');
+            under.id = 'r14-under';
+            under.textContent = 'AB 字形 '.repeat(3000);
+            document.body.append(under);
+        });
+        const order = ['ordinary', 'external', 'shared'];
+        for (const kind of [...order, ...order.reverse()]) {
+            const state = await cdp.evalFn(async kind => {
+                const q = s => document.querySelector(s);
+                const button = { ordinary: '#wbo-mobile-editor-trigger', external: '#wbo-ext-editor-group-trigger',
+                    shared: '#world_info + .wbo-popup-select-trigger' }[kind];
+                q(button).click();
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const root = q('.wbo-mp-popover'), list = root.querySelector('.wbo-mp-list');
+                const ext = kind === 'external';
+                const row = list.querySelector(ext ? '.wbo-ext-group-opt.is-active' : '.wbo-mp-row');
+                const rect = row.getBoundingClientRect();
+                const ink = [...row.querySelectorAll(ext ? 'span, svg' : '.wbo-mp-row-title')].map(el =>
+                    el.tagName === 'svg' ? getComputedStyle(el).stroke : getComputedStyle(el).webkitTextFillColor);
+                const css = getComputedStyle(root);
+                return { id: list.id, ink, shell: css.backgroundColor, backing: css.getPropertyValue('--wbo-dropdown-contrast-backing'),
+                    cover: css.getPropertyValue('--wbo-shared-head-cover'), listPaint: getComputedStyle(list).backgroundColor,
+                    selected: row.getAttribute('aria-selected'), rowImage: getComputedStyle(row).backgroundImage,
+                    head: list.querySelector('.wbo-mp-sec-head') && getComputedStyle(list.querySelector('.wbo-mp-sec-head')).backgroundColor,
+                    rect: { x: rect.right - 7, y: rect.top + 8, width: 3, height: 10 } };
+            }, kind);
+            assert.equal(cssRgb(state.shell).a, 0.18);
+            assert.ok(cssRgb(state.backing)?.a > 0);
+            if (kind === 'external') {
+                assert.equal(state.selected, 'true');
+                assert.ok(state.ink.length >= 4);
+                assert.deepEqual(cssRgb(state.listPaint), cssRgb(state.backing));
+                assert.equal(state.cover, '');
+            } else {
+                assert.equal(state.id, kind === 'ordinary' ? 'wbo-mp-list' : 'wbo-pop-list');
+                assert.equal(cssRgb(state.listPaint).a, 0);
+                assert.match(state.rowImage, /gradient/);
+                if (kind === 'ordinary') assert.equal(cssRgb(state.head).a, 1);
+                else assert.equal(state.cover, '');
+            }
+            const { mode } = await samplePixels(cdp, state.rect);
+            const ratios = state.ink.map(color => contrastRatio(color, mode));
+            t.diagnostic(JSON.stringify({ kind, mode, ratios }));
+            assert.ok(ratios.length && ratios.every(r => r >= 4.5), JSON.stringify(state));
+            await cdp.evalFn(() => {
+                const pop = document.querySelector('.wbo-mp-popover');
+                if (pop.parentNode.matches('.wbo-mp-backdrop')) pop.parentNode.dispatchEvent(new Event('wbo:popover-close'));
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            });
+            await waitForCondition(cdp, () => !document.querySelector('.wbo-mp-popover'));
+        }
+        assert.deepEqual(cdp.getErrors().consoleErrors, []);
+    });
+});
