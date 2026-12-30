@@ -195,6 +195,10 @@ async function interactions(pkg) {
         const closed = f.result();
         press(button); // Stale second activation must not clear twice.
         const repeat = f.result();
+        // A fresh press releases the 350 ms clear guard; a stray click alone must not reopen.
+        f.selection.click();
+        const guarded = f.inst.isOpen();
+        f.selection.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true, pointerType:'touch', isPrimary:true}));
         f.selection.click();
         const reopened = f.inst.isOpen();
         f.reset(5);
@@ -210,23 +214,70 @@ async function interactions(pkg) {
         let cloneChanges = 0;
         $(f.clone).on('change', () => cloneChanges++);
         press(other.$selection[0].querySelector('.select2-selection__clear'));
-        return { closed, repeat, reopened, opened, chip, cloneChanges, other: f.result() };
+        return { closed, repeat, guarded, reopened, opened, chip, cloneChanges, other: f.result() };
     });
     for (const state of [r.closed, r.repeat, r.opened]) {
         assert.deepEqual(state.values, []);
         assert.equal(state.chips, 0);
-        assert.equal(state.log.filter(v => v === 'change').length, 6);
-        assert.equal(state.log.filter(v => v === 'index').length, 6);
+        assert.equal(state.log.filter(v => v === 'change').length, 1);
+        assert.equal(state.log.filter(v => v === 'index').length, 1);
     }
     assert.equal(r.closed.open, false);
+    assert.equal(r.guarded, false);
     assert.equal(r.reopened, true);
     assert.equal(r.chip.values.length, 4);
     assert.equal(r.chip.chips, 4);
-    assert.equal(r.cloneChanges, 6);
+    assert.equal(r.cloneChanges, 1);
     assert.equal(r.other.values.length, 5);
     assert.deepEqual(r.other.clone, []);
     await finish();
 }
+
+test('R16 G22: only a stable closed primary can recover a missed mouse sequence', async () => {
+    const { page, finish } = await fixture('select2', 20, true);
+    try {
+        const cases = await page.evaluate(async () => {
+            const { _diag } = await import('/src/native-filter/runtime-state.js');
+            window.__WBO_DIAG_CAPTURE__ = true;
+            const results = {};
+            const wait = () => new Promise(done => setTimeout(done, 112));
+            for (const kind of ['lost','native','drag','cancel','scroll','rebuild','changed','clone','open']) {
+                f.reset(5);
+                if (kind === 'open') f.inst.open();
+                await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const btn = kind === 'clone' ? $(f.clone).data('select2').$selection[0].querySelector('.select2-selection__clear') : f.clear();
+                const send = (type,x=3) => btn.dispatchEvent(new PointerEvent(type, { bubbles:true, pointerId:7,
+                    pointerType:'touch', isPrimary:true, button:0, clientX:x, clientY:5 }));
+                send('pointerdown');
+                if (kind === 'drag') send('pointermove', 24);
+                if (kind === 'scroll') f.selection.dispatchEvent(new Event('scroll'));
+                send(kind === 'cancel' ? 'pointercancel' : 'pointerup');
+                if (kind === 'native') btn.dispatchEvent(new MouseEvent('mousedown', {bubbles:true, cancelable:true}));
+                if (kind === 'rebuild') $(f.s).trigger('change.select2');
+                if (kind === 'changed') f.s.selectedOptions[0].selected = false;
+                await wait();
+                const beforeClick = {..._diag.pickerGestures.at(-1)};
+                if (kind === 'lost' || kind === 'native') btn.click();
+                results[kind] = { ...f.result(), beforeClick, record: {..._diag.pickerGestures.at(-1)} };
+            }
+            return results;
+        });
+        assert.equal(cases.lost.beforeClick.changes, 1);
+        for (const [key, state] of Object.entries(cases)) {
+            const ok = ['lost','native'].includes(key);
+            assert.equal(state.log.filter(x=>x==='change').length, ok ? 1 : 0, key);
+            assert.equal(state.values.length, ok ? 0 : key === 'changed' ? 4 : 5, key);
+            assert.equal(state.open, key === 'open', key);
+            assert.ok(!JSON.stringify(state.record).includes('Book '));
+        }
+        assert.equal(cases.lost.record.reason,'missing-mouse');
+        assert.equal(cases.native.record.mouseDown,true);
+        assert.equal(cases.rebuild.record.reason,'rebuilt');
+        assert.equal(cases.changed.record.reason,'selection-changed');
+        assert.equal(cases.clone.record.primary,false);
+        assert.equal(cases.open.record.open,true);
+    } finally { await finish(); }
+});
 
 after(() => browser.close());
 for (const pkg of ['select2', 'select2-rc', 'select2-old']) {
