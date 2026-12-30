@@ -36,7 +36,7 @@ registerDiagTraceEnabledHook(() => Boolean(_diag.snapshotCaptureEnabled || _late
 let pickerSequence = 0;
 export function beginPickerGesture(entry, action) {
     if (!(_diag.snapshotCaptureEnabled || _latestSettings?.diagnosticMode || globalThis.__WBO_DIAG_CAPTURE__)) return;
-    const record = { id: ++pickerSequence, entry, action, changes: 0, host: 'unknown' };
+    const record = { id: ++pickerSequence, entry, action, changes: 0, host: 'unknown', generation: 0, identity: 'pending', path: 'control' };
     const history = _diag.pickerGestures ??= [];
     history.push(record);
     if (history.length > 16) history.shift();

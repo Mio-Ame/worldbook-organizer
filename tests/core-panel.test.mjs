@@ -1846,7 +1846,7 @@ test('M2 R2 regression F4.2: container innerHTML reset cleanup (1C), 150ms slow-
     }
 });
 
-test('M2 R3 regression F4.3: mid-open deletion before select rebuild clears selection (R2_1B) and earlier-book deletion purges stale <option>s without index collision across mobile, pre-classification openWorldInNativeEditor, and #WIMultiSelector (R2_1C, R2_2B, 3_1)', async () => {
+test('M2 R3 regression F4.3: mid-open deletion before select rebuild cancels change (R2_1B) and earlier-book deletion purges stale <option>s without index collision across mobile, pre-classification openWorldInNativeEditor, and #WIMultiSelector (R2_1C, R2_2B, 3_1)', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
     const nativeMod = await import('../src/native-filter.js');
     try {
@@ -1935,7 +1935,7 @@ test('M2 R3 regression F4.3: mid-open deletion before select rebuild clears sele
         assert.equal(editorSel.value, '0');
         assert.equal(editorSel.options.some((o) => o.textContent === '普通书A'), false, '3_1: stale deleted <option> must be purged');
 
-        // 3. R2_1B: Mobile sheet open -> tapped book deleted mid-open before #world_editor_select rebuild -> clears selection ('')
+        // 3. R2_1B: Mobile sheet open -> tapped book deleted mid-open before #world_editor_select rebuild -> discard the deleted target without a host change
         nativeMod.setCurrentlyEditingWorld(null);
         liveWorldNames = ['普通书A', '普通书B', '普通书C'];
         resetEditorOptions([['', '--- Pick to Edit ---'], ['0', '普通书A'], ['1', '普通书B'], ['2', '普通书C']]);
@@ -1956,8 +1956,9 @@ test('M2 R3 regression F4.3: mid-open deletion before select rebuild clears sele
         const deletedRow = mpOverlay.querySelectorAll('.wbo-mp-row-main').find((btn) => btn.getAttribute('data-mp-world') === '普通书B');
         assert.ok(deletedRow);
         deletedRow.dispatchEvent(new dom.MockEvent('click', { bubbles: true, cancelable: true }));
-        assert.equal(editorSel.value, '', 'R2_1B: tapping deleted book mid-open before select rebuild MUST clear selection');
-        assert.equal(changeFired, beforeR21bChanges + 1, 'R2_1B: clearing selection must fire change');
+        assert.equal(editorSel.value, '', 'R2_1B: the deleted current book cannot point to the replacement index');
+        assert.equal(changeFired, beforeR21bChanges, 'R16: a deleted target is not an explicit clear');
+        assert.equal(editorSel.options.some(o => o.textContent === '普通书B'), false);
 
         // 4. R2_1C: Mobile sheet open -> earlier book deleted mid-open before select rebuild -> shifts '普通书B' from 1 -> 0 without collision
         nativeMod.setCurrentlyEditingWorld(null);

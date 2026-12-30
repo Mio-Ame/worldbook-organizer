@@ -20,6 +20,7 @@ import {
     getActiveGlobalWorldSet,
     getCurrentCharacterAvatar,
     getPowerUserSettings,
+    readAuthoritativeWorldNames,
     saveSettings,
 } from '../host.js';
 import { scrollContentToItem } from '../content-scroll.js';
@@ -59,7 +60,6 @@ import {
     ensureEditorOptionAttached,
     escHtml,
     flushPinDirtyOnClose,
-    getLiveWorldIndexMap,
     isNativeMobileSelectMode,
     isPointInsideElementRect,
     isTabletViewport,
@@ -69,9 +69,7 @@ import {
     releaseGlobalSearchFocusOnce,
     releaseSearchFocusOnOpen,
     setCloseMobileEditorPicker,
-    setCurrentlyEditingWorld,
     setIsApplying,
-    setPendingClearedEditingWorld,
     syncEditorBeforeOpen,
     syncMobileEditorTriggerLabel,
     syncSelectOptionsWithLiveWorldNames,
@@ -108,6 +106,19 @@ import {
 // Reopening creates a new picker closure, but the host select survives.
 const pendingSelection = new WeakMap();
 export const hasPendingEditorSelection = select => pendingSelection.has(select);
+
+let selectionGeneration = 0;
+
+function uniqueWorldValue(name) {
+    const names = readAuthoritativeWorldNames() ?? globalThis.SillyTavern?.getContext?.()?.world_names ?? [];
+    const index = name ? names.indexOf(name) : -1;
+    return index >= 0 && names.lastIndexOf(name) === index ? String(index) : null;
+}
+
+function matchesOption(select, value, name) {
+    const options = select.querySelectorAll(`option[value="${value}"]`);
+    return options.length === 1 && (value === '' || options[0].textContent.trim() === name);
+}
 
 export function openMobileEditorPickerSheet() {
     _diag.lastRenderPath = 'mobile-picker';
@@ -1044,24 +1055,68 @@ export function openMobileEditorPickerSheet() {
         syncCharacterFitPause();
     };
 
-    const selectOptionValue = (val, record) => {
+    const selectOptionValue = (name, record) => {
         saveViewScrollNow();
-        const ticket = {};
+        // WHY: world_names can reorder between the write and the host's next-frame change.
+        const clear = name === null;
+        const prior = pendingSelection.get(selectEl);
+        const previous = prior?.previous ?? (selectEl.value ? selectEl.selectedOptions[0]?.textContent.trim() : '');
+        const ticket = { name, clear, previous, generation: ++selectionGeneration };
         pendingSelection.set(selectEl, ticket);
-        if (record) record.ticket = 'issued';
+        const current = () => pendingSelection.get(selectEl) === ticket && selectEl.isConnected;
+        if (record) Object.assign(record, { ticket: 'issued', generation: ticket.generation, path: clear ? 'clear' : 'select' });
+        const resync = () => {
+            const applying = _isApplying;
+            setIsApplying(true);
+            try {
+                syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
+            } finally {
+                _editorSelectObserver?.takeRecords();
+                setIsApplying(applying);
+            }
+        };
+        const cancel = reason => {
+            if (record) record.identity = reason;
+            if (pendingSelection.get(selectEl) !== ticket) return;
+            if (selectEl.isConnected && reason !== 'superseded') {
+                resync();
+                const rollback = previous ? uniqueWorldValue(previous) : '';
+                if (current() && rollback !== null && matchesOption(selectEl, rollback, previous)) selectEl.value = rollback;
+            }
+            if (pendingSelection.get(selectEl) === ticket) pendingSelection.delete(selectEl);
+            if (selectEl.isConnected) syncMobileEditorTriggerLabel();
+        };
+        if (!clear) ensureEditorOptionAttached(name);
+        const val = clear ? '' : uniqueWorldValue(name);
+        if (record) record.mapping = clear ? 'clear' : val === null ? 'missing' : 'live';
+        if (!current()) return cancel('stale');
+        if (val === null || !matchesOption(selectEl, val, name)) {
+            if (val !== null) resync();
+            if (!current()) return cancel('stale');
+            if (val === null || !matchesOption(selectEl, val, name)) {
+                cancel('unavailable');
+                closePicker();
+                return;
+            }
+        }
         selectEl.value = val;
+        if (record) record.attached = true;
         syncMobileEditorTriggerLabel();
         closePicker();
         const triggerHostChange = () => {
             if (record) Object.assign(record, { ticket: pendingSelection.get(selectEl) === ticket ? 'current' : 'stale',
                 connected: selectEl.isConnected, valueMatches: selectEl.value === val });
-            if (pendingSelection.get(selectEl) !== ticket) return;
+            if (!current()) return cancel('stale');
+            const value = ticket.clear ? '' : uniqueWorldValue(ticket.name);
+            if (selectEl.value !== val && selectEl.value !== value) return cancel('superseded');
+            if (value === null) return cancel('missing-or-ambiguous');
+            const moved = value !== val;
+            if (moved && !matchesOption(selectEl, value, name)) resync();
+            if (!current() || !matchesOption(selectEl, value, name)) return cancel('option-mismatch');
+            if (moved) selectEl.value = value;
+            if (selectEl.value !== value || (moved && uniqueWorldValue(name) !== value)) return cancel('changed');
             pendingSelection.delete(selectEl);
-            if (!selectEl.isConnected) return;
-            if (selectEl.value !== val) {
-                syncMobileEditorTriggerLabel();
-                return;
-            }
+            if (record) record.identity = moved ? 'relocated' : 'matched';
             const $ = globalThis.jQuery;
             if (record) record.changes++;
             if ($) {
@@ -1077,7 +1132,7 @@ export function openMobileEditorPickerSheet() {
         }
     };
 
-    popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(''));
+    popover.querySelector('#wbo-mp-clear')?.addEventListener('click', () => selectOptionValue(null, beginPickerGesture('mobile', 'clear')));
 
     const dragged = createListScrollGuard(listEl, hostDialogLifecycle.signal, scroll);
     bindControlTaps(document, pillsEl, listEl, (button, action, record) => {
@@ -1304,42 +1359,9 @@ export function openMobileEditorPickerSheet() {
 
     function selectBook(rowBtn, record) {
         const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
-        let val = rowBtn.getAttribute('data-mp-val') ?? '';
-        if (realName) {
-            const liveMap = getLiveWorldIndexMap();
-            if (record) record.mapping = !liveMap.size ? 'fallback' : liveMap.has(realName) ? 'live' : 'missing';
-            if (liveMap.size > 0 && !liveMap.has(realName)) {
-                setCurrentlyEditingWorld(null);
-                setPendingClearedEditingWorld(false);
-                val = '';
-                const prevApplying = _isApplying;
-                setIsApplying(true);
-                try {
-                    syncSelectOptionsWithLiveWorldNames(selectEl, _editorDetachedMap);
-                } finally {
-                    _editorSelectObserver?.takeRecords();
-                    setIsApplying(prevApplying);
-                }
-            } else {
-                ensureEditorOptionAttached(realName);
-                if (liveMap.size > 0 && liveMap.has(realName)) {
-                    val = liveMap.get(realName) ?? '';
-                } else {
-                    const cachedVal = optValueByRealName.get(realName);
-                    if (cachedVal !== undefined && cachedVal !== '') {
-                        val = cachedVal;
-                    } else {
-                        const liveOpt = Array.from(selectEl.options || selectEl.querySelectorAll('option')).find(
-                            (opt) => opt.value !== '' && (opt.textContent || '').trim() === realName,
-                        );
-                        if (liveOpt) val = liveOpt.value;
-                    }
-                }
-            }
-        }
-        if (shouldRememberScroll() && val !== '' && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
-        if (record) record.attached = Array.from(selectEl.options).some(opt => opt.value === val);
-        selectOptionValue(val, record);
+        if (!realName) return;
+        if (shouldRememberScroll() && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
+        selectOptionValue(realName, record);
     }
 
     if (searchInput instanceof HTMLInputElement) {
