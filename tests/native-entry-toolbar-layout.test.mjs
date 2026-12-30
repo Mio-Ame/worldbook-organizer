@@ -128,7 +128,7 @@ test('desktop native WorldInfo toolbar prevents pagination compression and keeps
     }
     assert.match(
         lockBlock,
-        /\.paginationjs-size-changer,[\s\S]*?\.weg-native-page-size\s*\{[^}]*flex:\s*0 0 auto !important;[^}]*min-width:\s*max-content !important;[^}]*min-inline-size:\s*max-content !important;[^}]*gap:\s*4px;/,
+        /\.paginationjs-size-changer,[\s\S]*?\.weg-native-page-size\)?\s*\{[^}]*flex:\s*0 0 auto !important;[^}]*min-width:\s*max-content !important;[^}]*min-inline-size:\s*max-content !important;[^}]*gap:\s*4px;/,
         'pagination inner controls override legacy !important shrink rules',
     );
     assert.doesNotMatch(lockBlock, /flex:\s*0 1 auto|min-width:\s*0\b|min-inline-size:\s*0\b/, 'removes shrinking overrides inside pagination lock');

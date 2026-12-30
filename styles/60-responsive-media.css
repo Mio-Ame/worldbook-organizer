@@ -432,10 +432,7 @@
         padding: 12px;
     }
 
-    .wbo-modal-overlay:has(> .wbo-modal.is-auto-height),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-batch-io-modal),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-stitch-rename-modal),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-stitch-api-cfg-modal) {
+    .wbo-modal-overlay:has(> :is(.wbo-modal.is-auto-height, .wbo-modal.wbo-batch-io-modal, .wbo-modal.wbo-stitch-rename-modal, .wbo-modal.wbo-stitch-api-cfg-modal)) {
         align-items: center !important;
         justify-content: center !important;
         padding:
@@ -966,10 +963,7 @@
         max-height: 70dvh !important;
     }
 
-    .wbo-modal-overlay:has(> .wbo-modal.is-auto-height),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-batch-io-modal),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-stitch-rename-modal),
-    .wbo-modal-overlay:has(> .wbo-modal.wbo-stitch-api-cfg-modal) {
+    .wbo-modal-overlay:has(> :is(.wbo-modal.is-auto-height, .wbo-modal.wbo-batch-io-modal, .wbo-modal.wbo-stitch-rename-modal, .wbo-modal.wbo-stitch-api-cfg-modal)) {
         align-items: center !important;
         justify-content: center !important;
         padding:

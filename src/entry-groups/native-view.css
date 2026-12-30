@@ -927,12 +927,8 @@
         gap: 4px;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs,
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-nav,
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages,
     #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages ul,
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer,
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .weg-native-page-size {
+    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) :is(.paginationjs, .paginationjs-nav, .paginationjs-pages, .paginationjs-size-changer, .weg-native-page-size) {
         flex: 0 0 auto !important;
         min-width: max-content !important;
         min-inline-size: max-content !important;
