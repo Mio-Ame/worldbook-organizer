@@ -188,8 +188,11 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
     assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\)/);
     assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
-    assert.doesNotMatch(liquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
+    assert.doesNotMatch(liquidCss, /#f8f9fc|#1a1c24/);
     assert.doesNotMatch(wegLiquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
+    // R15 D1: the 3px inset active bar is scoped to the external group popover only;
+    // book rows/group bodies stay bar-free.
+    assert.doesNotMatch(liquidCss, /\.(wbo-book-row|wbo-group-body)[^{]*\{[^}]*inset 3px 0 0/s);
     assert.match(liquidCss, /\.wbo-group-body\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border-top:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-book-row\s*\{[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*border:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-book-row\.is-active[^}]*background:\s*var\(--wbo-liquid-book-row-bg\)\s*!important;[^}]*box-shadow:\s*none\s*!important;/s);
