@@ -40,6 +40,12 @@ for (const mobile of [true,false]) test('R16 editor priority and unique current 
             select.dispatchEvent(new Event('change',{bubbles:true}));
             if (hidden) settings.editorHiddenGroupIds=['grp_2'];
             nf.applyAllNativeWorldFilters(nf._latestClassification,settings,{force:true});
+            const original = document.querySelector;
+            let globalReads = 0;
+            document.querySelector = function(selector) {
+                if (selector.includes('[data-mp-pill]') && selector.includes('.is-active')) globalReads++;
+                return original.call(this, selector);
+            };
             if (mobile) q('#wbo-mobile-editor-trigger').click();
             else jQuery(select).select2('open');
             const wait=()=>new Promise(resolve=>setTimeout(resolve,120));
@@ -53,9 +59,12 @@ for (const mobile of [true,false]) test('R16 editor priority and unique current 
             const fold=list.querySelector('[data-mp-globals-sec] button,li[data-wbo-mirror-sig] .select2-results__group');
             if (fold && fold.getAttribute('aria-expanded')!=='true') {fold.click();await wait();}
             nf.setCurrentlyEditingWorld(edit);
-            return {before,rows:read(),head:!!fold,selected:select.selectedOptions[0]?.textContent};
+            document.querySelector = original;
+            return {globalReads,height:list.clientHeight,before,rows:read(),head:!!fold,selected:select.selectedOptions[0]?.textContent};
         },mobile,hidden,edit);
         t.diagnostic(JSON.stringify({n,edit,...r}));
+        assert.equal(r.globalReads,0);
+        assert.ok(r.height > 0);
         const namesShown=r.rows.map(row=>row[0]);
         assert.equal(namesShown[0],'角色');
         assert.equal(new Set(namesShown).size,namesShown.length);

@@ -117,8 +117,9 @@ export function capTextBadges(root) {
 /** 246 M4: reveal only the active group's head inside the list, never the page. */
 function ensureActiveMobileHeadVisible(listEl) {
     try {
-        const active = document.querySelector('#wbo-mp-pills [data-mp-pill].is-active');
-        const gid = active?.getAttribute('data-mp-pill');
+        // WHY: another popover can have the same pill IDs during a drawer replacement.
+        const active = listEl.closest('.wbo-mp-popover')?.querySelector('.wbo-mp-pills-row:not([hidden]) [data-mp-pill].is-active');
+        const gid = active?.getClientRects().length && active.getAttribute('data-mp-pill');
         if (!gid || gid === SPECIAL_GROUPS.ALL) return;
         const head = [...listEl.querySelectorAll('[data-mp-toggle]')]
             .find((el) => el.getAttribute('data-mp-toggle') === gid);
@@ -879,7 +880,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
-            if (!collapsed && isolated && position()) ensureActiveMobileHeadVisible(listEl);
+            if (!collapsed && isolated && _latestSettings?.dropdownGroupFilterMode !== 'external' && position()) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
                 const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head');
