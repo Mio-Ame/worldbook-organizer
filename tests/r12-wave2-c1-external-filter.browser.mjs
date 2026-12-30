@@ -408,3 +408,51 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
     assert.ok(mobileRes.openMs < 80, `4,466-book mobile picker external open ${mobileRes.openMs}ms < 80ms`);
     assert.equal(mobileRes.mobileSearchHit, true, 'mobile-editor-picker search hits across all groups');
 });
+
+test('external → inline → external keeps four active globals, mappings, chips and host state without change', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const { seed, names } = makeTierSeed(20);
+    const active = names.slice(1, 5);
+    seed.selected_world_info = [...active];
+    seed.extension_settings.worldbook_organizer.externalGlobalGroupId = 'grp_2';
+    await resetAndBoot(cdp, base, { viewport: VIEWPORTS.desktop, seed });
+    await waitForCondition(cdp, () => !!document.getElementById('wbo-ext-global-group-trigger'));
+    const states = await cdp.evalFn(async () => {
+        const path = '/scripts/extensions/third-party/worldbook-organizer/';
+        const nf = await import(path + 'src/native-filter.js');
+        const settings = (await import(path + 'src/host.js')).getSettings();
+        const host = await import('/scripts/world-info.js');
+        const select = document.getElementById('world_info');
+        let changes = 0;
+        const count = () => changes++;
+        select.addEventListener('change', count);
+        const snapshot = () => ({
+            external: !!document.getElementById('wbo-ext-global-group-trigger'),
+            same: select === document.getElementById('world_info'),
+            mapping: Array.from(select.options, o => [o.value, o.textContent]),
+            selected: Array.from(select.selectedOptions, o => o.textContent).sort(),
+            chips: Array.from(select.nextElementSibling.querySelectorAll('.select2-selection__choice'), el => el.title),
+            mounted: [...host.selected_world_info].sort(),
+            changes,
+        });
+        const results = [snapshot()];
+        for (const mode of ['inline', 'external']) {
+            settings.dropdownGroupFilterMode = mode;
+            nf.applyAllNativeWorldFilters(nf._latestClassification, settings);
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            results.push(snapshot());
+        }
+        select.removeEventListener('change', count);
+        return results;
+    });
+    assert.equal(states[0].mapping.length, names.length);
+    for (const [i, state] of states.entries()) {
+        assert.deepEqual(state, { external: i !== 1, same: true, mapping: states[0].mapping,
+            selected: active, chips: active, mounted: active, changes: 0 });
+    }
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+});

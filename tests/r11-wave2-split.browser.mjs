@@ -324,3 +324,151 @@ test('worldbook + preset: close to memory, keep and save only the preset with it
         await server.stop();
     }
 });
+
+test('single pane fills the viewport and compares, clears and restores without replacing the primary editor', async t => {
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    for (const [width, titles] of [[360, ['unrelated', 'other']], [390, ['MAIN', ' Main ']], [440, ['other', ' mAiN ']]]) {
+        const server = createMockStServer();
+        const url = await server.start();
+        t.after(() => server.stop());
+        const book = comments => ({ entries: Object.fromEntries(comments.map((comment, uid) =>
+            [uid, { uid, comment, content: 'body' + uid, displayIndex: uid }])) });
+        const seed = createDefaultSeed({ worldbooks: { A: book(['Main']), B: book(titles) } });
+        await resetAndBoot(cdp, url, { viewport: { ...VIEWPORTS.mobile, width }, seed });
+        await cdp.evalFn(async path => {
+            const { openWorldbookStitchModal } = await import(path + 'src/panel-stitch.js');
+            openWorldbookStitchModal({ stack: true, leftBook: 'A', rightBook: 'B' });
+        }, plugin);
+        await waitForCondition(cdp, () => ['left', 'right'].every(side => document.querySelector('[data-toggle-expand="' + side + '"]')));
+        await cdp.evalFn(() => document.querySelector('[data-toggle-expand="left"][data-uid="0"]').click());
+        await waitForCondition(cdp, () => !!document.querySelector('[data-ie-fullscreen="left"]'));
+        await cdp.evalFn(() => document.querySelector('[data-ie-fullscreen="left"]').click());
+        await waitForCondition(cdp, () => !!document.querySelector('[data-split-textarea]'));
+        const result = await cdp.evalFn(async () => {
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const q = s => document.querySelector('.wbo-split-editor ' + s);
+            const a = q('[data-fse-textarea]'), b = q('[data-split-textarea]');
+            const first = a.closest('[data-split-side]'), second = b.closest('[data-split-side]');
+            const sel = q('select.wbo-select.wbo-split-peer-select');
+            const send = value => {
+                sel.value = value;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            const initial = [second.hidden, sel.value, b.value];
+            const full = () => first.contains(sel) && sel.selectedOptions[0].textContent === '对比…'
+                && sel.offsetWidth > 0 && !second.offsetHeight && first.offsetHeight >= first.parentElement.clientHeight - 2;
+            const ready = second.hidden ? full() : second.contains(sel);
+            a.focus({ preventScroll: true });
+            a.setSelectionRange(1, 3);
+            send('0');
+            const splitHeight = a.offsetHeight;
+            const toggle = first.querySelector('button');
+            b.value = 'edited';
+            b.dispatchEvent(new Event('input', { bubbles: true }));
+            b.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            send('1');
+            toggle.click();
+            const blocked = !second.hidden && sel.value === '0' && b.value === 'edited';
+            b.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+            toggle.click();
+            const collapsed = second.hidden && toggle.textContent === '恢复分屏';
+            toggle.click();
+            const restored = !second.hidden && b.value === 'edited';
+            send('');
+            const cleared = full() && second.hidden && a.offsetHeight > splitHeight;
+            const same = q('[data-fse-textarea]') === a && document.activeElement === a
+                && a.selectionStart === 1 && a.selectionEnd === 3;
+            send('0');
+            const draft = b.value;
+            second.querySelector('button').click();
+            send('');
+            const fromPeerOnly = !first.hidden && full();
+            q('[data-fse-close]').click();
+            return { initial, ready, blocked, collapsed, restored, cleared, same, draft, fromPeerOnly };
+        });
+        assert.deepEqual(result, { initial: width === 440 ? [false, '1', 'body1'] : [true, '', ''],
+            ready: true, blocked: true, collapsed: true, restored: true, cleared: true,
+            same: true, draft: 'edited', fromPeerOnly: true });
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+    }
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+});
+
+test('read-only origin confirms only remembered peer drafts, rejects conflicts and retries failures', async t => {
+    const server = createMockStServer();
+    const url = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    await resetAndBoot(cdp, url, { viewport: VIEWPORTS.mobile, seed: createDefaultSeed() });
+    const results = await cdp.evalFn(async path => {
+        const { openStitchSplit } = await import(path + 'src/stitch-fullscreen-split.js');
+        const keyFor = (...parts) => JSON.stringify(parts);
+        const cases = [];
+        for (const mode of ['automatic', 'manual', 'conflict']) {
+            const draft = { side: 'right', kind: 'worldbook', targetName: 'B', uid: '0', dirty: true, content: 'pending' };
+            const draftEdits = new Map([[keyFor('right', 'worldbook', 'B', '0'), draft]]);
+            if (mode === 'conflict') draftEdits.set(keyFor('left', 'worldbook', 'B', '0'),
+                { ...draft, side: 'left', content: 'other' });
+            const state = { draftEdits, leftTarget: 'A', leftKind: 'worldbook', leftSelected: new Set(),
+                leftRawEntries: [{ uid: 0, title: mode === 'manual' ? '' : ' name ', content: 'readonly' }],
+                rightTarget: 'B', rightKind: 'worldbook', rightSelected: new Set(),
+                rightRawEntries: [{ uid: 0, title: mode === 'manual' ? '全屏编辑' : 'NAME', content: 'base' },
+                    { uid: 1, title: 'clean', content: 'clean' }] };
+            const attempts = [], warnings = [], published = [];
+            const overlay = document.createElement('div');
+            const modal = document.createElement('div');
+            overlay.appendChild(modal);
+            document.body.appendChild(overlay);
+            const close = () => { options.onClose('readonly'); overlay.remove(); };
+            let options;
+            openStitchSplit({ state, side: 'left', uid: 0, title: '全屏编辑', keyFor, isVirtualSide: s => s === 'left',
+                disposers: new Set(), warn: msg => warnings.push(msg), publish: item => published.push(item.uid),
+                createEditor(opts) {
+                    options = opts;
+                    modal.innerHTML = '<div class="wbo-fse-body"><textarea data-fse-textarea readonly>readonly</textarea></div>'
+                        + '<button data-fse-apply disabled></button>';
+                    return { overlay, modal, close };
+                },
+                apply(buffer) {
+                    attempts.push([...buffer.touched.values()].map(row => [row.targetName, row.uid, buffer.value(row)]));
+                    if (attempts.length === 1) throw Error('retry');
+                    return true;
+                },
+            });
+            const b = modal.querySelector('[data-split-textarea]');
+            const sel = modal.querySelector('select');
+            const choose = value => { sel.value = value; sel.dispatchEvent(new Event('change')); };
+            const initial = sel.value;
+            if (mode === 'manual') choose('0');
+            if (mode === 'conflict') {
+                cases.push([b.readOnly, warnings.length, [...draftEdits.values()].map(d => d.content)]);
+                close();
+                continue;
+            }
+            choose('1');
+            choose('0');
+            const confirm = async () => {
+                modal.querySelector('[data-fse-apply]').click();
+                await new Promise(r => setTimeout(r, 0));
+            };
+            b.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+            await confirm();
+            const blocked = !attempts.length;
+            b.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+            await confirm();
+            const retained = overlay.isConnected && b.value === 'pending';
+            await confirm();
+            cases.push([initial, blocked, retained, !overlay.isConnected, warnings, published, attempts]);
+        }
+        return cases;
+    }, plugin);
+    const dirty = [['B', '0', 'pending']];
+    assert.deepEqual(results, [
+        ...['0', ''].map(initial => [initial, true, true, true, ['retry'], [], [dirty, dirty]]),
+        [true, 1, ['pending', 'other']],
+    ]);
+    assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, 0);
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+});

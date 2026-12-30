@@ -32,9 +32,24 @@ export function captureStitchPane(state, side, isVirtualSide) {
         const item = entries.find(row => String(row.uid) === String(uid));
         if (!item) return null;
         return { side, kind, targetName, uid: String(uid), readOnly,
-            title: String(item.title ?? '').trim() || '全屏编辑', content: String(item.content ?? '') };
+            rawTitle: item.title, title: String(item.title ?? '').trim() || '全屏编辑', content: String(item.content ?? '') };
     };
     return { side, targetName, entries, readOnly, entry, selected: entry(chosen) };
+}
+
+export function resolveDefaultPeerEntry(origin, peer) {
+    if (!peer?.entries.length) return null;
+    if (peer.selected) return peer.selected;
+    // WHY: Display fallbacks, positions and cross-book UIDs cannot identify a counterpart.
+    const title = String(origin.rawTitle ?? '').trim().toLowerCase();
+    if (!title) return null;
+    let match = null;
+    for (const row of peer.entries) {
+        if (String(row.title ?? '').trim().toLowerCase() !== title) continue;
+        if (match) return null;
+        match = row;
+    }
+    return match ? peer.entry(match.uid) : null;
 }
 
 export function splitDraftBuffer(drafts, keyFor, publish, conflict) {
@@ -79,6 +94,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     const origin = captureStitchPane(state, side, isVirtualSide)?.entry(uid);
     if (!origin) return;
     const peer = captureStitchPane(state, opposite(side), isVirtualSide);
+    const hasPeer = Boolean(peer?.entries.length);
     const conflict = () => warn('同一条目有两份不同的修改，已保留双方。请先核对两侧草稿。');
     const buffer = splitDraftBuffer(state.draftEdits, keyFor, publish, conflict);
     if (buffer.blocked(origin)) return conflict();
@@ -88,7 +104,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     if (initial != null) origin.content = initial;
     buffer.remember(origin);
     const primaryValue = buffer.value(origin);
-    let closed = false, applying = false, composing = false, peerItem;
+    let closed = false, applying = false, composing = false, peerItem = null;
     let release, closeHandle, comparison, peerStats, lastPrimary = primaryValue, lastPeer;
     let refreshStats = () => {};
     const same = () => peerItem && identity(origin) === identity(peerItem);
@@ -106,7 +122,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         if (peerItem && !comparison.readOnly && comparison.value !== lastPeer) buffer.update(peerItem, comparison.value);
     };
     const options = {
-        title: peer ? '全屏编辑' : origin.title,
+        title: hasPeer ? '全屏编辑' : origin.title,
         value: primaryValue,
         floating: true, desktopWindowId: 'expanded-editor',
         extraWindowClass: 'wbo-stitch-fs-modal',
@@ -144,7 +160,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     modal.addEventListener('compositionstart', () => { composing = true; }, true);
     modal.addEventListener('compositionend', () => { composing = false; }, true);
     if (origin.readOnly) primary.disabled = false;
-    if (!peer) return;
+    if (!hasPeer) return;
     if (origin.readOnly && !peer.readOnly) {
         // The common editor disables apply for its own read-only textarea.
         const button = modal.querySelector('[data-fse-apply]');
@@ -180,6 +196,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         toggle.textContent = '单侧全屏';
         toggle.setAttribute('aria-pressed', 'false');
         toggle.addEventListener('click', () => {
+            if (closed || composing || applying || !peerItem) return;
             const other = pane === first ? second : first;
             other.hidden = !other.hidden;
             toggle.textContent = other.hidden ? '恢复分屏' : '单侧全屏';
@@ -188,23 +205,24 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         bar.appendChild(toggle);
         return bar;
     }
-    toolbar(first, side, origin.targetName + ' · ' + origin.title);
+    const mainHeader = toolbar(first, side, origin.targetName + ' · ' + origin.title);
     primary.setAttribute('aria-label', origin.title);
     const header = toolbar(second, peer.side, peer.targetName);
     const select = document.createElement('select');
-    select.className = 'wbo-input';
+    const mainToggle = mainHeader.lastElementChild;
+    const peerToggle = header.lastElementChild;
+    select.className = 'wbo-select wbo-split-peer-select';
     select.setAttribute('aria-label', '选择对侧条目');
-    header.insertBefore(select, header.lastElementChild);
     function option(value, text) {
         const el = document.createElement('option');
         el.value = value;
         el.textContent = text;
         select.appendChild(el);
+        return el;
     }
-    option('', peer.entries.length ? '选择条目...' : '暂无条目');
+    const placeholder = option('', '对比…');
     for (const row of peer.entries) option(String(row.uid), row.title || '全屏编辑');
-    select.disabled = !peer.entries.length;
-    select.value = peer.selected?.uid ?? '';
+    select.value = resolveDefaultPeerEntry(origin, peer)?.uid ?? '';
     comparison = document.createElement('textarea');
     comparison.className = 'wbo-textarea wbo-fse-textarea';
     comparison.setAttribute('data-split-textarea', '');
@@ -222,7 +240,19 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         if (closed || composing || applying) { select.value = peerItem?.uid ?? ''; return; }
         if (peerItem) scroll.set(peerItem.uid, comparison.scrollTop);
         peerItem = peer.entry(select.value);
-        comparison.hidden = !peerItem;
+        // WHY: Move only the picker. Clearing even from peer-only view must restore the original editor.
+        second.hidden = comparison.hidden = !peerItem;
+        if (!peerItem) {
+            first.hidden = false;
+            peerToggle.textContent = '单侧全屏';
+            peerToggle.setAttribute('aria-pressed', 'false');
+            placeholder.textContent = '对比…';
+            mainToggle.replaceWith(select);
+        } else if (select.parentElement !== header) {
+            placeholder.textContent = '结束对比';
+            select.replaceWith(mainToggle);
+            header.insertBefore(select, peerToggle);
+        }
         const locked = peerItem && buffer.blocked(peerItem);
         if (locked) conflict();
         else buffer.remember(peerItem);

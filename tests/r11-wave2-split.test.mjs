@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captureStitchPane, splitDraftBuffer, conflictingStitchEdits } from '../src/stitch-fullscreen-split.js';
+import { captureStitchPane, resolveDefaultPeerEntry, splitDraftBuffer, conflictingStitchEdits } from '../src/stitch-fullscreen-split.js';
 import { buildInlineDraftPatch } from '../src/stitch-draft.js';
 
 const key = (...values) => JSON.stringify(values);
@@ -27,6 +27,49 @@ test('capture freezes source tuple and only accepts an explicit, valid single se
     state.loadingRight = false;
     state.rightTarget = '';
     assert.equal(capture(), null);
+});
+
+function paneFor(side, titles, selection = []) {
+    return captureStitchPane({
+        [side + 'Kind']: 'worldbook', [side + 'Target']: side === 'left' ? 'A' : 'B',
+        [side + 'RawEntries']: titles.map((title, uid) => ({ title, uid, content: 'base' })),
+        [side + 'Selected']: new Set(selection),
+    }, side, () => false);
+}
+
+test('explicit single wins, otherwise match only a unique nonempty raw title, never position or UID', () => {
+    const origin = paneFor('left', ['  FoO ']).entry(0);
+    const match = (titles, selection) => resolveDefaultPeerEntry(origin, paneFor('right', titles, selection));
+    assert.equal(match(['different', 'foo'], [0]).uid, '0');
+    for (const selected of [[], [0, 1], [9]]) {
+        assert.equal(match(['different', ' fOo '], selected).uid, '1');
+    }
+    for (const titles of [[], ['different'], ['Foo', ' FOO ']]) assert.equal(match(titles), null);
+    assert.equal(resolveDefaultPeerEntry(origin, null), null);
+    for (const title of [undefined, null, '', '  ']) {
+        const blank = paneFor('left', [title]).entry(0);
+        assert.equal(blank.title, '全屏编辑');
+        assert.equal(resolveDefaultPeerEntry(blank, paneFor('right', ['全屏编辑', ''])), null);
+    }
+});
+
+test('automatic and manual matches collect only previously dirty writable body drafts', () => {
+    const peer = paneFor('right', ['name', 'clean', 'metadata']);
+    for (const title of ['NAME', 'other']) {
+        const origin = paneFor('left', [title]).entry(0);
+        const drafts = new Map();
+        const reopened = splitDraftBuffer(drafts, key, assert.fail, assert.fail);
+        const draft = peer.entry(0);
+        drafts.set(reopened.pair(draft)[1], { ...draft, side: 'left', content: 'pending', dirty: true });
+        drafts.set(reopened.pair(peer.entry(1))[0], { content: 'clean', dirty: false });
+        drafts.set(reopened.pair(peer.entry(2))[0], { title: 'metadata', dirty: true });
+        for (const row of [null, origin, { ...draft, readOnly: true }, peer.entry(1), peer.entry(2)]) reopened.remember(row);
+        assert.equal(reopened.touched.size, 0);
+        const chosen = resolveDefaultPeerEntry(origin, peer) ?? peer.entry(0);
+        reopened.remember(chosen);
+        assert.deepEqual([...reopened.touched.values()], [draft]);
+        assert.equal(reopened.value(chosen), 'pending');
+    }
 });
 
 test('same target shares a body, other UIDs, books and presets preserve independent fields', () => {
