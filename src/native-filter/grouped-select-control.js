@@ -116,7 +116,8 @@ export function attachGroupedSelectControl(
     }
     if (!_latestClassification || !_latestSettings) return;
     const directory = !multiple && !selectEl.multiple && !bookJump && !role
-        && diagnosticRole === 'stitch-picker' && selectEl.matches('.wbo-stitch-book-select[data-target-kind="worldbook"]')
+        && ((diagnosticRole === 'stitch-picker' && selectEl.matches('.wbo-stitch-book-select[data-target-kind="worldbook"]'))
+            || (diagnosticRole === 'entry-group' && selectEl.matches('#weg-book-select.weg-book-select') && selectEl.closest('.weg-modal-backdrop')))
         && typeof candidateSource === 'function' ? candidateSource : null;
     const makeOption = name => {
         const opt = document.createElement('option');

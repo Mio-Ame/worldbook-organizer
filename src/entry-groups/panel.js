@@ -48,7 +48,7 @@ import {
     showToast,
 } from './host.js';
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
-import { attachGroupedSelectControl, closeGroupedSelectControl } from '../native-filter.js';
+import { attachGroupedSelectControl, canVirtualizeGroupedSelect, closeGroupedSelectControl } from '../native-filter.js';
 import { flushHostScrollGuard } from '../scroll-guard.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from '../diag-trace.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
@@ -1379,7 +1379,11 @@ function wireShellEvents(modal) {
         const dirtyUids = getDirtyEditorUids();
         if (dirtyUids.length > 0) {
             if (bookSelect instanceof HTMLSelectElement) {
+                // WHY: dirty confirmation can reject the switch. Keep the old option and discard the tentative one.
                 bookSelect.value = _currentBook;
+                if (bookSelect.dataset.wboGroupedControl === '1') {
+                    for (const option of [...bookSelect.options]) if (!option.selected) option.remove();
+                }
             }
             _submodal = {
                 type: 'confirm-discard',
@@ -2332,16 +2336,16 @@ function renderModalContents() {
     const bookSelect = backdrop.querySelector('#weg-book-select');
     if (bookSelect instanceof HTMLSelectElement) {
         const names = getWorldNames();
-        if (names.length === 0) {
-            bookSelect.innerHTML = '<option value="">暂无可用世界书</option>';
-            bookSelect.disabled = true;
-        } else {
-            bookSelect.disabled = false;
-            bookSelect.innerHTML = names
-                .map((n) => `<option value="${esc(n)}"${n === _currentBook ? ' selected' : ''}>${esc(n)}</option>`)
-                .join('');
-        }
-        attachGroupedSelectControl(bookSelect, { collapseCharByDefault: false, diagnosticRole: 'entry-group' });
+        const current = names.includes(_currentBook) ? _currentBook : names[0];
+        const lightweight = canVirtualizeGroupedSelect();
+        const visible = lightweight && current ? [current] : names;
+        bookSelect.disabled = !names.length;
+        bookSelect.innerHTML = names.length ? visible
+            .map(n => '<option value="' + esc(n) + '"' + (n === current ? ' selected' : '') + '>' + esc(n) + '</option>').join('')
+            : '<option value="">暂无可用世界书</option>';
+        attachGroupedSelectControl(bookSelect, {
+            collapseCharByDefault: false, diagnosticRole: 'entry-group', candidateSource: getWorldNames,
+        });
     }
 
     renderBodyAndFooterOnly();
