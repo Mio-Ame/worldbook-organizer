@@ -43,7 +43,7 @@ import {
 } from './core.js';
 import { showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
-import { detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
+import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
@@ -247,6 +247,11 @@ function bindSettingControlListeners(container) {
                 const val = btn.getAttribute('data-setting-seg-val') ?? '';
                 const { settings } = _callbacks.getState();
                 if (String(settings[key] ?? '') === val) return;
+                const modeOnly = key === 'dropdownGroupFilterMode';
+                if (modeOnly) {
+                    closeAllOpenWorldDropdowns();
+                    clearPendingSearchTimers();
+                }
                 settings[key] = val;
                 group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
                     const active = item === btn;
@@ -255,7 +260,7 @@ function bindSettingControlListeners(container) {
                 });
                 syncSegmentedTracks(group);
                 group.dispatchEvent(new Event('change', { bubbles: true }));
-                await _callbacks.onMutation({ save: true });
+                await _callbacks.onMutation({ save: true, modeOnly });
             });
         });
     });

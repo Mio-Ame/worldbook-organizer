@@ -52,6 +52,7 @@ import {
 } from './src/host.js';
 import {
     applyAllNativeWorldFilters,
+    applyDropdownModeChange,
     getDetachedWorldNames,
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
@@ -177,7 +178,11 @@ function checkCharacterBindings(snapshot, characters, cache) {
 }
 
 function isPureGlobalActivation() {
-    if (!consumePrimaryGlobalChange() || !_classification || !_classificationInputs?.names
+    return consumePrimaryGlobalChange() && classificationInputsUnchanged();
+}
+
+function classificationInputsUnchanged() {
+    if (!_classification || !_classificationInputs?.names
         || !isWorldListAuthoritative()) return false;
     try {
         const names = readAuthoritativeWorldNames();
@@ -1030,8 +1035,20 @@ async function init() {
             bindingMap: _bindingMap,
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
-        onMutation: async ({ save = true, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
+        onMutation: async ({ save = true, modeOnly = false, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             invalidatePrimaryGlobalChange();
+            if (modeOnly) {
+                if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);
+                clearTimeout(_toggleTimer);
+                _toggleFrame = _toggleTimer = null;
+                if (classificationInputsUnchanged()) {
+                    clearTimeout(_deferredSaveTimer);
+                    _deferredSaveTimer = null;
+                    if (save) saveSettings();
+                    applyDropdownModeChange(_classification, getSettings());
+                    return;
+                }
+            }
             if (uiOnly) {
                 if (_autoScanSignal && getSettings().autoScanNewCharacters === false) cancelBackgroundScan();
                 if (save) saveSettings();

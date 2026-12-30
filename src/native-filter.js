@@ -572,6 +572,7 @@ function isEditorSelectTriggerTarget(t) {
 let _lastGlobalSignatures = new WeakMap();
 
 let _lastEditorSignature = null;
+const inlineEditorTriggers = new WeakSet();
 let editorStructurePending = false;
 let lastEditingOption = null;
 let pendingEditorTitle = false;
@@ -1692,6 +1693,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     // On native mobile `<select>` (iOS Safari / iPadOS / TauriTavern iOS / Android where Select2 is skipped),
     // system menus cannot filter or collapse groups. Mount a sleek grouped picker trigger when >= 2 sections exist!
     // Option text must stay the real file name for host lookups, so titled books need our picker.
+    if (!hasSelect2 && (useOptgroups || needsTitledPicker)) inlineEditorTriggers.add(selectEl);
+    else inlineEditorTriggers.delete(selectEl);
     syncMobileEditorTrigger(selectEl, Boolean(!hasSelect2 && (useOptgroups || needsTitledPicker || isExternalDropdownGroupMode(settings))));
     syncMobileEditorTriggerLabel();
     return true;
@@ -2070,6 +2073,28 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
         refreshForeignGroupingIfNeeded();
     }
+}
+
+// WHY: the editor's trigger is needed immediately even when its option tree can wait.
+export function applyDropdownModeChange(classification, settings) {
+    const select = document.getElementById('world_editor_select');
+    const external = isExternalDropdownGroupMode(settings);
+    const other = { ...settings, dropdownGroupFilterMode: external ? 'inline' : 'external' };
+    const unchanged = ['editor','global'].every(scope => {
+        const effective = state => {
+            const { hidden, reveal } = selectorVisibility(state, scope);
+            return reveal ? new Set() : hidden;
+        };
+        const a = effective(settings), b = effective(other);
+        return a.size === b.size && [...a].every(id => b.has(id));
+    });
+    if (select) {
+        const jq = globalThis.jQuery?.(select);
+        const native = !jq?.data?.('select2') && !select.classList.contains('select2-hidden-accessible');
+        syncMobileEditorTrigger(select, native && (external || inlineEditorTriggers.has(select)));
+        syncMobileEditorTriggerLabel();
+    }
+    applyAllNativeWorldFilters(classification, settings, { deferClosedEditor: unchanged });
 }
 
 // Only the open picker needs its backing select before the next paint.
