@@ -299,9 +299,10 @@
 
 }
 
-@media (max-width: 420px) {
-    /* WHY: the full "25 / page" label and the full 管理分组 label leave a short pager row on
-       small phones; narrow the arrow cells so all four keep hitting inside the pager. */
+@media (max-width: 480px) {
+    /* WHY: narrow & large phones (360-440px) leave ~340-390px inside the drawer; keep compact
+       17px arrows and tight 4px gaps through 480px so the page-size + entry controls stay on one
+       row beside the pager instead of wrapping into an orphan line at 421-440px (R63). */
     #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
         gap: 1px !important;
     }
@@ -311,6 +312,14 @@
         inline-size: 17px;
         min-inline-size: 17px;
         max-inline-size: 17px;
+    }
+
+    #WorldInfo #world_info_pagination .weg-native-page-size {
+        gap: 4px;
+    }
+
+    #WorldInfo #weg-native-entry-controls {
+        gap: 4px !important;
     }
 }
 

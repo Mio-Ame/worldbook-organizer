@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { installMockNativeFilterDom } from './core-prelude.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('native entry controls wait for and stay beside the native page-size selector', async () => {
@@ -144,4 +145,79 @@ test('desktop native WorldInfo toolbar prevents pagination compression and keeps
         'search input overrides legacy 1024px lock and absorbs horizontal compression',
     );
     assert.doesNotMatch(rowBlock, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, 'zero hardcoded colors in 1100px block');
+});
+
+test('R16 D-2: 360/390/420/421/440px narrow-phone branch avoids orphan wrap and preserves both mount points', async () => {
+    const nativeCss = read('src/entry-groups/native-view.css');
+    const respCss = read('styles/60-responsive-media.css');
+
+    // Compact 17px arrow + tight gap branch extends through 480px so 421px and 440px do not jump to 22px arrows
+    const narrowMatch = nativeCss.match(/@media \(max-width: 480px\) \{([\s\S]*?)\n\}/);
+    assert.ok(narrowMatch, 'compact narrow-phone branch covers 360-440px via max-width: 480px');
+    assert.match(narrowMatch[1], /inline-size:\s*17px;/);
+    assert.match(narrowMatch[1], /\.weg-native-page-size\s*\{[^}]*gap:\s*4px;/);
+    assert.match(narrowMatch[1], /#weg-native-entry-controls\s*\{[^}]*gap:\s*4px !important;/);
+
+    // Mobile main search input keeps 16px specificity above 10-base-window.css without blanket-forcing all inputs
+    assert.match(respCss, /#wbo-mgr-search-input\.wbo-search-input[\s\S]*?font-size:\s*16px\s*!important/);
+
+    // Verify both mount points (size-changer vs before-list when pagination is absent) across 360/390/420/421/440px
+    const prevST = globalThis.SillyTavern;
+    const settings = {
+        entryGroupsEnabled: true,
+        worldbook_entry_groups: { nativeEnabled: true, nativeActive: true, showNativeButton: true },
+    };
+    globalThis.SillyTavern = {
+        getContext: () => ({
+            extensionSettings: {
+                worldbook_organizer: settings,
+                worldbook_entry_groups: settings.worldbook_entry_groups,
+            },
+        }),
+    };
+    try {
+        const { syncNativeEntryPoint, removeNativeEntryPoint } = await import('../src/entry-groups/native-entry-point.js');
+        for (const width of [360, 390, 420, 421, 440]) {
+            const dom = installMockNativeFilterDom({ innerWidth: width, innerHeight: 844 });
+            try {
+                const sel = dom.doc.createElement('select');
+                sel.id = 'world_editor_select';
+                const opt = dom.doc.createElement('option');
+                opt.value = '1'; opt.textContent = 'Book'; opt.selected = true;
+                sel.appendChild(opt); sel.value = '1';
+
+                const wi = dom.doc.createElement('div');
+                wi.id = 'WorldInfo';
+                const list = dom.doc.createElement('div');
+                list.id = 'world_popup_entries_list';
+                wi.append(sel, list);
+                dom.doc.body.appendChild(wi);
+
+                // Mount point B: no pagination -> mounts directly before list (single node, no duplicate wrapper)
+                syncNativeEntryPoint({ openPanel: () => {}, setActive: () => {} });
+                const beforeCtrl = dom.doc.getElementById('weg-native-entry-controls');
+                assert.ok(beforeCtrl, `before-list mount works at ${width}px`);
+                assert.equal(beforeCtrl.nextElementSibling, list, `before-list sits directly before list at ${width}px`);
+
+                // Mount point A: pagination with size-changer -> moves inside .paginationjs-size-changer
+                const pag = dom.doc.createElement('div');
+                pag.id = 'world_info_pagination';
+                const sc = dom.doc.createElement('div');
+                sc.className = 'paginationjs-size-changer';
+                sc.appendChild(dom.doc.createElement('select'));
+                pag.appendChild(sc);
+                list.before(pag);
+                syncNativeEntryPoint({ openPanel: () => {}, setActive: () => {} });
+                assert.equal(beforeCtrl.parentElement, sc, `size-changer mount moves controls into page-size row at ${width}px`);
+                assert.equal(sc.classList.contains('weg-native-page-size'), true, `page-size class applied at ${width}px`);
+                assert.equal(dom.doc.querySelectorAll('#weg-native-entry-controls').length, 1, `single entry-controls instance at ${width}px`);
+
+                removeNativeEntryPoint();
+            } finally {
+                dom.restore();
+            }
+        }
+    } finally {
+        globalThis.SillyTavern = prevST;
+    }
 });

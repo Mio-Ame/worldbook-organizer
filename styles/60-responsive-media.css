@@ -952,6 +952,7 @@
         margin-inline: 0 !important;
     }
 
+    body .wbo-modal.wbo-manager-modal .wbo-search-wrap > #wbo-mgr-search-input.wbo-search-input,
     .wbo-search-wrap > .wbo-search-input {
         padding-left: 0 !important;
         font-size: 16px !important;
