@@ -1,5 +1,6 @@
 /** Global worldbook combinations and host shortcuts. */
 
+import { writeGroupVisibility } from './core/group-visibility.js';
 import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
 import {
     _callbacks,
@@ -42,10 +43,8 @@ import {
     isCharBooksExcluded,
     moveGlobalPreset,
     promoteSectionToTop,
-    setCharBooksExcluded,
     SPECIAL_GROUPS,
     suggestGlobalComboName,
-    syncCharBooksVisibilityFromExclusions,
     upsertGlobalPreset,
 } from './core.js';
 import {
@@ -328,7 +327,7 @@ export function toggleCharacterBooks(onPaint) {
     const nextShown = !Boolean(settings.showCharBooks);
     // 这颗按钮是"角色世界书总开关"：显隐标志和两个下拉的排除列表必须一起改，
     // 否则只翻 showCharBooks 会出现"图标点亮了、下拉框里还是没角色书"的反向矛盾。
-    setCharBooksExcluded(settings, !nextShown);
+    if (!writeGroupVisibility(settings, { type: 'shared-character', scope: 'global', excluded: !nextShown }).changedScopes.length) return;
     if (!nextShown && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
         settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
     }
@@ -1771,16 +1770,7 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             if (!scopeKey) return;
             const cur = _callbacks.getState().settings;
             if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
-            const set = new Set(Array.isArray(cur[scopeKey]) ? cur[scopeKey] : []);
-            if (!cb.checked) set.add(groupId);
-            else set.delete(groupId);
-            cur[scopeKey] = [...set];
-            if (groupId === SPECIAL_GROUPS.CHARACTER) {
-                setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
-            } else {
-                // 与胶囊/预设同一口径：改完列表就把小人图标的显隐态推回来。
-                syncCharBooksVisibilityFromExclusions(cur);
-            }
+            if (!writeGroupVisibility(cur, { type: 'legacy-toggle', scope: scopeKey, id: groupId, excluded: !cb.checked }).changedScopes.length) return;
             await _callbacks.onMutation({ save: true });
         });
     });

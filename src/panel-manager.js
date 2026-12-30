@@ -1,4 +1,5 @@
 /** Worldbook manager window and event orchestration. */
+import { writeGroupVisibility } from './core/group-visibility.js';
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
 import { resetStitchSessionStore } from './stitch-draft.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
@@ -55,7 +56,6 @@ import {
     findUnscannedShallowCharacters,
     matchesSearch,
     moveSectionOrder,
-    setCharBooksExcluded,
     promoteSectionToTop,
     pushUndoSnapshot,
     reorderBookInGroup,
@@ -980,7 +980,7 @@ function openManagerModal() {
         }
         const { settings } = _callbacks.getState();
         // 总开关：排除列表一起改，否则小人图标按列表算，会和这个复选自相矛盾。
-        setCharBooksExcluded(settings, !cb.checked);
+        if (!writeGroupVisibility(settings, { type: 'shared-character', scope: 'global', excluded: !cb.checked }).changedScopes.length) return;
         if (!settings.showCharBooks && settings.activeFilterGroupId === SPECIAL_GROUPS.CHARACTER) {
             settings.activeFilterGroupId = SPECIAL_GROUPS.DEFAULT;
         }
@@ -1509,7 +1509,7 @@ function openManagerModal() {
                 if (hasAnyDirtyPreviewEditor() && !(await confirmDiscardDirtyPreviewEditors('显示角色书'))) return;
                 // 管理器里点"显示角色书"= 总开关：显隐 + 两个下拉的排除列表一起放开，
                 // 否则图标按排除列表算，会依旧是划掉的小人（自相矛盾）。
-                setCharBooksExcluded(settings, false);
+                if (!writeGroupVisibility(settings, { type: 'shared-character', scope: 'global', excluded: false }).changedScopes.length) break;
                 settings.charGroupCollapsed = false;
                 promoteSectionToTop(settings, SPECIAL_GROUPS.CHARACTER);
                 await _callbacks.onMutation({ save: true, charToggleOnly: true });

@@ -1,5 +1,6 @@
 /** Shared exclusion editor used by both Quick Hub exclusion entry points. */
-import { SPECIAL_GROUPS, getEffectiveHiddenGroupIds, setCharBooksExcluded, syncCharBooksVisibilityFromExclusions } from './core.js';
+import { writeGroupVisibility } from './core/group-visibility.js';
+import { SPECIAL_GROUPS, getEffectiveHiddenGroupIds } from './core.js';
 import { isDesktopAutoFocusAllowed } from './panel-window.js';
 
 function escapeHtml(value) {
@@ -97,24 +98,11 @@ export function mountQuickExcludeEditor(root, { sectionOptions, getSettings, onM
     };
     const toggleGroup = async (scope, gid) => {
         const settings = currentSettings();
-        if (scope === 'editorHiddenGroupIds' && settings.editorHiddenGroupsFollowGlobal === true) return;
-        const set = new Set(hiddenFor(settings, scope));
-        if (set.has(gid)) set.delete(gid); else set.add(gid);
-        settings[scope] = [...set];
-        if (gid === SPECIAL_GROUPS.CHARACTER) setCharBooksExcluded(settings, set.has(gid));
-        else syncCharBooksVisibilityFromExclusions(settings);
-        await save();
+        if (writeGroupVisibility(settings, { type: 'legacy-toggle', scope, id: gid }).changedScopes.length) await save();
     };
     const applyPreset = async (preset, scope) => {
         const settings = currentSettings();
-        if (scope === 'editorHiddenGroupIds' && settings.editorHiddenGroupsFollowGlobal === true) return;
-        const prev = new Set(hiddenFor(settings, scope));
-        if (preset === 'clear') settings[scope] = [];
-        else if (preset === 'select-all') settings[scope] = sections.map((sec) => sec.id);
-        else if (preset === 'invert') settings[scope] = sections.map((sec) => sec.id).filter((id) => !prev.has(id));
-        else if (preset === 'char-only') settings[scope] = [SPECIAL_GROUPS.CHARACTER];
-        if (['char-only', 'clear', 'select-all', 'invert'].includes(preset)) syncCharBooksVisibilityFromExclusions(settings);
-        await save();
+        if (writeGroupVisibility(settings, { type: preset, scope, ids: sections.map(s => s.id) }).changedScopes.length) await save();
     };
     root.addEventListener('click', async (event) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -122,8 +110,7 @@ export function mountQuickExcludeEditor(root, { sectionOptions, getSettings, onM
         if (tab) { activeScope = tab.getAttribute('data-qe-scope-tab') || 'globalHiddenGroupIds'; render(); return; }
         if (target?.closest('[data-qe-follow-switch]')) {
             const settings = currentSettings();
-            settings.editorHiddenGroupsFollowGlobal = settings.editorHiddenGroupsFollowGlobal !== true;
-            syncCharBooksVisibilityFromExclusions(settings);
+            writeGroupVisibility(settings, { type: 'follow', enabled: !settings.editorHiddenGroupsFollowGlobal });
             await save();
             return;
         }

@@ -1,3 +1,4 @@
+import { writeGroupVisibility } from './core/group-visibility.js';
 import {
     DEFAULT_LIQUID_BLUR,
     DEFAULT_LIQUID_OPACITY,
@@ -38,9 +39,7 @@ import {
     sanitizeWorldbookSuffix,
     getEffectiveHiddenGroupIds,
     isCharBooksExcluded,
-    setCharBooksExcluded,
     SPECIAL_GROUPS,
-    syncCharBooksVisibilityFromExclusions,
 } from './core.js';
 import { showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
@@ -198,7 +197,12 @@ function bindSettingControlListeners(container) {
             const key = el.getAttribute('data-setting');
             if (!key) return;
             const { settings } = _callbacks.getState();
-            settings[key] = el.checked;
+            if (key === 'editorHiddenGroupsFollowGlobal' || key === 'hideCharBooksByDefault') {
+                const edit = key === 'editorHiddenGroupsFollowGlobal' ? { type: 'follow', enabled: el.checked }
+                    : { type: 'shared-character', scope: 'global', excluded: el.checked };
+                if (!writeGroupVisibility(settings, edit).changedScopes.length) return;
+                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
+            } else settings[key] = el.checked;
             if (key === 'mainPanelGlass') {
                 syncAllOpenModalsTheme();
                 await _callbacks.onMutation({ save: true, uiOnly: true });
@@ -220,26 +224,6 @@ function bindSettingControlListeners(container) {
                 }
                 await _callbacks?.onMutation({ save: true, uiOnly: true });
                 return;
-            }
-            if (key === 'editorHiddenGroupsFollowGlobal') {
-                syncCharBooksVisibilityFromExclusions(settings);
-                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
-            }
-            if (key === 'hideCharBooksByDefault') {
-                const hiddenListKeys = settings.editorHiddenGroupsFollowGlobal === true ? ['globalHiddenGroupIds'] : ['globalHiddenGroupIds', 'editorHiddenGroupIds'];
-                for (const listKey of hiddenListKeys) {
-                    const curList = Array.isArray(settings[listKey]) ? [...settings[listKey]] : [];
-                    if (el.checked) {
-                        if (!curList.includes(SPECIAL_GROUPS.CHARACTER)) curList.unshift(SPECIAL_GROUPS.CHARACTER);
-                    } else {
-                        const idx = curList.indexOf(SPECIAL_GROUPS.CHARACTER);
-                        if (idx >= 0) curList.splice(idx, 1);
-                    }
-                    settings[listKey] = curList;
-                }
-                // 列表是唯一口径：显隐标志由它推出来（小人图标读同一份判定）。
-                syncCharBooksVisibilityFromExclusions(settings);
-                container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
             }
             if (QUICK_ACTION_UI_ONLY_KEYS.has(key)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true, quickActionsOnly: true });
@@ -1346,15 +1330,7 @@ function openSettingsModal() {
                     if (!targetKey || !gid) return;
                     const cur = _callbacks.getState().settings;
                     if (targetKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
-                    const set = new Set(getEffectiveHiddenGroupIds(cur, targetKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
-                    if (set.has(gid)) set.delete(gid);
-                    else set.add(gid);
-                    cur[targetKey] = [...set];
-                    if (gid === SPECIAL_GROUPS.CHARACTER) {
-                        setCharBooksExcluded(cur, set.has(SPECIAL_GROUPS.CHARACTER));
-                    } else {
-                        syncCharBooksVisibilityFromExclusions(cur);
-                    }
+                    if (!writeGroupVisibility(cur, { type: 'legacy-toggle', scope: targetKey, id: gid }).changedScopes.length) return;
                     syncExcludeChips();
                     await _callbacks.onMutation({ save: true });
                 });
@@ -1367,17 +1343,7 @@ function openSettingsModal() {
                     if (!preset || !scopeKey) return;
                     const cur = _callbacks.getState().settings;
                     if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
-                    if (preset === 'clear') {
-                        cur[scopeKey] = [];
-                    } else if (preset === 'select-all') {
-                        cur[scopeKey] = sectionOptions.map((s) => s.id);
-                    } else if (preset === 'invert') {
-                        const prev = new Set(getEffectiveHiddenGroupIds(cur, scopeKey === 'globalHiddenGroupIds' ? 'global' : 'editor'));
-                        cur[scopeKey] = sectionOptions.map((s) => s.id).filter((id) => !prev.has(id));
-                    } else if (preset === 'char-only') {
-                        cur[scopeKey] = [SPECIAL_GROUPS.CHARACTER];
-                    }
-                    syncCharBooksVisibilityFromExclusions(cur);
+                    if (!writeGroupVisibility(cur, { type: preset, scope: scopeKey, ids: sectionOptions.map(s => s.id) }).changedScopes.length) return;
                     syncExcludeChips();
                     await _callbacks.onMutation({ save: true });
                 });

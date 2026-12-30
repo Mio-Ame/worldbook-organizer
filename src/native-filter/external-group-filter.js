@@ -2,6 +2,7 @@
  * R12 Wave 2A (C1): External front-mounted dropdown group filter mode
  * with zero `<option>` trimming and Select2 / mobile-picker front-end short-circuiting.
  */
+import { writeGroupVisibility } from '../core/group-visibility.js';
 import { GLOBALS_LABEL, groupLabel } from '../worldbook-labels.js';
 import {
     SPECIAL_GROUPS,
@@ -428,15 +429,10 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     const commitHidden = next => {
         if (follows()) return;
         const settings = _latestSettings;
-        const previous = new Set(getEffectiveHiddenGroupIds(settings, role));
-        if (previous.size === next.size && [...next].every(id => previous.has(id))) return;
-        settings[role === 'global' ? 'globalHiddenGroupIds' : 'editorHiddenGroupIds'] = [...next];
-        const scopes = role === 'global' && settings.editorHiddenGroupsFollowGlobal ? ['global', 'editor'] : [role];
-        for (const scope of scopes) {
-            const key = groupKey(scope);
-            const id = scope === role ? activeGid : settings[key];
-            if (next.has(id) && !previous.has(id)) settings[key] = SPECIAL_GROUPS.ALL;
-        }
+        const { changedScopes: scopes } = writeGroupVisibility(settings, {
+            type: 'replace', scope: role, ids: next, active: { [role]: activeGid },
+        });
+        if (!scopes.length) return;
         invalidateMatcherContextMicro();
         onVisibilityChanged?.(_latestClassification, settings);
         ({ gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, settings));
