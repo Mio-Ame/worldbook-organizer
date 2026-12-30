@@ -228,7 +228,9 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-outline'), '__all__ renders outline funnel SVG');
         assert.equal(globalTrigger.querySelector('.wbo-ext-group-text')?.textContent, '全部');
         globalTrigger.click();
-        assert.ok(dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"] .wbo-ext-group-color-dot'), 'custom group renders 6px swatch dot');
+        assert.equal(dom.doc.querySelector('.wbo-ext-group-popover .wbo-ext-group-color-dot'), null, 'R16 D-1: no color swatch dots in external group list');
+        assert.equal(dom.doc.querySelector('.wbo-ext-group-popover .wbo-ext-group-opt-check'), null, 'R16 D-1: no checkmark slot in external group list');
+        assert.equal(dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="__all__"]')?.getAttribute('aria-selected'), 'true', 'active option preserves aria-selected');
         dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"]').click();
         assert.equal(globalTrigger.classList.contains('is-filtered'), true, 're-selecting grp_3 restores .is-filtered state');
         assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-filled'), 'filtered state renders filled funnel SVG');
@@ -484,7 +486,7 @@ test('R14 D1 visual contract: no corner dot, top-aligned fallback, editor width 
     assert.match(css, /\.wbo-modal\.wbo-ext-group-popover\s*\{[^}]*max-height:\s*min\(60vh, 420px/, 'popover clamps max-height to min(60vh, 420px)');
     assert.match(css, /\.wbo-ext-group-opt\s*\{[^}]*min-height:\s*38px/, 'option rows use compact 38px height');
     assert.match(css, /\.wbo-ext-group-opt-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/, 'counts use tabular-nums right alignment');
-    assert.match(css, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*transparent\s*!important/, 'active option drops harsh 1px solid border');
+    assert.match(css, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*color-mix\(/, 'R16 D-1: active option uses soft 1px subtle border alongside 3px left bar');
 });
 
 test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section title, split quick actions, shared tokens, and mobile 16px search', async () => {
@@ -560,6 +562,12 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
     assert.match(baseCss, /--wbo-ctl-btn-active-bg:\s*rgba\(255,\s*255,\s*255,\s*0\.22\)/);
     assert.match(baseCss, /\.wbo-mini-switch,\s*\.wbo-qe-switch-track\s*\{/);
     assert.match(baseCss, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*box-shadow:\s*inset 3px 0 0 var\(--wbo-ctl-active-bar\)\s*!important/);
+    assert.match(baseCss, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*color-mix\(/);
+    assert.doesNotMatch(baseCss, /\.wbo-ext-group-trigger\s*\{[^}]*opacity:\s*0\.72/);
+    assert.doesNotMatch(baseCss, /\.wbo-ext-group-trigger\.is-filtered\s*\{[^}]*inset 0 0 0 1\.5px/);
+    assert.doesNotMatch(baseCss, /\.wbo-ext-group-opt-check\s*\{/);
+    assert.doesNotMatch(baseCss, /\.wbo-ext-group-color-dot\s*\{/);
+    assert.match(baseCss, /@media\s*\(pointer:\s*coarse\)[\s\S]*?\.wbo-ext-group-trigger\.is-editor\s*\{[^}]*min-height:\s*36px\s*!important/);
     assert.match(respCss, /\.wbo-search-wrap\s*>\s*\.wbo-search-input\s*\{[^}]*font-size:\s*16px\s*!important/);
     assert.doesNotMatch(respCss, /--SmartThemeQuoteColor/);
     assert.doesNotMatch(qhubCss, /--SmartThemeQuoteColor/);
