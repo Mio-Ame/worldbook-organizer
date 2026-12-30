@@ -2809,8 +2809,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // Native entry actions (移动 / 复制) build their target list from the <select>s. Restore hidden
         // options as soon as the native entry panel opens, and again right before any click inside it,
         // so the target list is complete without the user doing anything special.
-        if (!globalThis.window.__wboNativeEntryRestoreBound) {
-            globalThis.window.__wboNativeEntryRestoreBound = true;
+        { // startNativeObservers aborts the previous lifecycle before binding.
             const restoreForNative = (stage) => {
                 try {
                     if (restoreAllDetachedOptions()) pushDiagTrace('native-entry:options-restored@' + stage);
@@ -2915,7 +2914,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     }
                 });
                 try { deltaObserver.observe(document.body, { childList: true, subtree: false }); } catch { /* ignore */ }
-                setTimeout(() => { try { deltaObserver.disconnect(); } catch { /* ignore */ } }, 600);
+                const deltaTimer = setTimeout(() => { try { deltaObserver.disconnect(); } catch { /* ignore */ } }, 600);
                 // Row-level re-render counter. Also created only here: one action click, one observer,
                 // disconnected after the window closes.
                 const listWatch = { childList: 0, added: 0, removed: 0, attributes: 0 };
@@ -2944,7 +2943,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                         return hit ? `${hit.tagName.toLowerCase()}.${String(hit.className || '').slice(0, 24)}` : 'none';
                     } catch { return 'none'; }
                 })();
-                setTimeout(() => {
+                const snapshotTimer = setTimeout(() => {
                     // A timer may outlive the document (tests, page unload): never let it throw.
                     if (typeof document === 'undefined') return;
                     try {
@@ -3005,7 +3004,15 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 }, 500);
                 // 1s settle window: the host may react late (a picker opens, a confirm dialog appears,
                 // a toast lands). Only then can "silently ignored" be told from "slow".
+                const cancelProbe = () => {
+                    clearTimeout(deltaTimer);
+                    clearTimeout(snapshotTimer);
+                    clearTimeout(settleTimer);
+                    deltaObserver.disconnect();
+                    listObserver?.disconnect();
+                };
                 const settleTimer = setTimeout(() => {
+                    signal.removeEventListener('abort', cancelProbe);
                     if (typeof document === 'undefined') return;
                     try {
                         const entry = _diag.nativeActions[_diag.nativeActions.length - 1];
@@ -3035,21 +3042,26 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                         try { listObserver?.disconnect(); } catch { /* ignore */ }
                     }
                 }, 1000);
+                signal.addEventListener('abort', cancelProbe, { once: true });
                 if (typeof settleTimer?.unref === 'function') settleTimer.unref();
             }, { capture: true, signal });
             const popupWatcher = new MutationObserver(() => {
                 const popup = document.getElementById('world_popup');
-                if (!popup || popup.style.display === 'none') return;
+                if (!popup || popup.style.display === 'none') {
+                    listObserver?.disconnect();
+                    listObserver = null;
+                    return;
+                }
                 restoreForNative('popup-open');
                 // Snapshot while the editor is visible: by the time the report is exported the popup
                 // is usually closed and every measurement would read zero.
-                if (isDiagnosticSnapshotEnabled()) snapshotNativeEntryState('popup-open');
+                if (isDiagnosticSnapshotEnabled()) { ensureListObserver(); snapshotNativeEntryState('popup-open'); }
             });
             const attachPopupWatcher = () => {
                 const popup = document.getElementById('world_popup');
                 if (popup) popupWatcher.observe(popup, { attributes: true, attributeFilter: ['style', 'class'] });
             };
-            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attachPopupWatcher, { once: true });
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attachPopupWatcher, { once: true, signal });
             else attachPopupWatcher();
             // Row-level changes (expand an entry, re-render, delete) also refresh the snapshot, throttled
             // so a long session cannot flood the buffer.
@@ -3093,16 +3105,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 if (!list) return;
                 listObserver = new MutationObserver(throttledSnapshot);
                 listObserver.observe(list, { childList: true, subtree: true });
-                throttledSnapshot();
             };
-            globalThis.window.__wboEnsureListObserver = ensureListObserver;
             // WHY: Reset guard and disconnect popupWatcher/listObserver when lifecycle aborts so
             // disable -> re-enable restores native entry action handling and leaks zero observers.
             signal.addEventListener('abort', () => {
                 try { popupWatcher.disconnect(); } catch { /* ignore */ }
                 try { listObserver?.disconnect(); } catch { /* ignore */ }
                 listObserver = null;
-                globalThis.window.__wboNativeEntryRestoreBound = false;
             }, { once: true });
         }
         document.addEventListener('keydown', logKey, { capture: true, signal });

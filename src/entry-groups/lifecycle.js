@@ -69,9 +69,10 @@ let _onWboDeleted = null;
 let _onWboEntriesUpdated = null;
 let _onWegOpenPanel = null;
 
+export { readDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
+
 function setEntryGroupsActive(active) {
     const value = Boolean(active);
-    globalThis.__WBO_ENTRY_GROUPS_ACTIVE__ = value;
     if (typeof document !== 'undefined' && document.documentElement) {
         if (value) document.documentElement.setAttribute('data-wbo-entry-groups', 'active');
         else document.documentElement.removeAttribute('data-wbo-entry-groups');

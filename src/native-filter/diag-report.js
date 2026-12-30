@@ -11,7 +11,7 @@ import { getActiveGlobalWorldSet, getPowerUserSettings, isTauriTavern } from '..
 import { isPhoneLike } from '../core/env.js';
 import { collectNativeEntryDiagnostics, collectPickerBoxStats, collectStrayWboNodes, describePickerBoxStats, describeRenderTakeover, detectDiagnosticEnv, diagConsistencyCheck, gestureSummary, readRenderTakeover, sanitizeDiagText } from './diagnostics.js';
 import { readForeignBookJumpDiagnostics } from './foreign-book-jump.js';
-import { readDatabaseAutoGroupingDiagnostic } from '../entry-groups/database-auto-group-runtime.js';
+import { getEntryGroupingApi } from '../entry-groups/loader.js';
 import { clearDropdownMaterialCache, readDropdownBackground, readDropdownToolbar } from './bar-mount.js';
 import { sampleFoldIcon } from './fold-control.js';
 import { noteModalGeometry, readDiagStats, readStartupMarks, readStorageFootprint } from '../core/diag-stats.js';
@@ -206,7 +206,7 @@ export function buildDiagnosticReport(mode = 'env') {
                 at: Date.now(),
             }
             : null;
-        const databaseAutoGrouping = readDatabaseAutoGroupingDiagnostic();
+        const databaseAutoGrouping = getEntryGroupingApi()?.lifecycle?.readDatabaseAutoGroupingDiagnostic?.() ?? null;
         return JSON.stringify({
             env,
             foreignBookJump,

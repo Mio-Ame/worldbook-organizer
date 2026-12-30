@@ -329,15 +329,14 @@ test('entry-groups active coexistence flag follows start and stop lifecycle', as
     try {
         lifecycle = await import('../src/entry-groups/lifecycle.js');
         await lifecycle.startEntryGrouping('test');
-        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, true);
+        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, prevFlag);
         assert.equal(document.documentElement.getAttribute('data-wbo-entry-groups'), 'active');
         lifecycle.stopEntryGrouping();
-        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, false);
+        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, prevFlag);
         assert.equal(document.documentElement.hasAttribute('data-wbo-entry-groups'), false);
         document.documentElement.setAttribute('data-wbo-entry-groups', 'active');
-        globalThis.__WBO_ENTRY_GROUPS_ACTIVE__ = true;
         lifecycle.stopEntryGrouping();
-        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, false);
+        assert.equal(globalThis.__WBO_ENTRY_GROUPS_ACTIVE__, prevFlag);
         assert.equal(document.documentElement.hasAttribute('data-wbo-entry-groups'), false);
     } finally {
         try { lifecycle?.stopEntryGrouping(); } catch { /* ignore */ }
@@ -363,7 +362,7 @@ test('new database maintenance entry points remain lazy and confined to settings
     assert.doesNotMatch(detect, /^\s*import\s/m);
     assert.match(detect, /export function isDedicatedDatabaseWorldbookPayload\(payload\)/);
     const lifecycle = read('src/entry-groups/lifecycle.js');
-    assert.match(lifecycle, /__WBO_ENTRY_GROUPS_ACTIVE__ = value/);
+    assert.doesNotMatch(lifecycle, /__WBO_ENTRY_GROUPS_ACTIVE__/);
     assert.match(lifecycle, /data-wbo-entry-groups', 'active'/);
     assert.match(lifecycle, /document\.documentElement\.removeAttribute\('data-wbo-entry-groups'\)/);
 });

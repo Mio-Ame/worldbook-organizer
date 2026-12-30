@@ -1,3 +1,4 @@
+import { readBookDrag, endBookDrag } from './book-drag-session.js';
 import { renderTriggerModeSegmented, syncSegmentedTracks, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
  * Independent Dual-Pane Worldbook / Preset Stitch Workbench (`src/panel-stitch.js`).
@@ -7486,7 +7487,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         });
 
         const isInternalBookDrag = (ev) => {
-            if (globalThis.__wboInternalBookDrag?.bookNames?.length) return true;
+            if (readBookDrag(document)?.length) return true;
             const types = [...(ev.dataTransfer?.types || [])];
             return types.includes('application/x-wbo-books') || types.includes('text/plain');
         };
@@ -7517,14 +7518,14 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     if (Array.isArray(parsed)) draggedBooks = parsed.map((x) => String(x ?? '').trim()).filter(Boolean);
                 } catch { /* ignore */ }
             }
-            if (draggedBooks.length === 0 && Array.isArray(globalThis.__wboInternalBookDrag?.bookNames)) {
-                draggedBooks = globalThis.__wboInternalBookDrag.bookNames.map((x) => String(x ?? '').trim()).filter(Boolean);
+            if (draggedBooks.length === 0 && Array.isArray(readBookDrag(document))) {
+                draggedBooks = readBookDrag(document).map((x) => String(x ?? '').trim()).filter(Boolean);
             }
             if (draggedBooks.length === 0 && dt?.getData) {
                 const plain = dt.getData('text/plain') || '';
                 draggedBooks = plain.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
             }
-            try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+            endBookDrag(document);
             const validSet = new Set(allWorldNames());
             const matched = draggedBooks.filter((n) => validSet.has(n));
             if (matched.length === 0) return;

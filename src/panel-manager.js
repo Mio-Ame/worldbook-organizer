@@ -1,4 +1,5 @@
 /** Worldbook manager window and event orchestration. */
+import { beginBookDrag, endBookDrag } from './book-drag-session.js';
 import { writeGroupVisibility } from './core/group-visibility.js';
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
 import { resetStitchSessionStore } from './stitch-draft.js';
@@ -1016,11 +1017,11 @@ function openManagerModal() {
             try { _hostDragGuardCleanup(); } catch { /* ignore */ }
             _hostDragGuardCleanup = null;
         }
-        try { globalThis.__wboInternalBookDrag = null; } catch { /* ignore */ }
+        endBookDrag(document);
     };
     const installHostDragGuard = (bookNames, sourceGroupId) => {
         removeHostDragGuard();
-        try { globalThis.__wboInternalBookDrag = { bookNames: [...bookNames], sourceGroupId }; } catch { /* ignore */ }
+        beginBookDrag(document, bookNames);
         // Block SillyTavern's document/window file-drop white overlay while dragging books between plugin modals
         const onHostDrag = (ev) => {
             const t = ev.target instanceof Element ? ev.target : null;
