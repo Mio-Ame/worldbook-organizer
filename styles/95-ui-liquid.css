@@ -679,7 +679,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 /* Layer 3 · Shared control primitives */
 :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid :is(
     button.wbo-btn, button.wbo-mode-chip, button.wbo-palette-chip, button.wbo-tab,
-    button.wbo-pill, button.wbo-pill-expand-btn, button.wbo-tool-btn,
+    button.wbo-pill, button.wbo-pill-expand-btn, button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
     button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chip-btn,
     button.wbo-stitch-seg-btn, button.wbo-stitch-status-pill,
     button.wbo-stitch-switch, button.wbo-stitch-chrome-btn,
@@ -699,7 +699,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-btn:not([data-acc-save].is-dirty):not(.wbo-btn-primary):not(.wbo-btn-danger):not(.wbo-btn-danger-ghost),
     button.wbo-pill:not(.is-active),
     button.wbo-pill-expand-btn,
-    button.wbo-tool-btn,
+    button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
     button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
     button.wbo-acc-tool-btn,
     button.wbo-tok-pill:not(.is-active),
@@ -717,7 +717,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-btn:not([data-acc-save].is-dirty):not(.wbo-btn-primary):not(.wbo-btn-danger):not(.wbo-btn-danger-ghost),
     button.wbo-pill:not(.is-active),
     button.wbo-pill-expand-btn,
-    button.wbo-tool-btn,
+    button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
     button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
     button.wbo-acc-tool-btn
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,

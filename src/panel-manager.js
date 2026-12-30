@@ -659,47 +659,47 @@ function openManagerModal() {
                 </div>
             </div>
             <div class="wbo-mgr-header-tools">
-                <button type="button" class="wbo-tool-btn" data-header-tool="organize" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理">
+                <button type="button" class="wbo-tool-btn" data-header-tool="organize" data-action="open-ai-organize" title="本地一键整理 / AI 智能整理" data-wbo-surface="mgr-tool-btn">
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
                     <span>整理</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="选择全局书并保存为组合">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-combo-btn" data-header-tool="combo" data-action="open-combos-modal" title="选择全局书并保存为组合" data-wbo-surface="mgr-tool-btn">
                     <i class="fa-solid fa-bookmark"></i>
                     <span id="wbo-mgr-combo-label">组合</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色书">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-scan-btn" data-header-tool="scan" data-action="open-scan-modal" title="扫描角色书" data-wbo-surface="mgr-tool-btn">
                     <i class="fa-solid fa-arrows-rotate"></i>
                     <span id="wbo-mgr-scan-label">扫描</span>
                     <span id="wbo-mgr-scan-badge" class="wbo-tool-badge" hidden></span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-header-tool="dedup" data-action="open-dedup-modal" title="重复世界书检测与安全清理">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-dedup-btn" data-header-tool="dedup" data-action="open-dedup-modal" title="重复世界书检测与安全清理" data-wbo-surface="mgr-tool-btn">
                     <i class="fa-solid fa-copy"></i>
                     <span>去重</span>
                 </button>
-                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-header-tool="stitch" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台">
+                <button type="button" class="wbo-tool-btn" id="wbo-mgr-stitch-btn" data-header-tool="stitch" data-action="open-stitch-modal" title="世界书与预设双栏互缝工作台" data-wbo-surface="mgr-tool-btn">
                     <i class="fa-solid fa-code-compare"></i>
                     <span>缝合</span>
                 </button>
                 <div class="wbo-mgr-tools-menu-wrap">
-                    <button type="button" class="wbo-tool-btn wbo-mgr-tools-menu-trigger" data-action="toggle-manager-tools" title="打开工具菜单" aria-haspopup="menu" aria-controls="wbo-mgr-tools-menu" aria-expanded="false">
+                    <button type="button" class="wbo-tool-btn wbo-mgr-tools-menu-trigger" data-action="toggle-manager-tools" title="打开工具菜单" aria-haspopup="menu" aria-controls="wbo-mgr-tools-menu" aria-expanded="false" data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-wrench" aria-hidden="true"></i>
                         <span>工具</span>
                     </button>
                     <div class="wbo-mgr-tools-menu" id="wbo-mgr-tools-menu" role="menu" aria-label="工具" hidden>
                         <div class="wbo-mgr-tools-menu-items" id="wbo-mgr-tools-menu-items">
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>
                                 <span>导入</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-export-btn" data-manager-static-tool="export" data-action="start-batch-export" role="menuitem" title="进入批量勾选模式并导出选中的世界书">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-export-btn" data-manager-static-tool="export" data-action="start-batch-export" role="menuitem" title="进入批量勾选模式并导出选中的世界书" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-file-export" aria-hidden="true"></i>
                                 <span>导出</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-export-all-btn" data-manager-static-tool="export-all" data-action="export-all-worldbooks" role="menuitem" title="一键导出全部世界书（超限时自动分卷打包）">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-export-all-btn" data-manager-static-tool="export-all" data-action="export-all-worldbooks" role="menuitem" title="一键导出全部世界书（超限时自动分卷打包）" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
                                 <span>导出全部</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关" data-wbo-surface="mgr-tool-btn">
                                 ${wboIcon('bar-chart-3', 13)}
                                 <span>占用</span>
                             </button>
@@ -717,11 +717,11 @@ function openManagerModal() {
                     </button>
                 </div>
                 <div class="wbo-mgr-group-actions">
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-list-create-btn" data-action="create-group" title="新建自定义分组">
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-list-create-btn" data-action="create-group" title="新建自定义分组" data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-folder-plus"></i>
                         <span>新建分组</span>
                     </button>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-manage-groups-btn" data-action="open-manage-groups" title="集中查看、排序、合并或批量删除分组">
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-manage-groups-btn" data-action="open-manage-groups" title="集中查看、排序、合并或批量删除分组" data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-sliders"></i>
                         <span>管理分组</span>
                     </button>
@@ -733,11 +733,11 @@ function openManagerModal() {
                         <i class="fa-solid fa-magnifying-glass"></i>
                         <input type="search" class="wbo-search-input" id="wbo-mgr-search-input" value="${esc(_searchQuery)}" placeholder="搜索世界书 / 角色名..." autocomplete="off" spellcheck="false">
                     </div>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-entry-go-btn" data-action="run-inline-entry-search" title="按当前关键词搜索条目内容" hidden>
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-entry-go-btn" data-action="run-inline-entry-search" title="按当前关键词搜索条目内容" hidden data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-magnifying-glass"></i>
                         <span id="wbo-mgr-entry-go-label">搜索</span>
                     </button>
-                    <button type="button" class="wbo-tool-btn wbo-search-opts-btn" id="wbo-mgr-search-opts-btn" data-action="open-mgr-search-opts" title="设置搜索范围（世界书名 / 角色名 / 条目内容 / 空格多词）">
+                    <button type="button" class="wbo-tool-btn wbo-search-opts-btn" id="wbo-mgr-search-opts-btn" data-action="open-mgr-search-opts" title="设置搜索范围（世界书名 / 角色名 / 条目内容 / 空格多词）" data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-sliders"></i>
                     </button>
                 </div>
@@ -747,7 +747,7 @@ function openManagerModal() {
                         <span class="wbo-switch-track"></span>
                         <span id="wbo-mgr-char-label">角色书 0</span>
                     </label>
-                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除">
+                    <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除" data-wbo-surface="mgr-tool-btn">
                         <i class="fa-solid fa-list-check"></i>
                         <span>批量</span>
                     </button>

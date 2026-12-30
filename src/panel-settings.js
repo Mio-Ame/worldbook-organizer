@@ -799,9 +799,9 @@ function openSettingsModal() {
                         <div class="wbo-setting-inline-row">
                             <span>默认顺延后缀</span>
                             <div class="wbo-import-suffix-mode-group wbo-seg-track" role="group" aria-label="默认顺延后缀">
-                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="number" aria-pressed="true">数字 (1)</button>
-                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="date" aria-pressed="false">日期</button>
-                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="custom" aria-pressed="false">自定义</button>
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="number" aria-pressed="true" data-wbo-surface="mgr-tool-btn">数字 (1)</button>
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="date" aria-pressed="false" data-wbo-surface="mgr-tool-btn">日期</button>
+                                <button type="button" class="wbo-tool-btn wbo-import-suffix-mode-btn" data-import-suffix-mode="custom" aria-pressed="false" data-wbo-surface="mgr-tool-btn">自定义</button>
                             </div>
                         </div>
                         <div class="wbo-setting-inline-row" id="wbo-import-custom-suffix-row" hidden>
