@@ -1,4 +1,4 @@
-import { SPECIAL_GROUPS as G } from '../core/primitives.js';
+import { SPECIAL_GROUPS } from '../core/primitives.js';
 import { getEffectiveHiddenGroupIds } from '../core/settings.js';
 import { bookGroupLabel } from '../worldbook-labels.js';
 
@@ -9,9 +9,9 @@ export function editorLeading(select, fallback, byName, view, mounted, settings,
     const meta = byName.get(name);
     const character = book => !!avatar && settings.pinCurrentChatCharBookInEditor !== false
         && book?.charOwners?.some(owner => owner.avatar === avatar);
-    const gid = meta?.groupId || G.UNGROUPED;
-    const same = view === G.ALL ? !getEffectiveHiddenGroupIds(settings,'editor').includes(gid)
-        : view === G.PINNED ? (meta?.isPinned || settings.pinnedBooks?.includes(name)) : view === gid;
+    const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
+    const same = view === SPECIAL_GROUPS.ALL ? !getEffectiveHiddenGroupIds(settings,'editor').includes(gid)
+        : view === SPECIAL_GROUPS.PINNED ? (meta?.isPinned || settings.pinnedBooks?.includes(name)) : view === gid;
     const cross = meta && !same && !mounted.has(name) && !character(meta) ? name : null;
     return { name, cross, character, origin: cross ? bookGroupLabel(meta) : '' };
 }
