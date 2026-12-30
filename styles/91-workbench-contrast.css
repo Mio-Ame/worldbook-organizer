@@ -104,7 +104,7 @@
     --wbo-st-tray: color-mix(in srgb, var(--wbo-st-recess) 90%, transparent);
     --wbo-st-card-on: color-mix(in srgb, var(--wbo-st-card-surface) 92%, transparent);
     --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 84%, transparent);
-    --wbo-st-accent-tone: var(--SmartThemeQuoteColor, var(--wbo-accent, var(--wbo-fg)));
+    --wbo-st-accent-tone: var(--wbo-ctl-active-bar, var(--wbo-accent, var(--wbo-fg)));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-surface, #ffffff);
     --wbo-st-switch-on: var(--wbo-st-accent-tone);

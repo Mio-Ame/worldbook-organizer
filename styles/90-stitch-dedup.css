@@ -214,7 +214,7 @@
     --wbo-st-canvas: var(--wbo-modal-host-bg, var(--wbo-bg));
     --wbo-st-card-on: var(--wbo-modal-host-bg, var(--wbo-surface, var(--wbo-bg)));
     --wbo-st-card-off: var(--wbo-bg-elevated);
-    --wbo-st-accent-tone: var(--SmartThemeQuoteColor, var(--wbo-accent, var(--wbo-fg)));
+    --wbo-st-accent-tone: var(--wbo-ctl-active-bar, var(--wbo-accent, var(--wbo-fg)));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
     --wbo-st-switch-on: var(--wbo-st-accent-tone);

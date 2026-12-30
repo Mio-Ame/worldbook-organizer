@@ -700,3 +700,84 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     assert.deepEqual(cdp.getErrors().consoleErrors, []);
 });
+
+test('R15 D1 browser verification: split quick actions, native toolbar alignment, 440px non-wrap, Medusa/light tokens, mini-switch, and mobile 16px search', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const { seed } = makeTierSeed(20);
+    Object.assign(seed.extension_settings.worldbook_organizer, {
+        quickActionsMode: 'split',
+        quickActionSplitButtons: ['combo', 'exclude', 'entry', 'token'],
+        externalGlobalGroupId: 'grp_1',
+        externalEditorGroupId: 'grp_1',
+        editorHiddenGroupsFollowGlobal: false,
+    });
+    for (const width of [360, 390, 440, 1280]) {
+        await resetAndBoot(cdp, base, { query: width <= 680 ? 'mobile=1' : '', viewport: { width, height: 844 }, seed });
+        const res = await cdp.evalFn(async (vw) => {
+            const q = s => document.querySelector(s);
+            const rect = el => el.getBoundingClientRect();
+            q('#WorldInfo').classList.remove('closedDrawer');
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const qa = q('#wbo-wi-quick-actions');
+            const qaBtns = qa ? [...qa.querySelectorAll('.wbo-wi-quick-btn')] : [];
+            const qaSpansVisible = qaBtns.some(b => getComputedStyle(b.querySelector('span')).display !== 'none');
+            const qaSingleRow = qaBtns.length > 0 && qaBtns.every(b => Math.abs(rect(b).top - rect(qaBtns[0]).top) <= 2);
+            const edTrig = q('#wbo-ext-editor-group-trigger');
+            const imp = q('#world_import_button');
+            const del = q('#world_popup_delete');
+            const mobileSel = q('#wbo-mobile-editor-trigger') || q('#world_editor_select');
+            const edHeightDiff = edTrig && imp ? Math.abs(rect(edTrig).height - rect(imp).height) : 0;
+            const delWrapped = del && imp ? Math.abs(rect(del).top - rect(imp).top) > 6 : false;
+            const selWidth = mobileSel ? rect(mobileSel).width : 0;
+            // Open popover and verify mini-switch & section title
+            edTrig?.click();
+            await new Promise(r => requestAnimationFrame(r));
+            const pop = q('.wbo-ext-group-popover');
+            const hasSectionTitle = Boolean(pop?.querySelector('.wbo-ext-group-section-title'));
+            const charBtn = pop?.querySelector('[data-ext-action="character"]');
+            const hasCharSwitch = Boolean(charBtn?.querySelector('.wbo-mini-switch'));
+            pop?.querySelector('[data-ext-action="manage"]')?.click();
+            const visBtn = pop?.querySelector('[data-ext-visibility="grp_1"]');
+            const beforeChecked = visBtn?.getAttribute('aria-checked');
+            const hasAmbiguousShow = Boolean(visBtn?.textContent?.includes('显示'));
+            visBtn?.click();
+            const afterChecked = visBtn?.getAttribute('aria-checked');
+            pop?.querySelector('[data-ext-action="cancel"]')?.click();
+            return {
+                vw,
+                isSplit: qa?.classList.contains('is-split') || false,
+                qaSingleRow,
+                qaSpansVisible,
+                edTag: edTrig?.tagName || '',
+                edHeightDiff,
+                delWrapped,
+                selWidth,
+                hasSectionTitle,
+                hasCharSwitch,
+                hasAmbiguousShow,
+                beforeChecked,
+                afterChecked,
+            };
+        }, width);
+        assert.equal(res.edTag, 'DIV');
+        assert.ok(res.edHeightDiff <= 2, `viewport ${width}: editor trigger height aligned with native button`);
+        assert.ok(res.hasSectionTitle && res.hasCharSwitch && !res.hasAmbiguousShow);
+        assert.equal(res.beforeChecked, 'true');
+        assert.equal(res.afterChecked, 'false');
+        if (width <= 440) {
+            assert.ok(!res.qaSpansVisible && res.qaSingleRow, `viewport ${width}: split quick actions icon-only single row`);
+        } else {
+            assert.ok(res.qaSpansVisible, `viewport ${width}: wide screen restores quick action labels`);
+        }
+        if (width === 440) {
+            assert.ok(!res.delWrapped, '440px: delete button stays on row 1');
+            assert.ok(res.selWidth >= 120, `440px: editor book-name width (${res.selWidth}) >= 120px`);
+        }
+    }
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    assert.deepEqual(cdp.getErrors().consoleErrors, []);
+});

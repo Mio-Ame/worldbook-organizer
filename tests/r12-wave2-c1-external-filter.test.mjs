@@ -200,7 +200,7 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.equal(globalTrigger.classList.contains('menu_button'), true, 'global trigger carries host menu_button class');
         assert.equal(globalTrigger.classList.contains('menu_button_icon'), true, 'global trigger carries host menu_button_icon class');
         assert.equal(editorTrigger.classList.contains('menu_button'), true, 'editor trigger carries host menu_button class');
-        assert.equal(editorTrigger.classList.contains('menu_button_icon'), true, 'editor trigger carries host menu_button_icon class');
+        assert.equal(editorTrigger.classList.contains('wbo-native-toolbar-btn'), true, 'editor trigger carries shared wbo-native-toolbar-btn class');
         assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon'), 'global trigger renders inline SVG icon');
         assert.equal(globalTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from global trigger');
         assert.equal(editorTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from editor trigger');
@@ -480,9 +480,91 @@ test('R14 D1 visual contract: no corner dot, top-aligned fallback, editor width 
     const css = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
     assert.doesNotMatch(css, /\.wbo-ext-group-dot\b/, 'corner dot CSS is removed');
     assert.match(css, /\.wbo-ext-global-host\s*>\s*\.wbo-ext-group-trigger[^{]*\{[^}]*align-self:\s*flex-start\s*!important/, 'no-title fallback aligns to flex-start');
-    assert.match(css, /#WorldInfo #world_popup \.flex-container\.wbo-ext-editor-host > #world_create_button ~ #world_editor_select\.wbo-ext-paired-select[^{]*\{[^}]*flex:\s*1 1 clamp\(112px, 34vw, 144px\) !important/, 'editor selector reserves flex-basis against sort-order squeeze');
+    assert.match(css, /#WorldInfo #world_popup \.flex-container\.wbo-ext-editor-host > #world_create_button ~ #world_editor_select\.wbo-ext-paired-select[^{]*\{[^}]*flex:\s*1 1 clamp\(120px, 30vw, 140px\) !important/, 'editor selector reserves flex-basis against sort-order squeeze and 440px delete wrap');
     assert.match(css, /\.wbo-modal\.wbo-ext-group-popover\s*\{[^}]*max-height:\s*min\(60vh, 420px/, 'popover clamps max-height to min(60vh, 420px)');
     assert.match(css, /\.wbo-ext-group-opt\s*\{[^}]*min-height:\s*38px/, 'option rows use compact 38px height');
     assert.match(css, /\.wbo-ext-group-opt-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/, 'counts use tabular-nums right alignment');
     assert.match(css, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*transparent\s*!important/, 'active option drops harsh 1px solid border');
+});
+
+test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section title, split quick actions, shared tokens, and mobile 16px search', async () => {
+    const { readFileSync } = await import('node:fs');
+    const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
+    const nf = await import('../src/native-filter.js');
+    try {
+        const { worldNames, settings, classification } = buildFixtureLibrary(40);
+        settings.dropdownGroupFilterMode = 'external';
+        settings.externalEditorGroupId = '__all__';
+        settings.editorHiddenGroupIds = ['grp_2'];
+        globalThis.SillyTavern = { getContext: () => ({ world_names: worldNames, extensionSettings: { worldbook_organizer: settings } }) };
+        dom.doc.body.innerHTML = '<div id="WorldInfo"><div id="world_popup"><div class="flex-container">'
+            + '<div id="world_create_button" class="menu_button"></div>'
+            + '<select id="world_editor_select"></select>'
+            + '<div id="world_import_button" class="menu_button"></div>'
+            + '</div></div></div>';
+        const ed = dom.doc.getElementById('world_editor_select');
+        ed.innerHTML = worldNames.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+        nf.applyAllNativeWorldFilters(classification, settings);
+
+        const trig = dom.doc.getElementById('wbo-ext-editor-group-trigger');
+        assert.ok(trig, 'editor external trigger is mounted');
+        assert.equal(trig.tagName, 'DIV', 'editor external trigger uses <div role="button"> aligned with .menu_button');
+        assert.equal(trig.getAttribute('role'), 'button');
+        assert.equal(trig.tabIndex, 0);
+        assert.ok(trig.classList.contains('wbo-native-toolbar-btn'), 'editor trigger shares .wbo-native-toolbar-btn');
+        assert.ok(trig.classList.contains('menu_button'));
+
+        // Keyboard Enter opens popover
+        const enterEv = Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' });
+        trig.dispatchEvent(enterEv);
+        const pop = dom.doc.querySelector('.wbo-ext-group-popover');
+        assert.ok(pop, 'Enter key opens external popover');
+        assert.ok(pop.querySelector('.wbo-ext-group-section-title')?.textContent === '自定义分组', 'custom groups section title renders');
+        const charBtn = pop.querySelector('[data-ext-action="character"]');
+        assert.ok(charBtn?.querySelector('.wbo-mini-switch'), 'footer character button embeds .wbo-mini-switch');
+        assert.equal(charBtn.getAttribute('aria-checked'), 'false');
+        charBtn.click();
+        assert.equal(charBtn.getAttribute('aria-checked'), 'true');
+        assert.ok(charBtn.querySelector('.wbo-mini-switch').classList.contains('is-on'));
+
+        // Management mode uses .wbo-mini-switch with zero "显示" text and updates aria-checked on click
+        pop.querySelector('[data-ext-action="manage"]').click();
+        const visRow = pop.querySelector('[data-ext-visibility="grp_1"]');
+        assert.ok(visRow?.querySelector('.wbo-mini-switch'), 'management row embeds .wbo-mini-switch');
+        assert.equal(pop.querySelector('.wbo-ext-visibility-label'), null, 'legacy text label removed');
+        assert.ok(!visRow.textContent.includes('显示'), 'management row never shows ambiguous 显示 text');
+        assert.equal(visRow.getAttribute('aria-checked'), 'true');
+        visRow.click();
+        assert.equal(visRow.getAttribute('aria-checked'), 'false');
+        assert.ok(visRow.classList.contains('is-excluded'));
+        assert.ok(!visRow.querySelector('.wbo-mini-switch').classList.contains('is-on'));
+        pop.querySelector('[data-ext-action="cancel"]').click();
+        assert.deepEqual(settings.editorHiddenGroupIds, ['grp_2', '__char__']);
+    } finally {
+        nf.teardownNativeFilters();
+        delete globalThis.SillyTavern;
+        dom.restore();
+    }
+
+    const baseCss = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+    const respCss = readFileSync(new URL('../styles/60-responsive-media.css', import.meta.url), 'utf8');
+    const qhubCss = readFileSync(new URL('../styles/80-quick-hub-picker.css', import.meta.url), 'utf8');
+    const exclCss = readFileSync(new URL('../styles/82-quick-exclusions.css', import.meta.url), 'utf8');
+    const stitchCss = readFileSync(new URL('../styles/90-stitch-dedup.css', import.meta.url), 'utf8');
+    const wbCss = readFileSync(new URL('../styles/91-workbench-contrast.css', import.meta.url), 'utf8');
+    const stitchAiJs = readFileSync(new URL('../src/panel-stitch-ai.js', import.meta.url), 'utf8');
+
+    assert.match(baseCss, /@media\s*\(max-width:\s*560px\)[\s\S]*?\.wbo-wi-quick-actions\.is-split\s*>\s*\.wbo-wi-quick-btn\s*>\s*span\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(baseCss, /\.wbo-native-toolbar-btn,\s*\.wbo-native-char-btn\s*\{/);
+    assert.match(baseCss, /--wbo-ctl-active-bg:\s*rgba\(255,\s*255,\s*255,\s*0\.14\)/);
+    assert.match(baseCss, /--wbo-ctl-btn-active-bg:\s*rgba\(255,\s*255,\s*255,\s*0\.22\)/);
+    assert.match(baseCss, /\.wbo-mini-switch,\s*\.wbo-qe-switch-track\s*\{/);
+    assert.match(baseCss, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*box-shadow:\s*inset 3px 0 0 var\(--wbo-ctl-active-bar\)\s*!important/);
+    assert.match(respCss, /\.wbo-search-wrap\s*>\s*\.wbo-search-input\s*\{[^}]*font-size:\s*16px\s*!important/);
+    assert.doesNotMatch(respCss, /--SmartThemeQuoteColor/);
+    assert.doesNotMatch(qhubCss, /--SmartThemeQuoteColor/);
+    assert.doesNotMatch(exclCss, /--SmartThemeQuoteColor/);
+    assert.doesNotMatch(stitchCss, /--SmartThemeQuoteColor/);
+    assert.doesNotMatch(wbCss, /--SmartThemeQuoteColor/);
+    assert.match(stitchAiJs, /data-stai-cfg-eye[\s\S]*?wboIcon\(state\.apiCfgShowKey\s*\?\s*'eye-off'\s*:\s*'eye'/);
 });

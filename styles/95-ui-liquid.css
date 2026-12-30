@@ -1741,6 +1741,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     border-color: var(--wbo-liquid-hairline, color-mix(in srgb, currentColor 12%, transparent)) !important;
 }
 .wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]) .wbo-ext-group-opt.is-active {
-    background: color-mix(in srgb, var(--wbo-accent) 16%, transparent) !important;
+    background: var(--wbo-ctl-active-bg, color-mix(in srgb, var(--wbo-accent) 16%, transparent)) !important;
     border-color: transparent !important;
+    box-shadow: inset 3px 0 0 var(--wbo-ctl-active-bar, var(--wbo-accent)) !important;
 }

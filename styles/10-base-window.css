@@ -296,7 +296,7 @@
     --wbo-surface: color-mix(in srgb, var(--SmartThemeBlurTintColor, #ffffff) 96%, #ffffff);
     --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 7%, var(--wbo-bg));
     --wbo-surface-active: color-mix(in srgb, var(--wbo-fg) 12%, var(--wbo-bg));
-    --wbo-accent: var(--SmartThemeQuoteColor, var(--wbo-fg));
+    --wbo-accent: color-mix(in srgb, var(--SmartThemeQuoteColor, #2f5e58) 72%, var(--wbo-fg, #1f2329));
     --wbo-accent-hover: color-mix(in srgb, var(--wbo-accent) 85%, #000000);
     --wbo-accent-soft: color-mix(in srgb, var(--wbo-fg) 9%, transparent);
     --wbo-accent-fg: #ffffff;
@@ -307,6 +307,14 @@
     --wbo-row-active-bar: var(--wbo-accent);
     --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 22%, transparent);
     --wbo-track-on: var(--wbo-accent);
+    --wbo-ctl-hover-bg: rgba(0, 0, 0, 0.06);
+    --wbo-ctl-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 14%, rgba(0, 0, 0, 0.04));
+    --wbo-ctl-btn-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 18%, rgba(0, 0, 0, 0.06));
+    --wbo-ctl-active-border: color-mix(in srgb, var(--wbo-accent, #2f5e58) 62%, rgba(0, 0, 0, 0.34));
+    --wbo-ctl-active-bar: var(--wbo-accent, #2f5e58);
+    --wbo-switch-on-bg: #2f6f66;
+    --wbo-switch-off-bg: rgba(0, 0, 0, 0.22);
+    --wbo-switch-thumb: #ffffff;
 }
 
 :is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
@@ -320,7 +328,7 @@
     --wbo-surface: color-mix(in srgb, var(--wbo-fg) 4%, var(--wbo-bg));
     --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 10%, var(--wbo-bg));
     --wbo-surface-active: color-mix(in srgb, var(--wbo-fg) 16%, var(--wbo-bg));
-    --wbo-accent: var(--SmartThemeQuoteColor, var(--wbo-fg));
+    --wbo-accent: color-mix(in srgb, var(--SmartThemeQuoteColor, #e2e8f0) 45%, var(--wbo-fg, #e2e8f0));
     --wbo-accent-hover: color-mix(in srgb, var(--wbo-accent) 85%, #ffffff);
     --wbo-accent-soft: color-mix(in srgb, var(--wbo-fg) 13%, transparent);
     --wbo-accent-fg: #14181d;
@@ -331,6 +339,78 @@
     --wbo-row-active-bar: var(--wbo-accent);
     --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 26%, transparent);
     --wbo-track-on: var(--wbo-accent);
+    --wbo-ctl-hover-bg: rgba(255, 255, 255, 0.09);
+    --wbo-ctl-active-bg: rgba(255, 255, 255, 0.14);
+    --wbo-ctl-btn-active-bg: rgba(255, 255, 255, 0.22);
+    --wbo-ctl-active-border: rgba(255, 255, 255, 0.58);
+    --wbo-ctl-active-bar: rgba(255, 255, 255, 0.88);
+    --wbo-switch-on-bg: #4ea87f;
+    --wbo-switch-off-bg: rgba(255, 255, 255, 0.20);
+    --wbo-switch-thumb: #ffffff;
+}
+
+/* Shared surface-adaptive interactive & mini-switch tokens (safe on dark glass and light themes) */
+:root,
+.wbo-theme-dark {
+    --wbo-ctl-hover-bg: rgba(255, 255, 255, 0.09);
+    --wbo-ctl-active-bg: rgba(255, 255, 255, 0.14);
+    --wbo-ctl-btn-active-bg: rgba(255, 255, 255, 0.22);
+    --wbo-ctl-active-border: rgba(255, 255, 255, 0.58);
+    --wbo-ctl-active-bar: rgba(255, 255, 255, 0.88);
+    --wbo-switch-on-bg: var(--wbo-track-on, #4ea87f);
+    --wbo-switch-off-bg: rgba(255, 255, 255, 0.20);
+    --wbo-switch-thumb: #ffffff;
+}
+
+.wbo-theme-light {
+    --wbo-ctl-hover-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 9%, rgba(0, 0, 0, 0.04));
+    --wbo-ctl-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 15%, rgba(0, 0, 0, 0.04));
+    --wbo-ctl-btn-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 18%, rgba(0, 0, 0, 0.06));
+    --wbo-ctl-active-border: color-mix(in srgb, var(--wbo-accent, #2f5e58) 58%, rgba(0, 0, 0, 0.30));
+    --wbo-ctl-active-bar: var(--wbo-accent, #2f5e58);
+    --wbo-switch-on-bg: var(--wbo-track-on, #2f6f66);
+    --wbo-switch-off-bg: rgba(0, 0, 0, 0.22);
+    --wbo-switch-thumb: #ffffff;
+}
+
+/* Shared compact iOS-style mini toggle switch */
+.wbo-mini-switch,
+.wbo-qe-switch-track {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    width: 32px;
+    height: 18px;
+    padding: 2px;
+    border: 0 !important;
+    border-radius: 999px;
+    background: var(--wbo-switch-off-bg, rgba(128, 128, 128, 0.34)) !important;
+    box-sizing: border-box;
+    transition: background-color 0.16s ease;
+}
+
+.wbo-mini-switch::after {
+    content: '';
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--wbo-switch-thumb, #ffffff) !important;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+    transform: translateX(0);
+    transition: transform 0.16s ease;
+}
+
+[aria-checked="true"] > .wbo-mini-switch,
+.wbo-mini-switch.is-on,
+[aria-checked="true"] > .wbo-qe-switch-track {
+    background: var(--wbo-switch-on-bg, #4ea87f) !important;
+}
+
+[aria-checked="true"] > .wbo-mini-switch::after,
+.wbo-mini-switch.is-on::after {
+    transform: translateX(14px);
 }
 
 /* Palette accents drive checkbox checked fill (default 素雅纸墨 keeps soft graphite) */
@@ -794,6 +874,35 @@
     align-items: center;
     gap: 5px;
     flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+@media (max-width: 560px) {
+    .wbo-wi-quick-actions.is-split {
+        gap: 4px;
+        flex-wrap: nowrap;
+    }
+    .wbo-wi-quick-actions.is-split > .wbo-wi-quick-btn {
+        width: 26px !important;
+        min-width: 26px !important;
+        padding: 0 !important;
+        gap: 0 !important;
+    }
+    .wbo-wi-quick-actions.is-split > .wbo-wi-quick-btn > span {
+        display: none !important;
+    }
+}
+
+@media (max-width: 359px) {
+    .wbo-wi-quick-actions {
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .wbo-wi-quick-actions::-webkit-scrollbar {
+        display: none;
+    }
 }
 
 .wbo-wi-quick-btn {
@@ -892,7 +1001,7 @@
 }
 
 .wbo-entry-locate-flash {
-    outline: 2px solid var(--SmartThemeQuoteColor, #4c6ef5) !important;
+    outline: 2px solid var(--wbo-ctl-active-border, var(--wbo-accent, #4c6ef5)) !important;
     outline-offset: 2px;
     transition: outline-color 0.3s ease;
 }
@@ -950,7 +1059,8 @@
     overscroll-behavior-y: contain;
 }
 
-/* Native inline char-worldbook visibility icon merged seamlessly into `#world_popup` toolbar */
+/* Shared native `#world_popup` toolbar button box model (aligned with sibling `.menu_button`) */
+.wbo-native-toolbar-btn,
 .wbo-native-char-btn {
     width: var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
     min-width: var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
@@ -961,9 +1071,11 @@
     box-sizing: border-box !important;
     justify-content: center !important;
     opacity: 0.72;
-    transition: opacity 0.14s ease;
+    transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
+.wbo-native-toolbar-btn:hover,
+.wbo-native-toolbar-btn.is-active,
 .wbo-native-char-btn:hover,
 .wbo-native-char-btn.is-active {
     opacity: 1;
@@ -5082,13 +5194,13 @@ body.no-blur :is(
     white-space: nowrap;
 }
 
-/* R14 D1: Reserve enough flex-basis so narrow-screen sort selects wrap instead of crushing the book selector. */
+/* R14/R15 D1: Reserve 120-140px book-name width while preventing the native delete button from wrapping at 440px. */
 #WorldInfo #world_popup .flex-container.wbo-ext-editor-host > #world_create_button ~ #world_editor_select.wbo-ext-paired-select,
 #WorldInfo #world_popup .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
 .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
 .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select + .select2-container,
 .wbo-ext-editor-host > .gr-select2-display[data-gr-select-id="world_editor_select"] {
-    flex: 1 1 clamp(112px, 34vw, 144px) !important;
+    flex: 1 1 clamp(120px, 30vw, 140px) !important;
     width: auto !important;
     min-width: 0 !important;
 }
@@ -5098,6 +5210,16 @@ body.no-blur :is(
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    opacity: 0.72;
+    cursor: pointer;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    user-select: none;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wbo-ext-group-trigger.is-global {
     flex: 0 0 auto !important;
     width: 34px !important;
     height: 34px !important;
@@ -5109,13 +5231,6 @@ body.no-blur :is(
     border: 1px solid var(--SmartThemeBorderColor, var(--wbo-border-strong));
     background: var(--SmartThemeBlurTintColor, var(--wbo-surface));
     color: var(--SmartThemeBodyColor, var(--wbo-fg));
-    opacity: 0.84;
-    cursor: pointer;
-    box-sizing: border-box !important;
-    overflow: hidden !important;
-    white-space: nowrap !important;
-    user-select: none;
-    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
 }
 
 .wbo-ext-global-host > .wbo-ext-group-trigger,
@@ -5162,34 +5277,8 @@ body.no-blur :is(
     transform: rotate(180deg);
 }
 
-@media (hover: hover) and (pointer: fine) and (min-width: 960px) {
-    .wbo-ext-group-trigger.is-editor {
-        width: auto !important;
-        min-width: 34px !important;
-        max-width: 148px !important;
-        padding: 0 9px !important;
-        gap: 5px !important;
-        border-radius: 999px !important;
-        font-size: var(--wbo-fs-xs, 12px) !important;
-        line-height: 1.2 !important;
-    }
-    .wbo-ext-group-trigger.is-editor .wbo-ext-group-text {
-        display: inline-block;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .wbo-ext-group-trigger.is-editor .wbo-ext-group-chev {
-        display: inline-block;
-        flex: 0 0 auto;
-        opacity: 0.72;
-        transition: transform 0.14s ease;
-    }
-}
-
 @media (pointer: coarse), (max-width: 680px) {
-    .wbo-ext-group-trigger {
+    .wbo-ext-group-trigger.is-global:not(.is-capsule) {
         width: 36px !important;
         height: 36px !important;
         min-width: 36px !important;
@@ -5197,16 +5286,16 @@ body.no-blur :is(
     }
     .wbo-ext-title-host > .wbo-ext-group-trigger.is-global.is-capsule {
         width: auto !important;
-        height: 36px !important;
-        min-height: 36px !important;
-        padding: 0 10px !important;
+        height: 28px !important;
+        min-height: 28px !important;
+        padding: 0 9px !important;
     }
 }
 
 @media (max-width: 380px) {
     .wbo-ext-title-host > .wbo-ext-group-trigger.is-global.is-capsule {
-        width: 36px !important;
-        min-width: 36px !important;
+        width: 28px !important;
+        min-width: 28px !important;
         padding: 0 !important;
         gap: 0 !important;
     }
@@ -5220,12 +5309,18 @@ body.no-blur :is(
 .wbo-ext-group-trigger.is-open,
 .wbo-ext-group-trigger.is-filtered {
     opacity: 1;
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--wbo-accent, currentColor)) 44%, var(--SmartThemeBorderColor, transparent)) !important;
+    border-color: var(--wbo-ctl-active-border) !important;
 }
 
 .wbo-ext-group-trigger.is-filtered {
-    color: var(--SmartThemeQuoteColor, var(--wbo-accent, currentColor)) !important;
-    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 16%, transparent) !important;
+    color: var(--SmartThemeBodyColor, var(--wbo-fg)) !important;
+    -webkit-text-fill-color: currentColor !important;
+    background-color: var(--wbo-ctl-btn-active-bg, var(--wbo-ctl-active-bg)) !important;
+    box-shadow: inset 0 0 0 1.5px var(--wbo-ctl-active-border) !important;
+}
+
+.wbo-ext-title-host > .wbo-ext-group-trigger.is-global.is-capsule.is-filtered {
+    font-weight: 600 !important;
 }
 
 .wbo-ext-group-icon {
@@ -5246,8 +5341,24 @@ body.no-blur :is(
     height: fit-content;
     max-height: min(60vh, 420px, calc(100vh - 16px));
     z-index: var(--wbo-z-modal) !important;
+    border-radius: 14px !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.18) !important;
     --wbo-ext-ink: var(--wbo-dropdown-ink, var(--wbo-fg));
+    --wbo-ext-band-tint: rgba(255, 255, 255, 0.05);
+    --wbo-ext-badge-bg: rgba(255, 255, 255, 0.11);
+    --wbo-ext-btn-bg: rgba(255, 255, 255, 0.06);
+    --wbo-ext-btn-border: rgba(255, 255, 255, 0.18);
     background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
+}
+
+.wbo-modal.wbo-ext-group-popover.wbo-theme-light {
+    border-color: rgba(0, 0, 0, 0.12) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+    --wbo-ext-band-tint: rgba(0, 0, 0, 0.035);
+    --wbo-ext-badge-bg: rgba(0, 0, 0, 0.07);
+    --wbo-ext-btn-bg: rgba(0, 0, 0, 0.04);
+    --wbo-ext-btn-border: rgba(0, 0, 0, 0.14);
 }
 
 body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
@@ -5313,7 +5424,7 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     flex: 0 0 auto;
     padding: 8px 8px 6px;
     border-bottom: 1px solid color-mix(in srgb, var(--wbo-ext-ink, currentColor) 12%, transparent);
-    background: var(--wbo-dropdown-contrast-backing, transparent) !important;
+    background: linear-gradient(var(--wbo-ext-band-tint, transparent), var(--wbo-ext-band-tint, transparent)), var(--wbo-dropdown-contrast-backing, transparent) !important;
 }
 
 .wbo-ext-group-top[hidden] {
@@ -5350,6 +5461,17 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     height: 1px !important;
     margin: 4px 6px !important;
     background: color-mix(in srgb, var(--wbo-ext-ink, currentColor) 12%, transparent) !important;
+}
+
+.wbo-ext-group-section-title {
+    padding: 2px 8px 3px;
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--wbo-ext-ink, var(--wbo-fg));
+    opacity: 0.56;
+    user-select: none;
 }
 
 .wbo-ext-group-row {
@@ -5435,7 +5557,7 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     -webkit-text-fill-color: currentColor !important;
 }
 .wbo-ext-group-opt:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--wbo-accent, currentColor)) 9%, transparent) !important;
+    background: var(--wbo-ctl-hover-bg) !important;
 }
 .wbo-ext-group-opt:focus-visible {
     outline: 1px solid currentColor;
@@ -5443,9 +5565,24 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 }
 
 .wbo-ext-group-opt.is-active {
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--wbo-accent, currentColor)) 16%, transparent) !important;
+    background: var(--wbo-ctl-active-bg) !important;
     border-color: transparent !important;
+    box-shadow: inset 3px 0 0 var(--wbo-ctl-active-bar) !important;
     font-weight: 600 !important;
+}
+
+.wbo-ext-vis-opt.is-excluded .wbo-ext-group-opt-name {
+    opacity: 0.45;
+}
+
+.wbo-ext-vis-state {
+    flex: 0 0 auto;
+    font-size: 11px;
+    opacity: 0.56;
+}
+
+.wbo-ext-vis-state[hidden] {
+    display: none !important;
 }
 
 .wbo-ext-group-opt.is-excluded {
@@ -5496,18 +5633,15 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 .wbo-ext-group-opt-count {
     flex: 0 0 auto;
     min-width: 2ch;
-    text-align: right;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--wbo-ext-badge-bg, rgba(255, 255, 255, 0.11));
+    text-align: center;
     font-size: var(--wbo-fs-xs);
     font-variant-numeric: tabular-nums;
-    opacity: 0.78;
+    opacity: 0.84;
     color: inherit;
     transition: margin-inline-end 0.14s ease;
-}
-
-.wbo-ext-visibility-label {
-    flex: 0 0 auto;
-    font-size: var(--wbo-fs-xs);
-    opacity: 0.82;
 }
 
 .wbo-ext-group-footer {
@@ -5520,7 +5654,7 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     gap: 6px !important;
     padding: 6px 8px !important;
     border-top: 1px solid color-mix(in srgb, var(--wbo-ext-ink, currentColor) 12%, transparent) !important;
-    background: var(--wbo-dropdown-contrast-backing, transparent) !important;
+    background: linear-gradient(var(--wbo-ext-band-tint, transparent), var(--wbo-ext-band-tint, transparent)), var(--wbo-dropdown-contrast-backing, transparent) !important;
 }
 
 .wbo-ext-footer-actions {
@@ -5533,13 +5667,13 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 .wbo-modal.wbo-ext-group-popover .wbo-ext-footer-btn {
     display: inline-flex !important;
     align-items: center !important;
-    gap: 4px !important;
+    gap: 5px !important;
     min-height: 30px !important;
-    padding: 4px 8px !important;
+    padding: 4px 9px !important;
     margin: 0 !important;
-    border: 1px solid transparent !important;
+    border: 1px solid var(--wbo-ext-btn-border, rgba(255, 255, 255, 0.18)) !important;
     border-radius: 999px !important;
-    background: transparent !important;
+    background: var(--wbo-ext-btn-bg, rgba(255, 255, 255, 0.06)) !important;
     color: var(--wbo-ext-ink) !important;
     -webkit-text-fill-color: currentColor !important;
     font-size: var(--wbo-fs-xs) !important;
@@ -5549,16 +5683,22 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     cursor: pointer !important;
 }
 
+.wbo-modal.wbo-ext-group-popover .wbo-ext-footer-char {
+    border-color: transparent !important;
+    background: transparent !important;
+    padding-inline: 6px !important;
+}
+
 .wbo-modal.wbo-ext-group-popover .wbo-ext-footer-btn[hidden] {
     display: none !important;
 }
 
 .wbo-modal.wbo-ext-group-popover .wbo-ext-footer-btn:is(:hover, :focus-visible):not(:disabled) {
-    background: color-mix(in srgb, var(--wbo-ext-ink, currentColor) 10%, transparent) !important;
+    background: var(--wbo-ctl-hover-bg) !important;
 }
 
 .wbo-modal.wbo-ext-group-popover .wbo-ext-footer-char.is-active {
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, var(--wbo-accent, currentColor)) 16%, transparent) !important;
+    background: var(--wbo-ctl-active-bg) !important;
     font-weight: 600 !important;
 }
 

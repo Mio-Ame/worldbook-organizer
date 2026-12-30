@@ -1,7 +1,7 @@
 
 /* Native Quick Actions Active Highlight & Narrow Mobile Compact Mode */
 .wbo-wi-quick-btn.is-active {
-    border-color: var(--SmartThemeQuoteColor, #4c6ef5) !important;
+    border-color: var(--wbo-ctl-active-border, var(--wbo-accent, #4c6ef5)) !important;
 }
 
 @media (max-width: 410px) {

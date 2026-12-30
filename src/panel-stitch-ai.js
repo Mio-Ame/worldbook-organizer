@@ -1104,7 +1104,7 @@ export function openStitchAiModal({
                     <span class="wbo-stai-field-label">API Key</span>
                     <div class="wbo-stai-cfg-row">
                         <input type="${state.apiCfgShowKey ? 'text' : 'password'}" class="wbo-input wbo-stai-input" data-stai-cfg-key value="${esc(state.apiCfgKey)}" placeholder="可选" spellcheck="false" autocomplete="off">
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye>${state.apiCfgShowKey ? '隐藏' : '显示'}</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cfg-eye title="${state.apiCfgShowKey ? '隐藏 API Key' : '显示 API Key'}" aria-label="${state.apiCfgShowKey ? '隐藏 API Key' : '显示 API Key'}" aria-pressed="${state.apiCfgShowKey ? 'true' : 'false'}">${wboIcon(state.apiCfgShowKey ? 'eye-off' : 'eye', 14)}</button>
                     </div>
                 </div>
                 ${state.apiCfgStatus ? `<div class="wbo-stai-cfg-status is-span-2${state.apiCfgError ? ' is-error' : ''}">${esc(state.apiCfgStatus)}</div>` : ''}

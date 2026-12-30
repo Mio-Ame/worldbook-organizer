@@ -164,16 +164,16 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     if (!headerRow) return null;
 
     const defs = {
-        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局组合、设置排除分组、搜条目或查看 Token 占用"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
-        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
-        exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
-        entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
-        token: `<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关">${wboIcon('bar-chart-3', 12)}<span>占用</span></div>`,
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局组合、设置排除分组、搜条目或查看 Token 占用" aria-label="快捷"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局组合" aria-label="组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
+        exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组" aria-label="排除"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
+        entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容" aria-label="搜条目"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
+        token: `<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关" aria-label="占用">${wboIcon('bar-chart-3', 12)}<span>占用</span></div>`,
     };
 
     box = document.createElement('div');
     box.id = WI_QUICK_ACTIONS_ID;
-    box.className = 'wbo-wi-quick-actions';
+    box.className = wanted.length > 1 ? 'wbo-wi-quick-actions is-split' : 'wbo-wi-quick-actions';
     box.dataset.wboQuickSig = signature;
     box.innerHTML = wanted.map((key) => defs[key] || '').join('');
     headerRow.appendChild(box);
@@ -263,6 +263,7 @@ function bindCharacterShortcut(btn, external) {
 function yieldCharacterButton(trigger) {
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     disconnectNativeCharBtnWidthObserver();
+    if (trigger instanceof HTMLElement) scheduleNativeCharBtnWidthSync(trigger);
     if (_callbacks?.getState().settings.showNativeCharToggleBtn !== false) bindCharacterShortcut(trigger, true);
     else clearCharacterShortcut();
 }
@@ -296,7 +297,7 @@ function ensureHeaderBar() {
     // Blend seamlessly into SillyTavern's native `#world_popup` toolbar row (0 extra rows, exact sibling width!)
     btn = document.createElement('div');
     btn.id = CHAR_TOGGLE_BTN_ID;
-    btn.className = 'menu_button fa-solid fa-fw fa-user-slash wbo-native-char-btn';
+    btn.className = 'menu_button fa-solid fa-fw fa-user-slash wbo-native-toolbar-btn wbo-native-char-btn';
     btn.tabIndex = 0;
     btn.setAttribute('role', 'button');
     btn.title = '角色书已隐藏，点击显示（右键或长按可自定义排除分组）';
