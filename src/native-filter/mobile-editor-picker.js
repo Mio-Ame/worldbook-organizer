@@ -1,3 +1,4 @@
+import { editorLeading } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
 /**
  * Mobile ordinary editor worldbook picker sheet (two-stage chunked row rendering,
@@ -160,8 +161,11 @@ export function openMobileEditorPickerSheet() {
     const optValueByRealName = new Map();
     let sections;
     let currentSelectedVal;
+    const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
+    let activePillId, leading;
     const bareBooks = [];
     function readPickerBooks(preScannedByName = null) {
+        if (externalGroupMode) activePillId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
         optValueByRealName.clear();
         if (preScannedByName instanceof Map) {
             for (const [name, opt] of preScannedByName.entries()) {
@@ -186,6 +190,8 @@ export function openMobileEditorPickerSheet() {
             ? getCurrentCharacterAvatar()
             : null;
         const activeGlobalSet = getActiveGlobalWorldSet();
+        leading = externalGroupMode && editorLeading(selectEl, activeEditName, _latestClassification.byName,
+            activePillId, activeGlobalSet, _latestSettings, currentChatAvatar);
         const bareNames = new Set();
         bareBooks.length = 0;
         const bareTierByName = new Map();
@@ -199,10 +205,10 @@ export function openMobileEditorPickerSheet() {
             const isEditing = Boolean(activeEditName && realName === activeEditName);
             const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
             const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
-            if (isCurrentChatCharBook || isActiveGlobal || (isEditing && isFromHiddenGroup)) {
+            if (isCurrentChatCharBook || isActiveGlobal || (externalGroupMode ? leading.cross === realName : isEditing && isFromHiddenGroup)) {
                 bareNames.add(realName);
                 bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));
-                bareBooks.push(meta || {
+                bareBooks.push(leading?.cross === realName ? { ...meta, __origin: leading.origin } : meta || {
                     realName,
                     primaryTitle: realName,
                     subtitle: '',
@@ -238,15 +244,12 @@ export function openMobileEditorPickerSheet() {
 
     }
     readPickerBooks(initialSyncedByName);
-    const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
-    const validIds = new Set(sections.map((s) => s.id));
-    let activePillId;
     if (externalGroupMode) {
-        activePillId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
         if (activePillId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(activePillId)) {
             setDropdownGroupCollapsed(activePillId, false, { isolated: true });
         }
     } else {
+        const validIds = new Set(sections.map(s => s.id));
         activePillId =
             _dropdownMemory.activePillGroupId !== SPECIAL_GROUPS.ALL && validIds.has(_dropdownMemory.activePillGroupId)
                 ? _dropdownMemory.activePillGroupId
@@ -760,7 +763,7 @@ export function openMobileEditorPickerSheet() {
     // The chat character's own books stay pinned above every pill, like the desktop picker.
     const getMobileCurrentCharBooks = () => {
         const avatar = getCurrentCharacterAvatar();
-        if (!avatar) return [];
+        if (!avatar || (externalGroupMode && _latestSettings.pinCurrentChatCharBookInEditor === false)) return [];
         // 一次建表再查（卡顿 M2）：原来是外层遍历 byName、内层 `pool.find(...)`，
         // 212 本 ≈ 4.5 万次比较，而它每次渲染、每次点分组头都会跑。
         const poolByName = new Map();
@@ -831,7 +834,7 @@ export function openMobileEditorPickerSheet() {
         clearTimeout(viewScrollTimer);
         scroll.reset();
         mountedForList = mountedGlobalsForRender();
-        editingForList = editingWorldForRender();
+        editingForList = leading?.name || editingWorldForRender();
         if (restore && !searchQuery.trim() && shouldRememberScroll()) {
             const key = viewScrollKey();
             const saved = Number(_dropdownMemory.scrollTopByGroup[key]) || 0;
@@ -891,9 +894,10 @@ export function openMobileEditorPickerSheet() {
         const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;
 
         // Mounted globals get their own foldable section (3+), above the favorites and groups.
-        const mobileGlobalBooks = getMobileGlobalBooks();
+        const globals = getMobileGlobalBooks();
+        const mobileGlobalBooks = leading ? globals.filter(book => !leading.character(book)) : globals;
         const mobileGlobalNames = new Set(mobileGlobalBooks.map((book) => book.realName));
-        const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
+        const hasMobileGlobalSection = globals.length >= 3 && mobileGlobalBooks.length > 0;
         if (hasMobileGlobalSection) sectionBooks.set(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks);
         const globalsCollapsed = (() => {
             if (!hasMobileGlobalSection) return true;
@@ -923,8 +927,12 @@ export function openMobileEditorPickerSheet() {
         };
 
         const matchingBare = bareBooks.filter((book) =>
-            (!isIsolated || mobileGlobalNames.has(book.realName))
+            (!isIsolated || mobileGlobalNames.has(book.realName) || leading?.cross === book.realName)
             && (!hasMobileGlobalSection || !mobileGlobalNames.has(book.realName)));
+        if (externalGroupMode && !hasMobileGlobalSection) {
+            const rank = new Map([...mountedForList].map((name,i) => [name,i]));
+            matchingBare.sort((a,b) => (rank.get(a.realName) ?? Infinity) - (rank.get(b.realName) ?? Infinity));
+        }
         const renderLeadingSections = expanded => {
             const initial = pickerRestoreBudget(opening && pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
             rows = startRows(initial);
@@ -932,12 +940,14 @@ export function openMobileEditorPickerSheet() {
             const bareHtml = matchingBare.length > 0
                 ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(matchingBare, renderMpRowHtml)}</div></div>`
                 : '';
-            return globalsHtml + bareHtml;
+            const prefix = globalsHtml + bareHtml;
+            return externalGroupMode && prefix && expanded.length
+                ? prefix + '<hr class="wbo-ext-group-divider" role="presentation">' : prefix;
         };
 
         if (activePillId === SPECIAL_GROUPS.PINNED) {
             const allPinned = getPinnedBooks();
-            const pinned = allPinned.filter((book) => !mobileGlobalNames.has(book.realName));
+            const pinned = allPinned.filter(book => !mobileGlobalNames.has(book.realName) && !leading?.character?.(book));
             const hiddenByGlobals = Math.max(0, allPinned.length - pinned.length);
             const hint = hiddenByGlobals > 0 ? `另有 ${hiddenByGlobals} 本已在「全局」中` : '';
             const pinnedFold = readDropdownGroupFold(SPECIAL_GROUPS.PINNED, { isolated: isIsolated }); const collapsed = !q && pinnedFold !== false;
@@ -1402,9 +1412,7 @@ export function openMobileEditorPickerSheet() {
     };
     overlay._wboRefreshBooks = () => {
         readPickerBooks();
-        if (externalGroupMode) {
-            activePillId = resolveExternalGroupId('editor', _latestClassification, _latestSettings);
-        } else if (![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)
+        if (!externalGroupMode && ![SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(activePillId)
             && !sections.some(sec => sec.id === activePillId)) {
             activePillId = SPECIAL_GROUPS.ALL;
         }

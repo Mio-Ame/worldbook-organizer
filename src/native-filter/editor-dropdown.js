@@ -1,3 +1,4 @@
+import { editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
 /**
  * Desktop ordinary Select2 editor worldbook dropdown enhancer
@@ -482,8 +483,8 @@ export function enhanceOpenEditorDropdown() {
             clone.classList.add('wbo-dd-global-mirror');
             clone.setAttribute('data-wbo-mirror-of', name);
             clone.classList.remove('wbo-dd-current-char', 'wbo-dd-pin-hidden', 'wbo-dd-dupe-hidden', 'wbo-dd-forced-hidden');
-            // Mirrors retain their independent pin button but never the editing badge.
-            clone.querySelectorAll('[data-wbo-editing-badge]').forEach((el) => el.remove());
+            // WHY: in external mode the visible mirror may be the only copy of the edited book.
+            if (!externalGroupMode) clone.querySelectorAll('[data-wbo-editing-badge]').forEach(el => el.remove());
             mirrors.push(clone);
         }
         if (!mirrors.length && !emptyText) return false;
@@ -782,7 +783,7 @@ export function enhanceOpenEditorDropdown() {
             if (deferred && _latestClassification?.byName?.has(deferred)) {
                 const mirror = row.classList.contains('wbo-dd-global-mirror');
                 row.innerHTML = renderSelect2OptionResult({ id: deferred, text: deferred },
-                    { showGroupPill: false, showEditingBadge: true }, mirror ? { ...snapshot, editing: null } : snapshot);
+                    { showGroupPill: false, showEditingBadge: true }, mirror && !externalGroupMode ? { ...snapshot, editing: null } : snapshot);
                 return;
             }
             if (!(row instanceof HTMLElement)) return;
@@ -843,6 +844,7 @@ export function enhanceOpenEditorDropdown() {
         });
     };
 
+    let leading;
     const rowByName = new Map();
     const rowSelector = 'li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message):not(.select2-results__option--message)';
     const rowBatches = createEditorRowBatches(resultsList, (visible, synthetic) => {
@@ -856,6 +858,9 @@ export function enhanceOpenEditorDropdown() {
         syncRowTitles(targets);
         syncOriginBadges(targets, synthetic);
         syncGlobalBadges(targets);
+        if (leading?.name) for (const row of visible) {
+            if ((row.dataset.wboMirrorOf || getDropdownOptionWorldName(row)) === leading.name) markDesktopEditing(row, leading);
+        }
     });
     const decorateVisible = (rows, synthetic) => {
         const visible = rows.filter(row => !row.closest('.wbo-dd-group-hidden, .wbo-dd-collapsed, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
@@ -883,6 +888,8 @@ export function enhanceOpenEditorDropdown() {
         }
         layoutEditorGlobalBlock(pinnedNames);
         const searching = isSearching();
+        leading = externalGroupMode && !searching && editorLeading(selectEl, editingWorldForRender(),
+            _latestClassification.byName, activePillGroupId, editorGlobalNameSet, _latestSettings, getCurrentCharacterAvatar());
         const isPinFilter = !searching && activePillGroupId === SPECIAL_GROUPS.PINNED;
         const isSyntheticView = !searching
             && (isPinFilter || activePillGroupId === EDITOR_GLOBALS_GROUP_ID);
@@ -934,7 +941,7 @@ export function enhanceOpenEditorDropdown() {
         let currentRow = null;
         if (!searching) {
             const avatar = getCurrentCharacterAvatar();
-            if (avatar) {
+            if (avatar && (!externalGroupMode || _latestSettings.pinCurrentChatCharBookInEditor !== false)) {
                 for (const row of optionRows) {
                     if (row.classList.contains('select2-results__message')) continue;
                     if (!(row instanceof HTMLElement)) continue;
@@ -958,7 +965,7 @@ export function enhanceOpenEditorDropdown() {
                 currentRow.classList.remove('wbo-dd-pin-hidden', 'wbo-dd-forced-hidden');
                 if (resultsList.firstElementChild !== currentRow) resultsList.prepend(currentRow);
             }
-            if (activePillGroupId !== SPECIAL_GROUPS.ALL) {
+            if (!externalGroupMode && activePillGroupId !== SPECIAL_GROUPS.ALL) {
                 const editingName = editingWorldForRender();
                 const editingRow = editingName ? rowByName.get(editingName) : null;
                 if (editingRow && editingRow !== currentRow && editingRow.closest('.wbo-dd-group-hidden')) {
@@ -970,7 +977,10 @@ export function enhanceOpenEditorDropdown() {
         }
         // Every mirror block owns its books: park the duplicated real rows (U1).
         syncEditorDupeRows(currentRow, optionRows);
-        hoistBareGlobalsAboveFavorites(currentRow);
+        if (leading) {
+            const block = resultsList.querySelector('li[data-wbo-dd-group="' + EDITOR_GLOBALS_GROUP_ID + '"]');
+            orderDesktopLeading(resultsList, optionRows, rowByName, leading, editorGlobalNameSet, block, currentRow);
+        } else hoistBareGlobalsAboveFavorites(currentRow);
         syncDesktopEditorSectionDividers(resultsList, {
             currentRow, searching,
             isBareGlobal: row => !hasEditorGlobalBlock && row.matches('li.select2-results__option:not(.select2-results__option--group)')

@@ -5486,6 +5486,10 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     max-height: none;
 }
 
+.select2-results__options > [data-wbo-leading-end]:not(:last-child) {
+    border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent) !important;
+}
+
 .wbo-ext-group-divider {
     border: 0 !important;
     height: 1px !important;

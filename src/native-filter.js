@@ -900,8 +900,10 @@ function syncOpenEditingBadges() {
     const select = document.getElementById('world_editor_select');
     const dropdown = resolveDropdownNode($ && select ? $(select).data('select2')?.$dropdown?.[0] : null);
     dropdown?.querySelectorAll('.wbo-s2-item[data-wbo-world]').forEach((row) => {
-        const isMirror = Boolean(row.closest('li.wbo-dd-global-mirror'));
-        updateBadge(row.querySelector('.wbo-s2-right'), !isMirror && row.getAttribute('data-wbo-world') === active);
+        // WHY: an external 3+ globals block parks the source and displays its mirror.
+        const parked = isExternalDropdownGroupMode(_latestSettings)
+            ? row.closest('.wbo-dd-dupe-hidden, .wbo-dd-group-hidden') : row.closest('li.wbo-dd-global-mirror');
+        updateBadge(row.querySelector('.wbo-s2-right'), !parked && row.getAttribute('data-wbo-world') === active);
     });
     document.getElementById(MOBILE_PICKER_OVERLAY_ID)?.querySelectorAll('.wbo-mp-row').forEach((row) => {
         const current = row.querySelector('[data-mp-world]')?.getAttribute('data-mp-world') === active;
