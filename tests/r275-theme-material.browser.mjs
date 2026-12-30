@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { installMaterialClock, shellBlur } from './r16-material-clock.mjs';
 
 const suite = process.env.WBO_E2E_SUITE;
 if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regression suite');
@@ -345,7 +346,8 @@ async function textureVariation(cdp, selector, id, area) {    await cdp.evalFn((
         const style = document.createElement('style');
         style.id = styleId;
         style.textContent = targetSelector + '>*{visibility:hidden!important;color:transparent!important;-webkit-text-fill-color:transparent!important}'
-            + targetSelector + '::before,' + targetSelector + '::after{visibility:hidden!important}'
+            + (document.querySelector(targetSelector)?.matches('.select2-dropdown, .wbo-mp-popover') ? '' : targetSelector + '::before,')
+            + targetSelector + '::after{visibility:hidden!important}'
             + targetSelector + '{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}';
         document.head.append(style);
     }, selector, id);
@@ -414,6 +416,7 @@ async function readSurface(cdp, role) {
             material: root?._wboDropdownMaterialReference || null,
             surfaceSource: root?._wboDropdownSurfaceSource || null,
             shellImage: root?._wboDropdownShellImage || null,
+            texture: root && getComputedStyle(root, '::before').backgroundImage,
             parentContext: root?.parentElement ? { id: root.parentElement.id || null, className: root.parentElement.className,
                 inWorldInfo: Boolean(root.closest('#WorldInfo')) } : null,
             inlineHeadStyle: head?.getAttribute('style') || '',
@@ -463,7 +466,7 @@ test('275 daylight glass: global bar and sticky heads do not add another translu
             const barPaint = await surfaceOverpaintEvidence(cdp, barSelector, 'r275-bar-' + role);
             const headPaint = await surfaceOverpaintEvidence(cdp, headSelector, 'r275-head-' + role);
             assert.ok(state.root && state.bar && state.head && state.row, role + ' material sample incomplete ' + JSON.stringify(state));
-            assert.match(state.root.backdrop, /blur\(30px\)/, role + ' shell must keep the host 30px blur ' + JSON.stringify(state));
+            assert.equal(state.root.backdrop, await shellBlur(cdp, 30), role + ' shell must use the device blur limit ' + JSON.stringify(state));
             assert.ok(state.activePills > 0, role + ' selected pill disappeared');
             assert.ok(barPaint.painted?.found && headPaint.painted?.found, role + ' screenshot samples missing');
             // WHY: under a 30px backdrop blur, toggling the toolbar's background re-samples the
@@ -495,13 +498,112 @@ test('275 daylight glass: global bar and sticky heads do not add another translu
         await openOrdinary(cdp);
         const ordinary = await readSurface(cdp, 'ordinary');
         assert.ok(ordinary.root && ordinary.search && ordinary.head && ordinary.row, 'ordinary daylight picker must remain a live control ' + JSON.stringify(ordinary));
-        assert.match(ordinary.root.backdrop, /blur\(30px\)/, 'ordinary control must keep its host shell blur ' + JSON.stringify(ordinary));
+        assert.match(ordinary.head.background, /^rgb\(/, 'ordinary header must be opaque');
+        assert.equal(ordinary.root.backdrop, await shellBlur(cdp, 30), 'ordinary shell must use the device blur limit ' + JSON.stringify(ordinary));
         t.diagnostic(JSON.stringify({ runtime, reports, ordinary }));
         await closeOrdinary(cdp);
         return runtime;
     });
     assert.equal(runtimeEvidence.version, manifest.version);
 });
+
+async function checkExternalSlot(cdp, role) {
+    const selector = '.select2-dropdown[data-wbo-instance-role="' + role + '"]';
+    const move = async group => cdp.evalFn(async (selector, group) => {
+        const root = document.querySelector(selector);
+        const list = root.querySelector('.select2-results__options');
+        const head = list.querySelector('[data-wbo-dd-group="' + group + '"]');
+        const row = head.nextElementSibling;
+        const slot = root.querySelector('.wbo-ext-sticky-slot');
+        const frame = () => new Promise(requestAnimationFrame);
+        if (head.getAttribute('aria-expanded') === 'false') {
+            head.click();
+            await frame();
+        }
+        if (!root.querySelector('.r16-marker-style')) {
+            const style = document.createElement('style');
+            style.className = 'r16-marker-style';
+            style.textContent = '.r16-tagged {position: relative} .r16-marker {position:absolute;inset:0 20%;background:#ff00ff;pointer-events:none}';
+            root.append(style);
+        }
+        row.classList.add('r16-tagged');
+        row.append(Object.assign(document.createElement('span'), {className: 'r16-marker'}));
+        list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top + 8;
+        await frame(); await frame(); await frame();
+        const h = slot.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        const y = Math.max(list.getBoundingClientRect().top, r.top);
+        const x = r.left + r.width / 2;
+        const btn = slot.querySelector('button');
+        return { id: btn.dataset.wboDdGroup, visible: !slot.hidden && h.height > 0,
+            occlusion: list._wboGlobalTitleOcclusion,
+            hit: document.elementFromPoint(x, y + 5)?.closest('li') === row,
+            headHit: document.elementFromPoint(x, h.bottom - 5)?.closest('button') === btn,
+            covered: {x, y: h.bottom - 8, width: 24, height: 5},
+            exposed: {x, y: y + 3, width: 24, height: 5},
+            gap: list.getBoundingClientRect().top - h.bottom,
+            rowHeight: r.height, title: btn.textContent, label: head.textContent };
+    }, selector, group);
+    const marker = pixels => pixels.commonPixels.find(p => p.rgb === '255,0,255')?.count || 0;
+    let previous;
+    for (const group of ['r275-group-0', 'r275-group-1']) {
+        const state = await move(group);
+        assert.ok(state.visible && state.hit && state.headHit && state.gap >= -1, JSON.stringify(state));
+        assert.equal(state.occlusion.externalSticky, true);
+        assert.equal(state.occlusion.activeGroup, group);
+        assert.equal(state.occlusion.clippedRows, 0);
+        assert.equal(state.occlusion.clippedTitles, 0);
+        assert.equal(state.id, group);
+        assert.ok(state.title.includes(groups[Number(group.at(-1))].name));
+        if (previous) assert.ok(!state.title.includes(previous));
+        previous = groups[Number(group.at(-1))].name;
+        assert.equal(marker(await pixelsInRect(cdp, state.covered)), 0);
+        assert.ok(marker(await pixelsInRect(cdp, state.exposed)) > 0);
+    }
+    const result = await cdp.evalFn(async selector => {
+        const root = document.querySelector(selector);
+        const list = root.querySelector('.select2-results__options');
+        const slot = root.querySelector('.wbo-ext-sticky-slot');
+        const frame = () => new Promise(requestAnimationFrame);
+        const group = () => list.querySelector('[data-wbo-dd-group="r275-group-1"]');
+        slot.querySelector('button').click();
+        await frame(); await frame();
+        const folded = group().getAttribute('aria-expanded');
+        group().click();
+        await frame();
+        list.scrollTop = 0;
+        await frame(); await frame();
+        root.querySelectorAll('.r16-marker, .r16-marker-style').forEach(el => el.remove());
+        root.querySelectorAll('.r16-tagged').forEach(el => el.classList.remove('r16-tagged'));
+        return {folded, restored: group().getAttribute('aria-expanded'), top: list.scrollTop, hidden: slot.hidden};
+    }, selector);
+    assert.deepEqual(result, {folded:'false', restored:'true', top:0, hidden:true});
+}
+
+// Exercise the retained inline clipping engine against the same rows and real sticky CSS.
+async function enableInlineFixture(cdp, role) {
+    await cdp.evalFn(async role => {
+        const { installGlobalScrollOcclusion } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/scroll-occlusion.js');
+        const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="' + role + '"]');
+        delete root.dataset.wboExtSticky;
+        const style = document.createElement('style');
+        style.textContent = '.wbo-ext-sticky-slot {display:none!important}';
+        root.append(style);
+        const list = root.querySelector('.select2-results__options');
+        root.inlineFixture = installGlobalScrollOcclusion(list, {
+            externalStickySlot: false, onUpdate: sample => { root.inlineSample = sample; },
+        });
+        root.inlineFixture.refresh();
+    }, role);
+}
+
+async function disposeInlineFixture(cdp, role) {
+    return cdp.evalFn(role => {
+        const root = document.querySelector('.select2-dropdown[data-wbo-instance-role="' + role + '"]');
+        root.inlineFixture.dispose();
+        return root.inlineSample;
+    }, role);
+}
 
 test('global sticky titles do not paint over the next title on paper or glass', async (t) => {
     const fixture = {
@@ -520,6 +622,7 @@ test('global sticky titles do not paint over the next title on paper or glass', 
             await installCss(cdp, 'wbo-global-sticky-handoff-fixture', edge);
             await open(cdp);
             await cdp.clickSelector(`.select2-dropdown[data-wbo-instance-role="${role}"] .wbo-dd-pill[data-wbo-pill="__all__"]`);
+            await enableInlineFixture(cdp, role);
             const state = await cdp.evalFn((role) => {
                 const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
                 const list = root.querySelector('.select2-results__options');
@@ -535,13 +638,13 @@ test('global sticky titles do not paint over the next title on paper or glass', 
                     scrollRange: list.scrollHeight - list.clientHeight,
                     clientHeight: list.clientHeight, children: list.children.length,
                     heads: [...list.querySelectorAll('li.wbo-global-group-head')].map((head) => head.dataset.wboDdGroup),
-                    shell: getComputedStyle(root).backgroundColor, image: getComputedStyle(root).backgroundImage,
+                    shell: getComputedStyle(root).backgroundColor, image: getComputedStyle(root, '::before').backgroundImage,
                     backdrop: getComputedStyle(root).backdropFilter };
             }, role);
             assert.equal(state.startsAt, 0);
             assert.ok(state.distance >= 20, JSON.stringify(state));
             if (role === 'primaryGlobal') assert.notEqual(state.image, 'none');
-            else assert.equal(state.backdrop, 'blur(30px)');
+            else assert.equal(state.backdrop, await shellBlur(cdp, 30));
             const sample = async (scroll) => {
                 const layout = await cdp.evalFn(async (role, scroll) => {
                     const root = document.querySelector(`.select2-dropdown[data-wbo-instance-role="${role}"]`);
@@ -586,9 +689,8 @@ test('global sticky titles do not paint over the next title on paper or glass', 
             }, role, stuck.scrollTop);
             assert.ok(['true', 'false'].includes(fold.before));
             assert.equal(fold.after, String(fold.before === 'false'), 'the front heading remains clickable at the sticky edge');
+            const diagnostic = await disposeInlineFixture(cdp, role);
             await close(cdp);
-            const diagnostic = await cdp.evalFn((role) =>
-                JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances[role]?.titleOcclusion ?? null, role);
             assert.ok(diagnostic?.clippedTitles >= 1 && diagnostic.largestCut >= 18, JSON.stringify(diagnostic));
         }
         t.diagnostic(JSON.stringify({ runtime, reports }));
@@ -608,6 +710,8 @@ test('global sticky titles mask the book rows scrolling underneath on paper and 
             await open(cdp);
             const selector = `.select2-dropdown[data-wbo-instance-role="${role}"]`;
             await cdp.clickSelector(selector + ' .wbo-dd-pill[data-wbo-pill="__all__"]');
+            await checkExternalSlot(cdp, role);
+            await enableInlineFixture(cdp, role);
             const geometry = await cdp.evalFn(async (selector) => {
                 const root = document.querySelector(selector);
                 const list = root.querySelector('.select2-results__options');
@@ -620,7 +724,7 @@ test('global sticky titles mask the book rows scrolling underneath on paper and 
                     tag.style.cssText = `position:absolute;left:${x}px;top:0;bottom:0;width:24px;background:${ink};pointer-events:none;`;
                     row.append(tag);
                 }
-                const initialShell = getComputedStyle(root).backgroundImage;
+                const initialShell = getComputedStyle(root, '::before').backgroundImage;
                 const top = list.getBoundingClientRect().top;
                 const lead = head.getBoundingClientRect();
                 const scroll = Math.round(list.scrollTop + lead.top - top + 14);
@@ -642,7 +746,7 @@ test('global sticky titles mask the book rows scrolling underneath on paper and 
             assert.equal(report.scrollTop, report.scroll);
             assert.ok(report.overlap >= 8 && report.overlap + 8 < report.rowHeight, JSON.stringify(report));
             if (role === 'primaryGlobal') assert.notEqual(report.shell, 'none');
-            else assert.equal(report.backdrop, 'blur(30px)');
+            else assert.equal(report.backdrop, await shellBlur(cdp, 30));
             const markers = (pixels) => Object.fromEntries(['0,255,0', '255,0,255', '0,255,255']
                 .map((color) => [color, pixels.commonPixels.find(({ rgb }) => rgb === color)?.count || 0]));
             const covered = markers(await pixelsInRect(cdp, geometry.covered));
@@ -658,9 +762,8 @@ test('global sticky titles mask the book rows scrolling underneath on paper and 
                 return { scrollTop: list.scrollTop, clip: getComputedStyle(row).clipPath };
             }, selector);
             assert.deepEqual(restored, { scrollTop: 0, clip: 'none' });
+            const diagnostic = await disposeInlineFixture(cdp, role);
             await close(cdp);
-            const diagnostic = await cdp.evalFn((role) =>
-                JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances[role]?.titleOcclusion ?? null, role);
             assert.ok(diagnostic?.clippedRows >= 1 && diagnostic.maxRowClip >= report.overlap, JSON.stringify(diagnostic));
         }
         for (const report of reports) {
@@ -674,6 +777,7 @@ test('global sticky titles mask the book rows scrolling underneath on paper and 
 test('275 pink drawer material: primary and cloned global popovers inherit the real host texture', async (t) => {
     await withHost({ ...VIEWPORTS.mobile, width: 440, height: 860, deviceScaleFactor: 3 }, async (cdp) => {
         const runtime = await assertLoadedSources(cdp);
+        const tick = await installMaterialClock(cdp);
         await installCss(cdp, 'r275-pink-drawer-fixture', pinkDrawerCss);
         const hostImage = await cdp.evalFn(() => getComputedStyle(document.getElementById('WorldInfo')).backgroundImage);
         assert.notEqual(hostImage, 'none', 'the real drawer-content fixture must provide the local paper texture');
@@ -688,8 +792,8 @@ test('275 pink drawer material: primary and cloned global popovers inherit the r
             const headTexture = await textureVariation(cdp, rootSelector + ' .wbo-dd-group-head', 'r275-head-texture-' + role,
                 { x: 4, y: 2, width: 60, height: 24 });
             assert.ok(state.root && state.head && state.bar, role + ' global surface is incomplete ' + JSON.stringify(state));
-            assert.notEqual(state.root.image, 'none', role + ' shell did not sample the host drawer texture ' + JSON.stringify(state));
-            assert.ok(rootTexture.uniqueColors > 1 && rootTexture.channelRange >= 12, role + ' root pixels do not show the drawer texture ' + JSON.stringify(rootTexture));
+            assert.equal(state.texture, hostImage, role + ' shell did not sample the host drawer texture ' + JSON.stringify(state));
+            assert.ok(rootTexture.uniqueColors > 1 && rootTexture.channelRange > 12, role + ' root pixels do not show the drawer texture ' + JSON.stringify(rootTexture));
             assert.ok(barTexture.uniqueColors > 1 && barTexture.channelRange >= 12, role + ' toolbar pixels do not show the drawer texture ' + JSON.stringify(barTexture));
             assert.ok(headTexture.uniqueColors > 1 && headTexture.channelRange >= 12, role + ' heading pixels do not show the drawer texture ' + JSON.stringify(headTexture));
             assert.equal(state.head.color, 'rgb(99, 66, 54)', role + ' host foreground should remain readable ' + JSON.stringify(state));
@@ -712,18 +816,14 @@ test('275 pink drawer material: primary and cloned global popovers inherit the r
             drawerRule.style.setProperty('background-image', nextImage, 'important');
             return getComputedStyle(document.getElementById('WorldInfo')).backgroundImage;
         }, 'r275-pink-drawer-fixture', alternatePaperTexture);
-        const hotStarted = Date.now();
-        let hotState;
-        while (Date.now() - hotStarted < 4000) {
-            hotState = await readSurface(cdp, 'primaryGlobal');
-            if (hotState.shellImage?.image === switchedHostImage) break;
-            await pause(80);
-        }
+        await tick();
+        let hotState = await readSurface(cdp, 'primaryGlobal');
+        assert.equal(hotState.texture, switchedHostImage);
         assert.equal(hotState?.shellImage?.image, switchedHostImage,
             'open drawer-mounted global dropdown must refresh from the host after CSSOM changes, not reuse its own painted shell ' + JSON.stringify(hotState));
         const hotTexture = await textureVariation(cdp, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
             'r275-hot-drawer-texture', { x: 34, y: 42, width: 56, height: 42 });
-        assert.ok(hotTexture.uniqueColors > 1 && hotTexture.channelRange >= 12,
+        assert.ok(hotTexture.uniqueColors > 1 && hotTexture.channelRange > 12,
             'CSSOM-switched host texture must reach the open dropdown pixels ' + JSON.stringify(hotTexture));
         const hotPixelDelta = Math.max(...hotTexture.average.map((value, index) => Math.abs(value - reports[0].rootTexture.average[index])));
         assert.ok(hotPixelDelta >= 20, 'CSSOM hot switch must change actual open-dropdown pixels ' + JSON.stringify({ hotTexture, initial: reports[0].rootTexture, hotPixelDelta }));
@@ -733,12 +833,9 @@ test('275 pink drawer material: primary and cloned global popovers inherit the r
             drawerRule?.style.setProperty('background-image', originalImage, 'important');
             return getComputedStyle(document.getElementById('WorldInfo')).backgroundImage;
         }, 'r275-pink-drawer-fixture', hostImage);
-        const returnStarted = Date.now();
-        while (Date.now() - returnStarted < 4000) {
-            hotState = await readSurface(cdp, 'primaryGlobal');
-            if (hotState.shellImage?.image === returnedHostImage) break;
-            await pause(80);
-        }
+        await tick();
+        hotState = await readSurface(cdp, 'primaryGlobal');
+        assert.equal(hotState.texture, returnedHostImage);
         assert.equal(hotState?.shellImage?.image, returnedHostImage,
             'open dropdown must restore the original host texture when the theme returns ' + JSON.stringify(hotState));
         const restoredTexture = await textureVariation(cdp, '.select2-dropdown[data-wbo-instance-role="primaryGlobal"]',
@@ -775,12 +872,15 @@ test('275 pink drawer material: primary and cloned global popovers inherit the r
         await closeCloneGlobal(cdp);
         await openOrdinary(cdp);
         const ordinary = await readSurface(cdp, 'ordinary');
-        const ordinaryTexture = await textureVariation(cdp, '.wbo-mp-popover .wbo-mp-sec-head:not(.is-static)',
+        const ordinaryHead = await textureVariation(cdp, '.wbo-mp-popover .wbo-mp-sec-head:not(.is-static)',
+            'r275-ordinary-head', { x: 8, y: 2, width: 70, height: 24 });
+        assert.match(ordinary.head.background, /^rgb\(/);
+        const ordinaryTexture = await textureVariation(cdp, '.wbo-mp-popover',
             'r275-ordinary-texture', { x: 8, y: 2, width: 70, height: 24 });
-        assert.notEqual(ordinary.root.image, 'none', 'ordinary picker is the local texture control ' + JSON.stringify(ordinary));
-        assert.ok(ordinaryTexture.uniqueColors > 1 && ordinaryTexture.channelRange >= 12,
+        assert.equal(ordinary.texture, hostImage, 'ordinary picker is the local texture control ' + JSON.stringify(ordinary));
+        assert.ok(ordinaryTexture.uniqueColors > 1 && ordinaryTexture.channelRange > 12,
             'ordinary control must continue to show its host texture ' + JSON.stringify(ordinaryTexture));
-        const ordinaryContrast = Math.min(...ordinaryTexture.commonPixels.map(({ rgb }) =>
+        const ordinaryContrast = Math.min(...[...ordinaryTexture.commonPixels, ...ordinaryHead.commonPixels].map(({ rgb }) =>
             contrastRatio(ordinary.head.textFillColor === 'none' ? ordinary.head.color : ordinary.head.textFillColor,
                 'rgb(' + rgb.replaceAll(',', ', ') + ')')));
         assert.ok(ordinaryContrast >= 4.5, 'ordinary heading text must remain readable over sampled host pixels ' + JSON.stringify({ ordinary, ordinaryTexture, ordinaryContrast }));
@@ -848,13 +948,13 @@ test('R14 global frames and external menu stay readable under body and dialog', 
                 for (const parent of [document.body, dialog]) {
                     parent.append(menu);
                     const active = menu.querySelector('[aria-selected="true"]');
-                    const check = active.querySelector('svg');
+                    const bar = getComputedStyle(active).boxShadow;
                     const ink = getComputedStyle(active).color;
                     const fills = [...active.querySelectorAll('span')].map(el => getComputedStyle(el).webkitTextFillColor);
                     document.body.classList.add('no-blur');
                     const solid = getComputedStyle(menu).backgroundColor;
                     document.body.classList.remove('no-blur');
-                    result.push({ ink, fills, stroke: getComputedStyle(check).stroke, solid });
+                    result.push({ ink, fills, bar, solid });
                 }
                 document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
             }
@@ -863,7 +963,8 @@ test('R14 global frames and external menu stay readable under body and dialog', 
         });
         assert.equal(states.length, 8);
         for (const state of states) {
-            assert.equal(state.ink, state.stroke);
+            assert.match(state.bar, /3px 0px 0px 0px inset/);
+            assert.equal(state.fills.length, 2);
             assert.ok(state.fills.every(color => color === state.ink));
             assert.ok(contrastRatio(state.ink, state.solid) >= 4.5, JSON.stringify(state));
         }

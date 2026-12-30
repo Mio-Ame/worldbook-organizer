@@ -2170,13 +2170,13 @@ export async function exportBatchWorldbooks(bookNames, {
                 if (canShareFiles([volume])) {
                     const response = await shareFiles([volume]); // Never send multiple archives on mobile.
                     if (closed || response.cancelled) return;
-                    if (response.shared) {
-                        saveStatus.hidden = false;
-                        saveStatus.textContent = '已提交系统分享面板。若系统未保留文件名，可点「复制名」后重命名。';
-                        button.textContent = '已保存';
-                        button.classList.add('is-done');
-                        return;
-                    }
+                    // WHY: an attempted share is not permission to silently download on rejection.
+                    if (!response.shared) throw new Error(response.error?.message || response.error || '分享失败，请重试。');
+                    saveStatus.hidden = false;
+                    saveStatus.textContent = '已提交系统分享面板。若系统未保留文件名，可点「复制名」后重命名。';
+                    button.textContent = '已保存';
+                    button.classList.add('is-done');
+                    return;
                 }
                 triggerBlobDownload(volume.blob, volume.filename);
                 if (!closed) {

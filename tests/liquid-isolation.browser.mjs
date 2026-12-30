@@ -45,7 +45,9 @@ try {
         for(let pass=0;pass<3;pass++){
             await page.locator('[data-ui-style="liquid"]').click();
             await page.waitForFunction(()=>[...document.querySelectorAll('[data-wbo-liquid-sheet]')].length===2 && [...document.querySelectorAll('[data-wbo-liquid-sheet]')].every(l=>l.sheet));
-            assert.equal(await page.locator('[data-liquid-palette]:visible').count(),5);
+            const palettes = await page.locator('[data-liquid-palette]:visible').evaluateAll(nodes =>
+                nodes.map(node => node.dataset.liquidPalette).sort());
+            assert.deepEqual(palettes, ['custom', 'frost', 'glacier', 'host', 'paper', 'sage', 'sakura']);
             assert.equal(await page.locator('[data-theme-palette]:visible').count(),0);
             await page.locator('[data-liquid-palette="frost"]').click();
             await page.evaluate(async()=>{await(await import('/src/workbench-styles.js')).loadWorkbenchStyles();});
@@ -78,15 +80,27 @@ try {
             const host=document.createElement('div');host.id='WorldInfo';host.style.color='#ffffff';host.style.backgroundColor='#000000';host.style.setProperty('--SmartThemeQuoteColor','#ffffff');document.body.append(host);
             window.weg=document.createElement('div');weg.className='weg-modal';document.body.append(weg);
             const theme=await import('/src/entry-groups/panel-theme.js');theme.applyModalThemeAttributes(weg);
-            return {fg:weg.style.getPropertyValue('--weg-fg'),accent:weg.style.getPropertyValue('--weg-accent'),palette:weg.dataset.wboLiquidPalette};
+            const contrast = token => {
+                const probe = document.createElement('span');
+                weg.append(probe);
+                probe.style.color = 'var(' + token + ')';
+                const rgb = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number);
+                probe.remove();
+                const luminance = rgb.slice(0,3).reduce((sum,c,i) => {
+                    const v = c / 255;
+                    return sum + [.2126,.7152,.0722][i] * (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+                }, 0);
+                return 1.05 / (luminance + .05);
+            };
+            return {fg:contrast('--weg-fg'),accent:contrast('--weg-accent'),palette:weg.dataset.wboLiquidPalette};
         });
         assert.equal(hostColors.palette,'host');
-        assert.equal(hostColors.fg,'rgb(36, 42, 50)','light glass keeps dark ink over a dark host');
-        assert.equal(hostColors.accent,'#47768e','white host accent gets a contrast-safe fallback');
+        assert.ok(hostColors.fg >= 4.5,'light glass keeps dark ink over a dark host');
+        assert.ok(hostColors.accent >= 4.5,'white host accent gets a contrast-safe fallback');
         await page.locator('[data-ui-style="classic"]').click();
         await page.evaluate(async()=>{(await import('/src/entry-groups/panel-theme.js')).applyModalThemeAttributes(weg);});
         assert.equal(await page.evaluate(()=>weg.style.getPropertyValue('--weg-host-glass-accent')),'');
         assert.equal(await page.locator('[data-wbo-liquid-sheet]').count(),0);
-        console.log(`PASS ${width}px: classic zero requests; 3 load/unload cycles; 7/5 palettes; outside picker unchanged; glyph and workbench order`);
+        console.log(`PASS ${width}px: classic zero requests; 3 load/unload cycles; 7/7 palettes; outside picker unchanged; glyph and workbench order`);
     }
 } finally {await browser?.close();await new Promise(r=>server.close(r));}

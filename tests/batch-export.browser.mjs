@@ -60,26 +60,40 @@ try {
         assert.equal(await safe.isChecked(), width===390);
         assert.equal(await page.locator('[data-export-compact]').isChecked(), false);
         assert.equal(await page.locator('[data-export-batch-size]').inputValue(),width===390?'30':'50');
-        await page.locator('[data-export-mode="all"]').check();
-        assert.equal(await page.locator('[data-export-risk]').isVisible(),true);
-        await safe.check();
+        const lowMemory = width === 390;
+        const risk = page.locator('[data-export-risk]');
+        assert.equal(await page.locator('[data-export-mode="single"]').isChecked(), !lowMemory);
+        for (const mode of ['single', 'volume', 'safe']) {
+            await page.locator('[data-export-mode="' + mode + '"]').check();
+            const visible = !lowMemory || mode !== 'safe'; // 215 exceeds both the 30 and 200 limits.
+            assert.equal(await risk.isVisible(), visible);
+            if (visible) {
+                assert.equal(await risk.evaluate(el => el.classList.contains('is-info')), !lowMemory);
+                assert.match(await risk.textContent(), lowMemory ? /215 本.*内存不足/ : /数量较多/);
+            }
+        }
         await page.locator('[data-export-batch-size]').selectOption('30');
         await page.locator('[data-batch-export-start]').click();
         await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
         assert.equal(await page.evaluate(()=>exportAudit.reads),30);
         if(width===390){
-            await page.locator('[data-share-volume]').first().click();
-            await page.waitForFunction(()=>document.querySelector('[data-export-save-status]').textContent.includes('NotAllowedError'));
+            await page.locator('[data-save-volume]').first().click();
+            await page.waitForFunction(()=>!document.querySelector('[data-save-volume]').disabled);
+            assert.match(await page.locator('[data-export-save-status]').textContent(), /NotAllowedError|fixture share blocked|分享失败/);
             assert.equal(await page.evaluate(()=>exportAudit.urls.length),0,'share failure never silently downloads');
             assert.deepEqual(await page.evaluate(()=>exportAudit.shares),[{title:'worldbooks-batch1of8.zip',names:['worldbooks-batch1of8.zip']}]);
+            await page.locator('[data-copy-volume]').first().click();
+            assert.deepEqual(await page.evaluate(()=>exportAudit.copied),['worldbooks-batch1of8.zip']);
+            await page.evaluate(() => Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>false}));
+        } else {
+            assert.equal(await page.locator('[data-copy-volume], [data-save-volume]').count(),0);
         }
-        await page.locator('[data-copy-volume]').first().click();
-        assert.deepEqual(await page.evaluate(()=>exportAudit.copied),['worldbooks-batch1of8.zip']);
         const overflow = await page.evaluate(()=>[...document.querySelectorAll('.wbo-batch-io-modal button')].filter(b=>b.getClientRects().length).some(b=>{
             const r=b.getBoundingClientRect(), m=b.closest('.wbo-modal').getBoundingClientRect(); return r.left<m.left-1||r.right>m.right+1;
         }));
         assert.equal(overflow,false,'export actions fit inside the modal');
-        await page.locator('[data-volume-idx]').first().click();
+        await page.locator(lowMemory ? '[data-save-volume]' : '[data-volume-idx]').first().click();
+        assert.equal(await page.evaluate(()=>exportAudit.urls.length),1);
         await page.locator('[data-batch-export-start]').click();
         await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
         assert.equal(await page.evaluate(()=>exportAudit.reads),60);

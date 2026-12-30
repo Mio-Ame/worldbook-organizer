@@ -42,11 +42,21 @@ try {
         const state = await page.evaluate(() => {
             const css = s => getComputedStyle(document.querySelector(s));
             const modal = css('.wbo-modal');
+            const paint = style => [style.backgroundColor, style.backgroundImage];
+            const tokenPaint = token => {
+                const probe = document.createElement('span');
+                document.querySelector('.wbo-modal').append(probe);
+                probe.style.background = 'var(' + token + ')';
+                const result = paint(getComputedStyle(probe));
+                probe.remove();
+                return result;
+            };
             return {
                 accent: modal.getPropertyValue('--wbo-liquid-accent').trim(), baseAccent: modal.getPropertyValue('--wbo-accent').trim(),
                 transparent: ['.wbo-pinned-tabs-bar','.wbo-dedup-root','.wbo-dedup-body'].map(s => css(s).backgroundColor),
                 headers: ['.wbo-group-header','.wbo-stitch-group-head-bar','.wbo-es-book-head','.weg-group-header'].map(s => css(s).backgroundColor),
-                normal: css('.wbo-acc-mini-btn').backgroundImage, active: css('.wbo-acc-mini-btn.is-active').backgroundColor,
+                buttons: ['.wbo-acc-mini-btn', '.wbo-acc-mini-btn.is-active', '.wbo-acc-mini-btn:disabled'].map(s => paint(css(s))),
+                expected: ['--wbo-liquid-btn-bg', '--wbo-liquid-selection', '--wbo-liquid-seg-track'].map(tokenPaint),
                 disabled: css('.wbo-acc-mini-btn:disabled').opacity, saveColor: css('[data-acc-save]').color,
                 muted: modal.getPropertyValue('--wbo-fg-muted').trim(), filter: modal.backdropFilter,
                 shadow: modal.boxShadow,
@@ -56,7 +66,8 @@ try {
         if (palette !== 'host') assert.equal(state.accent, state.baseAccent);
         assert.ok(state.transparent.every(c => c === 'rgba(0, 0, 0, 0)'), JSON.stringify({width,light,mode,palette,state}));
         assert.ok(state.headers.every(c => !c.includes('/ 0.') && !c.startsWith('rgba(')));
-        assert.ok(state.normal.includes('linear-gradient'), JSON.stringify({width,light,mode,palette,state}));
+        assert.deepEqual(state.buttons, state.expected, JSON.stringify({width,light,mode,palette,state}));
+        assert.notDeepEqual(state.buttons[0], ['rgba(0, 0, 0, 0)', 'none']);
         assert.equal(state.disabled, '0.5');
         if (mode !== 'normal') assert.equal(state.filter, 'none');
         if (mode === 'tt') assert.ok(!state.shadow.includes('40px'));

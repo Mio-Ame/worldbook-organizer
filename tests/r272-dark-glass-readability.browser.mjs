@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { installMaterialClock, shellBlur } from './r16-material-clock.mjs';
 
 const suite = process.env.WBO_E2E_SUITE;
 if (!suite) throw new Error('Set WBO_E2E_SUITE to the retained browser regression suite');
@@ -231,6 +232,7 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
                 const patchX = text.width && text.right + 2 + 6 <= rect.right - 2 ? text.right + 2 : rect.left + 4;
                 return {
                     id: element.dataset.mpPill,
+                    shadow: style.boxShadow,
                     active: element.classList.contains('is-active'),
                     position: style.position,
                     backgroundColor: style.backgroundColor,
@@ -323,6 +325,13 @@ test('272 mobile fixed host texture stays aligned on collapsed and expanded pill
                 assert.ok(pill.backgroundImagePresent, `every pill must show the shared host texture: ${JSON.stringify({ state, pill })}`);
                 assert.ok(pill.backgroundAttachment.split(',').every((value) => value.trim() === 'fixed'),
                     `every pill image layer must preserve fixed attachment: ${JSON.stringify({ state, pill })}`);
+                if (pill.id === '__all__') {
+                    assert.equal(pill, state.pills[0]);
+                    assert.equal(cssRgb(pill.backgroundColor)?.a, 1);
+                    assert.equal(pill.position, state.expanded ? 'static' : 'sticky');
+                    assert.equal(pill.shadow === 'none', state.expanded);
+                    continue;
+                }
                 assert.equal(cssRgb(pill.backgroundColor)?.a, 0,
                     `pill fills must not cover the host texture with a separate opaque surface: ${JSON.stringify({ state, pill })}`);
             }
@@ -340,6 +349,7 @@ test('272 mobile host-context CSSOM attachment changes refresh the open picker',
     const texture = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
     await withHost(async (cdp) => {
         const runtime = await assertLoadedSource(cdp);
+        const tick = await installMaterialClock(cdp);
         await cdp.evalFn((image) => {
             const panel = document.getElementById('WorldInfo');
             const context = panel?.matches('.drawer-content') ? panel : panel?.querySelector('.drawer-content') || panel;
@@ -381,6 +391,7 @@ test('272 mobile host-context CSSOM attachment changes refresh the open picker',
                 .find((item) => item.selectorText === '.r272-cssom-context');
             rule.style.setProperty('background-attachment', 'fixed', 'important');
         });
+        await tick();
         await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?.style
             .getPropertyValue('--wbo-dropdown-shell-image-attachment').trim() === 'fixed');
         const fixed = await cdp.evalFn(() => {
@@ -409,6 +420,25 @@ test('272 mobile host-context CSSOM attachment changes refresh the open picker',
         assert.equal(fixed.contextStyle, initial.contextStyle, 'the real host context inline style stayed unchanged');
         assert.equal(fixed.htmlClass, initial.htmlClass, JSON.stringify(fixed));
         assert.equal(fixed.bodyClass, initial.bodyClass, JSON.stringify(fixed));
+        assert.equal(await tick(), 0, 'unchanged CSSOM must not insert probes');
+        const rules = await cdp.evalFn(() => {
+            const sheet = document.getElementById('272-cssom-context-material').sheet;
+            for (let i = 0; i < 201; i++) sheet.insertRule('.irrelevant-' + i + '{}', sheet.cssRules.length);
+            return sheet.insertRule('#WorldInfo.r272-cssom-context, #WorldInfo .r272-cssom-context {background-attachment:fixed!important}', sheet.cssRules.length);
+        });
+        assert.ok(rules > 200);
+        await tick();
+        const mutate = () => cdp.evalFn(() => {
+            const rules = document.getElementById('272-cssom-context-material').sheet.cssRules;
+            const rule = rules[rules.length - 1];
+            rule.style.setProperty('background-attachment', rule.style.backgroundAttachment === 'fixed' ? 'scroll' : 'fixed', 'important');
+        });
+        await mutate();
+        await tick();
+        assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-mp-popover')._wboDropdownShellImage.attachment), 'scroll');
+        await cdp.evalFn(() => document.getElementById('wbo-mobile-picker-overlay').dispatchEvent(new Event('wbo:popover-close')));
+        await mutate();
+        assert.equal(await tick(false), 0);
     }, waterInkSeed);
 });
 
@@ -572,6 +602,10 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
                 output.externalPatch = { x: innerWidth - 10, y: innerHeight - 10, width: 6, height: 6 };
                 return output;
             }, selectors, `${route}:${phase}`);
+            // Sample through the transparent list away from row actions and the clipped clone edge.
+            if (route !== 'ordinary') {
+                state.rootPatch = { ...state.listPatch, x: state.headPatch.x };
+            }
             const patches = Object.fromEntries(['root', 'search', 'bar', 'pill', 'head', 'list', 'row', 'external'].map((name) => [name, state[`${name}Patch`]]).filter(([, rect]) => rect));
             return { state, pixels: await samplePixelRegions(cdp, patches) };
         };
@@ -641,8 +675,8 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
             }
             assert.equal(cssRgb(record.before.state.root.backgroundColor)?.a, .4,
                 `${record.route}: host shell must retain alpha .4 ${JSON.stringify(record.before.state.root)}`);
-            assert.match(record.before.state.root.backdrop || '', /blur\(30px\)/,
-                `${record.route}: shell blur30 missing ${JSON.stringify(record.before.state.root)}`);
+            assert.equal(record.before.state.root.backdrop, await shellBlur(cdp, 30),
+                `${record.route}: unexpected shell blur ${JSON.stringify(record.before.state.root)}`);
             if (record.route === 'ordinary') {
                 assert.equal(cssRgb(record.before.state.search.backgroundColor)?.a, .21,
                     `${record.route}: search alpha .21 missing ${JSON.stringify(record.before.state.search)}`);
@@ -999,9 +1033,9 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
         t.diagnostic(JSON.stringify({ idleGeometryReads, afterDisconnect, sharedCanary }));
         assert.equal(sharedCanary.backgroundColor, 'rgb(29, 43, 61)',
             'the shared #wbo-pop-list keeps its pre-existing host head background: ' + JSON.stringify(sharedCanary));
-        assert.match(sharedCanary.backdrop || '', /blur\(7px\)/,
-            'the shared #wbo-pop-list keeps its own head backdrop token: ' + JSON.stringify(sharedCanary));
-        assert.match(setup.popoverPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
+        assert.equal(sharedCanary.backdrop, 'none',
+            'the shared #wbo-pop-list does not apply its own blur: ' + JSON.stringify(sharedCanary));
+        assert.equal(setup.popoverPaint.backdrop, await shellBlur(cdp, 20), JSON.stringify(setup));
     });
 });
 
@@ -1258,7 +1292,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
                         color: computed.color,
                         textFill: computed.webkitTextFillColor || computed.getPropertyValue('-webkit-text-fill-color'),
                         background: computed.backgroundColor,
-                        image: computed.backgroundImage,
+                        image: element === pop ? getComputedStyle(pop, '::before').backgroundImage : computed.backgroundImage,
                         backdrop: computed.backdropFilter,
                         textShadow: computed.textShadow,
                     };
@@ -1333,6 +1367,19 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
             };
         };
 
+        const references = await cdp.evalFn(async () => {
+            const { clearDropdownMaterialCache } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/bar-mount.js');
+            const root = document.querySelector('.wbo-mp-popover');
+            clearDropdownMaterialCache();
+            const read = () => {
+                root._wboRefreshSurface();
+                const { hostContext, usable, backgroundColor, backgroundImage, shellBackdrop, cacheHit } = root._wboDropdownMaterialReference;
+                return { hostContext, usable, backgroundColor, backgroundImage, shellBackdrop, cached: !!cacheHit };
+            };
+            return [read(), read()];
+        });
+        assert.equal(references[0].cached, false);
+        assert.deepEqual(references[1], { ...references[0], cached: true });
         const dark = await sample('dark', 'dark');
         await cdp.screenshot('272-dark-glass-mobile-dark-underlay');
         await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#ffffff'));
@@ -1450,7 +1497,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#111318'));
         await new Promise((done) => setTimeout(done, 180));
         // Wait for the asynchronously observed theme rather than sampling the previous CSS rule.
-        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?._wboDropdownMaterialReference?.backgroundImage?.includes('92%'));
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('.wbo-mp-popover'), '::before').backgroundImage.includes('92%'));
         const complexBounded = await sample('complex-gradient-conservative-bound', 'dark');
         await cdp.screenshot('272-complex-gradient-conservative-bound');
         await cdp.evalFn(() => {
@@ -1460,7 +1507,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
             document.head.append(style);
         });
         await new Promise((done) => setTimeout(done, 420));
-        await waitForCondition(cdp, () => document.querySelector('.wbo-mp-popover')?._wboDropdownMaterialReference?.backgroundImage?.includes('102, 51, 153'));
+        await waitForCondition(cdp, () => getComputedStyle(document.querySelector('.wbo-mp-popover'), '::before').backgroundImage.includes('102, 51, 153'));
         const unsupportedBounded = await sample('unsupported-gradient-color-conservative-bound', 'dark');
         await cdp.screenshot('272-unsupported-gradient-color-conservative-bound');
         t.diagnostic(JSON.stringify({ runtime, dark, light, selectedDark, selectedLight, paleDark, paleLight, paleDenseDark, paleDenseLight, darkGlassDark, darkGlassLight, complexBounded, unsupportedBounded }));
@@ -1469,7 +1516,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         assert.equal(dark.state.material?.usable, true, JSON.stringify(dark));
         assert.equal(dark.state.pop?.background, 'rgba(18, 18, 23, 0.18)', JSON.stringify(dark.state.pop));
         assert.equal(dark.state.list?.background, 'rgba(0, 0, 0, 0)', JSON.stringify(dark.state.list));
-        assert.match(dark.state.pop?.backdrop || '', /blur\(26px\)/, JSON.stringify(dark.state.pop));
+        assert.equal(dark.state.pop?.backdrop, (await shellBlur(cdp, 26)) + ' saturate(1.2) contrast(1.04)', JSON.stringify(dark.state.pop));
         assert.match(dark.state.pop?.image || '', /linear-gradient/, JSON.stringify(dark.state.pop));
         assert.ok(dark.state.listRows >= 10, JSON.stringify(dark.state));
         assert.ok(dark.pixels.head?.mode && dark.pixels.book?.mode, JSON.stringify(dark.pixels));
@@ -1518,7 +1565,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         assert.equal(darkGlassDark.state.contrastBackingEnabled, false, JSON.stringify(darkGlassDark.state));
         assert.equal(darkGlassLight.state.contrastBackingEnabled, false, JSON.stringify(darkGlassLight.state));
         assert.ok(darkGlassDark.state.contrastReference?.minimumContrastEstimate >= 4.5, JSON.stringify(darkGlassDark.state.contrastReference));
-        assert.equal(darkGlassDark.state.ink, 'rgb(255, 255, 255)',
+        assert.deepEqual(cssRgb(darkGlassDark.state.ink), {r:255, g:255, b:255, a:.984},
             `high-alpha dark glass must retain its qualifying host white ink instead of tint-derived gray: ${JSON.stringify(darkGlassDark.state)}`);
         assert.ok(darkGlassDark.contrast.head >= 4.5 && darkGlassDark.contrast.book >= 4.5,
             `dark glass white text must remain readable over a dark page: ${JSON.stringify(darkGlassDark)}`);
@@ -1581,8 +1628,9 @@ test('R14 dark override keeps ordinary, external and shared surfaces isolated in
                 const rect = row.getBoundingClientRect();
                 const ink = [...row.querySelectorAll(ext ? 'span, svg' : '.wbo-mp-row-title')].map(el =>
                     el.tagName === 'svg' ? getComputedStyle(el).stroke : getComputedStyle(el).webkitTextFillColor);
+                if (ext) ink.push(getComputedStyle(row).color, getComputedStyle(row).webkitTextFillColor);
                 const css = getComputedStyle(root);
-                return { id: list.id, ink, shell: css.backgroundColor, backing: css.getPropertyValue('--wbo-dropdown-contrast-backing'),
+                return { bar: getComputedStyle(row).boxShadow, id: list.id, ink, shell: css.backgroundColor, backing: css.getPropertyValue('--wbo-dropdown-contrast-backing'),
                     cover: css.getPropertyValue('--wbo-shared-head-cover'), listPaint: getComputedStyle(list).backgroundColor,
                     selected: row.getAttribute('aria-selected'), rowImage: getComputedStyle(row).backgroundImage,
                     head: list.querySelector('.wbo-mp-sec-head') && getComputedStyle(list.querySelector('.wbo-mp-sec-head')).backgroundColor,
@@ -1592,6 +1640,7 @@ test('R14 dark override keeps ordinary, external and shared surfaces isolated in
             assert.ok(cssRgb(state.backing)?.a > 0);
             if (kind === 'external') {
                 assert.equal(state.selected, 'true');
+                assert.match(state.bar, /3px 0px 0px 0px inset/);
                 assert.ok(state.ink.length >= 4);
                 assert.deepEqual(cssRgb(state.listPaint), cssRgb(state.backing));
                 assert.equal(state.cover, '');

@@ -1244,6 +1244,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                     lastLockViewportHeight = measuredViewportHeight;
                 }
                 const materialReference = {
+                    // WHY: warm reads need the same host paint evidence as the cold measurement.
+                    ...cachedSnapshot.materialReference,
                     kind: 'host-material-cache', usable: true, cacheHit: true,
                     context: referenceSurface.context || null,
                 };
@@ -1682,6 +1684,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (surfaceMap) surfaceMap.clear();
         if (lastMaterialCacheKey) {
             cacheDropdownMaterial(lastMaterialCacheKey, captureDropdownMaterialSnapshot(root, {
+                materialReference: root._wboDropdownMaterialReference,
+                contrastReference: root._wboDropdownContrastReference,
                 ...(lastMaterialExtra || {}),
                 uncheckedDetected: true,
                 uncheckedSurface: lastUncheckedSurface,
