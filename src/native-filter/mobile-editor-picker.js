@@ -14,8 +14,6 @@ import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
     compareZhCn,
-    getEffectiveHiddenGroupIds,
-    shouldRevealAllExcludedGroups,
     orderSectionsForExternalDropdown,
 } from '../core.js';
 import {
@@ -104,6 +102,7 @@ import {
 import {
     isExternalDropdownGroupMode,
     resolveExternalGroupId,
+    selectorVisibility,
 } from './external-group-filter.js';
 
 // Reopening creates a new picker closure, but the host select survives.
@@ -171,8 +170,7 @@ export function openMobileEditorPickerSheet() {
             currentSelectedOpt && currentSelectedOpt.value !== '' ? (currentSelectedOpt.textContent || '').trim() : '';
         const activeEditName = currentSelectedName || _currentlyEditingWorld || '';
 
-        const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(_latestSettings, 'editor'));
-        const revealAllEditorExclusions = shouldRevealAllExcludedGroups(_latestSettings, 'editor');
+        const { hidden: editorHiddenSet, reveal: revealAllEditorExclusions } = selectorVisibility(_latestSettings, 'editor');
         const currentChatAvatar = _latestSettings.pinCurrentChatCharBookInEditor !== false
             ? getCurrentCharacterAvatar()
             : null;

@@ -104,41 +104,53 @@ export function getEditorTemplateScope() {
     return getMatcherQueryContext().activeEditorGroupId;
 }
 
-export function listAvailableExternalGroups(role, classification = _latestClassification, settings = _latestSettings) {
-    const scope = role === 'global' ? 'global' : 'editor';
-    const hiddenSet = new Set(getEffectiveHiddenGroupIds(settings, scope));
-    const hideExcluded = !shouldRevealAllExcludedGroups(settings, scope) && hiddenSet.size > 0;
-    const orderedSections = orderSectionsForExternalDropdown(classification?.orderedSections || [])
-        .filter((sec) => (!hideExcluded || !hiddenSet.has(sec.id)) && (sec.books?.length || 0) > 0);
-    const byName = classification?.byName;
-    const pinnedNames = Array.isArray(settings?.pinnedBooks)
-        ? settings.pinnedBooks.filter((name) => !byName || byName.has(name))
-        : [];
-    const activeGlobals = role === 'editor'
-        ? [...mountedGlobalsForRender()].filter((name) => !byName || byName.has(name))
-        : [];
-    let totalCount = 0;
-    for (const sec of orderedSections) totalCount += sec.books?.length || 0;
+const groupKey = role => role === 'global' ? 'externalGlobalGroupId' : 'externalEditorGroupId';
 
-    const items = [{ id: SPECIAL_GROUPS.ALL, label: '全部', count: totalCount, kind: 'all' }];
-    if (pinnedNames.length > 0) {
-        items.push({ id: SPECIAL_GROUPS.PINNED, label: '已收藏', count: pinnedNames.length, kind: 'pinned' });
+// WHY: The legacy reveal-all flag must never re-enable unrelated exclusions in external mode.
+export function selectorVisibility(settings, scope) {
+    const hidden = new Set(getEffectiveHiddenGroupIds(settings, scope));
+    const external = isExternalDropdownGroupMode(settings);
+    if (external && settings[groupKey(scope)] === SPECIAL_GROUPS.CHARACTER) hidden.delete(SPECIAL_GROUPS.CHARACTER);
+    return { hidden, reveal: !external && shouldRevealAllExcludedGroups(settings, scope) };
+}
+
+export function listAvailableExternalGroups(role, classification = _latestClassification, settings = _latestSettings) {
+    const excluded = new Set(getEffectiveHiddenGroupIds(settings, role));
+    const byName = classification?.byName;
+    const valid = name => !byName || byName.has(name);
+    const pinned = (settings?.pinnedBooks || []).filter(valid);
+    const globals = role === 'editor' ? [...mountedGlobalsForRender()].filter(valid) : [];
+    const all = { id: SPECIAL_GROUPS.ALL, label: '全部', count: 0, kind: 'all' };
+    const items = [all];
+    const sections = orderSectionsForExternalDropdown(classification?.orderedSections || []);
+    const rows = new Map();
+    for (const sec of sections) {
+        if ([SPECIAL_GROUPS.ALL, SPECIAL_GROUPS.PINNED, EDITOR_GLOBALS_GROUP_ID].includes(sec.id)) continue;
+        const count = sec.books?.length || 0;
+        if (!excluded.has(sec.id)) all.count += count;
+        rows.set(sec.id, { ...sec, count });
     }
-    if (role === 'editor' && activeGlobals.length >= 3) {
-        items.push({ id: EDITOR_GLOBALS_GROUP_ID, label: GLOBALS_LABEL, count: activeGlobals.length, kind: 'globals' });
+    const char = SPECIAL_GROUPS.CHARACTER;
+    items.push({ id: char, label: '角色书', count: rows.get(char)?.count || 0, kind: 'character', excluded: excluded.has(char) });
+    rows.delete(char);
+    if (pinned.length) items.push({ id: SPECIAL_GROUPS.PINNED, label: '已收藏', count: pinned.length, kind: 'pinned' });
+    if (globals.length >= 3) items.push({ id: EDITOR_GLOBALS_GROUP_ID, label: GLOBALS_LABEL, count: globals.length, kind: 'globals' });
+    for (const group of classification?.customGroups || settings?.groups || []) {
+        if (!rows.has(group.id)) rows.set(group.id, { ...group, count: 0 });
     }
-    for (const sec of orderedSections) {
-        items.push({ id: sec.id, label: groupLabel(sec.id, sec.name), count: sec.books?.length || 0, kind: 'business' });
+    for (const { id, name, count } of rows.values()) {
+        if (!count && id === SPECIAL_GROUPS.UNGROUPED) continue;
+        items.push({ id, label: groupLabel(id, name), count, kind: 'business', excluded: excluded.has(id) });
     }
     return items;
 }
 
 export function resolveExternalGroupId(role, classification = _latestClassification, settings = _latestSettings) {
     const groups = listAvailableExternalGroups(role, classification, settings);
-    const validIds = new Set(groups.map((g) => g.id));
-    const settingKey = role === 'global' ? 'externalGlobalGroupId' : 'externalEditorGroupId';
+    const validIds = new Set(groups.filter(g => !g.excluded).map(g => g.id));
+    const settingKey = groupKey(role);
     const saved = typeof settings?.[settingKey] === 'string' ? settings[settingKey].trim() : '';
-    if (saved && validIds.has(saved)) return saved;
+    if (saved) return saved === SPECIAL_GROUPS.CHARACTER || validIds.has(saved) ? saved : SPECIAL_GROUPS.ALL;
 
     const remembered = role === 'global'
         ? (_sessionGlobalPillId || _dropdownMemory.globalPillGroupId || '')
@@ -146,10 +158,10 @@ export function resolveExternalGroupId(role, classification = _latestClassificat
             || _dropdownMemory.activePillGroupId || '');
     if (remembered && remembered !== SPECIAL_GROUPS.ALL && validIds.has(remembered)) return remembered;
 
-    const firstBusiness = groups.find((g) => g.kind === 'business' && g.count > 0
+    const firstBusiness = groups.find((g) => g.kind === 'business' && !g.excluded && g.count > 0
         && g.id !== SPECIAL_GROUPS.CHARACTER && g.id !== SPECIAL_GROUPS.UNGROUPED);
     if (firstBusiness) return firstBusiness.id;
-    const firstAny = groups.find((g) => g.id !== SPECIAL_GROUPS.ALL && g.count > 0);
+    const firstAny = groups.find((g) => g.id !== SPECIAL_GROUPS.ALL && !g.excluded && g.count > 0);
     return firstAny ? firstAny.id : SPECIAL_GROUPS.ALL;
 }
 
@@ -235,7 +247,7 @@ function getActiveExternalLabel(role, classification, settings) {
 
 function paintExternalTrigger(trigger, role, classification, settings) {
     const { gid, label } = getActiveExternalLabel(role, classification, settings);
-    const isFiltered = Boolean(gid && gid !== SPECIAL_GROUPS.ALL);
+    const isFiltered = gid !== SPECIAL_GROUPS.ALL || getEffectiveHiddenGroupIds(settings, role).includes(SPECIAL_GROUPS.CHARACTER);
     const fullTitle = `${role === 'global' ? '全局世界书分组' : '编辑世界书分组'}：${label}（点击切换前置分组）`;
     trigger.dataset.wboExtGroupId = gid;
     trigger.classList.toggle('is-filtered', isFiltered);
@@ -250,7 +262,7 @@ export function closeExternalGroupPopover() {
     _closeExtPopover?.();
 }
 
-function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChanged } = {}) {
+function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChanged, onVisibilityChanged } = {}) {
     if (!trigger?.isConnected || !_latestClassification || !_latestSettings) return;
     if (_closeExtPopover && trigger.getAttribute('aria-expanded') === 'true') {
         _closeExtPopover();
@@ -259,21 +271,56 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     _closeExtPopover?.();
     closeAllOpenWorldDropdowns({ except: 'ext-group' });
 
-    const { gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, _latestSettings);
+    let { gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, _latestSettings);
     const followHost = _latestSettings.outsideDropdownFollowHostTheme !== false;
     const popover = document.createElement('div');
     popover.className = `wbo-modal wbo-mp-popover wbo-ext-group-popover ${detectMobilePickerThemeClass()}`;
     if (!followHost) applyThemeClass(popover);
     else popover.setAttribute('data-wbo-palette', getOutsideDropdownPalette());
-    popover.setAttribute('role', 'listbox');
+    popover.setAttribute('role', 'dialog');
     popover.setAttribute('aria-label', role === 'global' ? '选择全局世界书前置分组' : '选择编辑世界书前置分组');
 
-    popover.innerHTML = `<div class="wbo-mp-list wbo-ext-group-list" data-wbo-ext-list="${escHtml(role)}">${
-        groups.map((g) => {
+    const follows = () => role === 'editor' && _latestSettings.editorHiddenGroupsFollowGlobal === true;
+    const custom = g => g.kind === 'business' && g.id !== SPECIAL_GROUPS.UNGROUPED;
+    const searchable = groups.filter(custom).length > 8;
+    popover.innerHTML = `<div class="wbo-ext-group-top"${searchable ? '' : ' hidden'}>
+        <input type="search" class="wbo-input wbo-ext-group-search" placeholder="搜分组..." aria-label="搜分组" autocomplete="off" spellcheck="false">
+        </div><div class="wbo-mp-list wbo-ext-group-list" data-wbo-ext-list="${escHtml(role)}"></div>
+        <div class="wbo-ext-group-footer">
+        <button type="button" role="switch" class="wbo-btn" data-ext-action="character">隐藏角色书</button>
+        <button type="button" class="wbo-btn" data-ext-action="cancel" hidden>取消</button>
+        <button type="button" class="wbo-btn" data-ext-action="manage">管理显隐</button></div>`;
+    const search = popover.querySelector('.wbo-ext-group-search');
+    const character = popover.querySelector('[data-ext-action="character"]');
+    const manage = popover.querySelector('[data-ext-action="manage"]');
+    const cancel = popover.querySelector('[data-ext-action="cancel"]');
+    let expanded = false, draft = null, composing = false;
+    function render(listOnly = false) {
+        const query = search.value.trim().toLowerCase();
+        const hidden = groups.filter(g => custom(g) && g.excluded);
+        const matches = g => !query || g.label.toLowerCase().includes(query);
+        const option = g => {
             const active = g.id === activeGid;
-            return `<button type="button" class="wbo-ext-group-opt${active ? ' is-active' : ''}" role="option" aria-selected="${active ? 'true' : 'false'}" data-wbo-ext-gid="${escHtml(g.id)}"><span class="wbo-ext-group-opt-check" aria-hidden="true">${active ? EXT_CHECK_SVG : ''}</span><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></button>`;
-        }).join('')
-    }</div>`;
+            const muted = g.excluded ? ' is-excluded' : '';
+            return `<button type="button" class="wbo-ext-group-opt${active ? ' is-active' : ''}${muted}" role="option" aria-selected="${active}" data-wbo-ext-gid="${escHtml(g.id)}"><span class="wbo-ext-group-opt-check" aria-hidden="true">${active ? EXT_CHECK_SVG : ''}</span><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></button>`;
+        };
+        const visibility = g => `<button type="button" class="wbo-ext-group-opt${draft.has(g.id) ? ' is-excluded' : ''}" role="switch" aria-checked="${!draft.has(g.id)}" data-ext-visibility="${escHtml(g.id)}"><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-visibility-label">${draft.has(g.id) ? '隐藏' : '显示'}</span></button>`;
+        const visible = groups.filter(g => matches(g) && (!g.excluded || g.kind === 'character'));
+        const system = visible.filter(g => g.kind !== 'business').map(option).join('');
+        const business = visible.filter(g => g.kind === 'business').map(option).join('');
+        const folded = hidden.length ? `<button type="button" class="wbo-ext-group-opt" aria-expanded="${expanded}" data-ext-action="fold">已隐藏 ${hidden.length} 个分组 ${expanded ? '⌃' : '⌄'}</button>` : '';
+        listEl.innerHTML = draft ? groups.filter(g => custom(g) && matches(g)).map(visibility).join('')
+            : `<div role="listbox" aria-label="选择分组">${system}${system && business ? '<hr role="presentation">' : ''}${business}</div>${folded}${expanded ? hidden.filter(matches).map(g => `<div class="wbo-ext-group-opt is-excluded"><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></div>`).join('') : ''}`;
+        if (listOnly) return;
+        character.disabled = follows() || Boolean(draft);
+        const excluded = groups.find(g => g.kind === 'character').excluded;
+        character.setAttribute('aria-checked', String(excluded));
+        character.classList.toggle('is-active', excluded);
+        character.textContent = follows() ? '隐藏角色书（跟随全局）' : '隐藏角色书';
+        manage.disabled = follows();
+        manage.innerHTML = draft ? '完成' : '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 8Q8 -2 15 8Q8 18 1 8Z"/><circle cx="8" cy="8" r="2.5"/></svg>管理显隐';
+        cancel.hidden = !draft;
+    }
 
     const hostDialog = trigger.closest('dialog[open]') || selectEl?.closest?.('dialog[open]') || null;
     if (hostDialog instanceof HTMLElement) {
@@ -286,6 +333,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     trigger.setAttribute('aria-expanded', 'true');
 
     const listEl = popover.querySelector('.wbo-ext-group-list');
+    render();
     const releaseSurface = followHost && listEl instanceof HTMLElement
         ? ensureDropdownSurface(popover, listEl, () => {
             syncWorldbookPickerFont(popover, selectEl || trigger);
@@ -305,8 +353,6 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
                 : null,
         })
         : () => {};
-
-
 
     let closed = false;
     const lifecycle = new AbortController();
@@ -337,8 +383,12 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     const applyGroupSelection = (nextGid) => {
         if (!_latestSettings || !_latestClassification) { close(); return; }
         invalidateMatcherContextMicro();
-        const key = role === 'global' ? 'externalGlobalGroupId' : 'externalEditorGroupId';
+        const key = groupKey(role);
         _latestSettings[key] = nextGid;
+        const char = SPECIAL_GROUPS.CHARACTER;
+        if ((nextGid === char || activeGid === char) && getEffectiveHiddenGroupIds(_latestSettings, role).includes(char)) {
+            onVisibilityChanged?.(_latestClassification, _latestSettings);
+        }
         if (nextGid !== SPECIAL_GROUPS.ALL) setDropdownGroupCollapsed(nextGid, false, { isolated: true });
         if (role === 'global') setActiveGlobalPillId(nextGid);
         for (const [sel, btn] of _mountedTriggers.entries()) {
@@ -359,15 +409,63 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         targets: [['extGroup', '[data-wbo-ext-gid]', 'wboExtGid']],
         scrollBox: listEl,
     });
-    popover.addEventListener('click', (ev) => ev.stopPropagation(), { signal: lifecycle.signal });
+    const commitHidden = next => {
+        if (follows()) return;
+        const settings = _latestSettings;
+        const previous = new Set(getEffectiveHiddenGroupIds(settings, role));
+        if (previous.size === next.size && [...next].every(id => previous.has(id))) return;
+        settings[role === 'global' ? 'globalHiddenGroupIds' : 'editorHiddenGroupIds'] = [...next];
+        const scopes = role === 'global' && settings.editorHiddenGroupsFollowGlobal ? ['global', 'editor'] : [role];
+        for (const scope of scopes) {
+            const key = groupKey(scope);
+            const id = scope === role ? activeGid : settings[key];
+            if (next.has(id) && !previous.has(id)) settings[key] = SPECIAL_GROUPS.ALL;
+        }
+        invalidateMatcherContextMicro();
+        onVisibilityChanged?.(_latestClassification, settings);
+        ({ gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, settings));
+        saveSettings();
+    };
+    const options = { signal: lifecycle.signal };
+    search.addEventListener('compositionstart', () => { composing = true; }, options);
+    search.addEventListener('compositionend', () => { composing = false; render(true); }, options);
+    search.addEventListener('input', ev => { if (!composing && !ev.isComposing) render(true); }, options);
+    popover.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const button = ev.target.closest?.('[data-ext-action], [data-ext-visibility]');
+        if (!button || button.disabled || closed) return;
+        const action = button.dataset.extAction;
+        const gid = button.dataset.extVisibility;
+        const toggle = (ids, id) => ids.has(id) ? ids.delete(id) : ids.add(id);
+        if (action === 'fold') expanded = !expanded;
+        else if (action === 'cancel') draft = null;
+        else if (follows()) return;
+        else if (gid && draft) {
+            toggle(draft, gid);
+            button.setAttribute('aria-checked', String(!draft.has(gid)));
+            button.classList.toggle('is-excluded', draft.has(gid));
+            button.querySelector('.wbo-ext-visibility-label').textContent = draft.has(gid) ? '隐藏' : '显示';
+            return;
+        } else if (action === 'manage') {
+            if (draft) { commitHidden(draft); draft = null; }
+            else draft = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
+        } else if (action === 'character' && !draft) {
+            const next = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
+            toggle(next, SPECIAL_GROUPS.CHARACTER);
+            commitHidden(next);
+        } else return;
+        render();
+    }, options);
     document.addEventListener('pointerdown', (ev) => {
         const t = ev.target instanceof Element ? ev.target : null;
         if (!t || (!popover.contains(t) && !trigger.contains(t))) close();
     }, { capture: true, signal: lifecycle.signal });
     document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape') { ev.stopPropagation(); close(); }
+        if (ev.key === 'Escape' && !composing && !ev.isComposing) { ev.stopPropagation(); close(); }
     }, { capture: true, signal: lifecycle.signal });
-    globalThis.addEventListener?.('resize', close, { signal: lifecycle.signal });
+    globalThis.addEventListener?.('resize', () => {
+        if (document.activeElement !== search && !composing && !globalThis.visualViewport) close();
+    }, options);
     globalThis.addEventListener?.('orientationchange', close, { signal: lifecycle.signal });
     hostDialog?.addEventListener('close', close, { once: true, signal: lifecycle.signal });
     if (wiDrawer && typeof MutationObserver === 'function') {
@@ -378,21 +476,60 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     }
 }
 
+let editorActions;
+export function bindExternalEditorActions(actions) {
+    editorActions = actions;
+}
+
+function clearPlacement(selectEl, trigger) {
+    selectEl.classList.remove('wbo-ext-paired-select');
+    const row = trigger.parentElement;
+    if (row && ![...row.children].some(el => el !== trigger && el.classList.contains('wbo-ext-group-trigger'))) {
+        row.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host', 'wbo-ext-editor-host', 'wbo-ext-title-host');
+        row.closest('#WIMultiSelector')?.classList.remove('wbo-has-ext-group');
+    }
+}
+
 function unmountSingleTrigger(selectEl, trigger) {
-    const parent = trigger?.parentElement || selectEl?.parentElement;
-    if (trigger) {
-        trigger.removeEventListener('click', triggerClicks.get(trigger));
-        triggerClicks.delete(trigger);
+    if (trigger.getAttribute('aria-expanded') === 'true') closeExternalGroupPopover();
+    if (trigger.dataset.wboExtRole === 'editor') editorActions?.release(trigger);
+    trigger.removeEventListener('click', triggerClicks.get(trigger));
+    triggerClicks.delete(trigger);
+    clearPlacement(selectEl, trigger);
+    trigger.remove();
+}
+
+function placeTrigger(selectEl, trigger, role) {
+    const row = selectEl.parentElement;
+    const editor = role === 'editor';
+    const primary = !editor && selectEl.id === 'world_info'
+        && selectEl === (document.getElementById('world_info') || getPrimaryGlobalSelectEl());
+    const multi = primary && selectEl.closest('#WIMultiSelector');
+    const title = multi && multi.querySelector(':scope > .range-block-title:not(label)');
+    const label = multi && !title && (multi.querySelector('label[for="world_info"]') || selectEl.closest('label'));
+    const anchor = editor && (document.getElementById('world_import_button') || document.getElementById('wbo-hdr-show-char'));
+    const host = editor ? anchor?.parentElement || selectEl.closest('.flex-container') || row
+        : title || label?.parentElement || row;
+    if (host.closest('label')) return;
+    const before = editor ? anchor || null : title ? null : label ? label.nextSibling : selectEl;
+    if (trigger.parentElement !== host || (before !== trigger && trigger.nextSibling !== before)) {
+        clearPlacement(selectEl, trigger);
+        host.insertBefore(trigger, before);
     }
-    trigger?.remove();
-    selectEl?.classList?.remove('wbo-ext-paired-select');
-    if (parent && !parent.querySelector(':scope > .wbo-ext-group-trigger')) {
-        parent.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host', 'wbo-ext-editor-host');
+    if (primary) trigger.id = 'wbo-ext-global-group-trigger';
+    else if (!editor) trigger.removeAttribute('id');
+    if (title || label) {
+        host.classList.add('wbo-ext-title-host');
+        multi.classList.remove('wbo-has-ext-group');
+        row.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host');
+        selectEl.classList.remove('wbo-ext-paired-select');
+    } else {
+        host.classList.remove('wbo-ext-title-host');
+        host.classList.add('wbo-ext-group-host', editor ? 'wbo-ext-editor-host' : 'wbo-ext-global-host');
+        selectEl.classList.add('wbo-ext-paired-select');
+        if (multi) multi.classList.add('wbo-has-ext-group');
     }
-    const wiMulti = selectEl?.closest?.('#WIMultiSelector') || document.getElementById('WIMultiSelector');
-    if (wiMulti && !wiMulti.querySelector('.wbo-ext-group-trigger')) {
-        wiMulti.classList.remove('wbo-has-ext-group');
-    }
+    if (editor && trigger.isConnected) editorActions?.mount(trigger);
 }
 
 export function teardownExternalGroupFilters({ onEditorLayoutChanged } = {}) {
@@ -412,38 +549,34 @@ export function teardownExternalGroupFilters({ onEditorLayoutChanged } = {}) {
     }
     _extMounted = false;
     setActiveGlobalPillId(_sessionGlobalPillId || SPECIAL_GROUPS.ALL);
-    if (hadEditor) onEditorLayoutChanged?.();
+    if (hadEditor) {
+        if (onEditorLayoutChanged) editorActions?.restore();
+        onEditorLayoutChanged?.();
+    }
 }
 
-function mountOrUpdateTrigger(selectEl, role, classification, settings, { onEditorLayoutChanged } = {}) {
+function mountOrUpdateTrigger(selectEl, role, classification, settings, callbacks) {
     if (!(selectEl instanceof HTMLSelectElement) || !selectEl.parentElement) return null;
-    const hostRow = selectEl.parentElement;
-    hostRow.classList.add('wbo-ext-group-host', role === 'global' ? 'wbo-ext-global-host' : 'wbo-ext-editor-host');
-    selectEl.classList.add('wbo-ext-paired-select');
-    const wiMulti = role === 'global' ? selectEl.closest('#WIMultiSelector') : null;
-    if (wiMulti) wiMulti.classList.add('wbo-has-ext-group');
-
     let trigger = _mountedTriggers.get(selectEl);
     if (!trigger || !trigger.isConnected) {
-        trigger?.remove();
+        if (trigger) unmountSingleTrigger(selectEl, trigger);
         trigger = document.createElement('button');
         trigger.type = 'button';
         if (role === 'editor') trigger.id = 'wbo-ext-editor-group-trigger';
-        else if (selectEl === getPrimaryGlobalSelectEl()) trigger.id = 'wbo-ext-global-group-trigger';
         trigger.className = `menu_button menu_button_icon wbo-ext-group-trigger is-${role}`;
         trigger.dataset.wboExtRole = role;
-        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-haspopup', 'dialog');
         trigger.setAttribute('aria-expanded', 'false');
         const open = (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
-            openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChanged });
+            openExternalGroupPopover(trigger, role, selectEl, callbacks);
         };
         triggerClicks.set(trigger, open);
         trigger.addEventListener('click', open);
         _mountedTriggers.set(selectEl, trigger);
     }
-    if (selectEl.previousElementSibling !== trigger) hostRow.insertBefore(trigger, selectEl);
+    placeTrigger(selectEl, trigger, role);
     paintExternalTrigger(trigger, role, classification, settings);
     return trigger;
 }
@@ -451,7 +584,7 @@ function mountOrUpdateTrigger(selectEl, role, classification, settings, { onEdit
 export function syncExternalGroupFilters(
     classification = _latestClassification,
     settings = _latestSettings,
-    { onEditorLayoutChanged } = {},
+    { onEditorLayoutChanged, onVisibilityChanged } = {},
 ) {
     invalidateMatcherContextMicro();
     if (!isExternalDropdownGroupMode(settings) || !classification) {
@@ -479,10 +612,10 @@ export function syncExternalGroupFilters(
     }
     setActiveGlobalPillId(resolveExternalGroupId('global', classification, settings));
     for (const globalSel of globalSelects) {
-        mountOrUpdateTrigger(globalSel, 'global', classification, settings, { onEditorLayoutChanged });
+        mountOrUpdateTrigger(globalSel, 'global', classification, settings, { onEditorLayoutChanged, onVisibilityChanged });
     }
     if (editorSelect instanceof HTMLSelectElement) {
-        mountOrUpdateTrigger(editorSelect, 'editor', classification, settings, { onEditorLayoutChanged });
+        mountOrUpdateTrigger(editorSelect, 'editor', classification, settings, { onEditorLayoutChanged, onVisibilityChanged });
         onEditorLayoutChanged?.();
     }
     return true;

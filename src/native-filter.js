@@ -134,8 +134,6 @@ import {
     togglePinnedBook,
     compareZhCn,
     orderSectionsForExternalDropdown,
-    getEffectiveHiddenGroupIds,
-    shouldRevealAllExcludedGroups,
     isBookVisibleInSelector,
     SPECIAL_GROUPS,
 } from './core.js';
@@ -282,6 +280,7 @@ import {
     isExternalDropdownGroupMode,
     getEditorTemplateScope,
     resolveExternalGroupId,
+    selectorVisibility,
     syncExternalGroupFilters,
     teardownExternalGroupFilters,
 } from './native-filter/external-group-filter.js';
@@ -654,8 +653,7 @@ function resetPrimarySession() {
 
 function needsPrimarySettle(session) {
     if (!_latestClassification || !_latestSettings) return false;
-    const hiddenGroupIds = getEffectiveHiddenGroupIds(_latestSettings, 'global');
-    const showCharBooks = shouldRevealAllExcludedGroups(_latestSettings, 'global');
+    const { hidden: hiddenGroupIds, reveal: showCharBooks } = selectorVisibility(_latestSettings, 'global');
     for (const [name, option] of session.initial) {
         if (option.selected || !session.select.contains(option)) continue;
         if (isInternalPluginWorldbook(name) || !isBookVisibleInSelector({
@@ -1117,11 +1115,10 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
         .join('|');
 
     const scope = mode === 'global' ? 'global' : 'editor';
-    const hiddenList = getEffectiveHiddenGroupIds(settings, scope);
+    const { hidden: hiddenList, reveal: revealAllExcludedGroups } = selectorVisibility(settings, scope);
     const hiddenSig = [...hiddenList].sort().join(',');
     // WHY: Follow changes visibility even when both exclusion arrays and showCharBooks stay unchanged.
     const followExclusions = settings?.editorHiddenGroupsFollowGlobal === true;
-    const revealAllExcludedGroups = shouldRevealAllExcludedGroups(settings, scope);
     const pinnedSig = [...(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : [])].sort().join(',');
     const currentChatAvatarSig = mode === 'editor' && settings.pinCurrentChatCharBookInEditor !== false
         ? (getCurrentCharacterAvatar() || '')
@@ -1138,7 +1135,7 @@ function computeSelectSignature(selectEl, detachedMap, classification, settings,
             && meta?.charOwners?.some(owner => owner.avatar === currentChatAvatarSig));
         if ((!attached.has(editing) && !detachedMap.has(editing))
             || isInternalPluginWorldbook(editing)
-            || (!hoisted && !revealAllExcludedGroups && hiddenList.includes(meta?.groupId || SPECIAL_GROUPS.UNGROUPED))) {
+            || (!hoisted && !revealAllExcludedGroups && hiddenList.has(meta?.groupId || SPECIAL_GROUPS.UNGROUPED))) {
             exception = editing;
         }
     }
@@ -1364,7 +1361,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const placeholderOpts = [];
     const visibleOpts = [];
 
-    const globalHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'global'));
+    const { hidden: globalHiddenSet, reveal } = selectorVisibility(settings, 'global');
     const allOpts = Array.from(selectEl.querySelectorAll('option'));
     // Clear the live <select> once before partitioning so hiding hundreds of character
     // worldbooks triggers 1 atomic clear + 1 append instead of N live opt.remove() reindexes.
@@ -1382,7 +1379,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
             : isBookVisibleInSelector({
                 bookMeta: meta,
                 activeFilterGroupId: SPECIAL_GROUPS.DEFAULT,
-                showCharBooks: shouldRevealAllExcludedGroups(settings, 'global'),
+                showCharBooks: reveal,
                 hiddenGroupIds: globalHiddenSet,
                 isSelected: opt.selected,
                 isCurrentlyEditing: false,
@@ -1485,8 +1482,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const bareTopOpts = [];
     const visibleByGroup = new Map();
 
-    const editorHiddenSet = new Set(getEffectiveHiddenGroupIds(settings, 'editor'));
-    const revealAllEditorExclusions = shouldRevealAllExcludedGroups(settings, 'editor');
+    const { hidden: editorHiddenSet, reveal: revealAllEditorExclusions } = selectorVisibility(settings, 'editor');
     const currentChatAvatar = settings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
@@ -2050,7 +2046,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         }
     }
     if (deferGlobal) {
-        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
+        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
         _deferredGlobalTimer = setTimeout(() => {
             _deferredGlobalTimer = null;
             if (_isApplying || !_latestClassification || !_latestSettings) return;
@@ -2061,12 +2057,12 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
                 _globalSelectObserver?.takeRecords();
                 setIsApplying(false);
             }
-            syncExternalGroupFilters(_latestClassification, _latestSettings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
+            syncExternalGroupFilters(_latestClassification, _latestSettings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
             // 第三方把全局下拉换成自己的 DOM 时，原生这条路根本没得插；顺手补一次分组标题。
             refreshForeignGroupingIfNeeded();
         }, 60);
     } else {
-        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement });
+        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
         refreshForeignGroupingIfNeeded();
     }
 }
@@ -2373,9 +2369,8 @@ export function setGlobalWorldActive(realName, active) {
     // Only re-hide a detached hidden book (char group or user-excluded global group) if it was deactivated
     if (!active && _latestClassification && _latestSettings) {
         const meta = _latestClassification.byName?.get(clean);
-        const globalHiddenList = getEffectiveHiddenGroupIds(_latestSettings, 'global');
-        const isGloballyHidden = Boolean(meta && globalHiddenList.includes(meta.groupId));
-        if (isGloballyHidden && !shouldRevealAllExcludedGroups(_latestSettings, 'global')) {
+        const { hidden, reveal } = selectorVisibility(_latestSettings, 'global');
+        if (meta && hidden.has(meta.groupId) && !reveal) {
             setTimeout(() => {
                 if (_latestClassification && _latestSettings) {
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);

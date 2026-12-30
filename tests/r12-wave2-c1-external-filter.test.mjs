@@ -392,3 +392,76 @@ test('C1 matcher short-circuit, cross-group multi-select zero book loss, cross-g
         dom.restore();
     }
 });
+
+test('R14 independent and followed scopes keep the hidden custom group while previewing only character books', async () => {
+    const { listAvailableExternalGroups, selectorVisibility, resolveExternalGroupId } =
+        await import('../src/native-filter/external-group-filter.js');
+    const char = SPECIAL_GROUPS.CHARACTER;
+    const classification = { orderedSections: ['a', 'b', char].map(id => ({ id, name: '角色书', books: [{ realName: id }] })) };
+    const settings = { dropdownGroupFilterMode: 'external', showCharBooks: true, pinnedBooks: ['a'],
+        globalHiddenGroupIds: ['b', char], editorHiddenGroupIds: ['a'], externalGlobalGroupId: 'b' };
+    const groups = () => listAvailableExternalGroups('global', classification, settings);
+    assert.equal(groups()[0].count, 1);
+    assert.equal(groups().find(g => g.id === 'b').excluded, true);
+    assert.equal(resolveExternalGroupId('global', classification, settings), SPECIAL_GROUPS.ALL);
+    settings.globalHiddenGroupIds = ['b'];
+    assert.equal(groups()[0].count, 2);
+    settings.globalHiddenGroupIds.push(char);
+    settings.externalGlobalGroupId = char;
+    assert.deepEqual([...selectorVisibility(settings, 'global').hidden], ['b']);
+    assert.equal(groups()[0].count, 1);
+    settings.editorHiddenGroupsFollowGlobal = true;
+    assert.deepEqual([...selectorVisibility(settings, 'editor').hidden], ['b', char]);
+    settings.externalGlobalGroupId = SPECIAL_GROUPS.ALL;
+    assert.deepEqual([...selectorVisibility(settings, 'global').hidden], ['b', char]);
+    settings.editorHiddenGroupsFollowGlobal = false;
+    assert.deepEqual([...selectorVisibility(settings, 'editor').hidden], ['a']);
+    settings.dropdownGroupFilterMode = 'inline';
+    assert.equal(selectorVisibility(settings, 'global').reveal, true);
+});
+
+test('R14 search counts the complete directory, including hidden groups, and management commits only on Done', async () => {
+    const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
+    const nf = await import('../src/native-filter.js');
+    try {
+        const { worldNames, settings, classification } = buildFixtureLibrary(60);
+        settings.dropdownGroupFilterMode = 'external';
+        settings.externalGlobalGroupId = 'grp_3';
+        settings.globalHiddenGroupIds = ['grp_2'];
+        globalThis.SillyTavern = { getContext: () => ({ world_names: worldNames, extensionSettings: { worldbook_organizer: settings } }) };
+        dom.doc.body.innerHTML = '<div id="WorldInfo"><div id="WIMultiSelector"><div class="range-block-title"></div>'
+            + '<select id="world_info" multiple></select></div></div>';
+        const sel = dom.doc.getElementById('world_info');
+        sel.multiple = true;
+        sel.innerHTML = worldNames.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+        const q = s => dom.doc.querySelector(s);
+        const trigger = '#wbo-ext-global-group-trigger';
+        const manage = '[data-ext-action="manage"]';
+        const toggle = '[data-ext-visibility="grp_3"]';
+        nf.applyAllNativeWorldFilters(classification, settings);
+        q(trigger).click();
+        assert.ok(q('.wbo-ext-group-top').hasAttribute('hidden'));
+        q(manage).click();
+        q(toggle).click();
+        q('[data-ext-action="cancel"]').click();
+        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2']);
+        q(manage).click();
+        q(toggle).click();
+        q(trigger).click();
+        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2']);
+        classification.orderedSections.push({ id: 'grp_9', name: '第九组', books: [] });
+        q(trigger).click();
+        assert.ok(!q('.wbo-ext-group-top').hasAttribute('hidden'));
+        q(manage).click();
+        q(toggle).click();
+        q(manage).click();
+        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2', 'grp_3']);
+        assert.equal(settings.externalGlobalGroupId, SPECIAL_GROUPS.ALL);
+        assert.equal(q(trigger).dataset.wboExtGroupId, SPECIAL_GROUPS.ALL);
+        assert.ok(q('.wbo-ext-group-popover'));
+    } finally {
+        nf.teardownNativeFilters();
+        delete globalThis.SillyTavern;
+        dom.restore();
+    }
+});

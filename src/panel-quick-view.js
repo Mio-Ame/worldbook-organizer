@@ -30,6 +30,7 @@ import {
     createHostWorldbookSurfaceReference,
     setGlobalWorldsBatch,
 } from './native-filter.js';
+import { bindExternalEditorActions } from './native-filter/external-group-filter.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { openEntrySearchModal } from './panel-search-view.js';
 import { openTokenInspectorModal } from './panel-token-inspector.js';
@@ -123,7 +124,7 @@ function scheduleNativeCharBtnWidthSync(btn) {
             rafId = 0;
         }
         obs.disconnect();
-        if (_charBtnWidthObserver === obs) _charBtnWidthObserver = null;
+        if (_charBtnWidthObserver?.disconnect === stopObs) _charBtnWidthObserver = null;
     };
     const obs = new MutationObserver(() => {
         if (!btn.isConnected) {
@@ -140,7 +141,7 @@ function scheduleNativeCharBtnWidthSync(btn) {
             });
         }
     });
-    _charBtnWidthObserver = obs;
+    _charBtnWidthObserver = { disconnect: stopObs };
     obs.observe(wiDrawer, { attributes: true, attributeFilter: ['class'] });
 }
 
@@ -200,6 +201,81 @@ function removeNativeQuickActionsBox() {
     document.getElementById('wbo-quick-exclude-backdrop')?.remove();
 }
 
+let shortcutTarget = null;
+let disposeShortcut = null;
+
+function clearCharacterShortcut() {
+    disposeShortcut?.();
+    disposeShortcut = shortcutTarget = null;
+}
+
+function bindCharacterShortcut(btn, external) {
+    if (shortcutTarget === btn) return;
+    clearCharacterShortcut();
+    shortcutTarget = btn;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    let timer, x, y, suppressed = false;
+    const cancel = () => {
+        clearTimeout(timer);
+        timer = null;
+        document.removeEventListener('scroll', cancel, true);
+    };
+    const open = () => {
+        cancel();
+        if (!btn.isConnected || suppressed) return;
+        suppressed = true;
+        openQuickExcludePopover(btn);
+    };
+    btn.addEventListener('contextmenu', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        open();
+    }, options);
+    btn.addEventListener('pointerdown', ev => {
+        cancel();
+        suppressed = false;
+        if (ev.button !== 0) return;
+        x = ev.clientX;
+        y = ev.clientY;
+        document.addEventListener('scroll', cancel, { capture: true, passive: true });
+        timer = setTimeout(open, 420);
+    }, options);
+    btn.addEventListener('pointermove', ev => {
+        if (timer && Math.hypot(ev.clientX - x, ev.clientY - y) > 8) cancel();
+    }, options);
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) {
+        btn.addEventListener(type, cancel, options);
+    }
+    btn.addEventListener('click', ev => {
+        if (suppressed) {
+            suppressed = false;
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+        } else if (!external) {
+            ev.stopPropagation();
+            toggleCharacterBooks(shown => paintCharacterBookToggle(btn, shown));
+        }
+    }, { capture: true, signal: controller.signal });
+    disposeShortcut = () => { cancel(); controller.abort(); };
+}
+
+function yieldCharacterButton(trigger) {
+    document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
+    disconnectNativeCharBtnWidthObserver();
+    if (_callbacks?.getState().settings.showNativeCharToggleBtn !== false) bindCharacterShortcut(trigger, true);
+    else clearCharacterShortcut();
+}
+
+bindExternalEditorActions({
+    mount: yieldCharacterButton,
+    release(trigger) {
+        if (shortcutTarget === trigger) clearCharacterShortcut();
+        if (document.getElementById('wbo-quick-exclude-backdrop')?.dataset.anchorId === trigger.id) closeGroupVisibilityPopover();
+    },
+    restore: syncNativeQuickActionsUi,
+});
+
 function ensureHeaderBar() {
     ensureWandMenuEntry();
 
@@ -232,43 +308,7 @@ function ensureHeaderBar() {
     }
     scheduleNativeCharBtnWidthSync(btn);
 
-    // Right-click (desktop) or 420ms long-press (mobile) opens quick-exclude popover right next to native box!
-    let longPressTimer = null;
-    let suppressNextClick = false;
-    btn.addEventListener('contextmenu', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        openQuickExcludePopover(btn);
-    });
-    btn.addEventListener('pointerdown', (ev) => {
-        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-        suppressNextClick = false;
-        clearTimeout(longPressTimer);
-        longPressTimer = setTimeout(() => {
-            longPressTimer = null;
-            suppressNextClick = true;
-            openQuickExcludePopover(btn);
-        }, 420);
-    }, { passive: true });
-    const cancelLongPress = () => {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-    };
-    btn.addEventListener('pointerup', cancelLongPress, { passive: true });
-    btn.addEventListener('pointercancel', cancelLongPress, { passive: true });
-    btn.addEventListener('pointerleave', cancelLongPress, { passive: true });
-
-    btn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (suppressNextClick) {
-            suppressNextClick = false;
-            return;
-        }
-        toggleCharacterBooks((shown) => {
-            paintCharacterBookToggle(btn, shown);
-        });
-    });
-
+    bindCharacterShortcut(btn, false);
     return btn;
 }
 
@@ -338,8 +378,12 @@ function syncNativeQuickActionsUi() {
         syncNativeQuickComboTitles();
     }
 
+    // WHY: Hand off only after a connected external trigger has taken the original slot.
+    const external = document.getElementById('wbo-ext-editor-group-trigger');
+    if (external?.isConnected) return yieldCharacterButton(external);
     const wantCharBtn = settings.showNativeCharToggleBtn !== false;
     if (!wantCharBtn) {
+        clearCharacterShortcut();
         // 同上：关掉就拆节点，不靠 hidden。
         document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
         _charBtnWidthObserver?.disconnect?.();
