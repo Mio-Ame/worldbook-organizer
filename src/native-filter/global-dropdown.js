@@ -1013,7 +1013,10 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const typography = syncDropdownTypography(resultsList,
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
         if (typography) updateDropdownInstance(instance, { typography });
-        visualRows = (rows.length > GLOBAL_SYNC_DECOR_LIMIT ? readRows() : rows).filter(row => !isRowHiddenForLazyDecor(row));
+        // WHY: folded lists have no hydration order to resolve. Only read back reordered, visible rows.
+        visualRows = rows.length > GLOBAL_SYNC_DECOR_LIMIT && rows.some(row => !isRowHiddenForLazyDecor(row))
+            ? readRows().filter(row => !isRowHiddenForLazyDecor(row))
+            : rows.length > GLOBAL_SYNC_DECOR_LIMIT ? [] : rows.filter(row => !isRowHiddenForLazyDecor(row));
         const visible = decorateVisibleRows(visualRows, true);
         // Host-rendered search rows already expose their actions. Give them
         // usable pins immediately, leaving deferred templates in the queue.

@@ -276,6 +276,7 @@ import { installReplaceCharacterComparison } from './panel-character-replace.js'
 import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
 import { buildDiagnosticReport } from './native-filter/diag-report.js';
 import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
+import { fastEmptySelection } from './native-filter/global-empty-selection.js';
 import { enhanceOpenGlobalDropdown, globalOptionTemplate, globalSelect2Matcher, resetGlobalOptionTemplateQuota } from './native-filter/global-dropdown.js';
 import {
     editorSelect2Matcher,
@@ -3660,6 +3661,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 flushDeferredGlobalFilter();
                 closeAllOpenWorldDropdowns({ except: 'global' });
                 flushPinDirtyOnClose({ beforeOpen: true });
+                if (ev.target === getPrimaryGlobalSelectEl()) fastEmptySelection(ev.target, $);
             }
         };
         _editorSelect2OpenHandler = (ev) => {
