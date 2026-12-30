@@ -19,7 +19,7 @@ import {
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 import { EDITOR_GLOBALS_GROUP_ID, _dropdownMemory, setDropdownGroupCollapsed } from './fold-state.js';
-import { bindControlTaps } from './picker-controls.js';
+import { bindControlTaps, createListScrollGuard } from './picker-controls.js';
 import {
     _latestClassification,
     _latestSettings,
@@ -429,13 +429,6 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         close();
     };
 
-    bindControlTaps(document, null, listEl, (btn) => {
-        const gid = btn.getAttribute('data-wbo-ext-gid');
-        if (gid) applyGroupSelection(gid);
-    }, lifecycle.signal, {
-        targets: [['extGroup', '[data-wbo-ext-gid]', 'wboExtGid']],
-        scrollBox: listEl,
-    });
     const commitHidden = next => {
         if (follows()) return;
         const settings = _latestSettings;
@@ -463,22 +456,23 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     search.addEventListener('compositionstart', () => { composing = true; }, options);
     search.addEventListener('compositionend', () => { composing = false; render(true); }, options);
     search.addEventListener('input', ev => { if (!composing && !ev.isComposing) render(true); }, options);
-    popover.addEventListener('click', ev => {
-        ev.stopPropagation();
-        const button = ev.target.closest?.('[data-ext-action], [data-ext-visibility], [data-ext-quick-hide]');
-        if (!button || button.disabled || closed) return;
-        const action = button.dataset.extAction;
+    // WHY: WKWebView may omit click. Route all controls through one native/fallback dispatcher.
+    const listDragged = createListScrollGuard(listEl, lifecycle.signal);
+    bindControlTaps(document, null, popover, function activate(button, action) {
+        if (closed || button.disabled) return;
+        if (action === 'extGroup') return applyGroupSelection(button.dataset.wboExtGid);
+        const command = button.dataset.extAction;
         const gid = button.dataset.extVisibility;
         const quickHideId = button.dataset.extQuickHide;
         const toggle = (ids, id) => ids.has(id) ? ids.delete(id) : ids.add(id);
-        if (action === 'fold') expanded = !expanded;
-        else if (action === 'cancel') draft = null;
+        if (command === 'fold') expanded = !expanded;
+        else if (command === 'cancel') draft = null;
         else if (follows()) return;
-        else if (quickHideId && !draft) {
+        else if (action === 'extQuickHide' && quickHideId && !draft) {
             const next = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
             next.add(quickHideId);
             commitHidden(next);
-        } else if (gid && draft) {
+        } else if (action === 'extVis' && gid && draft) {
             toggle(draft, gid);
             const isHidden = draft.has(gid);
             button.setAttribute('aria-checked', String(!isHidden));
@@ -487,16 +481,26 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
             if (stateEl) stateEl.hidden = !isHidden;
             button.querySelector('.wbo-mini-switch')?.classList.toggle('is-on', !isHidden);
             return;
-        } else if (action === 'manage') {
+        } else if (command === 'manage') {
             if (draft) { commitHidden(draft); draft = null; }
             else draft = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
-        } else if (action === 'character' && !draft) {
+        } else if (command === 'character' && !draft) {
             const next = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
             toggle(next, SPECIAL_GROUPS.CHARACTER);
             commitHidden(next);
         } else return;
         render();
-    }, options);
+    }, lifecycle.signal, {
+        targets: [
+            ['extGroup', '[data-wbo-ext-gid]', 'wboExtGid'],
+            ['extAction', '[data-ext-action]', 'extAction'],
+            ['extVis', '[data-ext-visibility]', 'extVisibility'],
+            ['extQuickHide', '[data-ext-quick-hide]', 'extQuickHide'],
+        ],
+        scrollBox: listEl,
+        dragged: (id, button) => listEl.contains(button) && listDragged(id),
+    });
+    popover.addEventListener('click', ev => ev.stopPropagation(), options);
     document.addEventListener('pointerdown', (ev) => {
         const t = ev.target instanceof Element ? ev.target : null;
         if (!t || (!popover.contains(t) && !trigger.contains(t))) close();

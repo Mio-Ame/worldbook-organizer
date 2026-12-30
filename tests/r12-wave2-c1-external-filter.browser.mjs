@@ -384,7 +384,13 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
             globalAriaHaspopup: gTrig.getAttribute('aria-haspopup'),
             editorAriaHaspopup: eTrig.getAttribute('aria-haspopup'),
             hasHostClasses: gTrig.classList.contains('menu_button') && gTrig.classList.contains('menu_button_icon')
-                && eTrig.classList.contains('menu_button') && eTrig.classList.contains('menu_button_icon'),
+                && eTrig.matches('div.menu_button.wbo-native-toolbar-btn[role="button"][tabindex="0"]'),
+            nativeSize: (() => {
+                const peer = document.getElementById('world_import_button');
+                const size = peer.getBoundingClientRect();
+                return { width: size.width, height: size.height,
+                    radiusMatches: getComputedStyle(eTrig).borderRadius === getComputedStyle(peer).borderRadius };
+            })(),
             hasSvgIcon: Boolean(eIcon && eIcon.classList.contains('is-filled') && gTrig.querySelector('svg.wbo-ext-group-icon')),
             hasCornerDot: Boolean(eTrig.querySelector('.wbo-ext-group-dot') || gTrig.querySelector('.wbo-ext-group-dot')),
             hasLegacyLabel: Boolean(eTrig.querySelector('.wbo-ext-group-label') || gTrig.querySelector('.wbo-ext-group-label')),
@@ -405,13 +411,17 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
     assert.ok(mobileRes.wiScrollW <= mobileRes.wiClientW + 1, `360px #WorldInfo zero overflow (${mobileRes.wiScrollW}/${mobileRes.wiClientW})`);
     assert.equal(mobileRes.globalAriaHaspopup, 'dialog');
     assert.equal(mobileRes.editorAriaHaspopup, 'dialog');
-    assert.equal(mobileRes.hasHostClasses, true, 'external triggers carry host .menu_button.menu_button_icon classes');
+    assert.equal(mobileRes.hasHostClasses, true, 'global icon and editor native toolbar use their respective host classes');
     assert.equal(mobileRes.hasSvgIcon, true, 'external triggers render adaptive filled/outline inline SVG icon');
     assert.equal(mobileRes.hasCornerDot, false, 'external triggers render zero corner dots');
     assert.equal(mobileRes.hasLegacyLabel, false, 'external triggers no longer render legacy .wbo-ext-group-label');
     assert.equal(mobileRes.editorFiltered, true, 'editor trigger marks .is-filtered for non-all group');
     assert.match(mobileRes.editorAriaLabel, /测试长名分组_2_后缀/, 'editor aria-label keeps full active group name');
-    assert.ok(mobileRes.eRect.width >= 36 && mobileRes.eRect.height >= 36, `mobile trigger hit area >= 36x36 (${mobileRes.eRect.width}x${mobileRes.eRect.height})`);
+    // WHY: D1 takes its box from the host toolbar, whose native height can be below 36px.
+    assert.ok(mobileRes.nativeSize.radiusMatches);
+    for (const dim of ['width', 'height']) {
+        assert.ok(mobileRes.nativeSize[dim] > 0 && Math.abs(mobileRes.eRect[dim] - mobileRes.nativeSize[dim]) <= 2);
+    }
     assert.ok(Math.abs(mobileRes.eRect.top - mobileRes.mRect.top) <= 6, 'external trigger and mobile editor trigger stay on the same single line');
     assert.ok(mobileRes.mRect.right <= mobileRes.eRect.left + 1.5, 'external trigger does not overlap mobile editor trigger');
     assert.ok(mobileRes.eRect.right <= mobileRes.wiRight + 1, 'editor trigger stays unclipped inside 360px drawer');
@@ -709,8 +719,8 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
     t.after(() => cdp.close());
     const { seed } = makeTierSeed(20);
     Object.assign(seed.extension_settings.worldbook_organizer, {
-        quickActionsMode: 'split',
-        quickActionSplitButtons: ['combo', 'exclude', 'entry', 'token'],
+        nativeQuickActionsMode: 'split', showNativeComboBtn: true, showNativeExcludeBtn: true,
+        showNativeEntrySearchBtn: true, showNativeTokenBtn: true,
         externalGlobalGroupId: 'grp_1',
         externalEditorGroupId: 'grp_1',
         editorHiddenGroupsFollowGlobal: false,
@@ -728,6 +738,14 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
             const qaSingleRow = qaBtns.length > 0 && qaBtns.every(b => Math.abs(rect(b).top - rect(qaBtns[0]).top) <= 2);
             const edTrig = q('#wbo-ext-editor-group-trigger');
             const imp = q('#world_import_button');
+            // WHY: The minimal host fixture omits delete. Exercise a real sibling at the native button size.
+            if (vw === 440 && !q('#world_popup_delete')) {
+                const button = imp.cloneNode(false);
+                button.id = 'world_popup_delete';
+                button.textContent = '删除';
+                imp.after(button);
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }
             const del = q('#world_popup_delete');
             const mobileSel = q('#wbo-mobile-editor-trigger') || q('#world_editor_select');
             const edHeightDiff = edTrig && imp ? Math.abs(rect(edTrig).height - rect(imp).height) : 0;
@@ -749,7 +767,7 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
             pop?.querySelector('[data-ext-action="cancel"]')?.click();
             return {
                 vw,
-                isSplit: qa?.classList.contains('is-split') || false,
+                isSplit: qa?.classList.contains('is-split') && qaBtns.length === 4,
                 qaSingleRow,
                 qaSpansVisible,
                 edTag: edTrig?.tagName || '',
@@ -763,6 +781,7 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
                 afterChecked,
             };
         }, width);
+        assert.equal(res.isSplit, true);
         assert.equal(res.edTag, 'DIV');
         assert.ok(res.edHeightDiff <= 2, `viewport ${width}: editor trigger height aligned with native button`);
         assert.ok(res.hasSectionTitle && res.hasCharSwitch && !res.hasAmbiguousShow);
@@ -778,6 +797,121 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
             assert.ok(res.selWidth >= 120, `440px: editor book-name width (${res.selWidth}) >= 120px`);
         }
     }
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    assert.deepEqual(cdp.getErrors().consoleErrors, []);
+});
+
+test('R15 touch-only external controls compensate once, separate list scroll and accept a new same-key click', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const { seed } = makeTierSeed(100);
+    Object.assign(seed.extension_settings.worldbook_organizer, {
+        editorHiddenGroupIds: ['grp_9'], externalEditorGroupId: '__all__', editorHiddenGroupsFollowGlobal: false,
+    });
+    await resetAndBoot(cdp, base, { query: 'mobile=1', viewport: VIEWPORTS.mobile, seed });
+    const result = await cdp.evalFn(async () => {
+        const q = s => document.querySelector(s);
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        q('#WorldInfo').classList.remove('closedDrawer');
+        const trigger = q('#wbo-ext-editor-group-trigger');
+        trigger.click();
+        await frame();
+        const list = q('.wbo-ext-group-list');
+        const action = name => q('[data-ext-action="' + name + '"]');
+        const vis = () => q('[data-ext-visibility="grp_1"]');
+        const checked = el => el.getAttribute('aria-checked') === 'true' && el.querySelector('.wbo-mini-switch').classList.contains('is-on');
+        let id = 50;
+        async function tap(button, { native = false, delayed = false, scroll = false } = {}) {
+            if (list.contains(button)) {
+                const delta = button.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                if (delta < 0 || delta + button.offsetHeight > list.clientHeight) list.scrollTop += delta - 12;
+            }
+            await frame();
+            const rect = (button.querySelector('.wbo-mini-switch') || button).getBoundingClientRect();
+            const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            if (!button.contains(hit)) throw Error('Not hittable: ' + button.outerHTML.slice(0, 130));
+            const init = { pointerId: ++id, pointerType: 'touch', clientX: x, clientY: y, isPrimary: true, bubbles: true };
+            hit.dispatchEvent(new PointerEvent('pointerdown', init));
+            await wait(18);
+            if (scroll) {
+                const before = list.scrollTop;
+                list.scrollTop += before > 30 ? -24 : 24;
+                if (Math.abs(list.scrollTop - before) < 12) throw Error('Expected actual list scroll');
+                list.dispatchEvent(new Event('scroll'));
+            }
+            hit.dispatchEvent(new PointerEvent('pointerup', init));
+            const click = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: x, clientY: y }));
+            if (native) click();
+            await wait(105);
+            if (delayed) click();
+        }
+        const state = {};
+        await tap(action('character'), { delayed: true });
+        state.character = checked(action('character'));
+        await tap(action('fold'));
+        state.folded = action('fold').getAttribute('aria-expanded');
+        await tap(action('manage'), { scroll: true, delayed: true });
+        state.manage = !!vis() && action('manage').textContent === '完成';
+        await tap(vis(), { scroll: true, native: true });
+        state.scrolled = checked(vis());
+        await tap(vis());
+        state.first = checked(vis());
+        await tap(vis(), { native: true });
+        state.second = checked(vis());
+        await tap(vis(), { delayed: true });
+        state.third = checked(vis());
+        await tap(action('cancel'));
+        state.cancel = !!q('[data-wbo-ext-gid="grp_1"]');
+        await tap(action('manage'));
+        await tap(vis());
+        await tap(action('manage'), { delayed: true });
+        state.done = !vis() && !q('[data-wbo-ext-gid="grp_1"]') && action('manage').textContent.includes('管理显隐');
+        await tap(action('character'));
+        state.off = !checked(action('character'));
+        await tap(q('[data-wbo-ext-gid="grp_2"]'));
+        state.selected = !q('.wbo-ext-group-popover') && trigger.dataset.wboExtGroupId === 'grp_2';
+        return state;
+    });
+    assert.deepEqual(result, { character: true, folded: 'true', manage: true, scrolled: true, first: false,
+        second: true, third: false, cancel: true, done: true, off: true, selected: true });
+    assert.deepEqual(cdp.getErrors().runtimeErrors, []);
+    assert.deepEqual(cdp.getErrors().consoleErrors, []);
+});
+
+test('R15 keyboard activation and desktop quick hide share the external dispatcher', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const { seed } = makeTierSeed(50);
+    seed.extension_settings.worldbook_organizer.editorHiddenGroupsFollowGlobal = false;
+    await resetAndBoot(cdp, base, { viewport: VIEWPORTS.desktop, seed });
+    await cdp.evalFn(() => document.getElementById('WorldInfo').classList.remove('closedDrawer'));
+    async function key(selector, key, code, windowsVirtualKeyCode) {
+        await cdp.evalFn(s => document.querySelector(s).focus({ preventScroll: true }), selector);
+        for (const type of ['keyDown', 'keyUp']) {
+            const text = type === 'keyDown' ? (key === 'Enter' ? '\r' : key) : '';
+            await cdp.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, text });
+        }
+    }
+    await key('#wbo-ext-editor-group-trigger', ' ', 'Space', 32);
+    await waitForCondition(cdp, () => !!document.querySelector('[data-ext-action="manage"]'));
+    await key('[data-ext-action="manage"]', 'Enter', 'Enter', 13);
+    await waitForCondition(cdp, () => !!document.querySelector('[data-ext-visibility]'));
+    await key('[data-ext-action="cancel"]', ' ', 'Space', 32);
+    await waitForCondition(cdp, () => !!document.querySelector('[data-ext-quick-hide="grp_2"]'));
+    assert.ok(await cdp.evalFn(() => {
+        const hide = document.querySelector('[data-ext-quick-hide="grp_2"]');
+        hide.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+        return !!document.querySelector('.wbo-ext-group-popover') && !document.querySelector('[data-wbo-ext-gid="grp_2"]')
+            && !!document.querySelector('[data-ext-action="fold"]');
+    }));
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     assert.deepEqual(cdp.getErrors().consoleErrors, []);
 });

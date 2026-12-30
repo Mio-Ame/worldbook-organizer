@@ -568,3 +568,49 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
     assert.doesNotMatch(wbCss, /--SmartThemeQuoteColor/);
     assert.match(stitchAiJs, /data-stai-cfg-eye[\s\S]*?wboIcon\(state\.apiCfgShowKey\s*\?\s*'eye-off'\s*:\s*'eye'/);
 });
+
+test('R15 a completed touch blocks only its own delayed click, not the next primary gesture', async t => {
+    const { bindControlTaps } = await import('../src/native-filter/picker-controls.js');
+    const doc = new EventTarget();
+    const box = new EventTarget();
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    const button = { isConnected: true, dataset: { extVisibility: 'same' }, closest: () => button };
+    doc.elementFromPoint = () => button;
+    box.contains = el => el === button;
+    box.scrollTop = box.scrollLeft = 0;
+    let calls = 0;
+    const click = bindControlTaps(doc, null, box, (el, action) => {
+        assert.equal(el, button);
+        assert.equal(action, 'extVis');
+        calls++;
+    }, controller.signal, { targets: [['extVis', '[data-ext-visibility]', 'extVisibility']], trace: null });
+    const pointer = (type, pointerId) => {
+        const event = Object.assign(new Event(type), { pointerType: 'touch', pointerId, isPrimary: true, clientX: 4, clientY: 6 });
+        Object.defineProperty(event, 'target', { value: button });
+        doc.dispatchEvent(event);
+    };
+    const compensate = async id => {
+        pointer('pointerdown', id);
+        pointer('pointerup', id);
+        await new Promise(r => setTimeout(r, 100));
+    };
+    await compensate(11);
+    assert.equal(calls, 1);
+    click({ target: button, detail: 1 });
+    assert.equal(calls, 1);
+    await compensate(12);
+    assert.equal(calls, 2);
+    pointer('pointerdown', 13);
+    pointer('pointerup', 13);
+    // A late capture cancellation can clear the pending fallback before the native click arrives.
+    pointer('pointercancel', 13);
+    click({ target: button, detail: 1 });
+    assert.equal(calls, 3);
+    await compensate(14);
+    click({ target: button, detail: 0 });
+    assert.equal(calls, 5, 'keyboard clicks remain independent');
+    controller.abort();
+    click({ target: button, detail: 0 });
+    assert.equal(calls, 5);
+});

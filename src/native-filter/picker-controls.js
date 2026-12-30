@@ -174,20 +174,21 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
     listen(doc, 'pointerdown', e => {
         cancel(pointers.size ? 'multitouch' : 'superseded');
         if (e.pointerType !== 'touch') { restore?.clear(); completed = null; return; }
-        if (completed?.id === e.pointerId) completed = null;
         pointers.add(e.pointerId);
         if (pointers.size !== 1 || e.isPrimary === false) return restore?.clear();
+        // WHY: A new primary gesture owns its click even when WebKit omits the click pointerId.
+        completed = null;
         const hit = control(e.target);
         if (!hit) return restore?.clear();
         const { button, box, field, action } = hit;
-        const scroller = action === 'pill' ? (scrollBox || box) : box;
+        const scroller = action === 'pill' || scrollBox?.contains?.(button) ? (scrollBox || box) : box;
         tap = { ...hit, record: trace?.(action), scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
             left: scroller.scrollLeft, top: scroller.scrollTop, start: Date.now() };
         restore?.start(tap);
     });
     const invalid = t => signal.aborted ? 'abort' : !t.button.isConnected ? 'detached'
         : t.button.disabled ? 'disabled' : !t.box.contains(t.button) || key(t.button, t.field) !== t.key ? 'replaced'
-        : scrolled(t.scrollBox, t) ? 'scroll' : t.box === list && dragged(t.id) ? 'drag' : '';
+        : scrolled(t.scrollBox, t) ? 'scroll' : t.box === list && dragged(t.id, t.button) ? 'drag' : '';
     listen(doc, 'pointermove', e => {
         if (tap && tap.id === e.pointerId) {
             const reason = moved(tap, e) ? 'motion' : invalid(tap);
@@ -237,7 +238,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         const record = tap?.button === button ? tap.record : trace?.(action);
         cancel(tap?.button === button ? null : 'different-click');
         completed = null;
-        if (box === list && (id || e.detail !== 0) && dragged(id)) {
+        if (box === list && (id || e.detail !== 0) && dragged(id, button)) {
             if (record) record.cancel = 'drag';
             return;
         }
