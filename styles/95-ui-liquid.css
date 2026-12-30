@@ -1735,3 +1735,12 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         }
     }
 }
+/* R14 D1: Liquid glass alignment for external three-part popover & active capsule */
+.wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]) .wbo-ext-group-top,
+.wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]) .wbo-ext-group-footer {
+    border-color: var(--wbo-liquid-hairline, color-mix(in srgb, currentColor 12%, transparent)) !important;
+}
+.wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]) .wbo-ext-group-opt.is-active {
+    background: color-mix(in srgb, var(--wbo-accent) 16%, transparent) !important;
+    border-color: transparent !important;
+}

@@ -37,8 +37,12 @@ import {
     updateDropdownInstance,
 } from './runtime-state.js';
 
-const EXT_FILTER_ICON_SVG = '<svg class="wbo-ext-group-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
+const EXT_FILTER_OUTLINE_SVG = '<svg class="wbo-ext-group-icon is-outline" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
+const EXT_FILTER_FILLED_SVG = '<svg class="wbo-ext-group-icon is-filled" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
+const EXT_CHEVRON_SVG = '<svg class="wbo-ext-group-chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
+const EXT_EYE_SVG = '<svg class="wbo-ext-eye-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.25 8s2.5-4.5 6.75-4.5S14.75 8 14.75 8s-2.5 4.5-6.75 4.5S1.25 8 1.25 8Z"/><circle cx="8" cy="8" r="2.2"/></svg>';
 const EXT_CHECK_SVG = '<svg class="wbo-ext-group-check" viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.8 7.3 2.7 2.7 5.7-6"/></svg>';
+const SAFE_SWATCH_RE = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^;{}<>]+\))$/;
 
 let _extMounted = false;
 /** @type {Map<HTMLSelectElement, HTMLButtonElement>} */
@@ -135,12 +139,16 @@ export function listAvailableExternalGroups(role, classification = _latestClassi
     rows.delete(char);
     if (pinned.length) items.push({ id: SPECIAL_GROUPS.PINNED, label: '已收藏', count: pinned.length, kind: 'pinned' });
     if (globals.length >= 3) items.push({ id: EDITOR_GLOBALS_GROUP_ID, label: GLOBALS_LABEL, count: globals.length, kind: 'globals' });
+    const groupColors = new Map();
     for (const group of classification?.customGroups || settings?.groups || []) {
+        if (typeof group?.color === 'string' && group.color.trim()) groupColors.set(group.id, group.color.trim());
         if (!rows.has(group.id)) rows.set(group.id, { ...group, count: 0 });
     }
-    for (const { id, name, count } of rows.values()) {
+    for (const { id, name, count, color } of rows.values()) {
         if (!count && id === SPECIAL_GROUPS.UNGROUPED) continue;
-        items.push({ id, label: groupLabel(id, name), count, kind: 'business', excluded: excluded.has(id) });
+        const rawColor = (typeof color === 'string' && color.trim()) || groupColors.get(id) || '';
+        const swatch = SAFE_SWATCH_RE.test(rawColor) ? rawColor : '';
+        items.push({ id, label: groupLabel(id, name), count, color: swatch, kind: 'business', excluded: excluded.has(id) });
     }
     return items;
 }
@@ -253,8 +261,11 @@ function paintExternalTrigger(trigger, role, classification, settings) {
     trigger.classList.toggle('is-filtered', isFiltered);
     trigger.title = fullTitle;
     trigger.setAttribute('aria-label', fullTitle);
-    if (!trigger.querySelector('.wbo-ext-group-icon')) {
-        trigger.innerHTML = `${EXT_FILTER_ICON_SVG}<span class="wbo-ext-group-dot" aria-hidden="true"></span>`;
+    const sig = `${isFiltered ? '1' : '0'}:${label}`;
+    if (trigger.dataset.wboExtPaintSig !== sig || !trigger.querySelector('.wbo-ext-group-icon')) {
+        trigger.dataset.wboExtPaintSig = sig;
+        const iconSvg = isFiltered ? EXT_FILTER_FILLED_SVG : EXT_FILTER_OUTLINE_SVG;
+        trigger.innerHTML = `${iconSvg}<span class="wbo-ext-group-text">${escHtml(label)}</span>${EXT_CHEVRON_SVG}`;
     }
 }
 
@@ -287,9 +298,10 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         <input type="search" class="wbo-input wbo-ext-group-search" placeholder="搜分组..." aria-label="搜分组" autocomplete="off" spellcheck="false">
         </div><div class="wbo-mp-list wbo-ext-group-list" data-wbo-ext-list="${escHtml(role)}"></div>
         <div class="wbo-ext-group-footer">
-        <button type="button" role="switch" class="wbo-btn" data-ext-action="character">隐藏角色书</button>
-        <button type="button" class="wbo-btn" data-ext-action="cancel" hidden>取消</button>
-        <button type="button" class="wbo-btn" data-ext-action="manage">管理显隐</button></div>`;
+        <button type="button" role="switch" class="wbo-btn wbo-ext-footer-btn wbo-ext-footer-char" data-ext-action="character">隐藏角色书</button>
+        <span class="wbo-ext-footer-actions">
+        <button type="button" class="wbo-btn wbo-ext-footer-btn wbo-ext-footer-cancel" data-ext-action="cancel" hidden>取消</button>
+        <button type="button" class="wbo-btn wbo-ext-footer-btn wbo-ext-footer-manage" data-ext-action="manage">管理显隐</button></span></div>`;
     const search = popover.querySelector('.wbo-ext-group-search');
     const character = popover.querySelector('[data-ext-action="character"]');
     const manage = popover.querySelector('[data-ext-action="manage"]');
@@ -299,18 +311,25 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         const query = search.value.trim().toLowerCase();
         const hidden = groups.filter(g => custom(g) && g.excluded);
         const matches = g => !query || g.label.toLowerCase().includes(query);
+        const swatchDot = g => g.color
+            ? `<span class="wbo-ext-group-color-dot" style="--wbo-ext-swatch:${escHtml(g.color)}" aria-hidden="true"></span>`
+            : '';
         const option = g => {
             const active = g.id === activeGid;
             const muted = g.excluded ? ' is-excluded' : '';
-            return `<button type="button" class="wbo-ext-group-opt${active ? ' is-active' : ''}${muted}" role="option" aria-selected="${active}" data-wbo-ext-gid="${escHtml(g.id)}"><span class="wbo-ext-group-opt-check" aria-hidden="true">${active ? EXT_CHECK_SVG : ''}</span><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></button>`;
+            const btn = `<button type="button" class="wbo-ext-group-opt${active ? ' is-active' : ''}${muted}" role="option" aria-selected="${active}" data-wbo-ext-gid="${escHtml(g.id)}"><span class="wbo-ext-group-opt-check" aria-hidden="true">${active ? EXT_CHECK_SVG : ''}</span>${swatchDot(g)}<span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></button>`;
+            if (custom(g) && !follows()) {
+                return `<div class="wbo-ext-group-row">${btn}<button type="button" class="wbo-ext-quick-hide" data-ext-quick-hide="${escHtml(g.id)}" tabindex="-1" title="隐藏此分组" aria-label="隐藏分组 ${escHtml(g.label)}">${EXT_EYE_SVG}</button></div>`;
+            }
+            return btn;
         };
-        const visibility = g => `<button type="button" class="wbo-ext-group-opt${draft.has(g.id) ? ' is-excluded' : ''}" role="switch" aria-checked="${!draft.has(g.id)}" data-ext-visibility="${escHtml(g.id)}"><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-visibility-label">${draft.has(g.id) ? '隐藏' : '显示'}</span></button>`;
+        const visibility = g => `<button type="button" class="wbo-ext-group-opt${draft.has(g.id) ? ' is-excluded' : ''}" role="switch" aria-checked="${!draft.has(g.id)}" data-ext-visibility="${escHtml(g.id)}">${swatchDot(g)}<span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-visibility-label">${draft.has(g.id) ? '隐藏' : '显示'}</span></button>`;
         const visible = groups.filter(g => matches(g) && (!g.excluded || g.kind === 'character'));
         const system = visible.filter(g => g.kind !== 'business').map(option).join('');
         const business = visible.filter(g => g.kind === 'business').map(option).join('');
-        const folded = hidden.length ? `<button type="button" class="wbo-ext-group-opt" aria-expanded="${expanded}" data-ext-action="fold">已隐藏 ${hidden.length} 个分组 ${expanded ? '⌃' : '⌄'}</button>` : '';
+        const folded = hidden.length ? `<button type="button" class="wbo-ext-group-opt wbo-ext-group-fold" aria-expanded="${expanded}" data-ext-action="fold"><span class="wbo-ext-group-opt-name">已隐藏 ${hidden.length} 个分组</span><span class="wbo-ext-fold-chev" aria-hidden="true">${expanded ? '⌃' : '⌄'}</span></button>` : '';
         listEl.innerHTML = draft ? groups.filter(g => custom(g) && matches(g)).map(visibility).join('')
-            : `<div role="listbox" aria-label="选择分组">${system}${system && business ? '<hr role="presentation">' : ''}${business}</div>${folded}${expanded ? hidden.filter(matches).map(g => `<div class="wbo-ext-group-opt is-excluded"><span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></div>`).join('') : ''}`;
+            : `<div role="listbox" aria-label="选择分组">${system}${system && business ? '<hr class="wbo-ext-group-divider" role="presentation">' : ''}${business}</div>${folded}${expanded ? hidden.filter(matches).map(g => `<div class="wbo-ext-group-opt is-excluded">${swatchDot(g)}<span class="wbo-ext-group-opt-name">${escHtml(g.label)}</span><span class="wbo-ext-group-opt-count">${g.count}</span></div>`).join('') : ''}`;
         if (listOnly) return;
         character.disabled = follows() || Boolean(draft);
         const excluded = groups.find(g => g.kind === 'character').excluded;
@@ -424,6 +443,12 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         invalidateMatcherContextMicro();
         onVisibilityChanged?.(_latestClassification, settings);
         ({ gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, settings));
+        for (const [sel, btn] of _mountedTriggers.entries()) {
+            const btnRole = btn.dataset.wboExtRole === 'global' ? 'global' : 'editor';
+            if (scopes.includes(btnRole) && sel.isConnected && btn.isConnected) {
+                paintExternalTrigger(btn, btnRole, _latestClassification, settings);
+            }
+        }
         saveSettings();
     };
     const options = { signal: lifecycle.signal };
@@ -432,15 +457,20 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     search.addEventListener('input', ev => { if (!composing && !ev.isComposing) render(true); }, options);
     popover.addEventListener('click', ev => {
         ev.stopPropagation();
-        const button = ev.target.closest?.('[data-ext-action], [data-ext-visibility]');
+        const button = ev.target.closest?.('[data-ext-action], [data-ext-visibility], [data-ext-quick-hide]');
         if (!button || button.disabled || closed) return;
         const action = button.dataset.extAction;
         const gid = button.dataset.extVisibility;
+        const quickHideId = button.dataset.extQuickHide;
         const toggle = (ids, id) => ids.has(id) ? ids.delete(id) : ids.add(id);
         if (action === 'fold') expanded = !expanded;
         else if (action === 'cancel') draft = null;
         else if (follows()) return;
-        else if (gid && draft) {
+        else if (quickHideId && !draft) {
+            const next = new Set(getEffectiveHiddenGroupIds(_latestSettings, role));
+            next.add(quickHideId);
+            commitHidden(next);
+        } else if (gid && draft) {
             toggle(draft, gid);
             button.setAttribute('aria-checked', String(!draft.has(gid)));
             button.classList.toggle('is-excluded', draft.has(gid));
@@ -519,11 +549,13 @@ function placeTrigger(selectEl, trigger, role) {
     if (primary) trigger.id = 'wbo-ext-global-group-trigger';
     else if (!editor) trigger.removeAttribute('id');
     if (title || label) {
+        trigger.classList.add('is-capsule');
         host.classList.add('wbo-ext-title-host');
         multi.classList.remove('wbo-has-ext-group');
         row.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host');
         selectEl.classList.remove('wbo-ext-paired-select');
     } else {
+        trigger.classList.remove('is-capsule');
         host.classList.remove('wbo-ext-title-host');
         host.classList.add('wbo-ext-group-host', editor ? 'wbo-ext-editor-host' : 'wbo-ext-global-host');
         selectEl.classList.add('wbo-ext-paired-select');

@@ -385,7 +385,8 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
             editorAriaHaspopup: eTrig.getAttribute('aria-haspopup'),
             hasHostClasses: gTrig.classList.contains('menu_button') && gTrig.classList.contains('menu_button_icon')
                 && eTrig.classList.contains('menu_button') && eTrig.classList.contains('menu_button_icon'),
-            hasSvgIcon: Boolean(eIcon && gTrig.querySelector('svg.wbo-ext-group-icon')),
+            hasSvgIcon: Boolean(eIcon && eIcon.classList.contains('is-filled') && gTrig.querySelector('svg.wbo-ext-group-icon')),
+            hasCornerDot: Boolean(eTrig.querySelector('.wbo-ext-group-dot') || gTrig.querySelector('.wbo-ext-group-dot')),
             hasLegacyLabel: Boolean(eTrig.querySelector('.wbo-ext-group-label') || gTrig.querySelector('.wbo-ext-group-label')),
             editorFiltered: eTrig.classList.contains('is-filtered'),
             editorAriaLabel: eTrig.getAttribute('aria-label') || '',
@@ -405,8 +406,9 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
     assert.equal(mobileRes.globalAriaHaspopup, 'dialog');
     assert.equal(mobileRes.editorAriaHaspopup, 'dialog');
     assert.equal(mobileRes.hasHostClasses, true, 'external triggers carry host .menu_button.menu_button_icon classes');
-    assert.equal(mobileRes.hasSvgIcon, true, 'external triggers render inline SVG icon');
-    assert.equal(mobileRes.hasLegacyLabel, false, 'external triggers no longer render inline group name text');
+    assert.equal(mobileRes.hasSvgIcon, true, 'external triggers render adaptive filled/outline inline SVG icon');
+    assert.equal(mobileRes.hasCornerDot, false, 'external triggers render zero corner dots');
+    assert.equal(mobileRes.hasLegacyLabel, false, 'external triggers no longer render legacy .wbo-ext-group-label');
     assert.equal(mobileRes.editorFiltered, true, 'editor trigger marks .is-filtered for non-all group');
     assert.match(mobileRes.editorAriaLabel, /测试长名分组_2_后缀/, 'editor aria-label keeps full active group name');
     assert.ok(mobileRes.eRect.width >= 36 && mobileRes.eRect.height >= 36, `mobile trigger hit area >= 36x36 (${mobileRes.eRect.width}x${mobileRes.eRect.height})`);
@@ -562,7 +564,8 @@ test('R14 title placement, clone and fallback lifecycle, editor adjacency and me
         assert.equal(result.width, width);
         assert.deepEqual(result.selected, [0, 1, 6, 0]);
         assert.ok(result.title && result.clone && result.adjacent && result.label && result.fallback);
-        assert.ok(result.newWidth > 0 && result.oldWidth > 0 && result.line <= 6 && result.gap >= -1);
+        assert.ok(result.newWidth >= result.oldWidth - 1 && result.oldWidth > 0 && result.line <= 6 && result.gap >= -1,
+            `viewport ${width}: newWidth (${result.newWidth}) must not shrink below oldWidth (${result.oldWidth})`);
         assert.ok(result.overflow <= 1 && result.drift.every(d => Math.abs(d) < 1));
         assert.deepEqual(result.clean, [true, true, true]);
     }

@@ -201,8 +201,12 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.equal(globalTrigger.classList.contains('menu_button_icon'), true, 'global trigger carries host menu_button_icon class');
         assert.equal(editorTrigger.classList.contains('menu_button'), true, 'editor trigger carries host menu_button class');
         assert.equal(editorTrigger.classList.contains('menu_button_icon'), true, 'editor trigger carries host menu_button_icon class');
-        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon'), 'global trigger renders inline linear SVG icon');
-        assert.equal(globalTrigger.querySelector('.wbo-ext-group-label'), null, 'global trigger does not render inline group name text');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon'), 'global trigger renders inline SVG icon');
+        assert.equal(globalTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from global trigger');
+        assert.equal(editorTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from editor trigger');
+        assert.equal(globalTrigger.querySelector('.wbo-ext-group-label'), null, 'legacy .wbo-ext-group-label is not rendered');
+        assert.ok(globalTrigger.querySelector('.wbo-ext-group-text'), 'global trigger renders compact capsule text span');
+        assert.ok(globalTrigger.querySelector('.wbo-ext-group-chev'), 'global trigger renders compact chevron');
         assert.equal(globalTrigger.style.border || '', '', 'global trigger does not inherit hidden select border inline style');
 
         globalTrigger.click();
@@ -217,13 +221,18 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.match(globalTrigger.getAttribute('aria-label') || '', /业务分组3/, 'aria-label still announces active group name');
         assert.notEqual(settings.externalEditorGroupId, 'grp_3', 'editor external group remains independent');
 
-        // Picking __all__ clears .is-filtered state
+        // Picking __all__ clears .is-filtered state and swaps filled -> outline SVG
         globalTrigger.click();
         dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="__all__"]').click();
         assert.equal(globalTrigger.classList.contains('is-filtered'), false, '__all__ clears .is-filtered state');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-outline'), '__all__ renders outline funnel SVG');
+        assert.equal(globalTrigger.querySelector('.wbo-ext-group-text')?.textContent, '全部');
         globalTrigger.click();
+        assert.ok(dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"] .wbo-ext-group-color-dot'), 'custom group renders 6px swatch dot');
         dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"]').click();
         assert.equal(globalTrigger.classList.contains('is-filtered'), true, 're-selecting grp_3 restores .is-filtered state');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-filled'), 'filtered state renders filled funnel SVG');
+        assert.equal(globalTrigger.querySelector('.wbo-ext-group-text')?.textContent, '业务分组3');
 
         // Now pick grp_5 on editor external trigger
         editorTrigger.click();
@@ -464,4 +473,16 @@ test('R14 search counts the complete directory, including hidden groups, and man
         delete globalThis.SillyTavern;
         dom.restore();
     }
+});
+
+test('R14 D1 visual contract: no corner dot, top-aligned fallback, editor width protection, and three-part popover typography', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
+    assert.doesNotMatch(css, /\.wbo-ext-group-dot\b/, 'corner dot CSS is removed');
+    assert.match(css, /\.wbo-ext-global-host\s*>\s*\.wbo-ext-group-trigger[^{]*\{[^}]*align-self:\s*flex-start\s*!important/, 'no-title fallback aligns to flex-start');
+    assert.match(css, /#WorldInfo #world_popup \.flex-container\.wbo-ext-editor-host > #world_create_button ~ #world_editor_select\.wbo-ext-paired-select[^{]*\{[^}]*flex:\s*1 1 clamp\(112px, 34vw, 144px\) !important/, 'editor selector reserves flex-basis against sort-order squeeze');
+    assert.match(css, /\.wbo-modal\.wbo-ext-group-popover\s*\{[^}]*max-height:\s*min\(60vh, 420px/, 'popover clamps max-height to min(60vh, 420px)');
+    assert.match(css, /\.wbo-ext-group-opt\s*\{[^}]*min-height:\s*38px/, 'option rows use compact 38px height');
+    assert.match(css, /\.wbo-ext-group-opt-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/, 'counts use tabular-nums right alignment');
+    assert.match(css, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*transparent\s*!important/, 'active option drops harsh 1px solid border');
 });
