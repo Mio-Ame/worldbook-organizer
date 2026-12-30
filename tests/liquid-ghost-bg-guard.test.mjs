@@ -184,9 +184,9 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     const settingsJs = read('src/core/settings.js');
 
     // 1. Clean neutral book row & preview drawer surfaces (zero cold-blue cast, zero left accent bar, neutral hover)
-    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*#1b1c1e/);
+    assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\)/);
     assert.match(liquidCss, /--wbo-liquid-book-row-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
-    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*#17181a/);
+    assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\)/);
     assert.match(liquidCss, /--wbo-liquid-preview-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-sticky-base\)/);
     assert.doesNotMatch(liquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
     assert.doesNotMatch(wegLiquidCss, /#f8f9fc|#1a1c24|inset 3px 0 0/);
