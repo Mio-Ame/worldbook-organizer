@@ -1,3 +1,5 @@
+import { splitPriority } from './picker-priority.js';
+
 // All bodies in one scroll container share one write budget per frame.
 const drains = new WeakMap();
 export const isPickerDraining = list => drains.has(list);
@@ -66,7 +68,7 @@ export function pickerRestoreBudget(restore, globals, bare, sections) {
 
 // One budget across all sections, including bare rows, favorites and search results.
 // Inert markers preserve the insertion point even for sections with no initial rows.
-export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24, scrollList = list } = {}) {
+export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24, scrollList = list, priority = null } = {}) {
     const frameLimit = Number.isFinite(batchSize) && batchSize > 0 ? Math.floor(batchSize) : 24;
     let budget = initial;
     const pending = [];
@@ -75,7 +77,19 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
     function html(books, render) {
         const count = Math.min(budget, books.length);
         budget -= count;
-        let result = books.slice(0, count).map(book => render(book)).join('');
+        const split = splitPriority(books, count, priority);
+        let result = books.slice(0, split?.head ?? count).map(book => render(book)).join('');
+        if (split) {
+            const index = pending.push({ books, render, offset: split.head, end: split.start }) - 1;
+            priority.gap = true;
+            result += '<template data-wbo-tail="' + index + '"></template>';
+            result += books.slice(split.start, split.end).map(book => render(book)).join('');
+            if (split.end < books.length) {
+                const tail = pending.push({ books, render, offset: split.end }) - 1;
+                result += '<template data-wbo-tail="' + tail + '"></template>';
+            }
+            return result;
+        }
         if (count < books.length) {
             const index = pending.push({ books, render, offset: count }) - 1;
             result += `<template data-wbo-tail="${index}"></template>`;
@@ -108,7 +122,8 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
                     pending.shift();
                     continue;
                 }
-                const batch = books.slice(offset, offset + remaining);
+                const end = item.end ?? books.length;
+                const batch = books.slice(offset, Math.min(end, offset + remaining));
                 const before = marker.previousSibling;
                 const previous = marker.previousElementSibling;
                 marker.insertAdjacentHTML('beforebegin', batch.map(book => render(book)).join(''));
@@ -120,7 +135,8 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
                 }
                 remaining -= batch.length;
                 item.offset += batch.length;
-                if (item.offset === books.length) {
+                if (item.offset === end) {
+                    if (item.end) priority.gap = false;
                     owned.add(marker);
                     marker.remove();
                     pending.shift();

@@ -1,3 +1,4 @@
+import { priorityRow, rememberDeepRow } from './picker-priority.js';
 import { editorLeading } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
 /**
@@ -441,7 +442,17 @@ export function openMobileEditorPickerSheet() {
     // A user's gesture takes precedence over every subsequent batch.
     function restoreViewScroll(added) {
         if (!pendingScroll || !listEl?.isConnected || pickerClosed) return;
-        const { key, saved, anchor } = pendingScroll;
+        const { key, saved, anchor, priority } = pendingScroll;
+        if (priority?.gap) {
+            if (!added) return;
+            const target = priority.target ||= listEl.querySelector('[data-mp-world="' + CSS.escape(priority.name) + '"]')?.closest('.wbo-mp-row');
+            if (!target) return;
+            if (anchor) pendingScroll.row = target;
+            const before = listEl.scrollTop;
+            listEl.scrollTop += target.getBoundingClientRect().top - listEl.getBoundingClientRect().top - priority.offset;
+            scroll.record(listEl, before);
+            return;
+        }
         if (anchor && !pendingScroll.row) {
             const selector = `[data-mp-world="${CSS.escape(anchor.name)}"]`;
             pendingScroll.row = added
@@ -473,6 +484,7 @@ export function openMobileEditorPickerSheet() {
 
     const runPickerCloseCleanup = () => {
         saveViewScrollNow();
+        if (!pendingScroll && !searchQuery.trim() && shouldRememberScroll()) rememberDeepRow(selectEl, listEl, viewScrollKey());
         if (viewScrollTimer) {
             clearTimeout(viewScrollTimer);
             viewScrollTimer = null;
@@ -841,6 +853,8 @@ export function openMobileEditorPickerSheet() {
             const last = _dropdownMemory.editorAnchor;
             const anchor = opening && last?.groupId === key && last.name === editingForList ? last : null;
             pendingScroll = { key, saved, anchor };
+            const target = opening && priorityRow(selectEl, pendingScroll);
+            if (target) pendingScroll.priority = { name: target.name, offset: target.offset };
         } else if (!shouldRememberScroll()) {
             pendingScroll = null;
             listEl.scrollTop = 0;
@@ -849,7 +863,7 @@ export function openMobileEditorPickerSheet() {
         const startRows = initial => createPickerRows(listEl, initial, (list, added) => {
             if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
-        }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize });
+        }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize, priority: pendingScroll?.priority });
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];

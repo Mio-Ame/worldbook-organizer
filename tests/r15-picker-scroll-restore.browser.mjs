@@ -11,13 +11,13 @@ const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed } = await load('fixtures.mjs');
 const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
-test('R15 C2: picker restores on mount, bounds deep opens and respects user input', { timeout: 60000 }, async t => {
+for (const size of [420,560]) test('R15 C2: picker restores on mount, bounds deep opens and respects user input ' + size, { timeout: 60000 }, async t => {
     const server = createMockStServer();
     const base = await server.start();
     t.after(() => server.stop());
     const cdp = await launchEdgeCdp();
     t.after(() => cdp.close());
-    const names = Array.from({ length: 420 }, (_, i) => '样本' + String(i).padStart(3, '0'));
+    const names = Array.from({ length: size }, (_, i) => '样本' + String(i).padStart(3, '0'));
     const seed = createDefaultSeed({
         characters: [{ avatar: 'char_0.png', name: '角色', data: { name: '角色', extensions: { world: '角色样本' } } }],
         characterId: 0, selected_world_info: [],
@@ -31,7 +31,7 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
     });
     await resetAndBoot(cdp, base, { query: 'mobile=1', viewport: VIEWPORTS.mobile, seed });
     await waitForCondition(cdp, () => !!document.getElementById('wbo-mobile-editor-trigger'));
-    const result = await cdp.evalFn(async () => {
+    const result = await cdp.evalFn(async size => {
         const prefix = '/scripts/extensions/third-party/worldbook-organizer/src/';
         const settings = (await import(prefix + 'host.js')).getSettings();
         const nf = await import(prefix + 'native-filter.js');
@@ -50,7 +50,7 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
         const drain = async list => {
             for (let i = 0; i < 60 && list.querySelector('template[data-wbo-tail]'); i++) await frame();
             await frame();
-            if (count(list) !== 420) throw Error('Unexpected row count ' + count(list));
+            if (count(list) !== size) throw Error('Unexpected row count ' + count(list));
         };
         let list = open();
         const cold = count(list);
@@ -58,10 +58,20 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
         const rowHeight = list.querySelector('.wbo-mp-row').getBoundingClientRect().height;
         const deep = Math.floor((list.scrollHeight - list.clientHeight) * 0.85);
         const samples = [];
+        const longTasks = [];
+        const observer = new PerformanceObserver(records => longTasks.push(...records.getEntries()));
+        observer.observe({ type: 'longtask' });
         for (const [saved, input] of [[1407], [3108], [deep], [deep, 'scroll'], [deep, 'touch']]) {
             list.scrollTop = saved;
+            const target = [...list.querySelectorAll('[data-mp-world]')].find(row=>row.getBoundingClientRect().top >= list.getBoundingClientRect().top);
+            const identity = target.dataset.mpWorld;
+            const priorTop = target.closest('.wbo-mp-row').getBoundingClientRect().top;
             await close();
+            const startOpen = performance.now();
             list = open();
+            const openMs = performance.now() - startOpen;
+            const offsets = [];
+            const first = () => list.querySelector('[data-mp-world="' + identity + '"]')?.closest('.wbo-mp-row');
             const initial = count(list);
             const sync = list.scrollTop;
             if (input === 'touch') list.dispatchEvent(new Event('touchstart', { bubbles: true }));
@@ -71,12 +81,16 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
             }
             const start = performance.now();
             const tops = [];
+            let firstFrame;
             do {
                 await frame();
+                firstFrame ??= performance.now();
                 tops.push(list.scrollTop);
+                if (!input && saved === deep) offsets.push(first()?.getBoundingClientRect().top);
             } while (performance.now() - start < 260);
             await drain(list);
-            samples.push({ saved, input, initial, sync, tops: [...new Set(tops)], final: list.scrollTop });
+            const long = longTasks.filter(e => e.startTime <= firstFrame && e.startTime + e.duration >= startOpen).map(e=>e.duration);
+            samples.push({ saved, input, initial, sync, openMs, long, priorTop, offsets, tops: [...new Set(tops)], final: list.scrollTop });
         }
         list.scrollTop = 3108;
         const target = list.querySelectorAll('[data-mp-world^="样本"]')[89];
@@ -99,8 +113,9 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
         await drain(list);
         off.push(list.scrollTop);
         await close();
+        observer.disconnect();
         return { cold, rowHeight, deep, samples, anchor, off };
-    });
+    },size);
     console.log(JSON.stringify(result));
     assert.equal(result.cold, 24);
     for (const sample of result.samples) {
@@ -112,6 +127,11 @@ test('R15 C2: picker restores on mount, bounds deep opens and respects user inpu
             assert.equal(final, saved);
         } else {
             assert.equal(initial, 180);
+            if (!input) {
+                assert.deepEqual(sample.long,[]);
+                assert.ok(sample.openMs < 50);
+                assert.ok(sample.offsets.length > 1 && sample.offsets.every(v => Math.abs(v - sample.priorTop) <= 1));
+            }
             assert.equal(sync, 0);
             assert.equal(final, input === 'touch' ? 0 : input === 'scroll' ? 120 : saved);
             if (input) assert.deepEqual(tops, [final]);
