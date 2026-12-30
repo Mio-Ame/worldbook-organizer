@@ -109,9 +109,12 @@ test('D1: #WIMultiSelector 0->1 height floor, pure sibling collapse (no :has), a
 test('D1b: #WIMultiSelector .select2-selection__clear merges N+1 clear-all into single change and fast path', () => {
     const src = read('src/native-filter.js');
     assert.match(src, /let pendingGlobalClearChange = null;/);
-    assert.match(src, /closest\('#WIMultiSelector \.select2-selection__clear'\)/);
+    const gesture = read('src/native-filter/global-clear-gesture.js');
+    assert.ok(gesture.includes("closest('.select2-selection__clear')"));
+    assert.ok(gesture.includes("if (!button.closest('#WIMultiSelector'))"));
+    assert.ok(src.includes('clearGesture.blockOpening(ev.target)'));
     assert.match(src, /selectedOptions[\s\S]*?opt\.selected = false/);
-    assert.match(src, /recentGlobalClearGuard = \{ select, until: Date\.now\(\) \+ 350 \}/);
+    assert.ok(gesture.includes('guard = { select, record, until: Date.now() + 350 }'));
     assert.match(src, /pendingGlobalClearChange = \{ select, changedAt: Date\.now\(\) \}/);
 });
 

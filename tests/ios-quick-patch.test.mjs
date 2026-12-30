@@ -169,6 +169,8 @@ test('Fix B: 9-burst #world_info change coalesces indicator sync & blocks accide
     assert.equal(f.rafs.size, 1, '9 burst changes must coalesce embedded indicator sync into 1 frame');
     f.drainRafs();
 
+    // The supported Select2 clear contract owns the guard. Unknown adapters remain host-controlled below.
+    Object.assign(globalThis.jQuery(f.primary).data('select2'), { trigger() {}, selection: { _handleClear() {} } });
     // Tapping .select2-selection__clear while closed blocks immediate accidental select2:opening
     f.emitPointer('pointerdown', f.clearBtn);
     let prevented = false;
