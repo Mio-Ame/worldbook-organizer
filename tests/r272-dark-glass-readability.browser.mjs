@@ -632,6 +632,13 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
             after: { pixels: after.pixels },
         })) }));
         for (const record of records) {
+            if (record.route === 'ordinary') {
+                for (const sample of [record.before, record.after]) {
+                    assert.equal(cssRgb(sample.state.head.backgroundColor)?.a, 1);
+                    assert.ok(sample.pixels.head.average);
+                }
+                assert.ok(difference(record.before.pixels.head.average, record.after.pixels.head.average) < 2.5);
+            }
             assert.equal(cssRgb(record.before.state.root.backgroundColor)?.a, .4,
                 `${record.route}: host shell must retain alpha .4 ${JSON.stringify(record.before.state.root)}`);
             assert.match(record.before.state.root.backdrop || '', /blur\(30px\)/,
@@ -646,7 +653,7 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
                 `${record.route}: sticky heading must not repeat the shell's blur ${JSON.stringify(record.before.state.head.blurChain)}`);
             assert.ok(difference(record.before.pixels.root.average, record.after.pixels.root.average) >= 2.5,
                 `${record.route}: internal shell pixel did not follow the external underlay ${JSON.stringify({ before: record.before.pixels.root, after: record.after.pixels.root })}`);
-            assert.ok(difference(record.before.pixels.head.average, record.after.pixels.head.average) >= 2.5,
+            if (record.route !== 'ordinary') assert.ok(difference(record.before.pixels.head.average, record.after.pixels.head.average) >= 2.5,
                 `${record.route}: internal heading pixel did not retain the host glass composite ${JSON.stringify({ before: record.before.pixels.head, after: record.after.pixels.head })}`);
             if (record.route === 'ordinary') assert.ok(difference(record.before.pixels.search.average, record.after.pixels.search.average) >= 2.5,
                 `${record.route}: search pixel did not retain its translucent host tint ${JSON.stringify({ before: record.before.pixels.search, after: record.after.pixels.search })}`);
@@ -892,16 +899,17 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
         }));
         assert.ok(exposedControl.magentaPixels >= 20,
             'the control sample must prove row glyphs occupy the exact heading area: ' + JSON.stringify(exposedControl));
-        assert.ok(positioned.occlusion?.enabled && positioned.occlusion.clippedBodies >= 1
-            && Number(positioned.bodyClip) >= positioned.overlap.height,
-        'the sticky heading paint guard must clip the scrolling row body without changing row geometry: ' + JSON.stringify(positioned));
+        assert.equal(cssRgb(setup.headPaint.backgroundColor)?.a, 1);
+        assert.equal(positioned.occlusion?.strategy, 'solid-heading');
+        assert.equal(positioned.occlusion.clippedBodies, 0);
+        assert.equal(positioned.bodyClipPath, 'none');
+        assert.equal(paintedHead.magentaPixels, 0);
         assert.ok(paintedHead.magentaFraction <= exposedControl.magentaFraction * 0.08,
             'the painted sticky heading must hide row glyphs: control=' + JSON.stringify(exposedControl) + ' painted=' + JSON.stringify(paintedHead));
-        assert.ok(backdropDelta >= 8,
-            'the sticky heading must still composite changed host backdrops: ' + JSON.stringify({ darkBackdrop, warmBackdrop, backdropDelta, setup }));
+        assert.ok(darkBackdrop.average && warmBackdrop.average && backdropDelta < 2.5,
+            'a solid heading must not reveal the page underlay: ' + JSON.stringify({ darkBackdrop, warmBackdrop, backdropDelta }));
         assert.match(setup.hostPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
         assert.equal(setup.headPaint.backdrop, 'none', JSON.stringify(setup));
-        assert.match(setup.popoverPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
 
         const hit = await cdp.evalFn((point) => {
             const list = document.querySelector('.wbo-mp-popover #wbo-mp-list');
@@ -925,6 +933,9 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
                 visibleRows: [...(section?.querySelectorAll('.wbo-mp-row') || [])].filter((row) => row.getClientRects().length).length,
             };
         });
+        const headingAlpha = async () => cssRgb(await cdp.evalFn(() =>
+            getComputedStyle(document.querySelector('#wbo-mp-list .wbo-mp-sec-head')).backgroundColor))?.a;
+        assert.equal(await headingAlpha(), 1);
         assert.equal(collapsed.ariaExpanded, 'false', JSON.stringify(collapsed));
         assert.equal(collapsed.visibleRows, 0, JSON.stringify(collapsed));
         await cdp.clickSelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
@@ -933,6 +944,7 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
             const head = document.querySelector('.wbo-mp-sec:not(.wbo-mp-bare-sec) > .wbo-mp-sec-head[data-mp-toggle]');
             return [...(head?.closest('.wbo-mp-sec')?.querySelectorAll('.wbo-mp-row') || [])].filter((row) => row.getClientRects().length).length;
         });
+        assert.equal(await headingAlpha(), 1);
         assert.equal(reopenedRows, 10, 'the same group rows must return after the sticky head is expanded');
 
         const afterDisconnect = await cdp.evalFn(async () => {
@@ -989,6 +1001,46 @@ test('272 mobile ordinary sticky heading masks scrolling book glyphs while retai
             'the shared #wbo-pop-list keeps its pre-existing host head background: ' + JSON.stringify(sharedCanary));
         assert.match(sharedCanary.backdrop || '', /blur\(7px\)/,
             'the shared #wbo-pop-list keeps its own head backdrop token: ' + JSON.stringify(sharedCanary));
+        assert.match(setup.popoverPaint.backdrop || '', /blur\(20px\)/, JSON.stringify(setup));
+    });
+});
+
+test('R13 ordinary sticky heads stay opaque across hot opens, palette changes and reduced blur', async () => {
+    await withHost(async cdp => {
+        for (const width of [360, 390, 440]) {
+            await cdp.setViewport({ ...VIEWPORTS.mobile, width });
+            for (const uiStyle of ['classic', 'liquid']) {
+                for (const [themeMode, follow, noBlur] of [
+                    ['light', true, false], ['light', true, false], ['dark', false, true],
+                    ['light', false, false], ['dark', true, true], ['light', true, false],
+                ]) {
+                    const state = await cdp.evalFn(async ({ uiStyle, themeMode, follow, noBlur }) => {
+                        const prefix = '/scripts/extensions/third-party/worldbook-organizer/src/';
+                        const host = await import(prefix + 'host.js');
+                        const nf = await import(prefix + 'native-filter.js');
+                        const settings = host.getSettings();
+                        Object.assign(settings, { uiStyle, themeMode, themePalette: follow ? 'host' : 'paper',
+                            outsideDropdownFollowHostTheme: follow });
+                        document.body.classList.toggle('no-blur', noBlur);
+                        nf.applyAllNativeWorldFilters(nf._latestClassification, settings);
+                        document.getElementById('wbo-mobile-editor-trigger').click();
+                        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+                        const list = document.getElementById('wbo-mp-list');
+                        const root = list.closest('.wbo-mp-popover');
+                        const result = { palette: root.dataset.wboPalette, classes: root.className,
+                            cover: root.style.getPropertyValue('--wbo-shared-head-cover'),
+                            heads: [...list.querySelectorAll('.wbo-mp-sec-head')].map(head => getComputedStyle(head).backgroundColor) };
+                        document.getElementById('wbo-mobile-picker-overlay').dispatchEvent(new Event('wbo:popover-close'));
+                        return result;
+                    }, { uiStyle, themeMode, follow, noBlur });
+                    assert.equal(state.palette, follow ? 'host' : 'paper');
+                    assert.ok(state.heads.length >= 2 && state.heads.every(color => cssRgb(color)?.a === 1),
+                        JSON.stringify({ width, uiStyle, themeMode, state }));
+                    if (follow) assert.equal(cssRgb(state.cover)?.a, 1);
+                }
+            }
+        }
+        assert.deepEqual(cdp.getErrors().consoleErrors, []);
     });
 });
 
@@ -1287,6 +1339,14 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         await new Promise((done) => setTimeout(done, 180));
         const light = await sample('light', 'light');
         await cdp.screenshot('272-dark-glass-mobile-light-underlay');
+        assert.equal(cssRgb(dark.state.head.background)?.a, 1);
+        assert.equal(cssRgb(light.state.head.background)?.a, 1);
+        assert.equal(dark.pixels.head.mode, light.pixels.head.mode);
+        for (const sample of [dark, light]) {
+            assert.ok(sample.contrast.head >= 4.5 && sample.contrast.book >= 4.5, JSON.stringify(sample.contrast));
+        }
+        assert.notEqual(dark.pixels.book.mode, light.pixels.book.mode);
+        t.diagnostic(JSON.stringify({ dark: dark.contrast, light: light.contrast, background: dark.state.head.background }));
         await cdp.evalFn(() => document.querySelector('#wbo-mp-list .wbo-mp-row:not(.is-selected)')?.classList.add('is-selected'));
         await cdp.evalFn(() => document.documentElement.style.setProperty('--r272-page-underlay', '#111318'));
         await new Promise((done) => setTimeout(done, 180));
@@ -1416,8 +1476,6 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         assert.ok(light.pixels.head?.mode && light.pixels.book?.mode, JSON.stringify(light.pixels));
         assert.notEqual(dark.pixels.book.mode, light.pixels.book.mode,
             'the same translucent glass must continue to reveal the changed external page underlay');
-        assert.notEqual(dark.pixels.head.mode, light.pixels.head.mode,
-            'the sticky heading backing must remain translucent over the changed page underlay');
         assert.deepEqual(dark.state.headRect, light.state.headRect, 'the backing must not change group-heading geometry');
         assert.deepEqual(dark.state.rowRect, light.state.rowRect, 'the backing must not change book-row geometry');
         assert.equal(dark.state.contrastBackingEnabled, true, JSON.stringify(dark.state));

@@ -898,6 +898,20 @@ function applyInnerBackdropEls(root, innerBackdrop) {
     return changed;
 }
 
+// WHY: the editor role is on the list here. Other pickers can reuse the same host snapshot.
+function isOrdinaryMobileEditorPicker(root, list) {
+    return root?.dataset?.wboEditorPicker === '1' && list?.id === 'wbo-mp-list';
+}
+
+function ordinarySnapshotCover(snapshot) {
+    for (const paint of [snapshot?.ordinaryHeadCover, snapshot?.opaqueBase]) {
+        if (typeof paint !== 'string') continue;
+        const channels = colorChannels(paint.trim());
+        if (channels[3] === 1 && channels.every(Number.isFinite)) return cssRgb(channels);
+    }
+    return null;
+}
+
 function applyDropdownMaterialSnapshot(root, list, snapshot, { opaqueShellBase = false } = {}) {
     let changed = false;
     const styles = snapshot?.styles || {};
@@ -920,7 +934,11 @@ function applyDropdownMaterialSnapshot(root, list, snapshot, { opaqueShellBase =
     }
     const needsSharedCover = list?.id === 'wbo-pop-list'
         || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole);
-    if (needsSharedCover && !snapshot?.hasHostGlass && snapshot?.sharedHeadCover) {
+    if (isOrdinaryMobileEditorPicker(root, list)) {
+        const cover = ordinarySnapshotCover(snapshot);
+        if (cover ? setStyleIfChanged(root, '--wbo-shared-head-cover', cover)
+            : removeStyleIfPresent(root, '--wbo-shared-head-cover')) changed = true;
+    } else if (needsSharedCover && !snapshot?.hasHostGlass && snapshot?.sharedHeadCover) {
         if (setStyleIfChanged(root, '--wbo-shared-head-cover', snapshot.sharedHeadCover)) changed = true;
     } else if (removeStyleIfPresent(root, '--wbo-shared-head-cover')) {
         changed = true;
@@ -1077,6 +1095,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             lastMaterialExtra = {
                 opaqueBase: cachedFast.opaqueBase,
                 sharedHeadCover: cachedFast.sharedHeadCover,
+                ordinaryHeadCover: cachedFast.ordinaryHeadCover,
                 hasHostGlass: cachedFast.hasHostGlass,
                 listBackground: cachedFast.listBackground,
                 uncheckedSurface: cachedFast.uncheckedSurface,
@@ -1204,6 +1223,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 lastMaterialExtra = {
                     opaqueBase: cachedSnapshot.opaqueBase,
                     sharedHeadCover: cachedSnapshot.sharedHeadCover,
+                    ordinaryHeadCover: cachedSnapshot.ordinaryHeadCover,
                     hasHostGlass: cachedSnapshot.hasHostGlass,
                     listBackground: cachedSnapshot.listBackground,
                     uncheckedSurface: cachedSnapshot.uncheckedSurface,
@@ -1406,6 +1426,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 : headLayer;
             const hasHostGlass = Boolean(shellBackdrop || listBackdrop || backdrop);
             const blocksOpaqueHeadCover = hasHostGlass || translucentSharedHeadHost;
+            const ordinaryHeadCover = isOrdinaryMobileEditorPicker(root, list)
+                ? cssRgb(composite(headLayer, finalShellEffectivePaint)) : null;
             const sharedHeadCover = blocksOpaqueHeadCover ? null : cssRgb(composite(headLayer, shellEffectivePaint));
             const rowBackdrop = probe !== sampleList ? backdropFilterOf(probe) : '';
             const cappedShellBackdrop = capDropdownBackdrop(shellBackdrop) || 'none';
@@ -1526,8 +1548,10 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             setStyleIfChanged(root, '--wbo-dropdown-row-image-position', rowImage.position);
             setStyleIfChanged(root, '--wbo-dropdown-row-image-attachment', rowImage.attachment);
             setStyleIfChanged(root, '--wbo-dropdown-head-base', headBaseLayer[3] < 1 ? cssRgba(headBaseLayer) : cssRgb(headBaseLayer));
-            if (!blocksOpaqueHeadCover && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
-                // WHY: Sticky group headers in ordinary, extra-worldbook and shared pickers must paint an
+            if (ordinaryHeadCover) {
+                setStyleIfChanged(root, '--wbo-shared-head-cover', ordinaryHeadCover);
+            } else if (!blocksOpaqueHeadCover && (list.id === 'wbo-pop-list' || ['editor', 'character-extra-desktop'].includes(root.dataset?.wboInstanceRole))) {
+                // WHY: Sticky group headers in extra-worldbook and shared pickers must paint an
                 // opaque cover so scrolling row titles never bleed through behind the group title bar.
                 setStyleIfChanged(root, '--wbo-shared-head-cover', sharedHeadCover);
             } else removeStyleIfPresent(root, '--wbo-shared-head-cover');
@@ -1585,6 +1609,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const snapshotExtra = {
                 opaqueBase: cssRgb(shellEffectivePaint),
                 sharedHeadCover,
+                ordinaryHeadCover,
                 hasHostGlass: blocksOpaqueHeadCover,
                 uncheckedSurface: lastUncheckedSurface,
                 listBackground,
@@ -1610,6 +1635,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 lastMaterialExtra = {
                     opaqueBase: snapshotExtra.opaqueBase,
                     sharedHeadCover,
+                    ordinaryHeadCover,
                     hasHostGlass: blocksOpaqueHeadCover,
                     uncheckedSurface: lastUncheckedSurface,
                     listBackground,
