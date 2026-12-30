@@ -8,12 +8,9 @@ const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const ruleIn = (source, selector) => source.match(new RegExp(`^${escapeRe(selector)}\\s*\\{([\\s\\S]*?)\\n\\}`, 'm'))?.[1] || '';
 const rule = (selector) => ruleIn(nativeViewCss, selector);
 
-test('native grouping toolbar and switch derive their contrast from currentColor', () => {
+test('native grouping toolbar and switch inherit host menu_button surface without hardcoded overrides (R17 D-1)', () => {
     const manager = rule('#weg-native-group-manager');
-    assert.match(manager, /border:\s*1px solid color-mix\(in srgb, currentColor 16%, transparent\);/);
-    assert.match(manager, /background-color:\s*color-mix\(in srgb, currentColor 4%, transparent\);/);
-    const managerHover = rule('#weg-native-group-manager:hover');
-    assert.match(managerHover, /background-color:\s*color-mix\(in srgb, currentColor 10%, transparent\);/);
+    assert.doesNotMatch(manager, /border:|background-color:|background:/);
     const managerFocus = rule('#weg-native-group-manager:focus-visible');
     assert.match(managerFocus, /outline:\s*2px solid color-mix\(in srgb, currentColor 70%, transparent\);/);
     const buttonFocus = rule('#weg-native-entry-controls > .menu_button:focus-visible');
@@ -21,18 +18,15 @@ test('native grouping toolbar and switch derive their contrast from currentColor
     assert.match(rule('#weg-native-group-enabled'), /color:\s*inherit;/);
     const checkedLabel = rule('.weg-native-entry-switch[aria-checked="true"] > .weg-native-visibility-label');
     assert.match(checkedLabel, /color:\s*inherit;/);
-    for (const source of [manager, managerHover, managerFocus, buttonFocus, checkedLabel]) {
+    for (const source of [manager, managerFocus, buttonFocus, checkedLabel]) {
         assert.doesNotMatch(source, /--SmartThemeBodyColor|--SmartThemeQuoteColor/);
     }
 });
 
-test('native-view toolbar rules use currentColor and avoid host palette variables', () => {
+test('native-view toolbar rules avoid host palette variables and defer button chrome to host theme (R17 D-1)', () => {
     assert.doesNotMatch(css, /#weg-native-|\.weg-native-(?!themed\b)/);
     assert.doesNotMatch(nativeViewCss.split('@keyframes weg-locate-pulse')[0], /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
-    assert.match(nativeViewCss, /border:\s*1px solid color-mix\(in srgb, currentColor 16%, transparent\);/);
-    assert.match(nativeViewCss, /background:\s*color-mix\(in srgb, currentColor 4%, transparent\);/);
     assert.match(nativeViewCss, /color:\s*inherit;/);
-    assert.match(nativeViewCss, /#weg-native-entry-controls > #weg-native-group-manager:hover \{\s*background:\s*color-mix\(in srgb, currentColor 10%, transparent\);/);
     assert.match(nativeViewCss, /outline:\s*2px solid color-mix\(in srgb, currentColor 70%, transparent\);/);
     const track = ruleIn(nativeViewCss, '.weg-native-entry-track');
     const knob = ruleIn(nativeViewCss, '.weg-native-entry-track > span');
@@ -46,29 +40,25 @@ test('native-view toolbar rules use currentColor and avoid host palette variable
     assert.match(checkedKnob, /background:\s*var\(--weg-accent-fg, var\(--wbo-accent-fg, Canvas\)\);/);
 });
 
-test('native-view header stays transparent and group headings follow currentColor instead of blur tint', () => {
+test('native-view header and non-sticky group headings defer surface to host theme while sticky stays opaque (R17 D-1)', () => {
     const header = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > #WIEntryHeaderTitlesPC');
     assert.match(header, /position:\s*relative(?:\s*!important)?;/);
     assert.match(header, /inset-block-start:\s*auto(?:\s*!important)?;/);
-    assert.match(header, /background:\s*transparent !important;/);
-    assert.match(header, /background-image:\s*none !important;/);
-    assert.match(header, /border-bottom:\s*none/);
+    assert.doesNotMatch(header, /background:\s*transparent !important;/);
+    assert.doesNotMatch(header, /background-image:\s*none !important;/);
     const listSticky = ruleIn(nativeViewCss, '.weg-native-list-sticky');
     assert.match(listSticky, /inset-block-start:\s*0;/);
     assert.doesNotMatch(listSticky, /--weg-native-title-height/);
     const baseHeading = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading');
-    const hoverHeading = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading:hover');
     const offHeading = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading[data-weg-group-state="off"]');
     const dbHeading = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading.weg-native-db-derived');
-    const dbHoverHeading = ruleIn(nativeViewCss, '#world_popup_entries_list.weg-native-sorted-groups > .weg-native-group-heading.weg-native-db-derived:hover');
-    assert.match(baseHeading, /background-color:\s*color-mix\(in srgb, currentColor 7%, transparent\) !important;/);
+    assert.doesNotMatch(baseHeading, /background-color:.*!important;/);
+    assert.doesNotMatch(baseHeading, /background-image:.*!important;/);
     assert.match(baseHeading, /color:\s*inherit;/);
-    assert.match(hoverHeading, /background-color:\s*color-mix\(in srgb, currentColor 11%, transparent\) !important;/);
-    assert.match(offHeading, /background-color:\s*color-mix\(in srgb, currentColor 4%, transparent\) !important;/);
+    assert.doesNotMatch(offHeading, /background-color:.*!important;/);
     assert.match(offHeading, /color:\s*color-mix\(in srgb, currentColor 70%, transparent\);/);
-    assert.match(dbHeading, /color-mix\(in srgb, currentColor 7%, transparent\)/);
     assert.match(dbHeading, /--weg-accent/);
-    assert.match(dbHoverHeading, /color-mix\(in srgb, currentColor 11%, transparent\)/);
+    assert.doesNotMatch(dbHeading, /background-color:.*!important;|background-image:.*!important;/);
     const stickyHeading = ruleIn(nativeViewCss, '.weg-native-sticky-group');
     const stickyOffHeading = ruleIn(nativeViewCss, '.weg-native-sticky-group[data-weg-group-state="off"]');
     assert.match(stickyHeading, /background-color:\s*var\(--weg-native-sticky-bg, var\(--weg-bg-elevated-base, var\(--weg-bg-elevated, #1f222a\)\)\) !important;/);

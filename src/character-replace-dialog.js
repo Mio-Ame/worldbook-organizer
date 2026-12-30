@@ -184,7 +184,16 @@ export function matchReplacementButtonStyle(row, nativeButtons, signal, { picker
     const fileStyle = canMeasure && nativeFileButton ? getComputedStyle(nativeFileButton) : null;
     // WHY: Use offsetHeight so entrance scale(...) animations on dialog.popup never shrink the measured button height.
     const height = canMeasure ? (nativeFileButton?.offsetHeight || nativeFileButton?.getBoundingClientRect().height || 0) : 0;
-    for (const button of buttons) button.classList.add('wbo-replace-native-secondary');
+    const addedMenuButtons = [];
+    const ensureHostMenuButton = (el) => {
+        if (!el || el.classList.contains('menu_button')) return;
+        el.classList.add('menu_button');
+        addedMenuButtons.push(el);
+    };
+    for (const button of buttons) {
+        ensureHostMenuButton(button);
+        button.classList.add('wbo-replace-native-secondary');
+    }
     controls?.classList.add('wbo-replace-host-controls');
     if (height > 0 && controls) controls.style.setProperty('--wbo-replace-secondary-height', `${height}px`);
     if (fileStyle && controls) {
@@ -193,7 +202,11 @@ export function matchReplacementButtonStyle(row, nativeButtons, signal, { picker
     }
     for (const picker of pickers) {
         picker.classList.add('wbo-replace-native-picker');
+        ensureHostMenuButton(picker.querySelector?.('.wbo-replace-file-face'));
         if (height > 0) picker.style.setProperty('--wbo-replace-secondary-height', `${height}px`);
+    }
+    if (primary) {
+        ensureHostMenuButton(primary.querySelector?.('.wbo-replace-file-face'));
     }
     if (primary && fileStyle) {
         primary.style.setProperty('--wbo-replace-primary-height', `${height || 36}px`);
@@ -201,6 +214,7 @@ export function matchReplacementButtonStyle(row, nativeButtons, signal, { picker
         primary.style.setProperty('--wbo-replace-primary-radius', fileStyle.borderRadius);
     }
     signal?.addEventListener('abort', () => {
+        for (const el of addedMenuButtons) el.classList.remove('menu_button');
         for (const button of buttons) button.classList.remove('wbo-replace-native-secondary');
         controls?.classList.remove('wbo-replace-host-controls');
         controls?.style.removeProperty('--wbo-replace-secondary-height');

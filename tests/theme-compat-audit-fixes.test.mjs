@@ -9,8 +9,8 @@ test('native group heading child controls override theme palette variables with 
     assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="on"\] \.weg-native-group-disclosure > span \{\s*color:\s*inherit !important;/);
     assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="off"\] \.weg-native-group-disclosure > span \{\s*color:\s*color-mix\(in srgb, currentColor 70%, transparent\) !important;/);
     assert.match(css, /\.weg-native-group-count,\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups :is\(\.weg-native-group-heading, \.weg-native-sticky-group\) \.weg-native-group-chevron \{\s*color:\s*color-mix\(in srgb, currentColor 70%, transparent\) !important;/);
-    assert.match(css, /button\.weg-native-group-switch \{\s*border-color:\s*color-mix\(in srgb, currentColor 24%, transparent\) !important;/);
-    assert.match(css, /@media \(hover: hover\) \{\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups :is\(\.weg-native-group-heading, \.weg-native-sticky-group\) \.weg-native-group-switch:not\(:disabled\):hover \{\s*background:\s*color-mix\(in srgb, currentColor 11%, transparent\) !important;/);
+    assert.doesNotMatch(css, /button\.weg-native-group-switch \{[^}]*border-color:[^}]*!important;/);
+    assert.doesNotMatch(css, /\.weg-native-group-switch:not\(:disabled\):hover \{\s*background:/);
 });
 
 test('native sticky group uses sampled and built-in palette fallback chain', () => {
@@ -28,9 +28,8 @@ test('native group heading and switch chrome are reset without backdrop filterin
         'background-image: none !important;', 'box-shadow: none !important;']) {
         assert.ok(reset[1].includes(declaration), `missing reset declaration: ${declaration}`);
     }
-    assert.match(css, /#weg-native-entry-controls > :is\(#weg-native-group-manager, #weg-native-group-enabled\) \{\s*box-shadow:\s*none !important;/);
-    assert.match(css, /button\.weg-native-group-switch \{\s*border-color:[^}]*box-shadow:\s*none !important;/);
-    assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{[\s\S]*button\.weg-native-group-disclosure[\s\S]*button\.weg-native-group-switch \{\s*backdrop-filter:\s*none !important;\s*-webkit-backdrop-filter:\s*none !important;/);
+    assert.doesNotMatch(css, /#weg-native-entry-controls > :is\(#weg-native-group-manager, #weg-native-group-enabled\) \{\s*box-shadow:\s*none !important;/);
+    assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{[\s\S]*button\.weg-native-group-disclosure[\s\S]*backdrop-filter:\s*none !important;\s*-webkit-backdrop-filter:\s*none !important;/);
 });
 
 test('entry-groups host modal palette samples real host colors and uses a contrast-safe foreground fallback', () => {
@@ -69,12 +68,12 @@ test('high-frequency dropdown controls reset host blur and chrome declarations',
     }
 });
 
-test('character replace native buttons no longer bind SmartTheme palette fallbacks', () => {
+test('character replace native buttons defer surface to host menu_button and use equal-width grid (R17 D-1)', () => {
     const css = read('styles/81-character-replace.css');
-    assert.doesNotMatch(css, /--SmartThemeBodyColor|--SmartThemeBlurTintColor/);
-    assert.match(css, /border:\s*1px solid var\(--wbo-border-strong, color-mix\(in srgb, currentColor 24%, transparent\)\);/);
-    assert.match(css, /background:\s*var\(--wbo-surface, color-mix\(in srgb, currentColor 8%, transparent\)\);/);
-    assert.match(css, /color:\s*var\(--wbo-fg, inherit\);/);
+    assert.doesNotMatch(css, /--SmartThemeBodyColor|--SmartThemeBlurTintColor|#78869a|#54799b/i);
+    assert.doesNotMatch(css, /\.wbo-replace-file-face\s*\{[^}]*background:\s*var\(--wbo-surface/);
+    assert.match(css, /\.wbo-replace-host-controls\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(css, /\.wbo-replace-host-controls:has\(\[data-wbo-replace-image\]\)\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
 });
 
 test('enhanced dropdown samples #WorldInfo foreground and validates it against the tone base', () => {

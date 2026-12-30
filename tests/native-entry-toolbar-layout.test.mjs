@@ -151,12 +151,27 @@ test('R16 D-2: 360/390/420/421/440px narrow-phone branch avoids orphan wrap and 
     const nativeCss = read('src/entry-groups/native-view.css');
     const respCss = read('styles/60-responsive-media.css');
 
-    // Compact 17px arrow + tight gap branch extends through 480px so 421px and 440px do not jump to 22px arrows
+    // Compact 17px arrow + tight gap branch extends through 480px and sits AFTER max-width: 680px so cascade wins
+    const idx680 = nativeCss.indexOf('@media (max-width: 680px)');
+    const idx480 = nativeCss.indexOf('@media (max-width: 480px)');
+    assert.ok(idx680 !== -1 && idx480 > idx680, 'R17 D-1: @media (max-width: 480px) must come after @media (max-width: 680px)');
     const narrowMatch = nativeCss.match(/@media \(max-width: 480px\) \{([\s\S]*?)\n\}/);
     assert.ok(narrowMatch, 'compact narrow-phone branch covers 360-440px via max-width: 480px');
     assert.match(narrowMatch[1], /inline-size:\s*17px;/);
     assert.match(narrowMatch[1], /\.weg-native-page-size\s*\{[^}]*gap:\s*4px;/);
     assert.match(narrowMatch[1], /#weg-native-entry-controls\s*\{[^}]*gap:\s*4px !important;/);
+    assert.match(narrowMatch[1], /padding-inline:\s*5px !important;/);
+    assert.match(narrowMatch[1], /font-size:\s*11px !important;/);
+    assert.match(narrowMatch[1], /inline-size:\s*24px;/);
+
+    // R17 D-1: native toolbar opacity on icon only, token btn uses FA icon, replace dialog keeps host menu_button
+    const baseCss = read('styles/10-base-window.css');
+    const quickViewJs = read('src/panel-quick-view.js');
+    const replaceJs = read('src/character-replace-dialog.js');
+    assert.doesNotMatch(baseCss, /\.wbo-native-toolbar-btn,\s*\.wbo-native-char-btn\s*\{[^}]*opacity:\s*0\.72/);
+    assert.match(baseCss, /\.wbo-native-toolbar-btn\s*>\s*i,[\s\S]*?opacity:\s*0\.72;/);
+    assert.match(quickViewJs, /wbo-wi-token-btn[\s\S]*?fa-solid fa-chart-column/);
+    assert.match(replaceJs, /classList\.add\('menu_button'\)/);
 
     // Mobile main search input keeps 16px specificity above 10-base-window.css without blanket-forcing all inputs
     assert.match(respCss, /#wbo-mgr-search-input\.wbo-search-input[\s\S]*?font-size:\s*16px\s*!important/);

@@ -167,7 +167,7 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
         combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局组合" aria-label="组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
         exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组" aria-label="排除"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
         entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容" aria-label="搜条目"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
-        token: `<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关" aria-label="占用">${wboIcon('bar-chart-3', 12)}<span>占用</span></div>`,
+        token: '<div id="wbo-wi-token-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="按需查看当前世界书与条目的 Token 占用并快速开关" aria-label="占用"><i class="fa-solid fa-chart-column"></i><span>占用</span></div>',
     };
 
     box = document.createElement('div');

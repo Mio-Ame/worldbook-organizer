@@ -568,7 +568,7 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
     assert.doesNotMatch(baseCss, /\.wbo-ext-group-trigger\.is-filtered\s*\{[^}]*inset 0 0 0 1\.5px/);
     assert.doesNotMatch(baseCss, /\.wbo-ext-group-opt-check\s*\{/);
     assert.doesNotMatch(baseCss, /\.wbo-ext-group-color-dot\s*\{/);
-    assert.match(baseCss, /@media\s*\(pointer:\s*coarse\)[\s\S]*?\.wbo-ext-group-trigger\.is-editor\s*\{[^}]*min-height:\s*36px\s*!important/);
+    assert.doesNotMatch(baseCss, /@media\s*\(pointer:\s*coarse\)[\s\S]*?\.wbo-ext-group-trigger\.is-editor\s*\{[^}]*min-height:\s*36px\s*!important/, 'R17 D-1: editor trigger no longer forces 36px coarse-pointer min-height');
     assert.match(respCss, /\.wbo-search-wrap\s*>\s*\.wbo-search-input\s*\{[^}]*font-size:\s*16px\s*!important/);
     assert.doesNotMatch(respCss, /--SmartThemeQuoteColor/);
     assert.doesNotMatch(qhubCss, /--SmartThemeQuoteColor/);

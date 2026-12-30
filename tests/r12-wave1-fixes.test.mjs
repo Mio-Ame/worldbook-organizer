@@ -188,7 +188,7 @@ test('D4: opaque sticky section head in host palette, native-view geometry cache
     );
 
     const nvCss = read('src/entry-groups/native-view.css');
-    assert.match(nvCss, /#WIEntryHeaderTitlesPC\s*\{[^}]*background:\s*transparent\s*!important;/, 'preserves #WIEntryHeaderTitlesPC transparent background');
+    assert.doesNotMatch(nvCss, /#WIEntryHeaderTitlesPC\s*\{[^}]*background:\s*transparent\s*!important;/, 'R17 D-1: #WIEntryHeaderTitlesPC defers background to host theme');
     assert.match(nvCss, /:is\(\[data-i18n="Depth"\],\s*\[data-i18n="Order"\],\s*\[data-i18n="Trigger %"\]\)[\s\S]*?width:\s*max-content\s*!important;[\s\S]*?white-space:\s*nowrap;/);
 
     const layoutSrc = read('src/entry-groups/native-view-layout.js');
