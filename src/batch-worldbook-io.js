@@ -1876,7 +1876,7 @@ export async function exportBatchWorldbooks(bookNames, {
                     <div class="wbo-batch-export-field" data-export-batch-row${defaultMode === 'safe' ? '' : ' hidden'}>
                         <span class="wbo-batch-export-field-label">每批上限</span>
                         <div class="wbo-batch-export-field-control">
-                            <select class="wbo-input wbo-batch-export-select" data-export-batch-size aria-label="每批上限">
+                            <select class="wbo-select wbo-batch-export-select" data-export-batch-size aria-label="每批上限">
                                 ${[30, 50, 80].map(n => `<option value="${n}"${n === defaultBatchSize ? ' selected' : ''}>每批 ${n} 本</option>`).join('')}
                                 <option value="custom">自定义…</option>
                             </select>
@@ -1886,7 +1886,7 @@ export async function exportBatchWorldbooks(bookNames, {
                     <div class="wbo-batch-export-field" data-export-volume-row${defaultMode === 'volume' ? '' : ' hidden'}>
                         <span class="wbo-batch-export-field-label">单卷上限</span>
                         <div class="wbo-batch-export-field-control">
-                            <select class="wbo-input wbo-batch-export-select" data-export-volume-limit aria-label="单卷上限">
+                            <select class="wbo-select wbo-batch-export-select" data-export-volume-limit aria-label="单卷上限">
                                 ${[6, 10, 16].map(mb => `<option value="${mb}"${mb === defaultVolumeMb ? ' selected' : ''}>每卷 ${mb} MB</option>`).join('')}
                                 <option value="custom">自定义…</option>
                             </select>

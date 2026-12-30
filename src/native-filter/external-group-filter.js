@@ -16,7 +16,6 @@ import {
     createHostWorldbookSurfaceReference,
     detectMobilePickerThemeClass,
     getOutsideDropdownPalette,
-    mirrorNativeSelectAppearance,
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 import { EDITOR_GLOBALS_GROUP_ID, _dropdownMemory, setDropdownGroupCollapsed } from './fold-state.js';
@@ -38,7 +37,7 @@ import {
     updateDropdownInstance,
 } from './runtime-state.js';
 
-const EXT_CHEVRON_SVG = '<svg class="wbo-ext-group-chev" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
+const EXT_FILTER_ICON_SVG = '<svg class="wbo-ext-group-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
 const EXT_CHECK_SVG = '<svg class="wbo-ext-group-check" viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.8 7.3 2.7 2.7 5.7-6"/></svg>';
 
 let _extMounted = false;
@@ -236,15 +235,14 @@ function getActiveExternalLabel(role, classification, settings) {
 
 function paintExternalTrigger(trigger, role, classification, settings) {
     const { gid, label } = getActiveExternalLabel(role, classification, settings);
+    const isFiltered = Boolean(gid && gid !== SPECIAL_GROUPS.ALL);
     const fullTitle = `${role === 'global' ? '全局世界书分组' : '编辑世界书分组'}：${label}（点击切换前置分组）`;
     trigger.dataset.wboExtGroupId = gid;
+    trigger.classList.toggle('is-filtered', isFiltered);
     trigger.title = fullTitle;
     trigger.setAttribute('aria-label', fullTitle);
-    const labelEl = trigger.querySelector('.wbo-ext-group-label');
-    if (labelEl) {
-        if (labelEl.textContent !== label) labelEl.textContent = label;
-    } else {
-        trigger.innerHTML = `<span class="wbo-ext-group-label">${escHtml(label)}</span>${EXT_CHEVRON_SVG}`;
+    if (!trigger.querySelector('.wbo-ext-group-icon')) {
+        trigger.innerHTML = `${EXT_FILTER_ICON_SVG}<span class="wbo-ext-group-dot" aria-hidden="true"></span>`;
     }
 }
 
@@ -432,7 +430,7 @@ function mountOrUpdateTrigger(selectEl, role, classification, settings, { onEdit
         trigger.type = 'button';
         if (role === 'editor') trigger.id = 'wbo-ext-editor-group-trigger';
         else if (selectEl === getPrimaryGlobalSelectEl()) trigger.id = 'wbo-ext-global-group-trigger';
-        trigger.className = `wbo-ext-group-trigger is-${role}`;
+        trigger.className = `menu_button menu_button_icon wbo-ext-group-trigger is-${role}`;
         trigger.dataset.wboExtRole = role;
         trigger.setAttribute('aria-haspopup', 'listbox');
         trigger.setAttribute('aria-expanded', 'false');
@@ -446,7 +444,6 @@ function mountOrUpdateTrigger(selectEl, role, classification, settings, { onEdit
         _mountedTriggers.set(selectEl, trigger);
     }
     if (selectEl.previousElementSibling !== trigger) hostRow.insertBefore(trigger, selectEl);
-    if (settings?.outsideDropdownFollowHostTheme !== false) mirrorNativeSelectAppearance(selectEl, trigger);
     paintExternalTrigger(trigger, role, classification, settings);
     return trigger;
 }

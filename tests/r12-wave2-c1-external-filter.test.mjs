@@ -194,9 +194,16 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.deepEqual(Array.from(globalSel.options, (o) => `${o.value}:${o.textContent}`), baselineGlobalOptValues);
         assert.deepEqual(Array.from(editorSel.options, (o) => `${o.value}:${o.textContent}`), baselineEditorOptValues);
 
-        // Open external global popover and pick grp_3; verify independent memory
+        // Open external global popover and pick grp_3; verify independent memory & D1 compact icon button contract
         const globalTrigger = dom.doc.getElementById('wbo-ext-global-group-trigger');
         const editorTrigger = dom.doc.getElementById('wbo-ext-editor-group-trigger');
+        assert.equal(globalTrigger.classList.contains('menu_button'), true, 'global trigger carries host menu_button class');
+        assert.equal(globalTrigger.classList.contains('menu_button_icon'), true, 'global trigger carries host menu_button_icon class');
+        assert.equal(editorTrigger.classList.contains('menu_button'), true, 'editor trigger carries host menu_button class');
+        assert.equal(editorTrigger.classList.contains('menu_button_icon'), true, 'editor trigger carries host menu_button_icon class');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon'), 'global trigger renders inline linear SVG icon');
+        assert.equal(globalTrigger.querySelector('.wbo-ext-group-label'), null, 'global trigger does not render inline group name text');
+        assert.equal(globalTrigger.style.border || '', '', 'global trigger does not inherit hidden select border inline style');
 
         globalTrigger.click();
         const pop = dom.doc.querySelector('.wbo-ext-group-popover');
@@ -206,7 +213,17 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.equal(dom.doc.querySelector('.wbo-ext-group-popover'), null, 'popover closes on selection');
         assert.equal(globalTrigger.getAttribute('aria-expanded'), 'false');
         assert.equal(settings.externalGlobalGroupId, 'grp_3');
+        assert.equal(globalTrigger.classList.contains('is-filtered'), true, 'non-all group activates .is-filtered state');
+        assert.match(globalTrigger.getAttribute('aria-label') || '', /业务分组3/, 'aria-label still announces active group name');
         assert.notEqual(settings.externalEditorGroupId, 'grp_3', 'editor external group remains independent');
+
+        // Picking __all__ clears .is-filtered state
+        globalTrigger.click();
+        dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="__all__"]').click();
+        assert.equal(globalTrigger.classList.contains('is-filtered'), false, '__all__ clears .is-filtered state');
+        globalTrigger.click();
+        dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"]').click();
+        assert.equal(globalTrigger.classList.contains('is-filtered'), true, 're-selecting grp_3 restores .is-filtered state');
 
         // Now pick grp_5 on editor external trigger
         editorTrigger.click();

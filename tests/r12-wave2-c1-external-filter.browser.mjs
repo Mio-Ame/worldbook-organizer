@@ -348,7 +348,7 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
         const gTrig = document.getElementById('wbo-ext-global-group-trigger');
         const eTrig = document.getElementById('wbo-ext-editor-group-trigger');
         const mTrig = document.getElementById('wbo-mobile-editor-trigger');
-        const eLabel = eTrig.querySelector('.wbo-ext-group-label');
+        const eIcon = eTrig.querySelector('svg.wbo-ext-group-icon');
         const eRect = eTrig.getBoundingClientRect();
         const mRect = mTrig.getBoundingClientRect();
         const wiRect = wi.getBoundingClientRect();
@@ -383,7 +383,12 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
             wiClientW: wi.clientWidth,
             globalAriaHaspopup: gTrig.getAttribute('aria-haspopup'),
             editorAriaHaspopup: eTrig.getAttribute('aria-haspopup'),
-            labelEllipsis: getComputedStyle(eLabel).textOverflow,
+            hasHostClasses: gTrig.classList.contains('menu_button') && gTrig.classList.contains('menu_button_icon')
+                && eTrig.classList.contains('menu_button') && eTrig.classList.contains('menu_button_icon'),
+            hasSvgIcon: Boolean(eIcon && gTrig.querySelector('svg.wbo-ext-group-icon')),
+            hasLegacyLabel: Boolean(eTrig.querySelector('.wbo-ext-group-label') || gTrig.querySelector('.wbo-ext-group-label')),
+            editorFiltered: eTrig.classList.contains('is-filtered'),
+            editorAriaLabel: eTrig.getAttribute('aria-label') || '',
             eRect: { left: eRect.left, right: eRect.right, top: eRect.top, width: eRect.width, height: eRect.height },
             mRect: { left: mRect.left, right: mRect.right, top: mRect.top, width: mRect.width, height: mRect.height },
             wiRight: wiRect.right,
@@ -399,7 +404,12 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
     assert.ok(mobileRes.wiScrollW <= mobileRes.wiClientW + 1, `360px #WorldInfo zero overflow (${mobileRes.wiScrollW}/${mobileRes.wiClientW})`);
     assert.equal(mobileRes.globalAriaHaspopup, 'listbox');
     assert.equal(mobileRes.editorAriaHaspopup, 'listbox');
-    assert.equal(mobileRes.labelEllipsis, 'ellipsis');
+    assert.equal(mobileRes.hasHostClasses, true, 'external triggers carry host .menu_button.menu_button_icon classes');
+    assert.equal(mobileRes.hasSvgIcon, true, 'external triggers render inline SVG icon');
+    assert.equal(mobileRes.hasLegacyLabel, false, 'external triggers no longer render inline group name text');
+    assert.equal(mobileRes.editorFiltered, true, 'editor trigger marks .is-filtered for non-all group');
+    assert.match(mobileRes.editorAriaLabel, /测试长名分组_2_后缀/, 'editor aria-label keeps full active group name');
+    assert.ok(mobileRes.eRect.width >= 36 && mobileRes.eRect.height >= 36, `mobile trigger hit area >= 36x36 (${mobileRes.eRect.width}x${mobileRes.eRect.height})`);
     assert.ok(Math.abs(mobileRes.eRect.top - mobileRes.mRect.top) <= 6, 'external trigger and mobile editor trigger stay on the same single line');
     assert.ok(mobileRes.eRect.right <= mobileRes.mRect.left + 1.5, 'external trigger does not overlap mobile editor trigger');
     assert.ok(mobileRes.mRect.right <= mobileRes.wiRight + 1, 'editor trigger stays unclipped inside 360px drawer');

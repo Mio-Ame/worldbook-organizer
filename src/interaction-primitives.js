@@ -135,7 +135,7 @@ export function renderPaginationCapsuleHtml({
                 <button type="button" class="wbo-page-btn" data-wbo-page-prev${safePage <= 1 ? ' disabled' : ''} aria-label="上一页">‹</button>
                 <span class="wbo-page-indicator">${safePage} / ${safeTotalPages}（共 ${Math.max(0, Number(totalItems) || 0)} 条）</span>
                 <button type="button" class="wbo-page-btn" data-wbo-page-next${safePage >= safeTotalPages ? ' disabled' : ''} aria-label="下一页">›</button>
-                <select class="wbo-page-size-select" data-wbo-page-size aria-label="每页条数">${sizeOpts}</select>
+                <select class="wbo-select wbo-page-size-select" data-wbo-page-size aria-label="每页条数">${sizeOpts}</select>
                 <button type="button" class="wbo-scroll-top-btn" data-wbo-scroll-top hidden title="回到顶部" aria-label="回到顶部">↑</button>
             </div>
         </div>
