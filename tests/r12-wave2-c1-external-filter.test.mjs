@@ -431,7 +431,7 @@ test('R14 independent and followed scopes keep the hidden custom group while pre
     assert.equal(selectorVisibility(settings, 'global').reveal, true);
 });
 
-test('R14 search counts the complete directory, including hidden groups, and management commits only on Done', async () => {
+test('R14 search counts the complete directory, including hidden groups, and management commits immediately and Back preserves changes', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
     const nf = await import('../src/native-filter.js');
     try {
@@ -454,8 +454,9 @@ test('R14 search counts the complete directory, including hidden groups, and man
         assert.ok(q('.wbo-ext-group-top').hasAttribute('hidden'));
         q(manage).click();
         q(toggle).click();
-        q('[data-ext-action="cancel"]').click();
-        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2']);
+        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2', 'grp_3']);
+        q('[data-ext-action="back"]').click();
+        assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2', 'grp_3']);
         q(manage).click();
         q(toggle).click();
         q(trigger).click();
@@ -465,7 +466,7 @@ test('R14 search counts the complete directory, including hidden groups, and man
         assert.ok(!q('.wbo-ext-group-top').hasAttribute('hidden'));
         q(manage).click();
         q(toggle).click();
-        q(manage).click();
+        q('[data-ext-action="back"]').click();
         assert.deepEqual(settings.globalHiddenGroupIds, ['grp_2', 'grp_3']);
         assert.equal(settings.externalGlobalGroupId, SPECIAL_GROUPS.ALL);
         assert.equal(q(trigger).dataset.wboExtGroupId, SPECIAL_GROUPS.ALL);
@@ -524,10 +525,10 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
         assert.ok(pop.querySelector('.wbo-ext-group-section-title')?.textContent === '自定义分组', 'custom groups section title renders');
         const charBtn = pop.querySelector('[data-ext-action="character"]');
         assert.ok(charBtn?.querySelector('.wbo-mini-switch'), 'footer character button embeds .wbo-mini-switch');
-        assert.equal(charBtn.getAttribute('aria-checked'), 'false');
-        charBtn.click();
         assert.equal(charBtn.getAttribute('aria-checked'), 'true');
-        assert.ok(charBtn.querySelector('.wbo-mini-switch').classList.contains('is-on'));
+        charBtn.click();
+        assert.equal(charBtn.getAttribute('aria-checked'), 'false');
+        assert.ok(!charBtn.querySelector('.wbo-mini-switch').classList.contains('is-on'));
 
         // Management mode uses .wbo-mini-switch with zero "显示" text and updates aria-checked on click
         pop.querySelector('[data-ext-action="manage"]').click();
@@ -540,8 +541,8 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
         assert.equal(visRow.getAttribute('aria-checked'), 'false');
         assert.ok(visRow.classList.contains('is-excluded'));
         assert.ok(!visRow.querySelector('.wbo-mini-switch').classList.contains('is-on'));
-        pop.querySelector('[data-ext-action="cancel"]').click();
-        assert.deepEqual(settings.editorHiddenGroupIds, ['grp_2', '__char__']);
+        pop.querySelector('[data-ext-action="back"]').click();
+        assert.deepEqual(settings.editorHiddenGroupIds, ['grp_2', '__char__', 'grp_1']);
     } finally {
         nf.teardownNativeFilters();
         delete globalThis.SillyTavern;

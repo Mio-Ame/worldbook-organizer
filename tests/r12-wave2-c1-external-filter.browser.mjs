@@ -670,7 +670,10 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
         settings.editorHiddenGroupsFollowGlobal = true;
         sync();
         editor().click();
-        result.locked = q('[data-ext-action="character"]').disabled && q('[data-ext-action="manage"]').disabled;
+        result.locked = q('[data-ext-action="character"]').disabled && !q('[data-ext-action="manage"]').disabled;
+        q('[data-ext-action="manage"]').click();
+        result.locked &&= q('[data-ext-visibility]').disabled && q('[data-ext-action="copy"]').disabled;
+        q('[data-ext-action="back"]').click();
         q('[data-wbo-ext-gid="__char__"]').click();
         q('#wbo-mobile-editor-trigger').click();
         await wait(90);
@@ -764,7 +767,10 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
             const hasAmbiguousShow = Boolean(visBtn?.textContent?.includes('显示'));
             visBtn?.click();
             const afterChecked = visBtn?.getAttribute('aria-checked');
-            pop?.querySelector('[data-ext-action="cancel"]')?.click();
+            // WHY: immediate edits persist across viewports. Restore the fixture before the next width.
+            visBtn.click();
+            if (visBtn.getAttribute('aria-checked') !== beforeChecked) throw Error('visibility restore');
+            pop?.querySelector('[data-ext-action="back"]')?.click();
             return {
                 vw,
                 isSplit: qa?.classList.contains('is-split') && qaBtns.length === 4,
@@ -852,11 +858,11 @@ test('R15 touch-only external controls compensate once, separate list scroll and
         }
         const state = {};
         await tap(action('character'), { delayed: true });
-        state.character = checked(action('character'));
+        state.character = !checked(action('character'));
         await tap(action('fold'));
         state.folded = action('fold').getAttribute('aria-expanded');
         await tap(action('manage'), { scroll: true, delayed: true });
-        state.manage = !!vis() && action('manage').textContent === '完成';
+        state.manage = !!vis() && !action('back').closest('.wbo-ext-manage-head').hidden;
         await tap(vis(), { scroll: true, native: true });
         state.scrolled = checked(vis());
         await tap(vis());
@@ -865,20 +871,21 @@ test('R15 touch-only external controls compensate once, separate list scroll and
         state.second = checked(vis());
         await tap(vis(), { delayed: true });
         state.third = checked(vis());
-        await tap(action('cancel'));
-        state.cancel = !!q('[data-wbo-ext-gid="grp_1"]');
+        await tap(action('back'));
+        state.back = !q('[data-wbo-ext-gid="grp_1"]');
         await tap(action('manage'));
         await tap(vis());
-        await tap(action('manage'), { delayed: true });
+        await tap(vis(), { native: true });
+        await tap(action('back'), { delayed: true });
         state.done = !vis() && !q('[data-wbo-ext-gid="grp_1"]') && action('manage').textContent.includes('管理显隐');
         await tap(action('character'));
-        state.off = !checked(action('character'));
+        state.off = checked(action('character'));
         await tap(q('[data-wbo-ext-gid="grp_2"]'));
         state.selected = !q('.wbo-ext-group-popover') && trigger.dataset.wboExtGroupId === 'grp_2';
         return state;
     });
     assert.deepEqual(result, { character: true, folded: 'true', manage: true, scrolled: true, first: false,
-        second: true, third: false, cancel: true, done: true, off: true, selected: true });
+        second: true, third: false, back: true, done: true, off: true, selected: true });
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     assert.deepEqual(cdp.getErrors().consoleErrors, []);
 });
@@ -904,7 +911,7 @@ test('R15 keyboard activation and desktop quick hide share the external dispatch
     await waitForCondition(cdp, () => !!document.querySelector('[data-ext-action="manage"]'));
     await key('[data-ext-action="manage"]', 'Enter', 'Enter', 13);
     await waitForCondition(cdp, () => !!document.querySelector('[data-ext-visibility]'));
-    await key('[data-ext-action="cancel"]', ' ', 'Space', 32);
+    await key('[data-ext-action="back"]', ' ', 'Space', 32);
     await waitForCondition(cdp, () => !!document.querySelector('[data-ext-quick-hide="grp_2"]'));
     assert.ok(await cdp.evalFn(() => {
         const hide = document.querySelector('[data-ext-quick-hide="grp_2"]');
@@ -914,4 +921,58 @@ test('R15 keyboard activation and desktop quick hide share the external dispatch
     }));
     assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     assert.deepEqual(cdp.getErrors().consoleErrors, []);
+});
+
+test('R16 management unlocks follow, inverts outside search, confirms copy, undoes and repairs stale icons', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const { seed } = makeTierSeed(100);
+    Object.assign(seed.extension_settings.worldbook_organizer, {
+        editorHiddenGroupsFollowGlobal:true,editorHiddenGroupIds:['grp_3'],globalHiddenGroupIds:['grp_4'],
+        externalEditorGroupId:'__all__',
+    });
+    await resetAndBoot(cdp, base, {query:'mobile=1',viewport:VIEWPORTS.mobile,seed});
+    const result = await cdp.evalFn(async () => {
+        const path = '/scripts/extensions/third-party/worldbook-organizer/src/';
+        const settings = (await import(path + 'host.js')).getSettings();
+        const q = s => document.querySelector(s);
+        const press = id => q('[data-ext-action="'+id+'"]').click();
+        q('#WorldInfo').classList.remove('closedDrawer');
+        const trigger = q('#wbo-ext-editor-group-trigger');
+        trigger.click();
+        press('manage');
+        const locked = q('[data-ext-visibility]').dataset.extVisibility === '__char__'
+            && q('[data-ext-action="invert"]').disabled;
+        press('follow');
+        const restored = !settings.editorHiddenGroupsFollowGlobal && settings.editorHiddenGroupIds.join() === 'grp_3';
+        const search = q('.wbo-ext-group-search');
+        search.value = '分组_1_';
+        search.dispatchEvent(new Event('input'));
+        press('invert');
+        const inverted = settings.editorHiddenGroupIds.includes('grp_8') && settings.editorHiddenGroupIds.includes('__char__')
+            && !settings.editorHiddenGroupIds.includes('grp_3') && !settings.editorHiddenGroupIds.includes('__all__');
+        press('undo');
+        press('copy');
+        const protectedSide = settings.globalHiddenGroupIds.join() === 'grp_4';
+        press('copy');
+        const copied = settings.globalHiddenGroupIds.join() === 'grp_3';
+        press('undo');
+        const undone = settings.globalHiddenGroupIds.join() === 'grp_4' && search.isConnected;
+        press('back');
+        q('[data-wbo-ext-gid="grp_1"]').click();
+        const selected = trigger.classList.contains('is-filtered') && !!trigger.querySelector('.is-filled');
+        trigger.querySelector('.is-filled').classList.replace('is-filled','is-outline');
+        trigger.click();
+        q('[data-wbo-ext-gid="grp_1"]').click();
+        const repaired = !!trigger.querySelector('.wbo-ext-group-icon.is-filled');
+        trigger.click();
+        q('[data-wbo-ext-gid="__all__"]').click();
+        const cleared = !trigger.classList.contains('is-filtered') && !!trigger.querySelector('.is-outline');
+        return {locked,restored,inverted,protectedSide,copied,undone,selected,repaired,cleared};
+    });
+    assert.deepEqual(result,{locked:true,restored:true,inverted:true,protectedSide:true,copied:true,undone:true,selected:true,repaired:true,cleared:true});
+    assert.deepEqual(cdp.getErrors().runtimeErrors,[]);
 });

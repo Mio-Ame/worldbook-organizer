@@ -5675,11 +5675,27 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     background: linear-gradient(var(--wbo-ext-band-tint, transparent), var(--wbo-ext-band-tint, transparent)), var(--wbo-dropdown-contrast-backing, transparent) !important;
 }
 
-.wbo-ext-footer-actions {
-    display: inline-flex;
+.wbo-ext-manage-head {
+    display: flex;
     align-items: center;
     gap: 4px;
-    flex: 0 0 auto;
+    padding-inline: 4px;
+    color: var(--wbo-ext-ink);
+}
+.wbo-ext-manage-head[hidden], .wbo-ext-feedback:empty { display: none !important; }
+.wbo-ext-manage-head strong { flex: 1; }
+.wbo-ext-manage-head [data-ext-action="back"] {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: inherit !important;
+    width: 36px;
+    height: 36px;
+}
+.wbo-ext-group-footer { flex-wrap: wrap; }
+.wbo-ext-feedback { flex-basis: 100%; color: var(--wbo-ext-ink); }
+@media (pointer: coarse) {
+    .wbo-modal.wbo-ext-group-popover button.wbo-ext-footer-btn { min-height: 36px !important; }
 }
 
 .wbo-modal.wbo-ext-group-popover .wbo-ext-footer-btn {

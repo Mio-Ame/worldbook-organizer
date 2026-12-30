@@ -54,7 +54,9 @@ export function writeGroupVisibility(settings, action) {
         if (!result.changedScopes.includes(side)) result.changedScopes.push(side);
         const key = side === 'global' ? 'externalGlobalGroupId' : 'externalEditorGroupId';
         const active = action.active?.[side] ?? settings[key];
-        if (after.has(active) && !before[i].has(active)) {
+        if (type === 'replace' && scope === side && action.restore) {
+            settings[key] = action.restore.active;
+        } else if (after.has(active) && !before[i].has(active)) {
             result.fallbackActiveGroups[side] = settings[key] = SPECIAL_GROUPS.ALL;
         }
     }
