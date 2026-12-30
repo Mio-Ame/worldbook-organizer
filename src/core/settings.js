@@ -6,7 +6,7 @@
  */
 
 import { createGroupId } from './bindings.js';
-import { isPotentiallySensitiveTitle } from './classify.js';
+import { SPECIAL_GROUPS, charaFileName, compareZhCn, isPotentiallySensitiveTitle } from './primitives.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
 import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
 import { DEFAULT_LIQUID_BLUR, DEFAULT_LIQUID_CUSTOM_ACCENT, DEFAULT_LIQUID_OPACITY, DEFAULT_LIQUID_PRESET, DEFAULT_PANEL_CORNER_STYLE, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPreset } from '../liquid-palettes.js';
@@ -14,13 +14,7 @@ import { DEFAULT_LIQUID_BLUR, DEFAULT_LIQUID_CUSTOM_ACCENT, DEFAULT_LIQUID_OPACI
 export const MODULE_NAME = 'worldbook_organizer';
 
 
-export const SPECIAL_GROUPS = Object.freeze({
-    DEFAULT: '__default__',
-    ALL: '__all__',
-    PINNED: '__pinned__',
-    UNGROUPED: '__ungrouped__',
-    CHARACTER: '__char__',
-});
+export { SPECIAL_GROUPS, charaFileName, compareZhCn };
 
 
 export const GROUP_COLOR_PALETTE = Object.freeze([
@@ -34,24 +28,6 @@ export const GROUP_COLOR_PALETTE = Object.freeze([
     '#8c99a6',
 ]);
 
-
-const _zhCollator = typeof Intl !== 'undefined' && typeof Intl.Collator === 'function'
-    ? new Intl.Collator('zh-CN')
-    : null;
-
-/**
- * Fast cached zh-CN string comparator (10x–30x faster than per-call `localeCompare` on iOS WebKit).
- * @param {string} a
- * @param {string} b
- * @returns {number}
- */
-
-export function compareZhCn(a, b) {
-    const sa = String(a ?? '');
-    const sb = String(b ?? '');
-    if (sa === sb) return 0;
-    return _zhCollator ? _zhCollator.compare(sa, sb) : sa.localeCompare(sb, 'zh-CN');
-}
 
 
 export const LOCAL_ORGANIZE_CATEGORIES = Object.freeze([
@@ -299,17 +275,6 @@ export function deepClone(value) {
         return structuredClone(value);
     }
     return JSON.parse(JSON.stringify(value));
-}
-
-/**
- * Strip extension from a character avatar filename (e.g. "Alice.png" -> "Alice").
- * Matches SillyTavern's `getCharaFilename` key used in `world_info.charLore`.
- * @param {string | null | undefined} avatar
- * @returns {string}
- */
-
-export function charaFileName(avatar) {
-    return String(avatar ?? '').replace(/\.[^/.]+$/, '');
 }
 
 /**

@@ -5,7 +5,7 @@
  * identical; the surroundings are import/export wiring only.
  */
 
-import { charaFileName, compareZhCn } from './settings.js';
+import { charaFileName, compareZhCn } from './primitives.js';
 import { resolveUniqueWorldbookName } from './worldbook-name.js';
 
 export function createGroupId(existingGroups = []) {
