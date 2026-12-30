@@ -41,6 +41,29 @@ function enqueue(list, flush) {
     return () => drain.remove(flush);
 }
 
+// WHY: a warm picker must have enough real rows to restore scrollTop before the first paint.
+export function pickerRestoreBudget(restore, globals, bare, sections) {
+    if (!restore || (!restore.anchor && !(restore.saved > 0))) return 24;
+    const estRowH = 36;
+    const estClientH = 480;
+    let neededRows = Math.ceil((restore.saved + estClientH) / estRowH);
+    if (restore.anchor) {
+        let index = 0;
+        // Follow rows.html order, skipping collapsed sections and stopping at the synchronous cap.
+        const blocks = [globals, bare, ...sections.filter(s => !s.collapsed).map(s => s.books)];
+        outer: for (const books of blocks) {
+            for (const book of books) {
+                index++;
+                if (book.realName === restore.anchor.name || index >= 180) {
+                    neededRows = index;
+                    break outer;
+                }
+            }
+        }
+    }
+    return Math.min(Math.max(24, neededRows + 12), 180);
+}
+
 // One budget across all sections, including bare rows, favorites and search results.
 // Inert markers preserve the insertion point even for sections with no initial rows.
 export function createPickerRows(list, initial, syncRows, onComplete, { batchSize = 24, scrollList = list } = {}) {

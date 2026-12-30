@@ -9,7 +9,7 @@ import { GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.j
 import { isLowMemMobile } from '../core/env.js';
 import { editorScroll } from './editor-scroll.js';
 import { bindControlTaps, createListScrollGuard, createPillRenderer, pillRestoreTask } from './picker-controls.js';
-import { createPickerRows } from './picker-rows.js';
+import { createPickerRows, pickerRestoreBudget } from './picker-rows.js';
 import {
     SPECIAL_GROUPS,
     allGroupsExpandLimit,
@@ -832,7 +832,7 @@ export function openMobileEditorPickerSheet() {
             listEl.scrollTop = 0;
         }
         const pickerBatchSize = isLowMemMobile() ? 20 : 24;
-        rows = createPickerRows(listEl, 24, (list, added) => {
+        const startRows = initial => createPickerRows(listEl, initial, (list, added) => {
             if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
         }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize });
@@ -840,6 +840,7 @@ export function openMobileEditorPickerSheet() {
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
         if (q) {
+            rows = startRows(24);
             // Search across every group so favorites / globals pills never come up empty.
             const matchesTokens = (book) => tokens.every((tok) => (book.searchableText || book.realName.toLowerCase()).includes(tok));
             const originOf = (book) => bookGroupLabel(_latestClassification?.byName?.get(book.realName));
@@ -883,18 +884,21 @@ export function openMobileEditorPickerSheet() {
         const mobileGlobalNames = new Set(mobileGlobalBooks.map((book) => book.realName));
         const hasMobileGlobalSection = mobileGlobalBooks.length >= 3;
         if (hasMobileGlobalSection) sectionBooks.set(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks);
-        const renderGlobalsSectionHtml = () => {
-            if (!hasMobileGlobalSection) return '';
+        const globalsCollapsed = (() => {
+            if (!hasMobileGlobalSection) return true;
             // v2.35.235: entering a pill only force-expands the pill that was clicked. In a
             // single-group view every other block is collapsed unless the user explicitly
             // expanded it before (saved single value === false).
             const globalsViewKey = mobileGlobalsFoldKey(activePillId);
             const savedGlobalsFold = readDropdownGroupFold(globalsViewKey, { isolated: isIsolated });
-            const collapsed = !q && (isIsolated
+            return !q && (isIsolated
                 ? (activePillId === EDITOR_GLOBALS_GROUP_ID
                     ? isDropdownGroupCollapsed(EDITOR_GLOBALS_GROUP_ID, { isolated: true, activePill: activePillId })
                     : savedGlobalsFold !== false)
                 : savedGlobalsFold !== false);
+        })();
+        const renderGlobalsSectionHtml = (collapsed) => {
+            if (!hasMobileGlobalSection) return '';
             return `
                 <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
                     <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
@@ -906,14 +910,19 @@ export function openMobileEditorPickerSheet() {
                 </div>
             `;
         };
-        const globalsSecHtml = renderGlobalsSectionHtml();
 
         const matchingBare = bareBooks.filter((book) =>
             (!isIsolated || mobileGlobalNames.has(book.realName))
             && (!hasMobileGlobalSection || !mobileGlobalNames.has(book.realName)));
-        const bareHtml = matchingBare.length > 0
-            ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(matchingBare, renderMpRowHtml)}</div></div>`
-            : '';
+        const renderLeadingSections = expanded => {
+            const initial = pickerRestoreBudget(opening && pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
+            rows = startRows(initial);
+            const globalsHtml = renderGlobalsSectionHtml(globalsCollapsed);
+            const bareHtml = matchingBare.length > 0
+                ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(matchingBare, renderMpRowHtml)}</div></div>`
+                : '';
+            return globalsHtml + bareHtml;
+        };
 
         if (activePillId === SPECIAL_GROUPS.PINNED) {
             const allPinned = getPinnedBooks();
@@ -927,6 +936,7 @@ export function openMobileEditorPickerSheet() {
             // neutral line, never a second copy of "已在「全局世界书」中".
             // 248 / ③: body 永不为空 —— 收藏全在全局块里时给一行中性提示（R7）。
             sectionBooks.set(SPECIAL_GROUPS.PINNED, pinned);
+            const leadingHtml = renderLeadingSections([{ books: pinned, collapsed }]);
             const favoritesBody = collapsed ? '' : pinned.length > 0
                 ? rows.html(pinned, renderMpRowHtml)
                 : `<div class="wbo-mp-sec-hint wbo-favorites-only-globals">${hiddenByGlobals} 本已在「全局」中</div>`;
@@ -937,7 +947,7 @@ export function openMobileEditorPickerSheet() {
             const favoritesHtml = allPinned.length > 0
                 ? `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}"><button type="button" class="wbo-mp-sec-head" data-mp-toggle="${SPECIAL_GROUPS.PINNED}" aria-expanded="${!collapsed}"><i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i><span class="wbo-group-name">★ 已收藏</span><span class="wbo-group-count">${pinned.length}</span>${headNote}</button>${collapsed ? '' : `<div class="wbo-mp-sec-body">${favoritesBody}</div>`}</div>`
                 : '<div class="wbo-empty-hint">暂无收藏世界书，点击行右侧 ☆ 可收藏</div>';
-            listEl.innerHTML = `${globalsSecHtml}${bareHtml}${favoritesHtml}`;
+            listEl.innerHTML = leadingHtml + favoritesHtml;
             pinCurrentCharRows();
             rows.mount();
             listEl.dataset.wboCapSig = '';
@@ -994,6 +1004,7 @@ export function openMobileEditorPickerSheet() {
             preparedSections.push({ sec, books, collapsed });
         }
 
+        const leadingHtml = renderLeadingSections(preparedSections);
         const secHtml = preparedSections.map(({ sec, books, collapsed }) => {
             const rowsHtml = collapsed ? '' : rows.html(books, renderMpRowHtml);
             return `
@@ -1008,7 +1019,7 @@ export function openMobileEditorPickerSheet() {
             `;
         }).join('');
 
-        const html = `${globalsSecHtml}${bareHtml}${secHtml}`;
+        const html = leadingHtml + secHtml;
         listEl.innerHTML = html || '<div class="wbo-empty-hint">无匹配世界书</div>';
         // 顺序（卡顿 M1）：先把「当前角色」块插好，再量高度。
         // 原来是 applyPickerListCap 量完 → pinCurrentCharRows 又 prepend/remove 一遍，
