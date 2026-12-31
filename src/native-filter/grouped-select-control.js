@@ -17,7 +17,7 @@ import {
 import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
-import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
+import { bindPickerSearch, matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
     _latestClassification,
@@ -331,7 +331,7 @@ export function attachGroupedSelectControl(
 
         popover.innerHTML = `
             <div class="wbo-mp-top">
-                ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
+                ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名（空格多词）...', '搜索世界书或角色名')}
                 ${panelRoot || bookJump ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             </div>
             <div class="wbo-mp-pills-row"${drilldownMode ? ' hidden' : ''}>
@@ -826,7 +826,7 @@ export function attachGroupedSelectControl(
                     const grp = drilldownCtrl.getGroup(ddState.groupId);
                     const groupBooks = getPopDrilldownGroupBooks(ddState.groupId, selectedSet);
                     const filtered = q
-                        ? groupBooks.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
+                        ? groupBooks.filter((b) => matchesPickerSearch(b.searchableText || b.realName, searchQuery))
                         : groupBooks;
                     listEl.replaceChildren();
                     const backbar = renderDrilldownBackbar({
@@ -884,8 +884,8 @@ export function attachGroupedSelectControl(
             const isIsolated = !q && activePillId !== SPECIAL_GROUPS.ALL;
 
             const matchingBare = !isIsolated
-                ? (tokens.length > 0
-                    ? bareBooks.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
+                ? (q
+                    ? bareBooks.filter((b) => matchesPickerSearch(b.searchableText || b.realName, searchQuery))
                     : bareBooks)
                 : [];
             const bareHtml = matchingBare.length > 0
@@ -898,8 +898,8 @@ export function attachGroupedSelectControl(
             const popLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
             const secHtml = sections.map((sec) => {
                 if (isIsolated && sec.id !== activePillId) return '';
-                const books = tokens.length > 0
-                    ? sec.books.filter((b) => tokens.every((tok) => b.searchableText.includes(tok)))
+                const books = q
+                    ? sec.books.filter((b) => matchesPickerSearch(b.searchableText || b.realName, searchQuery))
                     : sec.books;
                 if (books.length === 0) return '';
                 if (bookJump && q) return rowQueue.html(books, b => renderPopRowHtml(b, selectedSet));

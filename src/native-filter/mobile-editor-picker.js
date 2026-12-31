@@ -28,7 +28,7 @@ import {
 import { scrollContentToItem } from '../content-scroll.js';
 import { syncChevronIcon } from '../group-chevron-icon.js';
 import { clearSubModalHostMarker, markSubModalHostDialog } from '../panel-window.js';
-import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
+import { DEFAULT_PICKER_SEARCH_PLACEHOLDER, bindPickerSearch, matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     ensureDropdownSurface,
     paintDropdownToolbarSurface,
@@ -279,7 +279,7 @@ export function openMobileEditorPickerSheet() {
 
     popover.innerHTML = `
         <div class="wbo-mp-top">
-            ${pickerSearchHtml('wbo-mp-search', '搜索世界书...', '搜索世界书')}
+            ${pickerSearchHtml('wbo-mp-search', DEFAULT_PICKER_SEARCH_PLACEHOLDER, '搜索世界书')}
             <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         </div>
         <div class="wbo-mp-pills-row"${(externalGroupMode || drilldownMode) ? ' hidden' : ''}>
@@ -308,6 +308,12 @@ export function openMobileEditorPickerSheet() {
     let pendingScroll = null;
     let pickerClosed = false;
     const hostDialogLifecycle = new AbortController();
+    const $sheetJq = globalThis.jQuery;
+    if ($sheetJq) {
+        $sheetJq(selectEl)?.off?.('select2:opening.wboMobileSheet')?.on?.('select2:opening.wboMobileSheet', (ev) => {
+            ev.preventDefault?.();
+        });
+    }
     let rows = null;
     const sectionRowQueues = new Set();
     const cancelSectionRowQueues = () => {
@@ -540,6 +546,7 @@ export function openMobileEditorPickerSheet() {
             globalThis.cancelAnimationFrame(paintAllFrame);
         }
         paintAllFrame = null;
+        if ($sheetJq) $sheetJq(selectEl)?.off?.('select2:opening.wboMobileSheet');
         overlay._wboRefreshBooks = null;
         overlay._wboCancelBookRows = null;
         popover._wboRefreshSurface = null;
@@ -935,7 +942,7 @@ export function openMobileEditorPickerSheet() {
                 const grp = drilldownCtrl.getGroup(ddState.groupId);
                 const groupBooks = getMobileDrilldownGroupBooks(ddState.groupId);
                 const filtered = q
-                    ? groupBooks.filter((book) => tokens.every((tok) => (book.searchableText || book.realName.toLowerCase()).includes(tok)))
+                    ? groupBooks.filter((book) => matchesPickerSearch(book.searchableText || book.realName, searchQuery))
                     : groupBooks;
                 rows = startRows(24);
                 listEl.replaceChildren();
@@ -971,7 +978,7 @@ export function openMobileEditorPickerSheet() {
         if (q) {
             rows = startRows(24);
             // Search across every group so favorites / globals pills never come up empty.
-            const matchesTokens = (book) => tokens.every((tok) => (book.searchableText || book.realName.toLowerCase()).includes(tok));
+            const matchesTokens = (book) => matchesPickerSearch(book.searchableText || book.realName, searchQuery);
             const originOf = (book) => bookGroupLabel(_latestClassification?.byName?.get(book.realName));
             const pool = [...bareBooks, ...sections.flatMap((sec) => sec.books)];
             const seen = new Set();

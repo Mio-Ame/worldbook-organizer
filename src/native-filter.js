@@ -1876,7 +1876,12 @@ export function scheduleMobileEditorTriggerPlacement() {
  * @param {boolean} enabled
  */
 function syncMobileEditorTrigger(selectEl, enabled) {
+    const $jq = globalThis.jQuery;
     if (!enabled) {
+        if ($jq) {
+            if (_mobileEditorAnchorSelect) $jq(_mobileEditorAnchorSelect)?.off?.('select2:opening.wboMobilePathB');
+            if (selectEl) $jq(selectEl)?.off?.('select2:opening.wboMobilePathB');
+        }
         _closeMobileEditorPicker?.();
         _mobileEditorAnchorObserver?.disconnect();
         _mobileEditorAnchorObserver = null;
@@ -1942,6 +1947,13 @@ function syncMobileEditorTrigger(selectEl, enabled) {
     syncMobileEditorAnchorObserver(selectEl, trigger);
 
     selectEl.classList.add('wbo-editor-trigger-anchor');
+    if ($jq) {
+        $jq(selectEl)?.off?.('select2:opening.wboMobilePathB')?.on?.('select2:opening.wboMobilePathB', (ev) => {
+            if (isNativeMobileSelectMode() && _mobileEditorTrigger?.isConnected) {
+                ev.preventDefault?.();
+            }
+        });
+    }
     placeMobileEditorTrigger(selectEl, trigger);
     syncMobileEditorTriggerLabel();
 }

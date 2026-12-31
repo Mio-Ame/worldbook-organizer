@@ -54,3 +54,20 @@ test('C-4 Req 66: filterAndSortInspectorBooks uses multi-term AND matching acros
     assert.equal(miss.length, 0);
     assert.equal(matchesSearchTerms('Alpha Beta Gamma', 'gamma alpha'), true);
 });
+
+test('C-4 picker-search.js: unified multi-term AND matching and default placeholder', async () => {
+    const {
+        DEFAULT_PICKER_SEARCH_PLACEHOLDER,
+        matchesPickerSearch,
+        pickerSearchHtml,
+    } = await import('../src/native-filter/picker-search.js');
+
+    assert.equal(matchesPickerSearch('Fantasy Dragon Lore', 'dragon fantasy'), true);
+    assert.equal(matchesPickerSearch('Fantasy Dragon Lore', '  FANTASY\u3000lore  '), true);
+    assert.equal(matchesPickerSearch('Fantasy Dragon Lore', 'dragon sci-fi'), false);
+    assert.equal(matchesPickerSearch('Any Book', '   '), true);
+
+    const htmlDefault = pickerSearchHtml('wbo-test-search');
+    assert.match(htmlDefault, new RegExp(`placeholder="${DEFAULT_PICKER_SEARCH_PLACEHOLDER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+    assert.match(htmlDefault, /spellcheck="false"/);
+});

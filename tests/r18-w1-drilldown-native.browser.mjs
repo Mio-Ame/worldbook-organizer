@@ -1,99 +1,160 @@
-/**
- * R18 Wave 1 Batch C-2 browser contract fixture:
- * Verifies native dropdowns (`#world_info`, `#world_editor_select` desktop & mobile picker)
- * in `dropdownGroupFilterMode: 'drilldown'`:
- *   1. L1 directory mounts only `.wbo-dd-dir-row` with zero worldbook row DOM.
- *   2. L2 group view mounts only selected group's rows + sticky `.wbo-dd-group-backbar`.
- *   3. Clicking back unmounts group rows and persists `{ view: 'directory', groupId: null }`.
- *   4. Reopening after backing out stays on directory (never jumps to selected book's group).
- *   5. L2 search defaults to current group and exposes `.wbo-dd-search-all-btn`.
- */
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+// Standalone Chromium Playwright contract test for R18-W1 Batch C-2:
+// Verifies native mobile editor picker in `dropdownGroupFilterMode: 'drilldown'`:
+//   1. L1 directory mounts only `.wbo-dd-dir-row` with 0 worldbook rows in DOM.
+//   2. L2 group view mounts only that group's rows + `.wbo-dd-group-backbar`.
+//   3. L2 search defaults to current group & exposes `.wbo-dd-search-all-btn`.
+//   4. Clicking back returns to L1 and persists `{ view: 'directory', groupId: null }` across reopen.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { STYLE_SHEETS } from '../src/style-manifest.js';
 
-const SUITE = process.env.WBO_E2E_SUITE;
-if (!SUITE) throw new Error('WBO_E2E_SUITE env var is required to run browser contract tests');
-const lib = (name) => pathToFileURL(path.join(SUITE, 'lib', name)).href;
-const { startMockServer } = await import(lib('mock-server.mjs'));
-const { CDP } = await import(lib('cdp.mjs'));
-const { makeWorldbookFixture } = await import(lib('fixtures.mjs'));
-const { assert, section } = await import(lib('assert-helpers.mjs'));
+async function loadChromium() {
+    if (process.env.WBO_PLAYWRIGHT) return (await import(process.env.WBO_PLAYWRIGHT)).chromium;
+    try { return (await import('playwright-core')).chromium; }
+    catch { return (await import('playwright')).chromium; }
+}
 
-const pluginRoot = path.resolve(import.meta.dirname, '..');
-const fixture = makeWorldbookFixture(80);
-const server = await startMockServer({
-    pluginRoot,
-    fixtures: {
-        ...fixture,
-        pluginSettings: {
-            ...(fixture.pluginSettings || {}),
-            dropdownGroupFilterMode: 'drilldown',
-            showNativeOptgroups: true,
-            autoScanNewCharacters: false,
-        },
-    },
-});
-
-let cdp;
+const chromium = await loadChromium();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
-    cdp = await CDP.launch({ width: 390, height: 844, deviceScaleFactor: 2 });
-    await cdp.navigate(server.url);
-    await cdp.eval(`(async () => {
-        const deadline = Date.now() + 8000;
-        while (Date.now() < deadline) {
-            if (document.getElementById('wbo-mobile-editor-trigger')) break;
-            await new Promise((r) => setTimeout(r, 80));
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    await page.route('**/*', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/') {
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<!DOCTYPE html><meta name="viewport" content="width=device-width">'
+                    + STYLE_SHEETS.map((s) => `<link rel="stylesheet" href="/${s}">`).join('')
+                    + '<div id="WorldInfo" class="openDrawer"><div id="world_popup"><select id="world_editor_select"></select></div></div>',
+            });
         }
-        localStorage.removeItem('wbo-drilldown-view:editor');
-        localStorage.removeItem('wbo-drilldown-view:global');
-    })()`);
+        if (!/^\/(src|styles)\/[\w./-]+\.(css|js)$/.test(path)) return route.abort();
+        return route.fulfill({
+            body: await readFile(new URL('..' + path, import.meta.url)),
+            contentType: path.endsWith('.css') ? 'text/css' : 'text/javascript',
+        });
+    });
 
-    section('C-2: Mobile editor picker L1 -> L2 -> Back -> Reopen memory contract');
-    const result = await cdp.eval(`(async () => {
-        const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+    await page.goto('http://fixture.local/');
+    const result = await page.evaluate(async () => {
+        localStorage.clear();
+        const { normalizeSettings, classifyWorldbooks } = await import('/src/core.js');
+        const { applyAllNativeWorldFilters, teardownNativeFilters } = await import('/src/native-filter.js');
+        (await import('/src/core/env.js')).isPhoneLike();
+
+        const worldNames = [
+            'Fantasy Dragon Lore', 'Fantasy Elf Magic', 'Fantasy Castle Map',
+            'SciFi Space Fleet', 'SciFi Dragon Mech', 'SciFi Station Rules',
+        ];
+        const settings = normalizeSettings({
+            dropdownGroupFilterMode: 'drilldown',
+            groups: [
+                { id: 'grp-fantasy', name: '奇幻设定' },
+                { id: 'grp-scifi', name: '科幻设定' },
+            ],
+            assignments: {
+                'Fantasy Dragon Lore': 'grp-fantasy',
+                'Fantasy Elf Magic': 'grp-fantasy',
+                'Fantasy Castle Map': 'grp-fantasy',
+                'SciFi Space Fleet': 'grp-scifi',
+                'SciFi Dragon Mech': 'grp-scifi',
+                'SciFi Station Rules': 'grp-scifi',
+            },
+        });
+        const context = {
+            world_names: worldNames,
+            getWorldInfoNames: () => worldNames,
+            characters: [],
+            extensionSettings: { worldbook_organizer: settings },
+            saveSettingsDebounced() {},
+        };
+        window.SillyTavern = { getContext: () => context };
+
+        const select = document.getElementById('world_editor_select');
+        select.innerHTML = '<option value="">-</option>' + worldNames.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+        const cls = classifyWorldbooks({ worldNames, settings, bindingMap: new Map() });
+        applyAllNativeWorldFilters(cls, settings, { force: true });
+
         const trigger = document.getElementById('wbo-mobile-editor-trigger');
-        trigger?.click();
-        await wait(120);
+        trigger.click();
+        await new Promise((r) => setTimeout(r, 40));
 
-        const l1Rows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-dd-dir-row').length;
-        const l1BookRows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-mp-row').length;
+        const overlay = () => document.getElementById('wbo-mobile-picker-overlay');
+        // 1. L1 directory state
+        const l1DirRows = overlay().querySelectorAll('.wbo-dd-dir-row').length;
+        const l1BookRows = overlay().querySelectorAll('.wbo-mp-row').length;
 
-        const firstDir = document.querySelector('#wbo-mobile-picker-overlay .wbo-dd-dir-row');
-        const firstGid = firstDir?.dataset?.wboDirGroup || '';
-        firstDir?.click();
-        await wait(120);
+        // 2. Click grp-fantasy to enter L2
+        const fantasyDirBtn = overlay().querySelector('.wbo-dd-dir-row[data-wbo-dir-group="grp-fantasy"]');
+        fantasyDirBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
 
-        const l2HasBackbar = Boolean(document.querySelector('#wbo-mobile-picker-overlay .wbo-dd-group-backbar'));
-        const l2BookRows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-mp-row').length;
-        const storedAfterEnter = JSON.parse(localStorage.getItem('wbo-drilldown-view:editor') || 'null');
+        const l2Backbar = Boolean(overlay().querySelector('.wbo-dd-group-backbar'));
+        const l2BookRows = overlay().querySelectorAll('.wbo-mp-row').length;
 
-        // Back to directory must unmount book rows and persist directory
-        document.querySelector('#wbo-mobile-picker-overlay .wbo-dd-back-btn')?.click();
-        await wait(100);
-        const afterBackBookRows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-mp-row').length;
-        const storedAfterBack = JSON.parse(localStorage.getItem('wbo-drilldown-view:editor') || 'null');
+        // 3. Search "dragon" inside L2 -> only Fantasy Dragon Lore (1 row) + .wbo-dd-search-all-btn
+        const searchInput = overlay().querySelector('#wbo-mp-search');
+        searchInput.value = 'dragon';
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 120));
 
-        // Close and reopen -> must stay on directory
-        document.getElementById('wbo-mobile-picker-overlay')?.click();
-        await wait(100);
-        trigger?.click();
-        await wait(120);
-        const reopenDirRows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-dd-dir-row').length;
-        const reopenBookRows = document.querySelectorAll('#wbo-mobile-picker-overlay .wbo-mp-row').length;
+        const l2SearchRows = overlay().querySelectorAll('.wbo-mp-row').length;
+        const searchAllBtn = overlay().querySelector('.wbo-dd-search-all-btn');
+        const hasSearchAllBtn = Boolean(searchAllBtn);
 
-        return { l1Rows, l1BookRows, firstGid, l2HasBackbar, l2BookRows, storedAfterEnter, afterBackBookRows, storedAfterBack, reopenDirRows, reopenBookRows };
-    })()`);
+        // 4. Click "搜全部" -> matches both Fantasy Dragon Lore and SciFi Dragon Mech (2 rows)
+        searchAllBtn.click();
+        await new Promise((r) => setTimeout(r, 50));
+        const allSearchRows = overlay().querySelectorAll('.wbo-mp-row').length;
 
-    assert(result.l1Rows > 0, `L1 should render directory rows, got ${result.l1Rows}`);
-    assert(result.l1BookRows === 0, `L1 must mount 0 book rows, got ${result.l1BookRows}`);
-    assert(result.l2HasBackbar, 'L2 should render sticky .wbo-dd-group-backbar');
-    assert(result.l2BookRows > 0, `L2 should mount book rows, got ${result.l2BookRows}`);
-    assert(result.storedAfterEnter?.view === 'group' && result.storedAfterEnter?.groupId === result.firstGid, 'Entering group should persist group view');
-    assert(result.afterBackBookRows === 0, `Clicking back must unmount book rows, got ${result.afterBackBookRows}`);
-    assert(result.storedAfterBack?.view === 'directory', 'Clicking back must persist directory view');
-    assert(result.reopenDirRows > 0 && result.reopenBookRows === 0, 'Reopening after back must stay on directory');
-    console.log('PASS r18-w1-drilldown-native.browser.mjs');
+        // 5. Re-enter grp-fantasy, then click Back -> returns to L1 directory & persists across close/reopen
+        searchInput.value = '';
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 120));
+        const backBtn = overlay().querySelector('.wbo-dd-back-btn');
+        backBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const afterBackDirRows = overlay().querySelectorAll('.wbo-dd-dir-row').length;
+        const afterBackBookRows = overlay().querySelectorAll('.wbo-mp-row').length;
+
+        // Close and reopen -> must stay on L1 directory
+        overlay().click();
+        await new Promise((r) => setTimeout(r, 40));
+        trigger.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const reopenDirRows = overlay().querySelectorAll('.wbo-dd-dir-row').length;
+        const reopenBookRows = overlay().querySelectorAll('.wbo-mp-row').length;
+
+        teardownNativeFilters();
+        return {
+            l1DirRows,
+            l1BookRows,
+            l2Backbar,
+            l2BookRows,
+            l2SearchRows,
+            hasSearchAllBtn,
+            allSearchRows,
+            afterBackDirRows,
+            afterBackBookRows,
+            reopenDirRows,
+            reopenBookRows,
+        };
+    });
+
+    assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join('; ')}`);
+    assert.ok(result.l1DirRows >= 2, `Expected >=2 L1 dir rows, got ${result.l1DirRows}`);
+    assert.equal(result.l1BookRows, 0, 'L1 directory must mount 0 book rows');
+    assert.equal(result.l2Backbar, true, 'L2 group view must mount .wbo-dd-group-backbar');
+    assert.equal(result.l2BookRows, 3, 'L2 grp-fantasy must mount exactly its 3 books');
+    assert.equal(result.l2SearchRows, 1, 'L2 search for "dragon" must default to current group (1 match)');
+    assert.equal(result.hasSearchAllBtn, true, 'L2 search must expose .wbo-dd-search-all-btn');
+    assert.equal(result.allSearchRows, 2, 'Clicking .wbo-dd-search-all-btn must find both groups (2 matches)');
+    assert.ok(result.afterBackDirRows >= 2 && result.afterBackBookRows === 0, 'Clicking back must unmount book rows and restore L1');
+    assert.ok(result.reopenDirRows >= 2 && result.reopenBookRows === 0, 'Reopening after backing out must stay on L1 directory');
+    console.log('PASS r18-w1-drilldown-native.browser.mjs:', JSON.stringify(result));
 } finally {
-    await cdp?.close();
-    await server.close();
+    await browser.close();
 }
