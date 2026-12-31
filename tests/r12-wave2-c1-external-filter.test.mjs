@@ -483,7 +483,9 @@ test('R14 D1 visual contract: no corner dot, top-aligned fallback, editor width 
     const css = readFileSync(new URL('../styles/10-base-window.css', import.meta.url), 'utf8');
     assert.doesNotMatch(css, /\.wbo-ext-group-dot\b/, 'corner dot CSS is removed');
     assert.match(css, /\.wbo-ext-global-host\s*>\s*\.wbo-ext-group-trigger[^{]*\{[^}]*align-self:\s*flex-start\s*!important/, 'no-title fallback aligns to flex-start');
-    assert.match(css, /#WorldInfo #world_popup \.flex-container\.wbo-ext-editor-host > #world_create_button ~ #world_editor_select\.wbo-ext-paired-select[^{]*\{[^}]*flex:\s*1 1 clamp\(120px, 30vw, 140px\) !important/, 'editor selector reserves flex-basis against sort-order squeeze and 440px delete wrap');
+    assert.match(css, /#WorldInfo #world_popup \.flex-container\.wbo-ext-editor-host > #world_create_button ~ #world_editor_select\.wbo-ext-paired-select[^{]*\{[^}]*flex:\s*1 1 0% !important/, 'editor selector uses 0% flex-basis to prevent 440px delete wrap');
+    assert.doesNotMatch(css, /\.wbo-ext-group-trigger\s*\{[^}]*transition:[^;]*opacity/s, 'outer funnel trigger omits redundant opacity transition');
+    assert.match(css, /\.wbo-ext-group-trigger\.is-editor \.wbo-ext-group-icon\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s, 'editor funnel icon uses even 14px dimensions to avoid iOS subpixel jitter');
     assert.match(css, /\.wbo-modal\.wbo-ext-group-popover\s*\{[^}]*max-height:\s*min\(60vh, 420px/, 'popover clamps max-height to min(60vh, 420px)');
     assert.match(css, /\.wbo-ext-group-opt\s*\{[^}]*min-height:\s*38px/, 'option rows use compact 38px height');
     assert.match(css, /\.wbo-ext-group-opt-count\s*\{[^}]*font-variant-numeric:\s*tabular-nums/, 'counts use tabular-nums right alignment');

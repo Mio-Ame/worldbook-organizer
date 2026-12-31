@@ -5344,13 +5344,13 @@ body.no-blur :is(
     white-space: nowrap;
 }
 
-/* R14/R15 D1: Reserve 120-140px book-name width while preventing the native delete button from wrapping at 440px. */
+/* R17 D-fix: Use 0% flex-basis so flex-wrap does not push the native delete button to row 2 at 440px. */
 #WorldInfo #world_popup .flex-container.wbo-ext-editor-host > #world_create_button ~ #world_editor_select.wbo-ext-paired-select,
 #WorldInfo #world_popup .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
 .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
 .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select + .select2-container,
 .wbo-ext-editor-host > .gr-select2-display[data-gr-select-id="world_editor_select"] {
-    flex: 1 1 clamp(120px, 30vw, 140px) !important;
+    flex: 1 1 0% !important;
     width: auto !important;
     min-width: 0 !important;
 }
@@ -5366,7 +5366,7 @@ body.no-blur :is(
     overflow: hidden !important;
     white-space: nowrap !important;
     user-select: none;
-    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease, box-shadow 0.14s ease;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .wbo-ext-group-trigger.is-global {
@@ -5474,8 +5474,8 @@ body.no-blur :is(
 }
 
 .wbo-ext-group-trigger.is-editor .wbo-ext-group-icon {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
 }
 
 .wbo-ext-group-trigger:not(.is-filtered):not(.is-open):not(:hover) .wbo-ext-group-icon {
