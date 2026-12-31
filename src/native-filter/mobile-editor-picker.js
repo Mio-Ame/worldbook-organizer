@@ -292,6 +292,7 @@ export function openMobileEditorPickerSheet() {
                 </div>
             </div>
         </div>
+        <div class="wbo-dd-group-backbar" id="wbo-mp-dd-backbar" hidden></div>
         <div class="wbo-mp-list" id="wbo-mp-list"></div>
     `;
 
@@ -627,6 +628,7 @@ export function openMobileEditorPickerSheet() {
     popover._wboRefreshToolbarSurface = paintPinnedAll;
     disposePillsExpand = syncExpand;
     const searchInput = popover.querySelector('#wbo-mp-search');
+    const ddBackbarEl = popover.querySelector('#wbo-mp-dd-backbar');
     const listEl = popover.querySelector('#wbo-mp-list');
     const scroll = editorScroll(listEl, hostDialogLifecycle.signal, () => { pendingScroll = null; });
     const capList = options => applyPickerListCap(listEl, scroll.cap(options));
@@ -912,6 +914,11 @@ export function openMobileEditorPickerSheet() {
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        const hideDdBackbar = () => {
+            if (!ddBackbarEl) return;
+            ddBackbarEl.hidden = true;
+            ddBackbarEl.textContent = '';
+        };
         if (drilldownMode && drilldownCtrl) {
             if (!q) drilldownCtrl.resetSearchScope();
             const dirGroups = buildMobileDrilldownGroups();
@@ -926,6 +933,7 @@ export function openMobileEditorPickerSheet() {
                 renderList({ restore: false });
             };
             if (!q && ddState.view === 'directory') {
+                hideDdBackbar();
                 listEl.replaceChildren();
                 const dirEl = renderDrilldownDirectory(dirGroups, {
                     onSelectGroup: (gid) => {
@@ -946,7 +954,8 @@ export function openMobileEditorPickerSheet() {
                     : groupBooks;
                 rows = startRows(24);
                 listEl.replaceChildren();
-                const backbar = renderDrilldownBackbar({
+                renderDrilldownBackbar({
+                    bar: ddBackbarEl,
                     title: grp?.name || ddState.groupId,
                     count: filtered.length,
                     showSearchAll: Boolean(q),
@@ -957,7 +966,7 @@ export function openMobileEditorPickerSheet() {
                         renderList({ restore: false });
                     },
                 });
-                listEl.appendChild(backbar);
+                if (ddBackbarEl) ddBackbarEl.hidden = false;
                 if (filtered.length === 0) {
                     const empty = document.createElement('div');
                     empty.className = 'wbo-empty-hint';
@@ -975,6 +984,7 @@ export function openMobileEditorPickerSheet() {
                 return;
             }
         }
+        hideDdBackbar();
         if (q) {
             rows = startRows(24);
             // Search across every group so favorites / globals pills never come up empty.

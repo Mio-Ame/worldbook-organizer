@@ -529,8 +529,10 @@ function openSettingsModal() {
             aria-pressed="${initialMainPanelFont === f.id ? 'true' : 'false'}">${esc(f.label)}</button>
     `).join('');
 
-    const normalizedLastTab = settings.settingsLastTab === 'imports' ? 'organize' : settings.settingsLastTab;
-    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'advanced'].includes(normalizedLastTab)
+    const LEGACY_TAB_MAP = { worldbook: 'dropdown', imports: 'data' };
+    const normalizedLastTab = LEGACY_TAB_MAP[settings.settingsLastTab] || settings.settingsLastTab;
+    const SETTINGS_TAB_IDS = ['appearance', 'dropdown', 'groups', 'organize', 'data', 'advanced'];
+    const initialSettingsTab = SETTINGS_TAB_IDS.includes(normalizedLastTab)
         ? normalizedLastTab
         : 'appearance';
     const quickModeButtonsHtml = [
@@ -612,7 +614,7 @@ function openSettingsModal() {
                     </label>
                 </div>
         `,
-        worldbook: (cur) => `
+        dropdown: (cur) => `
                 <div class="wbo-card" data-settings-section="exclusions">
                     <div class="wbo-ai-section-head"><span>下拉框默认排除分组</span></div>
                     <div class="wbo-exclude-block" data-exclude-area="global">
@@ -658,36 +660,54 @@ function openSettingsModal() {
                     <div class="wbo-ai-section-head"><span>常见症状快速调优</span></div>
                     <div class="wbo-rescue-grid">
                         <button type="button" class="wbo-rescue-item" data-rescue-action="drilldown">
-                            <span class="wbo-rescue-title">书库大、展开卡顿</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">书库大、展开卡顿</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">切到「二级钻取」先选分组再进列表</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="mobile-width-full">
-                            <span class="wbo-rescue-title">手机下拉太窄或裁切</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">手机下拉太窄或裁切</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">手机端下拉框宽度设为「铺满」</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="hide-char-books">
-                            <span class="wbo-rescue-title">角色书太多找不到全局书</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">角色书太多找不到全局书</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">开启「默认隐藏角色卡世界书」</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="char-toggle-topbar">
-                            <span class="wbo-rescue-title">编辑栏按钮太挤</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">编辑栏按钮太挤</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">角色书显隐按钮放到顶栏「快捷」旁</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="remember-scroll">
-                            <span class="wbo-rescue-title">每次打开都滚回顶部</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">每次打开都滚回顶部</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">开启「记忆下拉框上次滚动位置」</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="foreign-bar">
-                            <span class="wbo-rescue-title">第三方下拉/美化框不显示分组</span>
+                            <span class="wbo-rescue-head">
+                                <span class="wbo-rescue-title">第三方下拉/美化框不显示分组</span>
+                                <span class="wbo-rescue-state" data-rescue-state></span>
+                            </span>
                             <span class="wbo-rescue-desc">开启「美化框下拉同款分组」</span>
                         </button>
                     </div>
                 </div>
                 <div class="wbo-card" data-settings-section="dropdown-display">
                     <div class="wbo-ai-section-head"><span>下拉显示与行数</span></div>
-                    <div class="wbo-setting-inline-row">
+                    <div class="wbo-setting-stack-row">
                         <span>分组筛选方式</span>
-                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
+                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="drilldown" aria-pressed="false" title="先选分组目录再进入组内世界书，兼顾清爽与超大书库流畅">二级钻取</button>
@@ -733,7 +753,7 @@ function openSettingsModal() {
                     </label>
                 </div>
         `,
-        organize: (cur) => `
+        groups: (cur) => `
                 <div class="wbo-card wbo-entry-settings-card">
                     <div class="wbo-ai-section-head"><span>${wboIcon('layers', 13)} 条目分组（测试）</span></div>
                     <label class="wbo-check-line">
@@ -748,6 +768,72 @@ function openSettingsModal() {
                         </label>
                     </div>
                 </div>
+                <div class="wbo-card">
+                    <div class="wbo-ai-section-head"><span>世界书原生面板快捷按钮</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>顶栏右侧入口样式</span>
+                        <div class="wbo-mode-group wbo-seg-track">${quickModeButtonsHtml}</div>
+                    </div>
+                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(cur.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeComboBtn">
+                            <span>显示顶栏右侧「组合」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeExcludeBtn">
+                            <span>显示顶栏右侧「排除」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeEntrySearchBtn">
+                            <span>显示顶栏右侧「搜条目」快捷按钮</span>
+                        </label>
+                        <label class="wbo-check-line">
+                            <input type="checkbox" data-setting="showNativeTokenBtn">
+                            <span>显示顶栏右侧「占用」快捷按钮</span>
+                        </label>
+                    </div>
+                    <div class="wbo-local-divider"></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>「角色书显隐」按钮位置</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书显隐按钮位置" data-setting-seg="nativeCharTogglePosition">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="topbar" aria-pressed="false" title="放到顶栏「快捷」左侧">顶栏</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="editor" aria-pressed="false" title="保留在编辑下拉框旁">编辑栏</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="hidden" aria-pressed="false" title="不显示此快捷按钮">隐藏</button>
+                        </div>
+                    </div>
+                    <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
+                </div>
+                <div class="wbo-card" data-settings-section="role-automation">
+                    <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
+                    <div class="wbo-settings-subsection">
+                    <div class="wbo-settings-subsection-title">角色识别</div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="hideCharBooksByDefault">
+                        <span>默认隐藏角色卡绑定的世界书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="includeExtraCharBooks">
+                        <span>将角色附加世界书归入角色书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="includeEmbeddedNameMatch">
+                        <span>识别角色卡内嵌同名世界书</span>
+                    </label>
+                    </div>
+                    <div class="wbo-settings-subsection">
+                    <div class="wbo-settings-subsection-title">角色卡自动处理</div>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="autoScanNewCharacters">
+                        <span>导入新角色卡时自动扫描绑定的世界书</span>
+                    </label>
+                    <label class="wbo-check-line">
+                        <input type="checkbox" data-setting="autoImportMissingCharBook">
+                        <span>打开角色卡时自动导入缺失的卡内世界书</span>
+                    </label>
+                    </div>
+                </div>
+        `,
+        organize: (cur) => `
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>世界书行操作</span></div>
                     <label class="wbo-setting-inline-row">
@@ -846,77 +932,14 @@ function openSettingsModal() {
                     </div>
                 </div>
                 <div class="wbo-card">
-                    <div class="wbo-ai-section-head"><span>世界书原生面板快捷按钮</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>顶栏右侧入口样式</span>
-                        <div class="wbo-mode-group wbo-seg-track">${quickModeButtonsHtml}</div>
-                    </div>
-                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(cur.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeComboBtn">
-                            <span>显示顶栏右侧「组合」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeExcludeBtn">
-                            <span>显示顶栏右侧「排除」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeEntrySearchBtn">
-                            <span>显示顶栏右侧「搜条目」快捷按钮</span>
-                        </label>
-                        <label class="wbo-check-line">
-                            <input type="checkbox" data-setting="showNativeTokenBtn">
-                            <span>显示顶栏右侧「占用」快捷按钮</span>
-                        </label>
-                    </div>
-                    <div class="wbo-local-divider"></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>「角色书显隐」按钮位置</span>
-                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书显隐按钮位置" data-setting-seg="nativeCharTogglePosition">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="topbar" aria-pressed="false" title="放到顶栏「快捷」左侧">顶栏</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="editor" aria-pressed="false" title="保留在编辑下拉框旁">编辑栏</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="hidden" aria-pressed="false" title="不显示此快捷按钮">隐藏</button>
-                        </div>
-                    </div>
-                    <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
-                </div>
-                <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>条目整理</span></div>
                     <label class="wbo-check-line" data-wbo-entry-order-move-source>
                         <input type="checkbox" data-setting="syncEntryOrderOnDrag">
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
                     </label>
                 </div>
-                <div class="wbo-card" data-settings-section="role-automation">
-                    <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
-                    <div class="wbo-settings-subsection">
-                    <div class="wbo-settings-subsection-title">角色识别</div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="hideCharBooksByDefault">
-                        <span>默认隐藏角色卡绑定的世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="includeExtraCharBooks">
-                        <span>将角色附加世界书归入角色书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="includeEmbeddedNameMatch">
-                        <span>识别角色卡内嵌同名世界书</span>
-                    </label>
-                    </div>
-                    <div class="wbo-settings-subsection">
-                    <div class="wbo-settings-subsection-title">角色卡自动处理</div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="autoScanNewCharacters">
-                        <span>导入新角色卡时自动扫描绑定的世界书</span>
-                    </label>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="autoImportMissingCharBook">
-                        <span>打开角色卡时自动导入缺失的卡内世界书</span>
-                    </label>
-                    </div>
-                </div>
-
+        `,
+        data: () => `
                 <div class="wbo-card" data-settings-section="import-protection">
                     <div class="wbo-ai-section-head"><span>导入保护与归类</span></div>
                     <label class="wbo-check-line">
@@ -950,6 +973,32 @@ function openSettingsModal() {
                         <button type="button" class="wbo-btn" data-open-import-rules>导入归类</button>
                     </div>
                 </div>
+
+                <div class="wbo-card" data-settings-section="database-cleanup">
+                    <div class="wbo-ai-section-head"><span>数据库维护</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>清理数据库残留条目</span>
+                        <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>归类数据库专用世界书</span>
+                        <button type="button" class="wbo-btn" data-open-db-grouping>扫描并归类数据库专用世界书</button>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>数据库记忆世界书</span>
+                        <button type="button" class="wbo-btn" data-create-db-memory>为当前角色新建数据库记忆书</button>
+                    </div>
+                    <div class="wbo-hint wbo-mt-2">面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。</div>
+                </div>
+
+                <div class="wbo-card" data-settings-section="data-maintenance">
+                    <div class="wbo-ai-section-head"><span>重置与数据清理</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>清除全部插件数据（设置、本地缓存与缝合工程）</span>
+                        <button type="button" class="wbo-btn" data-wbo-wipe-all-data>清除全部插件数据</button>
+                    </div>
+                    <div class="wbo-hint wbo-mt-2">仅清除本插件自身配置与缓存，不会删除酒馆中的任何世界书文件。</div>
+                </div>
         `,
         // data-settings-pane="advanced"
         advanced: () => `
@@ -975,23 +1024,6 @@ function openSettingsModal() {
                         <input type="checkbox" data-setting="adaptMoveEntryPopup">
                         <span>移动/复制条目目标世界书弹窗</span>
                     </label>
-                </div>
-
-                <div class="wbo-card" data-settings-section="database-cleanup">
-                    <div class="wbo-ai-section-head"><span>数据库维护</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>清理数据库残留条目</span>
-                        <button type="button" class="wbo-btn" data-open-db-cleanup>扫描并清理数据库残留条目</button>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span>归类数据库专用世界书</span>
-                        <button type="button" class="wbo-btn" data-open-db-grouping>扫描并归类数据库专用世界书</button>
-                    </div>
-                    <div class="wbo-setting-inline-row">
-                        <span>数据库记忆世界书</span>
-                        <button type="button" class="wbo-btn" data-create-db-memory>为当前角色新建数据库记忆书</button>
-                    </div>
-                    <div class="wbo-hint wbo-mt-2">面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。</div>
                 </div>
 
                 <div class="wbo-card" data-settings-section="third-party-compatibility">
@@ -1030,19 +1062,9 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-hint" data-enhanced-script-hint></div>
                 </div>
-
-                <div class="wbo-card" data-settings-section="data-maintenance">
-                    <div class="wbo-ai-section-head"><span>重置与数据清理</span></div>
-                    <div class="wbo-setting-inline-row">
-                        <span>清除全部插件数据（设置、本地缓存与缝合工程）</span>
-                        <button type="button" class="wbo-btn" data-wbo-wipe-all-data>清除全部插件数据</button>
-                    </div>
-                    <div class="wbo-hint wbo-mt-2">仅清除本插件自身配置与缓存，不会删除酒馆中的任何世界书文件。</div>
-                </div>
         `,
     };
 
-    const SETTINGS_TAB_IDS = ['appearance', 'worldbook', 'organize', 'advanced'];
     const paneSlotsHtml = SETTINGS_TAB_IDS.map((tabId) => (
         `<div class="wbo-settings-tab-pane" data-settings-pane="${tabId}"${initialSettingsTab === tabId ? '' : ' hidden'}></div>`
     )).join('');
@@ -1057,9 +1079,11 @@ function openSettingsModal() {
             <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
                 <div class="wbo-tabs wbo-seg-track">
                     <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">下拉与流畅</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与角色</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">高级与维护</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'dropdown' ? ' is-active' : ''}" data-settings-tab="dropdown">下拉框</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'groups' ? ' is-active' : ''}" data-settings-tab="groups">分组与角色</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与缝合</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'data' ? ' is-active' : ''}" data-settings-tab="data">数据与导出</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">高级</button>
                 </div>
             </div>
 
@@ -1482,53 +1506,84 @@ function openSettingsModal() {
             syncThemeChips();
             syncMainPanelFontChips();
         },
-        worldbook: (pane) => {
+        dropdown: (pane) => {
             syncExcludeChips();
+            const FILTER_LABELS = { inline: '框内胶囊', external: '外置前置', drilldown: '二级钻取' };
+            const WIDTH_LABELS = { full: '铺满', right: '靠右', center: '居中' };
+            const CHAR_POS_LABELS = { topbar: '顶栏', editor: '编辑栏', hidden: '隐藏' };
             const syncRescueCard = () => {
                 const cur = _callbacks?.getState?.()?.settings || settings;
-                const activeMap = {
-                    drilldown: cur.dropdownGroupFilterMode === 'drilldown',
-                    'mobile-width-full': (cur.mobileDropdownWidthMode || 'full') === 'full',
-                    'hide-char-books': cur.hideCharBooksByDefault === true,
-                    'char-toggle-topbar': (cur.nativeCharTogglePosition || 'topbar') === 'topbar',
-                    'remember-scroll': cur.rememberDropdownScroll !== false,
-                    'foreign-bar': cur.foreignDropdownBar !== false,
+                const filterMode = cur.dropdownGroupFilterMode || 'inline';
+                const widthMode = cur.mobileDropdownWidthMode || 'full';
+                const charPos = cur.nativeCharTogglePosition || (cur.showNativeCharToggleBtn === false ? 'hidden' : 'topbar');
+                const hideChar = cur.hideCharBooksByDefault === true;
+                const remScroll = cur.rememberDropdownScroll !== false;
+                const foreignBar = cur.foreignDropdownBar !== false;
+                const stateMap = {
+                    drilldown: { on: filterMode === 'drilldown', label: FILTER_LABELS[filterMode] || filterMode },
+                    'mobile-width-full': { on: widthMode === 'full', label: WIDTH_LABELS[widthMode] || widthMode },
+                    'hide-char-books': { on: hideChar, label: hideChar ? '已开启' : '已关闭' },
+                    'char-toggle-topbar': { on: charPos === 'topbar', label: CHAR_POS_LABELS[charPos] || charPos },
+                    'remember-scroll': { on: remScroll, label: remScroll ? '已开启' : '已关闭' },
+                    'foreign-bar': { on: foreignBar, label: foreignBar ? '已开启' : '已关闭' },
                 };
                 pane.querySelectorAll('[data-rescue-action]').forEach((btn) => {
                     const act = btn.getAttribute('data-rescue-action');
-                    const on = Boolean(activeMap[act]);
-                    btn.classList.toggle('is-active', on);
-                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    const info = stateMap[act] || { on: false, label: '' };
+                    btn.classList.toggle('is-active', info.on);
+                    btn.setAttribute('aria-pressed', info.on ? 'true' : 'false');
+                    const stateEl = btn.querySelector('[data-rescue-state]');
+                    if (stateEl) stateEl.textContent = info.label;
                 });
             };
             syncRescueCard();
-            pane.addEventListener('change', syncRescueCard);
+            modal.addEventListener('change', syncRescueCard);
+            modal.addEventListener('click', (ev) => {
+                if (ev.target?.closest?.('[data-setting-seg-val]')) setTimeout(syncRescueCard, 0);
+            });
             pane.querySelectorAll('[data-rescue-action]').forEach((btn) => {
                 btn.addEventListener('click', async () => {
                     if (!_callbacks) return;
                     const act = btn.getAttribute('data-rescue-action');
                     const cur = _callbacks.getState().settings;
                     let modeOnly = false;
+                    let toastMsg = '';
                     if (act === 'drilldown') {
-                        cur.dropdownGroupFilterMode = 'drilldown';
+                        const order = ['drilldown', 'inline', 'external'];
+                        const curMode = cur.dropdownGroupFilterMode || 'inline';
+                        const nextMode = curMode === 'drilldown' ? order[(order.indexOf(curMode) + 1) % order.length] : 'drilldown';
+                        cur.dropdownGroupFilterMode = nextMode;
                         closeAllOpenWorldDropdowns();
                         clearPendingSearchTimers();
                         modeOnly = true;
+                        toastMsg = `分组筛选方式已切换为「${FILTER_LABELS[nextMode] || nextMode}」`;
                     } else if (act === 'mobile-width-full') {
-                        cur.mobileDropdownWidthMode = 'full';
+                        const order = ['full', 'right', 'center'];
+                        const curW = cur.mobileDropdownWidthMode || 'full';
+                        const nextW = curW === 'full' ? order[(order.indexOf(curW) + 1) % order.length] : 'full';
+                        cur.mobileDropdownWidthMode = nextW;
+                        toastMsg = `手机端下拉宽度已切换为「${WIDTH_LABELS[nextW] || nextW}」`;
                     } else if (act === 'hide-char-books') {
                         cur.hideCharBooksByDefault = !cur.hideCharBooksByDefault;
+                        toastMsg = `${cur.hideCharBooksByDefault ? '已开启' : '已关闭'}「默认隐藏角色卡世界书」`;
                     } else if (act === 'char-toggle-topbar') {
-                        cur.nativeCharTogglePosition = 'topbar';
-                        cur.showNativeCharToggleBtn = true;
+                        const order = ['topbar', 'editor', 'hidden'];
+                        const curPos = cur.nativeCharTogglePosition || (cur.showNativeCharToggleBtn === false ? 'hidden' : 'topbar');
+                        const nextPos = curPos === 'topbar' ? order[(order.indexOf(curPos) + 1) % order.length] : 'topbar';
+                        cur.nativeCharTogglePosition = nextPos;
+                        cur.showNativeCharToggleBtn = nextPos !== 'hidden';
+                        toastMsg = `角色书显隐按钮已切换为「${CHAR_POS_LABELS[nextPos] || nextPos}」`;
                     } else if (act === 'remember-scroll') {
-                        cur.rememberDropdownScroll = !cur.rememberDropdownScroll;
+                        cur.rememberDropdownScroll = !(cur.rememberDropdownScroll !== false);
+                        toastMsg = `${cur.rememberDropdownScroll ? '已开启' : '已关闭'}「记忆下拉框上次滚动位置」`;
                     } else if (act === 'foreign-bar') {
-                        cur.foreignDropdownBar = !cur.foreignDropdownBar;
+                        cur.foreignDropdownBar = !(cur.foreignDropdownBar !== false);
+                        toastMsg = `${cur.foreignDropdownBar ? '已开启' : '已关闭'}「美化框下拉同款分组」`;
                     }
                     syncSettingControlsInPlace(modal, cur);
                     syncSegmentedTracks(modal);
                     syncRescueCard();
+                    if (toastMsg) showToast('success', toastMsg);
                     await _callbacks.onMutation({ save: true, modeOnly });
                 });
             });
@@ -1559,7 +1614,7 @@ function openSettingsModal() {
                 });
             });
         },
-        organize: (pane) => {
+        groups: (pane) => {
             syncQuickActionsModeUi();
             pane.querySelectorAll('[data-quick-actions-mode]').forEach((btn) => {
                 btn.addEventListener('click', async () => {
@@ -1572,9 +1627,10 @@ function openSettingsModal() {
                 });
             });
             pane.querySelector('input[data-entry-native-button]')?.addEventListener('change', (event) => {
-                // 只在条目分组已启用（模块已加载）时才会渲染这个复选框，直接走懒 API。
                 getEntryGroupingApi()?.panel?.setNativeEntryButtonVisible?.(event.target.checked);
             });
+        },
+        organize: (pane) => {
             pane.querySelector('#wbo-reset-all-aliases-btn')?.addEventListener('click', async () => {
                 if (!_callbacks) return;
                 const cur = _callbacks.getState().settings;
@@ -1667,7 +1723,8 @@ function openSettingsModal() {
                     await _callbacks.onMutation({ save: true });
                 });
             });
-            syncExcludeChips();
+        },
+        data: (pane) => {
             syncImportProtectControls();
             pane.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
             pane.querySelectorAll('[data-import-suffix-mode]').forEach((btn) => {
@@ -1714,8 +1771,6 @@ function openSettingsModal() {
                 });
             }
             pane.querySelector('[data-open-import-rules]')?.addEventListener('click', () => openImportRulesModal({ stack: true }));
-        },
-        advanced: (pane) => {
             pane.querySelector('[data-open-db-cleanup]')?.addEventListener('click', async () => {
                 try {
                     const { openDatabaseCleanupModal } = await import('./panel-db-cleanup.js');
@@ -1749,11 +1804,6 @@ function openSettingsModal() {
                     trigger.textContent = originalText;
                 }
             });
-            removeDropdownScriptCardIfUnused();
-            renderEnhancedScriptStatus();
-            pane.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
-                setTimeout(renderEnhancedScriptStatus, 0);
-            });
             pane.querySelector('[data-wbo-wipe-all-data]')?.addEventListener('click', () => {
                 openConfirmDialog({
                     title: '清除全部插件数据',
@@ -1765,6 +1815,13 @@ function openSettingsModal() {
                         showToast('success', '已清除全部插件数据，刷新页面后生效');
                     },
                 });
+            });
+        },
+        advanced: (pane) => {
+            removeDropdownScriptCardIfUnused();
+            renderEnhancedScriptStatus();
+            pane.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
+                setTimeout(renderEnhancedScriptStatus, 0);
             });
         },
     };

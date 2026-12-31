@@ -1032,8 +1032,8 @@ export function disposeAllDropdownSurfaces() {
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
 export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false, opaqueShellBase: requestedOpaqueBase = false } = {}) {
-    // WHY: Publish the opaque fallback to external receivers without changing shared sampling or cache keys.
-    const opaqueShellBase = requestedOpaqueBase || root?.matches?.('.wbo-ext-group-popover');
+    // WHY: Publish the opaque fallback to external & mobile/custom popover receivers so translucent host themes never bleed text through.
+    const opaqueShellBase = requestedOpaqueBase || root?.matches?.('.wbo-ext-group-popover, .wbo-mp-popover');
     if (root && typeof root === 'object') {
         const previousDispose = dropdownSurfaceDisposers.get(root);
         if (typeof previousDispose === 'function') {
@@ -1087,7 +1087,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             fontSource,
             hasReference: Boolean(reference),
             inkContrastFloor,
-            opaqueShellBase: requestedOpaqueBase,
+            opaqueShellBase,
             cssomSig,
             savedListApplied: saved?.applied || '',
         });

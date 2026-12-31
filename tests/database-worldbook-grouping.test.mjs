@@ -524,7 +524,7 @@ test('settings create-memory button disables immediately, shows loading copy and
         };
         globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
         openSettingsModal();
-        dom.doc.querySelector('[data-settings-tab="advanced"]')?.click();
+        dom.doc.querySelector('[data-settings-tab="data"]')?.click();
         const trigger = dom.doc.querySelector('[data-create-db-memory]');
         assert.ok(trigger);
         const originalText = trigger.textContent;

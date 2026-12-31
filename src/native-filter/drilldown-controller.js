@@ -223,6 +223,12 @@ export function renderDrilldownDirectory(groups = [], {
         return dirList;
     }
 
+    const SVG_STAR = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.95 3.95 4.36.63-3.15 3.07.74 4.34L8 11.54l-3.9 2.05.74-4.34L1.69 6.18l4.36-.63L8 1.6z"/></svg>';
+    const SVG_BOLT = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3.1 3.1L12.8 5"/></svg>';
+    const SVG_USER = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.2" r="2.6"/><path d="M3 13.4c.7-2.4 2.6-3.6 5-3.6s4.3 1.2 5 3.6"/></svg>';
+    const SVG_FOLDER = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.2h4l1.3 1.5h6.3v6.8a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1V4.2z"/></svg>';
+    const SVG_CHEV_R = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>';
+
     const frag = document.createDocumentFragment();
     for (const group of visibleGroups) {
         const row = document.createElement('button');
@@ -230,6 +236,29 @@ export function renderDrilldownDirectory(groups = [], {
         row.className = 'wbo-dd-dir-row';
         row.setAttribute('role', 'option');
         row.dataset.wboDirGroup = group.id;
+
+        const leadEl = document.createElement('span');
+        leadEl.className = 'wbo-dd-dir-lead';
+        leadEl.setAttribute('aria-hidden', 'true');
+        if (group.isEnabledRow) {
+            leadEl.classList.add('is-special', 'is-enabled');
+            leadEl.innerHTML = SVG_BOLT;
+        } else if (group.id === SPECIAL_GROUPS.PINNED) {
+            leadEl.classList.add('is-special', 'is-pinned');
+            leadEl.innerHTML = SVG_STAR;
+        } else if (group.id === SPECIAL_GROUPS.CHARACTER) {
+            leadEl.classList.add('is-special', 'is-char');
+            leadEl.innerHTML = SVG_USER;
+        } else if (group.id === SPECIAL_GROUPS.ALL || group.id === SPECIAL_GROUPS.UNGROUPED || group.id === SPECIAL_GROUPS.DEFAULT) {
+            leadEl.classList.add('is-special');
+            leadEl.innerHTML = SVG_FOLDER;
+        } else {
+            const dot = document.createElement('span');
+            dot.className = 'wbo-dd-dir-dot';
+            if (group.color) dot.style.setProperty('--wbo-dd-dot-color', String(group.color));
+            leadEl.appendChild(dot);
+        }
+        row.appendChild(leadEl);
 
         const nameEl = document.createElement('span');
         nameEl.className = 'wbo-dd-dir-name';
@@ -250,13 +279,13 @@ export function renderDrilldownDirectory(groups = [], {
 
         const countEl = document.createElement('span');
         countEl.className = 'wbo-dd-dir-count';
-        countEl.textContent = `(${group.count})`;
+        countEl.textContent = String(group.count);
         row.appendChild(countEl);
 
         const chevEl = document.createElement('span');
         chevEl.className = 'wbo-dd-dir-chev';
         chevEl.setAttribute('aria-hidden', 'true');
-        chevEl.textContent = '›';
+        chevEl.innerHTML = SVG_CHEV_R;
         row.appendChild(chevEl);
 
         if (typeof onSelectGroup === 'function') {
@@ -302,7 +331,7 @@ export function renderDrilldownBackbar({
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.className = 'wbo-dd-back-btn';
-    backBtn.textContent = '← 返回分组';
+    backBtn.innerHTML = '<svg class="wbo-dd-back-ico" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg><span>返回</span>';
     if (typeof onBack === 'function') {
         backBtn.addEventListener('click', (event) => {
             event.preventDefault();
@@ -314,8 +343,15 @@ export function renderDrilldownBackbar({
 
     const titleEl = document.createElement('span');
     titleEl.className = 'wbo-dd-group-title';
-    titleEl.textContent = count !== null && count !== undefined ? `${title} (${count})` : title;
+    titleEl.textContent = title;
     el.appendChild(titleEl);
+
+    if (count !== null && count !== undefined) {
+        const countEl = document.createElement('span');
+        countEl.className = 'wbo-dd-group-count';
+        countEl.textContent = String(count);
+        el.appendChild(countEl);
+    }
 
     if (showSearchAll && !searchAllActive) {
         const searchAllBtn = document.createElement('button');

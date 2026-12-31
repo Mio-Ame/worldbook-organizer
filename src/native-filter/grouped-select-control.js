@@ -342,6 +342,7 @@ export function attachGroupedSelectControl(
                     </button>
                 </div>
             </div>
+            <div class="wbo-dd-group-backbar" id="wbo-pop-dd-backbar" hidden></div>
             <div class="wbo-mp-list" id="wbo-pop-list"></div>
         `;
 
@@ -515,6 +516,7 @@ export function attachGroupedSelectControl(
         disposePopoverPills = syncExpand;
         const clearBtn = popover.querySelector('#wbo-pop-clear');
         const searchInput = popover.querySelector('#wbo-pop-search');
+        const ddBackbarEl = popover.querySelector('#wbo-pop-dd-backbar');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
         const allowedDiagnosticRoles = new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind', 'entry-group']);
@@ -796,6 +798,11 @@ export function attachGroupedSelectControl(
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
             const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+            const hideDdBackbar = () => {
+                if (!ddBackbarEl) return;
+                ddBackbarEl.hidden = true;
+                ddBackbarEl.textContent = '';
+            };
             if (drilldownMode && drilldownCtrl) {
                 if (!q) drilldownCtrl.resetSearchScope();
                 const dirGroups = buildPopDrilldownGroups(selectedSet);
@@ -810,6 +817,7 @@ export function attachGroupedSelectControl(
                     renderList();
                 };
                 if (!q && ddState.view === 'directory') {
+                    hideDdBackbar();
                     listEl.replaceChildren();
                     const dirEl = renderDrilldownDirectory(dirGroups, {
                         onSelectGroup: (gid) => {
@@ -829,7 +837,8 @@ export function attachGroupedSelectControl(
                         ? groupBooks.filter((b) => matchesPickerSearch(b.searchableText || b.realName, searchQuery))
                         : groupBooks;
                     listEl.replaceChildren();
-                    const backbar = renderDrilldownBackbar({
+                    renderDrilldownBackbar({
+                        bar: ddBackbarEl,
                         title: grp?.name || ddState.groupId,
                         count: filtered.length,
                         showSearchAll: Boolean(q),
@@ -840,7 +849,7 @@ export function attachGroupedSelectControl(
                             renderList();
                         },
                     });
-                    listEl.appendChild(backbar);
+                    if (ddBackbarEl) ddBackbarEl.hidden = false;
                     if (filtered.length === 0) {
                         const empty = document.createElement('div');
                         empty.className = 'wbo-empty-hint';
@@ -859,6 +868,7 @@ export function attachGroupedSelectControl(
                     return;
                 }
             }
+            hideDdBackbar();
             if (bookJump) pillsEl.closest('.wbo-mp-pills-row').hidden = Boolean(q);
             if (!q && activePillId === SPECIAL_GROUPS.PINNED) {
                 const allPinned = getPinnedBooks();

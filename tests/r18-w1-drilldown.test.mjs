@@ -171,9 +171,9 @@ test('C-2 drilldown DOM builders & matcher: L1 zero book rows, L2 backbar & sear
             onSearchAll: () => { searchedAll = true; },
         });
         assert.equal(bar.className, 'wbo-dd-group-backbar');
-        assert.equal(bar.children.length, 3);
+        assert.equal(bar.children.length, 4);
         bar.children[0].click();
-        bar.children[2].click();
+        bar.children[3].click();
         assert.equal(backed, true);
         assert.equal(searchedAll, true);
 

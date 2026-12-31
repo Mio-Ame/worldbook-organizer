@@ -362,7 +362,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         assert.ok(settingsOverlay.classList.contains('wbo-floating-overlay'), 'Settings overlay must be non-blocking floating');
         settingsOverlay.querySelector('[data-settings-tab="organize"]')?.click();
         assert.ok(settingsOverlay.querySelector('input[data-setting="syncEntryOrderOnDrag"]'), 'Settings exposes syncEntryOrderOnDrag');
-        settingsOverlay.querySelector('[data-settings-tab="worldbook"]')?.click();
+        settingsOverlay.querySelector('[data-settings-tab="groups"]')?.click();
         const beforeMutLen = mutationCalls.length;
         settingsOverlay.querySelector('[data-quick-actions-mode="split"]').click();
         await new Promise((r) => prevSetTimeout(r, 5));

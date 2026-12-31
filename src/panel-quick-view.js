@@ -266,11 +266,13 @@ function yieldCharacterButton(trigger) {
     disconnectNativeCharBtnWidthObserver();
     const settings = _callbacks?.getState()?.settings;
     const pos = getCharTogglePosition(settings);
+    let inTopbar = false;
     if (trigger instanceof HTMLElement && (pos === 'topbar' || pos === 'hidden')) {
         const slot = ensureTopbarCharSlot();
         if (slot && trigger.parentElement !== slot) slot.appendChild(trigger);
+        inTopbar = Boolean(slot && trigger.parentElement === slot);
     }
-    if (trigger instanceof HTMLElement) scheduleNativeCharBtnWidthSync(trigger);
+    if (trigger instanceof HTMLElement && !inTopbar) scheduleNativeCharBtnWidthSync(trigger);
     if (pos !== 'hidden') bindCharacterShortcut(trigger, true);
     else clearCharacterShortcut();
 }
@@ -342,14 +344,15 @@ function ensureHeaderBar(position = 'topbar') {
         bindCharacterShortcut(btn, false);
     }
 
+    const inTopbar = targetHost.classList?.contains('wbo-topbar-char-slot');
     if (btn.parentElement !== targetHost) {
         if (insertBeforeNode && insertBeforeNode.parentElement === targetHost) {
             targetHost.insertBefore(btn, insertBeforeNode);
         } else {
             targetHost.appendChild(btn);
         }
-        scheduleNativeCharBtnWidthSync(btn);
-    } else if (btn.dataset.wboWidthSynced !== '1') {
+        if (!inTopbar) scheduleNativeCharBtnWidthSync(btn);
+    } else if (!inTopbar && btn.dataset.wboWidthSynced !== '1') {
         syncNativeCharBtnWidth(btn);
     }
     return btn;

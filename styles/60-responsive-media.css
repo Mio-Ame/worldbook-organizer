@@ -1051,21 +1051,50 @@
     gap: 8px;
     width: 100%;
     min-width: 0;
-    padding: 7px 10px;
+    min-height: 36px;
+    padding: 6px 10px;
     border: 0;
-    border-radius: 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 8%, transparent);
+    border-radius: 0;
     background: transparent;
     color: var(--wbo-dropdown-text, inherit);
     font: inherit;
+    line-height: 1.3;
     text-align: left;
     cursor: pointer;
     box-sizing: border-box;
     transition: background-color 0.14s ease;
 }
 
+.wbo-dd-dir-row:last-child {
+    border-bottom: 0;
+}
+
 .wbo-dd-dir-row:hover,
 .wbo-dd-dir-row:focus-visible {
     background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 8%, transparent);
+}
+
+.wbo-dd-dir-lead {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    opacity: 0.78;
+}
+
+.wbo-dd-dir-lead.is-pinned {
+    opacity: 0.92;
+}
+
+.wbo-dd-dir-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--wbo-dd-dot-color, color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 42%, transparent));
 }
 
 .wbo-dd-dir-name {
@@ -1080,13 +1109,15 @@
 .wbo-dd-dir-count {
     flex: 0 0 auto;
     font-size: 0.85em;
-    opacity: 0.72;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.56;
     white-space: nowrap;
 }
 
 .wbo-dd-dir-enabled {
     flex: 0 0 auto;
-    font-size: 0.82em;
+    font-size: 0.8em;
+    font-variant-numeric: tabular-nums;
     padding: 1px 6px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 10%, transparent);
@@ -1095,20 +1126,28 @@
 }
 
 .wbo-dd-dir-chev {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: 0 0 auto;
-    opacity: 0.65;
+    opacity: 0.48;
     line-height: 1;
 }
 
-/* 100% opaque sticky backbar — never translucent */
+/* 100% opaque backbar — fixed outside scroll container, never translucent */
+.wbo-dd-group-backbar[hidden] {
+    display: none !important;
+}
+
 .wbo-dd-group-backbar {
     position: sticky;
     top: 0;
     z-index: 4;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
+    gap: 6px;
+    flex: 0 0 auto;
+    padding: 5px 8px;
     box-sizing: border-box;
     opacity: 1 !important;
     background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg-elevated, #212226)) !important;
@@ -1122,19 +1161,37 @@
     background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg-elevated, #eeeeea)) !important;
 }
 
-.wbo-dd-back-btn,
+.wbo-dd-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex: 0 0 auto;
+    padding: 3px 6px 3px 2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.88em;
+    font-weight: 500;
+    opacity: 0.82;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
 .wbo-dd-search-all-btn {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     flex: 0 0 auto;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border: 1px solid color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 18%, transparent);
     border-radius: 6px;
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 0.9em;
+    font-size: 0.85em;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -1144,6 +1201,7 @@
 .wbo-dd-back-btn:focus-visible,
 .wbo-dd-search-all-btn:hover,
 .wbo-dd-search-all-btn:focus-visible {
+    opacity: 1;
     background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 8%, transparent);
 }
 
@@ -1153,7 +1211,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 0.92em;
     font-weight: 600;
+}
+
+.wbo-dd-group-count {
+    flex: 0 0 auto;
+    font-size: 0.82em;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.56;
+    white-space: nowrap;
 }
 /* ============================================================================
    R18 D-2: 440px drawer overflow guard & global pill bar hit-zone tightening

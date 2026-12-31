@@ -410,9 +410,18 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
                     renderForeignDrilldown(state, offState, { sections, search, pinnedSet });
                 },
             });
-            if (offState.backbarEl.parentElement !== list) list.prepend(offState.backbarEl);
-        } else {
-            offState.backbarEl?.remove();
+            offState.backbarEl.hidden = false;
+            const listParent = list.parentElement;
+            if (listParent) {
+                if (offState.backbarEl.parentElement !== listParent || offState.backbarEl.nextSibling !== list) {
+                    listParent.insertBefore(offState.backbarEl, list);
+                }
+            } else if (offState.backbarEl.parentElement !== list) {
+                list.prepend(offState.backbarEl);
+            }
+        } else if (offState.backbarEl) {
+            offState.backbarEl.hidden = true;
+            offState.backbarEl.remove();
         }
         if (matchedItems.length === 0) {
             const empty = document.createElement('div');
