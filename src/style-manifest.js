@@ -13,6 +13,8 @@ export const STYLE_ASSET_VERSION = '2.36.42';
 export const WORKBENCH_STYLE = 'styles/90-stitch-dedup.css';
 export const WORKBENCH_STYLE_SHEETS = Object.freeze([
     WORKBENCH_STYLE,
+    'styles/90b-dedup-workbench.css',
+    'styles/90c-stitch-ai.css',
     'styles/91-workbench-contrast.css',
     'styles/92-dedup-layout.css',
     'styles/93-compare-editor.css',

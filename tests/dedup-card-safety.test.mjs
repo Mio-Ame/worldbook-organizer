@@ -1,3 +1,4 @@
+import { readWorkbenchStyleSource } from './style-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -275,7 +276,7 @@ test('dedup confirmation defaults to books only, offers mutually exclusive clean
 
 test('dedup delete confirmation keeps mobile lists aligned, warning compact and actions ordered safely', () => {
     const source = read('src/panel-dedup.js');
-    const styles = read('styles/90-stitch-dedup.css');
+    const styles = readWorkbenchStyleSource();
 
     assert.match(source, /const visibleLines = lines\.slice\(0, 4\)/);
     assert.match(source, /等共 \$\{lines\.length\} 本已绑定角色卡/);

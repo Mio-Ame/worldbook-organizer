@@ -28,6 +28,8 @@
     --wbo-z-popover: 100100;
     --wbo-z-confirm: 100200;
     --wbo-z-toast: 100300;
+    --wbo-track-on: #2f7d6e;
+    --wbo-switch-thumb-on: #1c1e22;
     --wbo-fs-lg: 15px;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
@@ -2789,6 +2791,11 @@ body.no-blur :is(
     user-select: none;
     -webkit-touch-callout: none;
 }
+:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea, [contenteditable="true"], .wbo-es-entry-body, .wbo-stitch-inline-preview, .wbo-diffview-content) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+}
 .wbo-settings-font-surface [data-settings-section] {
     border-color: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
 }
@@ -3048,7 +3055,13 @@ body.no-blur :is(
     color: var(--wbo-fg, #E5E7EB) !important;
 }
 
+.wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+}
 
+.wbo-modal.wbo-theme-dark .wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--wbo-fg, #E5E7EB) 11%, transparent) !important;
+}
 
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:is(:hover, :active, :focus-visible) {
     background: color-mix(in srgb, var(--wbo-danger, #c53030) 16%, transparent) !important;

@@ -31,7 +31,7 @@ test('R41: manager stays lazy and closing dedup aborts all in-flight scans', asy
         }
         const featureSnapshot = () => cdp.evalFn(() => ({
             assets: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname.split('/').pop())
-                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', 'stitch-dedup.js', 'stitch-fullscreen-split.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
+                .filter((name) => ['panel-stitch.js', 'panel-stitch-diff.js', 'panel-dedup.js', '90-stitch-dedup.css', '90b-dedup-workbench.css', '90c-stitch-ai.css', 'stitch-dedup.js', 'stitch-fullscreen-split.js', 'syntax.js', 'host-preset.js'].includes(name)).sort(),
             reads: performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)
                 .filter((name) => name === '/api/worldinfo/get' || name.startsWith('/api/presets/')),
             panels: document.querySelectorAll('.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal').length,
@@ -59,7 +59,7 @@ test('R41: manager stays lazy and closing dedup aborts all in-flight scans', asy
 
         await cdp.clickSelector('#wbo-mgr-stitch-btn');
         await waitForCondition(cdp, () => !!document.querySelector('[data-stitch-close]'));
-        assert.deepEqual((await featureSnapshot()).assets, ['90-stitch-dedup.css', 'host-preset.js', 'panel-stitch.js', 'stitch-fullscreen-split.js', 'syntax.js']);
+        assert.deepEqual((await featureSnapshot()).assets, ['90-stitch-dedup.css', '90b-dedup-workbench.css', '90c-stitch-ai.css', 'host-preset.js', 'panel-stitch.js', 'stitch-fullscreen-split.js', 'syntax.js']);
         const favoritesListeners = async () => {
             const { result } = await cdp.send('Runtime.evaluate', { expression: 'window', objectGroup: 'r41-listener-check' });
             try {
@@ -77,7 +77,7 @@ test('R41: manager stays lazy and closing dedup aborts all in-flight scans', asy
 
         await cdp.clickSelector('#wbo-mgr-dedup-btn');
         await waitForCondition(cdp, () => !!document.querySelector('[data-dedup-start]'));
-        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch-dedup.js', 'stitch-fullscreen-split.js', 'syntax.js'], reads: [], panels: 1 });
+        assert.deepEqual(await featureSnapshot(), { assets: ['90-stitch-dedup.css', '90b-dedup-workbench.css', '90c-stitch-ai.css', 'host-preset.js', 'panel-dedup.js', 'panel-stitch.js', 'stitch-dedup.js', 'stitch-fullscreen-split.js', 'syntax.js'], reads: [], panels: 1 });
         await cdp.evalFn(() => {
             const fetchOriginal = window.fetch;
             window.dedupRequests = { started: 0, aborted: 0 };

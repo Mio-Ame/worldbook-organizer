@@ -36,8 +36,8 @@ test('native-view toolbar rules avoid host palette variables and defer button ch
     assert.match(track, /background:\s*var\(--weg-native-track-off, #686d78\);/);
     assert.match(knob, /background:\s*#ffffff;/);
     assert.match(checkedTrack, /border-color:\s*color-mix\(in srgb, currentColor 18%, transparent\);/);
-    assert.match(checkedTrack, /background:\s*var\(--weg-if-accent, var\(--wbo-track-on, #2f7d6e\)\);/);
-    assert.match(checkedKnob, /background:\s*var\(--weg-accent-fg, var\(--wbo-switch-thumb-on, #1c1e22\)\);/);
+    assert.match(checkedTrack, /background:\s*var\(--weg-if-accent, var\(--wbo-track-on\)\);/);
+    assert.match(checkedKnob, /background:\s*var\(--weg-accent-fg, var\(--wbo-switch-thumb-on\)\);/);
 });
 
 test('native-view header and non-sticky group headings defer surface to host theme while sticky stays opaque (R17 D-1)', () => {
@@ -85,9 +85,9 @@ test('native grouping switch keeps readable closed and open states without theme
     assert.match(track, /box-sizing:\s*border-box;/);
     assert.match(trackKnob, /background:\s*#ffffff;/);
     assert.match(trackKnob, /box-shadow:\s*0 1px 2px rgba\(0, 0, 0, 0\.24\);/);
-    assert.match(checkedTrack, /background-color:\s*var\(--weg-if-accent, var\(--wbo-track-on, #2f7d6e\)\);/);
+    assert.match(checkedTrack, /background-color:\s*var\(--weg-if-accent, var\(--wbo-track-on\)\);/);
     assert.match(checkedTrack, /box-shadow:\s*inset 0 0 0 1px color-mix\(in srgb, currentColor 18%, transparent\);/);
-    assert.match(checkedKnob, /background:\s*var\(--weg-accent-fg, var\(--wbo-switch-thumb-on, #1c1e22\)\);/);
+    assert.match(checkedKnob, /background:\s*var\(--weg-accent-fg, var\(--wbo-switch-thumb-on\)\);/);
     assert.match(checkedKnob, /transform:\s*translateX\(11px\);/);
     for (const source of [track, trackKnob, checkedTrack, checkedKnob]) {
         assert.doesNotMatch(source, /--SmartThemeBodyColor|--SmartThemeQuoteColor/);

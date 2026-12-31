@@ -73,6 +73,8 @@ try {
         if (mode === 'tt') assert.ok(!state.shadow.includes('40px'));
         const liquid = state.order.findIndex(s => s.includes('95-ui-liquid'));
         assert.ok(state.order.findIndex(s => s.includes('90-stitch-dedup')) < liquid);
+        assert.ok(state.order.findIndex(s => s.includes('90b-dedup-workbench')) < liquid);
+        assert.ok(state.order.findIndex(s => s.includes('90c-stitch-ai')) < liquid);
         assert.ok(state.order.findIndex(s => s.includes('92-dedup-layout')) < liquid);
         cases++;
     }

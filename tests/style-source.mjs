@@ -16,3 +16,7 @@ export const STYLE_SOURCE_FILES = allStyles.map((rel) => `../${rel}`);
 export function readStyleSource() {
     return allStyles.map((rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')).join('\n');
 }
+
+export function readWorkbenchStyleSource() {
+    return WORKBENCH_STYLE_SHEETS.map((rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')).join('\n');
+}

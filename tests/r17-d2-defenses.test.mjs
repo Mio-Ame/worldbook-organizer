@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readWorkbenchStyleSource } from './style-source.mjs';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/core/settings.js';
 
 const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
@@ -11,7 +12,7 @@ test('R17 D-2: default mainPanelFont is system and explicit descendant font/plac
     assert.equal(normalizeSettings(null).mainPanelFont, 'system');
 
     const baseCss = read('styles/10-base-window.css');
-    const dedupCss = read('styles/90-stitch-dedup.css');
+    const dedupCss = readWorkbenchStyleSource();
     const wegCss = read('src/entry-groups/style.css');
 
     assert.doesNotMatch(baseCss, /\.wbo-modal\s+:where\(button,\s*input,\s*select,\s*textarea\)/);
@@ -47,7 +48,7 @@ test('R17 D-2: cardized legends/details, quick-hub opaque backing, and pill expa
     const qhubCss = read('styles/80-quick-hub-picker.css');
     const exclCss = read('styles/82-quick-exclusions.css');
     const replaceCss = read('styles/81-character-replace.css');
-    const dedupCss = read('styles/90-stitch-dedup.css');
+    const dedupCss = readWorkbenchStyleSource();
     const wegCss = read('src/entry-groups/style.css');
 
     assert.match(listsCss, /\.wbo-bind-help\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1;[\s\S]*?border-radius:\s*8px;/);
