@@ -70,6 +70,23 @@ for (const total of [141, 4466]) {
         });
         assert.equal(idle, 120);
         await allRows();
+        if (total === 4466) {
+            const drift = await cdp.evalFn(async () => {
+                const list = document.querySelector('#wbo-mgr-groups-list');
+                const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                list.scrollTop = 9769;
+                await frame();
+                const before = list.scrollTop;
+                document.querySelector('#wbo-mgr-batch-btn').click();
+                await frame();
+                const during = list.scrollTop;
+                document.querySelector('.wbo-batch-done-btn').click();
+                await frame();
+                return [before, during, list.scrollTop];
+            });
+            t.diagnostic(JSON.stringify({drift}));
+            assert.deepEqual(drift, [9769, 9769, 9769]);
+        }
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length), size);
         await cdp.evalFn(() => { document.querySelector('#wbo-mgr-groups-list').scrollTop = 0; });
         await new Promise(r => setTimeout(r, 300));
@@ -119,6 +136,12 @@ for (const total of [141, 4466]) {
             const list = document.querySelector('#wbo-mgr-groups-list');
             const group = list.querySelector('.wbo-group[data-group-id="large"]');
             const initial = list.querySelectorAll('*').length;
+            const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+            let rebuilds = 0;
+            Object.defineProperty(list, 'innerHTML', { ...descriptor, set(html) {
+                rebuilds++;
+                descriptor.set.call(this, html);
+            } });
             const observer = new MutationObserver(() => {});
             observer.observe(list, {childList:true, subtree:true});
             const start = performance.now();
@@ -127,6 +150,8 @@ for (const total of [141, 4466]) {
             const delta = list.querySelectorAll('*').length - initial;
             const writes = observer.takeRecords().length;
             observer.disconnect();
+            delete list.innerHTML;
+            if (rebuilds !== 0) throw new Error('batch innerHTML writes: ' + rebuilds);
             group.querySelector('.wbo-batch-group-check').click();
             return { delta, elapsed, writes, rows: group.querySelectorAll('.wbo-book-row').length,
                 checked: group.querySelector('.wbo-batch-group-check').checked,
@@ -150,11 +175,19 @@ for (const total of [141, 4466]) {
         });
         const exit = await cdp.evalFn(() => {
             const list = document.querySelector('#wbo-mgr-groups-list');
+            const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+            let rebuilds = 0;
+            Object.defineProperty(list, 'innerHTML', { ...descriptor, set(html) {
+                rebuilds++;
+                descriptor.set.call(this, html);
+            } });
             const observer = new MutationObserver(() => {});
             observer.observe(list, {childList:true, subtree:true});
             document.querySelector('.wbo-batch-done-btn').click();
             const writes = observer.takeRecords().length;
             observer.disconnect();
+            delete list.innerHTML;
+            if (rebuilds !== 0) throw new Error('batch innerHTML writes: ' + rebuilds);
             return [writes, list.querySelectorAll('.is-batch-selected, .wbo-batch-group-check:checked, .wbo-batch-group-check:indeterminate').length];
         });
         assert.deepEqual(exit,[0,0]);

@@ -85,3 +85,76 @@ test('R17 one host decision, internal palette and mirror cleanup after rotation'
     }, root);
     assert.deepEqual(changed,{height:'39px',size:'15px',weak:[],dirty:[],mounted:false});
 });
+
+async function measurePanel(t, forcedMode) {
+    const {cdp} = await boot(t, 50);
+    const readings = await cdp.evalFn(async mode => {
+        const base = '/scripts/extensions/third-party/worldbook-organizer/src/';
+        const win = await import(base+'panel-window.js');
+        const manager = await import(base+'panel-manager.js');
+        const theme = await import(base+'native-filter/enhanced-theme.js');
+        const css = document.createElement('style');
+        css.textContent = 'html,body,#WorldInfo{background:#181a20!important;color:#161617!important;--SmartThemeBodyColor:#161617!important;--SmartThemeBlurTintColor:#181a20!important}';
+        document.head.append(css);
+        manager.openManagerModal();
+        const dialogs = [{}, {wide:true}, {small:true}, {pinnedLayout:true}, {floating:true}, {prompt:true}]
+            .map(opts => win.createSubModal('A','<button type="button">B</button>',{...opts,stack:true}));
+        win.syncAllOpenModalsTheme();
+        const panels = Array.from(document.querySelectorAll('.wbo-modal'));
+        const dark = panels.map(el=>el.classList.contains('wbo-theme-dark') && !el.classList.contains('wbo-theme-light'));
+        const choice = document.querySelector('#wbo-mgr-show-char');
+        if (mode) {
+            const el = choice.closest('.wbo-modal');
+            el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
+            el.classList.add('wbo-theme-' + mode);
+        }
+        const track = choice.nextElementSibling;
+        const frames = [];
+        const visible = track.getBoundingClientRect().width;
+        for (const checked of [false,true]) {
+            choice.checked = checked;
+            await new Promise(resolve=>setTimeout(resolve,350));
+            const read = pseudo=> {
+                const style = getComputedStyle(track,pseudo);
+                return [style.backgroundColor,style.backgroundImage,style.content,style.filter,style.boxShadow,style.width,style.opacity];
+            };
+            frames.push([read(null),read('::before'),read('::after')]);
+        }
+        const shadows = [...new Set(Array.from(document.querySelectorAll('.wbo-group-header'),h=>getComputedStyle(h).boxShadow))];
+        return {dark,frames,visible,shadows,mobile:theme.detectMobilePickerThemeClass(),mode:win.getPanelTheme().mode, dialogs:dialogs.length};
+    }, forcedMode);
+    t.diagnostic(JSON.stringify(readings));
+    return readings;
+}
+
+test('R17 dark host decision and flat sticky headings', async t => {
+    const readings = await measurePanel(t, null);
+    assert.ok(readings.dark.length >= readings.dialogs+1 && readings.dark.every(Boolean));
+    assert.equal(readings.mobile,'wbo-theme-dark');
+    assert.equal(readings.mode,'dark');
+    assert.ok(readings.visible > 0);
+    assert.ok(readings.shadows.length);
+    for(const shadow of readings.shadows) {
+        const highlights = shadow.split(/,(?![^(]*\))/).filter(layer=>layer.includes('inset') && /rgba?\(2[4-5]\d, 2[4-5]\d, 2[4-5]\d/.test(layer));
+        assert.ok(highlights.length < 2, shadow);
+    }
+});
+
+for (const mode of ['dark','light']) test('R17 switch contrast in ' + mode, async t => {
+    const readings = await measurePanel(t, mode);
+    assert.ok(readings.visible > 0);
+    function luminance(css) {
+        assert.match(css, /^rgb\(/, 'the track and thumb must have a resolved backing');
+        const [r,g,b] = css.match(/[\d.]+/g).map(Number).map(n => n/255)
+            .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+        return .2126*r + .7152*g + .0722*b;
+    }
+    const ratios = readings.frames.map(([track, , thumb]) => {
+        assert.equal(track[1], 'none');
+        assert.notEqual(thumb[2], 'none');
+        const a = luminance(track[0]), b = luminance(thumb[0]);
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    });
+    t.diagnostic(JSON.stringify({ratios}));
+    assert.ok(ratios.every(r => r >= 3), 'switch contrast off/on must reach 3:1, got ' + ratios.join('/'));
+});

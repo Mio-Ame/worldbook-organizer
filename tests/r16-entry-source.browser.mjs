@@ -56,6 +56,12 @@ test('R16 entry grouping keeps one option and protects a dirty book across cance
         const list = document.querySelector('#weg-body');
         const row = list.querySelector('[data-weg-entry-row="0"]');
         const editor = document.querySelector('[data-weg-acc-field="comment"]');
+        const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+        let rebuilds = 0;
+        Object.defineProperty(list, 'innerHTML', { ...descriptor, set(html) {
+            rebuilds++;
+            descriptor.set.call(this, html);
+        } });
         const observer = new MutationObserver(() => {});
         observer.observe(list, { childList:true, subtree:true });
         const start = performance.now();
@@ -66,6 +72,8 @@ test('R16 entry grouping keeps one option and protects a dirty book across cance
         document.querySelector('[data-weg-footer-action="exit-batch"]').click();
         const writes = observer.takeRecords().length;
         observer.disconnect();
+        delete list.innerHTML;
+        if (rebuilds !== 0) throw new Error('batch innerHTML writes: ' + rebuilds);
         return { elapsed, writes, selected, kept:editor.isConnected && editor.value === '草稿',
             stale:list.querySelectorAll('.is-batch-selected, .weg-checkbox, [data-weg-group-batch]:checked, [data-weg-group-batch]:indeterminate').length };
     });
