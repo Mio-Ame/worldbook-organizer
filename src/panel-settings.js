@@ -678,7 +678,7 @@ function openSettingsModal() {
                             <span class="wbo-rescue-desc">开启「记忆下拉框上次滚动位置」</span>
                         </button>
                         <button type="button" class="wbo-rescue-item" data-rescue-action="foreign-bar">
-                            <span class="wbo-rescue-title">柏宝箱/美化框不显示分组</span>
+                            <span class="wbo-rescue-title">第三方下拉/美化框不显示分组</span>
                             <span class="wbo-rescue-desc">开启「美化框下拉同款分组」</span>
                         </button>
                     </div>

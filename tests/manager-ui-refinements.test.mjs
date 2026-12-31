@@ -21,8 +21,8 @@ test('fixed or equal-title diff pairs use compact role headers without duplicate
 
 test('batch import and Token occupancy stay available from the tools menu, and batch buttons fill two rows in both states', () => {
     const source = read('src/panel-manager.js');
-    assert.match(source, /class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书"[\s\S]*?<span>导入<\/span>/);
-    assert.match(source, /id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem"/);
+    assert.match(source, /class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-header-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书"[\s\S]*?<span>导入<\/span>/);
+    assert.match(source, /id="wbo-mgr-token-btn" data-header-tool="token" data-action="open-token-inspector" role="menuitem"/);
     assert.match(source, /id="wbo-mgr-tools-menu" role="menu"[\s\S]*?data-action="batch-import"[\s\S]*?data-action="open-token-inspector"/);
     assert.match(source, /class="wbo-mgr-list-tools"[\s\S]*?id="wbo-mgr-show-char"[\s\S]*?data-action="toggle-batch-mode"/);
     assert.doesNotMatch(source, /class="wbo-mgr-list-tools"[\s\S]*?data-action="batch-import"/);

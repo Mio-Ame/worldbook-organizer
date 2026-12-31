@@ -521,7 +521,7 @@ test('P0-4: config export/import round-trips all 7 missing keys and protects cus
     assert.equal(dst.foreignDropdownBar, false);
     assert.equal(dst.showForeignComboShortcut, false);
     assert.equal(dst.managerHeaderToolsCompactMigrated, true);
-    assert.deepEqual(dst.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
+    assert.deepEqual(dst.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
 
     // Legacy backup carrying managerHeaderTools without managerHeaderToolsCompactMigrated must NOT trigger reset
     const legacyBackup = JSON.stringify({
@@ -535,7 +535,7 @@ test('P0-4: config export/import round-trips all 7 missing keys and protects cus
     });
     const dstLegacy = normalizeSettings({});
     assert.equal(importConfigData(dstLegacy, legacyBackup).ok, true);
-    assert.deepEqual(dstLegacy.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
+    assert.deepEqual(dstLegacy.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
     assert.equal(dstLegacy.managerHeaderToolsCompactMigrated, true);
     assert.equal(dstLegacy.foreignDropdownBar, false);
 });

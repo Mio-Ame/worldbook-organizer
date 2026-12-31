@@ -130,7 +130,7 @@ export const _foreignGroupingStats = {
 const _foreignStates = new Map();
 
 /**
- * R18 C-3: Per-list offscreen state for BaiBai/third-party drilldown mode.
+ * R18 C-3: Per-list offscreen state for foreign/third-party drilldown mode.
  * Obeys all 6 offscreen ironclad rules:
  *  1) WeakMap<HTMLElement, OffscreenState> with allRows (origIndex), offscreenMap, offscreenSet
  *  2) Detached bucketed offscreenHolder + mutatingOffscreen guard + unknown-row vendor rebuild detection
