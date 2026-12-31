@@ -15,8 +15,8 @@ test('R17 D-2: default mainPanelFont is system and explicit descendant font/plac
     const wegCss = read('src/entry-groups/style.css');
 
     assert.doesNotMatch(baseCss, /\.wbo-modal\s+:where\(button,\s*input,\s*select,\s*textarea\)/);
-    assert.match(baseCss, /\.wbo-modal\s+button,[\s\S]*?font-family:\s*var\(--wbo-panel-font,\s*inherit\)\s*!important;/);
-    assert.match(baseCss, /\.wbo-modal\s+input::placeholder[\s\S]*?color:\s*var\(--wbo-fg-muted\)\s*!important;[\s\S]*?text-shadow:\s*none\s*!important;/);
+    assert.match(baseCss, /\.wbo-modal:not\(\.wbo-mp-popover\):not\(\.wbo-qhub-popover\)\s+button,[\s\S]*?font-family:\s*var\(--wbo-panel-font,\s*inherit\)\s*!important;/);
+    assert.match(baseCss, /\.wbo-modal:not\(\.wbo-mp-popover\):not\(\.wbo-qhub-popover\)\s+input::placeholder[\s\S]*?color:\s*var\(--wbo-fg-muted\)\s*!important;[\s\S]*?text-shadow:\s*none\s*!important;/);
 
     assert.doesNotMatch(dedupCss, /\.wbo-stitch-portal-popover\s+:where\(button,\s*input,\s*select,\s*textarea\)/);
     assert.match(dedupCss, /\.wbo-stitch-portal-popover\s+button,[\s\S]*?font-family:\s*var\(--wbo-panel-font,\s*inherit\)\s*!important;/);
@@ -55,8 +55,11 @@ test('R17 D-2: cardized legends/details, quick-hub opaque backing, and pill expa
     assert.match(listsCss, /\.wbo-bind-options\s*>\s*legend\s*\{[\s\S]*?float:\s*left;[\s\S]*?width:\s*100%;/);
     assert.match(listsCss, /\.wbo-pill-expand-btn[\s\S]*?border:\s*1px\s+solid\s+var\(--wbo-mp-pill-outline-color,\s*var\(--wbo-border-strong\)\)\s*!important;/);
 
-    assert.match(qhubCss, /\.wbo-qhub-popover\[data-wbo-palette="host"\]\.wbo-theme-light[\s\S]*?--wbo-dropdown-shell-opaque-base[\s\S]*?border-color:\s*color-mix\(in srgb,\s*var\(--wbo-fg\)\s*22%,\s*transparent\)\s*!important;/);
-    assert.match(exclCss, /\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\][\s\S]*?--wbo-dropdown-shell-opaque-base[\s\S]*?border-color:\s*color-mix\(in srgb,\s*var\(--wbo-fg\)\s*22%,\s*transparent\)\s*!important;/);
+    assert.match(qhubCss, /\.wbo-qhub-popover\[data-wbo-palette="host"\]\.wbo-theme-light\s*\{[^}]*--wbo-bg:\s*var\(--wbo-dropdown-shell-base,\s*var\(--wbo-dropdown-base,\s*#faf8f4\)\);/s);
+    assert.doesNotMatch(qhubCss, /\.wbo-qhub-popover\[data-wbo-palette="host"\]\.wbo-theme-light\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--wbo-fg\)\s*22%/s);
+    assert.match(exclCss, /\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]\s*\{[^}]*background-color:\s*var\(--wbo-dropdown-shell-base,\s*var\(--wbo-dropdown-base,\s*#f5f3ef\)\)\s*!important;/s);
+    assert.doesNotMatch(exclCss, /\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]\s*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--wbo-fg\)\s*22%/s);
+    assert.match(exclCss, /\.wbo-qhub-popover\[data-wbo-palette="host"\]\[data-wbo-qhub-opaque-fallback="1"\]\s*\{[^}]*--wbo-dropdown-shell-opaque-base/s);
     assert.match(replaceCss, /\.wbo-replace-confirm-choices\s*>\s*legend\s*\{[\s\S]*?float:\s*left;[\s\S]*?width:\s*100%;/);
     assert.match(dedupCss, /\.wbo-dedup-delete-plan\s+legend\s*\{[\s\S]*?float:\s*left;[\s\S]*?width:\s*100%;/);
     assert.match(wegCss, /\.weg-preset-result\s+details\s*\{[\s\S]*?border-radius:\s*8px;/);

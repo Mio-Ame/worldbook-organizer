@@ -18,33 +18,31 @@
 /* WHY: Host paper/glass themes often leave --SmartThemeBlurTintColor transparent; paint the
    sampled host shell color + texture directly on the Quick Hub with an opaque fallback. */
 .wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-light {
-    --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4)));
+    --wbo-bg: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4));
     --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #1f2329)));
     --wbo-surface: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
     --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
-    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4))) !important;
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4)) !important;
     background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
     background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
     background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
     background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
     background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
-    border-color: color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
     color: var(--wbo-fg) !important;
 }
 
 .wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-dark,
 .wbo-qhub-popover[data-wbo-palette="host"] {
-    --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26)));
+    --wbo-bg: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26));
     --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #e2e8f0)));
     --wbo-surface: color-mix(in srgb, var(--wbo-fg) 6%, transparent);
     --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 9%, transparent);
-    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26))) !important;
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26)) !important;
     background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
     background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
     background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
     background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
     background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
-    border-color: color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
     color: var(--wbo-fg) !important;
 }
 

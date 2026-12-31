@@ -7,10 +7,9 @@
     background-attachment: scroll !important;
 }
 .wbo-qhub-popover.is-exclusion-view[data-wbo-palette="host"] {
-    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef))) !important;
-    --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef)));
+    background-color: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef)) !important;
+    --wbo-bg: var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef));
     --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #20242a)));
-    border-color: color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
 }
 .wbo-qhub-popover[data-wbo-palette="host"][data-wbo-qhub-opaque-fallback="1"] {
     background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #f5f3ef))) !important;

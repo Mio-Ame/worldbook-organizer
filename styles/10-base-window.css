@@ -2729,10 +2729,10 @@ body.no-blur :is(
 .wbo-stitch-regex-modal {
     font-family: var(--wbo-panel-font, inherit) !important;
 }
-.wbo-modal button,
-.wbo-modal input,
-.wbo-modal select,
-.wbo-modal textarea,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) button,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) input,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) select,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) textarea,
 .wbo-theme-scope button,
 .wbo-theme-scope input,
 .wbo-theme-scope select,
@@ -2747,8 +2747,8 @@ body.no-blur :is(
 .wbo-acc-fav-popover textarea {
     font-family: var(--wbo-panel-font, inherit) !important;
 }
-.wbo-modal input::placeholder,
-.wbo-modal textarea::placeholder,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) input::placeholder,
+.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) textarea::placeholder,
 .wbo-theme-scope input::placeholder,
 .wbo-theme-scope textarea::placeholder,
 .wbo-stitch-portal-popover input::placeholder,
