@@ -141,16 +141,16 @@ test('D2: picker row hit-area, group header drag restricted to handle, and setti
         });
         openSettingsModal();
         const appearancePane = dom.doc.querySelector('[data-settings-pane="appearance"]');
-        const worldbookPane = dom.doc.querySelector('[data-settings-pane="worldbook"]');
+        const worldbookPane = dom.doc.querySelector('[data-settings-pane="dropdown"]');
         const advancedPane = dom.doc.querySelector('[data-settings-pane="advanced"]');
         assert.ok(appearancePane.children.length > 0, 'active initial tab is mounted');
-        assert.equal(worldbookPane.children.length, 0, 'inactive worldbook tab is lazy (0 children initially)');
+        assert.equal(worldbookPane.children.length, 0, 'inactive dropdown tab is lazy (0 children initially)');
         assert.equal(advancedPane.children.length, 0, 'inactive advanced tab is lazy (0 children initially)');
 
-        dom.doc.querySelector('[data-settings-tab="worldbook"]').click();
-        assert.ok(worldbookPane.children.length > 0, 'worldbook tab mounts on first click');
+        dom.doc.querySelector('[data-settings-tab="dropdown"]').click();
+        assert.ok(worldbookPane.children.length > 0, 'dropdown tab mounts on first click');
         const rememberCb = worldbookPane.querySelector('input[data-setting="rememberDropdownScroll"]');
-        assert.ok(rememberCb, 'D3 checkbox exists inside worldbook tab');
+        assert.ok(rememberCb, 'D3 checkbox exists inside dropdown tab');
         assert.equal(rememberCb.checked, true, 'D3 checkbox defaults to checked');
     } finally {
         panelWindow.bindPanelCallbacks(prevCallbacks);

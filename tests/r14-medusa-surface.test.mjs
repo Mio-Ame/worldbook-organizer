@@ -24,8 +24,8 @@ test('both cache hits reuse the opaque fallback without storing external paint i
     }
     const receivers = bar.split('\n').filter(line => line.includes('.wbo-ext-group-popover'));
     assert.equal(receivers.length, 1);
-    assert.ok(receivers[0].includes('requestedOpaqueBase || root?.matches'));
-    assert.ok(bar.includes('opaqueShellBase: requestedOpaqueBase,'));
+    assert.ok(receivers[0].includes("requestedOpaqueBase || root?.matches?.('.wbo-ext-group-popover, .wbo-mp-popover')"));
+    assert.ok(bar.includes('            opaqueShellBase,'));
     assert.match(bar, /opaqueBase: cssRgb\(shellEffectivePaint\)/);
 });
 

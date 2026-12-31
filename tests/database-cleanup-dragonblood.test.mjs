@@ -344,13 +344,14 @@ test('pure copy stops when the locked directory recheck fails instead of using c
     }
 });
 
-test('cleanup entry point stays lazy and the settings button is confined to the advanced pane', () => {
+test('cleanup entry point stays lazy and the settings button is confined to the data pane', () => {
     const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const settings = read('src/panel-settings.js');
-    const advancedStart = settings.indexOf('data-settings-pane="advanced"');
-    assert.ok(advancedStart > 0);
-    const buttonPos = settings.indexOf('data-open-db-cleanup', advancedStart);
-    assert.ok(buttonPos > advancedStart);
+    const dataStart = settings.indexOf('        data: () => `');
+    const advancedStart = settings.indexOf('        advanced: () => `');
+    assert.ok(dataStart > 0 && advancedStart > dataStart);
+    const buttonPos = settings.indexOf('data-open-db-cleanup', dataStart);
+    assert.ok(buttonPos > dataStart && buttonPos < advancedStart);
     assert.match(settings.slice(buttonPos, buttonPos + 220), />扫描并清理数据库残留条目<\/button>/);
     assert.doesNotMatch(settings, /^\s*import\s+[^;]*panel-db-cleanup/m);
     assert.match(settings, /import\('\.\/panel-db-cleanup\.js'\)/);
@@ -554,21 +555,26 @@ test('cleanup preview arrows point down when open and external-import toggle kee
 
 test('database maintenance settings use player copy and advanced cards follow the authorized order', () => {
     const settings = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
-    const start = settings.indexOf('data-settings-pane="advanced"');
+    const dataStart = settings.indexOf('        data: () => `');
+    const start = settings.indexOf('        advanced: () => `');
     const end = settings.indexOf('<div class="wbo-modal-footer wbo-pinned-footer">', start);
-    assert.ok(start > 0 && end > start);
+    assert.ok(dataStart > 0 && start > dataStart && end > start);
     const pane = settings.slice(start, end);
+    const dataPane = settings.slice(dataStart, start);
     const heads = [...pane.matchAll(/<div class="wbo-ai-section-head"><span>([^<]+)<\/span><\/div>/g)].map((match) => match[1]);
-    assert.deepEqual(heads.slice(0, 3), ['宿主选书弹窗适配', '数据库维护', '美化框下拉脚本适配']);
-    assert.ok(heads.includes('下拉框美化酒馆脚本适配'), 'conditional enhanced-script card remains available when detected');
-    assert.doesNotMatch(pane, /第三方世界书工作台|第三方 DOM|第三方自建全局下拉/);
-    assert.match(pane, /面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。/);
-    assert.doesNotMatch(pane, /仅按需扫描并清理数据库动态投影与控制项/);
+    assert.deepEqual(heads.slice(0, 3), ['宿主选书弹窗适配', '美化框下拉脚本适配', '下拉框美化酒馆脚本适配']);
+    const dataHeads = [...dataPane.matchAll(/<div class="wbo-ai-section-head"><span>([^<]+)<\/span><\/div>/g)].map((match) => match[1]);
+    assert.ok(dataHeads.includes('数据库维护'), 'database maintenance card lives in the data pane');
+    assert.doesNotMatch(pane + dataPane, /第三方世界书工作台|第三方 DOM|第三方自建全局下拉/);
+    assert.match(dataPane, /面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。/);
+    assert.doesNotMatch(dataPane, /仅按需扫描并清理数据库动态投影与控制项/);
     for (const hook of [
         'data-setting="showForeignComboShortcut"', 'data-setting="foreignDropdownBar"',
         'data-dropdown-script-settings', 'data-setting-select="enhancedScriptMode"',
-        'data-open-db-cleanup', 'data-open-db-grouping', 'data-create-db-memory',
     ]) assert.ok(pane.includes(hook), `preserves ${hook}`);
+    for (const hook of [
+        'data-open-db-cleanup', 'data-open-db-grouping', 'data-create-db-memory',
+    ]) assert.ok(dataPane.includes(hook), `preserves ${hook}`);
 
     const cleanup = readFileSync(new URL('../src/panel-db-cleanup.js', import.meta.url), 'utf8');
     assert.doesNotMatch(cleanup, /动态投影|托管标记|数据库动态条目/);
