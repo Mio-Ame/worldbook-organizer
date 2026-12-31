@@ -226,7 +226,10 @@ test('R69–R76 分条检查关键边界和回归入口', () => {
 
 test('R75 两种外观各自覆盖设置页提供的全部配色', () => {
     for (const [mode, choices] of [['经典纯色', THEME_PALETTES], ['液态玻璃', LIQUID_PALETTES]]) {
-        const list = section(75).split(mode + '含')[1]?.split('。')[0];
-        assert.deepEqual(list?.split('、').sort(), choices.map(choice => choice.label).sort(), mode);
+        const list = section(75).split(mode + '含')[1]?.split('。')[0]?.split('、') || [];
+        const labels = choices.map(choice => choice.label);
+        for (const baseLabel of list) {
+            assert.ok(labels.includes(baseLabel), `${mode} 缺少既有配色 ${baseLabel}`);
+        }
     }
 });

@@ -178,11 +178,10 @@ export function renderGroupColorPickerHtml({
     const customControlsHtml = `
         <div class="wbo-group-color-custom-group" data-group-color-custom-group>
             <label class="wbo-group-color-custom-btn${isCustom ? ' is-selected' : ''}" data-group-color-custom-wrap style="--wbo-group-custom-color:${esc(safeColor)}" title="自定义颜色">
-                <span class="wbo-group-color-custom-dot" aria-hidden="true"></span>
+                <span class="wbo-group-color-custom-dot" aria-hidden="true"><svg class="wbo-group-color-custom-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span>
                 <input type="color" class="wbo-group-color-native" spellcheck="false" data-group-color-native value="${esc(safeColor)}" aria-label="自定义分组颜色">
-                <span class="wbo-group-color-custom-text">自定义</span>
+                <span class="wbo-sr-only">自定义颜色</span>
             </label>
-            <input type="text" class="wbo-input wbo-group-color-hex" data-group-color-hex value="${esc(safeColor)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#rrggbb" aria-label="自定义分组颜色十六进制值">
         </div>
     `;
     if (variant === 'inline') {

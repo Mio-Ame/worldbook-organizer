@@ -42,12 +42,21 @@ export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
     '#5c6b7e',
 ]);
 
+export const EXTRA_CLASSIC_PALETTES = Object.freeze([
+    { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', darkBg: '#171614', accent: '#1f1e1c' },
+    { id: 'warm-blue', label: '暖纸雾蓝', lightBg: '#f6f4ef', darkBg: '#171614', accent: '#4a78a8' },
+    { id: 'porcelain-blue', label: '瓷白雾蓝', lightBg: '#f4f5f7', darkBg: '#14171c', accent: '#4a78a8' },
+]);
+
 export const LIQUID_PALETTES = Object.freeze([
     { id: 'paper', label: '素雅纸墨', lightBg: '#f2f2ef', accent: '#3a3a3d', darkBg: '#232428' },
     { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b', darkBg: '#1c4057' },
     { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f', darkBg: '#2e3540' },
     { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f', darkBg: '#1d4536' },
     { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#cc6b90', darkBg: '#7a3150' },
+    { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', accent: '#1f1e1c', darkBg: '#23211e' },
+    { id: 'warm-blue', label: '暖纸雾蓝', lightBg: '#f6f4ef', accent: '#4a78a8', darkBg: '#23211e' },
+    { id: 'porcelain-blue', label: '瓷白雾蓝', lightBg: '#f4f5f7', accent: '#4a78a8', darkBg: '#20252e' },
     { id: 'custom', label: '自定义色', lightBg: '#eff2f6', accent: DEFAULT_LIQUID_CUSTOM_ACCENT, darkBg: '#2b4766' },
     { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', accent: '#65778a', darkBg: '#394654' },
 ]);

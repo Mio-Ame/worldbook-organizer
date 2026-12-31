@@ -66,7 +66,7 @@ test('classic and glass palette preferences survive backup/import independently'
     assert.equal(restored.themePalette,'warm');
 });
 
-test('settings switches show seven classic or seven glass palettes and never overwrite the other preference', async () => {
+test('settings switches show ten classic or ten glass palettes and never overwrite the other preference', async () => {
     const dom=installMockNativeFilterDom({innerWidth:390,innerHeight:844});
     const settings=normalizeSettings({themePalette:'warm'});
     const panel=await import('../src/panel-window.js');
@@ -79,9 +79,9 @@ test('settings switches show seven classic or seven glass palettes and never ove
         // The lightweight DOM mock cannot parse comma lists inside :not().
         const matches = root.matches.bind(root);
         root.matches = selector => selector.includes('.wbo-modal:not(.wbo-mp-popover') ? true : matches(selector);
-        assert.equal([...root.querySelectorAll('[data-theme-palette]')].filter(b=>!b.hidden).length,7);
+        assert.equal([...root.querySelectorAll('[data-theme-palette]')].filter(b=>!b.hidden).length,10);
         root.querySelector('[data-ui-style="liquid"]').click(); await Promise.resolve();
-        assert.equal([...root.querySelectorAll('[data-liquid-palette]')].filter(b=>!b.hidden).length,7);
+        assert.equal([...root.querySelectorAll('[data-liquid-palette]')].filter(b=>!b.hidden).length,10);
         assert.equal([...root.querySelectorAll('[data-theme-palette]')].filter(b=>!b.hidden).length,0);
         root.querySelector('[data-liquid-palette="sage"]').click(); await Promise.resolve();
         assert.equal(settings.liquidPalette,'sage');
@@ -101,10 +101,10 @@ test('settings switches show seven classic or seven glass palettes and never ove
 
 
 test('liquid palette labels are all 4 chars and custom accent persists with strict hex validation and contrast fg', async () => {
-    assert.equal(LIQUID_PALETTES.length, 7);
+    assert.equal(LIQUID_PALETTES.length, 10);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.label),
-        ['素雅纸墨', '冰川雾蓝', '霜银曜石', '鼠尾草绿', '雾粉紫烟', '自定义色', '跟随酒馆'],
+        ['素雅纸墨', '冰川雾蓝', '霜银曜石', '鼠尾草绿', '雾粉紫烟', '暖纸墨韵', '暖纸雾蓝', '瓷白雾蓝', '自定义色', '跟随酒馆'],
     );
     assert.ok(LIQUID_PALETTES.every((p) => [...p.label].length === 4));
 

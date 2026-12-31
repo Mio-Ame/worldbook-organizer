@@ -333,7 +333,7 @@ test('10. Classic paper-ink restored (#f6f6f3 / #fcfcfb), liquid paper palette i
     // Liquid paper palette is index 0 and default for new users, without overwriting legacy saved palettes
     assert.equal(LIQUID_PALETTES[0].id, 'paper');
     assert.equal(LIQUID_PALETTES[0].label, '素雅纸墨');
-    assert.equal(LIQUID_PALETTES.length, 7);
+    assert.equal(LIQUID_PALETTES.length, 10);
     assert.equal(resolveLiquidPalette('invalid'), 'paper');
     assert.equal(DEFAULT_SETTINGS.liquidPalette, 'paper');
     assert.equal(normalizeSettings({}).liquidPalette, 'paper');

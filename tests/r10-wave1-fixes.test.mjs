@@ -732,24 +732,16 @@ test('Task 4 (#7): shared group color picker strictly validates 6-digit hex, ech
             const presetSelected = root.querySelectorAll('.is-selected').filter((el) => el !== customWrap);
             assert.equal(presetSelected.length, 0, `${variant}: no preset swatch selected for custom color`);
 
-            // Invalid hex input marks invalid without corrupting chosenColor, and blur restores valid color
-            const hexInput = root.querySelector('[data-group-color-hex]');
-            hexInput.value = '#zzzzzz';
-            hexInput.dispatchEvent({ type: 'input', bubbles: true });
-            assert.equal(api.isHexInputValid(), false);
-            assert.equal(api.getColor(), customHex);
-            assert.ok(hexInput.classList.contains('is-invalid'));
-
-            hexInput.dispatchEvent({ type: 'blur', bubbles: true });
-            assert.equal(hexInput.value, customHex);
+            // R17 D-4: bare hex input is removed; colorful + circular orb + native color picker drive custom color
+            assert.equal(root.querySelector('[data-group-color-hex]'), null, `${variant}: bare hex input removed`);
+            assert.ok(root.querySelector('.wbo-group-color-custom-icon'), `${variant}: custom + icon rendered`);
             assert.equal(api.isHexInputValid(), true);
 
-            // Native color picker updates chosenColor & hex input
+            // Native color picker updates chosenColor
             const nativeInput = root.querySelector('[data-group-color-native]');
             nativeInput.value = '#23b5a7';
             nativeInput.dispatchEvent({ type: 'input', bubbles: true });
             assert.equal(api.getColor(), '#23b5a7');
-            assert.equal(hexInput.value, '#23b5a7');
 
             // Clicking a preset swatch switches cleanly back to palette color
             const firstPreset = root.querySelector('[data-inline-group-color], .wbo-swatch[data-color]');
@@ -762,22 +754,23 @@ test('Task 4 (#7): shared group color picker strictly validates 6-digit hex, ech
     });
 });
 
-test('Task 5 (#8): liquid custom palette button has visible SVG+label affordance without altering R75 palette whitelist', () => {
+test('Task 5 (#8): liquid custom/host orbs are equal-size circles and R17 D-4 extends palettes to 10 (R75 preserved)', () => {
     const settingsJs = read('src/panel-settings.js');
     const baseCss = read('styles/10-base-window.css');
     const liquidCss = read('styles/95-ui-liquid.css');
     const coreSettingsJs = read('src/core/settings.js');
 
     assert.match(settingsJs, /wbo-liquid-orb-custom-icon/);
-    assert.match(settingsJs, /<span class="wbo-liquid-orb-custom-label">自定义色<\/span>/);
+    assert.match(settingsJs, /wbo-liquid-orb-host-icon/);
+    assert.doesNotMatch(settingsJs, /wbo-liquid-orb-custom-label/);
     assert.match(settingsJs, /data-liquid-custom-swatch/);
     assert.match(settingsJs, /data-liquid-custom-bar/);
-    assert.match(baseCss, /\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*width:\s*auto;/s);
+    assert.match(baseCss, /\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*width:\s*36px;[^}]*border-radius:\s*50%\s*!important;/s);
     assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\.is-active/);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.id),
-        ['paper', 'glacier', 'frost', 'sage', 'sakura', 'custom', 'host']
+        ['paper', 'glacier', 'frost', 'sage', 'sakura', 'warm-ink', 'warm-blue', 'porcelain-blue', 'custom', 'host']
     );
-    assert.match(coreSettingsJs, /\['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'host'\]\.includes\(merged\.themePalette\)/);
-    assert.match(coreSettingsJs, /\['paper', 'frost', 'glacier', 'sage', 'sakura', 'host', 'custom'\]\.includes\(merged\.liquidPalette\)/);
+    assert.match(coreSettingsJs, /\['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host'\]\.includes\(merged\.themePalette\)/);
+    assert.match(coreSettingsJs, /\['paper', 'frost', 'glacier', 'sage', 'sakura', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host', 'custom'\]\.includes\(merged\.liquidPalette\)/);
 });

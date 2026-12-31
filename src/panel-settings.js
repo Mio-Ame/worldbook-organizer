@@ -6,6 +6,7 @@ import {
     DEFAULT_PANEL_CORNER_STYLE,
     LIQUID_CUSTOM_ACCENT_PRESETS,
     LIQUID_MATERIAL_PRESETS,
+    EXTRA_CLASSIC_PALETTES,
     LIQUID_PALETTES,
     normalizeLiquidBlur,
     normalizeLiquidCustomAccent,
@@ -350,10 +351,16 @@ function openSettingsModal() {
                 : (found?.label || '冰川雾蓝');
         }
         const tpId = cur?.themePalette || 'classic';
-        return THEME_PALETTES.find((p) => p.id === tpId)?.label || '素雅纸墨';
+        return classicPalettes.find((p) => p.id === tpId)?.label || '素雅纸墨';
     };
 
-    const classicPaletteButtonsHtml = THEME_PALETTES.map((p) => `
+    const classicPalettes = [
+        ...THEME_PALETTES.filter((p) => p.id !== 'host'),
+        ...EXTRA_CLASSIC_PALETTES,
+        ...THEME_PALETTES.filter((p) => p.id === 'host'),
+    ];
+
+    const classicPaletteButtonsHtml = classicPalettes.map((p) => `
         <button type="button"
             class="wbo-palette-chip${(settings.themePalette || 'classic') === p.id ? ' is-active' : ''}"
             data-theme-palette="${esc(p.id)}"${isInitialLiquid ? ' hidden' : ''}>
@@ -369,15 +376,13 @@ function openSettingsModal() {
         const orbClass = `wbo-liquid-orb-btn${isActive ? ' is-active' : ''}${isCustom ? ' is-custom-orb' : ''}${isHost ? ' is-host-orb' : ''}`;
         const orbStyle = isCustom
             ? ''
-            : isHost
-                ? `background:linear-gradient(135deg, ${p.lightBg} 46%, ${p.accent} 54%)`
-                : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg || p.accent} 100%)`;
+            : `background:radial-gradient(circle at 32% 28%, ${p.lightBg} 0%, ${p.accent} 68%, ${p.darkBg || p.accent} 100%)`;
         const customIconHtml = isCustom
-            ? '<svg class="wbo-liquid-orb-custom-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
-            : '';
-        const labelHtml = isCustom
-            ? '<span class="wbo-liquid-orb-custom-label">自定义色</span>'
-            : `<span class="wbo-sr-only">${esc(p.label)}</span>`;
+            ? '<svg class="wbo-liquid-orb-custom-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+            : isHost
+                ? '<svg class="wbo-liquid-orb-host-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>'
+                : '';
+        const labelHtml = `<span class="wbo-sr-only">${esc(isCustom ? '自定义色' : p.label)}</span>`;
         return `
         <button type="button"
             class="${orbClass}"

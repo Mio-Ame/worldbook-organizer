@@ -40,14 +40,14 @@ try {
         });
         assert.equal(glassRequests.length,0,'classic sends no liquid CSS requests');
         assert.equal(await page.locator('[data-wbo-liquid-sheet]').count(),0);
-        assert.equal(await page.locator('[data-theme-palette]:visible').count(),7);
+        assert.equal(await page.locator('[data-theme-palette]:visible').count(),10);
         assert.equal(await page.locator('[data-liquid-palette]:visible').count(),0);
         for(let pass=0;pass<3;pass++){
             await page.locator('[data-ui-style="liquid"]').click();
             await page.waitForFunction(()=>[...document.querySelectorAll('[data-wbo-liquid-sheet]')].length===2 && [...document.querySelectorAll('[data-wbo-liquid-sheet]')].every(l=>l.sheet));
             const palettes = await page.locator('[data-liquid-palette]:visible').evaluateAll(nodes =>
                 nodes.map(node => node.dataset.liquidPalette).sort());
-            assert.deepEqual(palettes, ['custom', 'frost', 'glacier', 'host', 'paper', 'sage', 'sakura']);
+            assert.deepEqual(palettes, ['custom', 'frost', 'glacier', 'host', 'paper', 'porcelain-blue', 'sage', 'sakura', 'warm-blue', 'warm-ink']);
             assert.equal(await page.locator('[data-theme-palette]:visible').count(),0);
             await page.locator('[data-liquid-palette="frost"]').click();
             await page.evaluate(async()=>{await(await import('/src/workbench-styles.js')).loadWorkbenchStyles();});

@@ -164,6 +164,36 @@
     --wbo-accent: #cc6b90; --wbo-accent-fg: #fdfcfa;
     --wbo-liquid-accent-ink: #9e4367;
 }
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="warm-ink"] {
+    --wbo-bg: #171614; --wbo-surface: #23211e;
+    --wbo-fg: #f1efea; --wbo-fg-muted: #aba69d;
+    --wbo-accent: #d6d2c9; --wbo-accent-fg: #171614;
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="warm-ink"] {
+    --wbo-bg: #e8e6e0; --wbo-surface: #f6f4ef;
+    --wbo-fg: #1f1e1c; --wbo-fg-muted: #55524c;
+    --wbo-accent: #1f1e1c; --wbo-accent-fg: #f6f4ef;
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="warm-blue"] {
+    --wbo-bg: #171614; --wbo-surface: #23211e;
+    --wbo-fg: #f1efea; --wbo-fg-muted: #aba69d;
+    --wbo-accent: #82acd6; --wbo-accent-fg: #10151b;
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="warm-blue"] {
+    --wbo-bg: #e8e6e0; --wbo-surface: #f6f4ef;
+    --wbo-fg: #1f1e1c; --wbo-fg-muted: #55524c;
+    --wbo-accent: #4a78a8; --wbo-accent-fg: #faf9f6;
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="porcelain-blue"] {
+    --wbo-bg: #14171c; --wbo-surface: #20252e;
+    --wbo-fg: #eef1f6; --wbo-fg-muted: #a1aab8;
+    --wbo-accent: #80acd8; --wbo-accent-fg: #10151b;
+}
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="porcelain-blue"] {
+    --wbo-bg: #e6e8ec; --wbo-surface: #f4f5f7;
+    --wbo-fg: #1c2026; --wbo-fg-muted: #5a6270;
+    --wbo-accent: #4a78a8; --wbo-accent-fg: #fafbfd;
+}
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="host"] {
     --wbo-bg: #141517; --wbo-surface: #232528;
     --wbo-fg: #eff0f2; --wbo-fg-muted: #acb0b7;
@@ -897,44 +927,31 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb {
     background: transparent !important;
-    border: 1px solid var(--wbo-liquid-hairline) !important;
+    border: 2px solid transparent !important;
     box-shadow: none !important;
     color: var(--wbo-fg) !important;
 }
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb:hover {
-    background: var(--wbo-liquid-icon-hover) !important;
+    background: transparent !important;
 }
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb.is-active {
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 12%, var(--wbo-liquid-sticky-base)) !important;
-    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 52%, var(--wbo-liquid-hairline)) !important;
-    color: var(--wbo-liquid-seg-on-ink) !important;
-    font-weight: 600;
-    box-shadow: none !important;
-}
-.wbo-settings-font-surface.wbo-ui-liquid:not(.wbo-theme-light) .wbo-liquid-orb-btn.is-custom-orb.is-active {
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 26%, var(--wbo-liquid-sticky-base)) !important;
-    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 64%, var(--wbo-liquid-hairline)) !important;
-    color: var(--wbo-liquid-title-ink) !important;
+    background: transparent !important;
+    border-color: var(--wbo-liquid-accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 22%, transparent) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn {
-    background: var(--wbo-liquid-btn-bg) !important;
-    border-color: var(--wbo-liquid-btn-border) !important;
-    box-shadow: var(--wbo-liquid-btn-shadow) !important;
+    background: transparent !important;
+    border: 2px solid transparent !important;
+    box-shadow: none !important;
     color: var(--wbo-fg) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn:hover {
-    background: var(--wbo-liquid-btn-hover) !important;
+    background: transparent !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn.is-selected {
-    background: var(--wbo-accent-soft) !important;
-    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 52%, var(--wbo-liquid-hairline)) !important;
-    color: var(--wbo-liquid-accent-ink) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 18%, transparent) !important;
-}
-.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group-color-custom-btn.is-selected {
-    background: color-mix(in srgb, var(--wbo-liquid-accent) 24%, var(--wbo-liquid-sticky-base)) !important;
-    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 64%, var(--wbo-liquid-hairline)) !important;
-    color: var(--wbo-liquid-title-ink) !important;
+    background: transparent !important;
+    border-color: var(--wbo-liquid-accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 22%, transparent) !important;
 }
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-custom-bar {
     display: flex;

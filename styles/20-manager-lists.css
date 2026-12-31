@@ -537,25 +537,24 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    justify-content: center;
+    width: 26px;
     height: 26px;
-    padding: 0 8px 0 5px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 2px;
     margin: 0;
-    border-radius: 999px;
-    border: 1px solid var(--wbo-border-strong, var(--wbo-border));
-    background: var(--wbo-surface);
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: transparent;
     color: var(--wbo-fg);
-    font-size: 11.5px;
-    font-weight: 500;
-    line-height: 1;
     cursor: pointer;
     box-sizing: border-box;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .wbo-group-color-custom-btn:hover {
-    background: var(--wbo-surface-hover, var(--wbo-surface));
-    border-color: var(--wbo-accent);
+    transform: scale(1.06);
 }
 
 .wbo-group-color-custom-btn.is-selected {
@@ -569,12 +568,21 @@
 }
 
 .wbo-group-color-custom-dot {
-    width: 14px;
-    height: 14px;
-    flex: 0 0 14px;
+    width: 100%;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border-radius: 50%;
-    background: var(--wbo-group-custom-color, var(--wbo-accent));
-    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.22);
+    background: conic-gradient(from 0deg, #ff6b6b, #f7b731, #26de81, #45aaf2, #a55eea, #fd79a8, #ff6b6b);
+    border: 1px solid rgba(255, 255, 255, 0.65);
+    box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.5), 0 1px 4px rgba(15, 23, 42, 0.18);
+}
+
+.wbo-group-color-custom-icon {
+    color: #ffffff;
+    filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.5));
+    flex-shrink: 0;
 }
 
 .wbo-group-color-native {
