@@ -630,7 +630,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             const groupCount = groupSections.length;
             const allSections = [...listEl.querySelectorAll('.wbo-mp-sec')];
             // 只用分组头测量行高：bare 行（当前角色/已全局）会随书名与胶囊变化，量它会抖。
-            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row');
+            const firstBar = listEl.querySelector('.wbo-mp-sec-head') || listEl.querySelector('.wbo-mp-row') || listEl.querySelector('.wbo-dd-dir-row');
             const measured = Boolean(firstBar);
             // W7/X5：行高在本次打开内量一次就冻结，后续点击复用（否则首帧 39→32 会让 px 跳 6px）。
             let rowH = Math.max(28, Math.round(measured ? firstBar.getBoundingClientRect().height : 33));
@@ -697,6 +697,23 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                     contentH += h;
                     unitHeights.push(h);
                     unitIsBook.push(true);
+                }
+            }
+            if (allSections.length === 0) {
+                const backbar = listEl.querySelector('.wbo-dd-group-backbar');
+                if (backbar instanceof HTMLElement && backbar.getClientRects().length) {
+                    const h = backbar.getBoundingClientRect().height;
+                    contentH += h;
+                    unitHeights.push(h);
+                    unitIsBook.push(false);
+                }
+                for (const dirRow of listEl.querySelectorAll('.wbo-dd-dir-row')) {
+                    if (enough()) break;
+                    if (!(dirRow instanceof HTMLElement) || !dirRow.getClientRects().length) continue;
+                    const h = dirRow.getBoundingClientRect().height;
+                    contentH += h;
+                    unitHeights.push(h);
+                    unitIsBook.push(false);
                 }
             }
             contentH = Math.max(0, Math.ceil(contentH));
@@ -798,7 +815,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             if (diagEnabled) {
                 const listRect = listEl.getBoundingClientRect();
                 let lastUnitBottom = null;
-                for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head')) {
+                for (const unit of listEl.querySelectorAll('.wbo-mp-row, .wbo-mp-sec-head, .wbo-dd-dir-row')) {
                     if (!unit.getClientRects().length) continue;
                     const { top, bottom } = unit.getBoundingClientRect();
                     if (top >= listRect.bottom) break;
@@ -880,10 +897,10 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
-            if (!collapsed && isolated && _latestSettings?.dropdownGroupFilterMode !== 'external' && position()) ensureActiveMobileHeadVisible(listEl);
+            if (!collapsed && isolated && _latestSettings?.dropdownGroupFilterMode === 'inline' && position()) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
-                const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head');
+                const row = listEl.querySelector('.wbo-mp-row, .wbo-mp-sec-head, .wbo-dd-dir-row');
                 updateDropdownInstance(listEl.dataset.wboInstanceRole, {
                     cap: { ...info, N: capGroups },
                     rowGeometry: { picker: measureRowGeometry(listEl, row) },

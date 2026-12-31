@@ -43,6 +43,14 @@ import {
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
 import { bindControlTaps, createListScrollGuard, createPillRenderer, groupedPickerTargets } from './picker-controls.js';
+import {
+    DRILLDOWN_ENABLED_GROUP_ID,
+    applyDrilldownHostClasses,
+    createDrilldownController,
+    isDrilldownDropdownGroupMode,
+    renderDrilldownBackbar,
+    renderDrilldownDirectory,
+} from './drilldown-controller.js';
 import { bindDropdownPillsExpansion, fitBookLabels, installCharacterFitQueue, isDiagnosticSnapshotEnabled, syncMobileEditorCharacterRows } from './dropdown-bar.js';
 import {
     createHostWorldbookSurfaceReference,
@@ -292,6 +300,8 @@ export function attachGroupedSelectControl(
         }
         if (selectionGroup) localCollapsed[selectionGroup.id] = false;
         let searchQuery = '';
+        const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
+        const drilldownScope = role === 'global' ? 'global' : 'popup';
 
         // CRITICAL: mount inside `<dialog>` when inside SillyTavern's native Popup so we stay in top-layer!
         // Also mount inside our own floating/sub-modal overlay: a body-mounted popover sits at z-index 10020,
@@ -323,7 +333,7 @@ export function attachGroupedSelectControl(
                 ${pickerSearchHtml('wbo-pop-search', '搜索世界书 / 角色名...', '搜索世界书或角色名')}
                 ${panelRoot || bookJump ? '' : `<button type="button" class="wbo-mp-clear-selection" id="wbo-pop-clear"${getSelectedValSet().size > 0 ? '' : ' hidden'}>清空已选</button>`}
             </div>
-            <div class="wbo-mp-pills-row">
+            <div class="wbo-mp-pills-row"${drilldownMode ? ' hidden' : ''}>
                 <div class="wbo-pills-rail">
                     <div class="wbo-pills" id="wbo-pop-pills"></div>
                     <button type="button" class="wbo-pill-expand-btn" id="wbo-pop-expand" title="展开全部分组" hidden>
@@ -734,6 +744,42 @@ export function attachGroupedSelectControl(
             `;
         };
 
+        const getPopDrilldownGroupBooks = (gid, selectedSet) => {
+            if (gid === DRILLDOWN_ENABLED_GROUP_ID) {
+                const seen = new Set();
+                const out = [];
+                for (const b of [...bareBooks, ...sections.flatMap((s) => s.books)]) {
+                    if (selectedSet.has(b.value) && !seen.has(b.realName)) {
+                        seen.add(b.realName);
+                        out.push(b);
+                    }
+                }
+                return out;
+            }
+            if (gid === SPECIAL_GROUPS.PINNED) return getPinnedBooks();
+            const sec = sections.find((s) => s.id === gid);
+            return sec ? sec.books : [];
+        };
+        const buildPopDrilldownGroups = (selectedSet) => {
+            const out = [];
+            if (multiple && selectedSet.size > 0) {
+                out.push({ id: DRILLDOWN_ENABLED_GROUP_ID, name: '已启用', count: selectedSet.size, isEnabledRow: true });
+            }
+            const pinned = getPinnedBooks();
+            if (pinned.length > 0) {
+                out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinned.length });
+            }
+            for (const sec of sections) {
+                if (!sec.books?.length) continue;
+                const enabledCount = multiple ? sec.books.filter((b) => selectedSet.has(b.value)).length : 0;
+                out.push({ id: sec.id, name: sec.name, count: sec.books.length, enabledCount });
+            }
+            return out;
+        };
+        const drilldownCtrl = drilldownMode
+            ? createDrilldownController({ scope: drilldownScope, groups: buildPopDrilldownGroups(getSelectedValSet()) })
+            : null;
+
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
             characterFits?.cancel();
@@ -749,6 +795,69 @@ export function attachGroupedSelectControl(
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
             const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+            if (drilldownMode && drilldownCtrl) {
+                if (!q) drilldownCtrl.resetSearchScope();
+                const dirGroups = buildPopDrilldownGroups(selectedSet);
+                const ddState = drilldownCtrl.syncGroups(dirGroups);
+                applyDrilldownHostClasses(popover, ddState.view, Boolean(q));
+                const handleDrilldownBack = () => {
+                    if (searchQuery) {
+                        searchQuery = '';
+                        if (searchInput instanceof HTMLInputElement) searchInput.value = '';
+                    }
+                    drilldownCtrl.backToDirectory();
+                    renderList();
+                };
+                if (!q && ddState.view === 'directory') {
+                    listEl.replaceChildren();
+                    const dirEl = renderDrilldownDirectory(dirGroups, {
+                        onSelectGroup: (gid) => {
+                            drilldownCtrl.enterGroup(gid);
+                            renderList();
+                        },
+                    });
+                    listEl.appendChild(dirEl);
+                    applyPickerListCap(listEl, { isolated: false });
+                    syncCharacterFitPause();
+                    return;
+                }
+                if (ddState.view === 'group' && ddState.groupId && (!q || !ddState.searchAll)) {
+                    const grp = drilldownCtrl.getGroup(ddState.groupId);
+                    const groupBooks = getPopDrilldownGroupBooks(ddState.groupId, selectedSet);
+                    const filtered = q
+                        ? groupBooks.filter((b) => tokens.every((tok) => (b.searchableText || b.realName.toLowerCase()).includes(tok)))
+                        : groupBooks;
+                    listEl.replaceChildren();
+                    const backbar = renderDrilldownBackbar({
+                        title: grp?.name || ddState.groupId,
+                        count: filtered.length,
+                        showSearchAll: Boolean(q),
+                        searchAllActive: false,
+                        onBack: handleDrilldownBack,
+                        onSearchAll: () => {
+                            drilldownCtrl.setSearchAll(true);
+                            renderList();
+                        },
+                    });
+                    listEl.appendChild(backbar);
+                    if (filtered.length === 0) {
+                        const empty = document.createElement('div');
+                        empty.className = 'wbo-empty-hint';
+                        empty.textContent = '无匹配世界书';
+                        listEl.appendChild(empty);
+                    } else {
+                        const secWrap = document.createElement('div');
+                        secWrap.className = 'wbo-mp-sec wbo-mp-bare-sec';
+                        secWrap.innerHTML = `<div class="wbo-mp-sec-body">${rowQueue.html(filtered, (b) => renderPopRowHtml(b, selectedSet, { inlineSubtitle: Boolean(bookJump) }))}</div>`;
+                        listEl.appendChild(secWrap);
+                        rowQueue.mount();
+                    }
+                    applyPickerListCap(listEl, { isolated: true, search: Boolean(q) });
+                    syncPopCharacterRows();
+                    syncCharacterFitPause();
+                    return;
+                }
+            }
             if (bookJump) pillsEl.closest('.wbo-mp-pills-row').hidden = Boolean(q);
             if (!q && activePillId === SPECIAL_GROUPS.PINNED) {
                 const allPinned = getPinnedBooks();

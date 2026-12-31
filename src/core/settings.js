@@ -181,7 +181,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
     rememberDropdownScroll: true,
-    dropdownGroupFilterMode: 'inline', // 'inline' | 'external'
+    dropdownGroupFilterMode: 'inline', // 'inline' | 'external' | 'drilldown'
     externalGlobalGroupId: '',
     externalEditorGroupId: '',
     showNativeCharToggleBtn: true,
@@ -444,7 +444,7 @@ export function normalizeSettings(raw) {
     merged.showNativeEntrySearchBtn = merged.showNativeEntrySearchBtn !== false;
     merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
-    if (!['inline', 'external'].includes(merged.dropdownGroupFilterMode)) {
+    if (!['inline', 'external', 'drilldown'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
     }
     merged.externalGlobalGroupId = typeof merged.externalGlobalGroupId === 'string'

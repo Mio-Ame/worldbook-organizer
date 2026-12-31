@@ -21,6 +21,7 @@ import {
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 import { EDITOR_GLOBALS_GROUP_ID, _dropdownMemory, setDropdownGroupCollapsed } from './fold-state.js';
+import { isDrilldownDropdownGroupMode, matchesDrilldownGroup, readDrilldownView } from './drilldown-controller.js';
 import { bindControlTaps, createListScrollGuard } from './picker-controls.js';
 import {
     _latestClassification,
@@ -196,6 +197,33 @@ export function resolveEffectiveEditorFilterGroupId(classification = _latestClas
 export function editorSelect2Matcher(params, data) {
     const term = String(params?.term ?? '').trim();
     if (term) return customSelect2Matcher(params, data);
+
+    if (isDrilldownDropdownGroupMode(_latestSettings)) {
+        const ddState = readDrilldownView('editor');
+        if (ddState.view !== 'group' || !ddState.groupId) {
+            _lastEditorMatcherScope = SPECIAL_GROUPS.ALL;
+            return null;
+        }
+        _lastEditorMatcherScope = ddState.groupId;
+        const mounted = mountedGlobalsForRender();
+        const byName = _latestClassification?.byName;
+        if (Array.isArray(data?.children)) {
+            const matched = [];
+            for (const child of data.children) {
+                const childName = String(child?.element?.dataset?.wboRealName || child?.text || '').trim();
+                if (!childName) continue;
+                const meta = byName?.get(childName);
+                if (matchesDrilldownGroup(meta, childName, ddState.groupId, { mountedSet: mounted, globalsGroupId: EDITOR_GLOBALS_GROUP_ID })) {
+                    matched.push(child);
+                }
+            }
+            return matched.length ? { ...data, children: matched } : null;
+        }
+        const realName = String(data?.element?.dataset?.wboRealName || data?.text || '').trim();
+        if (!realName) return null;
+        const meta = byName?.get(realName);
+        return matchesDrilldownGroup(meta, realName, ddState.groupId, { mountedSet: mounted, globalsGroupId: EDITOR_GLOBALS_GROUP_ID }) ? data : null;
+    }
 
     const ctx = getMatcherQueryContext();
     if (!ctx.external) {

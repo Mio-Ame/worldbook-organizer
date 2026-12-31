@@ -104,6 +104,13 @@ import {
     resolveExternalGroupId,
     selectorVisibility,
 } from './external-group-filter.js';
+import {
+    applyDrilldownHostClasses,
+    createDrilldownController,
+    isDrilldownDropdownGroupMode,
+    renderDrilldownBackbar,
+    renderDrilldownDirectory,
+} from './drilldown-controller.js';
 
 // Reopening creates a new picker closure, but the host select survives.
 const pendingSelection = new WeakMap();
@@ -163,6 +170,7 @@ export function openMobileEditorPickerSheet() {
     let sections;
     let currentSelectedVal;
     const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
+    const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
     let activePillId, leading;
     const bareBooks = [];
     function readPickerBooks(preScannedByName = null) {
@@ -273,7 +281,7 @@ export function openMobileEditorPickerSheet() {
             ${pickerSearchHtml('wbo-mp-search', '搜索世界书...', '搜索世界书')}
             <button type="button" class="wbo-mp-clear-selection" id="wbo-mp-clear"${currentSelectedVal ? '' : ' hidden'}>清空已选</button>
         </div>
-        <div class="wbo-mp-pills-row"${externalGroupMode ? ' hidden' : ''}>
+        <div class="wbo-mp-pills-row"${(externalGroupMode || drilldownMode) ? ' hidden' : ''}>
             <div class="wbo-pills-rail">
                 <button type="button" class="wbo-pill-expand-btn" id="wbo-mp-expand" title="展开全部分组"${sections.length < 2 ? ' hidden' : ''}>
                     <i class="fa-solid fa-chevron-down"></i>
@@ -836,6 +844,28 @@ export function openMobileEditorPickerSheet() {
             stats: { sections: heads.length, collapsed, expanded: heads.length - collapsed },
         });
     };
+    const getMobileDrilldownGroupBooks = (gid) => {
+        if (gid === SPECIAL_GROUPS.PINNED) return getPinnedBooks();
+        if (gid === EDITOR_GLOBALS_GROUP_ID) return getMobileGlobalBooks();
+        const sec = sections.find((s) => s.id === gid);
+        return sec ? sec.books : [];
+    };
+    const buildMobileDrilldownGroups = () => {
+        const out = [];
+        const globals = getMobileGlobalBooks();
+        const pinned = getPinnedBooks();
+        if (globals.length >= 3) out.push({ id: EDITOR_GLOBALS_GROUP_ID, name: GLOBALS_LABEL, count: globals.length });
+        if (pinned.length > 0) out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinned.length });
+        for (const sec of sections) {
+            if (!sec.books?.length) continue;
+            out.push({ id: sec.id, name: sec.name, count: sec.books.length });
+        }
+        return out;
+    };
+    const drilldownCtrl = drilldownMode
+        ? createDrilldownController({ scope: 'editor', groups: buildMobileDrilldownGroups() })
+        : null;
+
     const renderList = ({ restore = true, opening = false } = {}) => {
         sectionBooks.clear();
         refreshPinnedOrder();
@@ -867,6 +897,69 @@ export function openMobileEditorPickerSheet() {
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+        if (drilldownMode && drilldownCtrl) {
+            if (!q) drilldownCtrl.resetSearchScope();
+            const dirGroups = buildMobileDrilldownGroups();
+            const ddState = drilldownCtrl.syncGroups(dirGroups);
+            applyDrilldownHostClasses(popover, ddState.view, Boolean(q));
+            const handleDrilldownBack = () => {
+                if (searchQuery) {
+                    searchQuery = '';
+                    if (searchInput instanceof HTMLInputElement) searchInput.value = '';
+                }
+                drilldownCtrl.backToDirectory();
+                renderList({ restore: false });
+            };
+            if (!q && ddState.view === 'directory') {
+                listEl.replaceChildren();
+                const dirEl = renderDrilldownDirectory(dirGroups, {
+                    onSelectGroup: (gid) => {
+                        drilldownCtrl.enterGroup(gid);
+                        renderList({ restore: false });
+                    },
+                });
+                listEl.appendChild(dirEl);
+                capList({ isolated: false });
+                syncCharacterFitPause();
+                return;
+            }
+            if (ddState.view === 'group' && ddState.groupId && (!q || !ddState.searchAll)) {
+                const grp = drilldownCtrl.getGroup(ddState.groupId);
+                const groupBooks = getMobileDrilldownGroupBooks(ddState.groupId);
+                const filtered = q
+                    ? groupBooks.filter((book) => tokens.every((tok) => (book.searchableText || book.realName.toLowerCase()).includes(tok)))
+                    : groupBooks;
+                rows = startRows(24);
+                listEl.replaceChildren();
+                const backbar = renderDrilldownBackbar({
+                    title: grp?.name || ddState.groupId,
+                    count: filtered.length,
+                    showSearchAll: Boolean(q),
+                    searchAllActive: false,
+                    onBack: handleDrilldownBack,
+                    onSearchAll: () => {
+                        drilldownCtrl.setSearchAll(true);
+                        renderList({ restore: false });
+                    },
+                });
+                listEl.appendChild(backbar);
+                if (filtered.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'wbo-empty-hint';
+                    empty.textContent = '无匹配世界书';
+                    listEl.appendChild(empty);
+                } else {
+                    const secWrap = document.createElement('div');
+                    secWrap.className = 'wbo-mp-sec wbo-mp-bare-sec';
+                    secWrap.innerHTML = `<div class="wbo-mp-sec-body">${rows.html(filtered, (b) => renderMpRowHtml(b, { inGlobalSection: ddState.groupId === EDITOR_GLOBALS_GROUP_ID }))}</div>`;
+                    listEl.appendChild(secWrap);
+                    rows.mount();
+                }
+                capList({ isolated: true, search: Boolean(q) });
+                syncCharacterFitPause();
+                return;
+            }
+        }
         if (q) {
             rows = startRows(24);
             // Search across every group so favorites / globals pills never come up empty.
