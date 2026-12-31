@@ -275,6 +275,7 @@ export function openMobileEditorPickerSheet() {
     popover.className = `wbo-modal wbo-mp-popover ${detectMobilePickerThemeClass()}`;
     popover.dataset.wboEditorPicker = '1';
     popover.setAttribute('data-wbo-palette', getOutsideDropdownPalette());
+    popover.setAttribute('data-wbo-mobile-dd-width', _latestSettings?.mobileDropdownWidthMode || 'full');
 
     popover.innerHTML = `
         <div class="wbo-mp-top">
@@ -414,6 +415,8 @@ export function openMobileEditorPickerSheet() {
     const onGlobalDismiss = (ev) => {
         if (!overlay.isConnected) { closePicker(); return; }
         const t = ev?.target instanceof Element ? ev.target : null;
+        const charBtn = document.getElementById('wbo-native-char-btn');
+        if (charBtn && ((t && charBtn.contains(t)) || isPointInsideElementRect(ev, charBtn))) return;
         if (t && (popover.contains(t) || triggerEl.contains(t))) return;
         if (isPointInsideElementRect(ev, triggerEl)) {
             triggerEl.dataset.wboDismissedTapAt = String(Date.now());
@@ -588,6 +591,11 @@ export function openMobileEditorPickerSheet() {
     overlay.addEventListener('wbo:popover-close', () => closePicker());
     overlay.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        const charBtn = document.getElementById('wbo-native-char-btn');
+        if (charBtn && isPointInsideElementRect(ev, charBtn)) {
+            charBtn.click();
+            return;
+        }
         if (ev.target === overlay) closePicker();
     });
 

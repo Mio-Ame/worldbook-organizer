@@ -185,6 +185,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     externalGlobalGroupId: '',
     externalEditorGroupId: '',
     showNativeCharToggleBtn: true,
+    mobileDropdownWidthMode: 'full', // 'full' | 'right' | 'center'
+    nativeCharTogglePosition: 'topbar', // 'topbar' | 'editor' | 'hidden'
     nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
@@ -447,6 +449,16 @@ export function normalizeSettings(raw) {
     if (!['inline', 'external', 'drilldown'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
     }
+    if (!['full', 'right', 'center'].includes(merged.mobileDropdownWidthMode)) {
+        merged.mobileDropdownWidthMode = DEFAULT_SETTINGS.mobileDropdownWidthMode;
+    }
+    if (raw && raw.nativeCharTogglePosition === undefined && raw.showNativeCharToggleBtn === false) {
+        merged.nativeCharTogglePosition = 'hidden';
+    }
+    if (!['topbar', 'editor', 'hidden'].includes(merged.nativeCharTogglePosition)) {
+        merged.nativeCharTogglePosition = DEFAULT_SETTINGS.nativeCharTogglePosition;
+    }
+    merged.showNativeCharToggleBtn = merged.nativeCharTogglePosition !== 'hidden';
     merged.externalGlobalGroupId = typeof merged.externalGlobalGroupId === 'string'
         ? merged.externalGlobalGroupId.trim()
         : '';

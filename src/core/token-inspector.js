@@ -1,3 +1,4 @@
+import { matchesSearchTerms } from './search-match.js';
 /**
  * Pure domain logic and lightweight in-memory snapshot store for the on-demand
  * Worldbook Token Inspector panel.
@@ -1171,9 +1172,8 @@ export function filterAndSortInspectorBooks(books, {
 
     for (const book of Array.isArray(books) ? books : []) {
         if (!book) continue;
-        const bookNameLower = String(book.name ?? '').toLowerCase();
-        const displayTitleLower = String(book.displayTitle ?? '').toLowerCase();
-        const bookMatchesQuery = !q || bookNameLower.includes(q) || displayTitleLower.includes(q);
+        const bookHaystack = `${book.name ?? ''} ${book.displayTitle ?? ''}`;
+        const bookMatchesQuery = !q || matchesSearchTerms(bookHaystack, q);
 
         const filteredEntries = [];
         for (const entry of Array.isArray(book.entries) ? book.entries : []) {
@@ -1183,8 +1183,8 @@ export function filterAndSortInspectorBooks(books, {
             const entryKey = `${book.name}\0${entry.uid}`;
             if (entry.disabled && !showDisabled && !keptSet?.has(entryKey)) continue;
             if (!bookMatchesQuery) {
-                const titleLower = String(entry.title ?? '').toLowerCase();
-                if (!titleLower.includes(q)) continue;
+                const entryHaystack = `${entry.title ?? ''} ${Array.isArray(entry.keys) ? entry.keys.join(' ') : ''}`;
+                if (!matchesSearchTerms(entryHaystack, q)) continue;
             }
             filteredEntries.push(entry);
         }

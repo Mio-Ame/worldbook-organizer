@@ -324,6 +324,7 @@ export function attachGroupedSelectControl(
         }
         if (multiple && role !== 'global') popover.dataset.wboBindingInstance = selectEl.id || 'character-extra';
         popover.setAttribute('data-wbo-palette', isPluginInternal ? 'plugin' : getOutsideDropdownPalette());
+        popover.setAttribute('data-wbo-mobile-dd-width', _latestSettings?.mobileDropdownWidthMode || 'full');
 
         const getSelectedValSet = () =>
             new Set(Array.from(selectEl.selectedOptions || []).map((o) => o.value).filter((v) => v !== ''));

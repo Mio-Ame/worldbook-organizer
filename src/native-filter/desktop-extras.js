@@ -1,3 +1,4 @@
+import { matchesSearchTerms } from '../core/search-match.js';
 /**
  * desktop extras / character-bind / standard world-info popup enhancement.
  *
@@ -234,8 +235,8 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                         groups.forEach((grp) => {
                             let visibleInGroup = 0;
                             grp.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((row) => {
-                                const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`.toLowerCase();
-                                const matched = !q || hay.includes(q);
+                                const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`;
+                                const matched = !q || matchesSearchTerms(hay, q);
                                 row.style.display = matched ? '' : 'none';
                                 if (matched) visibleInGroup++;
                             });
@@ -243,8 +244,8 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                         });
                     } else {
                         resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').forEach((row) => {
-                            const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`.toLowerCase();
-                            row.style.display = (!q || hay.includes(q)) ? '' : 'none';
+                            const hay = `${row.textContent || ''} ${row.querySelector('[data-wbo-world]')?.getAttribute('data-wbo-world') || ''}`;
+                            row.style.display = (!q || matchesSearchTerms(hay, q)) ? '' : 'none';
                         });
                     }
                 };

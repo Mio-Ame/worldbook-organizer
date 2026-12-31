@@ -176,6 +176,8 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     box.dataset.wboQuickSig = signature;
     box.innerHTML = wanted.map((key) => defs[key] || '').join('');
     headerRow.appendChild(box);
+    const existingCharSlot = headerRow.querySelector('.wbo-topbar-char-slot');
+    if (existingCharSlot instanceof HTMLElement) headerRow.insertBefore(existingCharSlot, box);
 
     const bind = (id, handler) => {
         const btn = box.querySelector(`#${id}`);
@@ -262,8 +264,14 @@ function bindCharacterShortcut(btn, external) {
 function yieldCharacterButton(trigger) {
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     disconnectNativeCharBtnWidthObserver();
+    const settings = _callbacks?.getState()?.settings;
+    const pos = getCharTogglePosition(settings);
+    if (trigger instanceof HTMLElement && (pos === 'topbar' || pos === 'hidden')) {
+        const slot = ensureTopbarCharSlot();
+        if (slot && trigger.parentElement !== slot) slot.appendChild(trigger);
+    }
     if (trigger instanceof HTMLElement) scheduleNativeCharBtnWidthSync(trigger);
-    if (_callbacks?.getState().settings.showNativeCharToggleBtn !== false) bindCharacterShortcut(trigger, true);
+    if (pos !== 'hidden') bindCharacterShortcut(trigger, true);
     else clearCharacterShortcut();
 }
 
@@ -276,39 +284,74 @@ bindExternalEditorActions({
     restore: syncNativeQuickActionsUi,
 });
 
-function ensureHeaderBar() {
+function ensureTopbarCharSlot() {
+    const wiDrawer = document.getElementById('WorldInfo');
+    const pinDiv = document.getElementById('WI_panel_pin_div');
+    const headerRow = pinDiv?.parentElement || wiDrawer?.querySelector(':scope > .flex-container');
+    if (!headerRow) return null;
+    let slot = headerRow.querySelector('.wbo-topbar-char-slot');
+    if (!(slot instanceof HTMLElement)) {
+        slot = document.createElement('div');
+        slot.className = 'wbo-topbar-char-slot';
+    }
+    const quickBox = document.getElementById(WI_QUICK_ACTIONS_ID);
+    if (quickBox && quickBox.parentElement === headerRow) {
+        if (slot.parentElement !== headerRow || slot.nextElementSibling !== quickBox) {
+            headerRow.insertBefore(slot, quickBox);
+        }
+    } else if (slot.parentElement !== headerRow) {
+        headerRow.appendChild(slot);
+    }
+    return slot;
+}
+
+function getCharTogglePosition(settings) {
+    const pos = settings?.nativeCharTogglePosition;
+    if (pos === 'topbar' || pos === 'editor' || pos === 'hidden') return pos;
+    return settings?.showNativeCharToggleBtn === false ? 'hidden' : 'topbar';
+}
+
+function ensureHeaderBar(position = 'topbar') {
     ensureWandMenuEntry();
 
     // Remove any legacy standalone row from earlier versions
     document.getElementById('wbo-header-bar')?.remove();
 
+    let targetHost = null;
+    let insertBeforeNode = null;
+    if (position === 'topbar') {
+        targetHost = ensureTopbarCharSlot();
+    }
+    if (!targetHost) {
+        const importBtn = document.getElementById('world_import_button');
+        const editorSelect = document.getElementById('world_editor_select');
+        targetHost = importBtn?.parentElement || editorSelect?.closest?.('.flex-container') || editorSelect?.parentElement;
+        if (importBtn && importBtn.parentElement === targetHost) insertBeforeNode = importBtn;
+    }
+    if (!targetHost) return null;
+
     let btn = document.getElementById(CHAR_TOGGLE_BTN_ID);
-    if (btn) {
-        if (btn.dataset.wboWidthSynced !== '1') syncNativeCharBtnWidth(btn);
-        return btn;
+    if (!btn) {
+        // Blend seamlessly into SillyTavern's native toolbar row (0 extra rows)
+        btn = document.createElement('div');
+        btn.id = CHAR_TOGGLE_BTN_ID;
+        btn.className = 'menu_button fa-solid fa-fw fa-user-slash wbo-native-toolbar-btn wbo-native-char-btn';
+        btn.tabIndex = 0;
+        btn.setAttribute('role', 'button');
+        btn.title = '角色书已隐藏，点击显示（右键或长按可自定义排除分组）';
+        bindCharacterShortcut(btn, false);
     }
 
-    const importBtn = document.getElementById('world_import_button');
-    const editorSelect = document.getElementById('world_editor_select');
-    const editorRow = importBtn?.parentElement || editorSelect?.closest?.('.flex-container') || editorSelect?.parentElement;
-    if (!editorRow) return null;
-
-    // Blend seamlessly into SillyTavern's native `#world_popup` toolbar row (0 extra rows, exact sibling width!)
-    btn = document.createElement('div');
-    btn.id = CHAR_TOGGLE_BTN_ID;
-    btn.className = 'menu_button fa-solid fa-fw fa-user-slash wbo-native-toolbar-btn wbo-native-char-btn';
-    btn.tabIndex = 0;
-    btn.setAttribute('role', 'button');
-    btn.title = '角色书已隐藏，点击显示（右键或长按可自定义排除分组）';
-
-    if (importBtn && importBtn.parentElement === editorRow) {
-        editorRow.insertBefore(btn, importBtn);
-    } else {
-        editorRow.appendChild(btn);
+    if (btn.parentElement !== targetHost) {
+        if (insertBeforeNode && insertBeforeNode.parentElement === targetHost) {
+            targetHost.insertBefore(btn, insertBeforeNode);
+        } else {
+            targetHost.appendChild(btn);
+        }
+        scheduleNativeCharBtnWidthSync(btn);
+    } else if (btn.dataset.wboWidthSynced !== '1') {
+        syncNativeCharBtnWidth(btn);
     }
-    scheduleNativeCharBtnWidthSync(btn);
-
-    bindCharacterShortcut(btn, false);
     return btn;
 }
 
@@ -381,8 +424,8 @@ function syncNativeQuickActionsUi() {
     // WHY: Hand off only after a connected external trigger has taken the original slot.
     const external = document.getElementById('wbo-ext-editor-group-trigger');
     if (external?.isConnected) return yieldCharacterButton(external);
-    const wantCharBtn = settings.showNativeCharToggleBtn !== false;
-    if (!wantCharBtn) {
+    const charPos = getCharTogglePosition(settings);
+    if (charPos === 'hidden') {
         clearCharacterShortcut();
         // 同上：关掉就拆节点，不靠 hidden。
         document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
@@ -390,7 +433,7 @@ function syncNativeQuickActionsUi() {
         _charBtnWidthObserver = null;
         return;
     }
-    const showCharBtn = ensureHeaderBar();
+    const showCharBtn = ensureHeaderBar(charPos);
     if (showCharBtn) {
         // 图标口径与下拉框一致：只要任一排除列表还挡着「角色世界书」，就是"隐藏"态的划掉小人。
         const shown = Boolean(settings.showCharBooks) && !isCharBooksExcluded(settings);

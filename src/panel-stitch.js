@@ -1,3 +1,4 @@
+import { matchesSearchTerms } from './core/search-match.js';
 import { readBookDrag, endBookDrag } from './book-drag-session.js';
 import { renderTriggerModeSegmented, syncSegmentedTracks, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
@@ -1785,11 +1786,8 @@ function scheduleDeferredSyntaxScan() {
             if (onlyEnabled && (item.disabled === true || item.disable === true)) return false;
             if (statusFilter !== 'all' && item.stitchStatus !== statusFilter) return false;
             if (!needle) return true;
-            const title = String(item.title || '').toLowerCase();
-            const keys = Array.isArray(item.keys) ? item.keys.join(' ').toLowerCase() : '';
-            const content = String(item.content || '').toLowerCase();
-            const sourceName = String(item.sourceName || '').toLowerCase();
-            return title.includes(needle) || keys.includes(needle) || content.includes(needle) || sourceName.includes(needle);
+            const haystack = `${item.title || ''} ${Array.isArray(item.keys) ? item.keys.join(' ') : ''} ${item.content || ''} ${item.sourceName || ''}`;
+            return matchesSearchTerms(haystack, needle);
         });
     }
 
@@ -7748,7 +7746,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             const filterFavGroups = () => {
                 const needle = String(newGroupInput.value ?? '').trim().toLowerCase();
                 pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
-                    btn.hidden = Boolean(needle) && !String(btn.textContent ?? '').toLowerCase().includes(needle);
+                    btn.hidden = Boolean(needle) && !matchesSearchTerms(btn.textContent ?? '', needle);
                 });
             };
             newGroupInput.addEventListener('compositionstart', () => { favComposing = true; });
@@ -7822,7 +7820,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 if (!listEl) return;
                 const needle = String(inp.value ?? '').trim().toLowerCase();
                 const filtered = needle
-                    ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle) || presetLabel(n).toLowerCase().includes(needle))
+                    ? state.presetNames.filter((n) => matchesSearchTerms(`${n} ${presetLabel(n)}`, needle))
                     : state.presetNames;
                 const curTarget = side === 'left' ? state.leftTarget : state.rightTarget;
                 const curKind = side === 'left' ? state.leftKind : state.rightKind;
@@ -9095,7 +9093,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const selectedVal = loadedKind === 'preset' ? targetName : '';
                 const needle = String(state.presetPickerQuery ?? '').trim().toLowerCase();
                 const filteredPresets = needle
-                    ? state.presetNames.filter((n) => String(n).toLowerCase().includes(needle) || presetLabel(n).toLowerCase().includes(needle))
+                    ? state.presetNames.filter((n) => matchesSearchTerms(`${n} ${presetLabel(n)}`, needle))
                     : state.presetNames;
 
                 const pop = document.createElement('div');
@@ -9139,7 +9137,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         if (!listEl) return;
                         const q = String(popSearchInp.value ?? '').trim().toLowerCase();
                         const nextList = q
-                            ? state.presetNames.filter((n) => String(n).toLowerCase().includes(q) || presetLabel(n).toLowerCase().includes(q))
+                            ? state.presetNames.filter((n) => matchesSearchTerms(`${n} ${presetLabel(n)}`, q))
                             : state.presetNames;
                         listEl.innerHTML = nextList.length === 0
                             ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
