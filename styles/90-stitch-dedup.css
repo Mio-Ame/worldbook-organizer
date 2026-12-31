@@ -4139,31 +4139,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex-shrink: 0;
 }
 
-/* Per-column independent entry picker */
-.wbo-diffview-col-pick-wrap {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    max-width: 196px;
-    flex-shrink: 1;
-}
-
-.wbo-diffview-col-pick {
-    -webkit-appearance: none !important;
-    appearance: none !important;
-    width: auto !important;
-    max-width: 196px;
-    min-width: 88px !important;
-    height: 22px !important;
-    min-height: 22px !important;
-    padding: 0 22px 0 7px !important;
-    font-size: 11.5px !important;
-    border-radius: 6px !important;
-    background: var(--wbo-st-card-on, #FCFCFB) !important;
-    border: 1px solid var(--wbo-st-border, #D8DCD6) !important;
-    color: var(--wbo-st-fg, #181A1F) !important;
-    cursor: pointer;
-}
+/* Per-column independent entry picker consolidated in styles/93-compare-editor.css */
 
 .wbo-diffview-col-pick-chev {
     position: absolute;

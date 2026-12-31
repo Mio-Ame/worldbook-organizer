@@ -24,9 +24,10 @@
     --wbo-z-base: 1;
     --wbo-z-sticky: 10;
     --wbo-z-floating: 40;
-    --wbo-z-popover: 10010;
-    --wbo-z-modal: 10200;
-    --wbo-z-toast: 10400;
+    --wbo-z-modal: 10010;
+    --wbo-z-popover: 100100;
+    --wbo-z-confirm: 100200;
+    --wbo-z-toast: 100300;
     --wbo-fs-lg: 15px;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
@@ -5992,4 +5993,23 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 .wbo-more-action-row.is-hidden-action {
     text-decoration: line-through;
     opacity: 0.55;
+}
+/* R18 D-3 (P1-4.4): tighten .wbo-mp-popover[data-wbo-palette="host"] degradation guards */
+@media (prefers-reduced-transparency: reduce) {
+    .wbo-mp-popover[data-wbo-palette="host"] {
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
+        background-image: none !important;
+    }
+}
+
+body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
+}
+
+@supports (-webkit-touch-callout: none) {
+    .wbo-mp-popover[data-wbo-palette="host"] {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
+    }
 }

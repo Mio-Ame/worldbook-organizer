@@ -9,6 +9,8 @@ let pageSizeShell = null;
 let pageSizeShellHadClass = false;
 let searchControlsHost = null;
 let searchControlsHostHadClass = false;
+let paginationControlsHost = null;
+let paginationControlsHostHadClass = false;
 let pageHeightOwner = null;
 let pageHeightOriginal = null;
 
@@ -48,6 +50,14 @@ function setSearchControlsHost(host) {
     searchControlsHost = host;
     searchControlsHostHadClass = host?.classList.contains('weg-search-with-controls') || false;
     host?.classList.add('weg-search-with-controls');
+}
+
+function setPaginationControlsHost(pagination) {
+    if (paginationControlsHost === pagination) return;
+    if (paginationControlsHost && !paginationControlsHostHadClass) paginationControlsHost.classList.remove('weg-has-native-controls');
+    paginationControlsHost = pagination;
+    paginationControlsHostHadClass = pagination?.classList.contains('weg-has-native-controls') || false;
+    pagination?.classList.add('weg-has-native-controls');
 }
 
 function stopEntryObserver() {
@@ -106,6 +116,7 @@ export function syncNativeEntryPoint(actions) {
         stopEntryObserver();
         setPageSizeShell(null);
         setSearchControlsHost(null);
+        setPaginationControlsHost(null);
         setPageHeight(null);
         controls?.remove();
         return;
@@ -114,6 +125,7 @@ export function syncNativeEntryPoint(actions) {
     if (!anchor || !getCurrentEditorWorldName()) {
         setPageSizeShell(null);
         setSearchControlsHost(null);
+        setPaginationControlsHost(null);
         setPageHeight(null);
         controls?.remove();
         return;
@@ -126,6 +138,7 @@ export function syncNativeEntryPoint(actions) {
     if (pagination && !sizeShell) {
         setPageSizeShell(null);
         setSearchControlsHost(null);
+        setPaginationControlsHost(null);
         setPageHeight(null);
         controls?.remove();
         return;
@@ -189,6 +202,7 @@ export function syncNativeEntryPoint(actions) {
         if (before.previousElementSibling !== controls) before.before(controls);
     }
     setSearchControlsHost(pagination?.parentElement || null);
+    setPaginationControlsHost(pagination || null);
 }
 
 export function removeNativeEntryPoint() {
@@ -196,6 +210,7 @@ export function removeNativeEntryPoint() {
     stopEntryObserver();
     setPageSizeShell(null);
     setSearchControlsHost(null);
+    setPaginationControlsHost(null);
     setPageHeight(null);
     document.getElementById(CONTROLS_ID)?.remove();
 }

@@ -129,3 +129,18 @@
         }
     }
 }
+/* R18 D-3 (P1-4.4): reduced-transparency & body.no-blur opaque guard for host popovers */
+@media (prefers-reduced-transparency: reduce) {
+    html body .wbo-qhub-popover[data-wbo-palette="host"],
+    html body .wbo-qhub-popover.is-exclusion-view[data-wbo-palette="host"],
+    html body .wbo-mp-popover[data-wbo-palette="host"] {
+        background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base))) !important;
+        background-image: none !important;
+    }
+}
+
+body.no-blur .wbo-qhub-popover[data-wbo-palette="host"],
+body.no-blur .wbo-qhub-popover.is-exclusion-view[data-wbo-palette="host"],
+body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base))) !important;
+}

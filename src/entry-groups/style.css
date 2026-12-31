@@ -41,7 +41,6 @@
 .weg-floating-menu {
     box-sizing: border-box;
     color: var(--weg-fg);
-    font-family: inherit;
 }
 
 .weg-modal.weg-theme-light,

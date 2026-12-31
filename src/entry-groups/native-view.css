@@ -214,12 +214,12 @@
 }
 
 /* WHY: Scope width changes to the borrowed toolbar so host select height, padding and line-height stay untouched. */
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer {
+#world_info_pagination.weg-has-native-controls .paginationjs-size-changer {
     flex: 0 0 auto !important;
     min-inline-size: max-content !important;
 }
 
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-size-changer > select {
+#world_info_pagination.weg-has-native-controls .paginationjs-size-changer > select {
     flex: 0 0 auto !important;
     width: max-content !important;
     inline-size: max-content !important;
@@ -234,25 +234,25 @@
 }
 
 /* Keep the pagination shrinkable only while the borrowed entry controls are mounted. */
-#world_info_pagination:has(#weg-native-entry-controls) {
+#world_info_pagination.weg-has-native-controls {
     flex: 0 1 max-content !important;
     min-inline-size: 0 !important;
     max-inline-size: 100%;
 }
 
-#world_info_pagination:has(#weg-native-entry-controls) > .paginationjs {
+#world_info_pagination.weg-has-native-controls > .paginationjs {
     min-inline-size: 0;
     max-inline-size: 100%;
 }
 
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+#world_info_pagination.weg-has-native-controls .paginationjs-pages {
     flex: 1 1 5em !important;
     min-inline-size: 0 !important;
     min-block-size: var(--weg-native-page-height, 28px);
 }
 
 /* WHY: Keep host pagination arrows in the same hit-height as its untouched native page-size select. */
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
+#world_info_pagination.weg-has-native-controls .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -262,7 +262,7 @@
     max-block-size: var(--weg-native-page-height, 28px);
 }
 
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) > a {
+#world_info_pagination.weg-has-native-controls .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) > a {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -275,28 +275,28 @@
     max-inline-size: 100%;
 }
 
-#world_info_pagination:has(#weg-native-entry-controls) .paginationjs-nav {
+#world_info_pagination.weg-has-native-controls .paginationjs-nav {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 @media (min-width: 1024px) {
-    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search {
+    #WorldInfo .flex-container.alignitemscenter.weg-search-with-controls > #world_info_search {
         flex: 0 1 120px !important;
         inline-size: 120px !important;
         min-inline-size: 90px !important;
         max-inline-size: 120px !important;
     }
 
-    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_sort_order {
+    #WorldInfo .flex-container.alignitemscenter.weg-search-with-controls > #world_info_sort_order {
         flex: 0 0 auto !important;
         inline-size: auto !important;
         min-inline-size: 0 !important;
         max-inline-size: 105px !important;
     }
 
-    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+    #world_info_pagination.weg-has-native-controls .paginationjs-pages {
         inline-size: auto !important;
         width: auto !important;
     }
@@ -304,26 +304,26 @@
 }
 
 @media (max-width: 680px) {
-    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search,
-    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_sort_order {
+    #WorldInfo .flex-container.alignitemscenter.weg-search-with-controls > #world_info_search,
+    #WorldInfo .flex-container.alignitemscenter.weg-search-with-controls > #world_info_sort_order {
         flex: 1 1 6em !important;
         inline-size: auto !important;
         min-inline-size: 0 !important;
         max-inline-size: 100%;
     }
 
-    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+    #world_info_pagination.weg-has-native-controls .paginationjs-pages {
         gap: 2px !important;
     }
 
-    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
+    #world_info_pagination.weg-has-native-controls .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
         flex: 0 0 22px;
         inline-size: 22px;
         min-inline-size: 22px;
         max-inline-size: 22px;
     }
 
-    #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-nav {
+    #world_info_pagination.weg-has-native-controls .paginationjs-nav {
         flex: 0 1 auto;
         font-size: 10px;
     }
@@ -333,11 +333,11 @@
     /* WHY: narrow & large phones (360-440px) leave ~340-390px inside the drawer; keep compact
        17px arrows, tight 4px gaps, and compact button widths through 480px so the page-size +
        entry controls stay on one row beside the pager instead of wrapping into an orphan line at 421-440px. */
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages {
         gap: 1px !important;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages :is(.paginationjs-first, .paginationjs-prev, .paginationjs-next, .paginationjs-last) {
         flex: 0 0 17px;
         inline-size: 17px;
         min-inline-size: 17px;
@@ -911,7 +911,7 @@
 }
 
 @media (min-width: 980px) {
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) {
+    #WorldInfo #world_info_pagination.weg-has-native-controls {
         flex: 0 0 auto !important;
         min-width: max-content !important;
         min-inline-size: max-content !important;
@@ -922,8 +922,8 @@
         gap: 4px;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages ul,
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) :is(.paginationjs, .paginationjs-nav, .paginationjs-pages, .paginationjs-size-changer, .weg-native-page-size) {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages ul,
+    #WorldInfo #world_info_pagination.weg-has-native-controls :is(.paginationjs, .paginationjs-nav, .paginationjs-pages, .paginationjs-size-changer, .weg-native-page-size) {
         flex: 0 0 auto !important;
         min-width: max-content !important;
         min-inline-size: max-content !important;
@@ -935,22 +935,22 @@
         gap: 4px;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages ul {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages ul {
         padding: 0;
         list-style: none;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages li {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages li {
         flex: 0 0 auto;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .paginationjs-pages li > a {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .paginationjs-pages li > a {
         padding-inline: 5px;
         min-width: 24px;
         box-sizing: border-box;
     }
 
-    #WorldInfo #world_info_pagination:has(#weg-native-entry-controls) .weg-native-page-size select {
+    #WorldInfo #world_info_pagination.weg-has-native-controls .weg-native-page-size select {
         flex: 0 0 auto !important;
         padding-inline: 5px !important;
         width: auto !important;

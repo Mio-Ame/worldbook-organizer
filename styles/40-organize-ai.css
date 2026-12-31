@@ -409,7 +409,7 @@ details[open] > summary .wbo-details-chev {
     background: var(--wbo-accent-soft);
 }
 
-.wbo-book-row:has(.wbo-batch-check) .wbo-book-chev {
+.is-batch-mode .wbo-book-row .wbo-book-chev {
     display: none;
 }
 
