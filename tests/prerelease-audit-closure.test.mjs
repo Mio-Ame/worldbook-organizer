@@ -112,7 +112,7 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
     assert.match(css95, /--wbo-liquid-card-bg:\s*var\(--wbo-surface,\s*#f9f9f9\);/);
     assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(28,25,23,0\.085\);/);
     assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,0\.85\);/);
-    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.10\);/);
+    assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.07\);/);
     assert.match(css95, /color-mix\(in srgb, var\(--wbo-group-accent, var\(--wbo-liquid-accent\)\) 30%, var\(--wbo-liquid-card-border\)\)/);
     assert.match(css95, /--wbo-liquid-title-ink:\s*#1f1e1c;/);
     assert.match(css95, /--wbo-liquid-icon-ink:\s*rgba\(31,30,28,0\.72\);/);

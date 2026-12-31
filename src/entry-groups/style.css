@@ -1298,15 +1298,15 @@
     left: 50%;
     width: 12px;
     height: 12px;
-    background-color: var(--wbo-accent-fg, Canvas);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    background-color: var(--wbo-check-ink, #f6f4ef);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.5' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.5' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
     transform: translate(-50%, -50%) scale(0);
     transition: transform 0.12s ease;
 }
 .weg-modal input[type="checkbox"]:not([hidden]):checked {
-    border-color: var(--wbo-check-on, color-mix(in srgb, var(--weg-fg) 62%, var(--weg-bg-base))) !important;
-    background: var(--wbo-check-on, color-mix(in srgb, var(--weg-fg) 62%, var(--weg-bg-base))) !important;
+    border-color: var(--weg-check-on, var(--wbo-check-on, color-mix(in srgb, var(--weg-fg) 62%, var(--weg-bg-base)))) !important;
+    background: var(--weg-check-on, var(--wbo-check-on, color-mix(in srgb, var(--weg-fg) 62%, var(--weg-bg-base)))) !important;
     box-shadow: none !important;
 }
 .weg-modal input[type="checkbox"]:not([hidden]):checked::after {
@@ -1783,6 +1783,28 @@
     cursor: pointer;
 }
 
+/* R17 D-3: Zero-DOM batch mode pure-CSS pseudo-checkboxes */
+.is-batch-mode .weg-entry-row::before {
+    content: '';
+    flex: 0 0 17px;
+    width: 17px;
+    height: 17px;
+    border-radius: 5px;
+    border: 1.5px solid var(--wbo-check-border, var(--weg-border-strong, var(--weg-border)));
+    background: transparent;
+    box-sizing: border-box;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.is-batch-mode .weg-entry-row.is-batch-selected::before {
+    background-color: var(--weg-check-on, var(--wbo-check-on, var(--weg-accent, #5e5d58)));
+    border-color: var(--weg-check-on, var(--wbo-check-on, var(--weg-accent, #5e5d58)));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.5' stroke='%23f6f4ef' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 12px 12px;
+}
+
 .weg-entry-row.is-selected {
     background-color: var(--weg-surface-base, var(--weg-surface));
     background-image: linear-gradient(var(--weg-accent-soft), var(--weg-accent-soft)),
@@ -2011,10 +2033,12 @@
     opacity: 1;
 }
 
-.weg-pin-btn:hover {
-    background: var(--weg-surface-active);
-    border-color: var(--weg-border);
-    color: var(--weg-fg);
+@media (hover: hover) and (pointer: fine) {
+    .weg-pin-btn:hover {
+        background: var(--weg-surface-active);
+        border-color: var(--weg-border);
+        color: var(--weg-fg);
+    }
 }
 
 .weg-pin-btn.is-pinned {
