@@ -2112,92 +2112,68 @@ export async function fetchWorldInfoUncached(worldName, { signal, bypassInFlight
 /**
  * Low-memory, streaming cross-worldbook entry search designed for large libraries
  * (including mobile WKWebView / TauriTavern iOS):
- * - Bypasses `worldInfoCache` so peak RAM stays ~2 books regardless of library size.
- * - Yields between small batches (`concurrency = 2`) so UI & Stop button stay responsive.
+ * - Bypasses `worldInfoCache` so each worker holds at most one raw book.
+ * - Yields every 8 books or 16ms so UI & Stop button stay responsive.
  * - Emits matches incrementally per book as soon as found.
  *
  * @param {object} params
  * @param {string[]} params.worldNames
  * @param {(payload: any, worldName: string) => { hits: any[], totalMatchesInBook: number }} params.matcher
- * @param {number} [params.concurrency=2]
- * @param {number} [params.yieldMs=12]
- * @param {number} [params.maxTotalHits=150]
+ * @param {number} [params.concurrency=4]
  * @param {{ cancelled: boolean }} [params.signal]
  * @param {(result: { worldName: string, hits: any[], totalMatchesInBook: number }) => void} [params.onBookResult]
  * @param {(info: { done: number, total: number, hitCount: number, matchedBooks: number, currentName: string }) => void} [params.onProgress]
  * @returns {Promise<{ done: number, total: number, hitCount: number, matchedBooks: number, cancelled: boolean, capped: boolean }>}
  */
 export async function searchWorldbookEntriesStream({
-    worldNames = [],
-    matcher,
-    concurrency = 2,
-    yieldMs = 12,
-    maxTotalHits = 150,
-    signal = { cancelled: false },
-    onBookResult,
-    onProgress,
+    worldNames = [], matcher, concurrency = 4, signal, onBookResult, onProgress, cache,
+    readBook = fetchWorldInfoUncached,
 }) {
     const list = Array.isArray(worldNames) ? worldNames : [];
     const total = list.length;
-    const step = isLowMemMobile() ? 1 : Math.max(1, Math.min(4, Number(concurrency) || 2));
+    const workers = Math.max(1, Math.min(isLowMemMobile() ? 3 : 4, Math.trunc(concurrency) || 4));
     const abortSignal = signal?.abortSignal
         || (typeof AbortSignal !== 'undefined' && signal instanceof AbortSignal ? signal : undefined);
-    let done = 0;
-    let hitCount = 0;
-    let matchedBooks = 0;
-    let capped = false;
-
-    for (let i = 0; i < total; i += step) {
-        if (signal?.cancelled) {
-            return { done, total, hitCount, matchedBooks, cancelled: true, capped };
-        }
-        if (hitCount >= maxTotalHits) {
-            capped = true;
-            break;
-        }
-
-        const batch = list.slice(i, i + step);
-        await Promise.all(
-            batch.map(async (worldName) => {
-                if (signal?.cancelled || hitCount >= maxTotalHits) return;
-                let payload = await fetchWorldInfoUncached(
-                    worldName,
-                    abortSignal ? { signal: abortSignal, bypassInFlight: true } : undefined,
-                );
-                done += 1;
-                if (signal?.cancelled) {
-                    payload = null;
-                    return;
+    const stopped = () => Boolean(signal?.cancelled || abortSignal?.aborted);
+    let done = 0, hitCount = 0, matchedBooks = 0, cursor = 0;
+    let yieldedAt = Date.now(), yieldedDone = 0, pause = null;
+    async function worker() {
+        while (cursor < total && !stopped()) {
+            const worldName = list[cursor++];
+            let payload;
+            try {
+                const cached = cache?.get(worldName);
+                payload = cached ?? await readBook(worldName,
+                    abortSignal ? { signal: abortSignal, bypassInFlight: true } : undefined);
+                if (stopped()) return;
+                const result = payload && matcher(payload, worldName);
+                if (result?.hits?.length) {
+                    if (!cached) cache?.set(worldName, payload);
+                    hitCount += result.hits.length;
+                    matchedBooks++;
+                    onBookResult?.({ worldName, hits: result.hits, totalMatchesInBook: result.totalMatchesInBook || result.hits.length });
                 }
-                if (payload) {
-                    const res = matcher(payload, worldName);
-                    // Release reference immediately so GC can reclaim full JSON before next batch
-                    payload = null;
-                    if (res && Array.isArray(res.hits) && res.hits.length > 0) {
-                        const remaining = Math.max(0, maxTotalHits - hitCount);
-                        if (remaining > 0) {
-                            const kept = res.hits.slice(0, remaining);
-                            hitCount += kept.length;
-                            matchedBooks += 1;
-                            onBookResult?.({
-                                worldName,
-                                hits: kept,
-                                totalMatchesInBook: res.totalMatchesInBook || kept.length,
-                            });
-                            if (hitCount >= maxTotalHits) capped = true;
-                        }
-                    }
-                }
-                onProgress?.({ done, total, hitCount, matchedBooks, currentName: worldName });
-            }),
-        );
-
-        if (yieldMs > 0 && i + step < total && !signal?.cancelled && !capped) {
-            await new Promise((resolve) => setTimeout(resolve, yieldMs));
+            } catch (error) {
+                if (!stopped()) throw error;
+                return;
+            } finally {
+                payload = null;
+            }
+            done++;
+            onProgress?.({ done, total, hitCount, matchedBooks, currentName: worldName });
+            // WHY: Share one yield across workers instead of sleeping after every mobile request.
+            if (!pause && (done - yieldedDone >= 8 || Date.now() - yieldedAt >= 16)) {
+                pause = new Promise(resolve => setTimeout(resolve, 0)).then(() => {
+                    yieldedAt = Date.now();
+                    yieldedDone = done;
+                    pause = null;
+                });
+            }
+            if (pause) await pause;
         }
     }
-
-    return { done, total, hitCount, matchedBooks, cancelled: Boolean(signal?.cancelled), capped };
+    await Promise.all(Array.from({ length: Math.min(workers, total) }, worker));
+    return { done, total, hitCount, matchedBooks, cancelled: stopped(), capped: false };
 }
 
 /**

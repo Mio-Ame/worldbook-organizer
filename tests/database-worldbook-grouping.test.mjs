@@ -79,9 +79,11 @@ test('dedicated scan excludes primary worldbooks and already manually grouped bo
         charBookOverrides: {},
         cachedCharBindings: {},
     };
+    const reads = [], progress = [];
     const scanned = await scanDedicatedDatabaseWorldbooks({
         worldNames: Object.keys(books),
-        readBook: async (name) => clone(books[name]),
+        readBook: async (name) => { reads.push(name); return clone(books[name]); },
+        onProgress: ({ total }) => progress.push(total),
         settings, classification, characters: [], charLore: [], yieldMs: 0,
     });
     assert.equal(scanned.cancelled, false);
@@ -89,7 +91,10 @@ test('dedicated scan excludes primary worldbooks and already manually grouped bo
     assert.equal(scanned.candidates.find(({ name }) => name === 'ExtraBook').isCharBound, true);
     assert.deepEqual(scanned.skippedPrimary, ['PrimaryBook']);
     assert.deepEqual(scanned.skippedAssigned, ['AssignedBook']);
-    assert.deepEqual([...scanned.dedicatedNames].sort(), ['AssignedBook', 'DbOnly', 'ExtraBook', 'PrimaryBook']);
+    assert.deepEqual([...scanned.dedicatedNames].sort(), ['DbOnly', 'ExtraBook']);
+    assert.deepEqual(reads, Object.keys(books).filter(name => !['AssignedBook','PrimaryBook'].includes(name)));
+    assert.equal(scanned.total, reads.length);
+    assert.ok(progress.length && progress.every(total => total === reads.length));
 
     const fallback = filterDedicatedDatabaseCandidates(['CharPrimary', 'CharExtra', 'FreeBook'], {
         settings: { assignments: {} },

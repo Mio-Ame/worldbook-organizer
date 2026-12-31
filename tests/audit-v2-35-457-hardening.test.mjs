@@ -82,7 +82,8 @@ test('audit hardening guardrails: data-safety, memory, search and drag-race fixe
     assert.match(entries, /includeContent = true/);
     assert.match(search, /includeContent: false/);
     assert.match(search, /createCancelableSearchSignal/);
-    assert.match(search, /maxTotalHits: lowMem \? 600 : 20000/);
+    assert.doesNotMatch(search, /maxTotalHits:|inlineHitLimit/);
+    assert.match(search, /cleanupEntrySearch = \(\) => \{\s*cache\.clear\(\)/);
     assert.match(host, /const abortSignal = signal\?\.abortSignal/);
     assert.match(stitch, /document\.removeEventListener\('visibilitychange', onVisibilityChange\);\s*return null;/);
     assert.match(organize, /const cancelAiRun = \(\) =>/);

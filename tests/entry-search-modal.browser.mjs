@@ -93,11 +93,12 @@ async function openEntrySearch(cdp) {
     return { opening: openingState, composing: composingState };
 }
 
-test('entry search keeps its streaming concurrency and hit bounds', async () => {
+test('entry search uses bounded concurrency without discarding matches', async () => {
     const source = await readFile(new URL('../src/panel-search-view.js', import.meta.url), 'utf8');
-    const modalSearch = source.slice(source.indexOf('function openEntrySearchModal'));
-    assert.match(modalSearch,
-        /searchWorldbookEntriesStream\(\{[\s\S]*?concurrency:\s*lowMem\s*\?\s*1\s*:\s*2,[\s\S]*?yieldMs:\s*lowMem\s*\?\s*32\s*:\s*12,[\s\S]*?maxTotalHits:\s*lowMem\s*\?\s*600\s*:\s*20000,[\s\S]*?maxHitsPerBook:\s*8,[\s\S]*?includeContent:\s*false,/);
+    assert.equal(source.match(/concurrency: 4,/g)?.length, 2);
+    assert.equal(source.match(/maxHitsPerBook: Number\.MAX_SAFE_INTEGER,/g)?.length, 2);
+    assert.equal(source.match(/includeContent: false,/g)?.length, 2);
+    assert.doesNotMatch(source, /maxTotalHits:|inlineHitLimit|yieldMs:/);
 });
 test('entry search keeps progress transient and gives results a clear hierarchy', async () => {
     const server = createMockStServer();
@@ -120,13 +121,16 @@ test('entry search keeps progress transient and gives results a clear hierarchy'
             input.value = 'needle';
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await cdp.clickSelector('#wbo-es-run-btn');
-        const activeProgress = await cdp.evalFn(() => ({
+        // WHY: A hot search may finish before the next CDP round trip.
+        const activeProgress = await cdp.evalFn(() => {
+            document.querySelector('#wbo-es-run-btn').click();
+            return {
             visible: !document.querySelector('#wbo-es-progress-wrap').hidden,
             summaryHidden: document.querySelector('#wbo-es-summary').hidden,
             closeRightGap: document.querySelector('.wbo-es-window .wbo-modal-header').getBoundingClientRect().right
                 - document.querySelector('.wbo-es-window .wbo-modal-close').getBoundingClientRect().right,
-        }));
+            };
+        });
         assert.equal(activeProgress.visible, true, 'progress is visible while the stream is active');
         assert.equal(activeProgress.summaryHidden, true, 'the completed total stays hidden during an active run');
         assert.ok(activeProgress.closeRightGap <= 18, 'the close button stays right-aligned while scanning');
@@ -434,5 +438,93 @@ test('entry search actions reach the existing book browser and native UID routes
     } finally {
         await cdp?.close();
         await server.stop();
+    }
+});
+
+test('R17 both entry searches append only 30 more matches, retaining existing details', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const seed = createDefaultSeed({
+        characters: [], selected_world_info: [],
+        worldbooks: { sample: makeBook(Array.from({length: 77}, (_, i) =>
+            makeEntry(i, { comment: 'needle '+i, content: 'needle' }))) },
+        pluginSettings: { autoScanNewCharacters: false, entrySearchScope: '__all__' },
+    });
+    await resetAndBoot(cdp, base, {seed, viewport:VIEWPORTS.desktop});
+    await openEntrySearch(cdp);
+    await cdp.clickSelector('#wbo-es-run-btn');
+    await waitForCondition(cdp, () => Boolean(document.querySelector('#wbo-es-results .wbo-es-book-card')));
+    const check = async (selector, first) => {
+        const result = await cdp.evalFn(selector => {
+            const card = document.querySelector(selector);
+            const node = card.querySelector('details');
+            const counts = [], labels = [];
+            for (let i=0; i<4; i++) {
+                const button = card.querySelector('.wbo-es-more');
+                counts.push(card.querySelectorAll('details').length);
+                labels.push(button?.textContent || '');
+                button?.click();
+            }
+            return { counts, labels, retained:node === card.querySelector('details'),
+                header:card.querySelector('.wbo-es-book-head').textContent.includes('命中 77 条') };
+        }, selector);
+        const counts = [first, first+30, first+60, 77];
+        assert.deepEqual(result, {counts, labels:counts.map(n => n===77 ? '' : '展开其余 '+(77-n)+' 条'), retained:true, header:true});
+    };
+    await check('#wbo-es-results .wbo-es-book-card', 8);
+    await cdp.clickSelector('.wbo-es-window .wbo-modal-close');
+    await cdp.evalFn(async () => {
+        const input = document.querySelector('#wbo-mgr-search-input');
+        input.value = 'needle';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        await new Promise(resolve=>setTimeout(resolve,350));
+        const api = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-search-view.js');
+        await api.runManagerInlineEntrySearch();
+    });
+    await check('#wbo-mgr-es-box .wbo-es-book-card', 6);
+});
+
+test('R17 stop both database dialogs in flight, keep first match, restore rescan', async t => {
+    const server = createMockStServer();
+    const base = await server.start();
+    t.after(() => server.stop());
+    const cdp = await launchEdgeCdp();
+    t.after(() => cdp.close());
+    const seed = createDefaultSeed({
+        characters:[], selected_world_info:[],
+        worldbooks:Object.fromEntries(['a','b','c'].map(name=>[name,makeBook([
+            makeEntry(0,{comment:'ACU-[scope]-总结条目1',content:'sample'}),
+        ])])),
+        pluginSettings:{autoScanNewCharacters:false},
+    });
+    await resetAndBoot(cdp, base, {seed,viewport:VIEWPORTS.desktop});
+    for(const kind of ['group','cleanup']) {
+        const result = await cdp.evalFn(async kind => {
+            const api = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-db-cleanup.js');
+            const prefix = '[data-db-'+kind+'-';
+            const native = window.fetch;
+            let reads=0, label='';
+            try {
+                window.fetch = (url, opts) => {
+                    if (String(url).includes('/api/worldinfo/get') && ++reads === 2) {
+                        const button = document.querySelector(prefix+'rescan]');
+                        label = button.textContent;
+                        button.click();
+                    }
+                    return native(url,opts);
+                };
+                await (kind==='group' ? api.openDatabaseGroupingModal() : api.openDatabaseCleanupModal());
+                const button = document.querySelector(prefix+'rescan]');
+                const result = {reads,label, after:button.textContent, disabled:button.disabled,
+                    count:document.querySelectorAll(prefix+'book]').length,
+                    stopped:document.querySelector(prefix+'progress]').textContent.includes('已停止')};
+                button.closest('.wbo-modal').querySelector('.wbo-modal-close').click();
+                return result;
+            } finally {window.fetch = native;}
+        },kind);
+        assert.deepEqual(result,{reads:2,label:'停止扫描',after:'重新扫描',disabled:false,count:1,stopped:true},kind);
     }
 });

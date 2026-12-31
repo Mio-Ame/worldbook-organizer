@@ -2,12 +2,11 @@
 
 import { openCharacterBindingModal } from './panel-binding.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
-import { isLowMemMobile } from './core/env.js';
+import { createSearchCache } from './panel-search-results.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
 
 import {
     _callbacks,
-    _previewCache,
     closeSubModal,
     createSubModal,
     esc,
@@ -53,7 +52,6 @@ import {
 import {
     closeManagerModal,
     confirmAndDeleteWorldbooks,
-    setPreviewCache,
 } from './panel-manager-actions.js';
 import { openBookEntryBrowserModal } from './panel-search-view.js';
 import { openWorldInNativeEditor } from './native-filter.js';
@@ -928,7 +926,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
 
     const cancelSignal = { cancelled: false };
     let renderGen = 0;
-    const scanPreviewKeys = new Set();
+    const previewCache = createSearchCache();
     let covActionBusy = false;
     const { modal, overlay } = createSubModal('扫描角色书', renderModalBody(), {
         wide: true,
@@ -936,8 +934,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
         desktopWindowId: 'scan',
         onCleanup: () => {
             cancelSignal.cancelled = true;
-            for (const key of scanPreviewKeys) _previewCache.delete(key);
-            scanPreviewKeys.clear();
+            previewCache.clear();
         },
     });
 modal.querySelector('.wbo-modal-close')?.addEventListener('click', () => {
@@ -1131,15 +1128,10 @@ const bindHandlers = () => {
                 drawer.hidden = false;
                 drawer.innerHTML = `<div class="wbo-preview-loading">正在读取「${esc(worldName)}」条目...</div>`;
                 try {
-                    const lowMem = isLowMemMobile();
-                    const data = !lowMem && _previewCache.has(worldName)
-                        ? _previewCache.get(worldName)
-                        : await fetchWorldbookPreviewEntries(worldName);
+                    const cached = previewCache.get(worldName);
+                    const data = cached ?? await fetchWorldbookPreviewEntries(worldName);
                     if (cancelSignal.cancelled || !modal.isConnected || !drawer.isConnected) return;
-                    if (!lowMem) {
-                        setPreviewCache(worldName, data);
-                        scanPreviewKeys.add(worldName);
-                    }
+                    if (!cached) previewCache.set(worldName, data);
                     if (drawer.getAttribute('data-drawer-key') !== key) return;
                     const shown = (data?.entries || []).slice(0, 20);
                     const itemsHtml = shown.length > 0
@@ -1612,6 +1604,7 @@ const bindHandlers = () => {
                 const wrap = btn.closest('.wbo-cov-row-wrap');
                 const drawer = wrap?.querySelector('.wbo-cov-drawer');
                 if (!(drawer instanceof HTMLElement)) {
+                    previewCache.delete(worldName);
                     openBookEntryBrowserModal(worldName, { stack: true });
                     return;
                 }
@@ -1657,6 +1650,7 @@ const bindHandlers = () => {
                 drawer.querySelector('[data-cov-inplugin-edit]')?.addEventListener('click', () => {
                     const meta = _callbacks?.getState?.()?.classification?.byName?.get(worldName)
                         || { realName: worldName, primaryTitle: worldName };
+                    previewCache.delete(worldName);
                     openBookEntryBrowserModal(meta, { stack: true });
                 });
                 drawer.querySelector('[data-cov-native-edit]')?.addEventListener('click', () => {

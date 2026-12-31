@@ -112,13 +112,13 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
     assert.equal(cardState.bookSvgCount, 1, 'the book glyph renders independently of host icon fonts');
     assert.equal(cardState.countPills, 1, 'each book has one hit-count capsule');
     assert.equal(cardState.groupSpanText, '搜索分组 2');
-    assert.equal(cardState.countSpanText, '· 9条(前8)');
+    assert.equal(cardState.countSpanText, '· 命中 9 条');
     assert.equal(cardState.metaLabelCount, 1, 'book group and hit count share one metadata pill');
     assert.equal(cardState.titleText, '自定义别名', 'the configured display alias remains visible');
     assert.equal(cardState.pluginTarget, '搜索书01', 'plugin actions keep using the real worldbook name');
     assert.equal(cardState.nativeTarget, '搜索书01', 'native actions keep using the real worldbook name');
     assert.equal(cardState.ungroupedTitle, '搜索书03');
-    assert.equal(cardState.ungroupedMetaText, '1条', 'ungrouped books show concise hit count');
+    assert.equal(cardState.ungroupedMetaText, '命中 1 条', 'ungrouped books show concise hit count');
     assert.equal(cardState.ungroupedMetaCount, 1);
     assert.equal(cardState.entryCount, 8, 'the per-book preview remains capped at eight');
     assert.equal(cardState.previewVisible, true, 'collapsed entries show a short preview');
@@ -388,6 +388,8 @@ export async function verifyEntrySearchVisuals({ cdp, suite, waitForCondition })
         document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry > summary').click();
     });
     await waitForCondition(cdp, () => (document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry-body')?.textContent || '').includes('第二行保留换行'), 5000);
+    // Cached body text may precede the scheduled scroll correction.
+    await cdp.evalFn(() => new Promise(resolve => requestAnimationFrame(() => resolve(true))));
     const expanded = await cdp.evalFn(() => {
         const entry = document.querySelector('#wbo-es-results [data-worldbook="搜索书01"] .wbo-es-entry');
         const summary = entry.querySelector(':scope > summary');

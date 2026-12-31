@@ -125,8 +125,8 @@ test('iOS/mobile hardening guardrails stay wired in runtime sources and CSS', ()
 
     assert.match(dedupJs, /const thresholds = lowMem \? \[state\.threshold\] : SIMILARITY_THRESHOLDS;/);
     assert.match(dedupJs, /scanPreviewKeys|state\.scoredResults = null;/);
-    assert.match(scanJs, /scanPreviewKeys/);
-    assert.match(scanJs, /_previewCache\.delete\(key\)/);
+    assert.match(scanJs, /previewCache = createSearchCache\(\)/);
+    assert.match(scanJs, /onCleanup: \(\) => \{\s*cancelSignal\.cancelled = true;\s*previewCache\.clear\(\)/);
     assert.match(windowJs, /syncHeavyModalLayers\(\)/);
     assert.match(windowJs, /data-wbo-heavy-suspended/);
 

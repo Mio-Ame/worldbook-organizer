@@ -2,7 +2,6 @@
 
 import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
 import { noteDiagStat } from './core/diag-stats.js';
-import { isLowMemMobile } from './core/env.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { wboIcon } from './icons.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';
@@ -41,7 +40,7 @@ import {
 import { closePanelsThenOpenNative } from './native-filter.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
-    createEntrySearchPager,
+    createEntrySearchPager, createSearchCache, mountMoreHits,
     moveEntrySearchSummaryToTitle,
     renderEntrySearchBookCard,
 } from './panel-search-results.js';
@@ -69,9 +68,9 @@ function createCancelableSearchSignal() {
     };
 }
 
-async function loadSearchHitContent(worldName, uid, abortSignal) {
+async function loadSearchHitContent(worldName, uid, abortSignal, cache) {
     if (!worldName || uid === null || uid === undefined) return '';
-    const payload = await fetchWorldInfoUncached(
+    const payload = cache?.get(worldName) ?? await fetchWorldInfoUncached(
         worldName,
         abortSignal ? { signal: abortSignal, bypassInFlight: true } : undefined,
     );
@@ -361,22 +360,18 @@ async function runManagerInlineEntrySearch() {
         });
     }, true);
 
-    const lowMem = isLowMemMobile();
-    const inlineHitLimit = lowMem ? 50 : 120;
     let res = { done: 0, total: targetBooks.length, matchedBooks: 0, hitCount: 0, cancelled: false, capped: false };
     try {
         res = await searchWorldbookEntriesStream({
             worldNames: targetBooks.map((b) => b.realName),
-            concurrency: lowMem ? 1 : 2,
-            yieldMs: lowMem ? 32 : 12,
-            maxTotalHits: inlineHitLimit,
+            concurrency: 4,
             signal,
             matcher: (payload) => searchEntriesInPayload(payload, q, {
                 searchTitleAndKeys: true,
                 searchContent: true,
                 includeDisabled: true,
                 splitSpaces,
-                maxHitsPerBook: 6,
+                maxHitsPerBook: Number.MAX_SAFE_INTEGER,
                 includeContent: false,
             }),
             onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
@@ -384,10 +379,8 @@ async function runManagerInlineEntrySearch() {
                 const meta = bookMetaByName.get(worldName);
                 const card = document.createElement('div');
                 card.className = 'wbo-es-book-card';
-                const moreTag = totalMatchesInBook > hits.length
-                    ? `<span class="wbo-tag">${totalMatchesInBook}条(前${hits.length})</span>`
-                    : `<span class="wbo-tag">${hits.length}条</span>`;
-                const itemsHtml = hits.map((h) => `
+                const moreTag = '<span class="wbo-tag">命中 ' + totalMatchesInBook + ' 条</span>';
+                const renderHit = (h) => `
                     <details class="wbo-es-entry" data-es-world="${esc(worldName)}" data-es-uid="${esc(h.uid)}">
                         <summary class="wbo-es-entry-sum">
                             <span class="wbo-es-entry-head">
@@ -402,7 +395,8 @@ async function runManagerInlineEntrySearch() {
                         </summary>
                         <div class="wbo-es-entry-body" data-es-rendered="0"></div>
                     </details>
-                `).join('');
+                `;
+                const itemsHtml = hits.slice(0, 6).map(renderHit).join('');
                 card.innerHTML = `
                     <div class="wbo-es-book-head">
                         <div class="wbo-es-book-info">
@@ -417,6 +411,7 @@ async function runManagerInlineEntrySearch() {
                     </div>
                     <div class="wbo-es-entries">${itemsHtml}</div>
                 `;
+                mountMoreHits(card, hits, 6, renderHit);
                 listEl.appendChild(card);
             },
             onProgress: ({ done, total, hitCount, matchedBooks }) => {
@@ -431,7 +426,7 @@ async function runManagerInlineEntrySearch() {
         if (box.isConnected && _mgrInlineEntrySignal === signal) {
             if (progFill instanceof HTMLElement && !res.cancelled) progFill.style.width = '100%';
             if (progText) {
-                const suffix = res.cancelled ? '（已停止）' : res.capped ? `（已达上限 ${inlineHitLimit} 条）` : '（完成）';
+                const suffix = res.cancelled ? '（已停止）' : '（完成）';
                 progText.textContent = `条目搜索 ${res.done}/${res.total} 本 · 命中 ${res.matchedBooks} 本共 ${res.hitCount} 条 ${suffix}`;
             }
             if (listEl && res.hitCount === 0) {
@@ -617,9 +612,11 @@ function openEntrySearchModal(initialQuery = '') {
     const effectiveQuery = initialQuery !== '' ? initialQuery : _lastEntrySearchQuery;
     /** @type {{ cancelled: boolean } | null} */
     let activeSignal = null;
+    const cache = createSearchCache();
     let activeSearchTokens = [];
     let lazyContentSignal = createCancelableSearchSignal();
     const cleanupEntrySearch = () => {
+        cache.clear();
         if (activeSignal) {
             activeSignal.cancelled = true;
             activeSignal = null;
@@ -887,7 +884,7 @@ function openEntrySearchModal(initialQuery = '') {
         }
 
         if (activeSignal) activeSignal.cancelled = true;
-        const signal = { cancelled: false };
+        const signal = createCancelableSearchSignal();
         activeSignal = signal;
         pushSearchHistory(q);
 
@@ -926,19 +923,16 @@ function openEntrySearchModal(initialQuery = '') {
             : null;
         let res;
         try {
-            const lowMem = isLowMemMobile();
             res = await searchWorldbookEntriesStream({
                 worldNames: targetBooks.map((b) => b.realName),
-                concurrency: lowMem ? 1 : 2,
-                yieldMs: lowMem ? 32 : 12,
-                maxTotalHits: lowMem ? 600 : 20000,
-                signal,
+                concurrency: 4,
+                cache, signal,
                 matcher: (payload) => searchEntriesInPayload(payload, q, {
                     searchTitleAndKeys,
                     searchContent,
                     includeDisabled,
                     splitSpaces,
-                    maxHitsPerBook: 8,
+                    maxHitsPerBook: Number.MAX_SAFE_INTEGER,
                     includeContent: false,
                 }),
                 onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
@@ -996,9 +990,7 @@ function openEntrySearchModal(initialQuery = '') {
                 summaryEl.hidden = false;
                 summaryEl.textContent = res.cancelled
                     ? '已停止 · 保留 ' + allCards.length + ' 本结果'
-                    : res.capped
-                        ? '达到上限 · 命中 ' + allCards.length + ' 本 · ' + totalMatches + ' 条'
-                        : '命中 ' + allCards.length + ' 本 · ' + totalMatches + ' 条';
+                    : '命中 ' + allCards.length + ' 本 · ' + totalMatches + ' 条';
             }
             if (resultsEl && res.hitCount === 0) {
                 resultsEl.innerHTML = '<div class="wbo-empty-hint">当前范围内未找到包含该关键词的条目，可切换搜索范围或换词重试。</div>';
@@ -1026,7 +1018,7 @@ function openEntrySearchModal(initialQuery = '') {
         bodyEl.dataset.esLoading = '1';
         bodyEl.innerHTML = '<div class="wbo-preview-loading">正在读取正文…</div>';
         const tokenSnapshot = activeSearchTokens;
-        void loadSearchHitContent(worldName, uid, lazyContentSignal.abortSignal).then((rawText) => {
+        void loadSearchHitContent(worldName, uid, lazyContentSignal.abortSignal, cache).then((rawText) => {
             if (!details.isConnected) return;
             bodyEl.innerHTML = highlightTokensHtml(rawText || '(无正文)', tokenSnapshot);
             bodyEl.dataset.esRendered = '1';
@@ -1051,6 +1043,7 @@ function openEntrySearchModal(initialQuery = '') {
             if (activeSignal) activeSignal.cancelled = true;
             const meta = _callbacks?.getState?.()?.classification?.byName?.get(worldName)
                 || { realName: worldName, primaryTitle: worldName };
+            cache.clear();
             openBookEntryBrowserModal(meta, { initialUid: uid || null, stack: true });
             return;
         }

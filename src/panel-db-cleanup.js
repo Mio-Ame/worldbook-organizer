@@ -94,8 +94,8 @@ export async function scanDatabaseCleanupWorldbooks({
         if (typeof onProgress === 'function') {
             try { onProgress({ done, total: names.length, currentName: name }); } catch { /* ignore */ }
         }
-        if (!signal?.aborted && yieldMs > 0) {
-            await new Promise((resolve) => setTimeout(resolve, yieldMs));
+        if (!signal?.aborted && yieldMs > 0 && done % 8 === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
         }
     }
     return { results, failed, done, total: names.length, cancelled: Boolean(signal?.aborted) };
@@ -459,7 +459,9 @@ export async function scanDedicatedDatabaseWorldbooks({
     charLore,
     yieldMs = isLowMemMobile() ? 12 : 0,
 } = {}) {
-    const names = Array.isArray(worldNames) ? [...new Set(worldNames.map((name) => String(name ?? '').trim()).filter(Boolean))] : [];
+    // WHY: Skip protected books before any I/O. Progress counts only eligible reads.
+    const filtered = filterDedicatedDatabaseCandidates(worldNames, { settings, classification, characters, charLore });
+    const names = filtered.candidates.map(item => item.name);
     const dedicatedNames = [];
     const failed = [];
     let done = 0;
@@ -482,9 +484,10 @@ export async function scanDedicatedDatabaseWorldbooks({
         if (typeof onProgress === 'function') {
             try { onProgress({ done, total: names.length, currentName: name }); } catch { /* ignore */ }
         }
-        if (!signal?.aborted && yieldMs > 0) await new Promise((resolve) => setTimeout(resolve, yieldMs));
+        if (!signal?.aborted && yieldMs > 0 && done % 8 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    const filtered = filterDedicatedDatabaseCandidates(dedicatedNames, { settings, classification, characters, charLore });
+    const dedicated = new Set(dedicatedNames);
+    filtered.candidates = filtered.candidates.filter(item => dedicated.has(item.name));
     return { ...filtered, dedicatedNames, failed, done, total: names.length, cancelled: Boolean(signal?.aborted) };
 }
 
@@ -624,7 +627,10 @@ export async function openDatabaseCleanupModal(options = {}) {
     const syncActionState = () => {
         if (applyBtn) applyBtn.disabled = closed || busy || !hasEffectiveSelection();
         if (saveCopyBtn) saveCopyBtn.disabled = closed || busy || !hasCheckedBook();
-        if (rescanBtn) rescanBtn.disabled = closed || busy;
+        if (rescanBtn) {
+            rescanBtn.textContent = scanController ? '停止扫描' : '重新扫描';
+            rescanBtn.disabled = closed || (busy && !scanController) || Boolean(scanController?.signal.aborted);
+        }
     };
 
     const runScan = async () => {
@@ -653,12 +659,13 @@ export async function openDatabaseCleanupModal(options = {}) {
                 : '<div class="wbo-db-empty" data-db-cleanup-empty>未发现数据库残留条目。</div>';
             if (progressEl) {
                 progressEl.textContent = scan.cancelled
-                    ? '扫描已中止。'
+                    ? '已停止扫描，保留已扫结果。'
                     : `扫描完成：找到 ${scan.results.length} 本含数据库残留条目的世界书${scan.failed.length ? `，${scan.failed.length} 本读取失败` : ''}。`;
             }
         } catch (err) {
             if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
+            scanController = null;
             busy = false;
             if (!closed) syncActionState();
         }
@@ -719,7 +726,11 @@ export async function openDatabaseCleanupModal(options = {}) {
     };
 
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
-    rescanBtn?.addEventListener('click', () => { void runScan(); });
+    rescanBtn?.addEventListener('click', () => {
+        if (!scanController) return void runScan();
+        scanController.abort();
+        syncActionState();
+    });
     saveCopyBtn?.addEventListener('click', () => { void runSaveCopies(); });
     applyBtn?.addEventListener('click', () => { void runApply(); });
     await runScan();
@@ -783,7 +794,10 @@ export async function openDatabaseGroupingModal() {
     const syncActionState = () => {
         const selected = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])].some((box) => box.checked);
         if (applyBtn) applyBtn.disabled = closed || busy || !selected;
-        if (rescanBtn) rescanBtn.disabled = closed || busy;
+        if (rescanBtn) {
+            rescanBtn.textContent = scanController ? '停止扫描' : '重新扫描';
+            rescanBtn.disabled = closed || (busy && !scanController) || Boolean(scanController?.signal.aborted);
+        }
     };
     const runScan = async () => {
         if (closed || busy) return;
@@ -816,7 +830,7 @@ export async function openDatabaseGroupingModal() {
             renderCandidates();
             if (progressEl) {
                 progressEl.textContent = scan.cancelled
-                    ? '扫描已中止。'
+                    ? '已停止扫描，保留已扫结果。'
                     : `扫描完成：找到 ${results.length} 本可归类的数据库专用世界书${scan.failed.length ? `，${scan.failed.length} 本读取失败` : ''}。`;
             }
             if (skippedEl) {
@@ -828,6 +842,7 @@ export async function openDatabaseGroupingModal() {
         } catch (err) {
             if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
+            scanController = null;
             busy = false;
             if (!closed) syncActionState();
         }
@@ -872,7 +887,11 @@ export async function openDatabaseGroupingModal() {
     };
 
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
-    rescanBtn?.addEventListener('click', () => { void runScan(); });
+    rescanBtn?.addEventListener('click', () => {
+        if (!scanController) return void runScan();
+        scanController.abort();
+        syncActionState();
+    });
     applyBtn?.addEventListener('click', () => { void runApply(); });
     await runScan();
 }

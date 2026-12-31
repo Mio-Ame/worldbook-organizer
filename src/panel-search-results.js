@@ -113,27 +113,85 @@ function keepEntrySearchSummaryVisible(summary, resultsEl, restoreFocus) {
     return true;
 }
 
+// WHY: Bound retained snapshots by bytes as well as count, including on mobile.
+const searchLru = new Set();
+let retainedBytes = 0;
+export function createSearchCache() {
+    const records = new Map();
+    const limit = 16 * 1024 * 1024;
+    let bytes = 0;
+    function remove(key) {
+        const record = records.get(key);
+        if (!record) return;
+        searchLru.delete(record);
+        retainedBytes -= record.bytes;
+        bytes -= record.bytes;
+        records.delete(key);
+    }
+    return {
+        get size() { return records.size; },
+        get bytes() { return bytes; },
+        clear() { for (const key of records.keys()) remove(key); },
+        delete: remove,
+        get(key) {
+            const record = records.get(key);
+            if (!record) return;
+            if (Date.now() >= record.expires) return remove(key);
+            searchLru.delete(record);
+            searchLru.add(record);
+            return JSON.parse(record.text);
+        },
+        set(key, value) {
+            remove(key);
+            if (!value) return;
+            const text = JSON.stringify(value);
+            const cost = 2 * (text.length + key.length);
+            if (cost > limit) return;
+            while (searchLru.size >= 200 || retainedBytes + cost > limit) searchLru.values().next().value.evict();
+            const entry = { text, bytes: cost, expires: Date.now() + 30000, evict: () => remove(key) };
+            searchLru.add(entry);
+            retainedBytes += cost;
+            records.set(key, entry);
+            bytes += cost;
+        },
+    };
+}
+
+// WHY: Keep existing detail nodes, edits and focus intact. Only format the next 30 matches.
+export function mountMoreHits(card, hits, visible, renderHit) {
+    if (hits.length <= visible) return;
+    const list = card.querySelector('.wbo-es-entries');
+    const more = card.ownerDocument.createElement('button');
+    more.type = 'button';
+    more.className = 'wbo-btn wbo-es-more';
+    const label = () => { more.textContent = '展开其余 ' + (hits.length - visible) + ' 条'; };
+    label();
+    more.addEventListener('click', () => {
+        const next = Math.min(hits.length, visible + 30);
+        list.insertAdjacentHTML('beforeend', hits.slice(visible, next).map(renderHit).join(''));
+        visible = next;
+        if (visible === hits.length) more.remove();
+        else label();
+    });
+    card.appendChild(more);
+}
+
 export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, highlightTokensHtml, activeScope = '' }) {
     const { worldName, hits, totalMatchesInBook } = item;
     const card = document.createElement('article');
     card.className = 'wbo-es-book-card';
     card.dataset.worldbook = worldName;
 
-    const shortHitLabel = totalMatchesInBook > hits.length
-        ? `${totalMatchesInBook}条(前${hits.length})`
-        : `${totalMatchesInBook}条`;
+    const shortHitLabel = '命中 ' + totalMatchesInBook + ' 条';
     const hasNamedGroup = Boolean(meta?.groupName && meta?.groupId && !Object.values(SPECIAL_GROUPS).includes(meta.groupId));
     const isSingleGroupScope = Boolean(activeScope && activeScope !== '__all__' && activeScope !== '__nonchar__');
     const showGroupName = hasNamedGroup && !isSingleGroupScope;
-    const fullMetaTitle = (hasNamedGroup ? meta.groupName + ' · ' : '')
-        + (totalMatchesInBook > hits.length
-            ? `命中 ${totalMatchesInBook} 条 · 显示前 ${hits.length} 条`
-            : `命中 ${totalMatchesInBook} 条`);
+    const fullMetaTitle = (hasNamedGroup ? meta.groupName + ' · ' : '') + shortHitLabel;
     const metaInnerHtml = showGroupName
         ? '<span class="wbo-es-book-meta-group">' + esc(meta.groupName) + '</span><span class="wbo-es-book-meta-count">· ' + esc(shortHitLabel) + '</span>'
         : '<span class="wbo-es-book-meta-count">' + esc(shortHitLabel) + '</span>';
 
-    const rows = hits.map((hit) => {
+    const renderHit = (hit) => {
         const keys = Array.isArray(hit.keys) ? hit.keys : [];
         // WHY: Host content may already quote-encode text; normalize quotes before the highlighter escapes the text once.
         const snippet = decodeQuoteEntities(hit.snippet || hit.content || '(无正文)');
@@ -166,7 +224,8 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
             '</div>',
             '</details>',
         ].join('');
-    }).join('');
+    };
+    const rows = hits.slice(0, 8).map(renderHit).join('');
 
     const owners = Array.isArray(meta?.charOwners) ? meta.charOwners : [];
     const roleAction = owners.length
@@ -193,5 +252,6 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
         '<div class="wbo-es-entries">' + rows + '</div>',
     ].join('');
 
+    mountMoreHits(card, hits, 8, renderHit);
     return card;
 }

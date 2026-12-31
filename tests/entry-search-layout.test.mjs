@@ -171,7 +171,7 @@ test('entry search modal toggles mobile 筛选(N), auto-closes on 角色聊天 j
             activeScope: '__all__',
         });
         assert.equal(allScopeCard.querySelector('.wbo-es-book-meta-group')?.textContent, 'User 人设');
-        assert.equal(allScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '· 3条');
+        assert.equal(allScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '· 命中 3 条');
         const bookIn = allScopeCard.querySelector('.wbo-es-book-actions [data-es-inplugin]');
         const bookOut = allScopeCard.querySelector('.wbo-es-book-actions [data-es-open]');
         const rowEdit = allScopeCard.querySelector('.wbo-es-entry-actions [data-es-inplugin]');
@@ -194,7 +194,7 @@ test('entry search modal toggles mobile 筛选(N), auto-closes on 角色聊天 j
             activeScope: 'grp-user',
         });
         assert.equal(groupScopeCard.querySelector('.wbo-es-book-meta-group'), null, 'single-group filter deduplicates group name');
-        assert.equal(groupScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '3条');
+        assert.equal(groupScopeCard.querySelector('.wbo-es-book-meta-count')?.textContent, '命中 3 条');
         assert.match(groupScopeCard.querySelector('.wbo-es-book-meta')?.getAttribute('title') || '', /User 人设 · 命中 3 条/);
     } finally {
         if (MockProto) {
