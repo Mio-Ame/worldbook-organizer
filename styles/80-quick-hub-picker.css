@@ -304,11 +304,6 @@
     color: var(--wbo-fg-muted);
 }
 
-.wbo-exclude-tip {
-    font-size: 11.5px;
-    color: var(--wbo-fg-muted);
-    line-height: 1.4;
-}
 
 .wbo-exclude-block {
     display: flex;
@@ -329,19 +324,7 @@
     color: var(--wbo-fg);
 }
 
-.wbo-exclude-quick-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-}
 
-.wbo-exclude-quick-row > .wbo-link-btn {
-    height: 22px !important;
-    min-height: 22px !important;
-    padding: 0 7px !important;
-    font-size: 11.5px !important;
-}
 
 .wbo-qhub-combo-row {
     display: flex;
@@ -493,28 +476,9 @@
     display: none !important;
 }
 
-.wbo-combo-pills-scroll {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
 
-.wbo-combo-pills-scroll::-webkit-scrollbar {
-    display: none;
-}
 
-.wbo-combo-quick-pill {
-    flex-shrink: 0;
-}
 
-.wbo-combo-undo-btn,
-.wbo-combo-manage-link {
-    flex-shrink: 0;
-}
 
 .wbo-tag.is-on-tag {
     background: var(--wbo-accent-soft) !important;

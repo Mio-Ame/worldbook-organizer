@@ -755,11 +755,6 @@
     box-shadow: none !important;
 }
 
-.wbo-mp-popover[data-wbo-palette="host"] .wbo-mp-done-btn {
-    background: var(--wbo-on-bg) !important;
-    color: var(--wbo-on-fg) !important;
-    border-color: var(--wbo-border-strong) !important;
-}
 
 .wbo-header-bar *,
 .wbo-modal * {
@@ -1305,20 +1300,6 @@
     min-width: 0 !important;
 }
 
-.wbo-mp-done-btn {
-    flex-shrink: 0;
-    height: 28px !important;
-    padding: 0 10px !important;
-    margin: 0 !important;
-    border-radius: 6px !important;
-    border: 1px solid var(--wbo-accent) !important;
-    background: var(--wbo-accent) !important;
-    color: var(--wbo-accent-fg) !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-    cursor: pointer !important;
-    box-shadow: none !important;
-}
 
 .wbo-popup-select-trigger {
     width: 100% !important;
@@ -1994,11 +1975,6 @@
     display: none;
 }
 
-.wbo-tool-select {
-    padding: 0 22px 0 8px !important;
-    max-width: 160px !important;
-    min-width: 90px !important;
-}
 
 .wbo-tool-switch {
     position: relative;
@@ -2813,11 +2789,6 @@ body.no-blur :is(
     user-select: none;
     -webkit-touch-callout: none;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea, [contenteditable="true"], .wbo-es-entry-body, .wbo-stitch-inline-preview, .wbo-diffview-content) {
-    -webkit-user-select: text;
-    user-select: text;
-    -webkit-touch-callout: default;
-}
 .wbo-settings-font-surface [data-settings-section] {
     border-color: color-mix(in srgb, var(--wbo-border) 45%, var(--wbo-fg) 55%);
 }
@@ -3077,13 +3048,7 @@ body.no-blur :is(
     color: var(--wbo-fg, #E5E7EB) !important;
 }
 
-.wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
-}
 
-.wbo-modal.wbo-theme-dark .wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--wbo-fg, #E5E7EB) 11%, transparent) !important;
-}
 
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close:is(:hover, :active, :focus-visible) {
     background: color-mix(in srgb, var(--wbo-danger, #c53030) 16%, transparent) !important;
@@ -3320,10 +3285,6 @@ body.no-blur :is(
     line-height: normal !important;
     min-height: 0 !important;
     height: 28px !important;
-}
-.wbo-mp-done-btn {
-    height: 26px !important;
-    font-size: 11px !important;
 }
 
 /* 四个栏等高（用户 2026-11-30）：顶部块与分组行统一 32px。 */

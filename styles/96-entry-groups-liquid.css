@@ -675,7 +675,3 @@
 .weg-modal.weg-ui-liquid[data-wbo-corner-style="sharp"] {
     border-radius: 14px !important;
 }
-.weg-modal.weg-ui-liquid .weg-switch-track::after,
-.weg-modal.weg-ui-liquid .weg-switch-input:checked + .weg-switch-track::after {
-    background: #ffffff !important;
-}

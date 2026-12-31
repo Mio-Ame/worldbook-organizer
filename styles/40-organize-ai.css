@@ -177,56 +177,12 @@ details[open] > summary .wbo-details-chev {
 }
 
 /* Aligned 2-line cards for Scan Coverage report */
-.wbo-cov-cards {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
 
-.wbo-cov-card {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 7px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--wbo-border);
-    background: var(--wbo-bg);
-}
 
-.wbo-cov-card-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
 
-.wbo-cov-kind {
-    font-size: 10.5px;
-    font-weight: 600;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--wbo-bg-elevated);
-    color: var(--wbo-fg-muted);
-    flex-shrink: 0;
-}
 
-.wbo-cov-kind.is-world {
-    background: var(--wbo-accent-soft);
-    color: var(--wbo-accent);
-}
 
-.wbo-cov-meta {
-    font-size: 11.5px;
-    color: var(--wbo-fg-muted);
-}
 
-.wbo-cov-card-items {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-    padding-left: 0;
-}
 
 .wbo-cov-missing {
     font-size: 12px;
@@ -376,11 +332,6 @@ details[open] > summary .wbo-details-chev {
     justify-content: flex-end;
 }
 
-.wbo-preview-edit-btn {
-    flex-shrink: 0;
-    font-size: 11px !important;
-    margin-left: 2px;
-}
 
 /* Batch toolbar, segmented AI cards & tabs, inline clue controls, danger & refusal boxes */
 .wbo-batch-bar {
@@ -926,11 +877,6 @@ details[open] > summary .wbo-details-chev {
     font-size: 12px !important;
 }
 
-.wbo-external-ai-drawer {
-    padding: 12px 14px;
-    gap: 8px;
-    background: var(--wbo-bg-elevated);
-}
 
 .wbo-apply-progress-box {
     display: flex;
@@ -1084,27 +1030,7 @@ details[open] > summary .wbo-details-chev {
     background: var(--wbo-border) !important;
 }
 
-.wbo-starter-banner {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: 9px;
-    border: 1px solid var(--wbo-border);
-    background: var(--wbo-accent-soft);
-    font-size: 12.5px;
-    color: var(--wbo-fg);
-}
 
-.wbo-starter-btn {
-    height: 26px !important;
-    min-height: 26px !important;
-    max-height: 26px !important;
-    padding: 0 10px !important;
-    font-size: 12px !important;
-}
 
 .wbo-sens-banner {
     display: flex;
@@ -1143,14 +1069,6 @@ details[open] > summary .wbo-details-chev {
     min-width: 0;
 }
 
-.wbo-sens-toggle-btn {
-    height: 24px !important;
-    min-height: 24px !important;
-    max-height: 24px !important;
-    padding: 0 8px !important;
-    font-size: 11.5px !important;
-    flex-shrink: 0;
-}
 
 .wbo-cov-overview {
     font-size: 12px;
@@ -1356,12 +1274,6 @@ details[open] > summary .wbo-details-chev {
     padding: 8px 11px;
 }
 
-.wbo-cov-chip-cloud {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px;
-}
 
 .wbo-ai-book-filter {
     height: 28px !important;

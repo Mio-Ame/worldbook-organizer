@@ -2075,11 +2075,6 @@
     color: var(--weg-danger);
 }
 
-.weg-acc-mini-btn {
-    height: 26px;
-    padding: 0 10px;
-    font-size: 12px;
-}
 
 .weg-acc-stale-banner {
     display: flex;

@@ -641,42 +641,8 @@
 .weg-native-group-menu[open] { z-index: 6; }
 .weg-native-group-menu[hidden] { display: none; }
 
-.weg-native-group-menu-items {
-    position: absolute;
-    inset-block-start: 100%;
-    inset-inline-end: 0;
-    display: grid;
-    min-inline-size: 180px;
-    inline-size: max-content;
-    max-inline-size: min(280px, calc(100vw - 24px));
-    padding: 4px;
-    border: 1px solid var(--weg-border);
-    border-radius: 7px;
-    background: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
-    box-shadow: 0 3px 8px -4px rgba(0, 0, 0, 0.4);
-}
 
-.weg-native-group-menu-items > button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    inline-size: 100%;
-    min-block-size: 32px;
-    block-size: auto;
-    padding: 6px 8px;
-    margin: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    white-space: normal;
-    cursor: pointer;
-}
 
-.weg-native-group-menu-items > button:hover { background: var(--weg-surface-hover); }
-.weg-native-group-menu-items > button:disabled { opacity: 0.45; cursor: default; }
 
 @media (max-width: 680px), (pointer: coarse) {
     .weg-native-group-menu > summary,

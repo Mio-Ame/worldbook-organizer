@@ -206,54 +206,12 @@
     min-width: 120px;
 }
 
-.wbo-gp-other-details {
-    margin-top: 8px;
-    border: 1px solid var(--wbo-border);
-    border-radius: var(--wbo-radius-md);
-    background: var(--wbo-bg);
-}
 
-.wbo-gp-other-summary {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    list-style: none;
-    user-select: none;
-}
 
-.wbo-gp-other-summary::-webkit-details-marker {
-    display: none;
-}
 
-.wbo-gp-other-details[open] .wbo-details-chev {
-    transform: rotate(90deg);
-}
 
-.wbo-gp-other-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 4px 10px 10px;
-}
 
-.wbo-gp-other-sub {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
 
-.wbo-gp-other-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    color: var(--wbo-fg-muted);
-    padding: 4px 0 2px;
-}
 
 /* Sensitive Inline Confirm & Top Inline Undo Result Bar */
 .wbo-sens-confirm-bar,
@@ -528,15 +486,7 @@
     gap: 8px;
 }
 
-.wbo-acc-editor-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-}
 
-.wbo-acc-editor-grid-3 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 
 .wbo-acc-content-field {
     display: flex;
@@ -553,18 +503,7 @@
     gap: 6px;
 }
 
-.wbo-acc-toolbar-left {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 1 1 auto;
-    min-width: 0;
-}
 
-.wbo-acc-toolbar-left [data-acc-tall],
-.wbo-acc-toolbar-left .wbo-acc-expand-btn {
-    flex: 0 0 auto;
-}
 
 .wbo-acc-title-head {
     display: flex;
@@ -931,13 +870,6 @@
     background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-accent-soft)) !important;
 }
 
-.wbo-acc-editor-actions {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-}
 
 .wbo-acc-more-bar {
     display: flex;

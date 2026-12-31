@@ -3023,12 +3023,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.wbo-stitch-row-status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 2px;
-    flex-shrink: 0;
-}
 
 /* R43 revised (plan A): quiet per-row icon actions — compare (kept as icon when the row is not
    "有差异"), duplicate and delete. No filled buttons, no extra borders until hover. */
@@ -3100,9 +3094,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-amber-fg) !important;
 }
 
-.wbo-stitch-row-diff-btn.is-status-modified .wbo-stitch-row-status-dot {
-    background: var(--wbo-st-amber);
-}
 
 .wbo-stitch-row-diff-btn.is-status-modified:hover {
     background: var(--wbo-st-amber-bg) !important;
@@ -3115,9 +3106,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     color: var(--wbo-st-teal-fg, var(--wbo-st-teal)) !important;
 }
 
-.wbo-stitch-row-diff-btn.is-status-only .wbo-stitch-row-status-dot {
-    background: var(--wbo-st-teal);
-}
 
 .wbo-stitch-row-diff-btn.is-status-only:hover {
     background: var(--wbo-st-teal-bg) !important;
@@ -5952,11 +5940,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-bottom: 1px solid var(--wbo-st-border);
 }
 
-.wbo-stai-nav-caret {
-    flex-shrink: 0;
-    font-size: 10px;
-    color: var(--wbo-st-fg-muted);
-}
 
 /* The API config entry sits on the title line, right after 「AI 辅助缝合」. The title no longer pushes
    everything to the right, so the chip reads as part of the heading instead of a stray toolbar item.
@@ -6233,15 +6216,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     text-align: left;
 }
 
-.wbo-stai-api-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding-top: 8px;
-    border-top: 1px solid var(--wbo-st-border);
-    min-width: 0;
-}
 
 .wbo-stai-field-label {
     flex-shrink: 0;
@@ -6257,9 +6231,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* Only horizontal rows may stretch the select — a vertical form must never turn flex-basis into height. */
-.wbo-stai-api-row > .wbo-stai-select {
-    flex: 1 1 140px;
-}
 
 .wbo-stai-cfg-form .wbo-stai-select {
     flex: 0 0 auto;
@@ -6711,12 +6682,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     background: color-mix(in srgb, var(--wbo-st-amber-bg) 72%, var(--wbo-st-card-on));
 }
 
-.wbo-stai-var-group {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
-}
 
 .wbo-stai-var-head {
     font-size: 12px;
@@ -6804,12 +6769,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 12px;
 }
 
-.wbo-stai-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
 
 .wbo-stai-results-list {
     display: flex;
