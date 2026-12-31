@@ -1848,7 +1848,7 @@ export async function openEntryGroupsModal(opts = {}) {
         });
     }
     if (modal instanceof HTMLElement && !_windowInteractCleanup) {
-        const winCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'), { ensureVisibleOnMount: true });
+        const winCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'), { desktopWindowId: 'entry-groups', ensureVisibleOnMount: true });
         const adaptiveCleanup = applyPanelAdaptiveFlags(modal);
         _windowInteractCleanup = () => {
             try { winCleanup?.(); } catch { /* ignore */ }

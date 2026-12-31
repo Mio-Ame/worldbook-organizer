@@ -11,35 +11,35 @@ import { resolveManagerHeaderToolPlacement } from '../src/manager-header-tools.j
 
 test('fresh header settings pin Dedup and Stitch while the no-group onboarding temporarily pins Organize', () => {
     const freshTools = normalizeSettings({}).managerHeaderTools;
-    assert.deepEqual(freshTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true });
+    assert.deepEqual(freshTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
     const freshSettings = normalizeSettings({});
     assert.equal(freshSettings.managerHeaderToolsCompactMigrated, true);
     assert.deepEqual(resolveManagerHeaderToolPlacement(freshSettings, true).pinned, ['dedup', 'stitch']);
     assert.deepEqual(resolveManagerHeaderToolPlacement(freshSettings, false).pinned, ['organize', 'dedup', 'stitch']);
 
     const legacyTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
-    assert.deepEqual(legacyTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false });
+    assert.deepEqual(legacyTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false, import: false, export: false, 'export-all': false, token: false });
 });
 
 test('legacy all-on header settings migrate once while partial and already-migrated preferences stay intact', () => {
     const legacyAllOn = normalizeSettings({
         managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
     });
-    assert.deepEqual(legacyAllOn.managerHeaderTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true });
+    assert.deepEqual(legacyAllOn.managerHeaderTools, { organize: false, combo: false, scan: false, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
     assert.equal(legacyAllOn.managerHeaderToolsCompactMigrated, true);
     assert.deepEqual(normalizeSettings(legacyAllOn).managerHeaderTools, legacyAllOn.managerHeaderTools);
 
     const partial = normalizeSettings({
         managerHeaderTools: { organize: true, combo: false, scan: true, dedup: true, stitch: true },
     });
-    assert.deepEqual(partial.managerHeaderTools, { organize: true, combo: false, scan: true, dedup: true, stitch: true });
+    assert.deepEqual(partial.managerHeaderTools, { organize: true, combo: false, scan: true, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
     assert.equal(partial.managerHeaderToolsCompactMigrated, true);
 
     const alreadyMigratedAllOn = normalizeSettings({
         managerHeaderToolsCompactMigrated: true,
         managerHeaderTools: { organize: true, combo: true, scan: true, dedup: true, stitch: true },
     });
-    assert.deepEqual(alreadyMigratedAllOn.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true });
+    assert.deepEqual(alreadyMigratedAllOn.managerHeaderTools, { organize: true, combo: true, scan: true, dedup: true, stitch: true, import: false, export: false, 'export-all': false, token: false });
 });
 
 test('book menu uses rendered global controls and the live visual viewport', async () => {
@@ -240,7 +240,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
             .map((button) => button.getAttribute('data-header-tool'));
         const menuToolKeys = () => [...menuItemsEl.querySelectorAll('[data-header-tool]')].map((button) => button.getAttribute('data-header-tool'));
         assert.deepEqual(headerToolKeys(), ['dedup', 'stitch']);
-        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan']);
+        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'import', 'export', 'export-all', 'token']);
         assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="batch-import"]'), 'Import remains in the tools menu');
         assert.ok(dom.doc.querySelector('#wbo-mgr-tools-menu [data-action="open-token-inspector"]'), 'Token occupancy remains in the tools menu');
         assert.equal(toolsRowEl?.hidden, false);
@@ -249,7 +249,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         settings.managerHeaderTools = { organize: true, combo: false, scan: true, dedup: false, stitch: true };
         panelMod.renderEmbeddedPanel();
         assert.deepEqual(headerToolKeys(), ['organize', 'scan', 'stitch']);
-        assert.deepEqual(menuToolKeys(), ['combo', 'dedup']);
+        assert.deepEqual(menuToolKeys(), ['combo', 'dedup', 'import', 'export', 'export-all', 'token']);
         assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="combo"]')?.hidden, false);
         assert.equal(dom.doc.querySelector('#wbo-manager-overlay [data-header-tool="dedup"]')?.hidden, false);
         assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), '1');
@@ -257,7 +257,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         settings.managerHeaderTools = { organize: false, combo: false, scan: false, dedup: false, stitch: false };
         panelMod.renderEmbeddedPanel();
         assert.deepEqual(headerToolKeys(), []);
-        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch']);
+        assert.deepEqual(menuToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch', 'import', 'export', 'export-all', 'token']);
         assert.equal(toolsRowEl?.hidden, false);
         const menuTrigger = dom.doc.querySelector('.wbo-mgr-tools-menu-trigger');
         const menu = dom.doc.getElementById('wbo-mgr-tools-menu');
@@ -278,9 +278,9 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         dom.doc.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         assert.equal(menu.hidden, true, 'Escape closes the menu');
         // Restore all visible for the remainder of the test
-        settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true };
+        settings.managerHeaderTools = { organize: true, combo: true, scan: true, dedup: true, stitch: true, import: true, export: true, 'export-all': true, token: true };
         panelMod.renderEmbeddedPanel();
-        assert.deepEqual(headerToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch']);
+        assert.deepEqual(headerToolKeys(), ['organize', 'combo', 'scan', 'dedup', 'stitch', 'import', 'export', 'export-all', 'token']);
         assert.deepEqual(menuToolKeys(), []);
         assert.equal(toolsRowEl?.hidden, false);
         assert.equal(toolsRowEl?.getAttribute('data-has-hidden'), null);

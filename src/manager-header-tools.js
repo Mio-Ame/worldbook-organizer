@@ -1,6 +1,8 @@
 /** Settings and placement for the manager's persistent header tools. */
 
-export const MANAGER_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
+export const MANAGER_HEADER_TOOL_KEYS = Object.freeze([
+    'organize', 'combo', 'scan', 'dedup', 'stitch', 'import', 'export', 'export-all', 'token',
+]);
 
 export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
     organize: false,
@@ -8,18 +10,30 @@ export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
     scan: false,
     dedup: true,
     stitch: true,
+    import: false,
+    export: false,
+    'export-all': false,
+    token: false,
 });
+
+const LEGACY_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);
 
 export function normalizeManagerHeaderTools(settings) {
     const stored = settings?.managerHeaderTools;
     const hasStoredConfig = stored && typeof stored === 'object' && !Array.isArray(stored);
     const hasLegacyAllPinnedConfig = hasStoredConfig
         && settings?.managerHeaderToolsCompactMigrated !== true
-        && MANAGER_HEADER_TOOL_KEYS.every((key) => stored[key] === true);
+        && LEGACY_HEADER_TOOL_KEYS.every((key) => stored[key] === true);
     const cfg = hasLegacyAllPinnedConfig || !hasStoredConfig ? DEFAULT_MANAGER_HEADER_TOOLS : stored;
     const normalized = {};
     for (const key of MANAGER_HEADER_TOOL_KEYS) {
-        normalized[key] = Object.hasOwn(cfg, key) ? cfg[key] !== false : hasStoredConfig;
+        if (Object.hasOwn(cfg, key)) {
+            normalized[key] = cfg[key] !== false;
+        } else if (hasStoredConfig && LEGACY_HEADER_TOOL_KEYS.includes(key)) {
+            normalized[key] = true;
+        } else {
+            normalized[key] = Boolean(DEFAULT_MANAGER_HEADER_TOOLS[key]);
+        }
     }
     return normalized;
 }
@@ -31,7 +45,7 @@ export function resolveManagerHeaderToolPlacement(settings, hasCustomGroups) {
     const pinned = [];
     const menu = [];
     for (const key of MANAGER_HEADER_TOOL_KEYS) {
-        const isPinned = cfg[key] !== false || (key === 'organize' && !hasCustomGroups);
+        const isPinned = (Object.hasOwn(cfg, key) ? cfg[key] !== false : Boolean(DEFAULT_MANAGER_HEADER_TOOLS[key])) || (key === 'organize' && !hasCustomGroups);
         (isPinned ? pinned : menu).push(key);
     }
     return { pinned, menu };

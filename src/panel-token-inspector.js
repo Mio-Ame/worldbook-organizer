@@ -356,6 +356,7 @@ export function openTokenInspectorModal(opts = {}) {
         floating: true,
         stack: Boolean(opts.stack),
         desktopWindowId: 'token-inspector',
+        initialMobileBox: (area) => ({ width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 }),
         windowClass: 'wbo-tok-modal',
         overlayClass: 'wbo-tok-overlay',
         minZIndex: TOKEN_INSPECTOR_OVERLAY_MIN_Z,

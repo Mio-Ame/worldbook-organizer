@@ -287,8 +287,8 @@ function syncEmbeddedPanelIndicators() {
             // WHY: the extracted global button replaces the default control on this row.
             row.classList.toggle('is-active', isActive && Boolean(globalBtn || row.querySelector('[data-book-shortcut="toggle-global"]')));
             row.classList.toggle('is-editing', isEditing);
-            if (state?.settings.managerBookShortcut === 'toggle-global') {
-                const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
+            const shortcut = row.querySelector('[data-book-shortcut="toggle-global"]');
+            if (shortcut) {
                 if (shortcut && shortcut.getAttribute('aria-pressed') !== String(isActive)) {
                     const label = isActive ? '取消全局激活' : '设为全局激活';
                     shortcut.setAttribute('aria-pressed', String(isActive));
@@ -688,19 +688,19 @@ function openManagerModal() {
                     </button>
                     <div class="wbo-mgr-tools-menu" id="wbo-mgr-tools-menu" role="menu" aria-label="工具" hidden>
                         <div class="wbo-mgr-tools-menu-items" id="wbo-mgr-tools-menu-items">
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-manager-static-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书" data-wbo-surface="mgr-tool-btn">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-import-btn" data-header-tool="import" data-action="batch-import" role="menuitem" title="批量导入世界书" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>
                                 <span>导入</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-export-btn" data-manager-static-tool="export" data-action="start-batch-export" role="menuitem" title="进入批量勾选模式并导出选中的世界书" data-wbo-surface="mgr-tool-btn">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-export-btn" data-header-tool="export" data-action="start-batch-export" role="menuitem" title="进入批量勾选模式并导出选中的世界书" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-file-export" aria-hidden="true"></i>
                                 <span>导出</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-export-all-btn" data-manager-static-tool="export-all" data-action="export-all-worldbooks" role="menuitem" title="一键导出全部世界书（超限时自动分卷打包）" data-wbo-surface="mgr-tool-btn">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-export-all-btn" data-header-tool="export-all" data-action="export-all-worldbooks" role="menuitem" title="一键导出全部世界书（超限时自动分卷打包）" data-wbo-surface="mgr-tool-btn">
                                 <i class="fa-solid fa-box-archive" aria-hidden="true"></i>
                                 <span>导出全部</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-manager-static-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关" data-wbo-surface="mgr-tool-btn">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-header-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关" data-wbo-surface="mgr-tool-btn">
                                 ${wboIcon('bar-chart-3', 13)}
                                 <span>占用</span>
                             </button>

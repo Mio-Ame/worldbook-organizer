@@ -132,7 +132,27 @@ export const MANAGER_BOOK_SHORTCUTS = Object.freeze({
     'bind-book-to-character': { label: '绑定到角色', icon: 'fa-user' },
     'entry-groups': { label: '条目分组', icon: 'fa-layer-group' },
     'rename-alias': { label: '编辑名称与备注', icon: 'fa-pen-to-square' },
+    'load-into-stitch': { label: '载入缝合', icon: 'fa-code-merge' },
+    'compare-in-stitch': { label: '对比差异', icon: 'fa-code-compare' },
+    'export-single-book': { label: '导出', icon: 'fa-file-export' },
 });
+
+export const BOOK_MORE_ACTIONS = Object.freeze([
+    { id: 'edit-book', label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square', pinnable: true },
+    { id: 'toggle-global', label: '设为／取消全局激活', icon: 'fa-globe', pinnable: true },
+    { id: 'bind-book-to-character', label: '绑定到角色', icon: 'fa-user-tag', pinnable: true },
+    { id: 'unbind-book-from-character', label: '解除角色绑定', icon: 'fa-user-slash', pinnable: false },
+    { id: 'split-embedded-book', label: '另存为新世界书并绑定此卡', icon: 'fa-copy', pinnable: false },
+    { id: 'move-group', label: '移动分组', icon: 'fa-folder-open', pinnable: true },
+    { id: 'entry-groups', label: '条目分组', icon: 'fa-layer-group', pinnable: true },
+    { id: 'rename-alias', label: '重命名', icon: 'fa-pen-to-square', pinnable: true },
+    { id: 'load-into-stitch', label: '载入缝合', icon: 'fa-code-merge', pinnable: true },
+    { id: 'compare-in-stitch', label: '对比差异', icon: 'fa-code-compare', pinnable: true },
+    { id: 'export-single-book', label: '导出', icon: 'fa-file-export', pinnable: true },
+    { id: 'delete-single-book', label: '删除世界书', icon: 'fa-trash-can', danger: true, pinnable: false },
+]);
+
+export const MAX_MANAGER_BOOK_SHORTCUTS = 3;
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: 1,
@@ -155,6 +175,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     mainPanelFont: 'system',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
     managerBookShortcut: '',
+    managerBookShortcuts: [],
+    hiddenBookMoreActions: [],
     managerHeaderTools: { ...DEFAULT_MANAGER_HEADER_TOOLS },
     managerHeaderToolsCompactMigrated: false,
     outsideDropdownFollowHostTheme: true,
@@ -404,6 +426,27 @@ export function normalizeSettings(raw) {
     merged.mainPanelGlass = merged.mainPanelGlass === true;
     if (typeof merged.managerBookShortcut !== 'string' || !Object.hasOwn(MANAGER_BOOK_SHORTCUTS, merged.managerBookShortcut)) {
         merged.managerBookShortcut = '';
+    }
+    if (Array.isArray(merged.managerBookShortcuts)) {
+        merged.managerBookShortcuts = [...new Set(
+            merged.managerBookShortcuts.filter((id) => typeof id === 'string' && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)),
+        )].slice(0, MAX_MANAGER_BOOK_SHORTCUTS);
+    } else {
+        merged.managerBookShortcuts = merged.managerBookShortcut ? [merged.managerBookShortcut] : [];
+    }
+    if (!merged.managerBookShortcuts.length && merged.managerBookShortcut) {
+        merged.managerBookShortcuts = [merged.managerBookShortcut];
+    }
+    const validBookMoreIds = new Set(BOOK_MORE_ACTIONS.map((item) => item.id));
+    if (Array.isArray(merged.hiddenBookMoreActions)) {
+        const dedupedHidden = [...new Set(
+            merged.hiddenBookMoreActions.filter((id) => typeof id === 'string' && validBookMoreIds.has(id)),
+        )];
+        merged.hiddenBookMoreActions = dedupedHidden.length >= validBookMoreIds.size
+            ? dedupedHidden.slice(0, validBookMoreIds.size - 1)
+            : dedupedHidden;
+    } else {
+        merged.hiddenBookMoreActions = [];
     }
 
     const validLocalCatIds = new Set(LOCAL_ORGANIZE_CATEGORIES.map((c) => c.id));

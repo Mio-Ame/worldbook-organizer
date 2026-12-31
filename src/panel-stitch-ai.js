@@ -217,6 +217,7 @@ export function openStitchAiModal({
         pinnedLayout: true,
         stack: true,
         floating: true,
+        desktopWindowId: 'stitch-ai',
         windowClass: 'wbo-stitch-ai-modal',
         onCleanup: cleanup,
     });

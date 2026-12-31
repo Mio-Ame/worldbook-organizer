@@ -69,7 +69,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
             <button type="button" class="wbo-btn" data-wbo-replace-confirm disabled>用新卡替换角色</button>
         </div>
     `, {
-        stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
+        stack: true, wide: true, pinnedLayout: true, desktopWindowId: 'character-replace', windowClass: 'wbo-diffview-modal wbo-replace-comparison', mountRoot: nativeDialog,
         onCleanup: () => {
             closed = true;
             const activeConfirmOverlay = pluginConfirm.activeOverlay;

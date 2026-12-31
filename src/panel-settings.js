@@ -42,13 +42,14 @@ import {
     isCharBooksExcluded,
     SPECIAL_GROUPS,
 } from './core.js';
-import { showToast } from './host.js';
+import { getHostContext, saveSettings, showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
 import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
-import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { BOOK_MORE_ACTIONS, MANAGER_BOOK_SHORTCUTS, MAX_MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { matchesSearchTerms } from './core/search-match.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
@@ -106,6 +107,75 @@ async function handleConfigImportFile(file) {
     } catch (err) {
         showToast('error', `读取配置失败：${err?.message || err}`);
     }
+}
+
+/**
+ * Wipe all Worldbook Organizer & Entry Groups persisted data:
+ * host extension_settings, wbo-/weg- localStorage keys, and wbo_stitch_projects_db IndexedDB.
+ */
+export async function wipeAllPluginData() {
+    const ctx = getHostContext();
+    const extSettings = ctx?.extensionSettings || globalThis.extension_settings;
+    if (extSettings && typeof extSettings === 'object') {
+        delete extSettings.worldbook_organizer;
+        delete extSettings.worldbook_entry_groups;
+        delete extSettings.worldbook_entry_grouper;
+    }
+    try {
+        if (typeof ctx?.saveSettingsDebounced === 'function') {
+            ctx.saveSettingsDebounced();
+        } else {
+            saveSettings();
+        }
+    } catch { /* ignore */ }
+
+    let removedLocalKeys = 0;
+    try {
+        const storage = globalThis.localStorage;
+        if (storage && typeof storage.length === 'number') {
+            const toRemove = [];
+            for (let i = 0; i < storage.length; i += 1) {
+                const key = storage.key(i);
+                if (typeof key === 'string' && (key.startsWith('wbo-') || key.startsWith('weg-'))) {
+                    toRemove.push(key);
+                }
+            }
+            for (const key of toRemove) {
+                storage.removeItem(key);
+                removedLocalKeys += 1;
+            }
+        }
+    } catch { /* ignore */ }
+
+    let deletedIdb = false;
+    try {
+        if (typeof globalThis.indexedDB?.deleteDatabase === 'function') {
+            await new Promise((resolve) => {
+                let settled = false;
+                const finish = () => {
+                    if (settled) return;
+                    settled = true;
+                    resolve();
+                };
+                try {
+                    const req = globalThis.indexedDB.deleteDatabase('wbo_stitch_projects_db');
+                    if (req && typeof req === 'object') {
+                        req.onsuccess = () => { deletedIdb = true; finish(); };
+                        req.onerror = finish;
+                        req.onblocked = finish;
+                        setTimeout(finish, 400);
+                    } else {
+                        deletedIdb = true;
+                        finish();
+                    }
+                } catch {
+                    finish();
+                }
+            });
+        }
+    } catch { /* ignore */ }
+
+    return { removedLocalKeys, deletedIdb };
 }
 
 /**
@@ -254,6 +324,9 @@ function bindSettingControlListeners(container) {
                     clearPendingSearchTimers();
                 }
                 settings[key] = val;
+                if (key === 'nativeCharTogglePosition') {
+                    settings.showNativeCharToggleBtn = val !== 'hidden';
+                }
                 group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
                     const active = item === btn;
                     item.classList.toggle('is-active', active);
@@ -456,8 +529,9 @@ function openSettingsModal() {
             aria-pressed="${initialMainPanelFont === f.id ? 'true' : 'false'}">${esc(f.label)}</button>
     `).join('');
 
-    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'].includes(settings.settingsLastTab)
-        ? settings.settingsLastTab
+    const normalizedLastTab = settings.settingsLastTab === 'imports' ? 'organize' : settings.settingsLastTab;
+    const initialSettingsTab = ['appearance', 'worldbook', 'organize', 'advanced'].includes(normalizedLastTab)
+        ? normalizedLastTab
         : 'appearance';
     const quickModeButtonsHtml = [
         { id: 'merged', label: '四合一按钮' },
@@ -580,6 +654,35 @@ function openSettingsModal() {
                     </div>
                     <div class="wbo-subtle-tip">打勾的分组会显示，划掉的分组已排除，点击切换。已全局激活或正在编辑的世界书不会被隐藏。</div>
                 </div>
+                <div class="wbo-card wbo-rescue-card" data-settings-section="dropdown-rescue">
+                    <div class="wbo-ai-section-head"><span>常见症状快速调优</span></div>
+                    <div class="wbo-rescue-grid">
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="drilldown">
+                            <span class="wbo-rescue-title">书库大、展开卡顿</span>
+                            <span class="wbo-rescue-desc">切到「二级钻取」先选分组再进列表</span>
+                        </button>
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="mobile-width-full">
+                            <span class="wbo-rescue-title">手机下拉太窄或裁切</span>
+                            <span class="wbo-rescue-desc">手机端下拉框宽度设为「铺满」</span>
+                        </button>
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="hide-char-books">
+                            <span class="wbo-rescue-title">角色书太多找不到全局书</span>
+                            <span class="wbo-rescue-desc">开启「默认隐藏角色卡世界书」</span>
+                        </button>
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="char-toggle-topbar">
+                            <span class="wbo-rescue-title">编辑栏按钮太挤</span>
+                            <span class="wbo-rescue-desc">角色书显隐按钮放到顶栏「快捷」旁</span>
+                        </button>
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="remember-scroll">
+                            <span class="wbo-rescue-title">每次打开都滚回顶部</span>
+                            <span class="wbo-rescue-desc">开启「记忆下拉框上次滚动位置」</span>
+                        </button>
+                        <button type="button" class="wbo-rescue-item" data-rescue-action="foreign-bar">
+                            <span class="wbo-rescue-title">柏宝箱/美化框不显示分组</span>
+                            <span class="wbo-rescue-desc">开启「美化框下拉同款分组」</span>
+                        </button>
+                    </div>
+                </div>
                 <div class="wbo-card" data-settings-section="dropdown-display">
                     <div class="wbo-ai-section-head"><span>下拉显示与行数</span></div>
                     <div class="wbo-setting-inline-row">
@@ -587,6 +690,15 @@ function openSettingsModal() {
                         <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="drilldown" aria-pressed="false" title="先选分组目录再进入组内世界书，兼顾清爽与超大书库流畅">二级钻取</button>
+                        </div>
+                    </div>
+                    <div class="wbo-setting-inline-row">
+                        <span>手机端下拉宽度</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="手机端下拉宽度" data-setting-seg="mobileDropdownWidthMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="full" aria-pressed="false" title="铺满视口宽度">铺满</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="right" aria-pressed="false" title="靠右展开，留出左侧空白">靠右</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="center" aria-pressed="false" title="居中窄幅展开">居中</button>
                         </div>
                     </div>
                     <label class="wbo-check-line">
@@ -646,6 +758,29 @@ function openSettingsModal() {
                         </select>
                     </label>
                     <div class="wbo-settings-subsection">
+                        <div class="wbo-settings-subsection-title">「…」更多菜单项显隐与行内固定（行内最多固定 ${MAX_MANAGER_BOOK_SHORTCUTS} 项，至少保留 1 项可见）</div>
+                        <div class="wbo-more-action-list">
+                            ${BOOK_MORE_ACTIONS.map((act) => {
+                                const hiddenArr = Array.isArray(cur.hiddenBookMoreActions) ? cur.hiddenBookMoreActions : [];
+                                const isHidden = hiddenArr.includes(act.id);
+                                const pinnedArr = Array.isArray(cur.managerBookShortcuts) && cur.managerBookShortcuts.length
+                                    ? cur.managerBookShortcuts
+                                    : (cur.managerBookShortcut ? [cur.managerBookShortcut] : []);
+                                const isPinned = pinnedArr.includes(act.id);
+                                return `<div class="wbo-more-action-row${isHidden ? ' is-hidden-action' : ''}" data-more-action-row="${esc(act.id)}">
+                                    <label class="wbo-check-line">
+                                        <input type="checkbox" data-book-more-visible="${esc(act.id)}"${isHidden ? '' : ' checked'}>
+                                        <span>${esc(act.label)}</span>
+                                    </label>
+                                    ${act.pinnable ? `<label class="wbo-check-line wbo-more-pin-toggle">
+                                        <input type="checkbox" data-book-row-pin="${esc(act.id)}"${isPinned ? ' checked' : ''}>
+                                        <span>固定到行</span>
+                                    </label>` : ''}
+                                </div>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                    <div class="wbo-settings-subsection">
                         <div class="wbo-settings-subsection-title">固定在顶栏（关闭后会收进「工具 ▾」菜单，不会消失）</div>
                         <div class="wbo-header-tool-toggles">
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="organize"><span>整理</span></label>
@@ -653,6 +788,10 @@ function openSettingsModal() {
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="scan"><span>扫描</span></label>
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="dedup"><span>去重</span></label>
                             <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="stitch"><span>缝合</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="import"><span>导入</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="export"><span>导出</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="export-all"><span>导出全部</span></label>
+                            <label class="wbo-check-line"><input type="checkbox" data-header-tool-toggle="token"><span>占用</span></label>
                         </div>
                     </div>
                 </div>
@@ -731,10 +870,14 @@ function openSettingsModal() {
                         </label>
                     </div>
                     <div class="wbo-local-divider"></div>
-                    <label class="wbo-check-line">
-                        <input type="checkbox" data-setting="showNativeCharToggleBtn">
-                        <span>显示编辑下拉框旁「角色书显隐」按钮</span>
-                    </label>
+                    <div class="wbo-setting-inline-row">
+                        <span>「角色书显隐」按钮位置</span>
+                        <div class="wbo-mode-group wbo-seg-track" role="group" aria-label="角色书显隐按钮位置" data-setting-seg="nativeCharTogglePosition">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="topbar" aria-pressed="false" title="放到顶栏「快捷」左侧">顶栏</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="editor" aria-pressed="false" title="保留在编辑下拉框旁">编辑栏</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="hidden" aria-pressed="false" title="不显示此快捷按钮">隐藏</button>
+                        </div>
+                    </div>
                     <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
                 </div>
                 <div class="wbo-card">
@@ -744,8 +887,6 @@ function openSettingsModal() {
                         <span>拖动调整条目顺序时同步改写插入顺序 (order)</span>
                     </label>
                 </div>
-        `,
-        imports: () => `
                 <div class="wbo-card" data-settings-section="role-automation">
                     <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
                     <div class="wbo-settings-subsection">
@@ -889,10 +1030,19 @@ function openSettingsModal() {
                     </label>
                     <div class="wbo-hint" data-enhanced-script-hint></div>
                 </div>
+
+                <div class="wbo-card" data-settings-section="data-maintenance">
+                    <div class="wbo-ai-section-head"><span>重置与数据清理</span></div>
+                    <div class="wbo-setting-inline-row">
+                        <span>清除全部插件数据（设置、本地缓存与缝合工程）</span>
+                        <button type="button" class="wbo-btn" data-wbo-wipe-all-data>清除全部插件数据</button>
+                    </div>
+                    <div class="wbo-hint wbo-mt-2">仅清除本插件自身配置与缓存，不会删除酒馆中的任何世界书文件。</div>
+                </div>
         `,
     };
 
-    const SETTINGS_TAB_IDS = ['appearance', 'worldbook', 'organize', 'imports', 'advanced'];
+    const SETTINGS_TAB_IDS = ['appearance', 'worldbook', 'organize', 'advanced'];
     const paneSlotsHtml = SETTINGS_TAB_IDS.map((tabId) => (
         `<div class="wbo-settings-tab-pane" data-settings-pane="${tabId}"${initialSettingsTab === tabId ? '' : ' hidden'}></div>`
     )).join('');
@@ -901,13 +1051,15 @@ function openSettingsModal() {
     const { modal, overlay } = createSubModal(
         '设置',
         `
+            <div class="wbo-settings-search-bar">
+                <input type="search" class="wbo-input wbo-settings-search-input" id="wbo-settings-search-input" placeholder="搜索设置项（支持空格分隔多词）" autocomplete="off" spellcheck="false" aria-label="搜索设置项">
+            </div>
             <div class="wbo-pinned-tabs-bar" id="wbo-settings-tabs">
                 <div class="wbo-tabs wbo-seg-track">
                     <button type="button" class="wbo-tab${initialSettingsTab === 'appearance' ? ' is-active' : ''}" data-settings-tab="appearance">外观</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">世界书下拉</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与入口</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'imports' ? ' is-active' : ''}" data-settings-tab="imports">角色与导入</button>
-                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">兼容与脚本</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'worldbook' ? ' is-active' : ''}" data-settings-tab="worldbook">下拉与流畅</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'organize' ? ' is-active' : ''}" data-settings-tab="organize">整理与角色</button>
+                    <button type="button" class="wbo-tab${initialSettingsTab === 'advanced' ? ' is-active' : ''}" data-settings-tab="advanced">高级与维护</button>
                 </div>
             </div>
 
@@ -1332,6 +1484,54 @@ function openSettingsModal() {
         },
         worldbook: (pane) => {
             syncExcludeChips();
+            const syncRescueCard = () => {
+                const cur = _callbacks?.getState?.()?.settings || settings;
+                const activeMap = {
+                    drilldown: cur.dropdownGroupFilterMode === 'drilldown',
+                    'mobile-width-full': (cur.mobileDropdownWidthMode || 'full') === 'full',
+                    'hide-char-books': cur.hideCharBooksByDefault === true,
+                    'char-toggle-topbar': (cur.nativeCharTogglePosition || 'topbar') === 'topbar',
+                    'remember-scroll': cur.rememberDropdownScroll !== false,
+                    'foreign-bar': cur.foreignDropdownBar !== false,
+                };
+                pane.querySelectorAll('[data-rescue-action]').forEach((btn) => {
+                    const act = btn.getAttribute('data-rescue-action');
+                    const on = Boolean(activeMap[act]);
+                    btn.classList.toggle('is-active', on);
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                });
+            };
+            syncRescueCard();
+            pane.addEventListener('change', syncRescueCard);
+            pane.querySelectorAll('[data-rescue-action]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!_callbacks) return;
+                    const act = btn.getAttribute('data-rescue-action');
+                    const cur = _callbacks.getState().settings;
+                    let modeOnly = false;
+                    if (act === 'drilldown') {
+                        cur.dropdownGroupFilterMode = 'drilldown';
+                        closeAllOpenWorldDropdowns();
+                        clearPendingSearchTimers();
+                        modeOnly = true;
+                    } else if (act === 'mobile-width-full') {
+                        cur.mobileDropdownWidthMode = 'full';
+                    } else if (act === 'hide-char-books') {
+                        cur.hideCharBooksByDefault = !cur.hideCharBooksByDefault;
+                    } else if (act === 'char-toggle-topbar') {
+                        cur.nativeCharTogglePosition = 'topbar';
+                        cur.showNativeCharToggleBtn = true;
+                    } else if (act === 'remember-scroll') {
+                        cur.rememberDropdownScroll = !cur.rememberDropdownScroll;
+                    } else if (act === 'foreign-bar') {
+                        cur.foreignDropdownBar = !cur.foreignDropdownBar;
+                    }
+                    syncSettingControlsInPlace(modal, cur);
+                    syncSegmentedTracks(modal);
+                    syncRescueCard();
+                    await _callbacks.onMutation({ save: true, modeOnly });
+                });
+            });
             pane.querySelectorAll('[data-exclude-target]').forEach((btn) => {
                 btn.addEventListener('click', async () => {
                     if (!_callbacks) return;
@@ -1415,8 +1615,58 @@ function openSettingsModal() {
                 if (btn instanceof HTMLButtonElement) btn.disabled = true;
                 showToast('success', `已清空 ${count} 条备注说明`);
             });
-        },
-        imports: (pane) => {
+            pane.querySelectorAll('input[data-book-more-visible]').forEach((cb) => {
+                cb.addEventListener('change', async () => {
+                    if (!(cb instanceof HTMLInputElement) || !_callbacks) return;
+                    const actionId = cb.getAttribute('data-book-more-visible');
+                    if (!actionId) return;
+                    const cur = _callbacks.getState().settings;
+                    const hidden = new Set(Array.isArray(cur.hiddenBookMoreActions) ? cur.hiddenBookMoreActions : []);
+                    if (cb.checked) {
+                        hidden.delete(actionId);
+                    } else {
+                        const visibleCount = BOOK_MORE_ACTIONS.filter((a) => !hidden.has(a.id)).length;
+                        if (visibleCount <= 1) {
+                            cb.checked = true;
+                            showToast('info', '「…」菜单至少保留 1 项操作可见');
+                            return;
+                        }
+                        hidden.add(actionId);
+                    }
+                    cur.hiddenBookMoreActions = [...hidden];
+                    cb.closest('.wbo-more-action-row')?.classList.toggle('is-hidden-action', !cb.checked);
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                });
+            });
+            pane.querySelectorAll('input[data-book-row-pin]').forEach((cb) => {
+                cb.addEventListener('change', async () => {
+                    if (!(cb instanceof HTMLInputElement) || !_callbacks) return;
+                    const actionId = cb.getAttribute('data-book-row-pin');
+                    if (!actionId) return;
+                    const cur = _callbacks.getState().settings;
+                    const list = Array.isArray(cur.managerBookShortcuts)
+                        ? [...cur.managerBookShortcuts]
+                        : (cur.managerBookShortcut ? [cur.managerBookShortcut] : []);
+                    if (cb.checked) {
+                        if (!list.includes(actionId)) {
+                            if (list.length >= MAX_MANAGER_BOOK_SHORTCUTS) {
+                                cb.checked = false;
+                                showToast('info', `书行最多固定 ${MAX_MANAGER_BOOK_SHORTCUTS} 个快捷按钮`);
+                                return;
+                            }
+                            list.push(actionId);
+                        }
+                    } else {
+                        const idx = list.indexOf(actionId);
+                        if (idx !== -1) list.splice(idx, 1);
+                    }
+                    cur.managerBookShortcuts = list;
+                    cur.managerBookShortcut = list[0] || '';
+                    const legacySel = pane.querySelector('select[data-setting-select="managerBookShortcut"]');
+                    if (legacySel instanceof HTMLSelectElement) legacySel.value = cur.managerBookShortcut;
+                    await _callbacks.onMutation({ save: true });
+                });
+            });
             syncExcludeChips();
             syncImportProtectControls();
             pane.querySelector('input[data-setting="protectWorldbookImportOverwrite"]')?.addEventListener('change', syncImportProtectControls);
@@ -1504,6 +1754,18 @@ function openSettingsModal() {
             pane.querySelector('select[data-setting-select="enhancedScriptMode"]')?.addEventListener('change', () => {
                 setTimeout(renderEnhancedScriptStatus, 0);
             });
+            pane.querySelector('[data-wbo-wipe-all-data]')?.addEventListener('click', () => {
+                openConfirmDialog({
+                    title: '清除全部插件数据',
+                    message: '将清空世界书整理器的所有分组配置、本地缓存及缝合工程记录（不会删除酒馆世界书文件）。确定继续？',
+                    confirmText: '确认清除',
+                    danger: true,
+                    onConfirm: async () => {
+                        await wipeAllPluginData();
+                        showToast('success', '已清除全部插件数据，刷新页面后生效');
+                    },
+                });
+            });
         },
     };
 
@@ -1546,6 +1808,41 @@ function openSettingsModal() {
             syncSegmentedTracks(modal);
         });
     });
+
+    const searchInput = modal.querySelector('#wbo-settings-search-input');
+    const applySettingsSearch = (rawQuery) => {
+        const query = String(rawQuery || '').trim();
+        const tabsBar = modal.querySelector('#wbo-settings-tabs');
+        const activeTab = modal.querySelector('[data-settings-tab].is-active')?.getAttribute('data-settings-tab') || initialSettingsTab;
+        if (!query) {
+            if (tabsBar instanceof HTMLElement) tabsBar.hidden = false;
+            modal.querySelectorAll('[data-settings-pane]').forEach((pane) => {
+                if (!(pane instanceof HTMLElement)) return;
+                pane.hidden = pane.getAttribute('data-settings-pane') !== activeTab;
+                pane.querySelectorAll('.wbo-card, .wbo-check-line, .wbo-setting-inline-row, .wbo-rescue-item, .wbo-more-action-row').forEach((el) => {
+                    if (el instanceof HTMLElement) el.hidden = false;
+                });
+            });
+            return;
+        }
+        for (const tabId of SETTINGS_TAB_IDS) ensureTabMounted(tabId);
+        if (tabsBar instanceof HTMLElement) tabsBar.hidden = true;
+        modal.querySelectorAll('[data-settings-pane]').forEach((pane) => {
+            if (!(pane instanceof HTMLElement)) return;
+            let paneMatches = false;
+            pane.querySelectorAll('.wbo-card').forEach((card) => {
+                if (!(card instanceof HTMLElement)) return;
+                const cardText = card.textContent || '';
+                const matched = matchesSearchTerms(cardText, query);
+                card.hidden = !matched;
+                if (matched) paneMatches = true;
+            });
+            pane.hidden = !paneMatches;
+        });
+    };
+    if (searchInput instanceof HTMLInputElement) {
+        searchInput.addEventListener('input', () => applySettingsSearch(searchInput.value));
+    }
 
     modal.querySelector('#wbo-modal-export-btn')?.addEventListener('click', triggerConfigExport);
     // One footer button that opens a two-choice sheet, so touch devices work without hover:

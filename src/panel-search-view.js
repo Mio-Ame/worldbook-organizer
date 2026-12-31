@@ -486,6 +486,7 @@ function openBookEntryBrowserModal(bookMetaOrName, { initialUid = null, stack = 
             wide: true,
             pinnedLayout: true,
             stack,
+            desktopWindowId: 'entry-browser',
             onCleanup: () => {
                 try { accCtrl?.destroy?.(); } catch { /* ignore */ }
                 accCtrl = null;
@@ -679,7 +680,7 @@ function openEntrySearchModal(initialQuery = '') {
                 <div class="wbo-empty-hint">输入关键词开始搜索</div>
             </div>
         `,
-        { wide: true, pinnedLayout: true, onCleanup: cleanupEntrySearch },
+        { wide: true, pinnedLayout: true, desktopWindowId: 'entry-search', onCleanup: cleanupEntrySearch },
     );
 
     overlay.classList.add('wbo-es-overlay');

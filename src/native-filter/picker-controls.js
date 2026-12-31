@@ -141,7 +141,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             if (box?.contains(button)) return { button, box, action, field };
         }
         const row = el?.closest?.('.wbo-mp-row');
-        if (row && list?.contains(row) && !el?.closest?.('[data-mp-pin], [data-pop-pin], button:not([data-mp-val]):not([data-pop-val]):not([data-pop-toggle-val])')) {
+        if (row && list?.contains(row) && !el?.closest?.('[data-mp-pin], [data-pop-pin]') && !el?.closest?.('button:not([data-mp-val]):not([data-pop-val]):not([data-pop-toggle-val])')) {
             if (targets === groupedPickerTargets) {
                 const toggleBtn = row.querySelector?.('[data-pop-toggle-val]');
                 if (toggleBtn?.dataset?.popToggleVal != null) {

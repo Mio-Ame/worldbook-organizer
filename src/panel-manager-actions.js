@@ -347,50 +347,33 @@ export function createBookActions({
         ) || []).some((button) => button.offsetWidth > 0 && getComputedStyle(button).visibility !== 'hidden');
         const globalActive = globalInMenu && getActiveGlobalWorldSet().has(bookMeta.realName);
         const splitEmbeddedOwners = getSplitEmbeddedOwners(bookMeta);
-        pop.innerHTML = `
-        <button type="button" class="wbo-book-more-item" data-more-act="edit-book">
-            <i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span>
-        </button>
-        ${globalInMenu ? `
-        <button type="button" class="wbo-book-more-item" data-more-act="toggle-global">
-            <i class="fa-solid fa-globe" aria-hidden="true"></i><span>${globalActive ? '取消全局激活' : '设为全局激活'}</span>
-        </button>` : ''}
-        <button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character">
-            <i class="fa-solid fa-user-tag" aria-hidden="true"></i><span>绑定到角色</span>
-        </button>
-        ${getUnbindableCharacterOwners(bookMeta).length > 0 ? `
-        <button type="button" class="wbo-book-more-item" data-more-act="unbind-book-from-character">
-            <i class="fa-solid fa-user-slash" aria-hidden="true"></i><span>解除角色绑定</span>
-        </button>` : ''}
-        ${splitEmbeddedOwners.length > 0 ? `
-        <button type="button" class="wbo-book-more-item" data-more-act="split-embedded-book">
-            <i class="fa-solid fa-copy" aria-hidden="true"></i><span>另存为新世界书并绑定此卡</span>
-        </button>` : ''}
-        <button type="button" class="wbo-book-more-item" data-more-act="move-group">
-            <i class="fa-solid fa-folder-open"></i><span>移动分组</span>
-        </button>
-        ${isEntryGroupingAvailable() ? `
-        <button type="button" class="wbo-book-more-item" data-more-act="entry-groups">
-            <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>条目分组</span>
-        </button>` : ''}
-        <button type="button" class="wbo-book-more-item" data-more-act="rename-alias">
-            <i class="fa-solid fa-pen-to-square"></i><span>重命名</span>
-        </button>
-        <button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch">
-            <i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span>
-        </button>
-        <button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch">
-            <i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span>
-        </button>
-        <button type="button" class="wbo-book-more-item" data-more-act="export-single-book">
-            <i class="fa-solid fa-file-export" aria-hidden="true"></i><span>导出</span>
-        </button>
-        ${deleteInMenu ? `
-            <div class="wbo-book-more-divider"></div>
-            <button type="button" class="wbo-book-more-item is-danger" data-more-act="delete-single-book">
-                <i class="fa-regular fa-trash-can"></i><span>删除世界书</span>
-            </button>` : ''}
-    `;
+        const hiddenMoreSet = new Set(
+            Array.isArray(_callbacks?.getState?.()?.settings?.hiddenBookMoreActions)
+                ? _callbacks.getState().settings.hiddenBookMoreActions
+                : [],
+        );
+        const primaryItems = [
+            { id: 'edit-book', html: `<button type="button" class="wbo-book-more-item" data-more-act="edit-book"><i class="fa-solid fa-arrow-up-right-from-square"></i><span>在编辑器中打开</span></button>` },
+            ...(globalInMenu ? [{ id: 'toggle-global', html: `<button type="button" class="wbo-book-more-item" data-more-act="toggle-global"><i class="fa-solid fa-globe" aria-hidden="true"></i><span>${globalActive ? '取消全局激活' : '设为全局激活'}</span></button>` }] : []),
+            { id: 'bind-book-to-character', html: `<button type="button" class="wbo-book-more-item" data-more-act="bind-book-to-character"><i class="fa-solid fa-user-tag" aria-hidden="true"></i><span>绑定到角色</span></button>` },
+            ...(getUnbindableCharacterOwners(bookMeta).length > 0 ? [{ id: 'unbind-book-from-character', html: `<button type="button" class="wbo-book-more-item" data-more-act="unbind-book-from-character"><i class="fa-solid fa-user-slash" aria-hidden="true"></i><span>解除角色绑定</span></button>` }] : []),
+            ...(splitEmbeddedOwners.length > 0 ? [{ id: 'split-embedded-book', html: `<button type="button" class="wbo-book-more-item" data-more-act="split-embedded-book"><i class="fa-solid fa-copy" aria-hidden="true"></i><span>另存为新世界书并绑定此卡</span></button>` }] : []),
+            { id: 'move-group', html: `<button type="button" class="wbo-book-more-item" data-more-act="move-group"><i class="fa-solid fa-folder-open"></i><span>移动分组</span></button>` },
+            ...(isEntryGroupingAvailable() ? [{ id: 'entry-groups', html: `<button type="button" class="wbo-book-more-item" data-more-act="entry-groups"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><span>条目分组</span></button>` }] : []),
+            { id: 'rename-alias', html: `<button type="button" class="wbo-book-more-item" data-more-act="rename-alias"><i class="fa-solid fa-pen-to-square"></i><span>重命名</span></button>` },
+            { id: 'load-into-stitch', html: `<button type="button" class="wbo-book-more-item" data-more-act="load-into-stitch"><i class="fa-solid fa-code-merge" aria-hidden="true"></i><span>载入缝合</span></button>` },
+            { id: 'compare-in-stitch', html: `<button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch"><i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span></button>` },
+            { id: 'export-single-book', html: `<button type="button" class="wbo-book-more-item" data-more-act="export-single-book"><i class="fa-solid fa-file-export" aria-hidden="true"></i><span>导出</span></button>` },
+        ];
+        const visiblePrimary = primaryItems.filter((item) => !hiddenMoreSet.has(item.id));
+        const showDelete = deleteInMenu && !hiddenMoreSet.has('delete-single-book');
+        const finalPrimary = visiblePrimary.length === 0 && !showDelete && primaryItems.length > 0
+            ? [primaryItems[0]]
+            : visiblePrimary;
+        const deleteHtml = showDelete
+            ? `${finalPrimary.length > 0 ? '<div class="wbo-book-more-divider"></div>' : ''}<button type="button" class="wbo-book-more-item is-danger" data-more-act="delete-single-book"><i class="fa-regular fa-trash-can"></i><span>删除世界书</span></button>`
+            : '';
+        pop.innerHTML = `${finalPrimary.map((item) => item.html).join('\n')}\n${deleteHtml}`;
 
         backdrop.appendChild(pop);
         document.body.appendChild(backdrop);

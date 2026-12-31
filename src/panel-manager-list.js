@@ -219,16 +219,20 @@ export function createManagerList(panel, {
         `;
 
         const batchChecked = _batchSelected.has(book.realName);
-        const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
-            ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
-        const globalShortcut = shortcutAction === 'toggle-global';
-        const shortcutLabel = globalShortcut ? (isActive ? '取消全局激活' : '设为全局激活') : shortcut?.label;
-        const shortcutPressed = globalShortcut ? ` aria-pressed="${isActive}"` : '';
-        const shortcutClass = globalShortcut ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
-        const shortcutContent = globalShortcut ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${shortcut?.icon}" aria-hidden="true"></i>`;
-        const shortcutHtml = shortcut && !(globalShortcut && book.isInCharGroup)
-            ? `<button type="button" class="${shortcutClass} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${shortcutContent}</button>`
-            : '';
+        const shortcutList = Array.isArray(shortcutAction)
+            ? shortcutAction.filter((id) => Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)).slice(0, 3)
+            : (shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction) ? [shortcutAction] : []);
+        const globalShortcut = shortcutList.includes('toggle-global');
+        const shortcutHtml = shortcutList.map((act) => {
+            const meta = MANAGER_BOOK_SHORTCUTS[act];
+            const isGlob = act === 'toggle-global';
+            if (isGlob && book.isInCharGroup) return '';
+            const lbl = isGlob ? (isActive ? '取消全局激活' : '设为全局激活') : meta.label;
+            const pressed = isGlob ? ` aria-pressed="${isActive}"` : '';
+            const cls = isGlob ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
+            const content = isGlob ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${meta.icon}" aria-hidden="true"></i>`;
+            return `<button type="button" class="${cls} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${act}" title="${esc(lbl)}" aria-label="${esc(lbl)}"${pressed}${act === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${content}</button>`;
+        }).join('');
 
         return `
         <div class="wbo-book-item" data-book="${esc(book.realName)}">
@@ -1138,7 +1142,10 @@ export function createManagerList(panel, {
     function renderLiveRows(books, embeddedMatchSet) {
         const activeGlobals = getActiveGlobalWorldSet();
         const currentEditor = getCurrentEditorWorldName();
-        const shortcutAction = _callbacks?.getState?.()?.settings?.managerBookShortcut;
+        const curSettings = _callbacks?.getState?.()?.settings;
+        const shortcutAction = Array.isArray(curSettings?.managerBookShortcuts) && curSettings.managerBookShortcuts.length
+            ? curSettings.managerBookShortcuts
+            : curSettings?.managerBookShortcut;
         return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
     }
 
@@ -1244,7 +1251,7 @@ export function createManagerList(panel, {
             settings.activeFilterGroupId,
             settings.charBookTitleMode,
             settings.aliasTitleMode,
-            settings.managerBookShortcut,
+            (Array.isArray(settings.managerBookShortcuts) && settings.managerBookShortcuts.length ? settings.managerBookShortcuts : settings.managerBookShortcut),
             Boolean(settings.showCharBooks),
             searchOpts.searchBookName,
             searchOpts.searchCharName,
@@ -1445,7 +1452,7 @@ export function createManagerList(panel, {
                 if (editingMeta?.isInCharGroup && (!q || matchesSearch(editingMeta, q, searchOpts))) {
                     renderSpecs.push({
                         type: 'raw',
-                        html: `<div class="wbo-mgr-bare-editing">${renderBookRowHtml(editingMeta, activeGlobals, currentEditor, embeddedMatchSet, settings.managerBookShortcut)}</div>`,
+                        html: `<div class="wbo-mgr-bare-editing">${renderBookRowHtml(editingMeta, activeGlobals, currentEditor, embeddedMatchSet, Array.isArray(settings.managerBookShortcuts) && settings.managerBookShortcuts.length ? settings.managerBookShortcuts : settings.managerBookShortcut)}</div>`,
                     });
                 }
             }
@@ -1501,7 +1508,7 @@ export function createManagerList(panel, {
             if (q && !spec.isSingleView) spec.collapsed = searchCollapsed.has(spec.id);
             const deferRows = !spec.collapsed && (spec.books.length > 120 || (deferAllowed && !spec.isSingleView));
             return renderGroupSectionHtml({
-                shortcutAction: settings.managerBookShortcut,
+                shortcutAction: (Array.isArray(settings.managerBookShortcuts) && settings.managerBookShortcuts.length ? settings.managerBookShortcuts : settings.managerBookShortcut),
                 id: spec.id,
                 name: spec.name,
                 color: spec.color,

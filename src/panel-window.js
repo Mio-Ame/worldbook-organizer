@@ -1035,7 +1035,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         applyFixedPosition(box.left, box.top);
     };
 
-    const desktopMaximize = (desktopWindowId === 'dedup' || desktopWindowId === 'stitch') ? createDesktopMaximizeController({
+    const desktopMaximize = desktopWindowId ? createDesktopMaximizeController({
         modal, button: fullScreen, getBox: () => appliedDesktopBox, applyBox: applyDesktopBox,
     }) : null;
 
@@ -1088,6 +1088,36 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         updateFullscreenButton();
     };
 
+    const readStoredMobileWindowState = () => {
+        if (!mobileWindowKey) return null;
+        try {
+            const parsed = JSON.parse(globalThis.localStorage?.getItem(storageKey) || 'null');
+            return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch {
+            return null;
+        }
+    };
+
+    const writeStoredMobileWindowState = (mode, sizeOverride = null) => {
+        if (!mobileWindowKey) return;
+        try {
+            const prev = readStoredMobileWindowState();
+            const width = Number.isFinite(sizeOverride?.width) && sizeOverride.width > 0
+                ? Math.round(sizeOverride.width)
+                : (Number.isFinite(prev?.width) && prev.width > 0 ? Math.round(prev.width) : undefined);
+            const height = Number.isFinite(sizeOverride?.height) && sizeOverride.height > 0
+                ? Math.round(sizeOverride.height)
+                : (Number.isFinite(prev?.height) && prev.height > 0 ? Math.round(prev.height) : undefined);
+            const payload = { mode: mode === 'floating' ? 'floating' : 'fullscreen' };
+            if (width) payload.width = width;
+            if (height) payload.height = height;
+            const serialized = JSON.stringify(payload);
+            if (globalThis.localStorage?.getItem(storageKey) !== serialized) {
+                globalThis.localStorage?.setItem(storageKey, serialized);
+            }
+        } catch { /* Session geometry still works without browser storage. */ }
+    };
+
     const saveWindowBox = ({ rememberSize = false } = {}) => {
         const { isMobile } = getBounds();
         if (!isMobile || !isMobileFloating()) return;
@@ -1100,29 +1130,27 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         };
         _sessionMobileBoxes.set(mobileWindowKey, box);
         if (rememberSize) {
-            try {
-                const saved = JSON.stringify({ width: box.width, height: box.height });
-                if (globalThis.localStorage?.getItem(storageKey) !== saved) globalThis.localStorage?.setItem(storageKey, saved);
-            } catch { /* Session geometry still works without browser storage. */ }
+            writeStoredMobileWindowState('floating', box);
         }
     };
 
-    const restoreMobileWindow = () => {
+    const restoreMobileWindow = ({ persistMode = false } = {}) => {
         const area = getMobileArea(getBounds());
         let box = _sessionMobileBoxes.get(mobileWindowKey);
         if (!box) {
-            try {
-                const saved = JSON.parse(globalThis.localStorage?.getItem(storageKey) || 'null');
-                if (Number.isFinite(saved?.width) && saved.width > 0 && Number.isFinite(saved?.height) && saved.height > 0) {
-                    box = { width: saved.width, height: saved.height };
-                }
-            } catch { /* Invalid or unavailable stored geometry uses the default size. */ }
+            const saved = readStoredMobileWindowState();
+            if (Number.isFinite(saved?.width) && saved.width > 0 && Number.isFinite(saved?.height) && saved.height > 0) {
+                box = { width: saved.width, height: saved.height };
+            }
         }
         if (!box) {
             const initial = typeof initialMobileBox === 'function' ? initialMobileBox(area) : initialMobileBox;
-            box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.76 };
+            box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.68 };
         }
         fitMobileBox(box, area);
+        if (persistMode) {
+            writeStoredMobileWindowState('floating', box);
+        }
     };
 
     const clampIntoViewport = (preferredMobileBox = null, rectOverride = null) => {
@@ -1199,7 +1227,10 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const initRect = measured?.rect || null;
     modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
     updateFullscreenButton();
-    if (initBounds.isMobile && mobileWindowKey && initialMobileBox) restoreMobileWindow();
+    const savedMobileState = initBounds.isMobile && mobileWindowKey ? readStoredMobileWindowState() : null;
+    if (initBounds.isMobile && mobileWindowKey && (savedMobileState?.mode === 'floating' || (initialMobileBox && savedMobileState?.mode !== 'fullscreen'))) {
+        restoreMobileWindow();
+    }
     if (!initBounds.isMobile && !initBounds.isNarrow) {
         const desktopBox = initialBox;
         if (desktopWindowId) {
@@ -1228,8 +1259,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         }
     }
 
-    const maximizeMobileWindow = () => {
+    const maximizeMobileWindow = ({ persistMode = false } = {}) => {
         if (!getBounds().isMobile || !mobileWindowKey) return;
+        if (persistMode) writeStoredMobileWindowState('fullscreen');
         viewportPinActive = false;
         hasFixedPos = false;
         modal.classList.remove('is-positioned', 'is-resized');
@@ -1250,8 +1282,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const runFullscreenToggle = () => {
         if (desktopMaximize?.toggle(getBounds())) return;
         if (!getBounds().isMobile) return;
-        if (isMobileFloating()) maximizeMobileWindow();
-        else restoreMobileWindow();
+        if (isMobileFloating()) maximizeMobileWindow({ persistMode: true });
+        else restoreMobileWindow({ persistMode: true });
     };
     // WHY: delegate on the modal instead of the button: a host/theme that rebuilds the button's inner
     // markup (or swaps its icon for an <svg>) can no longer orphan the control and leave it dead.
@@ -1298,7 +1330,17 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             else clampIntoViewport();
         });
     };
-    modal.addEventListener('wbo:window-reopened', maximizeMobileWindow);
+    const onWindowReopened = () => {
+        const bounds = getBounds();
+        if (!bounds.isMobile || !mobileWindowKey) return;
+        const saved = readStoredMobileWindowState();
+        if (saved?.mode === 'floating' || (initialMobileBox && saved?.mode !== 'fullscreen') || isMobileFloating()) {
+            restoreMobileWindow();
+        } else {
+            maximizeMobileWindow();
+        }
+    };
+    modal.addEventListener('wbo:window-reopened', onWindowReopened);
     modal.addEventListener('wbo:window-recover', onWindowRecovery);
 
     let dragCaptureEl = null;
@@ -1629,7 +1671,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         globalThis.removeEventListener('orientationchange', onViewportChange);
         globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
         handleEl.removeEventListener('touchmove', blockHandleTouchMove);
-        modal.removeEventListener('wbo:window-reopened', maximizeMobileWindow);
+        modal.removeEventListener('wbo:window-reopened', onWindowReopened);
         modal.removeEventListener('wbo:window-recover', onWindowRecovery);
         if (fullScreen) modal.removeEventListener('click', onFullscreenDelegatedClick);
         if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
@@ -2287,7 +2329,7 @@ function openConfirmDialog({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, initialMobileBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
     if (typeof document === 'undefined') return { overlay: null, modal: null };
     const resolvedMountRoot = resolveModalMountRoot(mountRoot);
     if (!resolvedMountRoot) return { overlay: null, modal: null };
@@ -2370,7 +2412,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (floating) {
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
-    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, desktopWindowId, ensureVisibleOnMount: true });
+    const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox, desktopWindowId, ensureVisibleOnMount: true });
     const cleanupSegmentedTracks = bindSegmentedTracks(modal);
     const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
     syncHeavyModalLayers();
