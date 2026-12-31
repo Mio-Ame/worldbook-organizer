@@ -111,7 +111,9 @@ function foldStateFor(gid) {
     return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
 }
 
-const showGroupPill = () => [SPECIAL_GROUPS.ALL, SPECIAL_GROUPS.PINNED].includes(_activeGlobalPillId);
+// WHY: Only mixed results need an origin label. A normal section already names the group.
+const showGroupPill = (name, mounted) => mounted || _activeGlobalPillId === SPECIAL_GROUPS.PINNED
+    || (_activeGlobalPillId === SPECIAL_GROUPS.ALL && Boolean(_latestClassification?.byName.get(name)?.isPinned));
 
 // Select2 runs its first query before the open enhancer, and subsequent queries
 // while it is live. Keep the primary and any cloned selects independent.
@@ -181,13 +183,13 @@ export function globalOptionTemplate(state, defer, select = state.element?.paren
         }
         _globalTemplateVisibleCount += 1;
     }
-    return renderSelect2OptionResult(state, { showGroupPill: showGroupPill() });
+    return renderSelect2OptionResult(state, { showGroupPill: showGroupPill(name, inGlobalBlock(select, state, name)) });
 }
 
-export function hydrateGlobalRow(row) {
+export function hydrateGlobalRow(row, globals) {
     const name = row.firstElementChild?.dataset?.wboDeferredWorld;
     if (name && _latestClassification.byName.has(name)) {
-        row.innerHTML = renderSelect2OptionResult({ id: name, text: name }, { showGroupPill: showGroupPill() }, {});
+        row.innerHTML = renderSelect2OptionResult({ id: name, text: name }, { showGroupPill: showGroupPill(name, globals?.has(name)) }, {});
     }
 }
 
@@ -822,7 +824,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }
     const decorateHydratedBatch = (batch, fitting = false) => {
         if (!batch.length) return;
-        batch.forEach(hydrateGlobalRow);
+        batch.forEach(row => hydrateGlobalRow(row, sessionActiveGlobals));
         if (_lastGlobalSearchSig) addSearchOrigins(batch);
         ensureSelect2RowsHavePinBtn(resultsList, batch);
         ensureCurrentCharBadges(batch);

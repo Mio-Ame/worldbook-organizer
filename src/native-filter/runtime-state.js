@@ -1066,7 +1066,7 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
         ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>'
         : '';
     // The ordinary editor dropdown marks books that are already mounted as globals.
-    const globalBadge = showEditingBadge && (snapshot?.mounted || mountedGlobalsForRender()).has(realName)
+    const globalBadge = showEditingBadge && !snapshot?.inGlobalSection && (snapshot?.mounted || mountedGlobalsForRender()).has(realName)
         ? '<span class="wbo-s2-badge is-global" data-wbo-ui="1" data-wbo-global-badge="1">已全局</span>'
         : '';
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)

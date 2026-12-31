@@ -95,6 +95,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     let cachedListPaddingTop = 0;
     let indexDirty = false;
     let pendingVisibleUnits = null;
+    let pendingOrdered = false;
     const dropdownRoot = options.externalStickySlot ? list?.closest?.('.select2-dropdown') : null;
     const useExternalSlot = Boolean(dropdownRoot && list?.parentElement && typeof document !== 'undefined');
     let slotEl = null;
@@ -260,7 +261,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
         }
         return best;
     };
-    const rebuildIndex = (visibleUnits) => {
+    const rebuildIndex = (visibleUnits, ordered = false) => {
         const rawHeadings = [...(list?.querySelectorAll(titleSelector) || [])]
             .filter((heading) => !isStructurallyHidden(heading) && typeof heading.getBoundingClientRect === 'function');
         if (useExternalSlot) {
@@ -287,6 +288,11 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             cachedListPaddingTop = 0;
         }
         topBands = topBandSelector ? [...(list?.querySelectorAll(topBandSelector) || [])] : [];
+        // WHY: The foreign grouper already supplied visible book rows in CSS flow order.
+        if (ordered && Array.isArray(visibleUnits)) {
+            bookRows = visibleUnits;
+            return freshHeadingRects;
+        }
         const candidates = Array.isArray(visibleUnits)
             ? visibleUnits.filter((row) => row.parentElement === list && row.matches?.(rowSelector))
             : [...(list?.querySelectorAll(rowSelector) || [])];
@@ -323,7 +329,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             indexDirty = false;
             const units = pendingVisibleUnits;
             pendingVisibleUnits = null;
-            headingRects = rebuildIndex(units);
+            headingRects = rebuildIndex(units, pendingOrdered);
         }
         // READ PHASE: gather all required geometry before performing any DOM writes.
         const scale = globalThis.devicePixelRatio || 1;
@@ -444,7 +450,8 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
     };
     list.addEventListener('scroll', scheduleScrollSync, { passive: true });
     return {
-        refresh(visibleUnits, { defer = false } = {}) {
+        refresh(visibleUnits, { defer = false, ordered = false } = {}) {
+            pendingOrdered = ordered;
             ensureSlotPosition();
             // Defer full-list geometry indexing until the list actually scrolls; at scrollTop 0
             // nothing can be occluded behind a sticky heading, so measuring 200+ rows on open is pure waste.
@@ -462,7 +469,7 @@ export function installGlobalScrollOcclusion(list, optionsOrInstance = {}) {
             }
             indexDirty = false;
             pendingVisibleUnits = null;
-            const freshHeadingRects = rebuildIndex(visibleUnits);
+            const freshHeadingRects = rebuildIndex(visibleUnits, ordered);
             sync(freshHeadingRects);
         },
         dispose() {

@@ -481,6 +481,7 @@ export function enhanceOpenEditorDropdown() {
             if (!source) continue;
             const clone = source.cloneNode(true);
             clone.classList.add('wbo-dd-global-mirror');
+            if (gid === EDITOR_GLOBALS_GROUP_ID) clone.querySelector('[data-wbo-global-badge]')?.remove();
             clone.setAttribute('data-wbo-mirror-of', name);
             clone.classList.remove('wbo-dd-current-char', 'wbo-dd-pin-hidden', 'wbo-dd-dupe-hidden', 'wbo-dd-forced-hidden');
             // WHY: in external mode the visible mirror may be the only copy of the edited book.
@@ -616,7 +617,9 @@ export function enhanceOpenEditorDropdown() {
             const right = row.querySelector('.wbo-s2-right');
             if (!(right instanceof HTMLElement)) return;
             const badge = right.querySelector('[data-wbo-global-badge]');
-            const wanted = mounted.has(getDropdownOptionWorldName(row));
+            // WHY: The 3+ globals heading already identifies its mirrors. Bare and search rows still need status.
+            const wanted = mounted.has(getDropdownOptionWorldName(row))
+                && !row.closest('[data-wbo-dd-group="' + EDITOR_GLOBALS_GROUP_ID + '"]');
             if (wanted && !badge) {
                 const el = document.createElement('span');
                 el.className = 'wbo-s2-badge is-global';
@@ -783,7 +786,10 @@ export function enhanceOpenEditorDropdown() {
             if (deferred && _latestClassification?.byName?.has(deferred)) {
                 const mirror = row.classList.contains('wbo-dd-global-mirror');
                 row.innerHTML = renderSelect2OptionResult({ id: deferred, text: deferred },
-                    { showGroupPill: false, showEditingBadge: true }, mirror && !externalGroupMode ? { ...snapshot, editing: null } : snapshot);
+                    { showGroupPill: false, showEditingBadge: true }, mirror ? { ...snapshot,
+                        editing: externalGroupMode ? snapshot.editing : null,
+                        inGlobalSection: Boolean(row.closest('[data-wbo-dd-group="' + EDITOR_GLOBALS_GROUP_ID + '"]')),
+                    } : snapshot);
                 return;
             }
             if (!(row instanceof HTMLElement)) return;

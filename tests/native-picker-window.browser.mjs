@@ -2632,6 +2632,7 @@ test('editor dropdown groups 3+ mounted globals into a foldable block above the 
         });
         assert.match(info.head, /全局 \(3\)/);
         assert.deepEqual(info.mirrors, [...threeGlobals].sort());
+        assert.equal(await cdp.evalFn(() => document.querySelectorAll('li[data-wbo-dd-group="__globals__"] [data-wbo-global-badge]').length), 0);
         assert.equal(info.pills[1], '__globals__');
         assert.equal(info.firstGroup, '__globals__');
         // Folding works like any other group.
@@ -4798,7 +4799,7 @@ test('268: rebuilt foreign rows fold through capture and keep a scrollable toolb
             assert.equal(controls.chosen, 0);
             assert.equal(controls.rows, 212);
             assert.equal(controls.pinRows, 212);
-            assert.equal(controls.actions.sampledRows, 212);
+            assert.ok(controls.actions.sampledRows > 0 && controls.actions.sampledRows <= 24);
             assert.ok(controls.actions.gapMin >= -1 && controls.actions.gapMax <= (viewport === VIEWPORTS.mobile ? 6 : 8));
             assert.equal(controls.barAttachOk, true);
             assert.equal(controls.barAttachReverted, 0);
@@ -4897,6 +4898,9 @@ test('261 desktop: primary and foreign folding stay responsive across 20 clicks 
     await withHost(VIEWPORTS.desktop, async (cdp) => {
         await cdp.evalFn(async () => {
             const { _diag } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+            // The primary records both fold directions only in explicit diagnostic mode.
+            const { setDiagnosticSnapshotEnabled } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/dropdown-bar.js');
+            setDiagnosticSnapshotEnabled(true);
             const metrics = window.foldProbe261 = { fits: 0, sync: 0, observers: 0, longTasks: [], errors: [] };
             let trail = _diag.heightTrail;
             Object.defineProperty(_diag, 'heightTrail', {

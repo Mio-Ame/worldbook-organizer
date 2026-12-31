@@ -735,7 +735,7 @@ export function openMobileEditorPickerSheet() {
     // inlineSub=true：副标题不再另起一行（顶部「当前角色 / 已全局」用），保证与分组行等高。
     let mountedForList = new Set();
     let editingForList = '';
-    const renderMpRowHtml = (b, { inlineSub = false } = {}) => {
+    const renderMpRowHtml = (b, { inlineSub = false, inGlobalSection = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
         // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
         // 用 owner 的角色名 + 小字原名，避免整行只剩世界书文件名。
@@ -765,7 +765,7 @@ export function openMobileEditorPickerSheet() {
                     ${showOrigin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
                     ${showChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
-                    ${isGlobal ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
+                    ${isGlobal && !inGlobalSection ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
             <button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-mp-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>
                 </div>
             </div>
@@ -935,7 +935,7 @@ export function openMobileEditorPickerSheet() {
                         <span class="wbo-group-name">${GLOBALS_LABEL}</span>
                         <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
                     </button>
-                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rows.html(mobileGlobalBooks, b => renderMpRowHtml(b, { inlineSub: true }))}</div>`}
+                    ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rows.html(mobileGlobalBooks, b => renderMpRowHtml(b, { inlineSub: true, inGlobalSection: true }))}</div>`}
                 </div>
             `;
         };
@@ -1289,7 +1289,7 @@ export function openMobileEditorPickerSheet() {
                 if (!bodyNow) {
                     const books = sectionBooks.get(gid) || [];
                     const renderRow = gid === EDITOR_GLOBALS_GROUP_ID
-                        ? book => renderMpRowHtml(book, { inlineSub: true })
+                        ? book => renderMpRowHtml(book, { inlineSub: true, inGlobalSection: true })
                         : renderMpRowHtml;
                     const wrap = document.createElement('div');
                     wrap.className = 'wbo-mp-sec-body';

@@ -238,6 +238,7 @@ import {
 import { repairNativeRowActionAttrs } from './native-filter/dropdown-order.js';
 import {
     refreshForeignGroupingIfNeeded,
+    collectForeignDiagnostics,
     watchForeignDropdownOpen,
     scheduleForeignGrouping,
     teardownForeignGrouping,
@@ -775,6 +776,7 @@ let _globalSelectObserver = null;
 let _charPopupObserver = null;
 
 let _resyncTimer = null;
+let cancelPendingEditorResync = null;
 
 /** @type {any[]} */
 const _sweepPopoverTimers = new Set();
@@ -1454,6 +1456,31 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const sig = precomputedSig ?? computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor', scan);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
+    // WHY: A replaced Select2 instance can have the same option signature.
+    if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
+        const patched = patchExistingSelect2InPlace($select, {
+            matcher: editorSelect2Matcher,
+            templateResult: (state) => {
+                // Select2 constructs even folded results. Keep a lightweight name until
+                // the enhancer knows which rows (and mirror sources) are actually needed.
+                const gid = state.element?.parentElement?.dataset?.wboGroup;
+                const pill = getEditorTemplateScope();
+                const isolated = pill !== SPECIAL_GROUPS.ALL;
+                if (_observersActive && gid && state.id && _latestClassification?.byName?.has(state.text)
+                    && (isolated || isDropdownGroupCollapsed(gid, { isolated }))) {
+                    const stub = document.createElement('span');
+                    stub.dataset.wboDeferredWorld = state.text;
+                    stub.textContent = state.text;
+                    return $(stub);
+                }
+                return renderSelect2OptionResult(state, { showGroupPill: false, showEditingBadge: true });
+            },
+            templateSelection: renderEditorSelect2Selection,
+        });
+        if (patched) {
+            selectEl.dataset.wboS2Ready = '1';
+        }
+    }
     if (editorGroupSignature(selectEl, sig) === _lastEditorSignature && (skipSelectionSync || !_pendingClearedEditingWorld)) {
         const next = scan.attached.get(scan.editing);
         if (lastEditingOption !== next) {
@@ -1651,30 +1678,6 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
         }
     }
 
-    if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
-        const patched = patchExistingSelect2InPlace($select, {
-            matcher: editorSelect2Matcher,
-            templateResult: (state) => {
-                // Select2 constructs even folded results. Keep a lightweight name until
-                // the enhancer knows which rows (and mirror sources) are actually needed.
-                const gid = state.element?.parentElement?.dataset?.wboGroup;
-                const pill = getEditorTemplateScope();
-                const isolated = pill !== SPECIAL_GROUPS.ALL;
-                if (_observersActive && gid && state.id && _latestClassification?.byName?.has(state.text)
-                    && (isolated || isDropdownGroupCollapsed(gid, { isolated }))) {
-                    const stub = document.createElement('span');
-                    stub.dataset.wboDeferredWorld = state.text;
-                    stub.textContent = state.text;
-                    return $(stub);
-                }
-                return renderSelect2OptionResult(state, { showGroupPill: false, showEditingBadge: true });
-            },
-            templateSelection: renderEditorSelect2Selection,
-        });
-        if (patched) {
-            selectEl.dataset.wboS2Ready = '1';
-        }
-    }
     pendingEditorTitle = skipSelectionSync && hasSelect2;
     if (!skipSelectionSync) {
         if (selectionCleared) {
@@ -2632,10 +2635,13 @@ function syncEditorBeforeOpen(scan = {}) {
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return false;
     const precomputedSig = computeSelectSignature(selectEl, _editorDetachedMap, _latestClassification, _latestSettings, 'editor', scan);
-    if (selectEl.querySelector('optgroup:not([data-wbo-group])')) _lastEditorSignature = null;
+    const external = selectEl.querySelector('optgroup:not([data-wbo-group])');
+    if (external) _lastEditorSignature = null;
     setIsApplying(true);
     try {
-        return applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true, precomputedSig, scan });
+        const rebuilt = applyEditorWorldSelectFilter(_latestClassification, _latestSettings, { skipSelectionSync: true, precomputedSig, scan });
+        if (external && rebuilt && !selectEl.contains(external)) cancelPendingEditorResync?.();
+        return rebuilt;
     } finally {
         _editorSelectObserver?.takeRecords();
         setIsApplying(false);
@@ -2760,7 +2766,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // Console helpers: structure-only diagnostics for bug reports, plus a zero-console path
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {
-        globalThis.window.wboBuildDiagnostic = (mode = 'env') => buildDiagnosticReport(mode);
+        globalThis.window.wboBuildDiagnostic = (mode = 'env') => {
+            if (mode === 'dev') collectForeignDiagnostics();
+            return buildDiagnosticReport(mode);
+        };
     // W5-③：真机复验「无保存键即折叠」的一键入口。
     globalThis.window.wboResetFoldMemory = () => resetFoldMemory();
         // Read-only consistency audit (v2.35.234): never writes settings or DOM.
@@ -3568,13 +3577,17 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // A theme can be applied by replacing or editing a <style> block instead of touching :root.
     enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
-    const scheduleResync = () => {
+    let globalPending = false;
+    const scheduleResync = (editorOnly = false) => {
         if (_isApplying) return;
+        if (!editorOnly) globalPending = true;
         invalidatePrimaryGlobalChange();
         resetGlobalSelectSignatures();
         _lastEditorSignature = null;
         clearTimeout(_resyncTimer);
         _resyncTimer = setTimeout(() => {
+            _resyncTimer = null;
+            globalPending = false;
             if (_isApplying) return;
             onUpstreamWorldListChanged?.();
         }, 180);
@@ -3582,7 +3595,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     const globalEls = getGlobalSelectEls();
     if (globalEls.length) {
-        _globalSelectObserver = new MutationObserver(scheduleResync);
+        _globalSelectObserver = new MutationObserver(() => scheduleResync());
         // Observe direct childList ONLY (zero subtree cost)
         for (const globalEl of globalEls) {
             _globalSelectObserver.observe(globalEl, { childList: true, subtree: false });
@@ -3614,6 +3627,16 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         let hasBoundDisplay = Boolean(reconcileEditorEntrypoint(editorEl));
         let reconcileRaf = null;
         let pendingEditorChildList = false;
+        cancelPendingEditorResync = () => {
+            if (reconcileRaf !== null) globalThis.cancelAnimationFrame?.(reconcileRaf);
+            reconcileRaf = null;
+            pendingEditorChildList = false;
+            // WHY: A simultaneous world_info mutation still owns the shared debounce.
+            if (!globalPending) {
+                clearTimeout(_resyncTimer);
+                _resyncTimer = null;
+            }
+        };
         const flushReconcile = () => {
             reconcileRaf = null;
             const needResync = pendingEditorChildList;
@@ -3624,11 +3647,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 hasBoundDisplay = boundNow;
                 if (!boundNow) {
                     _lastEditorSignature = null;
-                    scheduleResync();
+                    scheduleResync(true);
                     return;
                 }
             }
-            if (needResync) scheduleResync();
+            if (needResync) scheduleResync(true);
         };
         setEditorSelectObserver(new MutationObserver((records) => {
             let moved = false;
@@ -4082,6 +4105,8 @@ export function stopNativeObservers() {
         try { closer(); } catch { /* ignore */ }
     }
     _openCustomPickerClosers.clear();
+    cancelPendingEditorResync?.();
+    cancelPendingEditorResync = null;
     clearTimeout(_resyncTimer);
     _resyncTimer = null;
     for (const timer of _sweepPopoverTimers) clearTimeout(timer);

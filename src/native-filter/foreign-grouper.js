@@ -13,6 +13,7 @@
  * 第三方 DOM（零副作用，AGENTS §12）。
  */
 
+import { isLowMemMobile } from '../core/env.js';
 import { bookGroupLabel } from '../worldbook-labels.js';
 import {
     _enhancedSearchKeyboardIntent,
@@ -359,8 +360,12 @@ function restoreForeignInlineBackdrop(state, root) {
 function applyForeignBackdropOverride(state, root, surface) {
     if (!root?.style) return;
     if (Array.isArray(surface?.sampledShellPaint)) state.sampledHostShellPaint = surface.sampledShellPaint;
-    const shellBackdrop = String(surface?.shellBackdrop || root.style.getPropertyValue('--wbo-dropdown-shell-backdrop') || '').trim();
-    if (!shellBackdrop || shellBackdrop === 'none') {
+    const disabled = document.body?.classList?.contains('no-blur')
+        || window.matchMedia?.('(prefers-reduced-transparency: reduce)')?.matches
+        || globalThis.CSS?.supports?.('-webkit-touch-callout', 'none')
+        || isLowMemMobile();
+    const shellBackdrop = disabled ? 'none' : String(surface?.shellBackdrop || root.style.getPropertyValue('--wbo-dropdown-shell-backdrop') || '').trim();
+    if (!disabled && (!shellBackdrop || shellBackdrop === 'none')) {
         restoreForeignInlineBackdrop(state, root);
         return;
     }
@@ -407,14 +412,6 @@ function ensureForeignActions(row, name, showGroupPill, pinnedSet = null) {
         button.setAttribute('data-wbo-foreign-pin', '1');
         button.setAttribute('data-pin-world', name);
         button.setAttribute('aria-label', '收藏');
-        button.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            syncForeignPin(button, toggleWorldPinFromNative(name, { source: 'foreign' }));
-            scheduleForeignGrouping('pin');
-        });
-        // The host selects a row on pointerup and on Enter/Space, before click can bubble.
-        for (const type of ['pointerup', 'keydown']) button.addEventListener(type, (event) => event.stopPropagation());
         const actions = document.createElement('span');
         actions.className = 'wbo-s2-right wbo-foreign-actions';
         actions.dataset.wboForeignActions = '1';
@@ -445,6 +442,25 @@ function ensureForeignActions(row, name, showGroupPill, pinnedSet = null) {
         ? pinnedSet.has(name)
         : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
     syncForeignPin(button, isPinned);
+}
+
+function delegateForeignPins(state) {
+    // WHY: Stop the vendor option handler before the pointer reaches the row, but preserve click synthesis.
+    const intercept = event => {
+        if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+        const button = event.target?.closest?.('.wbo-s2-pin-btn[data-wbo-foreign-pin]');
+        if (!button || !state.list.contains(button)) return;
+        event.stopPropagation();
+        if (event.type !== 'click') return;
+        event.preventDefault();
+        const name = button.getAttribute('data-pin-world');
+        if (!name) return;
+        syncForeignPin(button, toggleWorldPinFromNative(name, { source: 'foreign' }));
+        scheduleForeignGrouping('pin');
+    };
+    for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) {
+        state.list.addEventListener(type, intercept, { capture: true, signal: state.handlers.signal });
+    }
 }
 
 function syncForeignPin(button, pinned) {
@@ -516,21 +532,18 @@ function mapForeignRow(row) {
     return { row, value, text, name: value || text };
 }
 
-function makeResolver(lookup) {
-    const cache = new Map();
-    return (name) => {
-        if (cache.has(name)) return cache.get(name);
-        let meta = lookup.get(name);
-        if (!meta && name.length <= 80) {
-            for (const [known, candidate] of lookup) {
-                if (name === known || (name.startsWith(known) && name.length <= known.length + 6)) {
-                    meta = candidate;
-                    break;
-                }
-            }
+export function makeResolver(lookup) {
+    return (text, value) => {
+        // WHY: Numeric data-value is usually a position. A numeric title still wins by exact text.
+        const exact = lookup.get(text);
+        if (exact) return exact;
+        if (value && value !== text && lookup.has(value)) return lookup.get(value);
+        if (!text || text.length > 80 || /^\d+$/.test(text)) return null;
+        for (let n = 1; n <= 6 && n < text.length; n++) {
+            const known = lookup.get(text.slice(0, -n));
+            if (known) return known;
         }
-        cache.set(name, meta || null);
-        return meta || null;
+        return null;
     };
 }
 
@@ -561,13 +574,13 @@ function hashStructure(value) {
 }
 
 function refreshParityFor(state) {
-    const { list, blocks, bar, blockRows } = state;
+    const { list, blocks, bar } = state;
     const parity = { foreign: {
         titles: hashStructure(blocks.map((block) => block.label + ' (' + block.count + ')')),
         pills: hashStructure([...(bar?.querySelectorAll('[data-wbo-pill]') || [])].map((pill) => pill.textContent.trim())),
         folds: hashStructure(blocks.map((block) => block.id + ':' + Number(isBlockCollapsed(state, block)))),
         emptyText: hashStructure([...list.querySelectorAll('[data-wbo-foreign-empty]')].map((el) => el.textContent.trim())),
-        controls: hashStructure(sampleDropdownControls(blocks.flatMap((block) => blockRows.get(block.id)))),
+        controls: hashStructure(sampleDropdownControls(blocks.flatMap(block => state.blockRows.get(block.id)))),
         barControls: sampleDropdownBarControls(bar),
     }, activePill: state.active };
     _foreignGroupingStats.parity = parity;
@@ -608,7 +621,14 @@ function syncForeignHeadTop(state) {
 
 function fitForeignList(state, action) {
     const { list, root, bar, units } = state;
-    const visible = units.filter(isVisible);
+    const visible = [];
+    for (const row of units) {
+        if (row.classList.contains(HIDDEN_CLASS) || row.classList.contains(FOREIGN_HIDDEN_CLASS)
+            || row.hidden || row.style.display === 'none') continue;
+        visible.push(row);
+        if (visible.length === 24) break;
+    }
+    state.sample = visible;
     const beforeRects = visible.map((row) => row.getBoundingClientRect());
     const heights = beforeRects.map((rect) => rect.height);
     const barH = Math.round(bar?.getBoundingClientRect().height || 0);
@@ -652,8 +672,38 @@ function fitForeignList(state, action) {
     if (target !== before || !list.style.getPropertyValue('--wbo-foreign-list-height')) {
         list.style.setProperty('--wbo-foreign-list-height', target + 'px');
     }
+    if (isFold) {
+        const top = beforeRects[0]?.top || 0;
+        state.sampleFullyVisible = beforeRects.filter((rect, i) => visible[i].classList.contains('wbo-foreign-option')
+            && rect.top >= top && rect.bottom <= top + target - leading + 1).length;
+    }
     state.px = target;
     state.heightCollapsed = collapsed;
+    // WHY: Keep a usable cap without forcing layout after writing the new list height.
+    const pxEffective = target;
+    state.cap = { ...height, N, px: target, pxEffective, maxPx: height.maxPx + extra,
+        contentH: Math.round(contentH + extra), hostSpaceH: state.hostSpaceH, capPx, leading, extra,
+        rowHeights: heights.slice(0, N), rowHExact: heights[0] ?? null };
+    Object.assign(_foreignGroupingStats, { barH, cap: state.cap });
+    if (action !== 'sync' || target !== before) {
+        _diag.heightTrail = [...(_diag.heightTrail || []), {
+            at: Date.now(), action, view: 'foreign', inst: 'foreign', pill: state.active, before, target, actual: pxEffective,
+        }].slice(-6);
+    }
+}
+
+export function collectForeignDiagnostics() {
+    const state = [..._foreignStates.values()].find(item => item.model && item.cap && isVisible(item.list));
+    if (!state) return;
+    const { list, root, bar, sample: visible, cap } = state;
+    const { px: target, rowHeights: heights, N } = cap;
+    const rowH = Math.max(18, Math.round(heights[0] || 32));
+    const barH = Math.round(bar?.getBoundingClientRect().height || 0);
+    _foreignGroupingStats.candidateProbe = [...document.querySelectorAll(FOREIGN_OPTIONS_SEL)].map(candidate => {
+        const rows = [...candidate.children].filter(isForeignRow);
+        return { visible: isVisible(candidate), children: candidate.children.length, rows: rows.length,
+            visibleRows: rows.filter(row => !row.classList.contains(HIDDEN_CLASS) && !row.classList.contains(FOREIGN_HIDDEN_CLASS)).length };
+    });
     const pxEffective = list.clientHeight;
     const listBottom = list.getBoundingClientRect().bottom - list.clientTop;
     const rects = visible.map((row) => row.getBoundingClientRect());
@@ -665,8 +715,8 @@ function fitForeignList(state, action) {
     Object.assign(_foreignGroupingStats, {
         barH, boxH, optionsH: Math.max(0, boxH - 2),
         cap: {
-            ...height, N, px: target, pxEffective, maxPx: height.maxPx + extra, contentH: Math.round(contentH + extra), containerH: boxH,
-            hostSpaceH: state.hostSpaceH, capPx, leading, extra, visibleTop,
+            ...cap, pxEffective, containerH: boxH,
+            visibleTop,
             clampedByContainer: Math.abs(target - pxEffective) > 2, rowHeights: heights.slice(0, N),
             rowHExact: heights[0] ?? null, rowsVisible: visibleBottoms.length, listBottom, lastVisibleRowBottom: visibleBottoms.at(-1) ?? null,
             blankRows: Math.floor(Math.max(0, listBottom - (rects.at(-1)?.bottom ?? listBottom)) / rowH),
@@ -684,15 +734,12 @@ function fitForeignList(state, action) {
     _foreignGroupingStats.actions = first ? { listVisibleRight, starRight: first.starRight, gap: first.gap, scrollbarWidth,
         actionsWidth: first.star.parentElement.getBoundingClientRect().width, rowRight: first.row.getBoundingClientRect().right,
         sampledRows: starRows.length, gapMin: Math.min(...starRows.map(({ gap }) => gap)), gapMax: Math.max(...starRows.map(({ gap }) => gap)) } : null;
-    if (action !== 'sync' || target !== before) {
-        _diag.heightTrail = [...(_diag.heightTrail || []), {
-            at: Date.now(), action, view: 'foreign', inst: 'foreign', pill: state.active, before, target, actual: pxEffective,
-        }].slice(-6);
-    }
+    collectForeignFold(state);
 }
 
 function applyForeignVisibility(state, action, foldedGid = '') {
     const { model, blocks, bar, blockRows, heads, empties } = state;
+    state.visibleRows = [];
     const visibleIds = new Set(blocks.map((block) => block.id));
     for (const block of model.blocks) {
         const collapsed = isBlockCollapsed(state, block);
@@ -700,36 +747,60 @@ function applyForeignVisibility(state, action, foldedGid = '') {
         for (const row of blockRows.get(block.id)) {
             row.classList.toggle(FOREIGN_HIDDEN_CLASS, hidden);
             row.classList.toggle(HIDDEN_CLASS, hidden);
+            if (!hidden) {
+                if (!row.querySelector('[data-wbo-foreign-actions]')) {
+                    ensureForeignActions(row, state.names.get(row), block.id === PINNED_BLOCK || block.id === GLOBALS_BLOCK, state.pinned);
+                }
+                state.visibleRows.push(row);
+            }
         }
         const head = heads.get(block.id);
         if (head) syncFoldControl(head, collapsed);
         const empty = empties.get(block.id);
         if (empty) empty.style.display = collapsed ? 'none' : '';
     }
+    for (const row of state.hiddenRows) row.classList.add(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
     state.observer.takeRecords();
     fitForeignList(state, action);
-    state.scrollOcclusion?.refresh();
+    state.scrollOcclusion?.refresh(state.visibleRows, { ordered: true });
+    if (foldedGid) {
+        state.lastFold = { foldedGid, action };
+        const rowsTotal = blockRows.get(foldedGid).length;
+        const collapsed = action === 'collapse';
+        // Preserve both directions for a later export without measuring every folded row.
+        state.foldStates = trackFoldState(state.foldStates, state.active, foldedGid, collapsed, {
+            gid: foldedGid, rowsTotal, rowsHidden: collapsed ? rowsTotal : 0, rowsVisible: collapsed ? 0 : rowsTotal,
+            rowsFullyVisible: collapsed ? 0 : state.sampleFullyVisible, px: state.px, pxEffective: state.px,
+        });
+    } else if (action === 'pill') state.lastFold = null;
+}
+
+function collectForeignFold(state) {
+    const { blocks, bar, blockRows, heads, empties } = state;
+    const { foldedGid, action } = state.lastFold || {};
     const sampled = [...heads].filter(([gid]) => gid === foldedGid);
     for (const entry of heads) if (entry[0] !== foldedGid && sampled.length < 3) sampled.push(entry);
     _foreignGroupingStats.headIcon = sampled.map(([gid, head]) => ({ gid, ...sampleFoldIcon(head) }));
     _foreignGroupingStats.headIconSource = _foreignGroupingStats.headIcon[0]?.source || 'none';
-    if (foldedGid) {
+    if (foldedGid && blockRows.has(foldedGid)) {
         const rows = blockRows.get(foldedGid);
-        const { rowsFullyVisible, ...visibility } = measureFoldRows(state.list, rows, bar);
+        const { rowsFullyVisible, ...visibility } = measureFoldRows(state.list, rows.slice(0, 24), bar);
+        if (rows.length > 24) {
+            visibility.rowsTotal = rows.length;
+            visibility.rowsHidden = rows.reduce((n, row) => n + Number(row.classList.contains(HIDDEN_CLASS)), 0);
+            visibility.rowsVisible = rows.length - visibility.rowsHidden;
+        }
         _foreignGroupingStats.foldResult = { gid: foldedGid, ...visibility };
         const { px, pxEffective } = _foreignGroupingStats.cap;
         state.foldStates = trackFoldState(state.foldStates, state.active, foldedGid, action === 'collapse',
             { ..._foreignGroupingStats.foldResult, rowsFullyVisible, px, pxEffective });
     }
-    for (const row of state.hiddenRows || []) {
-        row.classList.add(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
-    }
     const favRows = blockRows.get(PINNED_BLOCK) || [];
-    const body = [...favRows, empties.get(PINNED_BLOCK)].filter(isVisible);
+    const body = [...favRows.slice(0, 24), empties.get(PINNED_BLOCK)].filter(isVisible);
     const pinHead = heads.get(PINNED_BLOCK);
     const { cap, actions, fold, foldResult, headIcon, barAttachOk, barAttachReverted, barParentChain, hostGeometry } = _foreignGroupingStats;
     if (cap.pxEffective > 0 && cap.rowHeights.length) {
-        const geometryFor = (id) => measureRowGeometry(state.list, blockRows.get(id)?.find(isVisible) || heads.get(id), id)
+        const geometryFor = (id) => measureRowGeometry(state.list, blockRows.get(id)?.slice(0, 24).find(isVisible) || heads.get(id), id)
             || { absentBecause: 'no-visible-row-or-heading' };
         const normal = blocks.find(({ id }) => id !== GLOBALS_BLOCK && id !== PINNED_BLOCK);
         updateDropdownInstance('foreignGlobal', {
@@ -805,6 +876,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             foldAll: { ..._latestSettings.dropdownCollapsed }, foldSingle: { ..._latestSettings.dropdownCollapsedSingle },
         };
         _foreignStates.set(list, state);
+        delegateForeignPins(state);
         const surfaceContext = root.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
             || document.getElementById('WorldInfo');
         state.scrollOcclusion = installGlobalScrollOcclusion(list, {
@@ -825,6 +897,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
                 restoreForeignInlineBackdrop(state, root);
             }
         }, {
+            deferInitialRefresh: true,
             reference: getOutsideDropdownPalette() === 'host'
                 ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: root, targetKind: 'select2' })
                 : null,
@@ -868,6 +941,13 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.signature = '';
         state.mountAttempted = false;
         state.px = 0;
+        const resolve = makeResolver(lookup);
+        const pinned = new Set(_latestSettings?.pinnedBooks || []);
+        for (const row of rows) {
+            const { text, value } = mapForeignRow(row);
+            const meta = resolve(text, value);
+            if (meta) ensureForeignActions(row, meta.realName || text, true, pinned);
+        }
         state.observer.takeRecords();
         state.scrollOcclusion?.refresh();
         return { matched: 0, heads: 0, bars: 0, pills: 0 };
@@ -875,8 +955,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
 
     const resolveMeta = makeResolver(lookup);
     const mapped = rows.map((row) => {
-        const { name, text } = mapForeignRow(row);
-        const meta = resolveMeta(name) || resolveMeta(text);
+        const { name, text, value } = mapForeignRow(row);
+        const meta = resolveMeta(text, value);
         return { row, meta, name: meta?.realName || (meta ? text : name) };
     });
     const mounted = getActiveGlobalWorldSet() || new Set();
@@ -908,7 +988,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     const matched = mapped.filter(({ meta }) => meta).length;
     const signature = JSON.stringify([state.active, model.pills, model.blocks.map(({ id, names, note }) => [id, names, note])]);
     const intact = state.signature === signature && rows.length === state.rows?.length
-        && rows.every((row, i) => row === state.rows[i] && row.querySelector('.wbo-s2-pin-btn'))
+        && rows.every((row, i) => row === state.rows[i] && (row.classList.contains(FOREIGN_HIDDEN_CLASS) || row.querySelector('.wbo-s2-pin-btn')))
         && [...state.heads].every(([gid, head]) => head.parentElement === list && head.getAttribute('data-wbo-dd-group') === gid && head.hasAttribute(HEAD_ATTR))
         && (state.bar ? list.contains(state.bar) && state.bar.parentElement.matches(BAR_HOST_SELECTOR) : state.mountAttempted);
     if (!intact) {
@@ -918,6 +998,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         clearForeignArtifacts(list);
         state.rows = rows;
         state.signature = signature;
+        state.lastFold = null;
         state.heads = new Map();
         state.empties = new Map();
         state.blockRows = new Map();
@@ -925,12 +1006,14 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.blocks = blocks;
         state.model = model;
         list.classList.add('wbo-foreign-options');
+        state.names = new WeakMap();
+        state.pinned = pinned;
         const byName = new Map();
         for (const item of mapped) {
             if (!byName.has(item.name)) byName.set(item.name, []);
             byName.get(item.name).push(item.row);
             item.row.classList.add('wbo-foreign-option');
-            ensureForeignActions(item.row, item.name, state.active === ALL_PILL || state.active === PINNED_BLOCK, pinned);
+            state.names.set(item.row, item.name);
         }
         const placed = new Set();
         const vendorHeads = [...list.children].filter((node) => node.matches('.select2-results__group, [role="button"][aria-expanded]'));
@@ -991,7 +1074,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
-    state.scrollOcclusion?.refresh();
+    state.scrollOcclusion?.refresh(state.visibleRows, { ordered: true });
     syncForeignHeadTop(state);
     state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every
@@ -1048,15 +1131,7 @@ export function refreshForeignGrouping(mountedOptions = null) {
         // A visible trigger can outlive its detached dropdown. Keep the last measured open state.
         if (!candidates.length && !fallback.length && _foreignGroupingStats.terminal) return _foreignGroupingStats;
         // W6：没找到容器也要给证据（候选数 + 每个候选的可见行数），不能只写 disabled。
-        _foreignGroupingStats.candidateProbe = [...options].map((list) => {
-            const rows = [...list.children].filter(isForeignRow);
-            return {
-                visible: isVisible(list),
-                children: list.children.length,
-                rows: rows.length,
-                visibleRows: rows.filter(isVisible).length,
-            };
-        });
+        _foreignGroupingStats.candidateProbe = Array.from(options, list => ({ children: list.children.length }));
         _foreignGroupingStats.absentBecause = candidates.length
             ? ''
             : (_foreignGroupingStats.candidateProbe.length ? 'no-parity' : 'no-container');
@@ -1077,7 +1152,6 @@ export function refreshForeignGrouping(mountedOptions = null) {
                 rows += result.matched;
             }
             const firstState = _foreignStates.get(candidates[0].list);
-            if (firstState?.model) refreshParityFor(firstState);
             Object.assign(_foreignGroupingStats, {
                 roots: candidates.length,
                 rows,

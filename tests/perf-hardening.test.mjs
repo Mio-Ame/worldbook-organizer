@@ -32,7 +32,7 @@ test('synthetic sections share local paging and preserve global subtitles', () =
     assert.match(js, /sectionBooks.clear\(\)/);
     assert.match(js, /sectionBooks.set\(SPECIAL_GROUPS.PINNED, pinned\)/);
     assert.match(js, /sectionBooks.set\(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks\)/);
-    assert.match(js, /renderRow = gid === EDITOR_GLOBALS_GROUP_ID\s+\? book => renderMpRowHtml\(book, \{ inlineSub: true \}\)/);
+    assert.match(js, /renderRow = gid === EDITOR_GLOBALS_GROUP_ID\s+\? book => renderMpRowHtml\(book, \{ inlineSub: true, inGlobalSection: true \}\)/);
     assert.match(js, /secQueue.html\(books, renderRow\)/);
 });
 
