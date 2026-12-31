@@ -283,8 +283,8 @@ test('exclusion editor shares host glass material, keeps opaque device guards an
         'exclusion view no longer overrides quick-hub radius/shadow');
     const hostRule = css.match(/\.wbo-qhub-popover\.is-exclusion-view\[data-wbo-palette="host"\]\s*\{([\s\S]*?)\n\}/);
     assert.ok(hostRule);
-    assert.match(hostRule[1], /background-color:\s*var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\) !important;/);
-    assert.match(hostRule[1], /--wbo-bg:\s*var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\);/);
+    assert.match(hostRule[1], /background-color:\s*var\(--wbo-dropdown-shell-opaque-base, var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\)\) !important;/);
+    assert.match(hostRule[1], /--wbo-bg:\s*var\(--wbo-dropdown-shell-opaque-base, var\(--wbo-dropdown-shell-base, var\(--wbo-dropdown-base, #f5f3ef\)\)\);/);
     const fallback = css.match(/\.wbo-qhub-popover\[data-wbo-palette="host"\]\[data-wbo-qhub-opaque-fallback="1"\]\s*\{([\s\S]*?)\n\}/);
     assert.ok(fallback);
     assert.match(fallback[1], /--wbo-dropdown-shell-opaque-base/);
