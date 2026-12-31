@@ -152,7 +152,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     panelCornerStyle: DEFAULT_PANEL_CORNER_STYLE, // 'round' | 'sharp'
     uiStyle: 'liquid',                  // 'classic' | 'liquid' (new users default to liquid; legacy configs without uiStyle stay classic)
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
-    mainPanelFont: 'follow',            // 'follow' | 'system' | 'sans' | 'serif'
+    mainPanelFont: 'system',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
     managerBookShortcut: '',
     managerHeaderTools: { ...DEFAULT_MANAGER_HEADER_TOOLS },

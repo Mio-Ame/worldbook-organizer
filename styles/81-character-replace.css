@@ -1735,7 +1735,10 @@
 }
 
 .wbo-replace-confirm-choices > legend {
-    padding: 0 4px;
+    float: left;
+    width: 100%;
+    padding: 0;
+    margin: 0 0 4px;
     color: var(--wbo-st-fg-muted);
     font-size: 11px;
     font-weight: 650;

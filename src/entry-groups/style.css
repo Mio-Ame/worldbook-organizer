@@ -391,6 +391,7 @@
 .weg-preset-result-head > h3,
 .weg-preset-result-head > strong { flex: 1 1 140px; overflow-wrap: anywhere; color: var(--weg-fg); }
 .weg-preset-result .weg-preset-counts { font-size: 14px; font-weight: 600; }
+.weg-preset-result details { padding: 8px 11px; border: 1px solid var(--weg-border); border-radius: 8px; background: color-mix(in srgb, var(--weg-bg-elevated) 76%, var(--weg-surface)); }
 .weg-preset-result summary { cursor: pointer; display: flex; gap: 6px; align-items: center; width: fit-content; list-style: none; }
 .weg-preset-result summary::-webkit-details-marker { display: none; }
 .weg-preset-result details[open] summary i { transform: rotate(180deg); }
@@ -638,18 +639,19 @@
 
 .weg-input,
 .weg-select {
-    box-sizing: border-box;
+    box-sizing: border-box !important;
     max-width: 100%;
     min-width: 0;
-    height: 34px;
+    height: 34px !important;
+    min-height: 34px !important;
     border-radius: 7px;
     border: 1px solid var(--weg-border);
     background-color: var(--weg-surface-base, var(--weg-surface));
     background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
     color: var(--weg-fg);
     font-size: 13px;
-    padding: 0 10px;
-    margin: 0;
+    padding: 0 10px !important;
+    margin: 0 !important;
     outline: none;
     line-height: 32px;
     transition: border-color 0.14s ease, background-color 0.14s ease;
@@ -870,33 +872,38 @@
 /* Uniform Buttons */
 .weg-btn,
 .weg-icon-btn {
-    height: 32px;
+    box-sizing: border-box !important;
+    height: 32px !important;
+    min-height: 32px !important;
     border-radius: 6px;
     border: 1px solid var(--weg-border);
     background-color: var(--weg-surface-base, var(--weg-surface));
     background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
     color: var(--weg-fg);
     font-size: 13px;
-    padding: 0 12px;
+    padding: 0 12px !important;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     cursor: pointer;
     white-space: nowrap;
-    margin: 0;
+    margin: 0 !important;
     transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .weg-toolbar .weg-icon-btn {
-    height: 34px;
-    width: 34px;
-    padding: 0;
+    height: 34px !important;
+    min-height: 34px !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    padding: 0 !important;
 }
 
 .weg-icon-btn {
-    width: 32px;
-    padding: 0;
+    width: 32px !important;
+    min-width: 32px !important;
+    padding: 0 !important;
 }
 
 .weg-btn:hover:not(:disabled),
@@ -924,10 +931,9 @@
 }
 
 .weg-btn-primary#weg-btn-new-group {
-    border-color: color-mix(in srgb, var(--weg-accent) 38%, var(--weg-border));
-    background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
-    background-image: linear-gradient(var(--weg-accent-soft), var(--weg-accent-soft)),
-                      linear-gradient(var(--weg-bg-elevated), var(--weg-bg-elevated));
+    border-color: var(--weg-border-strong);
+    background-color: var(--weg-surface-base, var(--weg-surface));
+    background-image: linear-gradient(var(--weg-surface), var(--weg-surface));
     color: var(--weg-fg);
     box-shadow: none;
 }
@@ -1077,9 +1083,12 @@
 }
 
 .weg-mini-select {
-    height: 24px;
+    box-sizing: border-box !important;
+    height: 24px !important;
+    min-height: 24px !important;
     max-width: 156px;
-    padding: 0 6px;
+    padding: 0 6px !important;
+    margin: 0 !important;
     border-radius: 4px;
     border: 1px solid var(--weg-border);
     background-color: var(--weg-surface-base, var(--weg-surface));
@@ -1234,26 +1243,48 @@
     -webkit-user-select: text;
     user-select: text;
 }
+.weg-modal button,
+.weg-modal input,
+.weg-modal select,
+.weg-modal textarea,
+.weg-floating-menu button,
+.weg-floating-menu input,
+.weg-floating-menu select,
+.weg-floating-menu textarea {
+    font-family: var(--wbo-panel-font, inherit) !important;
+}
+.weg-modal input::placeholder,
+.weg-modal textarea::placeholder,
+.weg-floating-menu input::placeholder,
+.weg-floating-menu textarea::placeholder {
+    color: var(--weg-fg-muted) !important;
+    opacity: 0.72 !important;
+    font-weight: 400 !important;
+    font-style: normal !important;
+    text-shadow: none !important;
+}
 
 .weg-modal input[type="checkbox"]:not([hidden]) {
-    appearance: none;
-    -webkit-appearance: none;
-    position: relative;
-    display: inline-block;
-    width: 17px;
-    height: 17px;
-    min-width: 17px;
-    min-height: 17px;
-    margin: 0 6px 0 0;
-    padding: 0;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    position: relative !important;
+    display: inline-block !important;
+    width: 17px !important;
+    height: 17px !important;
+    min-width: 17px !important;
+    min-height: 17px !important;
+    max-width: 17px !important;
+    max-height: 17px !important;
+    margin: 0 6px 0 0 !important;
+    padding: 0 !important;
     border: 1.5px solid var(--wbo-check-border, var(--weg-border-strong, var(--weg-border))) !important;
-    border-radius: 5px;
+    border-radius: 5px !important;
     background: transparent !important;
     box-shadow: none !important;
-    box-sizing: border-box;
-    vertical-align: middle;
-    cursor: pointer;
-    flex-shrink: 0;
+    box-sizing: border-box !important;
+    vertical-align: middle !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
     transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 .weg-modal input[type="checkbox"]:not([hidden])::before {
@@ -1284,6 +1315,54 @@
 .weg-modal input[type="checkbox"]:not([hidden]):focus-visible {
     outline: 2px solid var(--weg-accent);
     outline-offset: 2px;
+}
+
+.weg-modal input[type="radio"]:not([hidden]) {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    position: relative !important;
+    display: inline-block !important;
+    vertical-align: middle !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
+    max-width: 16px !important;
+    max-height: 16px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    border: 1.5px solid var(--weg-border-strong, var(--weg-border)) !important;
+    background: var(--weg-surface) !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    cursor: pointer !important;
+    flex-shrink: 0 !important;
+}
+.weg-modal input[type="radio"]:not([hidden])::before {
+    content: none !important;
+    display: none !important;
+}
+.weg-modal input[type="radio"]:not([hidden])::after {
+    content: '' !important;
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    width: 8px !important;
+    height: 8px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 50% !important;
+    background: var(--weg-accent) !important;
+    transform: translate(-50%, -50%) scale(0) !important;
+    transition: transform 0.12s ease !important;
+}
+.weg-modal input[type="radio"]:not([hidden]):checked {
+    border-color: var(--weg-accent) !important;
+}
+.weg-modal input[type="radio"]:not([hidden]):checked::after {
+    transform: translate(-50%, -50%) scale(1) !important;
 }
 
 .weg-inline-notice {
@@ -2524,10 +2603,14 @@
 }
 
 .weg-submodal-header .weg-icon-btn {
-    width: 30px;
-    height: 30px;
-    border: 0;
-    border-radius: 50%;
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    min-height: 30px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
     background: color-mix(in srgb, var(--weg-fg) 6%, transparent);
     background-image: none;
     color: var(--weg-fg);
@@ -2819,6 +2902,10 @@
     font-size: 12px;
     line-height: 1.5;
     margin: 0;
+    padding: 8px 11px;
+    border: 1px solid var(--weg-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--weg-bg-elevated) 76%, var(--weg-surface));
 }
 
 .weg-detect-results {

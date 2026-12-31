@@ -286,9 +286,15 @@
     --wbo-st-pill-active-fg: var(--wbo-st-accent-ink);
 }
 
-.wbo-stitch-portal-popover :where(button, input, select, textarea),
-.wbo-acc-fav-popover :where(button, input, select, textarea) {
-    font-family: inherit !important;
+.wbo-stitch-portal-popover button,
+.wbo-stitch-portal-popover input,
+.wbo-stitch-portal-popover select,
+.wbo-stitch-portal-popover textarea,
+.wbo-acc-fav-popover button,
+.wbo-acc-fav-popover input,
+.wbo-acc-fav-popover select,
+.wbo-acc-fav-popover textarea {
+    font-family: var(--wbo-panel-font, inherit) !important;
 }
 
 .wbo-stitch-portal-popover .wbo-stitch-seg-btn.is-active {
@@ -7790,7 +7796,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-dedup-delete-plan legend {
-    padding: 0 4px;
+    float: left;
+    width: 100%;
+    padding: 0;
+    margin: 0 0 4px;
     color: var(--wbo-fg-muted);
     font-size: 12.5px;
 }

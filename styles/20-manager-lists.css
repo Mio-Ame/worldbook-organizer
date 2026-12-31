@@ -793,7 +793,12 @@
 }
 
 .wbo-bind-help {
-    display: contents;
+    grid-column: 1 / -1;
+    display: block;
+    padding: 8px 11px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
 }
 
 .wbo-bind-help summary {
@@ -804,7 +809,7 @@
 }
 
 .wbo-bind-help p {
-    grid-column: 1 / -1;
+    margin: 6px 0 0;
 }
 
 .wbo-bind-help:not([open]) p {
@@ -820,7 +825,8 @@
 }
 
 .wbo-bind-card img {
-    object-fit: cover;
+    object-fit: cover !important;
+    object-position: center center !important;
     border-radius: 6px;
     background: var(--wbo-bg);
 }
@@ -828,8 +834,19 @@
 .wbo-bind-options {
     margin: 0;
     border: 1px solid var(--wbo-border);
-    border-radius: 6px;
-    padding: 8px 10px;
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
+}
+
+.wbo-bind-options > legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+    margin: 0 0 4px;
+    color: var(--wbo-fg-muted);
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .wbo-bind-options label {
@@ -1011,7 +1028,7 @@
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 8px !important;
-    border: 1px solid var(--wbo-border) !important;
+    border: 1px solid var(--wbo-mp-pill-outline-color, var(--wbo-border-strong)) !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg-muted) !important;
     font-size: 11px !important;

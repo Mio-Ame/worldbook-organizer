@@ -2,7 +2,8 @@
 
 /* Inline SVG icons: never stretch, never sit on the text baseline */
 .wbo-i {
-    display: block;
+    display: inline-block;
+    vertical-align: -0.15em;
     flex-shrink: 0;
 }
 
@@ -1107,7 +1108,7 @@
     text-align: left !important;
     cursor: pointer !important;
     overflow: hidden !important;
-    margin: 0;
+    margin: 0 !important;
     box-sizing: border-box !important;
 }
 
@@ -1133,6 +1134,9 @@
 .wbo-mobile-trigger-text {
     flex: 1 1 auto;
     min-width: 0;
+    max-height: 100% !important;
+    margin: 0 !important;
+    font-family: inherit !important;
     line-height: 1.35 !important;
     padding: 1px 0;
     overflow: hidden;
@@ -2055,7 +2059,9 @@
 .wbo-select,
 .wbo-textarea,
 .wbo-search-input {
+    box-sizing: border-box !important;
     width: 100% !important;
+    min-height: 30px !important;
     margin: 0 !important;
     padding: 5px 9px !important;
     border-radius: 6px !important;
@@ -2174,6 +2180,8 @@
     height: 17px !important;
     min-width: 17px !important;
     min-height: 17px !important;
+    max-width: 17px !important;
+    max-height: 17px !important;
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 5px !important;
@@ -2328,6 +2336,8 @@
     height: 16px !important;
     min-width: 16px !important;
     min-height: 16px !important;
+    max-width: 16px !important;
+    max-height: 16px !important;
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 50% !important;
@@ -2719,10 +2729,37 @@ body.no-blur :is(
 .wbo-stitch-regex-modal {
     font-family: var(--wbo-panel-font, inherit) !important;
 }
-.wbo-modal :where(button, input, select, textarea),
-.wbo-theme-scope :where(button, input, select, textarea),
-.wbo-stitch-portal-popover :where(button, input, select, textarea) {
-    font-family: inherit !important;
+.wbo-modal button,
+.wbo-modal input,
+.wbo-modal select,
+.wbo-modal textarea,
+.wbo-theme-scope button,
+.wbo-theme-scope input,
+.wbo-theme-scope select,
+.wbo-theme-scope textarea,
+.wbo-stitch-portal-popover button,
+.wbo-stitch-portal-popover input,
+.wbo-stitch-portal-popover select,
+.wbo-stitch-portal-popover textarea,
+.wbo-acc-fav-popover button,
+.wbo-acc-fav-popover input,
+.wbo-acc-fav-popover select,
+.wbo-acc-fav-popover textarea {
+    font-family: var(--wbo-panel-font, inherit) !important;
+}
+.wbo-modal input::placeholder,
+.wbo-modal textarea::placeholder,
+.wbo-theme-scope input::placeholder,
+.wbo-theme-scope textarea::placeholder,
+.wbo-stitch-portal-popover input::placeholder,
+.wbo-stitch-portal-popover textarea::placeholder,
+.wbo-acc-fav-popover input::placeholder,
+.wbo-acc-fav-popover textarea::placeholder {
+    color: var(--wbo-fg-muted) !important;
+    opacity: 0.72 !important;
+    font-weight: 400 !important;
+    font-style: normal !important;
+    text-shadow: none !important;
 }
 .wbo-modal[data-wbo-main-panel-font="system"],
 .wbo-theme-scope[data-wbo-main-panel-font="system"],
@@ -4879,6 +4916,9 @@ body.no-blur :is(
         color-mix(in srgb, var(--wbo-fg) 14%, transparent) 100%
     ) !important;
     box-shadow: none !important;
+    filter: none !important;
+    -webkit-filter: none !important;
+    text-shadow: none !important;
     accent-color: var(--wbo-accent);
     outline: none !important;
     cursor: pointer;
@@ -4892,7 +4932,10 @@ body.no-blur :is(
     border-radius: 50%;
     background: #fdfcfa;
     border: 2px solid var(--wbo-accent);
-    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24);
+    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24) !important;
+    filter: none !important;
+    -webkit-filter: none !important;
+    text-shadow: none !important;
     cursor: pointer;
 }
 
@@ -4902,7 +4945,10 @@ body.no-blur :is(
     border-radius: 50%;
     background: #fdfcfa;
     border: 2px solid var(--wbo-accent);
-    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24);
+    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24) !important;
+    filter: none !important;
+    -webkit-filter: none !important;
+    text-shadow: none !important;
     cursor: pointer;
     outline: none;
 }
@@ -5672,12 +5718,20 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 .wbo-ext-manage-head[hidden], .wbo-ext-feedback:empty { display: none !important; }
 .wbo-ext-manage-head strong { flex: 1; }
 .wbo-ext-manage-head [data-ext-action="back"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     background: transparent !important;
     border: 0 !important;
     box-shadow: none !important;
     color: inherit !important;
-    width: 36px;
-    height: 36px;
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
 }
 .wbo-ext-group-footer { flex-wrap: wrap; }
 .wbo-ext-feedback { flex-basis: 100%; color: var(--wbo-ext-ink); }
