@@ -1061,11 +1061,14 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
-)::after,
+)::after {
+    background: var(--wbo-switch-thumb-off, #ffffff) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
+}
 .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid .wbo-check-line input[type="checkbox"]:is(
     [data-setting], [data-entry-native-button], [data-header-tool-toggle]
 ):checked::after {
-    background: #ffffff !important;
+    background: var(--wbo-switch-thumb-on, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:not(:where(
@@ -1075,7 +1078,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     --wbo-st-switch-off: var(--wbo-liquid-switch-off);
     --wbo-st-switch-on: var(--wbo-liquid-accent);
     --wbo-st-switch-thumb-off: #ffffff;
-    --wbo-st-switch-thumb-on: #ffffff;
+    --wbo-st-switch-thumb-on: var(--wbo-switch-thumb-on, #ffffff);
     box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:is(.is-on, [aria-checked="true"]):not(:where(

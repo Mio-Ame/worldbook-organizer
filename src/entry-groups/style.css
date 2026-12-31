@@ -31,7 +31,7 @@
     --weg-danger-soft: rgba(212, 113, 106, 0.14);
     --weg-track-off: #484a52;
     --weg-track-on: #dcdcd8;
-    --weg-thumb: #18191c;
+    --weg-thumb: #1c1e22;
     --weg-thumb-off: #e7e7e4;
     --weg-pin: #c9a86a;
     --weg-pin-soft: rgba(201, 168, 106, 0.13);
@@ -64,7 +64,7 @@
     --weg-if-soft: rgba(54, 111, 101, 0.11);
     --weg-danger: #b8443e;
     --weg-danger-soft: rgba(184, 68, 62, 0.10);
-    --weg-track-off: #cbcbc3;
+    --weg-track-off: #7f8590;
     --weg-track-on: #2c2c2e;
     --weg-thumb: #fcfcfb;
     --weg-thumb-off: #ffffff;
@@ -91,7 +91,7 @@
     --weg-accent-soft: rgba(44, 122, 123, 0.11);
     --weg-if-accent: #2c7a7b;
     --weg-if-soft: rgba(44, 122, 123, 0.12);
-    --weg-track-off: #bdcad4;
+    --weg-track-off: #738594;
     --weg-track-on: #2c7a7b;
     --weg-thumb: #ffffff;
     --weg-pin: #9a7438;
@@ -142,7 +142,7 @@
     --weg-accent-soft: rgba(182, 102, 52, 0.11);
     --weg-if-accent: #a65c2e;
     --weg-if-soft: rgba(182, 102, 52, 0.12);
-    --weg-track-off: #cfc4b4;
+    --weg-track-off: #8a7c6a;
     --weg-track-on: #b66634;
     --weg-thumb: #ffffff;
     --weg-pin: #b66634;
@@ -193,7 +193,7 @@
     --weg-accent-soft: rgba(184, 92, 136, 0.11);
     --weg-if-accent: #a64f79;
     --weg-if-soft: rgba(184, 92, 136, 0.12);
-    --weg-track-off: #d4c3ce;
+    --weg-track-off: #8f7a88;
     --weg-track-on: #b85c88;
     --weg-thumb: #ffffff;
     --weg-pin: #9c6a44;
@@ -3635,7 +3635,7 @@
     --weg-accent-soft: rgba(61, 110, 143, 0.11);
     --weg-if-accent: #3d6e8f;
     --weg-if-soft: rgba(61, 110, 143, 0.12);
-    --weg-track-off: #b9cde0;
+    --weg-track-off: #6d88a3;
     --weg-track-on: #3d6e8f;
     --weg-thumb: #ffffff;
     --weg-thumb-off: #ffffff;
@@ -3661,7 +3661,7 @@
     --weg-if-soft: rgba(122, 168, 199, 0.16);
     --weg-track-off: #3c4f66;
     --weg-track-on: #7aa8c7;
-    --weg-thumb: #ffffff;
+    --weg-thumb: #1c1e22;
     --weg-thumb-off: #eaf1f8;
 }
 
@@ -3683,7 +3683,7 @@
     --weg-accent-soft: rgba(56, 110, 86, 0.11);
     --weg-if-accent: #386e56;
     --weg-if-soft: rgba(56, 110, 86, 0.12);
-    --weg-track-off: #b7d0c4;
+    --weg-track-off: #688b7b;
     --weg-track-on: #386e56;
     --weg-thumb: #ffffff;
     --weg-thumb-off: #ffffff;
@@ -3709,7 +3709,7 @@
     --weg-if-soft: rgba(120, 179, 151, 0.16);
     --weg-track-off: #3b5549;
     --weg-track-on: #78b397;
-    --weg-thumb: #ffffff;
+    --weg-thumb: #1c1e22;
     --weg-thumb-off: #ebf3ee;
 }
 

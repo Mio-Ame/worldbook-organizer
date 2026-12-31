@@ -488,8 +488,12 @@
 }
 
 .weg-modal.weg-ui-liquid .weg-switch .weg-switch-thumb {
-    background: #ffffff !important;
+    background: var(--weg-thumb-off, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24), 0 0 0 0.5px rgba(15, 23, 42, 0.08) !important;
+}
+
+.weg-modal.weg-ui-liquid .weg-switch:is([aria-checked="true"], .is-on) .weg-switch-thumb {
+    background: var(--weg-thumb, #ffffff) !important;
 }
 
 /* Floating Context Menus */

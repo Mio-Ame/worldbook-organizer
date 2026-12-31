@@ -998,3 +998,160 @@
         -webkit-backdrop-filter: none !important;
     }
 }
+
+/* ============================================================================
+   R18 D-1: Req 73 — Global Select2 selected option anti-grey (loaded after 30/31)
+   ============================================================================ */
+.select2-dropdown[data-wbo-instance-role] .select2-results__option[aria-selected="true"],
+.select2-dropdown[data-wbo-instance-role] .select2-results__option--selected,
+#select2-world_info-results .select2-results__option[aria-selected="true"],
+#select2-world_info-results .select2-results__option--selected {
+    opacity: 1 !important;
+    color: var(--wbo-dropdown-text, inherit) !important;
+    font-weight: 500;
+    background-color: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 7%, transparent) !important;
+}
+
+.select2-dropdown[data-wbo-instance-role] .select2-results__option[aria-selected="true"]::before,
+.select2-dropdown[data-wbo-instance-role] .select2-results__option--selected::before,
+#select2-world_info-results .select2-results__option[aria-selected="true"]::before,
+#select2-world_info-results .select2-results__option--selected::before {
+    opacity: 1 !important;
+}
+
+/* ============================================================================
+   R18 D-1: Req 75 — Two-level drilldown grouping in dropdowns (loaded after 30/31)
+   ============================================================================ */
+.wbo-dd-drilldown {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.wbo-dd-drilldown.is-drilldown-dir .select2-results__options {
+    display: none !important;
+}
+
+.wbo-dd-drilldown.is-drilldown-group .wbo-dd-dir-list {
+    display: none !important;
+}
+
+.wbo-dd-dir-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 6px;
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+.wbo-dd-dir-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--wbo-dropdown-text, inherit);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: background-color 0.14s ease;
+}
+
+.wbo-dd-dir-row:hover,
+.wbo-dd-dir-row:focus-visible {
+    background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 8%, transparent);
+}
+
+.wbo-dd-dir-name {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.wbo-dd-dir-count {
+    flex: 0 0 auto;
+    font-size: 0.85em;
+    opacity: 0.72;
+    white-space: nowrap;
+}
+
+.wbo-dd-dir-enabled {
+    flex: 0 0 auto;
+    font-size: 0.82em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 10%, transparent);
+    color: var(--wbo-dropdown-text, inherit);
+    white-space: nowrap;
+}
+
+.wbo-dd-dir-chev {
+    flex: 0 0 auto;
+    opacity: 0.65;
+    line-height: 1;
+}
+
+/* 100% opaque sticky backbar — never translucent */
+.wbo-dd-group-backbar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    box-sizing: border-box;
+    opacity: 1 !important;
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg-elevated, #212226)) !important;
+    background-image: none !important;
+    color: var(--wbo-dropdown-text, var(--wbo-fg, inherit));
+    border-bottom: 1px solid color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 14%, transparent);
+}
+
+.wbo-theme-light .wbo-dd-group-backbar,
+.select2-dropdown.wbo-theme-light .wbo-dd-group-backbar {
+    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg-elevated, #eeeeea)) !important;
+}
+
+.wbo-dd-back-btn,
+.wbo-dd-search-all-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 18%, transparent);
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.9em;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.wbo-dd-back-btn:hover,
+.wbo-dd-back-btn:focus-visible,
+.wbo-dd-search-all-btn:hover,
+.wbo-dd-search-all-btn:focus-visible {
+    background: color-mix(in srgb, var(--wbo-dropdown-text, currentColor) 8%, transparent);
+}
+
+.wbo-dd-group-title {
+    flex: 1 1 0%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
