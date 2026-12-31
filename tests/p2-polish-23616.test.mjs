@@ -134,14 +134,14 @@ test('P2-7: settings modal uses pure-CSS Toggle switches, widescreen max-width, 
     const base = read('styles/10-base-window.css');
     const settingsJs = read('src/panel-settings.js');
     assert.match(base, /\.wbo-settings-font-surface \.wbo-settings-tab-pane\s*\{[^}]*max-width:\s*680px;/);
-    assert.match(base, /\.wbo-modal\.wbo-settings-font-surface \.wbo-check-line input\[type="checkbox"\]:is\(\[data-setting\], \[data-entry-native-button\], \[data-header-tool-toggle\]\):not\(\[hidden\]\)/);
-    assert.match(base, /\.wbo-modal\.wbo-settings-font-surface \.wbo-check-line input\[type="checkbox"\]:is\(\[data-setting\], \[data-entry-native-button\], \[data-header-tool-toggle\]\):not\(\[hidden\]\):checked::after\s*\{[^}]*translate\(12px, -50%\)/);
-    assert.match(base, /\.wbo-modal\.wbo-settings-font-surface \.wbo-header-tool-toggles \.wbo-check-line input\[type="checkbox"\]\[data-header-tool-toggle\]:not\(\[hidden\]\):checked::after\s*\{[^}]*translate\(10px, -50%\)/);
+    // R18 Wave A unified toggles under the .wbo-switch-input common layer.
+    assert.match(base, /:is\(\.wbo-modal, \.wbo-theme-scope, \.weg-modal\) input\[type="checkbox"\]\.wbo-switch-input:not\(\[hidden\]\)/);
+    assert.match(base, /:is\(\.wbo-modal, \.wbo-theme-scope, \.weg-modal\) input\[type="checkbox"\]\.wbo-switch-input:not\(\[hidden\]\):checked::after\s*\{[^}]*translate\(14px, -50%\)/);
     assert.match(base, /--wbo-track-off/);
     assert.match(base, /--wbo-track-on/);
     assert.doesNotMatch(settingsJs, /<input type="checkbox" data-setting="mainPanelGlass">/);
-    assert.match(settingsJs, /<input type="checkbox" data-entry-native-button>/);
-    assert.match(settingsJs, /<input type="checkbox" data-header-tool-toggle="organize">/);
+    assert.match(settingsJs, /<input type="checkbox" class="wbo-switch-input" data-entry-native-button>/);
+    assert.match(settingsJs, /data-header-tool-toggle="organize"/);
     assert.match(settingsJs, /<select class="wbo-select" data-setting-select="enhancedScriptMode">/);
 });
 
