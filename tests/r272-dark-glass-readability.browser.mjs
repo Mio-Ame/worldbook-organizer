@@ -87,7 +87,7 @@ test('272 mobile ordinary one-global bare block follows translucent host materia
                 ':root { --SmartThemeBodyColor:rgba(255,255,255,.76)!important; --SmartThemeBlurTintColor:rgba(255,255,255,.76)!important; --r272-page-underlay:#182537; }',
                 'html,body { background:transparent!important; }',
                 'body { position:relative!important; isolation:isolate!important; }',
-                'body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:var(--r272-page-underlay)!important; }',
+                'body::before { content:""; position:fixed; inset:0; z-index:1; pointer-events:none; background:var(--r272-page-underlay)!important; }',
                 '#WorldInfo { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
                 '.select2-dropdown { color:rgb(42,46,52)!important; background-color:rgba(255,255,255,.76)!important; background-image:none!important; backdrop-filter:blur(20px)!important; -webkit-backdrop-filter:blur(20px)!important; }',
                 '.select2-results__options,.select2-results__option,.select2-results .select2-results__option--selectable { background-color:transparent!important; background-image:none!important; }',
@@ -614,7 +614,7 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
         const exercise = async (route) => {
             await setUnderlay(['#17436b', '#c87f3d']);
             const before = await capture(route, 'blue-warm');
-            await setUnderlay(['#304f29', '#e0c95a']);
+            await setUnderlay(['#99ba90', '#fffabe']);
             const after = await capture(route, 'green-gold');
             records.push({ route, before, after });
             const layers = route === 'ordinary' ? ['root', 'search', 'bar', 'pill', 'head', 'list', 'row']
@@ -673,8 +673,9 @@ test('272 daytime frost material stays consistent across ordinary, primary globa
                 }
                 assert.ok(difference(record.before.pixels.head.average, record.after.pixels.head.average) < 2.5);
             }
-            assert.equal(cssRgb(record.before.state.root.backgroundColor)?.a, .4,
-                `${record.route}: host shell must retain alpha .4 ${JSON.stringify(record.before.state.root)}`);
+            const alpha = cssRgb(record.before.state.root.backgroundColor)?.a;
+            assert.ok(alpha >= .86 && alpha <= .92,
+                `${record.route}: light dropdown shell must stay in the readable range ${JSON.stringify(record.before.state.root)}`);
             assert.equal(record.before.state.root.backdrop, await shellBlur(cdp, 30),
                 `${record.route}: unexpected shell blur ${JSON.stringify(record.before.state.root)}`);
             if (record.route === 'ordinary') {
@@ -1514,7 +1515,7 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
 
         assert.equal(dark.state.material?.hostContext, '#WorldInfo', JSON.stringify(dark));
         assert.equal(dark.state.material?.usable, true, JSON.stringify(dark));
-        assert.equal(dark.state.pop?.background, 'rgba(18, 18, 23, 0.18)', JSON.stringify(dark.state.pop));
+        assert.equal(dark.state.pop?.background, 'rgba(18, 18, 23, 0.82)', JSON.stringify(dark.state.pop));
         assert.equal(dark.state.list?.background, 'rgba(0, 0, 0, 0)', JSON.stringify(dark.state.list));
         assert.equal(dark.state.pop?.backdrop, (await shellBlur(cdp, 26)) + ' saturate(1.2) contrast(1.04)', JSON.stringify(dark.state.pop));
         assert.match(dark.state.pop?.image || '', /linear-gradient/, JSON.stringify(dark.state.pop));
@@ -1545,8 +1546,8 @@ test('272 dark glass: mobile ordinary book and group heading stay readable over 
         assert.equal(paleDark.state.material?.backgroundColor, 'rgba(255, 255, 255, 0.4)', JSON.stringify(paleDark.state.material));
         assert.equal(paleDark.state.material?.shellBackdrop, 'blur(30px)', JSON.stringify(paleDark.state.material));
         assert.equal(paleDark.state.underlay, '#111318', JSON.stringify(paleDark.state));
-        assert.equal(paleDark.state.contrastBackingEnabled, true,
-            `light glass that falls below 4.5:1 over the measured dark page needs a local backing: ${JSON.stringify(paleDark.state)}`);
+        assert.equal(cssRgb(paleDark.state.pop.background).a, .86);
+        assert.equal(paleDark.state.contrastBackingEnabled, false, 'readable light shell needs no extra backing');
         assert.ok(paleDark.state.contrastReference?.minimumContrastEstimate >= 4.5, JSON.stringify(paleDark.state.contrastReference));
         assert.ok(paleDark.contrast.head >= 4.5 && paleDark.contrast.book >= 4.5,
             `268-style light glass with dark text must remain readable over a dark page: ${JSON.stringify(paleDark)}`);
@@ -1636,7 +1637,7 @@ test('R14 dark override keeps ordinary, external and shared surfaces isolated in
                     head: list.querySelector('.wbo-mp-sec-head') && getComputedStyle(list.querySelector('.wbo-mp-sec-head')).backgroundColor,
                     rect: { x: rect.right - 7, y: rect.top + 8, width: 3, height: 10 } };
             }, kind);
-            assert.equal(cssRgb(state.shell).a, 0.18);
+            assert.equal(cssRgb(state.shell).a, 0.82);
             assert.ok(cssRgb(state.backing)?.a > 0);
             if (kind === 'external') {
                 assert.equal(state.selected, 'true');

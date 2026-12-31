@@ -170,7 +170,7 @@ test('mobile and grouped pickers apply the host font synchronously before heavy 
     const grouped = read('src/native-filter/grouped-select-control.js');
     assert.match(mobilePicker, /popover\._wboRefreshSurface = releasePopoverSurface\.refresh;\s*const initialFont = syncWorldbookPickerFont\(popover, selectEl\);\s*if \(initialFont && triggerEl\.style\.fontFamily !== initialFont\) triggerEl\.style\.fontFamily = initialFont;/);
     assert.match(mobilePicker, /deferInitialRefresh: true/);
-    assert.match(grouped, /popover\._wboRefreshSurface = disposePopoverSurface\.refresh;\s*const initialFont = syncWorldbookPickerFont\(popover, selectEl\);\s*if \(initialFont && trigger\.style\.fontFamily !== initialFont\) trigger\.style\.fontFamily = initialFont;/);
+    assert.match(grouped, /popover\._wboRefreshSurface = disposePopoverSurface\.refresh;\s*const initialFont = syncWorldbookPickerFont\(popover, selectEl\);\s*if \(initialFont && trigger\.style\.fontFamily !== initialFont\) trigger\.style\.setProperty\('font-family', initialFont, 'important'\);/);
     const openBody = grouped.match(/const openPopover = \(\) => \{([\s\S]*?)\n    trigger\.addEventListener\('click'/);
     assert.ok(openBody, 'openPopover body found');
     const fontIndex = openBody[1].indexOf('const initialFont = syncWorldbookPickerFont(popover, selectEl);');

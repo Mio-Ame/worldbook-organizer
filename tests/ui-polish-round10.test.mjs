@@ -14,7 +14,7 @@ test('Round 10 #1: in-plugin grouped dropdown syncs native character-row markup,
     assert.match(js, /sec\.id === SPECIAL_GROUPS\.CHARACTER \? ' wbo-mp-char-sec' : ''/, 'character section receives wbo-mp-char-sec');
     assert.match(js, /isCharRow \? ' wbo-mp-character-row' : ''/, 'character rows receive wbo-mp-character-row');
     assert.match(js, /data-wbo-book-label="\$\{escHtml\(subtitle\)\}"/, 'single-select character subtitle exposes data-wbo-book-label for fitting');
-    assert.match(js, /popover\.dataset\.wboSampledTone/, 'in-plugin popover syncs host sampled dark/light tone like native picker');
+    assert.match(js, /isPluginInternal \? 'plugin' : getOutsideDropdownPalette\(\)/, 'internal lists inherit the panel palette while external lists honor settings');
 
     const baseCss = read('styles/10-base-window.css');
     assert.match(baseCss, /#wbo-pop-list \.wbo-mp-char-sec \.wbo-mp-row-title/, '10-base-window.css styles #wbo-pop-list character titles');

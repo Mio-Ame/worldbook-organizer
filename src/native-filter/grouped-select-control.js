@@ -14,6 +14,7 @@ import {
     excludeActiveGlobalFavorites,
     renderPinnedFavoriteSection,
 } from './book-jump-priority.js';
+import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
 import { bindPickerSearch, pickerSearchHtml } from './picker-search.js';
@@ -48,6 +49,7 @@ import {
     detectMobilePickerThemeClass,
     getOutsideDropdownPalette,
     mirrorNativeSelectAppearance,
+    clearMirroredAppearance,
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 
@@ -82,6 +84,7 @@ export function detachGroupedSelectControl(selectEl) {
     }
     control.closePopover();
     control.restoreOptions?.();
+    clearMirroredAppearance(selectEl, control.trigger);
     control.trigger?.remove();
     selectEl.removeEventListener('change', control.syncTriggerText);
     groupedSelectControls.delete(selectEl);
@@ -143,6 +146,7 @@ export function attachGroupedSelectControl(
         selectEl.value = selected;
     };
     const panelRoot = selectEl.closest('.weg-modal-backdrop');
+    const isPluginInternal = Boolean(panelRoot || selectEl.closest('.wbo-modal, .wbo-modal-overlay, .weg-modal-backdrop'));
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -302,9 +306,14 @@ export function attachGroupedSelectControl(
         overlay._wboCancelRows = () => rowQueue?.cancel();
 
         const popover = document.createElement('div');
-        popover.className = `wbo-modal wbo-mp-popover ${detectMobilePickerThemeClass()}`;
+        const theme = isPluginInternal ? getPanelTheme() : null;
+        popover.className = 'wbo-modal wbo-mp-popover ' + (theme ? 'wbo-theme-' + theme.mode : detectMobilePickerThemeClass());
+        if (theme?.uiStyle === 'liquid') {
+            popover.classList.add('wbo-ui-liquid');
+            popover.dataset.wboLiquidPalette = theme.liquidPalette;
+        }
         if (multiple && role !== 'global') popover.dataset.wboBindingInstance = selectEl.id || 'character-extra';
-        popover.setAttribute('data-wbo-palette', getOutsideDropdownPalette());
+        popover.setAttribute('data-wbo-palette', isPluginInternal ? 'plugin' : getOutsideDropdownPalette());
 
         const getSelectedValSet = () =>
             new Set(Array.from(selectEl.selectedOptions || []).map((o) => o.value).filter((v) => v !== ''));
@@ -569,24 +578,27 @@ export function attachGroupedSelectControl(
         const syncCharacterFitPause = () => {
             characterFits?.setPaused?.(Boolean(rowQueue?.pending));
         };
-        disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
-            const font = syncWorldbookPickerFont(popover, selectEl);
-            if (font && trigger.style.fontFamily !== font) trigger.style.fontFamily = font;
-            if (getOutsideDropdownPalette() === 'host' && popover.dataset.wboSampledTone) {
-                const isDark = popover.dataset.wboSampledTone === 'dark';
-                popover.classList.toggle('wbo-theme-dark', isDark);
-                popover.classList.toggle('wbo-theme-light', !isDark);
-            }
-            if (fittedEpoch !== listEl._wboTypographyEpoch) refitPopTypography();
-            recordEntryPickerDiagnostics(sample);
-        }, {
-            inkContrastFloor: 4.5,
-            fontSource: selectEl,
-            reference: getOutsideDropdownPalette() === 'host' ? () => createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot, { targetKind: 'mobile-popover' }) : null,
-        });
-        popover._wboRefreshSurface = disposePopoverSurface.refresh;
-        const initialFont = syncWorldbookPickerFont(popover, selectEl);
-        if (initialFont && trigger.style.fontFamily !== initialFont) trigger.style.fontFamily = initialFont;
+        // WHY: Internal lists share the panel surface. Sampling a native dialog would replace its palette.
+        if (isPluginInternal) {
+            applyPanelFontToElement(popover, selectEl);
+            popover.style.setProperty('--wbo-picker-font', 'var(--wbo-panel-font)');
+            refitPopTypography();
+            recordEntryPickerDiagnostics();
+        } else {
+            disposePopoverSurface = ensureDropdownSurface(popover, listEl, (sample) => {
+                const font = syncWorldbookPickerFont(popover, selectEl);
+                if (font && trigger.style.fontFamily !== font) trigger.style.setProperty('font-family', font, 'important');
+                if (fittedEpoch !== listEl._wboTypographyEpoch) refitPopTypography();
+                recordEntryPickerDiagnostics(sample);
+            }, {
+                inkContrastFloor: 4.5,
+                fontSource: selectEl,
+                reference: getOutsideDropdownPalette() === 'host' ? () => createHostWorldbookSurfaceReference(mountRoot === document.body ? null : mountRoot, { targetKind: 'mobile-popover' }) : null,
+            });
+            popover._wboRefreshSurface = disposePopoverSurface.refresh;
+            const initialFont = syncWorldbookPickerFont(popover, selectEl);
+            if (initialFont && trigger.style.fontFamily !== initialFont) trigger.style.setProperty('font-family', initialFont, 'important');
+        }
 
         // 全局 pop 的胶囊横向记忆与编辑器各用一份（v2.35.229）：滚动 150ms 去抖落盘，
         // 打开时在 rAF 里按当前宽度夹取恢复；关闭前 flush 未到点的滚动。
@@ -1146,6 +1158,7 @@ export function attachGroupedSelectControl(
         if (Object.prototype.hasOwnProperty.call(selectEl, 'value')) {
             delete selectEl.value;
         }
+        clearMirroredAppearance(selectEl, trigger);
         trigger.remove();
         selectEl.removeEventListener('change', syncTriggerText);
         groupedSelectControls.delete(selectEl);

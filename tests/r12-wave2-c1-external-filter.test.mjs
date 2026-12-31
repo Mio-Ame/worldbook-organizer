@@ -225,7 +225,8 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         globalTrigger.click();
         dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="__all__"]').click();
         assert.equal(globalTrigger.classList.contains('is-filtered'), false, '__all__ clears .is-filtered state');
-        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-outline'), '__all__ renders outline funnel SVG');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-outline'), '__all__ renders outline grid SVG');
+        assert.equal(globalTrigger.querySelectorAll('svg.wbo-ext-group-icon.is-outline rect').length, 4);
         assert.equal(globalTrigger.querySelector('.wbo-ext-group-text')?.textContent, '全部');
         globalTrigger.click();
         assert.equal(dom.doc.querySelector('.wbo-ext-group-popover .wbo-ext-group-color-dot'), null, 'R16 D-1: no color swatch dots in external group list');
@@ -233,7 +234,8 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         assert.equal(dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="__all__"]')?.getAttribute('aria-selected'), 'true', 'active option preserves aria-selected');
         dom.doc.querySelector('.wbo-ext-group-popover [data-wbo-ext-gid="grp_3"]').click();
         assert.equal(globalTrigger.classList.contains('is-filtered'), true, 're-selecting grp_3 restores .is-filtered state');
-        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-filled'), 'filtered state renders filled funnel SVG');
+        assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon.is-filled'), 'filtered state renders filled grid SVG');
+        assert.equal(globalTrigger.querySelectorAll('svg.wbo-ext-group-icon.is-filled rect').length, 4);
         assert.equal(globalTrigger.querySelector('.wbo-ext-group-text')?.textContent, '业务分组3');
 
         // Now pick grp_5 on editor external trigger

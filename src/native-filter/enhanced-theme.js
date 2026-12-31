@@ -7,6 +7,7 @@ import {
     getCachedDropdownMaterial,
 } from './bar-mount.js';
 import { getPowerUserSettings } from '../host.js';
+import { detectHostThemeClass } from '../panel-window.js';
 import { themeIdentity } from './dropdown-bar.js';
 
 /** @type {WeakMap<HTMLSelectElement, { vw: number, multiple: boolean, metrics: Record<string, string> }>} */
@@ -145,7 +146,7 @@ function readControlFontCacheKey(selectEl) {
     const themeRaw = getPowerUserSettings()?.theme;
     const themeName = typeof themeRaw === 'string' ? themeRaw : String(themeRaw?.name || '');
     return [
-        _controlFontCacheEpoch,
+        _controlFontCacheEpoch, globalThis.innerWidth, globalThis.innerHeight,
         themeName,
         docEl?.className || '',
         docEl?.getAttribute?.('data-theme') || docEl?.dataset?.theme || '',
@@ -239,9 +240,18 @@ function mountDesktopBindingTheme(root, list, selectEl, role) {
     };
 }
 
+const mirroredProperties = new WeakMap();
+
+export function clearMirroredAppearance(selectEl, triggerEl) {
+    _nativeAppearanceCache.delete(selectEl);
+    for (const key of mirroredProperties.get(triggerEl) || []) triggerEl.style.removeProperty(key);
+    mirroredProperties.delete(triggerEl);
+}
+
 function applyMirroredAppearance(triggerEl, entries) {
     if (!triggerEl?.style) return;
     triggerEl.style.removeProperty?.('border');
+    mirroredProperties.set(triggerEl, entries.map(([key]) => key));
     for (const [property, value, priority] of entries) {
         const text = value == null ? '' : String(value);
         if (!text) {
@@ -257,9 +267,22 @@ function sanitizeMirroredSelectBackground(selectEl, cs) {
     const raw = String(cs?.backgroundImage || '').trim();
     if (!raw || raw === 'none') return 'none';
     const inEntryGroups = selectEl?.id === 'weg-book-select' || Boolean(selectEl?.closest?.('.weg-modal-backdrop'));
-    if (inEntryGroups && /url\(/i.test(raw)) return 'none';
-    if (!/data:image\/svg\+xml/i.test(raw)) return raw;
     const layers = [];
+    const repeats = (cs.backgroundRepeat || '').split(/,\s*/);
+    const positions = (cs.backgroundPosition || '').split(/,\s*/);
+    const sizes = (cs.backgroundSize || '').split(/,\s*/);
+    let layer = 0;
+    const keep = part => {
+        const repeat = repeats[layer % repeats.length];
+        const position = positions[layer % positions.length];
+        const size = sizes[layer++ % sizes.length];
+        if (!part || (/^url\(/i.test(part) && (inEntryGroups || /data:image\/svg\+xml/i.test(part)))) return;
+        // WHY: Native arrows may be two small gradient layers over a full-size texture.
+        const atEnd = /^(?:right|100%|calc\(100%\s*-)/i.test(position.trim());
+        const arrow = /^(?:url|linear-gradient|conic-gradient)\(/i.test(part) && /no-repeat/.test(repeat)
+            && atEnd && !/^(?:cover|100% 100%)/.test(size);
+        if (!arrow) layers.push(part);
+    };
     let buf = '';
     let depth = 0;
     let quote = '';
@@ -286,14 +309,14 @@ function sanitizeMirroredSelectBackground(selectEl, cs) {
             buf += ch;
         } else if (ch === ',' && depth === 0) {
             const part = buf.trim();
-            if (part && !(part.toLowerCase().startsWith('url(') && /data:image\/svg\+xml/i.test(part))) layers.push(part);
+            keep(part);
             buf = '';
         } else {
             buf += ch;
         }
     }
     const tail = buf.trim();
-    if (tail && !(tail.toLowerCase().startsWith('url(') && /data:image\/svg\+xml/i.test(tail))) layers.push(tail);
+    keep(tail);
     return layers.length > 0 ? layers.join(', ') : 'none';
 }
 
@@ -324,6 +347,9 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
             // T3: the cache must follow the active theme, not only viewport width. A closed trigger
             // kept the previous theme's paint because the cached metrics were reused verbatim.
             const signature = [
+                globalThis.innerHeight, globalThis.visualViewport?.width, globalThis.visualViewport?.height,
+                cs.height, cs.minHeight, cs.maxHeight, cs.paddingLeft, cs.lineHeight,
+                selfCs.marginTop, selfCs.marginRight, selfCs.marginBottom, selfCs.marginLeft,
                 cs.backgroundColor, safeBackgroundImage, cs.backgroundSize, cs.backgroundRepeat,
                 cs.backgroundPosition, cs.backgroundAttachment,
                 cs.borderTopColor, cs.borderTopWidth, cs.borderTopStyle,
@@ -346,10 +372,10 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
             const padLeft = parseFloat(cs.paddingLeft) || 10;
             const borderOf = (side) => `${cs[`border${side}Width`] || '0px'} ${cs[`border${side}Style`] || 'none'} ${cs[`border${side}Color`] || 'transparent'}`;
             const entries = [
-                ['height', `${finalH}px`, ''],
-                ['min-height', `${finalH}px`, ''],
-                ['max-height', `${finalH}px`, ''],
-                ['line-height', '1.35', ''],
+                ['height', `${finalH}px`, 'important'],
+                ['min-height', `${finalH}px`, 'important'],
+                ['max-height', `${finalH}px`, 'important'],
+                ['line-height', '1.35', 'important'],
                 ['border-top', borderOf('Top'), 'important'],
                 ['border-right', borderOf('Right'), 'important'],
                 ['border-bottom', borderOf('Bottom'), 'important'],
@@ -367,14 +393,14 @@ function mirrorNativeSelectAppearance(selectEl, triggerEl) {
                 ['-webkit-appearance', 'none', 'important'],
                 ['color', cs.color || 'inherit', 'important'],
                 ['box-shadow', cs.boxShadow || 'none', 'important'],
-                ['font-size', cs.fontSize || '', ''],
-                ['font-family', fontFamily || '', ''],
-                ['font-weight', cs.fontWeight || '', ''],
-                ['padding', `0 ${Math.min(8, Math.max(6, Math.round(padLeft)))}px`, ''],
-                ['margin-top', selfCs.marginTop || '0', ''],
-                ['margin-right', selfCs.marginRight || '0', ''],
-                ['margin-bottom', selfCs.marginBottom || '0', ''],
-                ['margin-left', selfCs.marginLeft || '0', ''],
+                ['font-size', cs.fontSize || '', 'important'],
+                ['font-family', fontFamily || '', 'important'],
+                ['font-weight', cs.fontWeight || '', 'important'],
+                ['padding', `0 ${Math.min(8, Math.max(6, Math.round(padLeft)))}px`, 'important'],
+                ['margin-top', selfCs.marginTop || '0', 'important'],
+                ['margin-right', selfCs.marginRight || '0', 'important'],
+                ['margin-bottom', selfCs.marginBottom || '0', 'important'],
+                ['margin-left', selfCs.marginLeft || '0', 'important'],
                 ['align-self', selfCs.alignSelf && selfCs.alignSelf !== 'auto' ? selfCs.alignSelf : '', ''],
                 ['vertical-align', selfCs.verticalAlign || '', ''],
             ];
@@ -412,15 +438,7 @@ function detectMobilePickerThemeClass() {
         if (mode === 'light') return 'wbo-theme-light';
         if (mode === 'dark') return 'wbo-theme-dark';
     }
-    try {
-        const probe = document.getElementById('WorldInfo') || document.body;
-        const m = (probe ? globalThis.getComputedStyle(probe).color : '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-        if (m) {
-            const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-            return lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
-        }
-    } catch { /* ignore */ }
-    return 'wbo-theme-dark';
+    return detectHostThemeClass();
 }
 
 /** Resolve the host's worldbook dropdown material without depending on theme names or tokens. */

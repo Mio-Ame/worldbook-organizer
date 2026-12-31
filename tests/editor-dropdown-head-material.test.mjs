@@ -153,7 +153,7 @@ test('no-blur mode composites low-alpha shell and list surfaces unless real blur
         rootStyle: { backgroundColor: 'rgba(18, 18, 23, 0.18)', backdropFilter: 'blur(26px)', color: 'rgb(240, 245, 250)' },
         listStyle: { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(240, 245, 250)' },
     });
-    assert.match(normalGlass.shellBase, /^rgba\(18, 18, 23, 0\.180\)$/);
+    assert.match(normalGlass.shellBase, /^rgba\(18, 18, 23, 0\.820\)$/);
     assert.match(normalGlass.shellBackdrop, /blur\(26px\)/);
 });
 

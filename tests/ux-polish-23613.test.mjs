@@ -137,7 +137,7 @@ test('daytime frosted theme keeps light glass surface and dark readable ink on f
                 dispose() {},
             }),
         });
-        assert.equal(firstRoot.style.getPropertyValue('--wbo-dropdown-shell-base'), 'rgba(255, 255, 255, 0.400)');
+        assert.equal(firstRoot.style.getPropertyValue('--wbo-dropdown-shell-base'), 'rgba(255, 255, 255, 0.860)');
         assert.equal(firstRoot.style.getPropertyValue('--wbo-dropdown-base'), 'rgba(255, 255, 255, 0.400)');
         assert.match(firstRoot.style.getPropertyValue('--wbo-dropdown-shell-backdrop'), /blur\(10px\)/);
         assert.equal(firstRoot.dataset.wboSampledTone, 'light');
@@ -157,7 +157,7 @@ test('daytime frosted theme keeps light glass surface and dark readable ink on f
             inkContrastFloor: 4.5,
             reference: () => ({ cachedSnapshot: snapshot, cacheKey: key, kind: 'host-material-cache', dispose() {} }),
         });
-        assert.equal(secondRoot.style.getPropertyValue('--wbo-dropdown-shell-base'), 'rgba(255, 255, 255, 0.400)');
+        assert.equal(secondRoot.style.getPropertyValue('--wbo-dropdown-shell-base'), 'rgba(255, 255, 255, 0.860)');
         assert.equal(secondRoot.dataset.wboSampledTone, 'light');
         assert.equal(secondRoot.style.getPropertyValue('--wbo-dropdown-ink'), 'rgb(28, 30, 34)');
         assert.equal(secondRoot.style.getPropertyValue('--wbo-dropdown-shell-ink'), 'rgb(28, 30, 34)');

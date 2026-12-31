@@ -2,6 +2,7 @@
 
 import {
     applyTauriSurface,
+    getPowerUserSettings,
     showToast,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
@@ -10,7 +11,7 @@ import { bindSegmentedTracks } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
-import { ensureDropdownSurface } from './native-filter/bar-mount.js';
+import { colorChannels, composite, ensureDropdownSurface, luminance } from './native-filter/bar-mount.js';
 import { createDesktopMaximizeController } from './desktop-maximize.js';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
 import { flushHostScrollGuard } from './scroll-guard.js';
@@ -250,56 +251,42 @@ const UNDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" heigh
 const HISTORY_SVG = '<svg class="wbo-undo-svg wbo-history-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>';
 const CLOSE_SVG = '<svg class="wbo-close-svg" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5 12.5 12.5M12.5 3.5 3.5 12.5"/></svg>';
 
-/**
- * Detect whether the current SillyTavern / TauriTavern theme is light or dark
- * by inspecting computed body text luminance, so our modals & controls stay
- * 100% solid, legible, and insulated from translucent or colored host themes.
- *
- * 结果按"短时缓存"复用（AGENTS §20）：`getComputedStyle()` 会强制样式解析，
- * 而一次打开弹窗里 `applyThemeClass()` 会被调用 2~3 次（同一个主题，没必要算 3 遍）。
- * 宿主换主题走 `invalidateHostThemeCache()`（`applyThemeToOpenModals()` 已经在那条路上）。
- * @returns {'wbo-theme-light' | 'wbo-theme-dark'}
- */
-const HOST_THEME_TTL_MS = 4000;
-let _hostThemeCache = { value: '', at: 0 };
+let _hostThemeCache = null;
 
 function invalidateHostThemeCache() {
-    _hostThemeCache = { value: '', at: 0 };
+    _hostThemeCache = null;
 }
 
 function detectHostThemeClass() {
-    const now = Date.now();
-    if (_hostThemeCache.value && now - _hostThemeCache.at < HOST_THEME_TTL_MS) return _hostThemeCache.value;
-    let detected = 'wbo-theme-dark';
-    try {
-        const probeEls = [
-            document.querySelector('.drawer-content.openDrawer'),
-            document.getElementById('chat'),
-            document.getElementById('WorldInfo'),
-            document.body,
-        ].filter(Boolean);
-        let rawColor = globalThis.getComputedStyle?.(document.documentElement)?.getPropertyValue('--SmartThemeBodyColor')?.trim() || '';
-        for (const el of probeEls) {
-            const c = globalThis.getComputedStyle?.(el)?.color || '';
-            if (c && /rgba?\(/i.test(c)) {
-                rawColor = c;
-                break;
-            }
-        }
-        const match = rawColor.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-        if (match) {
-            const r = Number(match[1]);
-            const g = Number(match[2]);
-            const b = Number(match[3]);
-            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-            // Dark text -> light theme; bright text -> dark theme
-            detected = lum < 140 ? 'wbo-theme-light' : 'wbo-theme-dark';
-        }
-    } catch {
-        // Fallback to the default dark theme.
+    if (typeof document === 'undefined') return 'wbo-theme-dark';
+    const root = document.documentElement;
+    const body = document.body;
+    const host = document.getElementById('WorldInfo');
+    const signature = [getPowerUserSettings()?.theme, root, body, host];
+    for (const el of [root, body, host]) {
+        signature.push(el?.className, el?.dataset?.theme, el?.style?.backgroundColor,
+            el?.style?.getPropertyValue?.('--SmartThemeBlurTintColor'), el?.style?.getPropertyValue?.('--SmartThemeBodyColor'));
     }
-    _hostThemeCache = { value: detected, at: now };
-    return detected;
+    if (_hostThemeCache && signature.every((v, i) => v === _hostThemeCache.signature[i])) return _hostThemeCache.value;
+
+    // WHY: Different foreground accents can coexist on one host surface. Classify the background once.
+    let paint = [0, 0, 0, 0], tint = paint, ink = paint;
+    for (const el of [root, body, host]) {
+        if (!el) continue;
+        const style = globalThis.getComputedStyle?.(el);
+        if (!style) continue;
+        const token = colorChannels(style.getPropertyValue?.('--SmartThemeBlurTintColor')?.trim() || '');
+        if (token[3]) tint = token;
+        const text = colorChannels(style.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || style.color || '');
+        if (text[3]) ink = text;
+        if (el === host) paint = composite(tint, paint);
+        paint = composite(colorChannels(style.backgroundColor || ''), paint);
+    }
+    if (!host) paint = composite(tint, paint);
+    const light = paint[3] > 0.05 ? luminance(paint) >= 0.179 : ink[3] > 0 && luminance(ink) < 0.26;
+    const value = light ? 'wbo-theme-light' : 'wbo-theme-dark';
+    _hostThemeCache = { signature, value };
+    return value;
 }
 
 const THEME_PALETTES = Object.freeze([
@@ -355,7 +342,7 @@ function syncModalHostSurface(el, palette) {
             return;
         }
         try {
-            const modalHost = document.querySelector('.wbo-modal[data-wbo-palette="host"]');
+            const modalHost = el.closest('.wbo-modal[data-wbo-palette="host"]') || findActivePanelFontSource();
             const hostBg = modalHost?.style?.getPropertyValue('--wbo-modal-host-bg')?.trim();
             const hostInk = modalHost?.style?.getPropertyValue('--wbo-dropdown-shell-ink')?.trim();
             if (hostBg) {
@@ -404,16 +391,6 @@ function syncModalHostSurface(el, palette) {
             return 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
         };
         const syncOpaqueBacking = () => {
-            const prefMode = _callbacks?.getState?.()?.settings?.themeMode;
-            if (prefMode !== 'light' && prefMode !== 'dark') {
-                const inkRaw = el.style.getPropertyValue('--wbo-dropdown-shell-ink').trim();
-                const inkLum = parseLum(inkRaw);
-                if (inkLum !== null) {
-                    const inkLight = inkLum < 140;
-                    el.classList.toggle('wbo-theme-light', inkLight);
-                    el.classList.toggle('wbo-theme-dark', !inkLight);
-                }
-            }
             const isLight = el.classList.contains('wbo-theme-light');
             const fallback = isLight ? [250, 248, 244] : [28, 31, 38];
             const shellRaw = el.style.getPropertyValue('--wbo-dropdown-shell-base').trim();
@@ -524,7 +501,8 @@ function findActivePanelFontSource() {
 /** Give every modal/portal the exact computed panel font, including nested body portals. */
 function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
     if (!(el instanceof HTMLElement)) return;
-    const mode = modeOverride || _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
+    const mode = modeOverride || sourceEl?.closest?.('[data-wbo-main-panel-font]')?.dataset.wboMainPanelFont
+        || _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
     if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover') || el.classList.contains('wbo-theme-scope')) {
         el.dataset.wboMainPanelFont = mode;
     }
@@ -536,7 +514,7 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
         const source = sourceEl instanceof HTMLElement ? sourceEl : findActivePanelFontSource();
         const sourceMode = source instanceof HTMLElement ? source.dataset?.wboMainPanelFont || '' : '';
         const bodyFont = readComputedFontFamily(document.body);
-        const preferHostBody = modeOverride === 'follow' || !source || !sourceMode || sourceMode === 'follow';
+        const preferHostBody = modeOverride === 'follow' || source === el || (!sourceEl && (!sourceMode || sourceMode === 'follow'));
         actual = preferHostBody && bodyFont && bodyFont !== 'inherit' ? bodyFont : readComputedFontFamily(source);
         if (!actual || actual === 'inherit') actual = bodyFont;
     }
@@ -710,7 +688,7 @@ function getPanelTheme() {
  * Sync theme classes onto all currently open plugin modals immediately.
  */
 function syncAllOpenModalsTheme() {
-    // 主题真的变了 → 缓存的宿主主题必须作废，否则要等 TTL 到点才更新。
+    // Host stylesheet replacements can keep the same theme name.
     invalidateHostThemeCache();
     syncOpenPanelUiStyle();
     document.querySelectorAll('.wbo-modal, .wbo-theme-scope, #wbo-restore-pill').forEach((el) => {

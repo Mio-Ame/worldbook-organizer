@@ -39,8 +39,9 @@ import {
     updateDropdownInstance,
 } from './runtime-state.js';
 
-const EXT_FILTER_OUTLINE_SVG = '<svg class="wbo-ext-group-icon is-outline" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
-const EXT_FILTER_FILLED_SVG = '<svg class="wbo-ext-group-icon is-filled" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5l-4.4 5.1v3.65l-2.7 1.25V8.6L2.25 3.5Z"/></svg>';
+const EXT_GRID = '<rect x="2" y="2" width="4.75" height="4.75" rx="1.2"/><rect x="9.25" y="2" width="4.75" height="4.75" rx="1.2"/><rect x="2" y="9.25" width="4.75" height="4.75" rx="1.2"/><rect x="9.25" y="9.25" width="4.75" height="4.75" rx="1.2"/>';
+const EXT_FILTER_OUTLINE_SVG = '<svg class="wbo-ext-group-icon is-outline" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">' + EXT_GRID + '</svg>';
+const EXT_FILTER_FILLED_SVG = '<svg class="wbo-ext-group-icon is-filled" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" stroke="none" aria-hidden="true">' + EXT_GRID + '</svg>';
 const EXT_CHEVRON_SVG = '<svg class="wbo-ext-group-chev" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
 const EXT_EYE_SVG = '<svg class="wbo-ext-eye-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.25 8s2.5-4.5 6.75-4.5S14.75 8 14.75 8s-2.5 4.5-6.75 4.5S1.25 8 1.25 8Z"/><circle cx="8" cy="8" r="2.2"/></svg>';
 const SAFE_SWATCH_RE = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^;{}<>]+\))$/;
@@ -304,9 +305,16 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         <input type="search" class="wbo-input wbo-ext-group-search" placeholder="搜分组..." aria-label="搜分组" autocomplete="off" spellcheck="false">
         </div><div class="wbo-mp-list wbo-ext-group-list" data-wbo-ext-list="${escHtml(role)}"></div>
         <div class="wbo-ext-group-footer">
-        <button type="button" role="switch" class="wbo-btn wbo-ext-footer-btn wbo-ext-footer-char" data-ext-action="character"><span class="wbo-ext-footer-label">显示角色书</span><span class="wbo-mini-switch" aria-hidden="true"></span></button>
+        <button type="button" role="switch" class="wbo-ext-footer-btn wbo-ext-footer-char" data-ext-action="character"><span class="wbo-ext-footer-label">显示角色书</span><span class="wbo-mini-switch" aria-hidden="true"></span></button>
         ${managementFooter}
-        <button type="button" class="wbo-btn wbo-ext-footer-btn wbo-ext-footer-manage" data-ext-action="manage">${EXT_EYE_SVG}管理显隐</button></div>`;
+        <button type="button" class="wbo-ext-footer-btn wbo-ext-footer-manage" data-ext-action="manage">管理显隐<span aria-hidden="true">›</span></button></div>`;
+    const header = popover.querySelector('.wbo-ext-manage-head');
+    const follow = popover.querySelector('[data-ext-action="follow"]');
+    if (header && follow) {
+        follow.classList.remove('wbo-btn');
+        header.appendChild(follow);
+    }
+    popover.querySelector('.wbo-ext-group-footer')?.classList.add('wbo-ext-compact-footer');
     const search = popover.querySelector('.wbo-ext-group-search');
     const character = popover.querySelector('[data-ext-action="character"]');
     const manage = popover.querySelector('[data-ext-action="manage"]');
@@ -365,11 +373,6 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     const releaseSurface = followHost && listEl instanceof HTMLElement
         ? ensureDropdownSurface(popover, listEl, () => {
             syncWorldbookPickerFont(popover, selectEl || trigger);
-            if (getOutsideDropdownPalette() === 'host' && popover.dataset.wboSampledTone) {
-                const isDark = popover.dataset.wboSampledTone === 'dark';
-                popover.classList.toggle('wbo-theme-dark', isDark);
-                popover.classList.toggle('wbo-theme-light', !isDark);
-            }
             updateDropdownInstance(role === 'global' ? 'primaryGlobal' : 'editor', {
                 background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             });

@@ -129,7 +129,7 @@ export function mountBarIntoDropdown(dropdownEl, barEl, { results, optionsHost, 
     return { ok: true, impossible: false, placement: 'results-first', barAttachReverted: 0, hostGeometry };
 }
 
-function colorChannels(value) {
+export function colorChannels(value) {
     const color = value.match(/^(rgba?|color)\((?:srgb )?([\d.,%/ +\-]+)\)$/);
     if (color) {
         const scale = color[1] === 'color' ? 255 : 1;
@@ -145,7 +145,7 @@ function colorChannels(value) {
     return [0, 0, 0, 0];
 }
 
-function luminance(channels) {
+export function luminance(channels) {
     const weights = [0.2126, 0.7152, 0.0722];
     return weights.reduce((sum, weight, index) => {
         const value = channels[index] / 255;
@@ -153,7 +153,7 @@ function luminance(channels) {
     }, 0);
 }
 
-function composite(front, back) {
+export function composite(front, back) {
     const alpha = front[3] + back[3] * (1 - front[3]);
     if (!alpha) return front;
     return [...front.slice(0, 3).map((value, index) =>
@@ -1313,8 +1313,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             if (!listBackdrop && targetListBackdrop) listBackdrop = targetListBackdrop;
             if (!backdrop && (targetRootBackdrop || targetListBackdrop)) backdrop = targetRootBackdrop || targetListBackdrop;
             const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
-            const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage
-                : { image: 'none', size: 'auto', repeat: 'repeat', position: '0% 0%', attachment: 'scroll' };
+            const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage : shellImage;
             const rootBodyToken = referenceContextStyle
                 ? colorChannels(referenceContextStyle.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '')
                 : [0, 0, 0, 0];
@@ -1397,7 +1396,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const shellEffectivePaint = opaqueShellPaint(shellPaint, shellStyle);
             const shellLevels = [luminance(shellEffectivePaint), luminance(shellForeground)];
             const shellContrast = (Math.max(...shellLevels) + .05) / (Math.min(...shellLevels) + .05);
-            const sampledShellPaintForCallback = shellPaint;
             // WHY: borrowed theme probes provide paint, but the live dropdown owns the actual controls.
             const uncheckedMaterial = uncheckedControlMaterial(list, sampleList === list ? probe : visiblePaintProbe(list), surface);
             lastUncheckedSurface = Array.isArray(surface) ? [...surface] : lastUncheckedSurface;
@@ -1405,7 +1403,20 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             const targetHasMeasuredBlur = [root, probe, list]
                 .some((node) => node && /blur\(/.test(backdropFilterOf(node)));
             const hasEffectiveGlassBlur = glass && (!bodyNoBlur || targetHasMeasuredBlur);
-            const hasOpaqueShellImage = Boolean(shellImage?.image && shellImage.image !== 'none');
+            const allowGlass = (!bodyNoBlur || targetHasMeasuredBlur)
+                && !globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)')?.matches
+                && !globalThis.CSS?.supports?.('-webkit-touch-callout', 'none');
+            // WHY: A gradient can be transparent at every stop. Only proven opaque artwork replaces the backing.
+            const stops = splitBackgroundImageColors(shellImage.image);
+            const hasOpaqueShellImage = Boolean(stops?.length && stops.every(stop => stop[3] >= 1));
+            const isDropdown = !root.matches?.('.wbo-modal:not(.wbo-mp-popover)');
+            if (isDropdown && allowGlass && !hasOpaqueShellImage && shellPaint[3] < 1) {
+                const dark = luminance(shellEffectivePaint) < 0.179;
+                const alpha = Math.max(dark ? 0.82 : 0.86, Math.min(dark ? 0.88 : 0.92, shellPaint[3]));
+                const rgb = shellPaint[3] > 0 ? shellPaint : shellEffectivePaint;
+                shellPaint = [...rgb.slice(0, 3), alpha];
+            }
+            const sampledShellPaintForCallback = shellPaint;
             if (!hasEffectiveGlassBlur && shellPaint[3] < 0.55 && !hasOpaqueShellImage) {
                 shellPaint = opaqueShellPaint(shellPaint, shellStyle);
                 if (surface[3] < 0.55) surface = opaqueShellPaint(surface, probeStyle);
@@ -1559,7 +1570,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 // opaque cover so scrolling row titles never bleed through behind the group title bar.
                 setStyleIfChanged(root, '--wbo-shared-head-cover', sharedHeadCover);
             } else removeStyleIfPresent(root, '--wbo-shared-head-cover');
-            setStyleIfChanged(root, '--wbo-dropdown-head-image', headImage?.image || 'none');
+            if (headImage?.image && headImage.image !== 'none') setStyleIfChanged(root, '--wbo-dropdown-head-image', headImage.image);
+            else root.style.removeProperty('--wbo-dropdown-head-image');
             setStyleIfChanged(root, '--wbo-dropdown-head-image-size', headImage?.size || 'auto');
             setStyleIfChanged(root, '--wbo-dropdown-head-image-repeat', headImage?.repeat || 'repeat');
             setStyleIfChanged(root, '--wbo-dropdown-head-image-position', headImage?.position || '0% 0%');

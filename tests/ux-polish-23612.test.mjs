@@ -50,6 +50,12 @@ test('entry-groups book select removes duplicate arrows and search input resets 
 });
 
 test('sanitizeMirroredSelectBackground strips SVG arrow icons and entry-groups URLs while preserving host textures', () => {
+    for (const layer of ['linear-gradient(red, blue)', 'conic-gradient(red, blue)', 'url("arrow.png")']) {
+        assert.equal(sanitizeMirroredSelectBackground({}, {
+            backgroundImage: layer + ', url("paper.png")',
+            backgroundRepeat: 'no-repeat, repeat', backgroundPosition: 'calc(100% - 8px) 50%, center',
+        }), 'url("paper.png")');
+    }
     const wegSelect = { id: 'weg-book-select', closest: () => ({}) };
     assert.equal(sanitizeMirroredSelectBackground(wegSelect, { backgroundImage: 'url("data:image/svg+xml,<svg/>")' }), 'none');
     assert.equal(sanitizeMirroredSelectBackground(wegSelect, { backgroundImage: 'url("theme-arrow.png")' }), 'none');
