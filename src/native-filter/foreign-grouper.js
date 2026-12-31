@@ -304,6 +304,12 @@ function disposeForeignState(state) {
     if (isDiagnosticSnapshotEnabled() && state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
     cancelScheduledOpenSnapshot(state.bar);
     delete state.root._wboRefreshSurface;
+    if (state.actionHydrateRaf) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(state.actionHydrateRaf);
+        else clearTimeout(state.actionHydrateRaf);
+        state.actionHydrateRaf = 0;
+    }
+    state.actionHydrateGen = (state.actionHydrateGen || 0) + 1;
     state.observer.disconnect();
     state.handlers.abort();
     detachForeignSearch(state);
@@ -737,30 +743,80 @@ export function collectForeignDiagnostics() {
     collectForeignFold(state);
 }
 
+const FOREIGN_SYNC_HYDRATE_LIMIT = 28;
+
 function applyForeignVisibility(state, action, foldedGid = '') {
     const { model, blocks, bar, blockRows, heads, empties } = state;
+    if (state.actionHydrateRaf) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(state.actionHydrateRaf);
+        else clearTimeout(state.actionHydrateRaf);
+        state.actionHydrateRaf = 0;
+    }
+    state.actionHydrateGen = (state.actionHydrateGen || 0) + 1;
+    const hydrateGen = state.actionHydrateGen;
     state.visibleRows = [];
     const visibleIds = new Set(blocks.map((block) => block.id));
+    const deferredHydrate = [];
+    let syncHydrated = 0;
+    let orderIdx = 1;
     for (const block of model.blocks) {
+        const inView = visibleIds.has(block.id);
         const collapsed = isBlockCollapsed(state, block);
-        const hidden = !visibleIds.has(block.id) || collapsed;
+        const hidden = !inView || collapsed;
+        const head = heads.get(block.id);
+        if (head) {
+            syncFoldControl(head, collapsed);
+            if (inView) head.style.setProperty('--wbo-foreign-order', String(orderIdx++));
+        }
+        const empty = empties.get(block.id);
+        if (empty) {
+            empty.style.display = collapsed ? 'none' : '';
+            if (!collapsed && inView) empty.style.setProperty('--wbo-foreign-order', String(orderIdx++));
+        }
+        const showPill = block.id === PINNED_BLOCK || block.id === GLOBALS_BLOCK;
         for (const row of blockRows.get(block.id)) {
             row.classList.toggle(FOREIGN_HIDDEN_CLASS, hidden);
             row.classList.toggle(HIDDEN_CLASS, hidden);
             if (!hidden) {
+                row.style.setProperty('--wbo-foreign-order', String(orderIdx++));
                 if (!row.querySelector('[data-wbo-foreign-actions]')) {
-                    ensureForeignActions(row, state.names.get(row), block.id === PINNED_BLOCK || block.id === GLOBALS_BLOCK, state.pinned);
+                    if (syncHydrated < FOREIGN_SYNC_HYDRATE_LIMIT) {
+                        ensureForeignActions(row, state.names.get(row), showPill, state.pinned);
+                        syncHydrated += 1;
+                    } else {
+                        deferredHydrate.push({ row, showPill });
+                    }
                 }
                 state.visibleRows.push(row);
             }
         }
-        const head = heads.get(block.id);
-        if (head) syncFoldControl(head, collapsed);
-        const empty = empties.get(block.id);
-        if (empty) empty.style.display = collapsed ? 'none' : '';
     }
     for (const row of state.hiddenRows) row.classList.add(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
     state.observer.takeRecords();
+    if (deferredHydrate.length > 0) {
+        let cursor = 0;
+        const pump = () => {
+            state.actionHydrateRaf = 0;
+            if (hydrateGen !== state.actionHydrateGen || !state.list?.isConnected) return;
+            const end = Math.min(deferredHydrate.length, cursor + FOREIGN_SYNC_HYDRATE_LIMIT);
+            for (; cursor < end; cursor += 1) {
+                const item = deferredHydrate[cursor];
+                if (!item.row.isConnected || item.row.classList.contains(FOREIGN_HIDDEN_CLASS)) continue;
+                if (!item.row.querySelector('[data-wbo-foreign-actions]')) {
+                    ensureForeignActions(item.row, state.names.get(item.row), item.showPill, state.pinned);
+                }
+            }
+            state.observer.takeRecords();
+            if (cursor < deferredHydrate.length) {
+                state.actionHydrateRaf = typeof requestAnimationFrame === 'function'
+                    ? requestAnimationFrame(pump)
+                    : setTimeout(pump, 0);
+            }
+        };
+        state.actionHydrateRaf = typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame(pump)
+            : setTimeout(pump, 0);
+    }
     fitForeignList(state, action);
     state.scrollOcclusion?.refresh(state.visibleRows, { ordered: true });
     if (foldedGid) {
@@ -988,7 +1044,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     const matched = mapped.filter(({ meta }) => meta).length;
     const signature = JSON.stringify([state.active, model.pills, model.blocks.map(({ id, names, note }) => [id, names, note])]);
     const intact = state.signature === signature && rows.length === state.rows?.length
-        && rows.every((row, i) => row === state.rows[i] && (row.classList.contains(FOREIGN_HIDDEN_CLASS) || row.querySelector('.wbo-s2-pin-btn')))
+        && rows.every((row, i) => row === state.rows[i])
         && [...state.heads].every(([gid, head]) => head.parentElement === list && head.getAttribute('data-wbo-dd-group') === gid && head.hasAttribute(HEAD_ATTR))
         && (state.bar ? list.contains(state.bar) && state.bar.parentElement.matches(BAR_HOST_SELECTOR) : state.mountAttempted);
     if (!intact) {
@@ -1056,7 +1112,6 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         }
         state.units.push(...rows.filter((row) => !placed.has(row)));
         state.typography = syncDropdownTypography(list, state.heads.values().next().value);
-        state.units.forEach((row, index) => row.style.setProperty('--wbo-foreign-order', String(index + 1)));
         const { bar, dispose } = makeForeignBar(model.pills, state.active, (pill) => {
             (state.scrollByPill ??= {})[state.active] = list.scrollTop;
             state.active = pill === state.active && pill !== ALL_PILL ? ALL_PILL : pill;
@@ -1074,7 +1129,6 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     applyForeignVisibility(state, !state.px && action === 'sync' ? 'open' : action, foldedGid);
     // Rows now carry .wbo-foreign-option, so re-probe the actual row surface (T2).
     state.releaseSurface?.refresh?.();
-    state.scrollOcclusion?.refresh(state.visibleRows, { ordered: true });
     syncForeignHeadTop(state);
     state.observer.takeRecords();
     // R11: the vendor removes its list on close; refresh the pre-close frame on every

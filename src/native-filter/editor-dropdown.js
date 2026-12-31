@@ -870,7 +870,7 @@ export function enhanceOpenEditorDropdown() {
     });
     const decorateVisible = (rows, synthetic) => {
         const visible = rows.filter(row => !row.closest('.wbo-dd-group-hidden, .wbo-dd-collapsed, .wbo-dd-pin-hidden, .wbo-dd-dupe-hidden'));
-        rowBatches.render(visible, synthetic, !isSearching() && activePillGroupId !== SPECIAL_GROUPS.ALL);
+        rowBatches.render(visible, synthetic, !isSearching());
         return visible;
     };
 
@@ -1286,12 +1286,19 @@ export function enhanceOpenEditorDropdown() {
                 setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
             }
             syncPillButtons();
-            if (getLastEditorMatcherScope() !== SPECIAL_GROUPS.ALL && getLastEditorMatcherScope() !== activePillGroupId) {
+            const lastScope = getLastEditorMatcherScope();
+            const escGid = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(activePillGroupId) : activePillGroupId;
+            const targetInDom = activePillGroupId !== SPECIAL_GROUPS.ALL
+                && Boolean(resultsList.querySelector(`li.select2-results__option--group[data-wbo-group="${escGid}"]`));
+            if (lastScope !== SPECIAL_GROUPS.ALL && lastScope !== activePillGroupId && !targetInDom) {
                 if (searchInput instanceof HTMLInputElement) {
                     searchInput.dispatchEvent(new Event('input', { bubbles: true }));
                 } else {
                     inst?.trigger?.('query', { term: '' });
                 }
+                const targetTop = shouldRememberScroll() ? (_dropdownMemory.scrollTopByGroup[activePillGroupId] ?? 0) : 0;
+                scrollHost.scrollTop = targetTop;
+                return;
             }
             const returning = previousView !== SPECIAL_GROUPS.ALL && activePillGroupId === SPECIAL_GROUPS.ALL
                 && pinFlow?.sourceView === hashDiagLabel(previousView) && !pinFlow.afterReturn;

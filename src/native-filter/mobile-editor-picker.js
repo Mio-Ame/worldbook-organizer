@@ -1079,13 +1079,13 @@ export function openMobileEditorPickerSheet() {
         syncCharacterFitPause();
     };
 
-    const selectOptionValue = (name, record) => {
+    const selectOptionValue = (name, record, lockedVal = null) => {
         saveViewScrollNow();
         // WHY: world_names can reorder between the write and the host's next-frame change.
         const clear = name === null;
         const prior = pendingSelection.get(selectEl);
         const previous = prior?.previous ?? (selectEl.value ? selectEl.selectedOptions[0]?.textContent.trim() : '');
-        const ticket = { name, clear, previous, generation: ++selectionGeneration };
+        const ticket = { name, clear, previous, lockedVal, generation: ++selectionGeneration };
         pendingSelection.set(selectEl, ticket);
         const current = () => pendingSelection.get(selectEl) === ticket && selectEl.isConnected;
         if (record) Object.assign(record, { ticket: 'issued', generation: ticket.generation, path: clear ? 'clear' : 'select' });
@@ -1111,7 +1111,8 @@ export function openMobileEditorPickerSheet() {
             if (selectEl.isConnected) syncMobileEditorTriggerLabel();
         };
         if (!clear) ensureEditorOptionAttached(name);
-        const val = clear ? '' : uniqueWorldValue(name);
+        const lockedMatch = !clear && lockedVal !== null && lockedVal !== '' && matchesOption(selectEl, lockedVal, name) ? lockedVal : null;
+        const val = clear ? '' : (lockedMatch ?? uniqueWorldValue(name));
         if (record) record.mapping = clear ? 'clear' : val === null ? 'missing' : 'live';
         if (!current()) return cancel('stale');
         if (val === null || !matchesOption(selectEl, val, name)) {
@@ -1131,7 +1132,9 @@ export function openMobileEditorPickerSheet() {
             if (record) Object.assign(record, { ticket: pendingSelection.get(selectEl) === ticket ? 'current' : 'stale',
                 connected: selectEl.isConnected, valueMatches: selectEl.value === val });
             if (!current()) return cancel('stale');
-            const value = ticket.clear ? '' : uniqueWorldValue(ticket.name);
+            const resolved = ticket.clear ? '' : uniqueWorldValue(ticket.name);
+            const value = ticket.clear ? '' : (resolved !== null ? resolved
+                : (ticket.lockedVal !== null && ticket.lockedVal !== '' && matchesOption(selectEl, ticket.lockedVal, ticket.name) ? ticket.lockedVal : null));
             if (selectEl.value !== val && selectEl.value !== value) return cancel('superseded');
             if (value === null) return cancel('missing-or-ambiguous');
             const moved = value !== val;
@@ -1145,6 +1148,7 @@ export function openMobileEditorPickerSheet() {
             if (record) record.changes++;
             if ($) {
                 $(selectEl).trigger('change');
+                $(selectEl).trigger('change.select2');
             } else {
                 selectEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
@@ -1384,8 +1388,9 @@ export function openMobileEditorPickerSheet() {
     function selectBook(rowBtn, record) {
         const realName = (rowBtn.getAttribute('data-mp-world') || '').trim();
         if (!realName) return;
+        const lockedVal = rowBtn.getAttribute('data-mp-val');
         if (shouldRememberScroll() && listEl) rememberEditorListAnchor(realName, rowBtn.closest('.wbo-mp-row'), listEl, activePillId);
-        selectOptionValue(realName, record);
+        selectOptionValue(realName, record, lockedVal);
     }
 
     if (searchInput instanceof HTMLInputElement) {

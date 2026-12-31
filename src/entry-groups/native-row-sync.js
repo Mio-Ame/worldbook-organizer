@@ -1,10 +1,15 @@
 const ROW = '.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)';
 const PART = '#world_popup, #world_info_pagination, #world_info_pagination select, #world_popup_entries_list, #WIEntryHeaderTitlesPC';
 const activeList = () => document.getElementById('world_popup_entries_list');
+const isBaiBaiMobileNode = (node) => {
+    if (!(node instanceof Element)) return false;
+    if (typeof node.className === 'string' && node.className.includes('bai-bai-wi-mobile-')) return true;
+    return Boolean(node.closest?.('[class*="bai-bai-wi-mobile-"]'));
+};
 
 // WHY: Host rows can arrive over several mutations, and two consecutive
 // books can reuse the very same UIDs. Track node identity across a switch.
-export function createNativeRowSync({ currentBook, active, sync, defer, cancelDeferred, mounted }) {
+export function createNativeRowSync({ currentBook, active, sync, defer, cancelDeferred, mounted, takeRecords }) {
     let frame = null, generation = 0, batch = null, stopped = false;
     let book = currentBook();
     let list = activeList();
@@ -47,7 +52,7 @@ export function createNativeRowSync({ currentBook, active, sync, defer, cancelDe
             if (!ready() || !list?.isConnected || !list.contains(job.row)
                 || !job.row.matches(ROW) || job.row.getAttribute('uid') !== job.uid) return defer();
             cancelDeferred();
-            try { sync(); } catch { defer(); }
+            try { sync(); takeRecords?.(); } catch { defer(); }
         });
     }
     function observe(records) {
@@ -63,7 +68,7 @@ export function createNativeRowSync({ currentBook, active, sync, defer, cancelDe
         }
         let added;
         function visit(node, insert) {
-            if (!(node instanceof Element)) return;
+            if (!(node instanceof Element) || isBaiBaiMobileNode(node)) return;
             // The layout helper promotes this exact header out of a host row.
             if (node.id === 'WIEntryHeaderTitlesPC' && insert && records.some(record =>
                 record.target.closest?.('.world_entry[uid]') && [...record.removedNodes].includes(node))) return;
@@ -81,7 +86,7 @@ export function createNativeRowSync({ currentBook, active, sync, defer, cancelDe
             }
         }
         for (const record of records) {
-            if (record.target.closest?.('.world_entry[uid]')) continue;
+            if (record.target.closest?.('.world_entry[uid]') || isBaiBaiMobileNode(record.target)) continue;
             for (const node of record.removedNodes) visit(node, false);
             for (const node of record.addedNodes) visit(node, true);
         }

@@ -141,6 +141,8 @@ function stopNativeEditorObserver() {
     _rowSync = null;
     _nativeMountObserver?.disconnect();
     _nativeMountObserver = null;
+    _drawerVisibilityObserver?.disconnect();
+    _drawerVisibilityObserver = null;
     _nativeMountTarget = null;
 }
 
@@ -157,13 +159,32 @@ function syncNativeEditorIntegration() {
 }
 
 const NATIVE_ENTRY_SYNC_DEBOUNCE_MS = 40;
+let _drawerClosedDirty = false;
+let _drawerVisibilityObserver = null;
+
+function isWorldInfoDrawerClosed() {
+    const drawer = typeof document !== 'undefined' ? document.getElementById('WorldInfo') : null;
+    return Boolean(drawer && (drawer.classList.contains('closedDrawer') || drawer.hidden));
+}
 
 function scheduleNativeEntrySync() {
     if (!_initialized) return;
     _mountJob?.();
+    if (isWorldInfoDrawerClosed()) {
+        _drawerClosedDirty = true;
+        return;
+    }
     const id = setTimeout(() => {
         _mountJob = null;
-        if (_initialized && (!_rowSync || _rowSync.ready())) syncNativeEditorIntegration();
+        if (!_initialized) return;
+        if (isWorldInfoDrawerClosed()) {
+            _drawerClosedDirty = true;
+            return;
+        }
+        if (!_rowSync || _rowSync.ready()) {
+            syncNativeEditorIntegration();
+            _nativeMountObserver?.takeRecords?.();
+        }
     }, NATIVE_ENTRY_SYNC_DEBOUNCE_MS);
     _mountJob = () => clearTimeout(id);
 }
@@ -180,14 +201,30 @@ function startNativeEditorObserver(scheduleSync) {
 
     _rowSync = createNativeRowSync({
         currentBook: getCurrentEditorWorldName,
-        active: () => _initialized && getNativeGroupingPreferences().active,
-        sync: syncNativeEditorIntegration,
+        active: () => _initialized && getNativeGroupingPreferences().active && !isWorldInfoDrawerClosed(),
+        sync: () => {
+            if (isWorldInfoDrawerClosed()) {
+                _drawerClosedDirty = true;
+                return;
+            }
+            syncNativeEditorIntegration();
+        },
         defer: scheduleSync,
         cancelDeferred: () => { _mountJob?.(); _mountJob = null; },
         mounted: markBookSwitchEntryMount,
+        takeRecords: () => _nativeMountObserver?.takeRecords?.(),
     });
     _nativeMountObserver = new MutationObserver(_rowSync.observe);
     _nativeMountObserver.observe(target, { childList: true, subtree: true });
+    if (drawer) {
+        _drawerVisibilityObserver?.disconnect();
+        _drawerVisibilityObserver = new MutationObserver(() => {
+            if (!_drawerClosedDirty || isWorldInfoDrawerClosed()) return;
+            _drawerClosedDirty = false;
+            scheduleNativeEntrySync();
+        });
+        _drawerVisibilityObserver.observe(drawer, { attributes: true, attributeFilter: ['class', 'hidden'] });
+    }
 }
 
 /**

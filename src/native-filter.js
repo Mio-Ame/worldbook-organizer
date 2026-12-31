@@ -1696,14 +1696,17 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     // On native mobile `<select>` (iOS Safari / iPadOS / TauriTavern iOS / Android where Select2 is skipped),
     // system menus cannot filter or collapse groups. Mount a sleek grouped picker trigger when >= 2 sections exist!
     // Option text must stay the real file name for host lookups, so titled books need our picker.
-    if (!hasSelect2 && (useOptgroups || needsTitledPicker)) inlineEditorTriggers.add(selectEl);
+    const mobileOverlay = hasSelect2 && isNativeMobileSelectMode();
+    if ((!hasSelect2 || mobileOverlay) && (useOptgroups || needsTitledPicker)) inlineEditorTriggers.add(selectEl);
     else inlineEditorTriggers.delete(selectEl);
-    syncMobileEditorTrigger(selectEl, Boolean(!hasSelect2 && (useOptgroups || needsTitledPicker || isExternalDropdownGroupMode(settings))));
+    syncMobileEditorTrigger(selectEl, Boolean(mobileOverlay || (!hasSelect2 && (useOptgroups || needsTitledPicker || isExternalDropdownGroupMode(settings)))));
     syncMobileEditorTriggerLabel();
     return true;
 }
 
 let _mobileEditorTrigger = null;
+
+let _mobileEditorTriggerHost = null;
 
 let _mobileEditorAnchorSelect = null;
 
@@ -1882,6 +1885,9 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         _mobileEditorAnchorSelect = null;
         selectEl?.classList.remove('wbo-editor-trigger-anchor');
         selectEl?.parentElement?.classList.remove('wbo-editor-trigger-row');
+        _mobileEditorTriggerHost?.classList?.remove('wbo-mobile-trigger-host');
+        _mobileEditorTriggerHost = null;
+        _mobileEditorTrigger?.classList?.remove('wbo-mobile-trigger-overlay');
         _mobileEditorTrigger?.remove();
         _mobileEditorTrigger = null;
         document.getElementById(MOBILE_PICKER_OVERLAY_ID)?.remove();
@@ -1940,8 +1946,31 @@ function syncMobileEditorTrigger(selectEl, enabled) {
     syncMobileEditorTriggerLabel();
 }
 
-function placeMobileEditorTrigger(selectEl, trigger) {
+function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
     if (!selectEl.isConnected) return;
+    const bound = boundDisplay || (isNativeMobileSelectMode() ? getBoundEditorDisplay(selectEl) : null);
+    if (bound && isNativeMobileSelectMode()) {
+        if (_mobileEditorTriggerHost && _mobileEditorTriggerHost !== bound) {
+            _mobileEditorTriggerHost.classList.remove('wbo-mobile-trigger-host');
+        }
+        _mobileEditorTriggerHost = bound;
+        bound.classList.add('wbo-mobile-trigger-host');
+        trigger.classList.add('wbo-mobile-trigger-overlay');
+        for (const prop of ['left', 'top', 'width', 'height', 'minHeight', 'maxHeight', 'visibility']) {
+            trigger.style[prop] = '';
+        }
+        for (const child of trigger.children) child.hidden = true;
+        const label = trigger.querySelector('.wbo-mobile-trigger-text')?.textContent?.trim() || '选择以编辑';
+        trigger.setAttribute('aria-label', label);
+        if (trigger.parentElement !== bound) bound.appendChild(trigger);
+        return;
+    }
+    if (_mobileEditorTriggerHost) {
+        _mobileEditorTriggerHost.classList.remove('wbo-mobile-trigger-host');
+        _mobileEditorTriggerHost = null;
+    }
+    trigger.classList.remove('wbo-mobile-trigger-overlay');
+    for (const child of trigger.children) child.hidden = false;
     syncMobileEditorAnchorRow(selectEl);
     if (selectEl.nextElementSibling !== trigger) selectEl.insertAdjacentElement('afterend', trigger);
     // The native select stays in the host's layout, including when the host moves it to a new row.
@@ -1978,8 +2007,8 @@ function reconcileEditorEntrypoint(selectEl) {
     const bound = getBoundEditorDisplay(selectEl);
     const trigger = _mobileEditorTrigger;
     if (trigger) {
-        if (bound) syncMobileEditorTrigger(selectEl, false);
-        else placeMobileEditorTrigger(selectEl, trigger);
+        if (bound && !isNativeMobileSelectMode()) syncMobileEditorTrigger(selectEl, false);
+        else placeMobileEditorTrigger(selectEl, trigger, bound);
     }
     const scope = selectEl.closest('#world_popup');
     const copies = new Set(getEditorSelect2Copies(selectEl, bound, scope));
@@ -2093,8 +2122,10 @@ export function applyDropdownModeChange(classification, settings) {
     });
     if (select) {
         const jq = globalThis.jQuery?.(select);
-        const native = !jq?.data?.('select2') && !select.classList.contains('select2-hidden-accessible');
-        syncMobileEditorTrigger(select, native && (external || inlineEditorTriggers.has(select)));
+        const hasSelect2 = Boolean(jq?.data?.('select2') || select.classList.contains('select2-hidden-accessible'));
+        const mobileOverlay = hasSelect2 && isNativeMobileSelectMode();
+        const native = !hasSelect2;
+        syncMobileEditorTrigger(select, Boolean(mobileOverlay || (native && (external || inlineEditorTriggers.has(select)))));
         syncMobileEditorTriggerLabel();
     }
     applyAllNativeWorldFilters(classification, settings, { deferClosedEditor: unchanged });
@@ -3578,20 +3609,42 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
     let globalPending = false;
+    let drawerClosedResyncDirty = false;
+    const isWorldInfoDrawerClosed = () => {
+        const drawer = document.getElementById('WorldInfo');
+        return Boolean(drawer && (drawer.classList.contains('closedDrawer') || drawer.hidden));
+    };
     const scheduleResync = (editorOnly = false) => {
         if (_isApplying) return;
         if (!editorOnly) globalPending = true;
         invalidatePrimaryGlobalChange();
         resetGlobalSelectSignatures();
         _lastEditorSignature = null;
+        if (isWorldInfoDrawerClosed()) {
+            drawerClosedResyncDirty = true;
+            return;
+        }
         clearTimeout(_resyncTimer);
         _resyncTimer = setTimeout(() => {
             _resyncTimer = null;
             globalPending = false;
             if (_isApplying) return;
+            if (isWorldInfoDrawerClosed()) {
+                drawerClosedResyncDirty = true;
+                return;
+            }
             onUpstreamWorldListChanged?.();
         }, 180);
     };
+    if (worldInfoDrawer && typeof MutationObserver === 'function') {
+        const drawerOpenObs = new MutationObserver(() => {
+            if (!drawerClosedResyncDirty || isWorldInfoDrawerClosed()) return;
+            drawerClosedResyncDirty = false;
+            scheduleResync();
+        });
+        drawerOpenObs.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'hidden'] });
+        signal.addEventListener('abort', () => drawerOpenObs.disconnect(), { once: true });
+    }
 
     const globalEls = getGlobalSelectEls();
     if (globalEls.length) {
@@ -3704,6 +3757,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     if ($) {
         _editorSelect2OpeningHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
+                if (isNativeMobileSelectMode() && _mobileEditorTrigger?.isConnected) {
+                    ev.preventDefault?.();
+                    return;
+                }
                 reconcileEditorEntrypoint(ev.target);
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();

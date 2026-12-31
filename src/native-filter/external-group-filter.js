@@ -198,6 +198,10 @@ export function editorSelect2Matcher(params, data) {
     if (term) return customSelect2Matcher(params, data);
 
     const ctx = getMatcherQueryContext();
+    if (!ctx.external) {
+        _lastEditorMatcherScope = SPECIAL_GROUPS.ALL;
+        return data;
+    }
     const activeGroupId = ctx.activeEditorGroupId;
     _lastEditorMatcherScope = activeGroupId;
     if (!activeGroupId || activeGroupId === SPECIAL_GROUPS.ALL) return data;

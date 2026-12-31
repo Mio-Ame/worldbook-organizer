@@ -557,8 +557,9 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         ev.stopPropagation();
     });
     const releaseButton = bindExpandButton(button, () => {
-        const bar = expandedEl.matches('.wbo-dd-filter-bar') ? expandedEl : button.closest('.wbo-pills-rail');
-        recordDropdownToolbarFrame(bar, 'before-toggle');
+        const diagEnabled = isDiagnosticSnapshotEnabled();
+        const bar = diagEnabled ? (expandedEl.matches('.wbo-dd-filter-bar') ? expandedEl : button.closest('.wbo-pills-rail')) : null;
+        if (diagEnabled) recordDropdownToolbarFrame(bar, 'before-toggle');
         preferExpanded = !expandedEl.classList.contains('is-expanded');
         if (remember) _dropdownMemory.pillsExpanded = preferExpanded;
         expandedEl.classList.toggle('is-expanded', preferExpanded);
@@ -570,7 +571,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         const iconNow = button.querySelector('i, svg');
         syncIconClass(iconNow, preferExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down');
         button.closest('[data-wbo-editor-picker]')?._wboRefreshToolbarSurface?.();
-        recordDropdownToolbarFrame(bar, 'after-toggle');
+        if (diagEnabled) recordDropdownToolbarFrame(bar, 'after-toggle');
         onToggle?.();
         pillsState.setGuard(400);
         pillsState.schedule(sync);

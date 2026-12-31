@@ -553,6 +553,9 @@ function reconcileVisibleDormantRows(session, targetList, isFollowUp = false) {
             if (row.hasAttribute(FORCE_AWAKE_ATTR)) row.removeAttribute(FORCE_AWAKE_ATTR);
             continue;
         }
+        const isDormant = row.classList.contains('dormant');
+        const hasForceAwake = row.hasAttribute(FORCE_AWAKE_ATTR);
+        if (!isDormant && !hasForceAwake) continue;
         const rect = row.getBoundingClientRect();
         const inBand = rect.height > 0 && rect.bottom > bandTop && rect.top < bandBottom;
         if (!inBand) {
@@ -770,7 +773,12 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
             nativeThemeObserver = new MutationObserver(scheduleNativeThemeSync);
             nativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
             dormantClassObserver = new MutationObserver(handleDormantClassMutations);
-            dormantClassObserver.observe(list, { attributes: true, subtree: true, attributeFilter: ['class'] });
+        }
+    }
+    if (dormantClassObserver) {
+        dormantClassObserver.disconnect();
+        for (const row of rows) {
+            dormantClassObserver.observe(row, { attributes: true, attributeFilter: ['class'] });
         }
     }
     // Measure columns after row order and visibility settle, once per sync.

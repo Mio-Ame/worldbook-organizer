@@ -141,7 +141,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             if (box?.contains(button)) return { button, box, action, field };
         }
         const row = el?.closest?.('.wbo-mp-row');
-        if (row && list?.contains(row) && !el?.closest?.('[data-mp-pin], [data-pop-pin]')) {
+        if (row && list?.contains(row) && !el?.closest?.('[data-mp-pin], [data-pop-pin], button:not([data-mp-val]):not([data-pop-val]):not([data-pop-toggle-val])')) {
             if (targets === groupedPickerTargets) {
                 const toggleBtn = row.querySelector?.('[data-pop-toggle-val]');
                 if (toggleBtn?.dataset?.popToggleVal != null) {
@@ -159,7 +159,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             }
         }
     };
-    let tap, timer, completed;
+    let tap, timer, completed, lockedRowTap;
     const cancel = (reason = 'superseded') => {
         clearTimeout(timer);
         if (tap) {
@@ -184,6 +184,9 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         const scroller = action === 'pill' || scrollBox?.contains?.(button) ? (scrollBox || box) : box;
         tap = { ...hit, record: trace?.(action), scrollBox: scroller, key: key(button, field), id: e.pointerId, x: e.clientX, y: e.clientY,
             left: scroller.scrollLeft, top: scroller.scrollTop, start: Date.now() };
+        lockedRowTap = (action === 'val' || action === 'toggle-val')
+            ? { button, action, field, key: tap.key, id: e.pointerId, until: Date.now() + 700 }
+            : null;
         restore?.start(tap);
     });
     const invalid = t => signal.aborted ? 'abort' : !t.button.isConnected ? 'detached'
@@ -206,16 +209,20 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
         if (!pointers.delete(e.pointerId) || !t || t.id !== e.pointerId) return;
         const reason = e.pointerType !== 'touch' || e.isPrimary === false ? 'pointer'
             : moved(t, e) ? 'motion' : Date.now() - t.start >= 450 ? 'duration' : invalid(t);
-        const hit = (!reason || t.record) && control(doc.elementFromPoint?.(e.clientX, e.clientY));
+        const pointEl = (!reason || t.record) ? doc.elementFromPoint?.(e.clientX, e.clientY) : null;
+        const hit = (!reason || t.record) && control(pointEl);
         if (t.record) Object.assign(t.record, { up: hit?.action || 'outside', same: hit?.button === t.button,
             dx: e.clientX - t.x, dy: e.clientY - t.y, top: t.scrollBox.scrollTop - t.top, left: t.scrollBox.scrollLeft - t.left });
-        if (reason || hit?.button !== t.button) return cancel(reason || 'hit');
+        const isRowLock = t.action === 'val' || t.action === 'toggle-val';
+        const outerEdgeOk = isRowLock && !reason && Boolean(pointEl && t.box?.contains?.(pointEl)) && hit?.action !== 'pin';
+        if (reason || (hit?.button !== t.button && !outerEdgeOk)) return cancel(reason || 'hit');
+        if (isRowLock) lockedRowTap = { button: t.button, action: t.action, field: t.field, key: t.key, id: t.id, until: Date.now() + 700 };
         timer = setTimeout(() => {
             cancel(null);
             const why = invalid(t);
             if (why) { if (t.record) t.record.cancel = why; return; }
             if (t.record) t.record.path = '80ms';
-            completed = { key: t.key, id: t.id, until: Date.now() + 700 };
+            completed = { key: t.key, action: t.action, id: t.id, until: Date.now() + 700 };
             const generation = teardownGeneration;
             activate(t.button, t.action, t.record);
             if (generation === teardownGeneration && (signal.aborted || !t.button.isConnected)) guardDismissedTap(doc, t);
@@ -224,17 +231,33 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
     const click = (e, target = e.target) => {
         const hit = control(target);
         if (!hit || signal.aborted) return;
-        const { button, field, action, box } = hit;
+        let { button, field, action, box } = hit;
         if (action === 'pin') {
             e.preventDefault();
             e.stopPropagation();
         }
         const id = e.pointerId > 0 ? e.pointerId : null;
-        if (completed && Date.now() < completed.until && completed.key === key(button, field)
+        const now = Date.now();
+        if (completed && now < completed.until
+            && (completed.key === key(button, field)
+                || ((completed.action === 'val' || completed.action === 'toggle-val')
+                    && (action === 'val' || action === 'toggle-val')))
             && (id ? id === completed.id : e.detail !== 0 && !tap)) {
             completed = null;
+            lockedRowTap = null;
             return;
         }
+        if ((action === 'val' || action === 'toggle-val')
+            && lockedRowTap && now < lockedRowTap.until
+            && (!id || id === lockedRowTap.id)
+            && lockedRowTap.button.isConnected
+            && key(lockedRowTap.button, lockedRowTap.field) === lockedRowTap.key
+            && button !== lockedRowTap.button) {
+            button = lockedRowTap.button;
+            field = lockedRowTap.field;
+            action = lockedRowTap.action;
+        }
+        lockedRowTap = null;
         const record = tap?.button === button ? tap.record : trace?.(action);
         cancel(tap?.button === button ? null : 'different-click');
         completed = null;
