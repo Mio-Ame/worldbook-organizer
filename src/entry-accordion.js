@@ -21,6 +21,7 @@ import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSe
 import { wboIcon } from './icons.js';
 import { applyThemeClass, openConfirmDialog } from './panel-window.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
+import { openFavoriteLibraryModal } from './panel-favorite-library.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
@@ -1989,7 +1990,7 @@ export function mountEntryAccordion(
                     <span class="wbo-stitch-fav-picker-title">归入分组</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>关闭</button>
                 </div>
-                <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
+                <div class="wbo-stitch-fav-picker-sub">已加入条目收藏库（跨世界书复用）。不选分组则保存在「未分组」。</div>
                 <div class="wbo-stitch-fav-picker-groups">
                     <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">未分组 (${countByGid('')})</button>
                     ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)} (${countByGid(g.id)})</button>`).join('')}
@@ -1998,8 +1999,16 @@ export function mountEntryAccordion(
                     <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-acc-fav-new-submit>新建并加入</button>
                 </div>
+                <div class="wbo-stitch-fav-picker-lib-row">
+                    <span class="wbo-subtle-tip">查看全部收藏并写入其他世界书</span>
+                    <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-open-library>打开条目收藏库</button>
+                </div>
             `;
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
+            pop.querySelector('[data-acc-fav-open-library]')?.addEventListener('click', () => {
+                closeAccFavPopover();
+                openFavoriteLibraryModal({ stack: true });
+            });
             const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
             if (accFilterInput) {
                 let accFilterComposing = false;

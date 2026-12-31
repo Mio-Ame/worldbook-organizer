@@ -938,12 +938,12 @@ async function openPairCompareDiff(bookA, bookB) {
         `).join('');
         const hasRebindChoices = candidatesWithWarnings.some((candidate) => candidate.rebindBooks.length > 0);
         const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
-            <fieldset class="wbo-dedup-delete-plan" data-dedup-delete-plan>
-                <legend>角色主绑定处理（默认仅删除世界书）</legend>
+            <div class="wbo-dedup-delete-plan" data-dedup-delete-plan role="radiogroup" aria-label="角色主绑定处理">
+                <div class="wbo-fieldset-heading">角色主绑定处理（默认仅删除世界书）</div>
                 <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>：保留角色卡，不改动其世界书绑定</span></label>
                 ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑到保留书后删除</strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书</span></label>' : ''}
                 <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）</span></label>
-            </fieldset>
+            </div>
             ${hasRebindChoices ? `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options hidden>${rebindRows}</div>` : ''}
             <div data-dedup-card-cleanup-options hidden>
                 <div class="wbo-label">逐张核对将删除的角色卡；取消勾选可保留单张角色卡。</div>

@@ -230,7 +230,7 @@ export function renderEntrySearchBookCard({ document, item, meta, tokens, esc, h
     const owners = Array.isArray(meta?.charOwners) ? meta.charOwners : [];
     const roleAction = owners.length
         ? '<button type="button" class="wbo-link-btn" data-es-char-book="' + esc(worldName)
-            + '" title="直接去绑定这本书的角色聊天">角色聊天' + (owners.length > 1 ? ' (' + owners.length + ')' : '') + '</button>'
+            + '" title="直接去绑定这本书的进入聊天">进入聊天' + (owners.length > 1 ? ' (' + owners.length + ')' : '') + '</button>'
         : '';
 
     card.innerHTML = [

@@ -6,8 +6,8 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 test('native group heading child controls override theme palette variables with currentColor', () => {
     const css = read('src/entry-groups/native-view.css');
-    assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="on"\] \.weg-native-group-disclosure > span \{\s*color:\s*inherit !important;/);
-    assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="off"\] \.weg-native-group-disclosure > span \{\s*color:\s*color-mix\(in srgb, currentColor 70%, transparent\) !important;/);
+    assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="on"\] \.weg-native-group-disclosure > span:not\(\.weg-native-group-count\) \{\s*color:\s*inherit !important;/);
+    assert.match(css, /:is\(\.weg-native-group-heading, \.weg-native-sticky-group\)\[data-weg-group-state="off"\] \.weg-native-group-disclosure > span:not\(\.weg-native-group-count\) \{\s*color:\s*color-mix\(in srgb, currentColor 70%, transparent\) !important;/);
     assert.match(css, /\.weg-native-group-count,\s*#WorldInfo #world_popup_entries_list\.weg-native-sorted-groups :is\(\.weg-native-group-heading, \.weg-native-sticky-group\) \.weg-native-group-chevron \{\s*color:\s*color-mix\(in srgb, currentColor 70%, transparent\) !important;/);
     assert.doesNotMatch(css, /button\.weg-native-group-switch \{[^}]*border-color:[^}]*!important;/);
     assert.doesNotMatch(css, /\.weg-native-group-switch:not\(:disabled\):hover \{\s*background:/);

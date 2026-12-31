@@ -51,9 +51,9 @@ test('R17 D-2: cardized legends/details, quick-hub opaque backing, and pill expa
     const dedupCss = readWorkbenchStyleSource();
     const wegCss = read('src/entry-groups/style.css');
 
-    assert.match(listsCss, /\.wbo-bind-help\s*\{[\s\S]*?grid-column:\s*1\s*\/\s*-1;[\s\S]*?border-radius:\s*8px;/);
-    assert.match(listsCss, /\.wbo-bind-card\s+img\s*\{[\s\S]*?object-fit:\s*cover\s*!important;[\s\S]*?object-position:\s*center\s+center\s*!important;/);
-    assert.match(listsCss, /\.wbo-bind-options\s*>\s*legend\s*\{[\s\S]*?float:\s*left;[\s\S]*?width:\s*100%;/);
+    assert.match(listsCss, /\.wbo-bind-help-panel\s*\{[\s\S]*?border-radius:\s*8px;/);
+    assert.match(listsCss, /\.wbo-bind-card\s+img\s*\{[\s\S]*?object-fit:\s*cover\s*!important;[\s\S]*?object-position:\s*center\s+20%\s*!important;/);
+    assert.match(listsCss, /\.wbo-bind-option-card\s*\{[\s\S]*?border-radius:\s*10px;/);
     assert.match(listsCss, /\.wbo-pill-expand-btn[\s\S]*?border:\s*1px\s+solid\s+var\(--wbo-mp-pill-outline-color,\s*var\(--wbo-border-strong\)\)\s*!important;/);
 
     assert.match(qhubCss, /\.wbo-qhub-popover\[data-wbo-palette="host"\]\.wbo-theme-light[\s\S]*?--wbo-dropdown-shell-opaque-base[\s\S]*?border-color:\s*color-mix\(in srgb,\s*var\(--wbo-fg\)\s*22%,\s*transparent\)\s*!important;/);

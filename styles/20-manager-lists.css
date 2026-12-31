@@ -767,12 +767,13 @@
 }
 .wbo-theme-light .wbo-bind-choices { background-color: var(--wbo-bg); }
 .wbo-bind-choices > [role="option"] {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: center;
+    gap: 9px;
     width: 100%;
-    min-height: 40px;
-    padding: 7px 10px;
+    min-height: 42px;
+    padding: 6px 10px;
     border: 0;
     border-bottom: 1px solid var(--wbo-border);
     border-radius: 0;
@@ -782,6 +783,19 @@
     text-align: start;
     cursor: pointer;
     overflow-wrap: anywhere;
+}
+.wbo-bind-choice-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    object-fit: cover;
+    object-position: center 20%;
+    background: var(--wbo-surface);
+}
+.wbo-bind-choice-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
 }
 .wbo-bind-choices > [role="option"]:is(:hover, .is-active, [aria-selected="true"]) { background: var(--wbo-surface-hover); }
 .wbo-bind-choices small { color: var(--wbo-fg-muted); font-size: 0.8em; }
@@ -795,33 +809,39 @@
 }
 
 .wbo-bind-heading {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
     overflow-wrap: anywhere;
 }
 
-.wbo-bind-help {
-    grid-column: 1 / -1;
-    display: block;
-    padding: 8px 11px;
-    border: 1px solid var(--wbo-border);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
-}
-
-.wbo-bind-help summary {
-    cursor: pointer;
-    display: block;
+.wbo-bind-help-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+    border-radius: 999px;
     color: var(--wbo-fg-muted);
     font-size: 13px;
 }
 
-.wbo-bind-help p {
-    margin: 6px 0 0;
+.wbo-bind-help-panel {
+    padding: 8px 11px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--wbo-fg-muted);
 }
 
-.wbo-bind-help:not([open]) p {
-    display: none;
+.wbo-bind-help-panel p {
+    margin: 0;
+}
+
+.wbo-bind-help-panel p + p {
+    margin-top: 5px;
 }
 
 .wbo-bind-card:not([hidden]) {
@@ -834,33 +854,149 @@
 
 .wbo-bind-card img {
     object-fit: cover !important;
-    object-position: center center !important;
-    border-radius: 6px;
+    object-position: center 20% !important;
+    border-radius: 8px;
     background: var(--wbo-bg);
+}
+
+.wbo-bind-card-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.wbo-bind-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.wbo-bind-char-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.wbo-bind-char-tag {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: color-mix(in srgb, var(--wbo-accent) 12%, transparent);
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-bind-char-details {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--wbo-border);
+    font-size: 12px;
+    color: var(--wbo-fg-muted);
+}
+
+.wbo-bind-char-details summary {
+    cursor: pointer;
+    font-weight: 500;
+    color: var(--wbo-fg);
+}
+
+.wbo-bind-char-details-body {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 150px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    line-height: 1.45;
 }
 
 .wbo-bind-options {
     margin: 0;
-    border: 1px solid var(--wbo-border);
-    border-radius: 8px;
-    padding: 9px 11px;
-    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
+    border: 0;
+    padding: 0;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: transparent;
 }
 
-.wbo-bind-options > legend {
-    float: left;
-    width: 100%;
-    padding: 0;
-    margin: 0 0 4px;
+.wbo-bind-options-head {
     color: var(--wbo-fg-muted);
     font-size: 12px;
     font-weight: 600;
 }
 
-.wbo-bind-options label {
+.wbo-bind-option-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+@media (max-width: 480px) {
+    .wbo-bind-option-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.wbo-bind-option-card {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.wbo-bind-option-card > input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.wbo-bind-option-card.is-selected {
+    border-color: var(--wbo-accent);
+    background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-surface));
+}
+
+.wbo-bind-option-card.is-disabled {
+    opacity: 0.56;
+    cursor: not-allowed;
+}
+
+.wbo-bind-option-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--wbo-fg);
+}
+
+.wbo-bind-option-desc {
+    font-size: 11.5px;
+    color: var(--wbo-fg-muted);
+    line-height: 1.35;
+}
+
+.wbo-replace-confirm-choices,
+.wbo-dedup-delete-plan {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-inline-size: 0;
+}
+
+.wbo-fieldset-heading {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wbo-fg-muted);
+    margin-bottom: 6px;
 }
 
 .wbo-import-rules {
@@ -1772,7 +1908,7 @@
     background: var(--wbo-surface, #1b1d22) !important;
     opacity: 1 !important;
     z-index: 4 !important;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    box-shadow: none !important;
 }
 .wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
     background: var(--wbo-surface, #1b1d22) !important;

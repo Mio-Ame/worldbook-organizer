@@ -35,8 +35,8 @@ test('native-view toolbar rules avoid host palette variables and defer button ch
     assert.match(track, /border:\s*1px solid color-mix\(in srgb, currentColor 24%, transparent\);/);
     assert.match(track, /background:\s*color-mix\(in srgb, currentColor 22%, transparent\);/);
     assert.match(knob, /background:\s*#ffffff;/);
-    assert.match(checkedTrack, /border-color:\s*color-mix\(in srgb, currentColor 32%, transparent\);/);
-    assert.match(checkedTrack, /background:\s*color-mix\(in srgb, currentColor 72%, transparent\);/);
+    assert.match(checkedTrack, /border-color:\s*color-mix\(in srgb, var\(--wbo-switch-on-bg, var\(--weg-accent\)\) 82%, transparent\);/);
+    assert.match(checkedTrack, /background:\s*var\(--wbo-switch-on-bg, var\(--weg-accent\)\);/);
     assert.match(checkedKnob, /transform:\s*translateX\(12px\);/);
 });
 
@@ -85,8 +85,8 @@ test('native grouping switch keeps readable closed and open states without theme
     assert.match(track, /box-sizing:\s*border-box;/);
     assert.match(trackKnob, /background:\s*#ffffff;/);
     assert.match(trackKnob, /box-shadow:\s*0 1px 2px rgba\(0, 0, 0, 0\.28\);/);
-    assert.match(checkedTrack, /background-color:\s*color-mix\(in srgb, currentColor 72%, transparent\);/);
-    assert.match(checkedTrack, /box-shadow:\s*inset 0 0 0 1px color-mix\(in srgb, currentColor 18%, transparent\);/);
+    assert.match(checkedTrack, /background-color:\s*var\(--wbo-switch-on-bg, var\(--weg-accent\)\);/);
+    assert.match(checkedTrack, /box-shadow:\s*none;/);
     assert.match(checkedKnob, /transform:\s*translateX\(11px\);/);
     assert.match(checkedKnob, /transform:\s*translateX\(11px\);/);
     for (const source of [track, trackKnob, checkedTrack, checkedKnob]) {

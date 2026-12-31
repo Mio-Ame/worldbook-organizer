@@ -175,9 +175,10 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     box.className = wanted.length > 1 ? 'wbo-wi-quick-actions is-split' : 'wbo-wi-quick-actions';
     box.dataset.wboQuickSig = signature;
     box.innerHTML = wanted.map((key) => defs[key] || '').join('');
-    headerRow.appendChild(box);
+    const topbarControls = ensureTopbarControls(headerRow);
+    topbarControls.appendChild(box);
     const existingCharSlot = headerRow.querySelector('.wbo-topbar-char-slot');
-    if (existingCharSlot instanceof HTMLElement) headerRow.insertBefore(existingCharSlot, box);
+    if (existingCharSlot instanceof HTMLElement) topbarControls.insertBefore(existingCharSlot, box);
 
     const bind = (id, handler) => {
         const btn = box.querySelector(`#${id}`);
@@ -286,23 +287,34 @@ bindExternalEditorActions({
     restore: syncNativeQuickActionsUi,
 });
 
+function ensureTopbarControls(headerRow) {
+    let controls = headerRow.querySelector(':scope > .wbo-wi-topbar-controls');
+    if (!(controls instanceof HTMLElement)) {
+        controls = document.createElement('div');
+        controls.className = 'wbo-wi-topbar-controls';
+        headerRow.appendChild(controls);
+    }
+    return controls;
+}
+
 function ensureTopbarCharSlot() {
     const wiDrawer = document.getElementById('WorldInfo');
     const pinDiv = document.getElementById('WI_panel_pin_div');
     const headerRow = pinDiv?.parentElement || wiDrawer?.querySelector(':scope > .flex-container');
     if (!headerRow) return null;
+    const controls = ensureTopbarControls(headerRow);
     let slot = headerRow.querySelector('.wbo-topbar-char-slot');
     if (!(slot instanceof HTMLElement)) {
         slot = document.createElement('div');
         slot.className = 'wbo-topbar-char-slot';
     }
     const quickBox = document.getElementById(WI_QUICK_ACTIONS_ID);
-    if (quickBox && quickBox.parentElement === headerRow) {
-        if (slot.parentElement !== headerRow || slot.nextElementSibling !== quickBox) {
-            headerRow.insertBefore(slot, quickBox);
+    if (quickBox && quickBox.parentElement === controls) {
+        if (slot.parentElement !== controls || slot.nextElementSibling !== quickBox) {
+            controls.insertBefore(slot, quickBox);
         }
-    } else if (slot.parentElement !== headerRow) {
-        headerRow.appendChild(slot);
+    } else if (slot.parentElement !== controls) {
+        controls.appendChild(slot);
     }
     return slot;
 }
@@ -1757,12 +1769,12 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
     applyThemeClass(pop);
     pop.innerHTML = `
         <div class="wbo-vis-title">${esc(groupName)}</div>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-vis-scope="globalHiddenGroupIds"${gHidden ? '' : ' checked'}>
+        <label class="wbo-check-line wbo-switch-line">
+            <input type="checkbox" class="wbo-switch-input" data-vis-scope="globalHiddenGroupIds"${gHidden ? '' : ' checked'}>
             <span>在全局激活框显示</span>
         </label>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}${editorFollowsGlobal ? ' disabled' : ''}>
+        <label class="wbo-check-line wbo-switch-line">
+            <input type="checkbox" class="wbo-switch-input" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}${editorFollowsGlobal ? ' disabled' : ''}>
             <span>${editorFollowsGlobal ? '编辑下拉框跟随全局设置' : '在编辑下拉框显示'}</span>
         </label>
     `;

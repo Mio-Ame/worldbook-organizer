@@ -2315,9 +2315,4 @@
         width: 0;
         height: 0;
     }
-    .wbo-greeting-filters,
-    .wbo-settings-filters {
-        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
-        mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
-    }
 }

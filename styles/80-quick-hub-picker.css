@@ -830,6 +830,23 @@
     gap: 0 !important;
 }
 
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pill {
+    height: 26px !important;
+    padding: 0 9px !important;
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    box-shadow: none !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pill-expand-btn {
+    width: 26px !important;
+    height: 26px !important;
+    min-width: 26px !important;
+    border-radius: 999px !important;
+    background: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 8%, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 18%, transparent) !important;
+    color: var(--wbo-dropdown-ink, var(--wbo-fg-muted)) !important;
+    box-shadow: none !important;
+}
 .wbo-mp-popover[data-wbo-editor-picker] .wbo-pills-rail.is-expanded .wbo-pill {
     margin: 0 5px 5px 0 !important;
 }

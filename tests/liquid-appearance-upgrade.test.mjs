@@ -82,7 +82,7 @@ test('2. Custom palette tint sync, yellow anti-muddy guard, and pure white switc
     // Checked switch thumb forced to pure white in both base & liquid CSS
     assert.match(
         baseCss,
-        /input\[type="checkbox"\]:is\(\[data-setting\],\s*\[data-entry-native-button\],\s*\[data-header-tool-toggle\]\):not\(\[hidden\]\):checked::after\s*\{[^}]*background:\s*(?:var\(--wbo-switch-thumb-on,\s*#ffffff\)|#ffffff)\s*!important;/,
+        /\.wbo-switch-input:not\(\[hidden\]\):checked::after\s*\{[^}]*background:\s*(?:var\(--wbo-switch-thumb-on,\s*#ffffff\)|#ffffff)\s*!important;/,
     );
     assert.match(
         liquidCss,

@@ -141,8 +141,8 @@ export const BOOK_MORE_ACTIONS = Object.freeze([
     { id: 'edit-book', label: '在编辑器中打开', icon: 'fa-arrow-up-right-from-square', pinnable: true },
     { id: 'toggle-global', label: '设为／取消全局激活', icon: 'fa-globe', pinnable: true },
     { id: 'bind-book-to-character', label: '绑定到角色', icon: 'fa-user-tag', pinnable: true },
-    { id: 'unbind-book-from-character', label: '解除角色绑定', icon: 'fa-user-slash', pinnable: false },
-    { id: 'split-embedded-book', label: '另存为新世界书并绑定此卡', icon: 'fa-copy', pinnable: false },
+    { id: 'unbind-book-from-character', label: '解除角色绑定', icon: 'fa-user-slash', pinnable: true },
+    { id: 'split-embedded-book', label: '另存为新世界书并绑定此卡', icon: 'fa-copy', pinnable: true },
     { id: 'move-group', label: '移动分组', icon: 'fa-folder-open', pinnable: true },
     { id: 'entry-groups', label: '条目分组', icon: 'fa-layer-group', pinnable: true },
     { id: 'rename-alias', label: '重命名', icon: 'fa-pen-to-square', pinnable: true },
@@ -153,6 +153,13 @@ export const BOOK_MORE_ACTIONS = Object.freeze([
 ]);
 
 export const MAX_MANAGER_BOOK_SHORTCUTS = 3;
+
+export const DRILLDOWN_FILTER_MODE_LABEL = '分组目录';
+export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
+    inline: '框内胶囊',
+    external: '外置前置',
+    drilldown: DRILLDOWN_FILTER_MODE_LABEL,
+});
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: 1,

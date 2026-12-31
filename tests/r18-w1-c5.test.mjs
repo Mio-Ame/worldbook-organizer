@@ -118,8 +118,8 @@ test('C-5 Req 59: wipeAllPluginData clears extension_settings, wbo-/weg- localSt
 test('C-5 Req 40, 53 & 62: static contracts for 6-Tab settings, rescue card, window maximize & persistence', () => {
     const settingsSrc = fs.readFileSync('src/panel-settings.js', 'utf8');
     assert.ok(settingsSrc.includes("const SETTINGS_TAB_IDS = ['appearance', 'dropdown', 'groups', 'organize', 'data', 'advanced'];"));
-    assert.ok(settingsSrc.includes('wbo-settings-search-bar'));
-    assert.ok(settingsSrc.includes('wbo-settings-search-input'));
+    assert.equal(settingsSrc.includes('wbo-settings-search-input'), false);
+    assert.ok(settingsSrc.includes('wbo-settings-collapse'));
     assert.ok(settingsSrc.includes('wbo-rescue-card'));
     assert.ok(settingsSrc.includes('wbo-rescue-grid'));
     assert.equal((settingsSrc.match(/class="wbo-rescue-item"/g) || []).length, 6);

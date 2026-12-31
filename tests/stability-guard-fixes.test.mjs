@@ -129,7 +129,7 @@ test('close paths flush host scroll and lightweight styles use theme-derived siz
     assert.match(manager.slice(manager.indexOf('function closeManagerModal'), manager.indexOf('function closeManagerModal') + 100), /flushHostScrollGuard\(\)/);
     assert.match(groups.slice(groups.indexOf('function closeEntryGroupsModal'), groups.indexOf('function closeEntryGroupsModal') + 110), /flushHostScrollGuard\(\)/);
 
-    assert.match(read('styles/20-manager-lists.css'), /\.wbo-bind-help summary\s*\{[^}]*font-size:\s*13px/s);
+    assert.match(read('styles/20-manager-lists.css'), /\.wbo-bind-help-btn\s*\{[^}]*font-size:\s*13px/s);
     assert.match(read('styles/10-base-window.css'), /\.wbo-up-tile\s*\{[^}]*border:\s*1px dashed var\(--wbo-border-strong, color-mix\(in srgb, currentColor 28%, transparent\)\)/s);
 });
 

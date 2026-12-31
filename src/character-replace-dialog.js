@@ -53,7 +53,7 @@ export function createReplacementConfirmController({
         pendingCancel = cancel;
 
         const choiceMarkup = Array.isArray(choices) && choices.length
-            ? `<fieldset class="wbo-replace-confirm-choices"><legend>世界书保存方式</legend>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${escapeHtml(choice.value)}"${choice.checked ? ' checked' : ''}><span>${escapeHtml(choice.label)}</span></label>`).join('')}</fieldset>`
+            ? `<div class="wbo-replace-confirm-choices" role="radiogroup" aria-label="世界书保存方式"><div class="wbo-fieldset-heading">世界书保存方式</div>${choices.map((choice) => `<label><input type="radio" name="wbo-replace-book-mode" value="${escapeHtml(choice.value)}"${choice.checked ? ' checked' : ''}><span>${escapeHtml(choice.label)}</span></label>`).join('')}</div>`
             : '';
         let opened = null;
         try {

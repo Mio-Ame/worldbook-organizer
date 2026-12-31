@@ -26,8 +26,6 @@ export function mountQuickExcludeEditor(root, { sectionOptions, getSettings, onM
         + '</div></div><div class="wbo-qe-chips" data-qe-list="globalHiddenGroupIds"></div>'
         + '</section>'
         + '<section class="wbo-qe-scope-pane" id="wbo-qe-editor-pane" role="tabpanel" aria-labelledby="wbo-qe-editor-tab" data-qe-scope-pane="editorHiddenGroupIds" hidden>'
-        + '<button type="button" class="wbo-qe-follow-switch" role="switch" aria-checked="false" data-qe-follow-switch><span class="wbo-qe-switch-track" aria-hidden="true"><span></span></span><span>与全局激活框保持一致</span></button>'
-        + '<div class="wbo-qe-follow-status" data-qe-follow-status hidden>当前跟随全局设置</div>'
         + '<div class="wbo-qe-independent" data-qe-independent>'
         + '<div class="wbo-qe-pane-bar">'
         + '<span class="wbo-exclude-count" data-qe-count="editorHiddenGroupIds"></span>'
@@ -35,6 +33,8 @@ export function mountQuickExcludeEditor(root, { sectionOptions, getSettings, onM
         + '<button type="button" class="wbo-qe-action-btn" data-qe-preset="clear" data-qe-scope="editorHiddenGroupIds">全显</button>'
         + '<button type="button" class="wbo-qe-action-btn" data-qe-preset="invert" data-qe-scope="editorHiddenGroupIds">反选</button>'
         + '</div></div><div class="wbo-qe-chips" data-qe-list="editorHiddenGroupIds"></div></div>'
+        + '<button type="button" class="wbo-qe-follow-switch" role="switch" aria-checked="false" data-qe-follow-switch><span class="wbo-qe-switch-track" aria-hidden="true"><span></span></span><span>与全局激活框保持一致</span></button>'
+        + '<div class="wbo-qe-follow-status" data-qe-follow-status hidden>当前跟随全局设置</div>'
         + '</section>';
 
     let activeScope = 'globalHiddenGroupIds';

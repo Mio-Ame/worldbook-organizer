@@ -452,10 +452,10 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     --wbo-liquid-sticky-tint: 14%;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) {
-    border-color: rgba(255, 255, 255, 0.08) !important;
+    border-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 28%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) .wbo-group-header {
-    --wbo-liquid-sticky-tint: 0%;
+    --wbo-liquid-sticky-tint: 12%;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light .wbo-group[data-group-id="__pinned__"] {
     border-color: color-mix(in srgb, var(--wbo-group-accent, #d97706) 28%, var(--wbo-liquid-card-border)) !important;
@@ -526,15 +526,6 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-header .wbo-group-title-dot {
     display: none !important;
-}
-.wbo-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-group:not([data-group-id^="__"]) .wbo-group-header .wbo-group-title-dot {
-    display: inline-block !important;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 88%, #ffffff 12%);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-body {
     background: var(--wbo-liquid-book-row-bg) !important;
@@ -670,7 +661,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-stitch-tools-policy-seg, .wbo-stitch-replace-scope-seg, .wbo-acc-mode-seg,
     .wbo-replace-segment-tabs, .wbo-tok-tabs, .wbo-tok-filter-group, .wbo-dedup-threshold-pills
 ):not(.wbo-seg-track):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -729,7 +720,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-stitch-row-diff-btn, .wbo-tok-badge, .wbo-dedup-count-tag,
     .wbo-es-book-meta-count, .wbo-char-mode-pill
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
              .wbo-mgr-tools-menu-items > .wbo-tool-btn)) {
     border-radius: var(--wbo-r-control) !important;
 }
@@ -743,7 +734,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-tok-pill:not(.is-active),
     .wbo-char-mode-pill
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
              .wbo-mgr-tools-menu-items > .wbo-tool-btn,
              .wbo-seg-track.has-seg-indicator > button,
              .wbo-import-suffix-mode-group > .wbo-import-suffix-mode-btn:is(.is-active, [aria-pressed="true"]))):not(.is-active):not(:disabled) {
@@ -759,7 +750,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
     button.wbo-acc-tool-btn
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
              .wbo-mgr-tools-menu-items > .wbo-tool-btn,
              .wbo-seg-track.has-seg-indicator > button,
              .wbo-import-suffix-mode-group > .wbo-import-suffix-mode-btn:is(.is-active, [aria-pressed="true"]))):hover:not(.is-active):not(:disabled) {
@@ -782,7 +773,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 8px rgba(0, 0, 0, 0.28) !important;
 }
 .wbo-modal.wbo-ui-liquid :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: var(--wbo-liquid-accent) !important;
     border-color: transparent !important;
     color: var(--wbo-liquid-accent-fg) !important;
@@ -876,7 +867,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-replace-segment-tab, button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-seg.is-blue, button.wbo-tok-seg.is-green, button.wbo-acc-mode-btn,
     button.wbo-dedup-threshold-btn
 ):is(.is-active, [aria-selected="true"]):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-                       .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
+                       .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
 .wbo-manager-modal.wbo-ui-liquid .wbo-book-actions > button.wbo-global-pill.is-on,
 .wbo-stitch-modal.wbo-ui-liquid .wbo-stitch-win-chrome .wbo-stitch-multi-btn:is(.is-multi-on, .is-multi-mixed) {
     background: color-mix(in srgb, var(--wbo-liquid-accent) 12%, var(--wbo-liquid-sticky-base)) !important;
@@ -893,7 +884,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-replace-segment-tab, button.wbo-tok-tab, button.wbo-tok-seg, button.wbo-tok-seg.is-blue, button.wbo-tok-seg.is-green, button.wbo-acc-mode-btn,
     button.wbo-dedup-threshold-btn
 ):is(.is-active, [aria-selected="true"]):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-                       .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
+                       .wbo-diffview-jump-popover *, .wbo-ai-book-list *)),
 .wbo-manager-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-book-actions > button.wbo-global-pill.is-on,
 .wbo-stitch-modal.wbo-ui-liquid:not(.wbo-theme-light) .wbo-stitch-win-chrome .wbo-stitch-multi-btn:is(.is-multi-on, .is-multi-mixed) {
     background: color-mix(in srgb, var(--wbo-liquid-accent) 24%, var(--wbo-liquid-sticky-base)) !important;
@@ -1073,7 +1064,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:not(:where(
     .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-    .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *
+    .wbo-diffview-jump-popover *, .wbo-ai-book-list *
 )) {
     --wbo-st-switch-off: var(--wbo-liquid-switch-off);
     --wbo-st-switch-on: var(--wbo-liquid-accent);
@@ -1083,7 +1074,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-ui-liquid button.wbo-stitch-switch:is(.is-on, [aria-checked="true"]):not(:where(
     .wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-    .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *
+    .wbo-diffview-jump-popover *, .wbo-ai-book-list *
 )) {
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
         0 1px 4px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
@@ -1092,9 +1083,9 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-mgr-search-row > .wbo-search-wrap,
     .wbo-es-input-wrap,
     .wbo-acc-search-wrap,
-    .wbo-tok-search-wrap
+    .wbo-tok-search-wrap, .wbo-bind-combo
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     border-radius: 999px !important;
     background: var(--wbo-liquid-input-bg) !important;
     border-color: var(--wbo-liquid-input-border) !important;
@@ -1106,8 +1097,8 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     select:is(.wbo-select, .wbo-input, .wbo-page-size-select):not(.wbo-popup-select-trigger),
     select.wbo-stitch-policy-select
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
-             .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
-             .wbo-search-wrap *, .wbo-acc-search-wrap *, .wbo-tok-search-wrap *)) {
+             .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
+             .wbo-search-wrap *, .wbo-acc-search-wrap *, .wbo-tok-search-wrap *, .wbo-bind-combo *)) {
     border-radius: var(--wbo-liquid-input-radius) !important;
     background: var(--wbo-liquid-input-bg) !important;
     border-color: var(--wbo-liquid-input-border) !important;
@@ -1494,13 +1485,13 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 }
 
 /* Sakura light: airy cherry-blossom rose pink (#cc6b90) for active pills, CTA buttons & switches */
-.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *, .wbo-stitch-fav-picker *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] :is(button.wbo-btn-primary, button.wbo-stitch-chip-btn.is-primary):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *, .wbo-diffview-jump-popover *, .wbo-ai-book-list *)) {
     background: linear-gradient(180deg, #d87a9e, #cc6b90) !important;
     color: #ffffff !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 8px rgba(204, 107, 144, 0.28) !important;
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-tool-switch > .wbo-switch-track,
-.wbo-modal.wbo-settings-font-surface.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-check-line input[type="checkbox"]:is([data-setting], [data-entry-native-button], [data-header-tool-toggle]),
+.wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"].wbo-switch-input,
 .wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] button.wbo-stitch-switch {
     --wbo-track-on: #cf6e93;
     --wbo-st-switch-on: #cf6e93;
@@ -1526,36 +1517,25 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         }
     }
     body.no-blur .wbo-ui-liquid,
-    body.no-blur .wbo-ui-liquid *,
-    .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]),
-    .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]) * {
+    body.no-blur .wbo-ui-liquid * {
         --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
-    /* User opt-in iOS live blur (shell, topbar & top-level popovers only; list cards never blur) */
-    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal, [data-wbo-full], .wbo-touch-window:not(.is-resized)) {
+    .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
+    .wbo-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
         --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 82%), transparent);
-        backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
-        -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
-    }
-    body:not(.no-blur) .wbo-modal.wbo-ui-liquid[data-wbo-ios-blur="on"] :is(.wbo-modal-header, .wbo-stitch-win-chrome, .wbo-diffview-topbar),
-    body:not(.no-blur) :is(.wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid[data-wbo-ios-blur="on"] {
-        backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
-        -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%) !important;
-    }
-    .wbo-ui-liquid[data-wbo-ios-blur="on"] :is(.wbo-card, .wbo-group, .wbo-book-row, .wbo-gm-row) {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     @supports (-webkit-touch-callout: none) {
-        .wbo-ui-liquid:not([data-wbo-ios-blur="on"]),
-        .wbo-ui-liquid:not([data-wbo-ios-blur="on"]) * {
-            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
+        .wbo-ui-liquid,
+        .wbo-ui-liquid * {
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 82%), transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
-        .wbo-modal.wbo-ui-liquid:not([data-wbo-ios-blur="on"]) :is(
+        .wbo-modal.wbo-ui-liquid :is(
             .wbo-modal-header, .wbo-diffview-topbar
         ),
         .wbo-modal.wbo-ui-liquid.wbo-touch-window.is-resized .wbo-mgr-window-scroll .wbo-modal-header-top {
@@ -1569,7 +1549,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     background: transparent !important;
 }
 :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid {
-    --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
+    --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) var(--wbo-liquid-shell-alpha, 86%), transparent);
     background-color: var(--wbo-liquid-shell-bg) !important;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
@@ -1591,8 +1571,8 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         }
     }
     @supports (-webkit-touch-callout: none) {
-        :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid:not([data-wbo-ios-blur="on"]),
-        .wbo-modal.wbo-ui-liquid:not([data-wbo-ios-blur="on"]) .wbo-pagination-capsule {
+        :is(.wbo-submodal-overlay, .wbo-prompt-overlay, .wbo-gm-floating-overlay) > .wbo-modal.wbo-ui-liquid,
+        .wbo-modal.wbo-ui-liquid .wbo-pagination-capsule {
             --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;

@@ -80,6 +80,7 @@ import { openScanAndImportModal } from './panel-scan-view.js';
 import { openSettingsModal } from './panel-settings.js';
 import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
 import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token-inspector.js';
+import { openFavoriteLibraryModal } from './panel-favorite-library.js';
 import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
@@ -703,6 +704,10 @@ function openManagerModal() {
                             <button type="button" class="wbo-tool-btn" id="wbo-mgr-token-btn" data-header-tool="token" data-action="open-token-inspector" role="menuitem" title="按需查看当前世界书与条目的 Token 占用并快速开关" data-wbo-surface="mgr-tool-btn">
                                 ${wboIcon('bar-chart-3', 13)}
                                 <span>占用</span>
+                            </button>
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-favorite-library-btn" data-manager-static-tool="favorite-library" data-action="open-favorite-library" role="menuitem" title="浏览已收藏的常用条目并直接写入目标世界书" data-wbo-surface="mgr-tool-btn">
+                                ${wboIcon('star', 13)}
+                                <span>条目收藏库</span>
                             </button>
                         </div>
                     </div>
@@ -1446,7 +1451,7 @@ function openManagerModal() {
         if ((target.closest('#wbo-mgr-floating-tools') || target.closest('#wbo-mgr-tools-menu.is-floating-portal')) && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
             'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
-            'batch-import', 'start-batch-export', 'export-all-worldbooks', 'open-token-inspector',
+            'batch-import', 'start-batch-export', 'export-all-worldbooks', 'open-token-inspector', 'open-favorite-library',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
@@ -2012,6 +2017,10 @@ function openManagerModal() {
             }
             case 'open-token-inspector': {
                 openTokenInspectorModal({ stack: true });
+                break;
+            }
+            case 'open-favorite-library': {
+                openFavoriteLibraryModal({ stack: true });
                 break;
             }
             case 'cycle-char-title-mode': {

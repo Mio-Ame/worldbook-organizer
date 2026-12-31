@@ -1,4 +1,4 @@
-import { bindWorldbookToCharacter, getCharactersInMemory, getWorldNames, inspectCharacterWorldbookBinding, showToast } from './host.js';
+import { bindWorldbookToCharacter, getCharactersInMemory, getWorldNames, inspectCharacterWorldbookBinding, openCharacterByAvatar, showToast } from './host.js';
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import { wboIcon } from './icons.js';
 let bindingPickerSerial = 0;
@@ -16,7 +16,7 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
     const renderChoices = (cards, emptyLabel) =>
         `<option value="">${cards.length ? '请选择角色卡' : emptyLabel}</option>`
         + cards.map((card) =>
-            `<option value="${esc(card.avatar)}">${esc(card.name)} · ${esc(card.avatar)}</option>`,
+            `<option value="${esc(card.avatar)}">${esc(card.name)} (${esc(card.avatar)})</option>`,
         ).join('');
     const listId = `wbo-bind-character-list-${++bindingPickerSerial}`;
 
@@ -24,11 +24,11 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         <div class="wbo-bind-content">
             <div class="wbo-bind-heading">
                 <strong>${esc(worldName)}</strong>
-                <details class="wbo-bind-help">
-                    <summary aria-label="查看绑定说明" title="查看绑定说明">ⓘ</summary>
-                    <p>这本书会跟着角色走。酒馆角色编辑页的 ${wboIcon('globe', 13)} 小地球也能查看绑定。</p>
-                    <p>主世界书只能有一本，导出角色卡时会随卡带走。附加世界书可以有多本，导出角色卡时不会一同带走。</p>
-                </details>
+                <button type="button" class="wbo-icon-btn wbo-bind-help-btn" data-bind-help-toggle aria-expanded="false" aria-label="查看绑定说明" title="查看绑定说明">ⓘ</button>
+            </div>
+            <div class="wbo-bind-help-panel" data-bind-help-panel hidden>
+                <p>这本书会跟着角色走。酒馆角色编辑页的 ${wboIcon('globe', 13)} 小地球也能查看绑定。</p>
+                <p>主世界书只能有一本，导出角色卡时会随卡带走。附加世界书可以有多本，导出角色卡时不会一同带走。</p>
             </div>
             <div class="wbo-bind-picker">
                 <label class="wbo-bind-label">角色卡
@@ -45,17 +45,35 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
             </div>
             <div class="wbo-bind-card" data-bind-card hidden>
                 <img data-bind-avatar alt="角色头像" width="68" height="68">
-                <div>
-                    <strong data-bind-name></strong>
+                <div class="wbo-bind-card-info">
+                    <div class="wbo-bind-card-head">
+                        <strong data-bind-name></strong>
+                        <button type="button" class="wbo-btn wbo-btn-sm" data-bind-open-char hidden>前往角色页</button>
+                    </div>
                     <div class="wbo-cov-reason" data-bind-filename></div>
                     <div data-bind-current></div>
+                    <div class="wbo-bind-char-tags" data-bind-tags hidden></div>
+                </div>
+                <details class="wbo-bind-char-details" data-bind-char-details hidden>
+                    <summary>查看角色简介与备注</summary>
+                    <div class="wbo-bind-char-details-body" data-bind-char-details-body></div>
+                </details>
+            </div>
+            <div class="wbo-bind-options" data-bind-options role="radiogroup" aria-label="绑定方式">
+                <div class="wbo-bind-options-head">绑定方式</div>
+                <div class="wbo-bind-option-grid">
+                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="primary">
+                        <input type="radio" name="wbo-bind-kind" value="primary" disabled>
+                        <span class="wbo-bind-option-title">设为主世界书</span>
+                        <span class="wbo-bind-option-desc">唯一主绑，导出角色卡时随卡带走</span>
+                    </label>
+                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="extra">
+                        <input type="radio" name="wbo-bind-kind" value="extra" disabled>
+                        <span class="wbo-bind-option-title">添加为附加世界书</span>
+                        <span class="wbo-bind-option-desc">可绑定多本，仅在本机随角色生效</span>
+                    </label>
                 </div>
             </div>
-            <fieldset class="wbo-bind-options" data-bind-options disabled>
-                <legend>绑定方式</legend>
-                <label><input type="radio" name="wbo-bind-kind" value="primary"> 设为主世界书</label>
-                <label><input type="radio" name="wbo-bind-kind" value="extra"> 添加为附加世界书</label>
-            </fieldset>
             <p class="wbo-cov-missing" data-bind-warning hidden></p>
             <p role="status" data-bind-status hidden></p>
         </div>
@@ -75,6 +93,24 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
     const status = modal.querySelector('[data-bind-status]');
     const options = modal.querySelector('[data-bind-options]');
     const confirmBtn = modal.querySelector('[data-bind-confirm]');
+    const helpToggleBtn = modal.querySelector('[data-bind-help-toggle]');
+    const helpPanel = modal.querySelector('[data-bind-help-panel]');
+    const openCharBtn = modal.querySelector('[data-bind-open-char]');
+    const tagsEl = modal.querySelector('[data-bind-tags]');
+    const detailsEl = modal.querySelector('[data-bind-char-details]');
+    const detailsBodyEl = modal.querySelector('[data-bind-char-details-body]');
+    helpToggleBtn?.addEventListener('click', () => {
+        const nextOpen = helpPanel.hidden;
+        helpPanel.hidden = !nextOpen;
+        helpToggleBtn.setAttribute('aria-expanded', String(nextOpen));
+    });
+    openCharBtn?.addEventListener('click', async () => {
+        const targetAvatar = selected?.avatar || select.value;
+        if (!targetAvatar) return;
+        const opened = await openCharacterByAvatar(targetAvatar);
+        if (opened) close();
+        else showToast('warning', '未能打开该角色页面，请确认角色卡仍在列表中。');
+    });
     let searchTimer = 0;
     let composing = false;
     const close = () => {
@@ -105,7 +141,8 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         search.removeAttribute('aria-activedescendant');
         choices.innerHTML = matchedCharacters.length ? matchedCharacters.map((card, index) => `
             <button type="button" role="option" tabindex="-1" id="${listId}-${index}" data-bind-avatar-choice="${esc(card.avatar)}" aria-selected="${card.avatar === select.value}">
-                <span>${esc(card.name)}</span><small>${esc(card.avatar)}</small>
+                <img class="wbo-bind-choice-avatar" src="/thumbnail?type=avatar&file=${encodeURIComponent(card.avatar)}" alt="" loading="lazy">
+                <span class="wbo-bind-choice-text"><span>${esc(card.name)}</span><small>${esc(card.avatar)}</small></span>
             </button>`).join('') : '<p class="wbo-subtle-tip">没有匹配的角色卡</p>';
     }
 
@@ -127,7 +164,13 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         warning.textContent = replacement ? `主世界书只能有一本。继续会将「${selected.primary}」替换为「${worldName}」。` : '';
         confirmBtn.textContent = replacement ? '替换主世界书' : '确认绑定';
         confirmBtn.disabled = busy || !selected || !kind;
-        options.disabled = busy || !selected;
+        const optionsDisabled = busy || !selected;
+        for (const input of options.querySelectorAll('input[name="wbo-bind-kind"]')) {
+            input.disabled = optionsDisabled;
+            const card = input.closest('[data-bind-option-card]');
+            card?.classList.toggle('is-disabled', optionsDisabled);
+            card?.classList.toggle('is-selected', !optionsDisabled && input.checked);
+        }
         select.disabled = busy || select.options.length <= 1;
         search.disabled = busy || !characters.length;
         pickerToggle.disabled = search.disabled;
@@ -153,11 +196,39 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         modal.querySelector('[data-bind-name]').textContent = choice.name;
         modal.querySelector('[data-bind-filename]').textContent = avatar;
         modal.querySelector('[data-bind-current]').textContent = '';
+        openCharBtn.hidden = true;
+        tagsEl.hidden = true;
+        tagsEl.innerHTML = '';
+        detailsEl.hidden = true;
+        detailsEl.open = false;
+        detailsBodyEl.innerHTML = '';
         const card = await inspectCharacterWorldbookBinding(avatar);
         if (id !== request || !overlay.isConnected) return;
         selected = card;
         modal.querySelector('[data-bind-name]').textContent = card?.name || choice.name;
-        modal.querySelector('[data-bind-current]').textContent = card ? `当前主世界书：${card.primary || '无'}` : '';
+        if (card) {
+            openCharBtn.hidden = false;
+            const extraBooks = Array.isArray(card.extraBooks) ? card.extraBooks.filter(Boolean) : [];
+            const extraSuffix = extraBooks.length ? `；附加世界书：${extraBooks.length} 本` : '';
+            modal.querySelector('[data-bind-current]').textContent = `当前主世界书：${card.primary || '无'}${extraSuffix}`;
+            const tags = Array.isArray(card.tags) ? card.tags.filter(Boolean) : [];
+            if (tags.length) {
+                tagsEl.innerHTML = tags.slice(0, 8).map((tag) => `<span class="wbo-bind-char-tag">${esc(tag)}</span>`).join('');
+                tagsEl.hidden = false;
+            }
+            const desc = String(card.description ?? '').trim();
+            const notes = String(card.creatorNotes ?? '').trim();
+            const blocks = [];
+            if (extraBooks.length) blocks.push(`<div><strong>附加世界书：</strong>${esc(extraBooks.join('、'))}</div>`);
+            if (desc) blocks.push(`<div><strong>角色简介：</strong>\n${esc(desc)}</div>`);
+            if (notes) blocks.push(`<div><strong>作者备注：</strong>\n${esc(notes)}</div>`);
+            if (blocks.length) {
+                detailsBodyEl.innerHTML = blocks.join('');
+                detailsEl.hidden = false;
+            }
+        } else {
+            modal.querySelector('[data-bind-current]').textContent = '';
+        }
         showStatus(card ? '' : '读不到这张角色卡，请重新选择。');
         syncConfirm();
     }

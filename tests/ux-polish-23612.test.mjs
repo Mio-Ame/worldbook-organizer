@@ -83,7 +83,7 @@ test('sanitizeMirroredSelectBackground strips SVG arrow icons and entry-groups U
 
 test('grouped-select pill rail reserves expand-button clearance in collapsed and expanded states and syncs rail class', () => {
     const baseCss = read('styles/10-base-window.css');
-    assert.match(baseCss, /\.wbo-mp-pills-row \.wbo-pills-rail:not\(\.is-expanded\):has\(> \.wbo-pill-expand-btn:not\(\[hidden\]\)\) > #wbo-pop-pills\s*\{[\s\S]*?padding-inline-end:\s*14px;[\s\S]*?mask-image:\s*linear-gradient\(to right, currentColor 0, currentColor calc\(100% - 14px\), transparent 100%\);/);
+    assert.doesNotMatch(baseCss, /#wbo-pop-pills[\s\S]{0,120}mask-image:/);
     assert.match(baseCss, /\.wbo-pills-rail:not\(\.is-expanded\) \.wbo-pills-gutter\s*\{\s*display:\s*none;\s*\}/);
 
     const mgrCss = read('styles/20-manager-lists.css');

@@ -866,6 +866,5 @@ test('mobile editor picker centers full width in portrait, keeps landscape ancho
     assert.match(baseCss, /#wbo-mp-pills\.is-expanded > \.wbo-pill:first-of-type\s*\{[\s\S]*?position:\s*static;/);
 
     assert.match(baseCss, /#wbo-mp-list > \.wbo-mp-bare-sec:first-child > \.wbo-mp-sec-body > \.wbo-mp-row:first-child,[\s\S]*?\.wbo-mp-sec > \.wbo-mp-sec-head \+ \.wbo-mp-sec-body > \.wbo-mp-row:first-child\s*\{\s*border-top:\s*none\s*!important;\s*\}/);
-    assert.match(baseCss, /\.wbo-mp-pills-row \.wbo-pills-rail:not\(\.is-expanded\):has\(> \.wbo-pill-expand-btn:not\(\[hidden\]\)\)\s*\{\s*gap:\s*8px;\s*\}/);
-    assert.match(baseCss, /\.wbo-mp-pills-row \.wbo-pills-rail:not\(\.is-expanded\):has\(> \.wbo-pill-expand-btn:not\(\[hidden\]\)\) > #wbo-mp-pills\s*\{[\s\S]*?padding-inline-end:\s*14px;[\s\S]*?mask-image:\s*linear-gradient\(to right, #000 0, #000 calc\(100% - 14px\), transparent 100%\);/);
+    assert.doesNotMatch(baseCss, /#wbo-mp-pills[\s\S]{0,120}mask-image:/);
 });

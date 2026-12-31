@@ -22,7 +22,7 @@ test('R16 D-4b: all self-owned button.wbo-tool-btn nodes carry data-wbo-surface=
             total++;
         }
     }
-    assert.equal(total, 18, 'Expected 15 manager + 3 settings button.wbo-tool-btn nodes');
+    assert.equal(total, 19, 'Expected 16 manager + 3 settings button.wbo-tool-btn nodes');
 });
 
 test('R16 D-4b: styles/95-ui-liquid.css gates button.wbo-tool-btn via zero-specificity :where([data-wbo-surface="mgr-tool-btn"]) and preserves exclusions', () => {

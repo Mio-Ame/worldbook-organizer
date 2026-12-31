@@ -121,7 +121,7 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
 
     // Main manager panel directly follows material preset (no redundant [data-wbo-manager-glass] gate); touch/no-blur/iOS keep 0.98
     assert.doesNotMatch(css95, /\.wbo-modal\.wbo-ui-liquid\.wbo-manager-modal:not\(\[data-wbo-manager-glass\]\)/);
-    assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*--wbo-liquid-shell-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\) 98%, transparent\)/);
+    assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*backdrop-filter:\s*none !important;/);
     assert.match(css96, /@supports \(-webkit-touch-callout: none\)[\s\S]*--weg-liq-shell-bg:\s*color-mix\(in srgb, var\(--weg-liq-canvas-base\) 98%, transparent\)/);
 
     // Pinned dark amber header tint capped at 8% (7%-9%) while outer group stays clean neutral

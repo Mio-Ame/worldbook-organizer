@@ -31,7 +31,7 @@ test('R18 polish #2: drilldown backbar [hidden] guard, external sibling mount, a
 test('R18 polish #3: entry-groups switch uses currentColor color-mix tracks and pure white thumb', () => {
     const nativeCss = fs.readFileSync('src/entry-groups/native-view.css', 'utf8');
     assert.ok(nativeCss.includes('color-mix(in srgb, currentColor 22%, transparent)'));
-    assert.ok(nativeCss.includes('color-mix(in srgb, currentColor 72%, transparent)'));
+    assert.ok(nativeCss.includes('var(--wbo-switch-on-bg, var(--weg-accent))'));
     assert.ok(nativeCss.includes('background: #ffffff;'));
     assert.equal(nativeCss.includes('#2f7d6e'), false);
     assert.equal(nativeCss.includes('#1c1e22'), false);
@@ -53,7 +53,7 @@ test('R18 polish #5 & #6: 6 settings tabs, mobile flex 1 0 auto, full-width 3-se
     assert.ok(settingsJs.includes("const SETTINGS_TAB_IDS = ['appearance', 'dropdown', 'groups', 'organize', 'data', 'advanced'];"));
     assert.ok(settingsJs.includes('wbo-setting-stack-row'));
     assert.ok(settingsJs.includes('wbo-mode-group wbo-seg-track wbo-seg-full'));
-    assert.equal((settingsJs.match(/data-rescue-state/g) || []).length >= 6, true);
+    assert.equal((settingsJs.match(/class="wbo-rescue-item"/g) || []).length, 6);
     assert.ok(settingsJs.includes("showToast('success', toastMsg)"));
     assert.ok(baseCss.includes('.wbo-rescue-title'));
     assert.ok(baseCss.includes('.wbo-rescue-desc'));

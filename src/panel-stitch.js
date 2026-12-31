@@ -43,6 +43,7 @@ import {
     openInlineTextPrompt,
     registerOpenPopover,
 } from './panel-window.js';
+import { openFavoriteLibraryModal } from './panel-favorite-library.js';
 import {
     createEmptyWorldbookDirect,
     extractWorldbookEntriesForStitchFromPayload,
@@ -310,7 +311,7 @@ export function openWorldbookStitchModal({
         rowActionMenu: null,
         paneToolbox: null, // 'left' | 'right' | null — phone-only compact pane toolbox
         compactFavMenuSide: null, // 'left' | 'right' | null — phone compact favorites group dropdown
-        chromeToolsMenu: false, // topbar 「工具 ▾」 body portal
+        chromeToolsMenu: false, // topbar 工具菜单 body portal
         replacePicker: null, // { targetScope: 'left'|'right'|'both', pairs: Array<{ find, replacement }>, scope: { content, title, keys }, caseSensitive, useRegex, selected:Set }
         syntaxPopoverSide: null, // 'left' | 'right' | null
         virtualTargets: new Map(), // `${kind}::${name}` -> { entries, groupConfig }（仅临时对比，不写盘）
@@ -6242,7 +6243,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ? `选择目标分组或新建分组，将所选 ${batchCount} 条收藏移入`
             : (batchCount > 1
                 ? `已将 ${batchCount} 条加入收藏，点选分组即可批量归类`
-                : '已加入收藏，不选则默认保留在「未分组」');
+                : '已加入条目收藏库（跨世界书复用）。不选分组则保存在「未分组」。');
         const renderPickerGroupPill = (gid, label, active) => `
             <button type="button" class="wbo-stitch-status-pill${active ? ' is-active' : ''}" data-fav-picker-group="${esc(gid)}">${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span></button>
         `;
@@ -6263,6 +6264,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <div class="wbo-stitch-fav-picker-new">
                         <input type="text" class="wbo-input wbo-stitch-filter-input" data-fav-picker-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
                         <button type="button" class="wbo-stitch-chip-btn is-primary" data-fav-picker-new-submit>新建并加入</button>
+                    </div>
+                    <div class="wbo-stitch-fav-picker-lib-row">
+                        <span class="wbo-subtle-tip">查看全部收藏并写入其他世界书</span>
+                        <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-open-library>打开条目收藏库</button>
                     </div>
                     ${isRemovable ? `
                         <div class="wbo-stitch-fav-picker-actions">
@@ -7699,6 +7704,10 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             },
         });
         pickerEl.querySelector('[data-fav-picker-done]')?.addEventListener('click', closeFavPickerDom);
+        pickerEl.querySelector('[data-fav-picker-open-library]')?.addEventListener('click', () => {
+            closeFavPickerDom();
+            openFavoriteLibraryModal({ stack: true });
+        });
         pickerEl.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
             if (!state.favPicker) return;
             const settings = getSettings();
@@ -8272,7 +8281,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             });
         };
 
-        // 0.4 顶栏聚合「工具 ▾」浮层（批量替换 / 体检 / 项目 + 遇重策略）
+        // 0.4 顶栏聚合工具菜单浮层（批量替换 / 体检 / 项目 + 遇重策略）
         if (state.chromeToolsMenu) {
             const toolsAnchor = root.querySelector('[data-stitch-tools-toggle]');
             if (!toolsAnchor) {

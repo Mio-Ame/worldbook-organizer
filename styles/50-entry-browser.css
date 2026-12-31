@@ -1312,6 +1312,25 @@
     flex-shrink: 0;
 }
 
+.wbo-setting-stack-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    font-size: 12.5px;
+}
+
+.wbo-setting-stack-row > .wbo-seg-track.wbo-seg-full {
+    width: 100%;
+    display: flex;
+}
+
+.wbo-setting-stack-row > .wbo-seg-track.wbo-seg-full > button {
+    flex: 1 1 0%;
+    min-width: 0;
+    justify-content: center;
+}
+
 
 .wbo-setting-subhead {
     min-width: 0 !important;
@@ -2716,10 +2735,6 @@
 }
 
 @media (pointer: coarse), (hover: none) {
-    .wbo-preview-group-pills {
-        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
-        mask-image: linear-gradient(90deg, #000 0%, #000 92%, transparent 100%);
-    }
     .wbo-preview-group-pills::-webkit-scrollbar {
         display: none;
         width: 0;

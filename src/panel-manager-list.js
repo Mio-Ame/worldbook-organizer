@@ -994,7 +994,7 @@ export function createManagerList(panel, {
         // WHY: A hidden toggle occupies no width; temporary positioning only adds style invalidations.
         const measureToggle = !toggle.hidden;
         if (measureToggle) toggle.style.position = 'absolute';
-        const canExpand = pills.clientWidth > 0 && pills.scrollWidth > pills.clientWidth;
+        const canExpand = pills.children.length > 1 && pills.clientWidth > 0 && pills.scrollWidth > pills.clientWidth;
         if (measureToggle) toggle.style.removeProperty('position');
         const expanded = canExpand && Boolean(preferExpanded);
 

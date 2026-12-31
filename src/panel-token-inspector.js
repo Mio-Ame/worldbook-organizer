@@ -289,8 +289,8 @@ export function openTokenInspectorModal(opts = {}) {
                     ${wboIcon('move-vertical', 12)}<span data-tok-sort-label>Token 降序</span>
                 </button>
                 <div class="wbo-tok-subrow">
-                    <label class="wbo-check-line wbo-tok-disabled-toggle">
-                        <input type="checkbox" data-tok-show-disabled>
+                    <label class="wbo-check-line wbo-switch-line wbo-tok-disabled-toggle">
+                        <input type="checkbox" class="wbo-switch-input" data-tok-show-disabled>
                         <span>显示已禁用条目</span>
                     </label>
                     <button type="button" class="wbo-btn wbo-tok-expand-all-btn" data-tok-expand-all>全部展开</button>

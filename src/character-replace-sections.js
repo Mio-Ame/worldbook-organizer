@@ -175,7 +175,7 @@ function comparisonControls(id, mode, highlight, { includeDual = true } = {}) {
         <div class="wbo-replace-view-switch" role="group" aria-label="开场白阅读视图">${modes.map(([value, label]) =>
             `<button type="button" data-compare-mode="${esc(id)}" data-mode="${value}" aria-pressed="${mode === value}">${label}</button>`
         ).join('')}</div>
-        ${mode === 'diff' ? '' : `<label class="wbo-replace-highlight-toggle"><input type="checkbox" data-compare-highlight="${esc(id)}"${highlight ? ' checked' : ''}>高亮差异</label>`}
+        ${mode === 'diff' ? '' : `<label class="wbo-replace-highlight-toggle"><input type="checkbox" class="wbo-switch-input" data-compare-highlight="${esc(id)}"${highlight ? ' checked' : ''}>高亮差异</label>`}
     </div>`;
 }
 

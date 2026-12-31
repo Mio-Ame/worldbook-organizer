@@ -561,9 +561,9 @@ test('database maintenance settings use player copy and advanced cards follow th
     assert.ok(dataStart > 0 && start > dataStart && end > start);
     const pane = settings.slice(start, end);
     const dataPane = settings.slice(dataStart, start);
-    const heads = [...pane.matchAll(/<div class="wbo-ai-section-head"><span>([^<]+)<\/span><\/div>/g)].map((match) => match[1]);
+    const heads = [...pane.matchAll(/(?:<div class="wbo-ai-section-head"><span>|<summary class="wbo-settings-collapse-summary"><span>)([^<]+)<\/span>/g)].map((match) => match[1]);
     assert.deepEqual(heads.slice(0, 3), ['宿主选书弹窗适配', '美化框下拉脚本适配', '下拉框美化酒馆脚本适配']);
-    const dataHeads = [...dataPane.matchAll(/<div class="wbo-ai-section-head"><span>([^<]+)<\/span><\/div>/g)].map((match) => match[1]);
+    const dataHeads = [...dataPane.matchAll(/(?:<div class="wbo-ai-section-head"><span>|<summary class="wbo-settings-collapse-summary"><span>)([^<]+)<\/span>/g)].map((match) => match[1]);
     assert.ok(dataHeads.includes('数据库维护'), 'database maintenance card lives in the data pane');
     assert.doesNotMatch(pane + dataPane, /第三方世界书工作台|第三方 DOM|第三方自建全局下拉/);
     assert.match(dataPane, /面向「龙血玄黄·数据库」玩家的维护工具，不使用数据库无需操作。/);

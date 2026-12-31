@@ -1185,7 +1185,7 @@ function ensureModalShell() {
 
             ${databaseRuntimeAvailable ? `<div class="weg-database-auto-control" id="weg-database-auto-control">
                 <label class="weg-database-auto-label">
-                    <input type="checkbox" id="weg-auto-database-grouping" />
+                    <input type="checkbox" class="wbo-switch-input" id="weg-auto-database-grouping" />
                     <span>自动整理数据库条目</span>
                 </label>
                 <span class="weg-database-auto-status" id="weg-database-auto-status" role="status">选择世界书后可开启</span>
@@ -1257,7 +1257,7 @@ function syncDatabaseAutoGroupingControl(backdrop) {
     control.className = 'weg-database-auto-control';
     control.id = 'weg-database-auto-control';
     control.innerHTML = `<label class="weg-database-auto-label">
-        <input type="checkbox" id="weg-auto-database-grouping" />
+        <input type="checkbox" class="wbo-switch-input" id="weg-auto-database-grouping" />
         <span>自动整理数据库条目</span>
     </label>
     <span class="weg-database-auto-status" id="weg-database-auto-status" role="status" hidden></span>`;
