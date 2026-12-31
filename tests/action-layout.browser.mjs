@@ -165,7 +165,7 @@ test('R46: actual manager, settings, organize, scan, grouping, dedup, compare an
         await cdp.clickSelector('[data-acc-toggle]');
         await audit('主面板条目展开', '.wbo-acc-editor-footer, .wbo-acc-toolbar-actions, .wbo-acc-more-actions', viewport);
         await cdp.clickSelector('#wbo-mgr-batch-btn');
-        await cdp.evalFn(() => [...document.querySelectorAll('[data-action="toggle-batch-item"]')].slice(0, 2).forEach(b => b.click()));
+        await cdp.evalFn(() => [...document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-main')].slice(0, 2).forEach(b => b.click()));
         await audit('主面板多选', '.wbo-batch-bar', viewport);
         await cdp.clickSelector('[data-action="create-group"]');
         await waitForCondition(cdp, () => !!document.querySelector('#wbo-save-group-btn'));

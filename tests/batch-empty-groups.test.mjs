@@ -193,13 +193,14 @@ test('batch mode: mixed selection of books and empty custom groups shows combine
         dispatchClick(overlay.querySelector('#wbo-mgr-batch-btn'));
 
         const emptyCheck = overlay.querySelector('.wbo-group[data-group-id="grp_empty"] .wbo-batch-group-check');
-        const bookCheck = overlay.querySelector('.wbo-book-row[data-book="StoryOne"] .wbo-batch-check');
+        const bookCheck = overlay.querySelector('.wbo-book-row[data-book="StoryOne"] .wbo-book-main');
         const countEl = overlay.querySelector('#wbo-batch-count');
         const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
         const moveBtn = overlay.querySelector('#wbo-batch-move-btn');
         const exportBtn = overlay.querySelector('#wbo-batch-export-btn');
 
-        toggleCheckbox(bookCheck, true);
+        dispatchClick(bookCheck);
+        assert.ok(bookCheck.closest('.wbo-book-row').classList.contains('is-batch-selected'));
         toggleCheckbox(emptyCheck, true);
 
         assert.equal(countEl.textContent, '已选 1 本 · 1 个空分组');

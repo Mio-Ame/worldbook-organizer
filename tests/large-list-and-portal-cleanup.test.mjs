@@ -230,7 +230,9 @@ test('800-row selection queue survives an immediate single deselect and pill swi
 test('manager single-row batch changes leave the active off-screen queue alive', () => {
     const manager = read('src/panel-manager.js');
     const quick = read('src/panel-quick-view.js');
-    const rowHandler = manager.slice(manager.indexOf("case 'toggle-batch-item':"), manager.indexOf("case 'toggle-pills-expand':"));
+    const start = manager.indexOf("if (_batchMode && (!action");
+    const rowHandler = manager.slice(start, manager.indexOf("const { settings, classification }", start));
+    assert.match(rowHandler, /is-batch-selected/);
     assert.doesNotMatch(rowHandler, /cancelBatchSelectionDomSync\(\)/);
     const comboChange = quick.slice(quick.indexOf("pickListEl?.addEventListener('change'"), quick.indexOf("toggleVisBtn?.addEventListener('click'"));
     assert.doesNotMatch(comboChange, /cancelPickCheckboxSync\(\)/);

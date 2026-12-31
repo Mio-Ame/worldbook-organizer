@@ -200,6 +200,7 @@ const {
     handleSaveAccordionEntry,
     measureGroupNavigation,
     navigateToGroup,
+    syncBatchMode,
     pruneSelectedUidsToVisible,
     rememberPresetSwitch,
     renderBodyAndFooterOnly,
@@ -1347,7 +1348,7 @@ function wireShellEvents(modal) {
     const setBatchMode = (active) => {
         _batchMode = active;
         _selectedUids.clear();
-        renderBodyAndFooterOnly();
+        syncBatchMode(modal);
     };
     modal.querySelector('.weg-batch-toggle')?.addEventListener('click', () => setBatchMode(!_batchMode));
 
@@ -1707,14 +1708,7 @@ function wireShellEvents(modal) {
             const uid = entryRow.getAttribute('data-weg-entry-row') || '';
             if (!uid) return;
             if (_batchMode) {
-                const selected = !_selectedUids.has(uid);
-                if (selected) _selectedUids.add(uid);
-                else _selectedUids.delete(uid);
-                entryRow.classList.toggle('is-selected', selected);
-                const countEl = footerEl?.querySelector('.weg-footer-status strong');
-                if (countEl) countEl.textContent = String(_selectedUids.size);
-                const moveBtn = footerEl?.querySelector('[data-weg-footer-action="batch-move"]');
-                if (moveBtn instanceof HTMLButtonElement) moveBtn.disabled = _selectedUids.size === 0;
+                toggleSelectedEntries([uid]);
                 return;
             }
             if (!target.closest('button, input, select, a, .weg-switch, .weg-more-btn, .weg-pin-btn')) {

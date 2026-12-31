@@ -219,12 +219,6 @@ export function createManagerList(panel, {
         `;
 
         const batchChecked = _batchSelected.has(book.realName);
-        const batchCheckHtml = panel.batchMode
-            ? `<input type="checkbox" class="wbo-batch-check" data-action="toggle-batch-item" value="${esc(book.realName)}"${batchChecked ? ' checked' : ''}>`
-            : '';
-
-        const mainAction = panel.batchMode ? 'toggle-batch-row' : 'toggle-book-preview';
-        const mainTitle = panel.batchMode ? '点击勾选或取消勾选' : '点击展开条目列表，可拖动调序或拖入分组';
         const shortcut = shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction)
             ? MANAGER_BOOK_SHORTCUTS[shortcutAction] : null;
         const globalShortcut = shortcutAction === 'toggle-global';
@@ -232,16 +226,15 @@ export function createManagerList(panel, {
         const shortcutPressed = globalShortcut ? ` aria-pressed="${isActive}"` : '';
         const shortcutClass = globalShortcut ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
         const shortcutContent = globalShortcut ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${shortcut?.icon}" aria-hidden="true"></i>`;
-        const shortcutHtml = shortcut && !panel.batchMode && !(globalShortcut && book.isInCharGroup)
+        const shortcutHtml = shortcut && !(globalShortcut && book.isInCharGroup)
             ? `<button type="button" class="${shortcutClass} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${shortcutAction}" title="${esc(shortcutLabel)}" aria-label="${esc(shortcutLabel)}"${shortcutPressed}${shortcutAction === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${shortcutContent}</button>`
             : '';
 
         return `
         <div class="wbo-book-item" data-book="${esc(book.realName)}">
             <div class="wbo-book-row${isActive && !book.isInCharGroup ? ' is-active' : ''}${isEditing ? ' is-editing' : ''}${panel.batchMode && batchChecked ? ' is-batch-selected' : ''}" data-book="${esc(book.realName)}">
-                <span class="wbo-drag-handle" title="${panel.batchMode ? '拖动移动当前项或全部已勾选项' : '拖动调序或移入分组'}"><i class="fa-solid fa-grip-vertical"></i></span>
-                ${batchCheckHtml}
-                <div role="button" tabindex="0" class="wbo-book-main" data-action="${mainAction}" title="${mainTitle}">
+                <span class="wbo-drag-handle" title="拖动调序或移动已勾选项"><i class="fa-solid fa-grip-vertical"></i></span>
+                <div role="button" tabindex="0" class="wbo-book-main" data-action="toggle-book-preview" title="点击展开条目列表，多选时勾选或取消勾选">
                     <i class="fa-solid fa-chevron-right wbo-book-chev"></i>
                     <span class="wbo-book-text-col">
                         <span class="wbo-book-title-line">
@@ -489,9 +482,7 @@ export function createManagerList(panel, {
         const groupCheckTitle = isEmptyCustomGroup
             ? '勾选或取消勾选此空分组（可批量解散）'
             : (groupCheckDisabled ? '当前分组暂无世界书' : '全选或取消全选本组世界书');
-        const batchGroupCheckHtml = panel.batchMode
-            ? `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check" data-action="toggle-batch-group" data-group-id="${esc(id)}"${isEmptyCustomGroup ? ' data-empty-custom-group="1"' : ''} title="${esc(groupCheckTitle)}"${groupCheckDisabled ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`
-            : '';
+        const batchGroupCheckHtml = `<input type="checkbox" class="wbo-batch-check wbo-batch-group-check"${panel.batchMode ? '' : ' hidden'} data-action="toggle-batch-group" data-group-id="${esc(id)}"${isEmptyCustomGroup ? ' data-empty-custom-group="1"' : ''} title="${esc(groupCheckTitle)}"${groupCheckDisabled ? ' disabled' : ''}${groupAllSelected ? ' checked' : ''}${groupPartialSelected ? ' data-batch-indeterminate="1"' : ''}>`;
 
         const showTitleDot = id !== SPECIAL_GROUPS.PINNED && !String(name || '').trim().startsWith('★');
         const titleDotHtml = showTitleDot ? '<span class="wbo-group-title-dot" aria-hidden="true"></span>' : '';
@@ -811,6 +802,13 @@ export function createManagerList(panel, {
         const ungroupBtn = overlay.querySelector('#wbo-batch-ungroup-btn');
         const exportBtn = overlay.querySelector('#wbo-batch-export-btn');
         const delBtn = overlay.querySelector('#wbo-batch-del-btn');
+        const list = overlay.querySelector('#wbo-mgr-groups-list');
+        if (list && list.classList.contains('is-batch-mode') !== panel.batchMode) {
+            list.classList.toggle('is-batch-mode', panel.batchMode);
+            if (!panel.batchMode) {
+                list.querySelectorAll('.is-batch-selected').forEach(row => row.classList.remove('is-batch-selected'));
+            }
+        }
         if (batchBtn) batchBtn.classList.toggle('is-active', panel.batchMode);
         if (batchBar instanceof HTMLElement) batchBar.hidden = !panel.batchMode;
         const count = _batchSelected.size;
@@ -836,6 +834,7 @@ export function createManagerList(panel, {
             for (const n of names) allVisibleNames.add(n);
             const grpCheck = groupEl.querySelector('.wbo-batch-group-check');
             if (grpCheck instanceof HTMLInputElement) {
+                grpCheck.hidden = !panel.batchMode;
                 if (_renderedEmptyCustomGroupIds.has(gid)) {
                     grpCheck.disabled = false;
                     grpCheck.checked = _batchSelectedEmptyGroups.has(gid);
@@ -888,6 +887,7 @@ export function createManagerList(panel, {
 
     /** Update the visible rows now, then yield between bounded off-screen batches. */
     function syncBatchSelectionDom(bookNames) {
+        const pending = Boolean(batchSelectionSyncFrame);
         cancelBatchSelectionDomSync();
         const gen = batchSelectionSyncGen;
         syncBatchBarUi();
@@ -912,7 +912,7 @@ export function createManagerList(panel, {
         const offscreenRows = [];
         const matchedRows = [];
         listEl.querySelectorAll('.wbo-book-row[data-book]').forEach((row) => {
-            if (targets.has(row.getAttribute('data-book') || '')) matchedRows.push(row);
+            if (pending || targets.has(row.getAttribute('data-book') || '')) matchedRows.push(row);
         });
         const useBinarySearch = matchedRows.length > 24
             && matchedRows[0].getBoundingClientRect().top < matchedRows[matchedRows.length - 1].getBoundingClientRect().top;
@@ -946,8 +946,6 @@ export function createManagerList(panel, {
             const name = row.getAttribute('data-book') || '';
             const checked = _batchSelected.has(name);
             row.classList.toggle('is-batch-selected', checked);
-            const checkbox = row.querySelector('.wbo-batch-check');
-            if (checkbox instanceof HTMLInputElement) checkbox.checked = checked;
         };
         visibleRows.forEach(applyRow);
         if (offscreenRows.length === 0 || typeof globalThis.requestAnimationFrame !== 'function') {
@@ -1145,7 +1143,7 @@ export function createManagerList(panel, {
     }
 
     function queueOptions(listEl) {
-        return { scrollHost: getManagerScrollHost(listEl), complete: panel.batchMode || Boolean(panel.searchQuery.trim()) };
+        return { scrollHost: getManagerScrollHost(listEl), complete: Boolean(panel.searchQuery.trim()) };
     }
 
     function scheduleDeferredGroupMaterialization(listEl) {
@@ -1240,7 +1238,6 @@ export function createManagerList(panel, {
         // Read LIVE collapse & hidden-group state from `settings` (never stale cached `classification`!)
         const structSig = JSON.stringify([
             q,
-            panel.batchMode,
             currentEditor || '',
             activeGlobalKey,
             getCurrentCharacterAvatar() || '',
@@ -1497,7 +1494,7 @@ export function createManagerList(panel, {
                 keepRows.set(body.parentElement.dataset.groupId, body.childElementCount);
             }
         }
-        const deferAllowed = !q && !panel.batchMode && prevScroll === 0;
+        const deferAllowed = !q && prevScroll === 0;
         const sections = renderSpecs.map((spec) => {
             if (spec.type === 'raw') return spec.html;
             const bnd = spec.isMovable ? boundsMap.get(spec.id) : null;

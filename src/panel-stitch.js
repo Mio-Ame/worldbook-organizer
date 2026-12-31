@@ -6254,7 +6254,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 <span class="wbo-stitch-sheet-handle" aria-hidden="true"></span>
                 <div class="wbo-stitch-fav-picker-head">
                     <span class="wbo-stitch-fav-picker-title">${esc(pickerTitle)}</span>
-                    <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-done>完成</button>
+                    <button type="button" class="wbo-stitch-chip-btn" data-fav-picker-done>关闭</button>
                 </div>
                 <div class="wbo-stitch-fav-picker-sub">${esc(pickerSub)}</div>
                 <div class="wbo-stitch-fav-picker-groups" data-fav-picker-groups>

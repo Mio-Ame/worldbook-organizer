@@ -110,10 +110,18 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             await waitForCondition(cdp, () => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length === 40);
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length), 0);
             assert.ok((await cdp.clickSelector('#wbo-mgr-pills [data-group-id="__default__"]')).hit);
-            assert.ok((await cdp.clickSelector('.wbo-manager-modal [data-action="toggle-batch-mode"]')).hit);
-            assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length), names.length);
-            assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length), 0);
-            assert.ok((await cdp.clickSelector('.wbo-manager-modal [data-action="toggle-batch-mode"]')).hit);
+            const state = await cdp.evalFn(() => {
+                const list = document.querySelector('#wbo-mgr-groups-list');
+                const before = list.querySelectorAll('.wbo-book-row').length;
+                const pending = list.querySelectorAll('[data-wbo-defer-group]').length;
+                document.querySelector('#wbo-mgr-batch-btn').click();
+                const unchanged = list.querySelectorAll('.wbo-book-row').length === before
+                    && list.querySelectorAll('[data-wbo-defer-group]').length === pending;
+                const active = list.classList.contains('is-batch-mode');
+                document.querySelector('.wbo-batch-done-btn').click();
+                return [unchanged, active, list.classList.contains('is-batch-mode')];
+            });
+            assert.deepEqual(state, [true, true, false]);
             await cdp.typeInto('#wbo-mgr-search-input', 'budget-book-budget-2-39');
             await waitForCondition(cdp, () => document.querySelectorAll('#wbo-mgr-groups-list .wbo-book-row').length === 1);
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('#wbo-mgr-groups-list [data-wbo-defer-group]').length), 0);

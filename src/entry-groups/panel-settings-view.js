@@ -325,7 +325,7 @@ export function createSettingsView(panel, {
                     </section>
                 </div>
                 <div class="weg-submodal-footer">
-                    <button type="button" class="weg-btn weg-btn-primary" data-weg-sub-close="1">完成</button>
+                    <button type="button" class="weg-btn weg-btn-primary" data-weg-sub-close="1">关闭</button>
                 </div>
             </div>
         `;

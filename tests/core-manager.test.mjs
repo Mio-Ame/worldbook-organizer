@@ -810,9 +810,8 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         assert.equal(settings.charBookOverrides['主书F'], 'exclude_from_char');
 
         dom.doc.getElementById('wbo-mgr-batch-btn').click();
-        const embCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="旧内嵌F"] .wbo-batch-check');
+        const embCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="旧内嵌F"] .wbo-book-main');
         assert.ok(embCheck);
-        embCheck.checked = true;
         embCheck.click();
         dom.doc.querySelector('[data-action="batch-ungroup"]').click();
         await new Promise((r) => prevSetTimeout(r, 20));
@@ -820,9 +819,8 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         assert.equal(settings.charBookOverrides['旧内嵌F'], 'exclude_from_char', 'batch-ungroup must keep exclude_from_char on embedded book');
         assert.equal(dom.doc.getElementById('wbo-mgr-scan-prompt').hidden, true);
 
-        const realCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="主书F"] .wbo-batch-check');
+        const realCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="主书F"] .wbo-book-main');
         assert.ok(realCheck);
-        realCheck.checked = true;
         realCheck.click();
         dom.doc.querySelector('[data-action="batch-ungroup"]').click();
         await new Promise((r) => prevSetTimeout(r, 20));
@@ -830,9 +828,8 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         assert.deepEqual(toasts.at(-1), ['success', '已解除 1 本世界书的分组'], 'must not emit false 原本就未分组 toast when exclude_from_char was cleared');
 
         // 5. batch-ungroup on already-ungrouped excluded embedded book preserves exclude_from_char and emits info toast
-        const embUngroupedCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="旧内嵌F"] .wbo-batch-check');
+        const embUngroupedCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="旧内嵌F"] .wbo-book-main');
         assert.ok(embUngroupedCheck);
-        embUngroupedCheck.checked = true;
         embUngroupedCheck.click();
         dom.doc.querySelector('[data-action="batch-ungroup"]').click();
         await new Promise((r) => prevSetTimeout(r, 20));

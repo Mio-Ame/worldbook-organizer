@@ -115,13 +115,49 @@ for (const total of [141, 4466]) {
         assert.ok(folds.every(f => f.frame < 50));
         assert.ok(folds.filter(f => !f.expanded).every(f => f.sync < 10));
         await capped();
-        await cdp.clickSelector('#wbo-mgr-batch-btn');
+        const mode = await cdp.evalFn(() => {
+            const list = document.querySelector('#wbo-mgr-groups-list');
+            const group = list.querySelector('.wbo-group[data-group-id="large"]');
+            const initial = list.querySelectorAll('*').length;
+            const observer = new MutationObserver(() => {});
+            observer.observe(list, {childList:true, subtree:true});
+            const start = performance.now();
+            document.querySelector('#wbo-mgr-batch-btn').click();
+            const elapsed = performance.now() - start;
+            const delta = list.querySelectorAll('*').length - initial;
+            const writes = observer.takeRecords().length;
+            observer.disconnect();
+            group.querySelector('.wbo-batch-group-check').click();
+            return { delta, elapsed, writes, rows: group.querySelectorAll('.wbo-book-row').length,
+                checked: group.querySelector('.wbo-batch-group-check').checked,
+                inputs: list.querySelectorAll('.wbo-book-row .wbo-batch-check').length };
+        });
+        t.diagnostic(JSON.stringify({ total, mode }));
+        assert.deepEqual({...mode, elapsed:0}, {delta:0,elapsed:0,writes:0,rows:120,checked:true,inputs:0});
+        await cdp.evalFn(() => {
+            const list = document.querySelector('#wbo-mgr-groups-list');
+            list.scrollTop = list.scrollHeight;
+        });
         await allRows();
+        const selected = () => cdp.evalFn(() => document.querySelectorAll('.wbo-group[data-group-id="large"] .wbo-book-row.is-batch-selected').length);
+        assert.equal(await selected(), size);
+        await cdp.evalFn(() => document.querySelector('.wbo-group[data-group-id="large"] .wbo-batch-group-check').click());
+        await waitForCondition(cdp, () => !document.querySelector('.wbo-book-row.is-batch-selected'));
         await cdp.clickSelector('#wbo-batch-toggle-all');
         await waitForCondition(cdp, () => {
             const group = document.querySelector('.wbo-group[data-group-id="large"]');
-            return group.querySelectorAll('.wbo-book-row .wbo-batch-check:checked').length === Number(group.dataset.bookCount);
+            return group.querySelectorAll('.wbo-book-row.is-batch-selected').length === Number(group.dataset.bookCount);
         });
+        const exit = await cdp.evalFn(() => {
+            const list = document.querySelector('#wbo-mgr-groups-list');
+            const observer = new MutationObserver(() => {});
+            observer.observe(list, {childList:true, subtree:true});
+            document.querySelector('.wbo-batch-done-btn').click();
+            const writes = observer.takeRecords().length;
+            observer.disconnect();
+            return [writes, list.querySelectorAll('.is-batch-selected, .wbo-batch-group-check:checked, .wbo-batch-group-check:indeterminate').length];
+        });
+        assert.deepEqual(exit,[0,0]);
         assert.equal(await close(), 0);
         const before = await listenerCount();
         for (let i = 0; i < 3; i++) {

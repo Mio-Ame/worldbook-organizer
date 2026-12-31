@@ -365,19 +365,21 @@ export function createEntryView(panel, {
         const changed = new Set(uids.map(String));
         const settings = getSettings();
         const bookCfg = panel.currentBook ? getBookConfigMutable(settings, panel.currentBook) : normalizeBookConfig(null);
-        const visibleUidSet = getFilteredVisibleEntryUidSet(bookCfg);
+        const counts = new Map();
+        for (const uid of getFilteredVisibleEntryUidSet(bookCfg)) {
+            const gid = bookCfg.assignments[uid] || SPECIAL_GROUP_UNGROUPED;
+            if (!counts.has(gid)) counts.set(gid, { total: 0, selected: 0 });
+            const group = counts.get(gid);
+            group.total++;
+            if (_selectedUids.has(uid)) group.selected++;
+        }
         const isFiltering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
         const applyEntryRow = (row) => {
             if (!(row instanceof HTMLElement)) return;
             const uid = row.getAttribute('data-weg-entry-row') || '';
             if (changed.size > 0 && !changed.has(String(uid))) return;
             const selected = _selectedUids.has(String(uid));
-            row.classList.toggle('is-selected', selected);
-            const check = row.querySelector('.weg-entry-main .weg-checkbox');
-            if (check instanceof HTMLElement) {
-                check.classList.toggle('is-checked', selected);
-                check.textContent = selected ? '✓' : '';
-            }
+            row.classList.toggle('is-batch-selected', selected);
         };
         const rows = backdrop.querySelectorAll('.weg-entry-row[data-weg-entry-row]');
         if (changed.size > 0) {
@@ -391,10 +393,9 @@ export function createEntryView(panel, {
         backdrop.querySelectorAll('.weg-group-card[data-weg-group-card]').forEach((card) => {
             if (!(card instanceof HTMLElement)) return;
             const gid = card.getAttribute('data-weg-group-card') || '';
-            const uidsInGroup = getGroupEntryUids(bookCfg, gid).filter((uid) => visibleUidSet.has(uid));
-            const selectedCount = uidsInGroup.filter((uid) => _selectedUids.has(uid)).length;
-            const allSelected = selectedCount > 0 && selectedCount === uidsInGroup.length;
-            const mixed = selectedCount > 0 && selectedCount < uidsInGroup.length;
+            const count = counts.get(gid);
+            const allSelected = Boolean(count && count.selected === count.total);
+            const mixed = Boolean(count?.selected && !allSelected);
             const batchCheck = card.querySelector('[data-weg-group-batch]');
             if (batchCheck instanceof HTMLInputElement) {
                 batchCheck.checked = allSelected;
@@ -421,11 +422,8 @@ export function createEntryView(panel, {
             if (allSelected) _selectedUids.delete(uid);
             else _selectedUids.add(uid);
         }
-        if (!wasBatchMode) {
-            renderBodyAndFooterOnly();
-            return;
-        }
         const backdrop = typeof document !== 'undefined' ? document.getElementById(MODAL_BACKDROP_ID) : null;
+        if (!wasBatchMode && backdrop) syncBatchMode(backdrop);
         syncBatchSelectionUiInPlace(backdrop, uids);
     }
 
@@ -927,9 +925,9 @@ export function createEntryView(panel, {
                     const batchScopeCount = batchScopeEntries.length;
                     const selectedCount = panel.batchMode ? batchScopeEntries.filter((entry) => _selectedUids.has(entry.uid)).length : 0;
                     const allSelected = selectedCount > 0 && selectedCount === batchScopeCount;
-                    const batchCheckHtml = panel.batchMode ? `<input type="checkbox" class="weg-group-batch-check"
+                    const batchCheckHtml = `<input type="checkbox" class="weg-group-batch-check"${panel.batchMode ? '' : ' hidden'}
                     data-weg-group-batch="${esc(sec.id)}" aria-label="${allSelected ? '取消全选' : '全选'} ${esc(sec.name)}的${isFiltering ? '可见' : '全部'}条目"
-                    ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${batchScopeCount === 0 ? 'disabled' : ''}>` : '';
+                    ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${batchScopeCount === 0 ? 'disabled' : ''}>`;
                     sectionsHtml.push(`
                     <section class="weg-group-card${sec.mode === GROUP_MODES.IF_LINE && sec.enabledCount > 0 ? ' is-active-if' : ''}${sec.pinned ? ' is-pinned' : ''}${sec.effectiveCollapsed ? ' is-collapsed' : ''}" data-weg-group-card="${esc(sec.id)}">
                         <div class="weg-group-header"${sec.canCollapse ? ` data-weg-group-header="${esc(sec.id)}"` : ''}>
@@ -1020,6 +1018,32 @@ export function createEntryView(panel, {
         renderGroupNavigation(navigationSections);
         bodyEl.scrollTop = prevScrollTop;
 
+        syncCollapseAll(backdrop, collapseTargets);
+        renderBatchFooter(backdrop, bodyEl, footerEl, bookCfg, visibleSelectableCount, hasActiveFilter);
+        syncEntryPage(backdrop.querySelector('.weg-modal'));
+    }
+
+    function syncBatchMode(backdrop) {
+        const bodyEl = backdrop.querySelector('#weg-body');
+        const footerEl = backdrop.querySelector('#weg-footer');
+        if (!bodyEl || !footerEl) return;
+        // WHY: Switching mode must preserve mounted editors, drafts and scroll position.
+        if (!panel.batchMode) {
+            bodyEl.querySelectorAll('.is-batch-selected').forEach(row => row.classList.remove('is-batch-selected'));
+        }
+        for (const check of bodyEl.querySelectorAll('[data-weg-group-batch]')) {
+            check.hidden = !panel.batchMode;
+            check.checked = check.indeterminate = false;
+            check.removeAttribute('data-weg-group-mixed');
+            if (!panel.batchMode) check.setAttribute('aria-label', check.getAttribute('aria-label').replace(/^取消全选/, '全选'));
+        }
+        const cfg = panel.currentBook ? getBookConfigMutable(getSettings(), panel.currentBook) : normalizeBookConfig(null);
+        renderBatchFooter(backdrop, bodyEl, footerEl, cfg, panel.batchMode ? getFilteredVisibleEntryUidSet(cfg).size : 0,
+            Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all');
+    }
+
+    function renderBatchFooter(backdrop, bodyEl, footerEl, bookCfg, visibleSelectableCount, hasActiveFilter) {
+        bodyEl.classList.toggle('is-batch-mode', panel.batchMode);
         const undoCount = getUndoCount(panel.currentBook);
         const undoHtml = `<button type="button" class="weg-btn weg-undo-btn" data-weg-footer-action="undo" data-undo-count="${undoCount}" ${undoCount === 0 ? 'hidden' : ''} ${panel.writingToggle || panel.loadingBook ? 'disabled' : ''}>${UNDO_SVG}<span>${getUndoLabel(panel.currentBook)}</span></button>`;
         const batchToggle = backdrop.querySelector('.weg-batch-toggle');
@@ -1027,15 +1051,13 @@ export function createEntryView(panel, {
             batchToggle.disabled = panel.loadedSummaries.length === 0 || panel.loadingBook;
             batchToggle.setAttribute('aria-pressed', String(panel.batchMode));
         }
-        syncCollapseAll(backdrop, collapseTargets);
-
         if (panel.batchMode) {
             footerEl.innerHTML = `
             <div class="weg-footer-status-wrap"><div class="weg-footer-status">已选 <strong>${_selectedUids.size}</strong> 条</div>${undoHtml}</div>
             <div class="weg-footer-buttons">
                 <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="select-visible">${hasActiveFilter ? '全选筛选' : '全选列表'} (${visibleSelectableCount})</button>
                 <button type="button" class="weg-btn weg-btn-primary" data-weg-footer-action="batch-move" ${_selectedUids.size === 0 ? 'disabled' : ''}>移入分组…</button>
-                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="exit-batch">完成</button>
+                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="exit-batch">退出多选</button>
             </div>
         `;
         } else {
@@ -1050,12 +1072,10 @@ export function createEntryView(panel, {
             <div class="weg-footer-status-wrap"><div class="weg-footer-status">${esc(statusText)}</div>${undoHtml}</div>
         `;
         }
-        syncEntryPage(backdrop.querySelector('.weg-modal'));
     }
 
     function buildEntryRowInnerHtml(entry, isPinned = false) {
         const isEnabled = !entry.disabled;
-        const isSelected = _selectedUids.has(entry.uid);
         const hasAgentMeta = hasAgentWorldbookMeta(entry);
         const displayTitle = hasAgentMeta
             ? (stripAgentWorldbookMeta(entry.title) || entry.title)
@@ -1095,14 +1115,9 @@ export function createEntryView(panel, {
         const keysPreview = entry.keys.length > 0 ? `触发词：${entry.keys.join('、')}` : '无触发词';
         const rowTooltip = `[#${entry.uid}] ${displayTitle}\n${keysPreview}`;
 
-        const batchCheckboxHtml = panel.batchMode
-            ? `<span class="weg-checkbox${isSelected ? ' is-checked' : ''}" aria-hidden="true">${isSelected ? '✓' : ''}</span>`
-            : '';
-
         return `
         <div class="weg-entry-main" title="${esc(rowTooltip)}">
-            ${batchCheckboxHtml}
-            ${!panel.batchMode && !panel.searchQuery.trim() && panel.statusFilter === 'all'
+            ${!panel.searchQuery.trim() && panel.statusFilter === 'all'
                     ? '<span class="weg-entry-drag" data-weg-entry-drag title="拖动调整组内顺序"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>' : ''}
             <span class="weg-strategy-dot ${dotClass}" title="${esc(dotTitle)}"></span>
             <span class="weg-entry-uid" title="#${esc(entry.uid)}" hidden aria-hidden="true">#${esc(entry.uid)}</span>
@@ -1149,7 +1164,7 @@ export function createEntryView(panel, {
 
         return `
         <div class="weg-entry-item" data-weg-entry-item="${esc(entry.uid)}">
-            <div class="weg-entry-row${isEnabled ? '' : ' is-disabled'}${isPinned ? ' is-pinned' : ''}${isExpanded ? ' is-expanded' : ''}${panel.batchMode ? ' is-batch' : ''}${isSelected ? ' is-selected' : ''}" data-weg-entry-row="${esc(entry.uid)}">
+            <div class="weg-entry-row${isEnabled ? '' : ' is-disabled'}${isPinned ? ' is-pinned' : ''}${isExpanded ? ' is-expanded' : ''}${panel.batchMode && isSelected ? ' is-batch-selected' : ''}" data-weg-entry-row="${esc(entry.uid)}">
                 ${buildEntryRowInnerHtml(entry, isPinned)}
             </div>
             <div class="weg-acc-slot" data-weg-acc-slot="${esc(entry.uid)}"></div>
@@ -2305,6 +2320,7 @@ export function createEntryView(panel, {
         requestCollapseAccordionEditor,
         requestLocateFromAccordion,
         syncEntryPage,
+        syncBatchMode,
         toggleAccordionEditor,
         toggleGroupCollapse,
         toggleSelectAllVisibleEntries,

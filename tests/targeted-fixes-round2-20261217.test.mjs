@@ -79,8 +79,8 @@ test('entry-groups group batch checkbox only selects entries visible under the c
         const alphaRow = backdrop.querySelector('.weg-entry-row[data-weg-entry-row="0"]');
         const betaRow = backdrop.querySelector('.weg-entry-row[data-weg-entry-row="1"]');
         assert.ok(alphaRow && betaRow, 'clearing search reveals both entries');
-        assert.equal(alphaRow.classList.contains('is-selected'), true);
-        assert.equal(betaRow.classList.contains('is-selected'), false, 'filtered-out Beta must not be selected by the group checkbox');
+        assert.equal(alphaRow.classList.contains('is-batch-selected'), true);
+        assert.equal(betaRow.classList.contains('is-batch-selected'), false, 'filtered-out Beta must not be selected by the group checkbox');
         assert.equal(footerCount(), '1', 'only the visible Alpha entry is selected');
     } finally {
         egPanel.teardownPanels();

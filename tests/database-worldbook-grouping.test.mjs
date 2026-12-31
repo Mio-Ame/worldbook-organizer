@@ -234,7 +234,7 @@ test('created-book dialog shows the book name, copy button and database guidance
         const copyBtn = modal.querySelector('[data-db-memory-copy-name]');
         assert.equal(copyBtn?.textContent.trim(), '复制书名');
         const footerButtons = [...modal.querySelectorAll('.wbo-db-memory-footer > .wbo-btn')];
-        assert.deepEqual(footerButtons.map((button) => button.textContent.trim()), ['撤销创建', '复制书名', '完成']);
+        assert.deepEqual(footerButtons.map((button) => button.textContent.trim()), ['撤销创建', '复制书名', '关闭']);
         assert.equal(footerButtons[0].classList.contains('wbo-btn-danger-ghost'), true);
         assert.equal(footerButtons[1].classList.contains('wbo-btn-primary'), false);
         assert.equal(footerButtons[2].classList.contains('wbo-btn-primary'), true);

@@ -31,7 +31,7 @@ test('batch import and Token occupancy stay available from the tools menu, and b
     const positions = orderedIds.map((id) => actions.indexOf(id));
     assert.ok(positions.every((position) => position >= 0));
     assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
-    assert.match(source, /wbo-batch-top-actions[\s\S]*?全选 \(0\)[\s\S]*?完成/);
+    assert.match(source, /wbo-batch-top-actions[\s\S]*?全选 \(0\)[\s\S]*?退出多选/);
     const style = read('styles/20-manager-lists.css');
     assert.match(style, /\.wbo-manager-modal \.wbo-batch-bar-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(style, /\.wbo-manager-modal \.wbo-batch-bar\.has-pair-actions \.wbo-batch-bar-actions\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);

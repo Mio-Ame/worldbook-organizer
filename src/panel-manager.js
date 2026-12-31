@@ -763,7 +763,7 @@ function openManagerModal() {
                 <span class="wbo-batch-count" id="wbo-batch-count">已选 0 本</span>
                 <div class="wbo-batch-top-actions">
                     <button type="button" class="wbo-link-btn" id="wbo-batch-toggle-all" data-action="batch-toggle-visible">全选 (0)</button>
-                    <button type="button" class="wbo-link-btn wbo-batch-done-btn" data-action="toggle-batch-mode">完成</button>
+                    <button type="button" class="wbo-link-btn wbo-batch-done-btn" data-action="toggle-batch-mode">退出多选</button>
                 </div>
             </div>
             <div class="wbo-batch-bar-actions">
@@ -1399,7 +1399,7 @@ function openManagerModal() {
             const grpBtn = target.closest('.wbo-group-toggle[data-action="toggle-group-collapse"]');
             if (grpBtn) return { kind: 'group', el: grpBtn };
             const bookBtn = target.closest('.wbo-book-main[data-action="toggle-book-preview"]');
-            if (bookBtn) return { kind: 'accordion', el: bookBtn };
+            if (bookBtn && !_batchMode) return { kind: 'accordion', el: bookBtn };
             return null;
         },
         readDomState: readManagerFoldState,
@@ -1426,10 +1426,21 @@ function openManagerModal() {
     });
 
     modal.addEventListener('click', async (ev) => {
-        const target = ev.target instanceof Element ? ev.target.closest('[data-action]') : null;
+        const hit = ev.target instanceof Element ? ev.target : null;
+        const target = hit?.closest('[data-action]') || (_batchMode && hit?.closest('.wbo-book-row'));
         if (!target || !_callbacks) return;
 
         const action = target.getAttribute('data-action');
+        if (_batchMode && (!action || action === 'toggle-book-preview' || action === 'book-shortcut')) {
+            const row = target.closest('.wbo-book-row');
+            const name = row?.getAttribute('data-book');
+            if (!name) return;
+            if (_batchSelected.has(name)) _batchSelected.delete(name);
+            else _batchSelected.add(name);
+            row.classList.toggle('is-batch-selected', _batchSelected.has(name));
+            syncBatchBarUi();
+            return;
+        }
         const { settings, classification } = _callbacks.getState();
 
         if ((target.closest('#wbo-mgr-floating-tools') || target.closest('#wbo-mgr-tools-menu.is-floating-portal')) && [
@@ -1452,9 +1463,7 @@ function openManagerModal() {
                 if (!_batchMode) {
                     cancelBatchSelectionDomSync();
                     _batchMode = true;
-                    _lastModalListSig = null;
                     syncBatchBarUi();
-                    renderManagerGroupsListOnly();
                 }
                 const batchBar = modal.querySelector('#wbo-batch-bar');
                 const exportBtn = modal.querySelector('#wbo-batch-export-btn');
@@ -1667,9 +1676,8 @@ function openManagerModal() {
                     _batchSelected.clear();
                     _batchSelectedEmptyGroups.clear();
                 }
-                _lastModalListSig = null;
+                // WHY: Keep live previews and the deferred row queue intact across multi-select.
                 syncBatchBarUi();
-                renderManagerGroupsListOnly();
                 break;
             }
             case 'toggle-batch-group': {
@@ -1693,25 +1701,6 @@ function openManagerModal() {
                     else _batchSelected.delete(n);
                 }
                 syncBatchSelectionDom(names);
-                break;
-            }
-            case 'toggle-batch-item':
-            case 'toggle-batch-row': {
-                const row = target.closest('.wbo-book-row');
-                const bookName = row?.getAttribute('data-book');
-                if (!bookName) return;
-                const cb = row.querySelector('.wbo-batch-check');
-                let nextChecked;
-                if (action === 'toggle-batch-item' && cb instanceof HTMLInputElement) {
-                    nextChecked = cb.checked;
-                } else {
-                    nextChecked = !_batchSelected.has(bookName);
-                    if (cb instanceof HTMLInputElement) cb.checked = nextChecked;
-                }
-                if (nextChecked) _batchSelected.add(bookName);
-                else _batchSelected.delete(bookName);
-                row.classList.toggle('is-batch-selected', nextChecked);
-                syncBatchBarUi();
                 break;
             }
             case 'toggle-pills-expand': {

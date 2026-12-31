@@ -1987,7 +1987,7 @@ export function mountEntryAccordion(
             pop.innerHTML = `
                 <div class="wbo-stitch-fav-picker-head">
                     <span class="wbo-stitch-fav-picker-title">归入分组</span>
-                    <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>完成</button>
+                    <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>关闭</button>
                 </div>
                 <div class="wbo-stitch-fav-picker-sub">已加入收藏，不选则默认保留在「未分组」</div>
                 <div class="wbo-stitch-fav-picker-groups">

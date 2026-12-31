@@ -52,6 +52,25 @@ test('R16 entry grouping keeps one option and protects a dirty book across cance
         input.dispatchEvent(new Event('input',{bubbles:true}));
     });
     await waitForCondition(cdp,()=>!!document.querySelector('[data-weg-acc-field="status"].is-dirty'));
+    const mode = await cdp.evalFn(() => {
+        const list = document.querySelector('#weg-body');
+        const row = list.querySelector('[data-weg-entry-row="0"]');
+        const editor = document.querySelector('[data-weg-acc-field="comment"]');
+        const observer = new MutationObserver(() => {});
+        observer.observe(list, { childList:true, subtree:true });
+        const start = performance.now();
+        document.querySelector('.weg-batch-toggle').click();
+        const elapsed = performance.now() - start;
+        row.querySelector('.weg-entry-main').click();
+        const selected = list.classList.contains('is-batch-mode') && row.classList.contains('is-batch-selected');
+        document.querySelector('[data-weg-footer-action="exit-batch"]').click();
+        const writes = observer.takeRecords().length;
+        observer.disconnect();
+        return { elapsed, writes, selected, kept:editor.isConnected && editor.value === '草稿',
+            stale:list.querySelectorAll('.is-batch-selected, .weg-checkbox, [data-weg-group-batch]:checked, [data-weg-group-batch]:indeterminate').length };
+    });
+    t.diagnostic(JSON.stringify(mode));
+    assert.deepEqual({...mode,elapsed:0},{elapsed:0,writes:0,selected:true,kept:true,stale:0});
     await pick();
     await check(books[0]);
     await cdp.clickSelector('#weg-discard-stay-btn');

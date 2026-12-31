@@ -944,7 +944,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
         <div class="wbo-modal-footer wbo-db-memory-footer">
             <button type="button" class="wbo-btn wbo-btn-danger-ghost wbo-db-memory-undo" data-db-memory-undo>撤销创建</button>
             <button type="button" class="wbo-btn wbo-db-memory-copy" data-db-memory-copy-name>复制书名</button>
-            <button type="button" class="wbo-btn wbo-btn-primary wbo-db-memory-done" data-db-memory-done>完成</button>
+            <button type="button" class="wbo-btn wbo-btn-primary wbo-db-memory-done" data-db-memory-done>关闭</button>
         </div>
     `, {
         stack: true, small: true, autoHeight: true, windowClass: 'wbo-db-memory-created-modal',
