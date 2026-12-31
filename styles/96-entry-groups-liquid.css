@@ -533,7 +533,7 @@
     background-color: var(--wbo-check-ink, #f6f4ef) !important;
 }
 
-.weg-modal.weg-ui-liquid .weg-entry-row:is(.is-batch-selected, :has(input[type="checkbox"]:checked)) {
+.weg-modal.weg-ui-liquid .weg-entry-row.is-batch-selected {
     background: linear-gradient(
         color-mix(in srgb, var(--weg-liq-accent) 8%, transparent),
         color-mix(in srgb, var(--weg-liq-accent) 8%, transparent)

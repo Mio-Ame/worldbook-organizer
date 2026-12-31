@@ -959,16 +959,15 @@
 }
 
 @media (min-width: 1100px) {
-    #WorldInfo :is(.flex-container, .range-block):has(> #world_info_pagination #weg-native-entry-controls),
-    #WorldInfo div:has(> #world_info_search):has(> #world_info_pagination #weg-native-entry-controls) {
+    #WorldInfo .weg-search-with-controls {
         flex-wrap: nowrap;
         align-items: center;
         gap: 4px;
         column-gap: 4px;
     }
 
-    #WorldInfo :has(#weg-native-entry-controls) #world_info_search,
-    #WorldInfo .flex-container.alignitemscenter:has(#weg-native-entry-controls) > #world_info_search {
+    #WorldInfo .weg-search-with-controls #world_info_search,
+    #WorldInfo .weg-search-with-controls > #world_info_search {
         flex: 1 1 56px !important;
         width: auto !important;
         inline-size: auto !important;

@@ -137,7 +137,7 @@ test('desktop native WorldInfo toolbar prevents pagination compression and keeps
     const rowBlockMatch = nativeCss.match(/@media \(min-width: 1100px\) \{([\s\S]*?)\n\}/);
     assert.ok(rowBlockMatch, 'wide desktop single-row media query exists');
     const rowBlock = rowBlockMatch[1];
-    assert.match(rowBlock, /:has\(> #world_info_pagination #weg-native-entry-controls\)/, 'scoped strictly when grouping controls exist');
+    assert.match(rowBlock, /#WorldInfo\s+\.weg-search-with-controls\s*\{/, 'scoped strictly via .weg-search-with-controls semantic class');
     assert.match(rowBlock, /flex-wrap:\s*nowrap;/, 'prevents premature row wrapping when viewport fits');
     assert.match(
         rowBlock,
