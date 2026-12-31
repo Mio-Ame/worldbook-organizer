@@ -184,8 +184,8 @@
 }
 
 .wbo-channel-bar > .wbo-select {
-    flex: 1 1 150px;
-    min-width: 120px;
+    flex: 1 1 0%;
+    min-width: 0;
 }
 
 .wbo-api-model-row {
@@ -195,7 +195,7 @@
 }
 
 .wbo-api-model-row > .wbo-input {
-    flex: 1;
+    flex: 1 1 0%;
     min-width: 0;
 }
 

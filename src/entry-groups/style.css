@@ -398,7 +398,7 @@
 .weg-preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .weg-preset-actions .weg-input { flex: 1 1 140px; width: 0; min-width: 0; font-size: 13px; height: 32px; }
 .weg-preset-actions .weg-btn, .weg-preset-row .weg-btn, .weg-preset-undo { height: 32px; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
-.weg-preset-undo svg { width: 15px; height: 15px; }
+.weg-preset-undo svg { width: 16px; height: 16px; }
 .weg-preset-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--weg-border); }
 .weg-preset-list { margin-top: 12px; }
 .weg-preset-row-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -535,9 +535,8 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    width: 42%;
-    min-width: 180px;
-    flex-shrink: 0;
+    flex: 1 1 0%;
+    min-width: 0;
 }
 
 .weg-filter-bar {
@@ -3303,6 +3302,8 @@
     }
 
     .weg-book-bar {
+        flex: 1 1 0%;
+        min-width: 0;
         width: 100%;
     }
 

@@ -137,7 +137,7 @@
     color: var(--wbo-accent);
     font-size: 13px;
 }
-.wbo-es-overlay .wbo-es-book-glyph svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.wbo-es-overlay .wbo-es-book-glyph svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .wbo-es-overlay .wbo-es-book-title {
     flex: 0 1 auto;
     min-width: 0;
@@ -384,7 +384,7 @@
     .wbo-es-overlay .wbo-es-book-head { flex-wrap: nowrap; gap: 5px; padding: 7px 9px; }
     .wbo-es-overlay .wbo-es-book-info { flex: 1 1 auto; gap: 5px; min-width: 0; }
     .wbo-es-overlay .wbo-es-book-glyph { width: 18px; height: 18px; }
-    .wbo-es-overlay .wbo-es-book-glyph svg { width: 15px; height: 15px; }
+    .wbo-es-overlay .wbo-es-book-glyph svg { width: 16px; height: 16px; }
     .wbo-es-overlay .wbo-es-book-title { font-size: 13.5px; line-height: 1.25; }
     .wbo-es-overlay .wbo-es-book-meta { max-width: none; padding: 2px 6px; font-size: 10.5px; }
     .wbo-es-overlay .wbo-es-book-meta-group { max-width: 5.5em; }

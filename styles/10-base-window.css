@@ -786,12 +786,12 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    flex: 1 1 240px;
+    flex: 1 1 0%;
     min-width: 0;
 }
 
 .wbo-mgr-search-row > .wbo-search-wrap {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
     max-width: none;
     height: var(--wbo-h-md, 30px);
@@ -5480,7 +5480,7 @@ body.no-blur :is(
 }
 
 .wbo-ext-title-host > .wbo-ext-group-trigger.is-global.is-capsule.is-filtered {
-    font-weight: 600 !important;
+    font-weight: 500 !important;
 }
 
 .wbo-ext-group-icon {

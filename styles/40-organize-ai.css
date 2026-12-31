@@ -663,11 +663,11 @@ details[open] > summary .wbo-details-chev {
 /* 选中态去黑块：柔白底 + 石墨灰描边 + 深字，整页只保留右下角深色主 CTA */
 .wbo-local-cat-btn.is-selected {
     border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
-    border-width: 1.5px !important;
+    border-width: 1px !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg) !important;
     font-weight: 500 !important;
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+    box-shadow: inset 0 0 0 0.5px var(--wbo-border-strong, var(--wbo-border)), 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
 }
 
 .wbo-local-cat-mark {

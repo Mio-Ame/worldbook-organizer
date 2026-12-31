@@ -217,7 +217,7 @@
 }
 
 .wbo-qhub-act-btn {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
     height: 28px !important;
     min-height: 28px !important;

@@ -237,6 +237,7 @@
     color: var(--wbo-st-fg-muted);
     font: inherit;
     font-size: 12px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
 }
@@ -246,7 +247,7 @@
     border-color: var(--wbo-st-accent-border);
     background: var(--wbo-st-seg-active-bg);
     color: var(--wbo-st-fg);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .wbo-replace-comparison .wbo-replace-section-root {
@@ -765,6 +766,7 @@
     color: var(--wbo-st-fg);
     font: inherit;
     font-size: 12px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
 }
@@ -772,7 +774,7 @@
 .wbo-replace-stitch-filters button.wbo-replace-filter[aria-pressed="true"] {
     background: var(--wbo-st-seg-active-bg);
     border-color: var(--wbo-st-accent-border);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .wbo-replace-overview .wbo-stitch-panes {

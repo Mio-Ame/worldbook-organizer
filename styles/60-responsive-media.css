@@ -952,7 +952,7 @@
     body .wbo-modal.wbo-manager-modal .wbo-search-wrap > #wbo-mgr-search-input.wbo-search-input,
     .wbo-search-wrap > .wbo-search-input {
         padding-left: 0 !important;
-        font-size: 16px !important;
+        font-size: 13px !important;
     }
 
     .wbo-modal.is-auto-height:not(.wbo-es-window) {
@@ -1154,4 +1154,78 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
+}
+/* ============================================================================
+   R18 D-2: 440px drawer overflow guard & global pill bar hit-zone tightening
+   ============================================================================ */
+@media (max-width: 480px) {
+    #WorldInfo .wbo-ext-title-host,
+    #world_popup .wbo-ext-title-host {
+        max-width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+    }
+
+    .wbo-dd-filter-bar.wbo-global-dd-bar {
+        gap: 3px !important;
+        padding-inline: 6px 40px !important;
+    }
+
+    .wbo-dd-filter-bar.wbo-global-dd-bar .wbo-dd-pill {
+        padding-inline: 7px !important;
+        margin: 0 !important;
+    }
+}
+
+/* ============================================================================
+   R18 D-2: Req 48 portrait mobile dropdown widths + Path B generic trigger overlay
+   ============================================================================ */
+@media (max-width: 680px) and (orientation: portrait) {
+    .wbo-mp-popover[data-wbo-mobile-dd-width="full"],
+    .select2-dropdown[data-wbo-mobile-dd-width="full"] {
+        width: calc(100vw - 20px) !important;
+        max-width: calc(100vw - 20px) !important;
+        left: 50% !important;
+        right: auto !important;
+        transform: translateX(-50%) !important;
+        box-sizing: border-box !important;
+    }
+
+    .wbo-mp-popover[data-wbo-mobile-dd-width="right"],
+    .select2-dropdown[data-wbo-mobile-dd-width="right"] {
+        width: max(260px, 75vw) !important;
+        max-width: calc(100vw - 20px) !important;
+        left: auto !important;
+        right: 10px !important;
+        transform: none !important;
+        box-sizing: border-box !important;
+    }
+
+    .wbo-mp-popover[data-wbo-mobile-dd-width="center"],
+    .select2-dropdown[data-wbo-mobile-dd-width="center"] {
+        width: max(250px, 68vw) !important;
+        max-width: calc(100vw - 20px) !important;
+        left: 50% !important;
+        right: auto !important;
+        transform: translateX(-50%) !important;
+        box-sizing: border-box !important;
+    }
+}
+
+.wbo-mobile-trigger-host,
+#world_popup[data-bai-bai-world-info-popup-layout="true"] > .bai-bai-wi-popup-header {
+    position: relative;
+}
+
+.wbo-mobile-trigger-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    z-index: 2;
 }

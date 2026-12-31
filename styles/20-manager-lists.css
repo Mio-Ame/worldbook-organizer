@@ -490,7 +490,7 @@
     width: 22px;
     height: 22px;
     padding: 2px;
-    border: 1px solid var(--wbo-border);
+    border: 2px solid transparent;
     border-radius: 50%;
     background: var(--wbo-surface);
     cursor: pointer;
@@ -504,7 +504,7 @@
 }
 
 .wbo-inline-group-swatch.is-selected {
-    border: 2px solid var(--wbo-accent);
+    border-color: var(--wbo-accent);
     box-shadow: 0 0 0 2px var(--wbo-accent-soft);
 }
 
@@ -1091,11 +1091,11 @@
 /* 轻量高光选中态：白底深字 + 石墨灰描边，不再出现整排黑块 */
 .wbo-pill.is-active {
     border-color: var(--wbo-border-strong, var(--wbo-border)) !important;
-    border-width: 1.5px !important;
+    border-width: 1px !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg) !important;
     font-weight: 500 !important;
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
+    box-shadow: inset 0 0 0 0.5px var(--wbo-border-strong, var(--wbo-border)), 0 1px 2px color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
 }
 
 :is(.wbo-modal, .wbo-theme-scope).wbo-theme-dark .wbo-pill.is-active {
@@ -1161,7 +1161,7 @@
    The reset is also a host stay-out: SillyTavern's global `input` rules add a bottom margin and a
    taller line-height, which center the input's *margin box* in the flex line and push the text up. */
 .wbo-search-wrap > .wbo-search-input {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
     box-sizing: border-box !important;
     margin: 0 !important;

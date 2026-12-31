@@ -174,7 +174,7 @@ test('R16 D-2: 360/390/420/421/440px narrow-phone branch avoids orphan wrap and 
     assert.match(replaceJs, /classList\.add\('menu_button'\)/);
 
     // Mobile main search input keeps 16px specificity above 10-base-window.css without blanket-forcing all inputs
-    assert.match(respCss, /#wbo-mgr-search-input\.wbo-search-input[\s\S]*?font-size:\s*16px\s*!important/);
+    assert.match(respCss, /#wbo-mgr-search-input\.wbo-search-input[\s\S]*?font-size:\s*13px\s*!important/);
 
     // Verify both mount points (size-changer vs before-list when pagination is absent) across 360/390/420/421/440px
     const prevST = globalThis.SillyTavern;

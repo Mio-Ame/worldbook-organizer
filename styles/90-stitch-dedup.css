@@ -777,8 +777,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-chrome-btn.is-tools svg {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
     opacity: 0.72;
 }
 
@@ -4688,8 +4688,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-dedup-badge-chev svg {
     display: block;
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
 }
 
 .wbo-stitch-badge[aria-expanded="true"] .wbo-dedup-badge-chev {
