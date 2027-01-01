@@ -164,7 +164,7 @@ export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
 });
 
 // W2b-D: promote this single release gate to 2 only after both shells pass Chromium.
-const MANAGER_LAYOUT_RELEASE_VERSION = 1;
+const MANAGER_LAYOUT_RELEASE_VERSION = 2;
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: MANAGER_LAYOUT_RELEASE_VERSION,

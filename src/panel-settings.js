@@ -47,7 +47,8 @@ import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './
 import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter/runtime-state.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
-import { BOOK_MORE_ACTIONS, DRILLDOWN_FILTER_MODE_LABEL, DROPDOWN_GROUP_FILTER_MODE_LABELS, MAX_MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { BOOK_MORE_ACTIONS, DRILLDOWN_FILTER_MODE_LABEL, DROPDOWN_GROUP_FILTER_MODE_LABELS, MAX_MANAGER_BOOK_SHORTCUTS, setManagerLayoutMode } from './core/settings.js';
+import { resolveManagerLayoutMode, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
@@ -302,7 +303,9 @@ function syncSettingControlsInPlace(container, settings) {
     container.querySelectorAll('[data-setting-seg]').forEach((group) => {
         const key = group.getAttribute('data-setting-seg');
         if (!key || key === 'mainPanelFont') return;
-        const val = String(settings[key] ?? '');
+        const val = key === 'managerLayoutMode'
+            ? resolveManagerLayoutMode(settings)
+            : String(settings[key] ?? '');
         group.querySelectorAll('button[data-setting-seg-val]').forEach((btn) => {
             const active = btn.getAttribute('data-setting-seg-val') === val;
             btn.classList.toggle('is-active', active);
@@ -467,6 +470,25 @@ function bindSettingControlListeners(container) {
                 if (!_callbacks) return;
                 const val = btn.getAttribute('data-setting-seg-val') ?? '';
                 const { settings } = _callbacks.getState();
+                if (key === 'managerLayoutMode') {
+                    const changed = setManagerLayoutMode(settings, val);
+                    const managerModal = typeof document !== 'undefined'
+                        ? document.querySelector('.wbo-manager-modal')
+                        : null;
+                    if (managerModal) {
+                        syncManagerLayoutMode(managerModal, settings);
+                    }
+                    group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
+                        const active = item === btn;
+                        item.classList.toggle('is-active', active);
+                        item.setAttribute('aria-pressed', active ? 'true' : 'false');
+                    });
+                    syncSegmentedTracks(group);
+                    if (!changed) return;
+                    group.dispatchEvent(new Event('change', { bubbles: true }));
+                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    return;
+                }
                 if (String(settings[key] ?? '') === val) return;
                 const modeOnly = key === 'dropdownGroupFilterMode';
                 if (modeOnly) {
@@ -752,6 +774,13 @@ function openSettingsModal() {
                             </span>
                             <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurEnv ? ' disabled' : ''}>
                         </label>
+                    </div>
+                    <div class="wbo-setting-stack-row">
+                        <span class="wbo-setting-subhead">主面板布局</span>
+                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="主面板布局" data-setting-seg="managerLayoutMode">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="flat" aria-pressed="false" title="去多层嵌套单列透明流，保留分组吸顶与预览能力">扁平浏览（默认）</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="classic" aria-pressed="false" title="保留经典分组卡片嵌套样式">经典嵌套</button>
+                        </div>
                     </div>
                     <div class="wbo-setting-stack-row">
                         <span class="wbo-setting-subhead">圆角风格</span>

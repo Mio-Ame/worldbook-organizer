@@ -37,10 +37,10 @@ test('R22-36 staged v1/classic fallback is distinct from user-chosen classic; re
 });
 
 test('normalizer uses a single release gate, preserves other settings and accepts both enum values', () => {
-    const expected = DEFAULT_SETTINGS.version === 1 ? stage : release;
-    assert.ok([1, 2].includes(DEFAULT_SETTINGS.version));
-    assert.equal(DEFAULT_SETTINGS.managerLayoutMode, expected.managerLayoutMode);
-    assert.equal(DEFAULT_SETTINGS.managerLayoutModePendingDefault, expected.version === 1);
+    const expected = release;
+    assert.equal(DEFAULT_SETTINGS.version, 2, 'W2b-D promoted release gate to v2');
+    assert.equal(DEFAULT_SETTINGS.managerLayoutMode, 'flat', 'W2b-D default managerLayoutMode is flat');
+    assert.equal(DEFAULT_SETTINGS.managerLayoutModePendingDefault, false, 'W2b-D promoted default clears pending flag');
     const raw = { version: 1, groups: [{ id: 'group', name: 'Fixture', collapsed: true }], assignments: { Fixture: 'group' }, uiStyle: 'classic', mainPanelGlass: true };
     const cfg = normalizeSettings(raw);
     assert.deepEqual(layout(cfg), migrateManagerLayout(raw, expected));
@@ -266,4 +266,14 @@ test('flat uses W2a large-group mutual fold, same bounded queue and minimize/res
     assert.ok(rows.length > 0 && rows.length <= 210);
     assert.equal(new Set(rows).size, rows.length, 'no stale or duplicated row jobs');
     assert.ok(rows.every(name => assignments[name] === 'b'));
+});
+
+test('W2b-D panel-settings segmented control wires setManagerLayoutMode + syncManagerLayoutMode and clears pendingDefault on classic', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
+    assert.match(src, /data-setting-seg="managerLayoutMode"/);
+    assert.match(src, /data-setting-seg-val="flat"[^>]*>扁平浏览（默认）/);
+    assert.match(src, /data-setting-seg-val="classic"[^>]*>经典嵌套/);
+    assert.match(src, /setManagerLayoutMode\(settings,\s*val\)/);
+    assert.match(src, /syncManagerLayoutMode\(managerModal,\s*settings\)/);
 });

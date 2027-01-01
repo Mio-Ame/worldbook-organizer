@@ -254,6 +254,29 @@
         margin: 0 4px 6px 8px;
         padding: 8px 8px 10px 10px;
     }
+    /* R22-36: Flat shell narrow-screen overrides for .wbo-book-row (L228) & .wbo-book-preview (L253) */
+    .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-groups-list.wbo-mgr-list {
+        padding: 4px 6px 12px;
+        gap: 0;
+    }
+    .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-group-header {
+        top: -4px;
+        padding: 7px 6px;
+    }
+    .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-row {
+        padding: 7px 6px;
+        gap: 5px;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+    .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview {
+        margin: 0 0 4px 0;
+        padding: 6px 6px 8px 8px;
+        max-width: 100%;
+        box-sizing: border-box;
+        border-right: none;
+        border-radius: 0;
+    }
     .wbo-book-preview .wbo-preview-head-actions > :not(.wbo-acc-sort-control) {
         display: none !important;
     }
