@@ -31,7 +31,7 @@ test('R18 polish #2: drilldown backbar [hidden] guard, external sibling mount, a
 test('R18 polish #3: entry-groups switch uses currentColor color-mix tracks and pure white thumb', () => {
     const nativeCss = fs.readFileSync('src/entry-groups/native-view.css', 'utf8');
     assert.ok(nativeCss.includes('color-mix(in srgb, currentColor 34%, transparent)'));
-    assert.ok(nativeCss.includes('var(--wbo-sw-track-on, var(--wbo-switch-on-bg, var(--weg-native-sw-on)))'));
+    assert.ok(nativeCss.includes('var(--wbo-sw-track-on, var(--weg-native-sw-on))'));
     assert.ok(nativeCss.includes('background: #ffffff;'));
     assert.equal(nativeCss.includes('#2f7d6e'), false);
     assert.doesNotMatch(nativeCss, /\.weg-native-entry-track\s*>\s*span\s*\{[^}]*#1c1e22/);

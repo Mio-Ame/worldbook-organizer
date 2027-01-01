@@ -8,9 +8,6 @@
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 60%, var(--wbo-fg));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-accent-fg, #ffffff);
-    --wbo-st-switch-on: var(--wbo-st-accent-tone);
-    --wbo-st-switch-off: color-mix(in srgb, var(--wbo-fg) 18%, var(--wbo-bg));
-    --wbo-st-switch-thumb-on: var(--wbo-accent-fg, #ffffff);
     --wbo-st-check-on: var(--wbo-st-accent-tone);
     --wbo-st-check-tick: var(--wbo-accent-fg, #ffffff);
     --wbo-st-seg-active-bg: var(--wbo-st-accent-tint);
@@ -30,13 +27,9 @@
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong) 62%, var(--wbo-bg));
     --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 74%, var(--wbo-bg));
     --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 56%, var(--wbo-bg));
-    --wbo-st-group-bg: var(--wbo-st-card-off);
     --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 15%, var(--wbo-surface));
-    --wbo-st-group-border: var(--wbo-st-border);
-    --wbo-st-group-divider: var(--wbo-st-head-divider);
     --wbo-st-pane-a-mark: color-mix(in srgb, var(--wbo-st-accent-tone) 74%, transparent);
     --wbo-st-pane-b-mark: color-mix(in srgb, var(--wbo-st-teal) 68%, transparent);
-    --wbo-st-pill-neutral-bg: transparent;
     --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-fg) 22%, var(--wbo-surface));
     --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 78%, var(--wbo-fg-muted));
     --wbo-st-amber-fg: #7D4800;
@@ -51,7 +44,6 @@
     /* WHY: Restrained ink-slate tint lifts classic paper out of flat grayscale without overpowering entries. */
     --wbo-st-accent-tone: #4A6578;
     --wbo-st-active-fg: #ffffff;
-    --wbo-st-switch-thumb-on: #ffffff;
     --wbo-st-check-tick: #ffffff;
 }
 
@@ -66,15 +58,12 @@
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 42%, var(--wbo-border-strong));
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 38%, var(--wbo-fg));
     --wbo-st-active-fg: var(--wbo-bg, #191a1d);
-    --wbo-st-switch-off: color-mix(in srgb, var(--wbo-fg) 22%, var(--wbo-bg));
-    --wbo-st-switch-thumb-on: var(--wbo-bg, #191a1d);
     --wbo-st-check-tick: var(--wbo-bg, #191a1d);
     --wbo-st-border: color-mix(in srgb, var(--wbo-border-strong) 76%, var(--wbo-bg));
     --wbo-st-head-divider: color-mix(in srgb, var(--wbo-border-strong) 64%, var(--wbo-bg));
     --wbo-st-card-on-border: color-mix(in srgb, var(--wbo-border-strong) 78%, var(--wbo-bg));
     --wbo-st-card-off-border: color-mix(in srgb, var(--wbo-border-strong) 56%, var(--wbo-bg));
     --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 20%, var(--wbo-bg-elevated));
-    --wbo-st-pill-neutral-bg: transparent;
     --wbo-st-pill-neutral-border: color-mix(in srgb, var(--wbo-fg) 24%, var(--wbo-surface));
     --wbo-st-pill-neutral-fg: color-mix(in srgb, var(--wbo-fg) 82%, var(--wbo-fg-muted));
     --wbo-st-amber-fg: #fcd34d;
@@ -88,7 +77,6 @@
 .wbo-theme-dark :is(.wbo-stitch-modal:not(.wbo-dedup-modal), .wbo-diffview-modal).wbo-modal:is(:not([data-wbo-palette]), [data-wbo-palette="classic"]) {
     --wbo-st-accent-tone: #7DA2B8;
     --wbo-st-active-fg: #14191F;
-    --wbo-st-switch-thumb-on: #14191F;
     --wbo-st-check-tick: #14191F;
 }
 
@@ -107,8 +95,6 @@
     --wbo-st-accent-tone: var(--wbo-ctl-active-bar, var(--wbo-accent, var(--wbo-fg)));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-surface, #ffffff);
-    --wbo-st-switch-on: var(--wbo-st-accent-tone);
-    --wbo-st-switch-thumb-on: var(--wbo-surface, #ffffff);
     --wbo-st-check-on: var(--wbo-st-accent-tone);
     --wbo-st-check-tick: var(--wbo-surface, #ffffff);
     --wbo-st-pill-active-bg: var(--wbo-st-accent-tint);
@@ -125,7 +111,6 @@
     --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg) 72%, transparent);
     --wbo-st-group-head-bg: color-mix(in srgb, var(--wbo-st-accent-tone) 20%, color-mix(in srgb, var(--wbo-bg-elevated) 88%, transparent));
     --wbo-st-active-fg: var(--wbo-bg, #191a1d);
-    --wbo-st-switch-thumb-on: var(--wbo-bg, #191a1d);
     --wbo-st-check-tick: var(--wbo-bg, #191a1d);
 }
 

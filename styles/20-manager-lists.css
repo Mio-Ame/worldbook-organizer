@@ -2819,6 +2819,8 @@
     grid-column: 1 / -1;
 }
 .wbo-modal input[type="checkbox"].wbo-batch-check:disabled {
-    opacity: 0.38 !important;
+    opacity: 0.45 !important;
     cursor: not-allowed !important;
+    filter: none !important;
+    -webkit-filter: none;
 }

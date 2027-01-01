@@ -10,7 +10,7 @@ test('fullscreen liquid shells force opaque --wbo-liquid-shell-bg / --weg-liq-sh
     const css95 = read('styles/95-ui-liquid.css');
     const css96 = read('styles/96-entry-groups-liquid.css');
     assert.match(css95, /\.wbo-modal\.wbo-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)[^\{]*\{[^}]*--wbo-liquid-shell-bg:\s*var\(--wbo-liquid-canvas-base\);/);
-    assert.match(css96, /\.weg-modal\.weg-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)\s*\{[^}]*--weg-liq-shell-bg:\s*var\(--weg-liq-canvas-base\);/);
+    assert.match(css96, /\.weg-modal\.weg-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)\s*\{[^}]*--wbo-liquid-shell-bg:\s*var\(--wbo-liquid-canvas-base\);/);
     // R18 Wave A retired the main-modal iOS live-blur opt-in; shell alpha replaces it.
     assert.doesNotMatch(css95, /data-wbo-ios-blur/);
     assert.match(css95, /--wbo-liquid-shell-alpha/);

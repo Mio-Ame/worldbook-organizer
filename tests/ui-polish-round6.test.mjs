@@ -39,6 +39,6 @@ test('Round 6 #3: panel fullscreen toggle & resize handles have reliable touch t
     assert.match(panelWindow, /onFullscreenTouchDown/);
     assert.match(panelWindow, /onFullscreenTouchUp/);
     assert.match(panelWindow, /Math\.abs\(dxPtr\)\s*<\s*3\s*&&\s*Math\.abs\(dyPtr\)\s*<\s*3/);
-    assert.match(baseCss, /\.wbo-resize-edge\s*\{[\s\S]*?z-index:\s*42;/);
+    assert.match(baseCss, /\.wbo-resize-edge\s*\{[\s\S]*?z-index:\s*(?:var\(--wbo-z-floating,\s*40\)|42);/);
     assert.match(managerCss, /\.wbo-touch-window\s*>\s*\.wbo-resize-se\s*\{[\s\S]*?z-index:\s*45;[\s\S]*?width:\s*52px;[\s\S]*?height:\s*52px;/);
 });

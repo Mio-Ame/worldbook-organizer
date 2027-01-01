@@ -26,21 +26,18 @@ test('R17 D-3: paper palette decouples switch & checkbox fill from pure black (D
     const liquidCss = read('styles/95-ui-liquid.css');
     const wegLiquidCss = read('styles/96-entry-groups-liquid.css');
 
+    assert.doesNotMatch(
+        liquidCss,
+        /#6b6963/i
+    );
     assert.match(
         liquidCss,
-        /\.wbo-ui-liquid\.wbo-theme-light\[data-wbo-liquid-palette="paper"\]\s*\{[\s\S]*?--wbo-liquid-track-on:\s*#6b6963;[\s\S]*?--wbo-track-on:\s*#6b6963;[\s\S]*?--wbo-check-on:\s*#6b6963;/
+        /--wbo-sw-track-on:\s*color-mix\(in srgb,\s*var\(--wbo-liquid-accent\)/
     );
-    assert.match(
-        liquidCss,
-        /--wbo-sw-track-on:\s*var\(--wbo-liquid-track-on,\s*var\(--wbo-liquid-accent\)\);/
-    );
+    assert.doesNotMatch(wegLiquidCss, /--weg-track-on|--weg-check-on|--weg-liq-/);
     assert.match(
         wegLiquidCss,
-        /\.weg-ui-liquid\.weg-theme-light\[data-wbo-liquid-palette="paper"\]\s*\{[\s\S]*?--weg-track-on:\s*#6b6963;[\s\S]*?--weg-check-on:\s*#6b6963;/
-    );
-    assert.match(
-        wegLiquidCss,
-        /\.weg-modal\.weg-ui-liquid\s+\.weg-switch\.is-on\s*\{[\s\S]*?background:\s*var\(--wbo-sw-track-on,\s*var\(--weg-track-on,\s*var\(--weg-liq-accent\)\)\)\s*!important;/
+        /\.weg-modal\.weg-ui-liquid\s+\.weg-switch\.is-on\s*\{[\s\S]*?background:\s*var\(--wbo-sw-track-on,\s*var\(--wbo-liquid-accent\)\)\s*!important;/
     );
 });
 
@@ -52,7 +49,7 @@ test('R17 D-3: dark liquid glass anti-glare borders & no double bright top line 
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid:not\(\.wbo-theme-light\)\s+\.wbo-group-header\s*\{\s*box-shadow:\s*none\s*!important;\s*\}/);
     assert.doesNotMatch(liquidCss, /\[data-wbo-liquid-preset="liquid"\]\s*\{[\s\S]*?--wbo-liquid-card-shadow:\s*inset 0 1px 0 rgba\(255,\s*255,\s*255,\s*0\.24\)/);
 
-    assert.match(wegLiquidCss, /--weg-liq-card-border:\s*rgba\(255,255,255,0\.07\);/);
+    assert.doesNotMatch(wegLiquidCss, /--weg-liq-/);
     assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid:not\(\.weg-theme-light\)\s+\.weg-group-header\s*\{\s*box-shadow:\s*none\s*!important;\s*\}/);
     assert.doesNotMatch(wegLiquidCss, /\[data-wbo-liquid-preset="liquid"\]\s*\{[\s\S]*?--weg-liq-card-shadow:\s*inset 0 1px 0 rgba\(255,\s*255,\s*255,\s*0\.24\)/);
 });

@@ -46,6 +46,7 @@ import { hasEnabledLegacyGrouping, isLegacyGroupingMounted } from './legacy.js';
 import { isEntryGroupingEnabled } from './feature-gate.js';
 import { beginBookSwitchTiming, clearDiagTraces, markBookSwitchEntryMount } from '../diag-trace.js';
 import { createNativeRowSync } from './native-row-sync.js';
+import { insertWboStylesheet } from '../style-loader.js';
 
 let _rowSync = null;
 let _initialized = false;
@@ -303,16 +304,13 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
         const link = document.createElement('link');
         link.rel = 'stylesheet';
         link.href = new URL(`./style.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
-        const liquidLink = document.head.querySelector?.('[data-wbo-liquid-sheet]');
-        if (liquidLink) document.head.insertBefore(link, liquidLink);
-        else document.head.appendChild(link);
+        insertWboStylesheet(document.head, link, 'entry-groups', 0);
         _stylesheet = link;
 
         const nativeLink = document.createElement('link');
         nativeLink.rel = 'stylesheet';
         nativeLink.href = new URL(`./native-view.css?v=${encodeURIComponent(styleVersion)}`, import.meta.url).href;
-        if (liquidLink) document.head.insertBefore(nativeLink, liquidLink);
-        else document.head.appendChild(nativeLink);
+        insertWboStylesheet(document.head, nativeLink, 'entry-groups', 1);
         _nativeStylesheet = nativeLink;
     }
 

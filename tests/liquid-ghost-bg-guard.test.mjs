@@ -140,7 +140,7 @@ test('Liquid Glass preserves 4 opaque sticky headers and header icon button spec
 
     // 4 sticky headers stay 100% opaque solid
     assert.match(css95, /:is\(\.wbo-group-header, \.wbo-stitch-group-head-bar, \.wbo-es-book-head\)[\s\S]*background:\s*linear-gradient\(var\(--wbo-liquid-sticky-wash\), var\(--wbo-liquid-sticky-wash\)\) var\(--wbo-liquid-neutral\) !important;/);
-    assert.match(css96, /\.weg-group-header[\s\S]*background:\s*linear-gradient\(var\(--weg-liq-sticky-wash\), var\(--weg-liq-sticky-wash\)\) var\(--weg-liq-neutral\) !important;/);
+    assert.match(css96, /\.weg-group-header[\s\S]*background:\s*linear-gradient\(var\(--wbo-liquid-sticky-wash\), var\(--wbo-liquid-sticky-wash\)\) var\(--wbo-liquid-neutral\) !important;/);
 
     // Specificity leaks on header icon buttons are neutralized
     assert.match(css95, /\.wbo-es-overlay \.wbo-modal\.wbo-ui-liquid \.wbo-modal-header \.wbo-modal-close/);
@@ -212,7 +212,7 @@ test('Liquid glass expanded book rows stay clean neutral without double borders,
     assert.doesNotMatch(liquidCss, /\.wbo-modal-overlay:is\([^)]*\)[^}]*rgba\((?:15, 23, 42, 0\.30|0, 0, 0, 0\.55)\)/s);
     assert.match(liquidCss, /:is\(\.wbo-submodal-overlay, \.wbo-prompt-overlay, \.wbo-gm-floating-overlay\) > \.wbo-modal\.wbo-ui-liquid\.wbo-theme-light\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--wbo-liquid-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;[^}]*box-shadow:\s*0 24px 60px rgba\(15, 23, 42, 0\.24\)/s);
     assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-host,[\s\S]*?\.weg-submodal-host\s*\{[^}]*background:\s*transparent !important;/s);
-    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--weg-liq-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;/s);
+    assert.match(wegLiquidCss, /\.weg-modal\.weg-ui-liquid\.weg-theme-light \.weg-submodal-card\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--wbo-liquid-accent\) 18%, rgba\(15, 23, 42, 0\.16\)\)\s*!important;/s);
 
     // 4. Default liquid palette is paper (素雅纸墨) and listed first in LIQUID_PALETTES
     assert.match(settingsJs, /liquidPalette:\s*'paper'/);

@@ -137,8 +137,8 @@ test('P2-7: settings modal uses pure-CSS Toggle switches, widescreen max-width, 
     // R18 Wave A unified toggles under the .wbo-switch-input common layer.
     assert.match(base, /:is\(\.wbo-modal, \.wbo-theme-scope, \.weg-modal\) input\[type="checkbox"\]\.wbo-switch-input:not\(\[hidden\]\)/);
     assert.match(base, /:is\(\.wbo-modal, \.wbo-theme-scope, \.weg-modal\) input\[type="checkbox"\]\.wbo-switch-input:not\(\[hidden\]\):checked::after\s*\{[^}]*translate\(14px, -50%\)/);
-    assert.match(base, /--wbo-track-off/);
-    assert.match(base, /--wbo-track-on/);
+    assert.match(base, /--wbo-sw-track-off/);
+    assert.match(base, /--wbo-sw-track-on/);
     assert.doesNotMatch(settingsJs, /<input type="checkbox" data-setting="mainPanelGlass">/);
     assert.match(settingsJs, /<input type="checkbox" class="wbo-switch-input" data-entry-native-button>/);
     assert.match(settingsJs, /data-header-tool-toggle="organize"/);

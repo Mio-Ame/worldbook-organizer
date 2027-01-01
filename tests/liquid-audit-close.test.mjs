@@ -16,7 +16,7 @@ test('lazy sheets stay before liquid on first load and after detach', async t =>
         },
         createElement() { return { dataset: {}, addEventListener(type, fn) { this[type] = fn; } }; },
     };
-    const source = read('src/workbench-styles.js').replace(/^import[^\n]+\n/, `const STYLE_ASSET_VERSION=${JSON.stringify(STYLE_ASSET_VERSION)}, WORKBENCH_STYLE_SHEETS=${JSON.stringify(WORKBENCH_STYLE_SHEETS)};\n`)
+    const source = read('src/workbench-styles.js').replace(/^import\s+\{[^}]+\}\s+from\s+'\.\/style-manifest\.js';\n/, `const STYLE_ASSET_VERSION=${JSON.stringify(STYLE_ASSET_VERSION)}, WORKBENCH_STYLE_SHEETS=${JSON.stringify(WORKBENCH_STYLE_SHEETS)};\n`).replace("from './style-loader.js'", `from ${JSON.stringify(new URL('../src/style-loader.js', import.meta.url).href)}`)
         .replaceAll('import.meta.url', JSON.stringify('https://audit.invalid/src/workbench-styles.js'));
     const { loadWorkbenchStyles } = await import('data:text/javascript,' + encodeURIComponent(source));
     for (let pass = 0; pass < 2; pass++) {

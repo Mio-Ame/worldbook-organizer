@@ -111,7 +111,7 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
     // Part A: single-hue ambient luminance ladder, colored group borders, title/icon ink
     assert.match(css95, /--wbo-liquid-card-bg:\s*var\(--wbo-surface,\s*#f9f9f9\);/);
     assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(28,25,23,0\.085\);/);
-    assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,0\.85\);/);
+    assert.match(css95, /--wbo-liquid-rim-top:\s*rgba\(255,255,255,(?:0\.4[0-9]|0\.5[0-5]?)\);/);
     assert.match(css95, /--wbo-liquid-card-border:\s*rgba\(255,255,255,0\.07\);/);
     assert.match(css95, /color-mix\(in srgb, var\(--wbo-group-accent, var\(--wbo-liquid-accent\)\) 30%, var\(--wbo-liquid-card-border\)\)/);
     assert.match(css95, /--wbo-liquid-title-ink:\s*#1f1e1c;/);
@@ -120,13 +120,11 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
     // P1-3: adaptive custom ink wired in CSS
     assert.match(css95, /--wbo-liquid-accent-ink:\s*var\(--wbo-liquid-custom-ink/);
     assert.match(css95, /--wbo-liquid-seg-on-ink:\s*var\(--wbo-liquid-accent-ink\);/);
-    assert.match(css96, /--weg-liq-accent-ink:\s*var\(--weg-liq-custom-ink/);
-    assert.match(css96, /--weg-liq-seg-on-ink:\s*var\(--weg-liq-accent-ink\);/);
+    assert.doesNotMatch(css96, /--weg-liq-/);
 
     // P1-4: host accent fg dynamic in .weg-modal
-    assert.match(egTheme, /--weg-host-glass-accent-fg/);
-    assert.match(css96, /--weg-accent-fg:\s*var\(--weg-host-glass-accent-fg,\s*#10151b\)/);
-    assert.match(css96, /--weg-accent-fg:\s*var\(--weg-host-glass-accent-fg,\s*#ffffff\)/);
+    assert.match(egTheme, /applyAmbientLiquidVars\(modalEl,\s*ambient,\s*'wbo'\)/);
+    assert.match(css95, /\[data-wbo-liquid-palette="host"\][\s\S]*?--wbo-accent-fg:\s*var\(--wbo-liquid-host-accent-fg/);
 
     // P1-5: try/finally around cleanupOverlayWindowControls & independent weg iOS wake
     assert.match(winJs, /try\s*\{\s*cleanupOverlayWindowControls\(promptOverlay\);\s*\}\s*finally\s*\{\s*promptOverlay\.remove\(\);/);

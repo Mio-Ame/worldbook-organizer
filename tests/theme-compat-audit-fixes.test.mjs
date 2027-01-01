@@ -32,16 +32,12 @@ test('native group heading and switch chrome are reset without backdrop filterin
     assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\) \{[\s\S]*button\.weg-native-group-disclosure[\s\S]*backdrop-filter:\s*none !important;\s*-webkit-backdrop-filter:\s*none !important;/);
 });
 
-test('entry-groups host modal palette samples real host colors and uses a contrast-safe foreground fallback', () => {
+test('entry-groups host modal palette reuses main panel host quote & ambient liquid resolver without steel-blue fallback', () => {
     const panel = read('src/entry-groups/panel-theme.js');
-    assert.match(panel, /document\.getElementById\('WorldInfo'\), document\.querySelector\('\.drawer-content'\)/);
-    assert.match(panel, /const style = getComputedStyle\(candidate\);/);
-    assert.match(panel, /wegContrastRatio\(foreground, background\) >= 4\.5/);
-    assert.match(panel, /#e2e8f0/);
-    assert.match(panel, /#1f2329/);
-    assert.match(panel, /modalEl\.style\.setProperty\('--weg-fg', sample\.foreground\);/);
-    assert.match(panel, /modalEl\.style\.setProperty\('--weg-bg-elevated-base', sample\.background\);/);
-    assert.match(panel, /syncHostModalPaletteSample\(modalEl, palette, mode, liquid\);/);
+    assert.match(panel, /readHostThemeVar\(modalEl,\s*'--SmartThemeQuoteColor'\)/);
+    assert.match(panel, /deriveAmbientLiquidPalette\(/);
+    assert.match(panel, /applyAmbientLiquidVars\(modalEl,\s*ambient,\s*'wbo'\)/);
+    assert.doesNotMatch(panel, /#47768e|#9ebfd2|sampleHostEntryGroupsPalette/);
 });
 
 test('bar-mount composites low-alpha shell and surface when blur is ineffective under no-blur', () => {

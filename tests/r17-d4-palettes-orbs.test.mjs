@@ -30,8 +30,8 @@ test('R17 D-4: 3 new 4-char palettes exist in both liquid & classic modes with l
         assert.match(baseCss, new RegExp(`\\[data-wbo-palette="${id}"\\]:not\\(\\.wbo-theme-light\\)`));
         assert.match(liquidCss, new RegExp(`\\.wbo-theme-light\\[data-wbo-liquid-palette="${id}"\\]`));
         assert.match(liquidCss, new RegExp(`:not\\(\\.wbo-theme-light\\)\\[data-wbo-liquid-palette="${id}"\\]`));
-        assert.match(egLiquidCss, new RegExp(`\\.weg-theme-light\\[data-wbo-liquid-palette="${id}"\\]`));
-        assert.match(egLiquidCss, new RegExp(`:not\\(\\.weg-theme-light\\)\\[data-wbo-liquid-palette="${id}"\\]`));
+        assert.match(liquidCss, new RegExp(`\\.weg-modal[^\\n]*\\.wbo-theme-light\\[data-wbo-liquid-palette="${id}"\\]`));
+        assert.match(liquidCss, new RegExp(`\\.weg-modal[^\\n]*:not\\(\\.wbo-theme-light\\)\\[data-wbo-liquid-palette="${id}"\\]`));
     }
     // R19-P1: legacy mist-blue IDs silently migrate to glacier (liquid) / mist-blue (classic)
     assert.equal(resolveLiquidPalette('warm-blue'), 'glacier');

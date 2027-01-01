@@ -122,7 +122,7 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
     // Main manager panel directly follows material preset (no redundant [data-wbo-manager-glass] gate); touch/no-blur/iOS keep 0.98
     assert.doesNotMatch(css95, /\.wbo-modal\.wbo-ui-liquid\.wbo-manager-modal:not\(\[data-wbo-manager-glass\]\)/);
     assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*backdrop-filter:\s*none !important;/);
-    assert.match(css96, /@supports \(-webkit-touch-callout: none\)[\s\S]*--weg-liq-shell-bg:\s*color-mix\(in srgb, var\(--weg-liq-canvas-base\) 98%, transparent\)/);
+    assert.match(css96, /@supports \(-webkit-touch-callout: none\)[\s\S]*--wbo-liquid-shell-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\) 98%, transparent\)/);
     assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*--wbo-liquid-shell-bg:\s*color-mix\(in srgb, var\(--wbo-liquid-canvas-base\) 98%, transparent\)/);
 
     // Apple Scheme B dark mode: pinned & custom groups use 0% header tint + neutral border + left 3x14px accent bar
@@ -135,7 +135,7 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
 
     // All 4 sticky headers keep 100% opaque solid backing
     assert.match(css95, /:is\(\.wbo-group-header, \.wbo-stitch-group-head-bar, \.wbo-es-book-head\)[\s\S]*background:\s*linear-gradient\(var\(--wbo-liquid-sticky-wash\), var\(--wbo-liquid-sticky-wash\)\) var\(--wbo-liquid-neutral\) !important;/);
-    assert.match(css96, /\.weg-group-header[\s\S]*background:\s*linear-gradient\(var\(--weg-liq-sticky-wash\), var\(--weg-liq-sticky-wash\)\) var\(--weg-liq-neutral\) !important;/);
+    assert.match(css96, /\.weg-group-header[\s\S]*background:\s*linear-gradient\(var\(--wbo-liquid-sticky-wash\), var\(--wbo-liquid-sticky-wash\)\) var\(--wbo-liquid-neutral\) !important;/);
 
     // Zero overflow: hidden on .wbo-group / .weg-group-card
     assert.doesNotMatch(css95, /\.wbo-group\s*\{[^}]*overflow:\s*hidden/);

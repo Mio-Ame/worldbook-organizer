@@ -145,7 +145,7 @@ test('R18W2 D-A2: Contracts 1-4, dark custom group tint, binding modal, favorite
     // M-20 native-view count hit-zone & high-contrast switch track
     assert.match(nativeCss, /\.weg-native-group-disclosure > span:not\(\.weg-native-group-count\)/);
     assert.match(nativeCss, /\.weg-native-group-disclosure > \.weg-native-group-count\s*\{[\s\S]*?margin-inline-start:\s*auto;/);
-    assert.match(nativeCss, /var\(--wbo-sw-track-on, var\(--wbo-switch-on-bg, var\(--weg-native-sw-on\)\)\)/);
+    assert.match(nativeCss, /var\(--wbo-sw-track-on, var\(--weg-native-sw-on\)\)/);
 });
 
 test('R18W2 C×D Integration: Contracts 1-4 align across C-A1/C-A2 providers and D-A2 consumers', () => {

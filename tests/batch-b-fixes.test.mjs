@@ -37,7 +37,7 @@ test('B6: loadWorkbenchStyles re-injects sheets after onDisable detaches existin
     };
 
     const source = read('src/workbench-styles.js')
-        .replace(/^import[^\n]+\n/, `const STYLE_ASSET_VERSION = ${JSON.stringify(STYLE_ASSET_VERSION)}; const WORKBENCH_STYLE_SHEETS = ${JSON.stringify(WORKBENCH_STYLE_SHEETS)};\n`)
+        .replace(/^import\s+\{[^}]+\}\s+from\s+'\.\/style-manifest\.js';\n/, `const STYLE_ASSET_VERSION = ${JSON.stringify(STYLE_ASSET_VERSION)}; const WORKBENCH_STYLE_SHEETS = ${JSON.stringify(WORKBENCH_STYLE_SHEETS)};\n`).replace("from './style-loader.js'", `from ${JSON.stringify(new URL('../src/style-loader.js', import.meta.url).href)}`)
         .replaceAll('import.meta.url', JSON.stringify('https://fixture.invalid/src/workbench-styles.js'));
     const { loadWorkbenchStyles } = await import('data:text/javascript,' + encodeURIComponent(source));
 

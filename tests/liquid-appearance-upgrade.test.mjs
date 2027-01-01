@@ -73,7 +73,7 @@ test('2. Custom palette tint sync, yellow anti-muddy guard, and pure white switc
     assert.doesNotMatch(liquidCss, /\[data-wbo-liquid-palette="custom"\][^}]*--wbo-bg:\s*#eff2f6/);
     assert.doesNotMatch(liquidCss, /\[data-wbo-liquid-palette="custom"\][^}]*--wbo-bg:\s*#141518/);
     assert.match(liquidCss, /\[data-wbo-liquid-palette="custom"\][^}]*color-mix\(in srgb,\s*var\(--wbo-liquid-custom-accent/);
-    assert.match(wegLiquidCss, /\[data-wbo-liquid-palette="custom"\][^}]*color-mix\(in srgb,\s*var\(--weg-custom-glass-accent/);
+    assert.match(liquidCss, /\.weg-modal[\s\S]*\[data-wbo-liquid-palette="custom"\][^}]*color-mix\(in srgb,\s*var\(--wbo-liquid-custom-accent/);
 
     // Bright yellow custom color stays airy (low saturation shell, never muddy brown)
     const yellowAmbient = deriveAmbientLiquidPalette('#f2c94c', 'light', { preserveAccent: true });

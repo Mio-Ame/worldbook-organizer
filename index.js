@@ -89,6 +89,7 @@ import {
 } from './src/worldbook-import-protect.js';
 import { syncLiquidStyleSheets } from './src/liquid-styles.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
+import { insertWboStylesheet } from './src/style-loader.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
@@ -346,7 +347,9 @@ function ensureFreshStylesheet() {
                 if (!fresh.includes(old)) old.remove();
             }
         };
-        for (const href of targets) {
+        for (let idx = 0; idx < targets.length; idx += 1) {
+            const href = targets[idx];
+            const rel = STYLE_SHEETS[idx];
             const link = document.createElement('link');
             link.rel = 'stylesheet';
             link.href = href;
@@ -354,9 +357,8 @@ function ensureFreshStylesheet() {
             link.addEventListener('load', dropStale);
             link.addEventListener('error', dropStale);
             fresh.push(link);
-            const liquidLink = document.head.querySelector('[data-wbo-liquid-sheet]');
-            if (liquidLink) document.head.insertBefore(link, liquidLink);
-            else document.head.appendChild(link);
+            const layer = rel === 'styles/10-base-window.css' ? 'base' : 'module';
+            insertWboStylesheet(document.head, link, layer, idx);
         }
     } catch {
         // Ignore in non-browser or restricted environments

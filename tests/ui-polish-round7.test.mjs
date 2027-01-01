@@ -18,8 +18,8 @@ test('Round 7 #1 & #2: transparent overlays (zero dimming), floating/submodal li
     assert.doesNotMatch(css96, /:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\], \[data-tt-mobile-surface\]\)/);
 
     // Floating/submodal shells retain specular inner rim + multi-layer drop shadow
-    assert.match(css95, /inset 0 1\.5px 0 rgba\(255,\s*255,\s*255,\s*0\.94\)/);
-    assert.match(css96, /inset 0 1\.5px 0 rgba\(255,\s*255,\s*255,\s*0\.94\)/);
+    assert.match(css95, /inset 0 1\.5px 0 rgba\(255,\s*255,\s*255,\s*(?:0\.4[0-9]|0\.5[0-5]?)\)/);
+    assert.match(css96, /inset 0 1\.5px 0 rgba\(255,\s*255,\s*255,\s*(?:0\.4[0-9]|0\.5[0-5]?)\)/);
 });
 
 test('Round 7 #3: custom bright yellow (#ffea00) preserves true bright yellow CTA with dark ink instead of olive-brown', () => {

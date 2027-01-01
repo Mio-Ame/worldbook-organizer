@@ -1,279 +1,32 @@
 /* ==========================================================================
    Opt-in Apple Liquid Glass Style (.weg-ui-liquid)
-   - Mirrors WBO main panel Liquid Glass tokens & surface hierarchy
+   - Consumes shared WBO public Liquid Glass tokens (--wbo-* / --wbo-liquid-*)
    - Sticky group headers keep 100% opaque tinted backing (zero text bleed)
    - Never sets overflow: hidden on .weg-group-card (preserves mobile sticky)
    ========================================================================== */
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid {
-    --weg-r-window: 24px;
-    --weg-r-card: 16px;
-    --weg-r-control: 999px;
-    --weg-liq-input-radius: 14px;
-    --weg-liq-row-radius: 12px;
-    --weg-liq-accent: var(--weg-accent);
-    --weg-liq-accent-fg: var(--weg-accent-fg);
-    --weg-liq-accent-ink: var(--weg-liq-accent);
-    --weg-liq-title-ink: #f0f0f0;
-    --weg-liq-icon-ink: rgba(230,230,230,0.76);
-    --weg-liq-neutral: #161616;
-    --weg-liq-canvas-base: var(--weg-bg, #161616);
-    --weg-liq-sticky-base: var(--weg-surface, #262626);
-    --weg-liq-sticky-tint: 10%;
-    --weg-liq-menu-base: var(--weg-liq-sticky-base);
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
-    --weg-liq-shell-glow: radial-gradient(ellipse 85% 42% at 14% 0%, color-mix(in srgb, var(--weg-liq-accent) 12%, transparent) 0%, transparent 66%), radial-gradient(ellipse 70% 36% at 88% 4%, rgba(255, 255, 255, 0.045) 0%, transparent 60%);
-    --weg-liq-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 100%);
-    --weg-liq-footer-bg: var(--weg-liq-header-bg);
-    --weg-liq-card-bg: rgba(255,255,255,0.075);
-    --weg-liq-card-bg-strong: rgba(255,255,255,0.095);
-    --weg-liq-tile-soft: rgba(255,255,255,0.048);
-    --weg-liq-row-bg: rgba(255,255,255,0.028);
-    --weg-liq-btn-bg: rgba(255,255,255,0.078);
-    --weg-liq-btn-hover: rgba(255,255,255,0.125);
-    --weg-liq-input-bg: rgba(0,0,0,0.30);
-    --weg-liq-input-border: var(--weg-liq-card-border);
-    --weg-liq-input-shadow: inset 0 1px 2px rgba(0,0,0,0.24);
-    --weg-liq-seg-track: rgba(0,0,0,0.28);
-    --weg-liq-seg-on-bg: rgba(255,255,255,0.14);
-    --weg-liq-seg-on-base: var(--weg-liq-sticky-base);
-    --weg-liq-seg-on-ink: var(--weg-liq-accent-ink);
-    --weg-liq-seg-on-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.20);
-    --weg-liq-switch-off: rgba(255, 255, 255, 0.24);
-    --weg-liq-switch-border: var(--weg-liq-hairline);
-    --weg-liq-rim-top: rgba(255,255,255,0.06);
-    --weg-liq-rim-inner: rgba(255,255,255,0.05);
-    --weg-liq-hairline: rgba(255,255,255,0.075);
-    --weg-liq-row-divider: var(--weg-liq-hairline);
-    --weg-liq-card-border: rgba(255,255,255,0.07);
-    --weg-liq-btn-border: rgba(255,255,255,0.09);
-    --weg-liq-icon-hover: color-mix(in srgb, var(--weg-fg) 10%, transparent);
-    --weg-liq-selection: color-mix(in srgb, var(--weg-liq-accent) 11%, var(--weg-liq-sticky-base));
-    --weg-liq-selected-edge: color-mix(in srgb, var(--weg-liq-accent) 36%, var(--weg-liq-card-border));
-    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 16px 40px rgba(0,0,0,0.32);
-    --weg-liq-card-shadow: 0 3px 10px rgba(0,0,0,0.22);
-    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.18);
-    --wbo-sw-track-off: var(--weg-liq-switch-off);
-    --wbo-sw-track-on: color-mix(in srgb, var(--weg-liq-accent) 50%, #1b1d22);
-    --wbo-sw-thumb-off: #ffffff;
-    --wbo-sw-thumb-on: #ffffff;
-    --weg-track-off: var(--wbo-sw-track-off);
-    --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb-off: var(--wbo-sw-thumb-off);
-    --weg-thumb: var(--wbo-sw-thumb-on);
-    --wbo-track-off: var(--wbo-sw-track-off);
-    --wbo-track-on: var(--wbo-sw-track-on);
-    --wbo-switch-off-bg: var(--wbo-sw-track-off);
-    --wbo-switch-on-bg: var(--wbo-sw-track-on);
-    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
-    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
-    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
-    --weg-check-on: var(--weg-liq-accent);
-    --weg-row-active-bar: var(--weg-liq-accent);
-    --weg-accent-soft: color-mix(in srgb, var(--weg-liq-accent) 15%, transparent);
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light {
-    --weg-liq-title-ink: #242424;
-    --weg-liq-icon-ink: rgba(46,46,46,0.68);
-    --weg-liq-neutral: #f5f5f5;
-    --weg-liq-canvas-base: var(--weg-bg, #f5f5f5);
-    --weg-liq-sticky-base: var(--weg-surface, #f9f9f9);
-    --weg-liq-sticky-tint: 13%;
-    --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
-    --weg-liq-shell-glow: radial-gradient(ellipse 85% 42% at 14% 0%, color-mix(in srgb, var(--weg-liq-accent) 9%, transparent) 0%, transparent 66%), radial-gradient(ellipse 70% 38% at 88% 4%, rgba(255, 255, 255, 0.65) 0%, transparent 60%);
-    --weg-liq-window-shadow: inset 0 1.5px 0 rgba(255,255,255,0.94), inset 0 0 0 1px rgba(255,255,255,0.62), 0 22px 54px rgba(15,23,42,0.20), 0 6px 18px rgba(15,23,42,0.10);
-    --weg-liq-header-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.0) 100%);
-    --weg-liq-footer-bg: var(--weg-liq-header-bg);
-    --weg-liq-card-bg: var(--weg-surface, #f9f9f9);
-    --weg-liq-card-bg-strong: color-mix(in srgb, var(--weg-liq-sticky-base) 86%, var(--weg-liq-canvas-base));
-    --weg-liq-tile-soft: color-mix(in srgb, var(--weg-liq-sticky-base) 72%, var(--weg-liq-canvas-base));
-    --weg-liq-row-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 88%, transparent);
-    --weg-liq-btn-bg: linear-gradient(180deg, color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #ffffff), color-mix(in srgb, var(--weg-liq-sticky-base) 90%, var(--weg-liq-canvas-base)));
-    --weg-liq-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--weg-liq-sticky-base) 98%, #ffffff), var(--weg-liq-sticky-base));
-    --weg-liq-input-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 94%, transparent);
-    --weg-liq-input-border: var(--weg-liq-card-border);
-    --weg-liq-input-shadow: inset 0 1px 2px rgba(0,0,0,0.055), 0 1px 0 rgba(255,255,255,0.78);
-    --weg-liq-seg-track: rgba(61,61,61,0.055);
-    --weg-liq-seg-on-bg: color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #ffffff);
-    --weg-liq-seg-on-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 4px rgba(0,0,0,0.07);
-    --weg-liq-hairline: rgba(61,61,61,0.095);
-    --weg-liq-card-border: rgba(61,61,61,0.105);
-    --weg-liq-btn-border: rgba(61,61,61,0.125);
-    --weg-liq-rim-top: rgba(255,255,255,0.85);
-    --weg-liq-rim-inner: rgba(255,255,255,0.68);
-    --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.05);
-    --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.045);
-    --weg-liq-switch-off: rgba(28, 32, 40, 0.54);
-    --wbo-sw-track-off: var(--weg-liq-switch-off);
-    --wbo-sw-track-on: var(--weg-liq-accent);
-    --wbo-sw-thumb-off: #ffffff;
-    --wbo-sw-thumb-on: #ffffff;
-    --weg-track-off: var(--wbo-sw-track-off);
-    --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb-off: var(--wbo-sw-thumb-off);
-    --weg-thumb: var(--wbo-sw-thumb-on);
-    --wbo-track-off: var(--wbo-sw-track-off);
-    --wbo-track-on: var(--wbo-sw-track-on);
-    --wbo-switch-off-bg: var(--wbo-sw-track-off);
-    --wbo-switch-on-bg: var(--wbo-sw-track-on);
-    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
-    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
-    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="frost"] {
-    --weg-bg: #161616; --weg-surface: #262626;
-    --weg-fg: #f0f0f0; --weg-fg-muted: #b0b0b0;
-    --weg-accent: #b8b8b8; --weg-accent-fg: #10151b;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="frost"] {
-    --weg-bg: #eceef1; --weg-surface: #f9fafc;
-    --weg-fg: #202428; --weg-fg-muted: #5e6670;
-    --weg-accent: #525e6f; --weg-accent-fg: #ffffff;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="paper"] {
-    --weg-bg: #191a1d; --weg-surface: #232428;
-    --weg-fg: #e7e7e4; --weg-fg-muted: #9a9b9f;
-    --weg-accent: #c8c6be; --weg-accent-fg: #141518;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="paper"] {
-    --weg-bg: #f2f2ef; --weg-surface: #f8f8f6;
-    --weg-fg: #222224; --weg-fg-muted: #666668;
-    --weg-accent: #3a3a3d; --weg-accent-fg: #fafaf8;
-    --wbo-sw-track-on: #6b6963;
-    --weg-track-on: #6b6963;
-    --weg-check-on: #6b6963;
-    --wbo-check-on: #6b6963;
-    --weg-liq-btn-bg: linear-gradient(180deg, var(--weg-surface), var(--weg-bg));
-    --weg-liq-btn-hover: linear-gradient(180deg, color-mix(in srgb, var(--weg-surface) 92%, #ffffff), var(--weg-surface));
-    --weg-liq-input-bg: color-mix(in srgb, var(--weg-bg) 88%, var(--weg-fg) 4%);
-    --weg-liq-seg-on-bg: var(--weg-surface);
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="porcelain"] {
-    --weg-bg: #f1f0ea; --weg-surface: #faf9f5;
-    --weg-fg: #222224; --weg-fg-muted: #666560;
-    --weg-accent: #3d3c39; --weg-accent-fg: #fcfcfb;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="glacier"] {
-    --weg-bg: #131618; --weg-surface: #22262a;
-    --weg-fg: #eef1f3; --weg-fg-muted: #a9b1b8;
-    --weg-accent: #85b3cf; --weg-accent-fg: #10151b;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="glacier"] {
-    --weg-bg: #eff3f6; --weg-surface: #f7f9fb;
-    --weg-fg: #202428; --weg-fg-muted: #5d666e;
-    --weg-accent: #366f93; --weg-accent-fg: #ffffff;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="sage"] {
-    --weg-bg: #131816; --weg-surface: #222a26;
-    --weg-fg: #eef2f0; --weg-fg-muted: #a9b6b0;
-    --weg-accent: #89bfa5; --weg-accent-fg: #10151b;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sage"] {
-    --weg-bg: #eff5f2; --weg-surface: #f7faf8;
-    --weg-fg: #202724; --weg-fg-muted: #5d6c65;
-    --weg-accent: #347059; --weg-accent-fg: #ffffff;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="sakura"] {
-    --weg-bg: #171416; --weg-surface: #272225;
-    --weg-fg: #f2eef0; --weg-fg-muted: #b6aab1;
-    --weg-accent: #cfa0bc; --weg-accent-fg: #10151b;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] {
-    --weg-bg: #f5eef2; --weg-surface: #fbf7f9;
-    --weg-fg: #272024; --weg-fg-muted: #6c5e66;
-    --weg-accent: #cc6b90; --weg-accent-fg: #ffffff;
-    --weg-liq-accent-ink: #9e4367;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="warm-ink"] {
-    --weg-bg: #171614; --weg-surface: #23211e;
-    --weg-fg: #f1efea; --weg-fg-muted: #aba69d;
-    --weg-accent: #d6d2c9; --weg-accent-fg: #171614;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="warm-ink"] {
-    --weg-bg: #e8e6e0; --weg-surface: #f6f4ef;
-    --weg-fg: #1f1e1c; --weg-fg-muted: #55524c;
-    --weg-accent: #1f1e1c; --weg-accent-fg: #f6f4ef;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="honey"] {
-    --weg-bg: #181611; --weg-surface: #252119;
-    --weg-fg: #f3efe4; --weg-fg-muted: #b5ab96;
-    --weg-accent: #dfb456; --weg-accent-fg: #1b1508;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="honey"] {
-    --weg-bg: #f1ecdf; --weg-surface: #faf7ef;
-    --weg-fg: #262015; --weg-fg-muted: #645843;
-    --weg-accent: #9a6d16; --weg-accent-fg: #fffdf8;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="sunset"] {
-    --weg-bg: #191412; --weg-surface: #27201c;
-    --weg-fg: #f4ece6; --weg-fg-muted: #b9a79b;
-    --weg-accent: #e58d5e; --weg-accent-fg: #1d110a;
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sunset"] {
-    --weg-bg: #f2e8df; --weg-surface: #fbf5ef;
-    --weg-fg: #281e17; --weg-fg-muted: #685547;
-    --weg-accent: #b85628; --weg-accent-fg: #fffaf6;
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="host"] {
-    --weg-bg: #141517; --weg-surface: #232528;
-    --weg-fg: #eff0f2; --weg-fg-muted: #acb0b7;
-    --weg-accent: var(--weg-host-glass-accent, #9ebfd2); --weg-accent-fg: var(--weg-host-glass-accent-fg, #10151b);
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="host"] {
-    --weg-bg: #f0f2f5; --weg-surface: #f8f9fb;
-    --weg-fg: #212428; --weg-fg-muted: #60666f;
-    --weg-accent: var(--weg-host-glass-accent, #47768e); --weg-accent-fg: var(--weg-host-glass-accent-fg, #ffffff);
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="custom"] {
-    --weg-bg: color-mix(in srgb, var(--weg-custom-glass-accent, #8ab0d4) 5%, #141517); --weg-surface: color-mix(in srgb, var(--weg-custom-glass-accent, #8ab0d4) 4%, #222428);
-    --weg-fg: #eff1f3; --weg-fg-muted: #acb1b8;
-    --weg-accent: var(--weg-custom-glass-accent, #8ab0d4); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #10151b);
-    --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
-}
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="custom"] {
-    --weg-bg: color-mix(in srgb, var(--weg-custom-glass-accent, #416c99) 4%, #f4f5f7); --weg-surface: color-mix(in srgb, var(--weg-custom-glass-accent, #416c99) 3%, #f9fafb);
-    --weg-fg: #202428; --weg-fg-muted: #5d666e;
-    --weg-accent: var(--weg-custom-glass-accent, #416c99); --weg-accent-fg: var(--weg-custom-glass-accent-fg, #ffffff);
-    --weg-liq-accent-ink: var(--weg-liq-custom-ink, var(--weg-liq-accent));
-}
-
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid[data-wbo-liquid-palette]:is(.weg-theme-light, .weg-theme-dark) {
-    --weg-if-accent: var(--weg-accent); --weg-if-soft: var(--weg-accent-soft);
-    --weg-bg-elevated: var(--weg-surface); --weg-border: var(--weg-liq-hairline);
-    --weg-border-strong: var(--weg-liq-btn-border); --weg-check-border: var(--weg-liq-btn-border);
-    --weg-surface-hover: color-mix(in srgb, var(--weg-accent) 8%, var(--weg-surface));
-    --weg-surface-active: color-mix(in srgb, var(--weg-accent) 13%, var(--weg-surface));
-    --weg-accent-hover: color-mix(in srgb, var(--weg-accent) 88%, var(--weg-fg));
-    --weg-accent-soft: color-mix(in srgb, var(--weg-accent) 15%, transparent);
-    --weg-on-bg: var(--weg-accent); --weg-on-fg: var(--weg-accent-fg);
-    --weg-row-active-bg: var(--weg-liq-selection); --weg-row-active-bar: var(--weg-accent);
-    --weg-track-off: var(--wbo-sw-track-off); --weg-track-on: var(--wbo-sw-track-on); --weg-check-on: var(--weg-accent);
-}
 
 /* Shell, Header & Footer */
 .weg-modal.weg-ui-liquid,
 .weg-modal.weg-ui-liquid .weg-submodal-card {
-    background-color: var(--weg-liq-shell-bg) !important;
-    background-image: var(--weg-liq-shell-glow) !important;
-    border-color: var(--weg-liq-card-border) !important;
+    background-color: var(--wbo-liquid-shell-bg) !important;
+    background-image: var(--wbo-liquid-shell-glow) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
     border-radius: 22px !important;
-    box-shadow: var(--weg-liq-window-shadow) !important;
+    box-shadow: var(--wbo-liquid-window-shadow) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-header,
 .weg-modal.weg-ui-liquid .weg-submodal-header {
-    background: var(--weg-liq-header-bg) color-mix(in srgb, var(--weg-liq-sticky-base) 86%, transparent) !important;
-    border-bottom: 1px solid var(--weg-liq-hairline) !important;
-    box-shadow: inset 0 1px 0 var(--weg-liq-rim-top) !important;
-    color: var(--weg-liq-title-ink) !important;
+    background: var(--wbo-liquid-header-bg) color-mix(in srgb, var(--wbo-liquid-sticky-base) 86%, transparent) !important;
+    border-bottom: 1px solid var(--wbo-liquid-hairline) !important;
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
+    color: var(--wbo-liquid-title-ink) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-footer,
 .weg-modal.weg-ui-liquid .weg-submodal-footer {
     background: transparent !important;
-    border-top: 1px solid var(--weg-liq-hairline) !important;
+    border-top: 1px solid var(--wbo-liquid-hairline) !important;
     box-shadow: none !important;
 }
 
@@ -283,124 +36,125 @@
     .weg-load-more-bar, .weg-acc-panel, .weg-detect-list, .weg-deleted-draft-head
 ) {
     background: transparent !important;
-    border-color: var(--weg-liq-hairline) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
     box-shadow: none !important;
 }
 
 /* Borderless airy header icons */
 .weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) :is(.weg-icon-btn, .weg-close-btn, .wbo-icon-btn),
 .weg-modal.weg-ui-liquid .weg-header .weg-header-actions .wbo-icon-btn {
-    border-radius: 999px !important;
+    border-radius: var(--wbo-radius-pill, 999px) !important;
     background: transparent !important;
-    border-color: transparent !important;
+    border-color: transparent;
     box-shadow: none !important;
-    color: var(--weg-liq-icon-ink) !important;
+    color: var(--wbo-liquid-icon-ink) !important;
 }
 
 .weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) :is(.weg-icon-btn, .weg-close-btn, .wbo-icon-btn:not([data-wbo-fullscreen-btn])):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
 .weg-modal.weg-ui-liquid .weg-header .weg-header-actions .wbo-icon-btn:not([data-wbo-fullscreen-btn]):is(:hover, :active, :focus-visible, .is-open, .is-active, [aria-expanded="true"]),
 .weg-modal.weg-ui-liquid :is(.weg-header, .weg-submodal-header) .wbo-icon-btn[data-wbo-fullscreen-btn]:is(:hover, :active, :focus-visible) {
-    background: var(--weg-liq-icon-hover) !important;
-    color: var(--weg-liq-title-ink) !important;
+    background: var(--wbo-liquid-icon-hover) !important;
+    color: var(--wbo-liquid-title-ink) !important;
 }
 
-/* Segmented Page Tabs (条目分组 | 开关方案) & Sliding Segmented Tracks */
+/* Segmented Page Tabs & Sliding Segmented Tracks */
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs,
 .weg-modal.weg-ui-liquid .weg-settings-tabs:not(.wbo-seg-track),
 .weg-modal.weg-ui-liquid .weg-size-seg {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    padding: 0 !important;
-    gap: 5px !important;
+    padding: 0;
+    gap: 5px;
 }
 
 .weg-modal.weg-ui-liquid .wbo-seg-track {
-    background: var(--weg-liq-seg-track) !important;
-    border: 1px solid var(--weg-liq-hairline) !important;
-    box-shadow: var(--weg-liq-input-shadow) !important;
-    border-radius: 999px !important;
-    padding: 3px !important;
-    gap: 2px !important;
+    background: var(--wbo-liquid-seg-track) !important;
+    border: 1px solid var(--wbo-liquid-hairline) !important;
+    box-shadow: var(--wbo-liquid-input-shadow) !important;
+    border-radius: var(--wbo-radius-pill, 999px) !important;
+    padding: 3px;
+    gap: 2px;
 }
 
 .weg-modal.weg-ui-liquid .wbo-seg-track > .wbo-seg-indicator {
-    background: linear-gradient(var(--weg-liq-seg-on-bg), var(--weg-liq-seg-on-bg))
-        var(--weg-liq-seg-on-base, transparent) !important;
-    border: 1px solid color-mix(in srgb, var(--weg-liq-accent) 32%, var(--weg-liq-hairline)) !important;
-    box-shadow: var(--weg-liq-seg-on-shadow) !important;
+    background: linear-gradient(var(--wbo-liquid-seg-on-bg), var(--wbo-liquid-seg-on-bg))
+        var(--wbo-liquid-seg-on-base, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-liquid-accent) 32%, var(--wbo-liquid-hairline)) !important;
+    box-shadow: var(--wbo-liquid-seg-on-shadow) !important;
 }
 
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .wbo-seg-track > .wbo-seg-indicator {
-    background: color-mix(in srgb, var(--weg-liq-accent) 24%, var(--weg-liq-sticky-base)) !important;
-    border-color: color-mix(in srgb, var(--weg-liq-accent) 56%, var(--weg-liq-hairline)) !important;
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 24%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 56%, var(--wbo-liquid-hairline)) !important;
 }
 
 .weg-modal.weg-ui-liquid .wbo-seg-track.has-seg-indicator > button {
     background: transparent !important;
-    border-color: transparent !important;
+    border-color: transparent;
     box-shadow: none !important;
-    color: var(--weg-fg-muted) !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
 .weg-modal.weg-ui-liquid .wbo-seg-track.has-seg-indicator > button:is(.is-active, [aria-selected="true"], [aria-pressed="true"]) {
-    color: var(--weg-liq-seg-on-ink) !important;
-    font-weight: 600 !important;
+    color: var(--wbo-liquid-seg-on-ink) !important;
+    font-weight: 600;
 }
 
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .wbo-seg-track.has-seg-indicator > button:is(.is-active, [aria-selected="true"], [aria-pressed="true"]) {
-    color: var(--weg-liq-title-ink) !important;
+    color: var(--wbo-liquid-title-ink) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs .weg-filter-pill,
 .weg-modal.weg-ui-liquid .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab,
 .weg-modal.weg-ui-liquid .weg-size-seg-btn {
-    border-radius: 999px !important;
+    border-radius: var(--wbo-radius-pill, 999px) !important;
     background: transparent !important;
     border: 1px solid transparent !important;
     box-shadow: none !important;
-    color: var(--weg-fg-muted) !important;
+    color: var(--wbo-fg-muted) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-header .weg-page-tabs .weg-filter-pill:is(.is-active, [aria-selected="true"], [aria-pressed="true"]),
 .weg-modal.weg-ui-liquid .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab:is(.is-active, [aria-selected="true"]),
 .weg-modal.weg-ui-liquid .weg-size-seg-btn:is(.is-active, [aria-pressed="true"]) {
-    background: linear-gradient(var(--weg-liq-seg-on-bg), var(--weg-liq-seg-on-bg))
-        var(--weg-liq-seg-on-base, transparent) !important;
-    border-color: color-mix(in srgb, var(--weg-liq-accent) 44%, var(--weg-liq-hairline)) !important;
-    color: var(--weg-liq-seg-on-ink) !important;
-    font-weight: 600 !important;
-    box-shadow: var(--weg-liq-seg-on-shadow) !important;
+    background: linear-gradient(var(--wbo-liquid-seg-on-bg), var(--wbo-liquid-seg-on-bg))
+        var(--wbo-liquid-seg-on-base, transparent) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 44%, var(--wbo-liquid-hairline)) !important;
+    color: var(--wbo-liquid-seg-on-ink) !important;
+    font-weight: 600;
+    box-shadow: var(--wbo-liquid-seg-on-shadow) !important;
 }
 
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-header .weg-page-tabs .weg-filter-pill:is(.is-active, [aria-selected="true"], [aria-pressed="true"]),
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-settings-tabs:not(.has-seg-indicator) > .weg-settings-tab:is(.is-active, [aria-selected="true"]),
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-size-seg-btn:is(.is-active, [aria-pressed="true"]) {
-    background: color-mix(in srgb, var(--weg-liq-accent) 24%, var(--weg-liq-sticky-base)) !important;
-    border-color: color-mix(in srgb, var(--weg-liq-accent) 60%, var(--weg-liq-hairline)) !important;
-    color: var(--weg-liq-title-ink) !important;
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 24%, var(--wbo-liquid-sticky-base)) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 60%, var(--wbo-liquid-hairline)) !important;
+    color: var(--wbo-liquid-title-ink) !important;
 }
 
 /* Recessed Search Bar & Inputs */
 .weg-modal.weg-ui-liquid .weg-search-wrap {
-    border-radius: 999px !important;
-    background: var(--weg-liq-input-bg) !important;
-    border-color: var(--weg-liq-input-border) !important;
-    box-shadow: var(--weg-liq-input-shadow) !important;
+    border-radius: var(--wbo-radius-pill, 999px) !important;
+    background: var(--wbo-liquid-input-bg) !important;
+    border-color: var(--wbo-liquid-input-border) !important;
+    box-shadow: var(--wbo-liquid-input-shadow) !important;
 }
 
 .weg-modal.weg-ui-liquid :is(.weg-input, .weg-textarea, .weg-select, .weg-mini-select):not(.wbo-popup-select-trigger) {
-    border-radius: 14px !important;
-    background: var(--weg-liq-input-bg) !important;
-    border-color: var(--weg-liq-input-border) !important;
-    box-shadow: var(--weg-liq-input-shadow) !important;
+    border-radius: var(--wbo-liquid-input-radius, 14px) !important;
+    background: var(--wbo-liquid-input-bg) !important;
+    border-color: var(--wbo-liquid-input-border) !important;
+    box-shadow: var(--wbo-liquid-input-shadow) !important;
 }
 
-/* Frosted Pill Toolbar Buttons & Filter Chips */
+/* Frosted Pill Toolbar Buttons & Filter Chips (consistent pill geometry across enabled/disabled/primary/danger) */
 .weg-modal.weg-ui-liquid :is(
-    .weg-btn, .weg-mini-btn, .weg-filter-pill, .weg-group-nav-pill, .weg-badge, .weg-undo-btn, .weg-preset-undo
-):not(.weg-page-tabs .weg-filter-pill):not(.is-active):not(:disabled) {
-    border-radius: 999px !important;
+    .weg-btn, .weg-mini-btn, .weg-filter-pill, .weg-group-nav-pill, .weg-badge, .weg-undo-btn, .weg-preset-undo,
+    .weg-book-bar > .weg-icon-btn
+):not(.weg-page-tabs .weg-filter-pill) {
+    border-radius: var(--wbo-radius-pill, 999px) !important;
 }
 
 .weg-modal.weg-ui-liquid :is(
@@ -410,11 +164,11 @@
     .weg-filter-pill:not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]),
     .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
     .weg-book-bar > .weg-icon-btn
-):not(.weg-page-tabs .weg-filter-pill):not(:where(.wbo-seg-track.has-seg-indicator > button)):not(.is-active):not(:disabled) {
-    background: var(--weg-liq-btn-bg) !important;
-    border-color: var(--weg-liq-btn-border) !important;
-    box-shadow: var(--weg-liq-btn-shadow) !important;
-    color: var(--weg-fg) !important;
+):not(.weg-page-tabs .weg-filter-pill):not(:where(.wbo-seg-track.has-seg-indicator > button)):not(.is-active) {
+    background: var(--wbo-liquid-btn-bg) !important;
+    border-color: var(--wbo-liquid-btn-border) !important;
+    box-shadow: var(--wbo-liquid-btn-shadow) !important;
+    color: var(--wbo-fg) !important;
 }
 
 .weg-modal.weg-ui-liquid :is(
@@ -425,63 +179,72 @@
     .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
     .weg-book-bar > .weg-icon-btn
 ):not(.weg-page-tabs .weg-filter-pill):not(:where(.wbo-seg-track.has-seg-indicator > button)):hover:not(:disabled) {
-    background: var(--weg-liq-btn-hover) !important;
+    background: var(--wbo-liquid-btn-hover) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-btn#weg-btn-new-group:focus-visible {
-    outline: 2px solid var(--weg-liq-accent) !important;
-    outline-offset: 2px !important;
+    outline: 2px solid var(--wbo-liquid-accent);
+    outline-offset: 2px;
 }
 
 .weg-modal.weg-ui-liquid :is(
     .weg-btn.weg-btn-primary:not(#weg-btn-new-group),
     .weg-filter-pill:is(.is-active, [aria-pressed="true"], [aria-selected="true"]),
     .weg-group-nav-pill:is(.is-active, [aria-current="true"])
-):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
-    border-radius: 999px !important;
-    background: var(--weg-liq-accent) !important;
-    background-image: none !important;
-    border-color: transparent !important;
-    color: var(--weg-liq-accent-fg) !important;
-    font-weight: 600 !important;
+):not(.weg-page-tabs .weg-filter-pill) {
+    border-radius: var(--wbo-radius-pill, 999px) !important;
+    background: var(--wbo-liquid-accent) !important;
+    background-image: none;
+    border-color: transparent;
+    color: var(--wbo-liquid-accent-fg) !important;
+    font-weight: 600;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
-        0 2px 8px color-mix(in srgb, var(--weg-liq-accent) 28%, transparent) !important;
+        0 2px 8px color-mix(in srgb, var(--wbo-liquid-accent) 28%, transparent) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-btn.weg-btn-danger {
-    background: var(--weg-danger, #b8443e) !important;
-    background-image: none !important;
-    border-color: transparent !important;
+    background: var(--wbo-danger, #b8443e) !important;
+    background-image: none;
+    border-color: transparent;
     color: #ffffff !important;
-    font-weight: 600 !important;
+    font-weight: 600;
 }
 
-.weg-modal.weg-ui-liquid :is(.weg-btn.weg-btn-primary, .weg-btn.weg-btn-danger):disabled {
-    background: var(--weg-liq-seg-track) !important;
-    border: 1px solid var(--weg-liq-btn-border) !important;
-    color: var(--weg-fg-muted) !important;
+.weg-modal.weg-ui-liquid :is(.weg-btn, .weg-mini-btn, .weg-book-bar > .weg-icon-btn):disabled {
+    background: var(--wbo-liquid-seg-track) !important;
+    border: 1px solid var(--wbo-liquid-btn-border) !important;
+    color: var(--wbo-fg-muted) !important;
     box-shadow: none !important;
-    opacity: 0.82 !important;
+    opacity: 0.72 !important;
 }
 
-/* Group Cards, Sticky Opaque Headers & Entry Rows */
+/* Group Cards, Submodal Surface Blocks, Sticky Opaque Headers & Entry Rows */
 .weg-modal.weg-ui-liquid :is(
     .weg-group-card, .weg-db-derived-card, .weg-preset-card, .weg-settings-card, .weg-mode-card, .weg-move-card,
     .weg-deleted-draft-card, .weg-setting-row:not(.weg-library-danger)
 ) {
-    background: var(--weg-liq-card-bg) !important;
-    border-color: var(--weg-liq-card-border) !important;
-    border-radius: 16px !important;
-    box-shadow: var(--weg-liq-card-shadow) !important;
+    background: var(--wbo-liquid-card-bg) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
+    border-radius: var(--wbo-r-card, 16px) !important;
+    box-shadow: var(--wbo-liquid-card-shadow) !important;
+}
+
+.weg-modal.weg-ui-liquid :is(
+    .weg-detect-batch-controls, .weg-detect-status, .weg-empty-state, .weg-detect-item
+) {
+    background: var(--wbo-liquid-tile-soft);
+    border: 1px solid var(--wbo-liquid-hairline);
+    border-radius: var(--wbo-liquid-row-radius, 12px);
+    box-shadow: none;
 }
 
 /* Sticky group headers stay 100% opaque tinted solid so scrolled text never bleeds through */
 .weg-modal.weg-ui-liquid .weg-group-header {
-    --weg-liq-sticky-wash: color-mix(in srgb, var(--weg-group-accent, var(--weg-liq-accent)) var(--weg-liq-sticky-tint), var(--weg-liq-sticky-base));
-    background: linear-gradient(var(--weg-liq-sticky-wash), var(--weg-liq-sticky-wash)) var(--weg-liq-neutral) !important;
-    border-bottom: 1px solid color-mix(in srgb, var(--weg-group-accent, var(--weg-liq-accent)) 18%, var(--weg-liq-hairline)) !important;
+    --wbo-liquid-sticky-wash: color-mix(in srgb, var(--weg-group-accent, var(--wbo-liquid-accent)) var(--wbo-liquid-sticky-tint), var(--wbo-liquid-sticky-base));
+    background: linear-gradient(var(--wbo-liquid-sticky-wash), var(--wbo-liquid-sticky-wash)) var(--wbo-liquid-neutral) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--weg-group-accent, var(--wbo-liquid-accent)) 18%, var(--wbo-liquid-hairline)) !important;
     border-radius: 16px 16px 0 0 !important;
-    box-shadow: inset 0 1px 0 var(--weg-liq-rim-top) !important;
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top) !important;
 }
 
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-group-header {
@@ -495,13 +258,13 @@
 
 .weg-modal.weg-ui-liquid :is(.weg-entry-row, .weg-entry-row.is-pinned) {
     background: transparent !important;
-    border-color: var(--weg-liq-hairline) !important;
+    border-color: var(--wbo-liquid-hairline) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-entry-row.is-expanded {
-    background: color-mix(in srgb, var(--weg-liq-accent) 6%, var(--weg-liq-card-bg)) !important;
-    border-color: color-mix(in srgb, var(--weg-liq-accent) 34%, var(--weg-liq-hairline)) !important;
-    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--weg-liq-accent) 52%, transparent), 0 3px 10px rgba(15, 23, 42, 0.05) !important;
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 6%, var(--wbo-liquid-card-bg)) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 34%, var(--wbo-liquid-hairline)) !important;
+    box-shadow: inset 2px 0 0 color-mix(in srgb, var(--wbo-liquid-accent) 52%, transparent), 0 3px 10px rgba(15, 23, 42, 0.05) !important;
 }
 
 .weg-modal.weg-ui-liquid.weg-theme-light .weg-entry-row:hover {
@@ -511,19 +274,18 @@
     background: rgba(255, 255, 255, 0.05) !important;
 }
 
-/* Clean Liquid Glass Switches in Entry Groups (replaces harsh black toggles) */
+/* Clean Liquid Glass Switches in Entry Groups (single canonical --wbo-sw-* source, zero outer glow) */
 .weg-modal.weg-ui-liquid .weg-switch {
     border: none !important;
     padding: 2px !important;
-    background: var(--wbo-sw-track-off, var(--weg-liq-switch-off)) !important;
+    background: var(--wbo-sw-track-off, var(--wbo-liquid-switch-off)) !important;
     box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-switch[aria-checked="true"],
 .weg-modal.weg-ui-liquid .weg-switch.is-on {
-    background: var(--wbo-sw-track-on, var(--weg-track-on, var(--weg-liq-accent))) !important;
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
-        0 1px 4px color-mix(in srgb, var(--wbo-sw-track-on, var(--weg-liq-accent)) 28%, transparent) !important;
+    background: var(--wbo-sw-track-on, var(--wbo-liquid-accent)) !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-switch .weg-switch-thumb {
@@ -535,51 +297,66 @@
     background: var(--wbo-sw-thumb-on, #ffffff) !important;
 }
 
-/* Floating Context Menus */
+/* Floating Context Menus (aligned with main panel .wbo-mgr-tools-menu / .wbo-stitch-tools-menu) */
 .weg-floating-menu.weg-ui-liquid {
-    background-color: var(--weg-liq-sticky-base) !important;
-    background-image: var(--weg-liq-btn-bg) !important;
-    border-color: var(--weg-liq-card-border) !important;
+    background-color: var(--wbo-liquid-menu-base) !important;
+    background-image: var(--wbo-liquid-btn-bg) !important;
+    border-color: var(--wbo-liquid-card-border) !important;
     border-radius: 16px !important;
-    box-shadow: var(--weg-liq-window-shadow) !important;
+    box-shadow: var(--wbo-liquid-window-shadow) !important;
     padding: 6px !important;
 }
 
 .weg-floating-menu.weg-ui-liquid .weg-floating-menu-item {
-    border-radius: 10px !important;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--wbo-liquid-title-ink);
 }
 
-.weg-floating-menu.weg-ui-liquid .weg-floating-menu-item:hover {
-    background: var(--weg-liq-icon-hover) !important;
+.weg-floating-menu.weg-ui-liquid .weg-floating-menu-item:is(:hover, :focus-visible, :active, .is-active):not(:disabled) {
+    background: var(--wbo-liquid-icon-hover) !important;
 }
 
 /* Unified Liquid Glass checkboxes & selected row tint in Entry Groups */
 .weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]) {
     border-radius: 6px !important;
-    border: 1.5px solid color-mix(in srgb, var(--weg-fg) 26%, transparent) !important;
-    background: var(--weg-liq-input-bg) !important;
+    border: 1.5px solid color-mix(in srgb, var(--wbo-fg) 26%, transparent) !important;
+    background: var(--wbo-liquid-input-bg) !important;
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+    filter: none !important;
+    -webkit-filter: none;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):not(:checked):not(:disabled):hover {
-    border-color: color-mix(in srgb, var(--weg-liq-accent) 62%, transparent) !important;
-    background: var(--weg-liq-btn-bg) !important;
+    border-color: color-mix(in srgb, var(--wbo-liquid-accent) 62%, transparent) !important;
+    background: var(--wbo-liquid-btn-bg) !important;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):is(:checked, :indeterminate) {
-    background: var(--weg-check-on, var(--weg-liq-accent)) !important;
-    border-color: var(--weg-check-on, var(--weg-liq-accent)) !important;
-    box-shadow: 0 1px 4px color-mix(in srgb, var(--weg-check-on, var(--weg-liq-accent)) 32%, transparent) !important;
+    background: var(--wbo-liquid-accent) !important;
+    border-color: var(--wbo-liquid-accent) !important;
+    box-shadow: none !important;
+    filter: none !important;
+    -webkit-filter: none;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):checked::after {
-    background-color: var(--wbo-check-ink, #f6f4ef) !important;
+    background-color: var(--wbo-check-ink, var(--wbo-liquid-accent-fg, #ffffff)) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):disabled {
+    opacity: 0.45 !important;
+    cursor: not-allowed;
+    filter: none !important;
+    -webkit-filter: none;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]) {
-    --wbo-track-off: var(--wbo-sw-track-off);
-    --wbo-track-on: var(--wbo-sw-track-on);
-    border-color: transparent !important;
+    border-color: transparent;
     box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 
@@ -589,8 +366,7 @@
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]):checked {
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
-        0 1px 4px color-mix(in srgb, var(--wbo-sw-track-on, var(--weg-liq-accent)) 28%, transparent) !important;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.16) !important;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden])::after {
@@ -605,12 +381,10 @@
 
 .weg-modal.weg-ui-liquid .weg-entry-row.is-batch-selected {
     background: linear-gradient(
-        color-mix(in srgb, var(--weg-liq-accent) 8%, transparent),
-        color-mix(in srgb, var(--weg-liq-accent) 8%, transparent)
-    ) var(--weg-liq-row-bg) !important;
+        color-mix(in srgb, var(--wbo-liquid-accent) 8%, transparent),
+        color-mix(in srgb, var(--wbo-liquid-accent) 8%, transparent)
+    ) var(--wbo-liquid-row-bg) !important;
 }
-
-
 
 /* Sakura light: airy cherry-blossom rose pink (#cc6b90) for CTA buttons, active pills & switches */
 .weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] .weg-btn.weg-btn-primary:not(:disabled) {
@@ -635,38 +409,39 @@
 
 .weg-modal.weg-ui-liquid:is(.wbo-touch-window:not(.is-resized), [data-wbo-full]) {
     border-radius: 0 !important;
-    --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top);
-    --weg-liq-shell-bg: var(--weg-liq-canvas-base);
-    background-color: var(--weg-liq-canvas-base) !important;
+    --wbo-liquid-window-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top);
+    --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
+    background-color: var(--wbo-liquid-canvas-base) !important;
 }
+
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
         body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 90%, transparent);
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 90%, transparent);
         }
         body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface], .is-dragging-modal, .is-resizing-modal),
         body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) .weg-submodal-card,
         body:not(.no-blur) :is(.weg-floating-menu).weg-ui-liquid:not(.wbo-touch-window, [data-tt-mobile-surface]) {
-            backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
-            -webkit-backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
+            backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
+            -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
         }
     }
     body.no-blur .weg-ui-liquid,
     body.no-blur .weg-ui-liquid * {
-        --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
+        --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
     .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
-        --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
+        --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
     @supports (-webkit-touch-callout: none) {
         .weg-ui-liquid,
         .weg-ui-liquid * {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 98%, transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
@@ -683,66 +458,60 @@
     background: transparent !important;
 }
 .weg-modal.weg-ui-liquid .weg-submodal-card {
-    --weg-liq-shell-bg: var(--weg-liq-canvas-base);
-    background-color: var(--weg-liq-shell-bg) !important;
+    --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
+    background-color: var(--wbo-liquid-shell-bg) !important;
 }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-transparency: no-preference) {
         body:not(.no-blur) .weg-modal.weg-ui-liquid.weg-theme-light:not(.wbo-touch-window, [data-tt-mobile-surface]) .weg-submodal-card {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 86%, transparent);
-            backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
-            -webkit-backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 86%, transparent);
+            backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
+            -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
         }
         body:not(.no-blur) .weg-modal.weg-ui-liquid:not(.weg-theme-light, .wbo-touch-window, [data-tt-mobile-surface]) .weg-submodal-card {
-            --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 90%, transparent);
-            backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
-            -webkit-backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%);
+            --wbo-liquid-shell-bg: color-mix(in srgb, var(--wbo-liquid-canvas-base) 90%, transparent);
+            backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
+            -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(145%);
         }
     }
     @supports (-webkit-touch-callout: none) {
         .weg-modal.weg-ui-liquid .weg-submodal-card {
-            --weg-liq-shell-bg: var(--weg-liq-canvas-base);
+            --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
     }
 }
 .weg-modal.weg-ui-liquid.weg-theme-light .weg-submodal-card {
-    border: 1px solid color-mix(in srgb, var(--weg-liq-accent) 18%, rgba(15, 23, 42, 0.16)) !important;
-    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 8px 20px rgba(15, 23, 42, 0.12), inset 0 1.5px 0 rgba(255, 255, 255, 0.94), inset 0 0 0 1px rgba(255, 255, 255, 0.62) !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-liquid-accent) 18%, rgba(15, 23, 42, 0.16)) !important;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24), 0 8px 20px rgba(15, 23, 42, 0.12), inset 0 1.5px 0 rgba(255, 255, 255, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.34) !important;
 }
 .weg-modal.weg-ui-liquid:not(.weg-theme-light) .weg-submodal-card {
-    border: 1px solid color-mix(in srgb, var(--weg-liq-accent) 22%, rgba(255, 255, 255, 0.20)) !important;
+    border: 1px solid color-mix(in srgb, var(--wbo-liquid-accent) 22%, rgba(255, 255, 255, 0.20)) !important;
     box-shadow: 0 28px 64px rgba(0, 0, 0, 0.68), 0 8px 22px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-acc-actions.is-dirty {
-    background: color-mix(in srgb, var(--weg-liq-sticky-base) 88%, transparent) !important;
-    border-top-color: var(--weg-liq-hairline) !important;
+    background: color-mix(in srgb, var(--wbo-liquid-sticky-base) 88%, transparent) !important;
+    border-top-color: var(--wbo-liquid-hairline) !important;
     box-shadow: 0 -6px 16px rgba(15, 23, 42, 0.08) !important;
 }
 
-/* Preset & pure white switch thumb parity for Entry Groups */
+/* Preset & corner style parity for Entry Groups */
 .weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-preset="liquid"] {
-    --weg-liq-card-bg: linear-gradient(180deg, color-mix(in srgb, var(--weg-liq-sticky-base) 96%, #ffffff 4%) 0%, color-mix(in srgb, var(--weg-liq-sticky-base) 84%, var(--weg-liq-canvas-base)) 100%);
-    --weg-liq-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.045), 0 8px 24px rgba(15, 23, 42, 0.065);
+    --wbo-liquid-card-bg: linear-gradient(180deg, color-mix(in srgb, var(--wbo-liquid-sticky-base) 96%, #ffffff 4%) 0%, color-mix(in srgb, var(--wbo-liquid-sticky-base) 84%, var(--wbo-liquid-canvas-base)) 100%);
+    --wbo-liquid-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(15, 23, 42, 0.045), 0 8px 24px rgba(15, 23, 42, 0.065);
 }
 .weg-modal.weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-preset="liquid"] {
-    --weg-liq-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.048) 100%);
-    --weg-liq-card-border: rgba(255, 255, 255, 0.075);
-    --weg-liq-card-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 10px 26px rgba(0, 0, 0, 0.34);
+    --wbo-liquid-card-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.048) 100%);
+    --wbo-liquid-card-border: rgba(255, 255, 255, 0.075);
+    --wbo-liquid-card-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 10px 26px rgba(0, 0, 0, 0.34);
 }
 .weg-modal.weg-ui-liquid[data-wbo-corner-style="sharp"] {
     border-radius: 14px !important;
 }
 
-/* R20 Wave B1-D: Liquid light host/custom switch contrast clamp + WB-03 stage bar */
-:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is([data-wbo-liquid-palette="host"], [data-wbo-liquid-palette="custom"]) {
-    --wbo-sw-track-on: color-mix(in srgb, var(--weg-liq-accent) 48%, #1a1e24);
-    --weg-track-on: var(--wbo-sw-track-on);
-}
-
 .weg-modal.weg-ui-liquid [data-weg-stage-bar] {
-    background: var(--weg-liq-header-bg) !important;
-    border-top-color: var(--weg-liq-hairline) !important;
+    background: var(--wbo-liquid-header-bg) !important;
+    border-top-color: var(--wbo-liquid-hairline) !important;
 }

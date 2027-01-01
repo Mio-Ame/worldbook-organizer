@@ -1,4 +1,5 @@
 import { STYLE_ASSET_VERSION, WORKBENCH_STYLE_SHEETS } from './style-manifest.js';
+import { insertWboStylesheet } from './style-loader.js';
 
 let ready;
 /** @type {HTMLLinkElement[]} */
@@ -14,7 +15,7 @@ export function loadWorkbenchStyles() {
     ready ??= (() => {
         const links = [];
         loadedLinks = links;
-        return Promise.all(WORKBENCH_STYLE_SHEETS.map((path) => new Promise((resolve) => {
+        return Promise.all(WORKBENCH_STYLE_SHEETS.map((path, index) => new Promise((resolve) => {
             const link = document.createElement('link');
             links.push(link);
             link.rel = 'stylesheet';
@@ -22,9 +23,7 @@ export function loadWorkbenchStyles() {
             link.dataset.wboWorkbenchStyle = '';
             link.addEventListener('load', () => resolve(true), { once: true });
             link.addEventListener('error', () => resolve(false), { once: true });
-            const liquidLink = document.head.querySelector('[data-wbo-liquid-sheet]');
-            if (liquidLink) document.head.insertBefore(link, liquidLink);
-            else document.head.append(link);
+            insertWboStylesheet(document.head, link, 'workbench', index);
         }))).then((loaded) => {
             if (loaded.every(Boolean)) return;
             // Retry the group together after an asset failure, without duplicating successful links.

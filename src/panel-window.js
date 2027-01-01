@@ -455,10 +455,25 @@ function parseCssColorLuminance(raw) {
     return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
+function readHostThemeVar(el, prop = '--SmartThemeQuoteColor') {
+    const read = (node) => {
+        if (!node) return '';
+        try {
+            return globalThis.getComputedStyle?.(node)?.getPropertyValue(prop)?.trim() || '';
+        } catch {
+            return '';
+        }
+    };
+    if (el?.isConnected) {
+        const own = read(el);
+        if (own) return own;
+    }
+    return read(globalThis.document?.body) || read(globalThis.document?.documentElement) || '';
+}
+
 function resolveHostAccentFg(el, mode) {
     try {
-        const readProp = (node, prop) => (node instanceof Element ? globalThis.getComputedStyle?.(node)?.getPropertyValue(prop)?.trim() : '');
-        const rawAccent = readProp(el, '--SmartThemeQuoteColor') || readProp(document?.documentElement, '--SmartThemeQuoteColor');
+        const rawAccent = readHostThemeVar(el, '--SmartThemeQuoteColor');
         const lum = parseCssColorLuminance(rawAccent);
         if (lum !== null) {
             // Choose the higher WCAG contrast ratio, including mid-tone host accents.
@@ -545,12 +560,11 @@ function applyLiquidMaterialProps(el, theme, liquid, isWeg = false) {
         el.setAttribute('data-wbo-liquid-preset', preset);
         if (theme.liquidIosBlurOptIn) el.setAttribute('data-wbo-ios-blur', 'on');
         else el.removeAttribute('data-wbo-ios-blur');
+        el.style.setProperty('--wbo-liquid-shell-alpha', `${alphaPct}%`);
+        el.style.setProperty('--wbo-liquid-blur', `${blurPx}px`);
         if (isWeg) {
-            el.style.setProperty('--weg-liq-shell-alpha', `${alphaPct}%`);
-            el.style.setProperty('--weg-liq-blur', `${blurPx}px`);
-        } else {
-            el.style.setProperty('--wbo-liquid-shell-alpha', `${alphaPct}%`);
-            el.style.setProperty('--wbo-liquid-blur', `${blurPx}px`);
+            el.style.removeProperty('--weg-liq-shell-alpha');
+            el.style.removeProperty('--weg-liq-blur');
         }
     } else {
         el.removeAttribute('data-wbo-liquid-preset');
@@ -576,14 +590,15 @@ function syncOpenPanelUiStyle() {
             root.setAttribute('data-wbo-liquid-palette', liquidPalette);
             if (!isWeg) {
                 const hostRaw = liquidPalette === 'host'
-                    ? (globalThis.getComputedStyle?.(root)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '')
+                    ? readHostThemeVar(root, '--SmartThemeQuoteColor')
                     : '';
                 const { seed, neutral, warmPaper } = getLiquidPaletteSeed(liquidPalette, theme.liquidCustomAccent, hostRaw);
                 applyAmbientLiquidVars(root, deriveAmbientLiquidPalette(seed, theme.mode, { neutral, warmPaper, preserveAccent: liquidPalette === 'custom' }), 'wbo');
             }
         } else {
             root.removeAttribute('data-wbo-liquid-palette');
-            clearAmbientLiquidVars(root, isWeg ? 'weg' : 'wbo');
+            clearAmbientLiquidVars(root, 'wbo');
+            if (isWeg) clearAmbientLiquidVars(root, 'weg');
         }
         applyLiquidMaterialProps(root, theme, liquid, isWeg);
         if (isWeg) {
@@ -628,7 +643,7 @@ function applyThemeClass(el) {
     }
     let hostLiquidRaw = '';
     if (liquid && theme.liquidPalette === 'host') {
-        hostLiquidRaw = globalThis.getComputedStyle?.(el)?.getPropertyValue('--SmartThemeQuoteColor')?.trim() || '';
+        hostLiquidRaw = readHostThemeVar(el, '--SmartThemeQuoteColor');
         const { seed, neutral } = getLiquidPaletteSeed('host', theme.liquidCustomAccent, hostLiquidRaw);
         const hostAmbient = deriveAmbientLiquidPalette(seed, mode, { neutral });
         el.style.setProperty('--wbo-liquid-host-accent', hostAmbient.cta);
@@ -2511,6 +2526,7 @@ export {
     openConfirmDialog,
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
+    readHostThemeVar,
     registerOpenPopover,
     syncAllOpenModalsTheme,
     syncOpenPanelUiStyle,

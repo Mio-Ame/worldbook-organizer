@@ -1,4 +1,5 @@
 import { STYLE_ASSET_VERSION, LIQUID_STYLE_SHEETS } from './style-manifest.js';
+import { insertWboStylesheet } from './style-loader.js';
 
 // Pending loads own only temporary listeners. Removal settles them, including a rapid toggle.
 const pending = new Map();
@@ -13,7 +14,7 @@ export function syncLiquidStyleSheets(enabled) {
         }
         return Promise.resolve([]);
     }
-    return Promise.all(LIQUID_STYLE_SHEETS.map(path => {
+    return Promise.all(LIQUID_STYLE_SHEETS.map((path, index) => {
         const href = new URL('../' + path + '?v=' + STYLE_ASSET_VERSION, import.meta.url).href;
         const existing = links.find(link => link.href === href);
         if (existing) return pending.get(existing)?.promise ?? Promise.resolve(true);
@@ -36,7 +37,7 @@ export function syncLiquidStyleSheets(enabled) {
             link.addEventListener('error', onError);
         });
         pending.get(link).promise = promise;
-        head.appendChild(link);
+        insertWboStylesheet(head, link, 'liquid', index);
         return promise;
     }));
 }

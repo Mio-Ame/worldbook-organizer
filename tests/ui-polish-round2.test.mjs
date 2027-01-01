@@ -32,7 +32,7 @@ test('Round 2 #4: mobile/touch liquid shells stay 100% opaque to prevent ghost c
     const liq95 = read('styles/95-ui-liquid.css');
     assert.match(liq95, /\.wbo-modal\.wbo-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)(?::not\([^)]*\))?\s*\{[^}]*background-color:\s*var\(--wbo-liquid-canvas-base\) !important;/);
     const liq96 = read('styles/96-entry-groups-liquid.css');
-    assert.match(liq96, /\.weg-modal\.weg-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)\s*\{[^}]*background-color:\s*var\(--weg-liq-canvas-base\) !important;/);
+    assert.match(liq96, /\.weg-modal\.weg-ui-liquid:is\(\.wbo-touch-window:not\(\.is-resized\), \[data-wbo-full\]\)\s*\{[^}]*background-color:\s*var\(--wbo-liquid-canvas-base\) !important;/);
     const accCss = read('styles/70-accordion-editor.css');
     assert.match(accCss, /\.wbo-acc-footer-primary\s*\{[^}]*display:\s*inline-flex;/);
 });

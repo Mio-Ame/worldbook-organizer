@@ -25,5 +25,5 @@ test('Round 5 #2: touch/mobile/no-blur/iOS sticky headers are 100% opaque (zero 
 test('Round 5 #3: expanded entry cards get subtle accent-tinted border & soft shadow in Accordion & Entry Groups', () => {
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-book-preview\s+\.wbo-acc-item\.is-expanded\s*\{[\s\S]*?border:\s*1px\s+solid\s+color-mix\([\s\S]*?--wbo-liquid-accent[\s\S]*?box-shadow:/);
     assert.match(accCss, /\.wbo-acc-item\.is-expanded\s*\{[\s\S]*?border-color:\s*color-mix\([\s\S]*?--wbo-accent[\s\S]*?box-shadow:/);
-    assert.match(egLiquidCss, /\.weg-modal\.weg-ui-liquid\s+\.weg-entry-row\.is-expanded\s*\{[\s\S]*?border-color:\s*color-mix\([\s\S]*?--weg-liq-accent[\s\S]*?box-shadow:/);
+    assert.match(egLiquidCss, /\.weg-modal\.weg-ui-liquid\s+\.weg-entry-row\.is-expanded\s*\{[\s\S]*?border-color:\s*color-mix\([\s\S]*?--wbo-liquid-accent[\s\S]*?box-shadow:/);
 });

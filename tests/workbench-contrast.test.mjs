@@ -45,8 +45,9 @@ test('R41/R43: lazy styles share readiness, wait for all assets and retry a fail
     };
     // Use an isolated HTTP-origin module to exercise the real loader, not its Node file guard.
     const source = read('src/workbench-styles.js')
-        .replace(/^import[^\n]+\n/, 'const STYLE_ASSET_VERSION = ' + JSON.stringify(manifest.STYLE_ASSET_VERSION) +
+        .replace(/^import\s+\{[^}]+\}\s+from\s+'\.\/style-manifest\.js';\n/, 'const STYLE_ASSET_VERSION = ' + JSON.stringify(manifest.STYLE_ASSET_VERSION) +
             '; const WORKBENCH_STYLE_SHEETS = ' + JSON.stringify(manifest.WORKBENCH_STYLE_SHEETS) + ';\n')
+        .replace("from './style-loader.js'", 'from ' + JSON.stringify(new URL('../src/style-loader.js', import.meta.url).href))
         .replaceAll('import.meta.url', JSON.stringify('https://fixture.invalid/src/workbench-styles.js'));
     const { loadWorkbenchStyles } = await import('data:text/javascript,' + encodeURIComponent(source));
     const first = loadWorkbenchStyles();

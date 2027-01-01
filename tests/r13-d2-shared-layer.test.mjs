@@ -61,5 +61,5 @@ test('D2.3: charter P0/P1/P2 non-sticky cleanups applied without touching 4 opaq
 
     // 4 sticky headers remain 100% opaque
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+:is\(\.wbo-group-header,\s*\.wbo-stitch-group-head-bar,\s*\.wbo-es-book-head\)\s*\{[^}]*linear-gradient\(var\(--wbo-liquid-sticky-wash\),\s*var\(--wbo-liquid-sticky-wash\)\)\s*var\(--wbo-liquid-neutral\)\s*!important;/s);
-    assert.match(egLiquidCss, /\.weg-modal\.weg-ui-liquid\s+\.weg-group-header\s*\{[^}]*linear-gradient\(var\(--weg-liq-sticky-wash\),\s*var\(--weg-liq-sticky-wash\)\)\s*var\(--weg-liq-neutral\)\s*!important;/s);
+    assert.match(egLiquidCss, /\.weg-modal\.weg-ui-liquid\s+\.weg-group-header\s*\{[^}]*linear-gradient\(var\(--wbo-liquid-sticky-wash\),\s*var\(--wbo-liquid-sticky-wash\)\)\s*var\(--wbo-liquid-neutral\)\s*!important;/s);
 });

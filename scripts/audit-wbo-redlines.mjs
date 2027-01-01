@@ -3,7 +3,10 @@
  * Read-only static redline guard for Worldbook Organizer (WBO).
  * Verifies liquid-glass @supports isolation, sticky-header opacity,
  * overflow:hidden prohibition on group cards, absence of cold-blue row colors,
- * and untouched read-only files against the git base ref.
+ * untouched read-only files against the git base ref, plus D-track ratchet guards:
+ * - non-protected CSS `!important` count ratchet (never increases)
+ * - no switch outer-glow box-shadow & no deprecated `--weg-liq-*` mirror tokens
+ * - light-mode inset pure-white highlight alpha <= 0.55
  */
 
 import fs from 'node:fs';
@@ -22,8 +25,19 @@ const READONLY_FILES = [
     'styles/31-editor-dropdown.css',
 ];
 
+const PROTECTED_CSS_FILES = new Set([
+    'styles/30-dropdown-select2.css',
+    'styles/31-editor-dropdown.css',
+]);
+
+// Ratchet baseline for non-protected CSS `!important` declarations (strictly non-increasing)
+export const MAX_NON_PROTECTED_IMPORTANT = 5517;
+export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;
+
 const COLD_BLUE_HEX_RE = /#(?:f8f9fc|1a1c24)\b/gi;
 const BACKDROP_TOKEN_RE = /backdrop-filter|blur\(/gi;
+const DEPRECATED_WEG_LIQ_RE = /--weg-liq-[a-z0-9-]+/gi;
+const INSET_PURE_WHITE_RE = /inset\s+[^;{}]*?rgba\(\s*255\s*,\s*255\s*,\s*255\s*,\s*(0?\.\d+|1(?:\.0+)?)\s*\)/gi;
 
 function walkCssFiles(rootDir) {
     const out = [];
@@ -147,13 +161,56 @@ export function findForbiddenGroupCardOverflow(cssText) {
         if (!/\boverflow(?:-[xy])?\s*:\s*hidden\b/i.test(body)) continue;
         const selectors = selectorGroup.split(',').map((s) => s.trim()).filter(Boolean);
         for (const sel of selectors) {
-            // Check only the subject (rightmost compound selector after combinators)
             const subject = sel.split(/[\s>+~]+/).pop() || '';
             const cleanSubject = subject.replace(/:[^.\s#[]+(?:\([^)]*\))?/g, '');
             const classes = cleanSubject.match(/\.[A-Za-z0-9_-]+/g) || [];
             if (classes.includes('.wbo-group') || classes.includes('.weg-group-card')) {
                 violations.push({ selector: sel });
             }
+        }
+    }
+    return violations;
+}
+
+/**
+ * Detect colored outer-glow box-shadow on switch track/input rules in CSS.
+ */
+export function findSwitchOuterGlowViolations(cssText) {
+    const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+    const violations = [];
+    const ruleRe = /([^{}@]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = ruleRe.exec(stripped)) !== null) {
+        const selector = m[1].trim();
+        const body = m[2];
+        if (!/(?:\.wbo-switch-track|\.wbo-switch-input|\.weg-switch|\.wbo-mini-switch|\.wbo-qe-switch-track|\.wbo-stitch-switch)/.test(selector)) {
+            continue;
+        }
+        // Skip thumb pseudo-elements and explicit thumb elements
+        if (/::after\b|\.weg-switch-thumb\b/.test(selector)) continue;
+        const shadowMatch = /box-shadow\s*:\s*([^;]+);/i.exec(body);
+        if (!shadowMatch) continue;
+        const shadowVal = shadowMatch[1];
+        if (/\bcolor-mix\s*\(/i.test(shadowVal)) {
+            violations.push({ selector, shadow: shadowVal.trim() });
+        }
+    }
+    return violations;
+}
+
+/**
+ * Detect inset pure-white highlight shadows whose alpha exceeds MAX_LIGHT_INSET_WHITE_ALPHA.
+ */
+export function findExcessiveLightInsetHighlights(cssText, maxAlpha = MAX_LIGHT_INSET_WHITE_ALPHA) {
+    const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+    const violations = [];
+    INSET_PURE_WHITE_RE.lastIndex = 0;
+    let m;
+    while ((m = INSET_PURE_WHITE_RE.exec(stripped)) !== null) {
+        const alpha = Number(m[1]);
+        if (Number.isFinite(alpha) && alpha > maxAlpha + 1e-9) {
+            const line = stripped.slice(0, m.index).split('\n').length;
+            violations.push({ line, alpha, snippet: m[0].trim() });
         }
     }
     return violations;
@@ -190,16 +247,46 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     checks.push('liquid-backdrop-supports', 'liquid-ios-guard', 'liquid-no-cold-blue');
 
     // 2. .wbo-group / .weg-group-card no overflow: hidden
-    for (const rel of walkCssFiles(rootDir)) {
+    const allCssFiles = walkCssFiles(rootDir);
+    let nonProtectedImportantCount = 0;
+    for (const rel of allCssFiles) {
         const css = fs.readFileSync(path.join(rootDir, rel), 'utf8');
         const hits = findForbiddenGroupCardOverflow(css);
         for (const h of hits) {
             errors.push(`[group-card-overflow] ${rel} sets overflow: hidden on "${h.selector}"`);
         }
+        if (!PROTECTED_CSS_FILES.has(rel) && rel !== 'style.css') {
+            const impMatches = css.match(/!important/g);
+            nonProtectedImportantCount += impMatches ? impMatches.length : 0;
+
+            // Ratchet 2a: No deprecated --weg-liq-* mirror tokens
+            const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+            DEPRECATED_WEG_LIQ_RE.lastIndex = 0;
+            const dep = DEPRECATED_WEG_LIQ_RE.exec(stripped);
+            if (dep) {
+                const line = stripped.slice(0, dep.index).split('\n').length;
+                errors.push(`[no-deprecated-weg-liq] ${rel}:${line} reintroduces deprecated mirror token ${dep[0]}`);
+            }
+
+            // Ratchet 2b: No colored outer-glow box-shadow on switches
+            for (const g of findSwitchOuterGlowViolations(css)) {
+                errors.push(`[no-switch-outer-glow] ${rel} switch selector "${g.selector}" has outer-glow shadow: ${g.shadow}`);
+            }
+
+            // Ratchet 3: Light-mode inset pure-white highlight alpha <= 0.55
+            for (const h of findExcessiveLightInsetHighlights(css, MAX_LIGHT_INSET_WHITE_ALPHA)) {
+                errors.push(`[light-inset-highlight-cap] ${rel}:${h.line} inset white alpha ${h.alpha} exceeds ${MAX_LIGHT_INSET_WHITE_ALPHA}`);
+            }
+        }
     }
     checks.push('group-card-no-overflow-hidden');
 
-    // 3. Four sticky headers opaque solid background
+    if (nonProtectedImportantCount > MAX_NON_PROTECTED_IMPORTANT) {
+        errors.push(`[important-ratchet] non-protected CSS !important count is ${nonProtectedImportantCount}, exceeding ratchet ceiling ${MAX_NON_PROTECTED_IMPORTANT}`);
+    }
+    checks.push('important-ratchet', 'no-switch-glow-and-deprecated-weg-liq', 'light-inset-highlight-cap');
+
+    // 3. Sticky headers opaque solid background
     const uiLiquid = fs.existsSync(path.join(rootDir, 'styles/95-ui-liquid.css'))
         ? fs.readFileSync(path.join(rootDir, 'styles/95-ui-liquid.css'), 'utf8')
         : '';
@@ -217,7 +304,7 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
         errors.push('[sticky-header-opaque] styles/95-ui-liquid.css missing 100% opaque sticky header rule for .wbo-group-header / .wbo-stitch-group-head-bar / .wbo-es-book-head');
     }
     const egStickyRule = /\.weg-modal\.weg-ui-liquid\s+\.weg-group-header\s*\{([^}]*)\}/.exec(egLiquid);
-    if (!/--weg-liq-sticky-base\s*:/.test(egLiquid) || !egStickyRule || !/var\(--weg-liq-sticky-wash\)/.test(egStickyRule[1]) || !/var\(--weg-liq-neutral\)/.test(egStickyRule[1]) || /background(?:-color)?\s*:\s*transparent/i.test(egStickyRule[1])) {
+    if (!egStickyRule || !/var\(--wbo-liquid-sticky-wash\)/.test(egStickyRule[1]) || !/var\(--wbo-liquid-neutral\)/.test(egStickyRule[1]) || /background(?:-color)?\s*:\s*transparent/i.test(egStickyRule[1])) {
         errors.push('[sticky-header-opaque] styles/96-entry-groups-liquid.css missing 100% opaque .weg-group-header sticky rule');
     }
     checks.push('sticky-headers-opaque');
@@ -247,14 +334,14 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     }
     checks.push('readonly-files-untouched');
 
-    return { ok: errors.length === 0, checks, errors };
+    return { ok: errors.length === 0, checks, errors, nonProtectedImportantCount };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
     const result = auditWboRedlines({ rootDir: process.cwd(), baseRef: process.env.WBO_REDLINE_BASE || 'dev' });
     if (result.ok) {
-        console.log(`[WBO redline audit] PASS (${result.checks.length} checks: ${result.checks.join(', ')})`);
+        console.log(`[WBO redline audit] PASS (${result.checks.length} checks: ${result.checks.join(', ')}; !important=${result.nonProtectedImportantCount}/${MAX_NON_PROTECTED_IMPORTANT})`);
         process.exit(0);
     } else {
         console.error(`[WBO redline audit] FAIL (${result.errors.length} issue(s)):`);
