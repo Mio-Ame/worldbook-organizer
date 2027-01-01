@@ -2,6 +2,7 @@
 
 export const MANAGER_HEADER_TOOL_KEYS = Object.freeze([
     'organize', 'combo', 'scan', 'dedup', 'stitch', 'import', 'export', 'export-all', 'token',
+    'entry-groups', 'favorite-library',
 ]);
 
 export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
@@ -14,6 +15,8 @@ export const DEFAULT_MANAGER_HEADER_TOOLS = Object.freeze({
     export: false,
     'export-all': false,
     token: false,
+    'entry-groups': false,
+    'favorite-library': false,
 });
 
 const LEGACY_HEADER_TOOL_KEYS = Object.freeze(['organize', 'combo', 'scan', 'dedup', 'stitch']);

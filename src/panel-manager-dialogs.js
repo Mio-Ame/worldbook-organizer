@@ -21,6 +21,7 @@ import {
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
     openInlineTextPrompt,
+    showUndoBanner,
 } from './panel-window.js';
 import {
     applyTauriSurface,
@@ -399,6 +400,42 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
     /**
      * Assign a worldbook to a target group (`customId`, `UNGROUPED`, or `CHARACTER`).
      */
+    function captureBookGroupSnapshot(settings, bookNames) {
+        const assignments = settings?.assignments || {};
+        const overrides = settings?.charBookOverrides || {};
+        return bookNames.map((name) => ({
+            name,
+            hasAssignment: Object.hasOwn(assignments, name),
+            assignment: assignments[name],
+            hasOverride: Object.hasOwn(overrides, name),
+            override: overrides[name],
+        }));
+    }
+
+    function restoreBookGroupSnapshot(settings, snapshot) {
+        if (!settings || !Array.isArray(snapshot)) return;
+        settings.assignments ||= {};
+        settings.charBookOverrides ||= {};
+        for (const item of snapshot) {
+            if (item.hasAssignment) settings.assignments[item.name] = item.assignment;
+            else delete settings.assignments[item.name];
+            if (item.hasOverride) settings.charBookOverrides[item.name] = item.override;
+            else delete settings.charBookOverrides[item.name];
+        }
+    }
+
+    function wouldBookChangeGroup(settings, bookMeta, targetGroupId) {
+        if (!bookMeta || !targetGroupId) return false;
+        const hasRealBinding = Boolean(
+            (bookMeta.charOwners || []).some((o) => o && o.source !== 'embedded'),
+        );
+        const needsIncludeConfirm =
+            targetGroupId === SPECIAL_GROUPS.CHARACTER &&
+            !hasRealBinding &&
+            settings?.charBookOverrides?.[bookMeta.realName] !== 'include_in_char';
+        return bookMeta.groupId !== targetGroupId || needsIncludeConfirm;
+    }
+
     function assignBookToGroup(settings, bookMeta, targetGroupId) {
         if (!bookMeta || !targetGroupId) return false;
         const hasRealBinding = Boolean(
@@ -813,8 +850,9 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             { id: SPECIAL_GROUPS.UNGROUPED, label: '未分组', color: '#8c99a6' },
         ];
 
+        const optionById = new Map(options.map((opt) => [opt.id, opt]));
         const listHtml = options.map((opt) => `
-        <button type="button" class="wbo-move-option" data-target-group="${esc(opt.id)}">
+        <button type="button" class="wbo-move-option" data-target-group="${esc(opt.id)}" aria-selected="false">
             <span class="wbo-group-dot" style="background:${esc(opt.color)}"></span>
             <span class="wbo-move-label">${esc(opt.label)}</span>
         </button>
@@ -823,30 +861,59 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const { modal, overlay } = createSubModal(
             `批量移动 ${bookNames.length} 本世界书`,
             `
-            <div class="wbo-move-list">${listHtml}</div>
+            <div class="wbo-move-list" role="listbox" aria-label="选择目标分组">${listHtml}</div>
             <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-new-group">新建分组并移入</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-batch-move-confirm-btn" disabled>确认移动</button>
             </div>
         `,
             { small: true, autoHeight: true },
         );
 
-        modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
-            btn.addEventListener('click', async () => {
+        let selectedTargetId = null;
+        const confirmBtn = modal.querySelector('#wbo-batch-move-confirm-btn');
+        const optionBtns = Array.from(modal.querySelectorAll('.wbo-move-option'));
+
+        optionBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
                 const targetId = btn.getAttribute('data-target-group');
                 if (!targetId) return;
-                let moved = 0;
-                for (const name of bookNames) {
+                selectedTargetId = targetId;
+                optionBtns.forEach((el) => {
+                    const active = el === btn;
+                    el.classList.toggle('is-selected', active);
+                    el.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                const canMoveAny = bookNames.some((name) => {
                     const meta = classification.byName.get(name);
-                    if (meta && assignBookToGroup(settings, meta, targetId)) {
-                        moved += 1;
-                    }
+                    return meta && wouldBookChangeGroup(settings, meta, targetId);
+                });
+                if (confirmBtn) confirmBtn.disabled = !canMoveAny;
+            });
+        });
+
+        confirmBtn?.addEventListener('click', async () => {
+            if (!selectedTargetId || confirmBtn.disabled) return;
+            const snapshot = captureBookGroupSnapshot(settings, bookNames);
+            let moved = 0;
+            for (const name of bookNames) {
+                const meta = classification.byName.get(name);
+                if (meta && assignBookToGroup(settings, meta, selectedTargetId)) {
+                    moved += 1;
                 }
-                _batchSelected.clear();
-                closeSubModal({ overlay });
-                await _callbacks.onMutation({ save: true });
-                showToast('success', `已将 ${moved} 本世界书移入目标分组`);
+            }
+            _batchSelected.clear();
+            closeSubModal({ overlay });
+            if (moved <= 0) return;
+            await _callbacks.onMutation({ save: true });
+            const targetLabel = optionById.get(selectedTargetId)?.label || '目标分组';
+            showUndoBanner({
+                message: `已将 ${moved} 本世界书移至「${targetLabel}」`,
+                onUndo: async () => {
+                    restoreBookGroupSnapshot(settings, snapshot);
+                    await _callbacks.onMutation({ save: true });
+                    showToast('info', `已撤销 ${moved} 本世界书的分组移动`);
+                },
             });
         });
 
@@ -858,23 +925,30 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 confirmText: '确定',
             });
             if (!name) return;
+            const snapshot = captureBookGroupSnapshot(settings, bookNames);
             const existing = (settings.groups || []).find(
                 (g) => g.name.trim().toLowerCase() === name.toLowerCase(),
             );
             const targetGroup = existing || addCustomGroup(settings, { name });
+            let moved = 0;
             for (const bookName of bookNames) {
                 const meta = classification.byName.get(bookName);
-                if (meta) assignBookToGroup(settings, meta, targetGroup.id);
+                if (meta && assignBookToGroup(settings, meta, targetGroup.id)) moved += 1;
             }
             _batchSelected.clear();
             closeSubModal({ overlay });
             await _callbacks.onMutation({ save: true });
-            showToast('success', existing
-                ? `已移入已有分组「${targetGroup.name}」（共 ${bookNames.length} 本）`
-                : `已新建「${name}」并移入 ${bookNames.length} 本世界书`);
+            showUndoBanner({
+                message: existing
+                    ? `已将 ${moved || bookNames.length} 本世界书移至「${targetGroup.name}」`
+                    : `已新建「${name}」并移入 ${moved || bookNames.length} 本世界书`,
+                onUndo: async () => {
+                    restoreBookGroupSnapshot(settings, snapshot);
+                    await _callbacks.onMutation({ save: true });
+                    showToast('info', '已撤销批量移动');
+                },
+            });
         });
-
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay }));
     }
 
     /**
@@ -1776,10 +1850,11 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             },
         ];
 
+        const optionById = new Map(options.map((opt) => [opt.id, opt]));
         const listHtml = options
             .map(
                 (opt) => `
-            <button type="button" class="wbo-move-option${bookMeta.groupId === opt.id ? ' is-current' : ''}" data-target-group="${esc(opt.id)}">
+            <button type="button" class="wbo-move-option${bookMeta.groupId === opt.id ? ' is-current' : ''}" data-target-group="${esc(opt.id)}" aria-selected="false">
                 <span class="wbo-group-dot" style="background:${esc(opt.color)}"></span>
                 <span class="wbo-move-label">${esc(opt.label)}</span>
                 ${opt.desc ? `<span class="wbo-move-desc">${esc(opt.desc)}</span>` : ''}
@@ -1791,23 +1866,49 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const { modal, overlay: moveOverlay } = createSubModal(
             `移动到分组：${bookMeta.primaryTitle}`,
             `
-            <div class="wbo-move-list">${listHtml}</div>
+            <div class="wbo-move-list" role="listbox" aria-label="选择目标分组">${listHtml}</div>
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" id="wbo-move-new-group">新建分组</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-move-confirm-btn" disabled>确认移动</button>
             </div>
         `,
             { small: true, autoHeight: true },
         );
 
-        modal.querySelectorAll('.wbo-move-option').forEach((btn) => {
-            btn.addEventListener('click', async () => {
+        let selectedTargetId = null;
+        const confirmBtn = modal.querySelector('#wbo-move-confirm-btn');
+        const optionBtns = Array.from(modal.querySelectorAll('.wbo-move-option'));
+
+        optionBtns.forEach((btn) => {
+            btn.addEventListener('click', () => {
                 const targetId = btn.getAttribute('data-target-group');
                 if (!targetId) return;
+                selectedTargetId = targetId;
+                optionBtns.forEach((el) => {
+                    const active = el === btn;
+                    el.classList.toggle('is-selected', active);
+                    el.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                const isValidNewTarget = wouldBookChangeGroup(settings, bookMeta, targetId);
+                if (confirmBtn) confirmBtn.disabled = !isValidNewTarget;
+            });
+        });
 
-                assignBookToGroup(settings, bookMeta, targetId);
-
-                closeSubModal({ overlay: moveOverlay });
-                await _callbacks.onMutation({ save: true });
+        confirmBtn?.addEventListener('click', async () => {
+            if (!selectedTargetId || confirmBtn.disabled) return;
+            const snapshot = captureBookGroupSnapshot(settings, [bookMeta.realName]);
+            const changed = assignBookToGroup(settings, bookMeta, selectedTargetId);
+            closeSubModal({ overlay: moveOverlay });
+            if (!changed) return;
+            await _callbacks.onMutation({ save: true });
+            const targetLabel = optionById.get(selectedTargetId)?.label || '目标分组';
+            showUndoBanner({
+                message: `已将「${bookMeta.primaryTitle}」移至「${targetLabel}」`,
+                onUndo: async () => {
+                    restoreBookGroupSnapshot(settings, snapshot);
+                    await _callbacks.onMutation({ save: true });
+                    showToast('info', `已撤销「${bookMeta.primaryTitle}」的分组移动`);
+                },
             });
         });
 

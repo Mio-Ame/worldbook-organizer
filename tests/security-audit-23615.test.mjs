@@ -375,6 +375,7 @@ test('P1-8 & P1-9: single-layer dropdown sticky headers, decoupled enhanced sele
 
 test('P2-3: search options popover applies panel font after theme class', () => {
     const src = read('src/panel-search-view.js');
-    assert.match(src, /import\s*\{[\s\S]*?applyPanelFontToElement,[\s\S]*?\}\s*from '\.\/panel-window\.js';/);
-    assert.match(src, /applyThemeClass\(pop\);\s*applyPanelFontToElement\(pop\);/);
+    const popSrc = read('src/anchored-popover.js');
+    assert.match(src, /openAnchoredPopover\([\s\S]*?applyFont:\s*true/);
+    assert.match(popSrc, /applyThemeClass\(pop\);[\s\S]*?applyPanelFontToElement\(pop\);/);
 });

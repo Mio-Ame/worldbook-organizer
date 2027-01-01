@@ -1014,7 +1014,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             // Verify normalizeSettings preserves managerHeaderTools booleans and defaults unspecified keys to true
             const { normalizeSettings } = await import('../src/core/settings.js');
             const normTools = normalizeSettings({ managerHeaderTools: { dedup: false, stitch: false } }).managerHeaderTools;
-            assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false, import: false, export: false, 'export-all': false, token: false });
+            assert.deepEqual(normTools, { organize: true, combo: true, scan: true, dedup: false, stitch: false, import: false, export: false, 'export-all': false, token: false, 'entry-groups': false, 'favorite-library': false });
 
             // Verify popover z-index (45 rules / 10210 fav-picker) and unified 30px / 22px button specs
             assert.match(stitchCss, /\.wbo-stitch-rules-popover\s*\{[^}]*z-index:\s*45;/);

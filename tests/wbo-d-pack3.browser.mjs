@@ -273,12 +273,8 @@ async function run() {
         assert.equal(res.pillRadius, '999px', `R21-2 pill radius expected 999px, got ${res.pillRadius}`);
         assert.notEqual(res.empBg, res.normBg, `R21-5 emphasis pill bg (${res.empBg}) should differ from normal pill bg (${res.normBg})`);
         assert.notEqual(res.empBg, 'rgba(255, 255, 255, 0.72)', 'R21-5 emphasis pill must not get light frosted white bg');
-        assert.notEqual(res.accDragStyle.display, 'none', 'R21-12 .wbo-acc-drag-handle must be visible on mobile');
-        assert.ok(res.accDragStyle.width > 0, `R21-12 .wbo-acc-drag-handle width=${res.accDragStyle.width}`);
-        assert.equal(res.accDragStyle.touchAction, 'none', 'R21-12 .wbo-acc-drag-handle touch-action: none');
-        assert.notEqual(res.wegDragStyle.display, 'none', 'R21-12 .weg-entry-drag must be visible on mobile');
-        assert.ok(res.wegDragStyle.width > 0, `R21-12 .weg-entry-drag width=${res.wegDragStyle.width}`);
-        assert.equal(res.wegDragStyle.touchAction, 'none', 'R21-12 .weg-entry-drag touch-action: none');
+        assert.equal(res.accDragStyle.display, 'none', 'R21-12 reverted: .wbo-acc-drag-handle hidden on mobile');
+        assert.equal(res.wegDragStyle.display, 'none', 'R21-12 reverted: .weg-entry-drag hidden on mobile');
         assert.equal(res.wboSum, 'none', 'R21-13 .wbo-modal summary list-style-type must be none');
         assert.equal(res.wegSum, 'none', 'R21-13 .weg-modal summary list-style-type must be none');
         assert.equal(res.fsDirRow, '13px', 'R21-25 .wbo-dd-dir-row font-size');

@@ -938,6 +938,8 @@ function openSettingsModal() {
                             <button type="button" class="wbo-toggle-pill" data-header-tool-toggle="export" aria-pressed="true">导出</button>
                             <button type="button" class="wbo-toggle-pill" data-header-tool-toggle="export-all" aria-pressed="true">导出全部</button>
                             <button type="button" class="wbo-toggle-pill" data-header-tool-toggle="token" aria-pressed="true">占用</button>
+                            <button type="button" class="wbo-toggle-pill" data-header-tool-toggle="entry-groups" aria-pressed="false">条目分组</button>
+                            <button type="button" class="wbo-toggle-pill" data-header-tool-toggle="favorite-library" aria-pressed="false">条目收藏库</button>
                         </div>
                     </div>
                 </div>

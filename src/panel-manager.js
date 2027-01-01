@@ -705,7 +705,11 @@ function openManagerModal() {
                                 ${wboIcon('bar-chart-3', 13)}
                                 <span>占用</span>
                             </button>
-                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-favorite-library-btn" data-manager-static-tool="favorite-library" data-action="open-favorite-library" role="menuitem" title="浏览已收藏的常用条目并直接写入目标世界书" data-wbo-surface="mgr-tool-btn">
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-entry-groups-btn" data-header-tool="entry-groups" data-action="open-entry-groups" role="menuitem" title="按世界书查看与管理条目分组" data-wbo-surface="mgr-tool-btn">
+                                <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+                                <span>条目分组</span>
+                            </button>
+                            <button type="button" class="wbo-tool-btn" id="wbo-mgr-favorite-library-btn" data-header-tool="favorite-library" data-action="open-favorite-library" role="menuitem" title="浏览已收藏的常用条目并直接写入目标世界书" data-wbo-surface="mgr-tool-btn">
                                 ${wboIcon('star', 13)}
                                 <span>条目收藏库</span>
                             </button>
@@ -1451,7 +1455,7 @@ function openManagerModal() {
         if ((target.closest('#wbo-mgr-floating-tools') || target.closest('#wbo-mgr-tools-menu.is-floating-portal')) && [
             'select-filter', 'create-group', 'open-manage-groups', 'open-ai-organize',
             'open-combos-modal', 'open-scan-modal', 'open-stitch-modal', 'open-dedup-modal', 'toggle-batch-mode', 'run-inline-entry-search',
-            'batch-import', 'start-batch-export', 'export-all-worldbooks', 'open-token-inspector', 'open-favorite-library',
+            'batch-import', 'start-batch-export', 'export-all-worldbooks', 'open-token-inspector', 'open-entry-groups', 'open-favorite-library',
         ].includes(action)) closeFloatingTools();
 
         switch (action) {
@@ -2017,6 +2021,27 @@ function openManagerModal() {
             }
             case 'open-token-inspector': {
                 openTokenInspectorModal({ stack: true });
+                break;
+            }
+            case 'open-entry-groups': {
+                if (settings?.entryGroupsEnabled !== true) {
+                    if (typeof _callbacks?.onEntryGroupingToggle === 'function') {
+                        const enabled = await _callbacks.onEntryGroupingToggle(true);
+                        if (!enabled) {
+                            showToast('info', '请先在「设置 → 条目分组」中开启条目分组功能');
+                            break;
+                        }
+                    } else {
+                        showToast('info', '请先在「设置 → 条目分组」中开启条目分组功能');
+                        break;
+                    }
+                }
+                const targetBook =
+                    getCurrentEditorWorldbook()
+                    || classification?.allBooks?.[0]?.realName
+                    || (getWorldNames() || [])[0]
+                    || '';
+                openEntryGroupsForBook(targetBook);
                 break;
             }
             case 'open-favorite-library': {

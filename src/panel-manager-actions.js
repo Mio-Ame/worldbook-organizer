@@ -1,5 +1,5 @@
 /** Book commands, embedded worldbooks and the row action menu. */
-import { positionBookMoreMenu } from './book-more-position.js';
+import { openAnchoredPopover } from './anchored-popover.js';
 import {
     _callbacks,
     applyThemeClass,
@@ -328,17 +328,10 @@ export function createBookActions({
     }
 
     function openBookMorePopover(anchorBtn, bookMeta) {
-        const wasOpen = anchorBtn.getAttribute('aria-expanded') === 'true';
-        closeGroupVisibilityPopover();
-        if (wasOpen || !bookMeta?.realName) return;
-
-        const backdrop = document.createElement('div');
-        backdrop.id = 'wbo-vis-popover-backdrop';
-        backdrop.className = 'wbo-vis-backdrop';
-
-        const pop = document.createElement('div');
-        pop.className = 'wbo-modal wbo-vis-popover wbo-book-more-popover';
-        applyThemeClass(pop);
+        if (!bookMeta?.realName) {
+            closeGroupVisibilityPopover();
+            return;
+        }
         const actions = anchorBtn.parentElement;
         const deleteInMenu = !actions?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
         // WHY: themes and container queries can hide either inline control independently of screen width.
@@ -373,96 +366,22 @@ export function createBookActions({
         const deleteHtml = showDelete
             ? `${finalPrimary.length > 0 ? '<div class="wbo-book-more-divider"></div>' : ''}<button type="button" class="wbo-book-more-item is-danger" data-more-act="delete-single-book"><i class="fa-regular fa-trash-can"></i><span>删除世界书</span></button>`
             : '';
-        pop.innerHTML = `${finalPrimary.map((item) => item.html).join('\n')}\n${deleteHtml}`;
 
-        backdrop.appendChild(pop);
-        document.body.appendChild(backdrop);
-        anchorBtn.setAttribute('aria-expanded', 'true');
-        bindDrawerSafeBubbleGuard(backdrop);
-        bindDrawerSafeBubbleGuard(pop);
-
-        const stopPositioning = positionBookMoreMenu(anchorBtn, pop, backdrop);
-
-        const onKeyDown = (ev) => {
-            if (!backdrop.isConnected) {
-                document.removeEventListener('keydown', onKeyDown, true);
-                return;
-            }
-            if (ev.key === 'Escape') {
-                ev.stopPropagation();
-                cleanup(true);
-            }
-        };
-        const cleanup = (restoreFocus = false) => {
-            closeGroupVisibilityPopover();
-            if (restoreFocus && anchorBtn.isConnected && isDesktopAutoFocusAllowed()) {
-                anchorBtn.focus({ preventScroll: true });
-            }
-        };
-        let outsidePointer = null;
-        const isOutsidePopoverTarget = (target) => {
-            if (!(target instanceof Node)) return false;
-            return !pop.contains(target) && !anchorBtn.contains(target);
-        };
-        const shouldPreserveOutsideFocus = (target) => {
-            const element = target instanceof Element ? target : target?.parentElement;
-            return Boolean(element?.closest(
-                'button, input, select, textarea, a[href], summary, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"]), [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"]',
-            ));
-        };
-        const onOutsidePointerDown = (ev) => {
-            if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-            outsidePointer = isOutsidePopoverTarget(ev.target)
-                ? { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY }
-                : null;
-        };
-        const onOutsidePointerUp = (ev) => {
-            if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
-            const start = outsidePointer;
-            if (!start || start.pointerId !== ev.pointerId) return;
-            outsidePointer = null;
-            if (!isOutsidePopoverTarget(ev.target)) return;
-            if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 10) return;
-            const restoreFocus = !shouldPreserveOutsideFocus(ev.target);
-            globalThis.setTimeout(() => {
-                if (backdrop.isConnected) cleanup(restoreFocus);
-            }, 0);
-        };
-        const onOutsidePointerCancel = (ev) => {
-            if (outsidePointer && outsidePointer.pointerId === ev.pointerId) outsidePointer = null;
-        };
-        backdrop.addEventListener('wbo:popover-close', () => {
-            anchorBtn.setAttribute('aria-expanded', 'false');
-            stopPositioning();
-            document.removeEventListener('keydown', onKeyDown, true);
-            document.removeEventListener('pointerdown', onOutsidePointerDown, true);
-            document.removeEventListener('pointerup', onOutsidePointerUp, true);
-            document.removeEventListener('pointercancel', onOutsidePointerCancel, true);
-            outsidePointer = null;
-        }, { once: true });
-        document.addEventListener('keydown', onKeyDown, true);
-        document.addEventListener('pointerdown', onOutsidePointerDown, true);
-        document.addEventListener('pointerup', onOutsidePointerUp, true);
-        document.addEventListener('pointercancel', onOutsidePointerCancel, true);
-
-        backdrop.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            if (ev.target === backdrop) cleanup(true);
+        openAnchoredPopover({
+            anchor: anchorBtn,
+            id: 'wbo-vis-popover-backdrop',
+            popoverKey: 'wbo-book-more-popover',
+            className: 'wbo-modal wbo-vis-popover wbo-book-more-popover',
+            width: 164,
+            html: `${finalPrimary.map((item) => item.html).join('\n')}\n${deleteHtml}`,
+            itemSelector: '[data-more-act]',
+            autoFocusSelector: '[data-more-act]',
+            onItemClick: async (btn, _ev, handle) => {
+                const act = btn.getAttribute('data-more-act');
+                handle.close();
+                await runBookMoreAction(act, bookMeta);
+            },
         });
-
-        // WHY: one delegated listener on the popover — if a host/theme rebuilds the item markup (or swaps
-        // icons for <svg>), per-button listeners would be lost and every entry would look dead on phones.
-        pop.addEventListener('click', async (ev) => {
-            const btn = ev.target instanceof Element ? ev.target.closest('[data-more-act]') : null;
-            if (!btn || !pop.contains(btn)) return;
-            ev.stopPropagation();
-            const act = btn.getAttribute('data-more-act');
-            cleanup();
-            await runBookMoreAction(act, bookMeta);
-        });
-        if (isDesktopAutoFocusAllowed()) {
-            pop.querySelector('[data-more-act]')?.focus({ preventScroll: true });
-        }
     }
 
     return { openBookMorePopover, runBookMoreAction, toggleManagerBookGlobal };

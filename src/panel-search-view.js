@@ -5,6 +5,7 @@ import { noteDiagStat } from './core/diag-stats.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { wboIcon } from './icons.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';
+import { openAnchoredPopover } from './anchored-popover.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -163,79 +164,45 @@ function clearManagerInlineEntryResults() {
 }
 
 function openManagerSearchOptionsPopover(anchorBtn) {
-    const existing = document.getElementById('wbo-search-opts-backdrop');
-    if (existing) {
-        existing.remove();
-        return;
-    }
-    closeGroupVisibilityPopover();
     if (!_callbacks) return;
     const { settings } = _callbacks.getState();
 
-    const backdrop = document.createElement('div');
-    backdrop.id = 'wbo-search-opts-backdrop';
-    backdrop.className = 'wbo-vis-backdrop';
-
-    const pop = document.createElement('div');
-    pop.className = 'wbo-modal wbo-vis-popover wbo-search-opts-popover';
-    applyThemeClass(pop);
-    applyPanelFontToElement(pop);
-    pop.innerHTML = `
-        <div class="wbo-vis-title">搜索范围与方式</div>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-so-key="mgrSearchInBookName"${settings.mgrSearchInBookName !== false ? ' checked' : ''}>
-            <span>世界书名</span>
-        </label>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-so-key="mgrSearchInCharName"${settings.mgrSearchInCharName !== false ? ' checked' : ''}>
-            <span>角色名</span>
-        </label>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-so-key="mgrSearchInEntries"${settings.mgrSearchInEntries ? ' checked' : ''}>
-            <span>条目内容</span>
-        </label>
-        <div class="wbo-local-divider"></div>
-        <label class="wbo-check-line">
-            <input type="checkbox" data-so-key="mgrSearchSplitSpaces"${settings.mgrSearchSplitSpaces ? ' checked' : ''}>
-            <span>空格分隔多词（同时包含）</span>
-        </label>
-    `;
-
-    backdrop.appendChild(pop);
-    document.body.appendChild(backdrop);
-    bindDrawerSafeBubbleGuard(backdrop);
-    bindDrawerSafeBubbleGuard(pop);
-
-    const rect = anchorBtn.getBoundingClientRect();
-    const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
-    const vh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
-    const popW = 228;
-    const left = Math.max(10, Math.min(rect.right - popW, vw - popW - 10));
-    const openAbove = vh - rect.bottom < 190 && rect.top > 190;
-    pop.style.width = `${popW}px`;
-    pop.style.left = `${Math.round(left)}px`;
-    if (openAbove) {
-        pop.style.bottom = `${Math.round(vh - rect.top + 4)}px`;
-        pop.style.top = 'auto';
-    } else {
-        pop.style.top = `${Math.round(rect.bottom + 4)}px`;
-        pop.style.bottom = 'auto';
-    }
-
-    backdrop.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (ev.target === backdrop) closeGroupVisibilityPopover();
-    });
-
-    pop.querySelectorAll('input[data-so-key]').forEach((cb) => {
-        cb.addEventListener('change', async () => {
+    openAnchoredPopover({
+        anchor: anchorBtn,
+        id: 'wbo-search-opts-backdrop',
+        popoverKey: 'wbo-search-opts-popover',
+        toggleKey: 'mgr-search-opts',
+        className: 'wbo-modal wbo-vis-popover wbo-search-opts-popover',
+        width: 228,
+        applyFont: true,
+        html: `
+            <div class="wbo-vis-title">搜索范围与方式</div>
+            <label class="wbo-check-line">
+                <input type="checkbox" data-so-key="mgrSearchInBookName"${settings.mgrSearchInBookName !== false ? ' checked' : ''}>
+                <span>世界书名</span>
+            </label>
+            <label class="wbo-check-line">
+                <input type="checkbox" data-so-key="mgrSearchInCharName"${settings.mgrSearchInCharName !== false ? ' checked' : ''}>
+                <span>角色名</span>
+            </label>
+            <label class="wbo-check-line">
+                <input type="checkbox" data-so-key="mgrSearchInEntries"${settings.mgrSearchInEntries ? ' checked' : ''}>
+                <span>条目内容</span>
+            </label>
+            <div class="wbo-local-divider"></div>
+            <label class="wbo-check-line">
+                <input type="checkbox" data-so-key="mgrSearchSplitSpaces"${settings.mgrSearchSplitSpaces ? ' checked' : ''}>
+                <span>空格分隔多词（同时包含）</span>
+            </label>
+        `,
+        onChange: async (cb) => {
             if (!(cb instanceof HTMLInputElement) || !_callbacks) return;
             const key = cb.getAttribute('data-so-key');
             if (!key) return;
-            const settings = _callbacks.getState().settings;
+            const curSettings = _callbacks.getState().settings;
             const wasChecked = key === 'mgrSearchInBookName' || key === 'mgrSearchInCharName'
-                ? settings[key] !== false
-                : Boolean(settings[key]);
+                ? curSettings[key] !== false
+                : Boolean(curSettings[key]);
             if (cb.checked !== wasChecked && await hasDirtyManagerPreviewEditors()) {
                 const confirmed = await confirmDiscardSearchOptionDrafts();
                 if (!confirmed) {
@@ -251,7 +218,7 @@ function openManagerSearchOptionsPopover(anchorBtn) {
             syncManagerSearchBarUi();
             renderManagerGroupsListOnly();
             await _callbacks.onMutation({ save: true, uiOnly: true });
-        });
+        },
     });
 }
 

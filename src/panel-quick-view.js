@@ -1,3 +1,4 @@
+import { openAnchoredPopover } from './anchored-popover.js';
 /** Global worldbook combinations and host shortcuts. */
 
 import { writeGroupVisibility } from './core/group-visibility.js';
@@ -1745,84 +1746,33 @@ let _visPopoverJustClosedGid = '';
 let _visPopoverClosedAt = 0;
 
 function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
-    // Pressing the same eye again closes its own popover, whatever the event order was.
-    const currentBackdrop = document.getElementById('wbo-vis-popover-backdrop');
-    if (currentBackdrop && currentBackdrop.dataset.wboGid === groupId) {
-        closeGroupVisibilityPopover();
-        return;
-    }
-    _visPopoverJustClosedGid = '';
-    closeGroupVisibilityPopover();
     if (!_callbacks) return;
+    _visPopoverJustClosedGid = '';
     const { settings } = _callbacks.getState();
-
     const gHidden = Array.isArray(settings.globalHiddenGroupIds) && settings.globalHiddenGroupIds.includes(groupId);
     const eHidden = getEffectiveHiddenGroupIds(settings, 'editor').includes(groupId);
     const editorFollowsGlobal = settings.editorHiddenGroupsFollowGlobal === true;
 
-    const backdrop = document.createElement('div');
-    backdrop.id = 'wbo-vis-popover-backdrop';
-    backdrop.className = 'wbo-vis-backdrop';
-
-    const pop = document.createElement('div');
-    pop.className = 'wbo-modal wbo-vis-popover';
-    applyThemeClass(pop);
-    pop.innerHTML = `
-        <div class="wbo-vis-title">${esc(groupName)}</div>
-        <label class="wbo-check-line wbo-switch-line">
-            <input type="checkbox" class="wbo-switch-input" data-vis-scope="globalHiddenGroupIds"${gHidden ? '' : ' checked'}>
-            <span>在全局激活框显示</span>
-        </label>
-        <label class="wbo-check-line wbo-switch-line">
-            <input type="checkbox" class="wbo-switch-input" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}${editorFollowsGlobal ? ' disabled' : ''}>
-            <span>${editorFollowsGlobal ? '编辑下拉框跟随全局设置' : '在编辑下拉框显示'}</span>
-        </label>
-    `;
-
-    backdrop.appendChild(pop);
-    backdrop.dataset.wboGid = groupId;
-    document.body.appendChild(backdrop);
-    bindDrawerSafeBubbleGuard(backdrop);
-    bindDrawerSafeBubbleGuard(pop);
-
-    // Close on any outside press (the shared bubble guard stops normal bubbling, so listen in capture).
-    // Taps on the eye itself are left to the click handler, which closes it as a second press.
-    const onOutsidePress = (ev) => {
-        if (!backdrop.isConnected) {
-            document.removeEventListener('pointerdown', onOutsidePress, true);
-            return;
-        }
-        const target = ev.target instanceof Element ? ev.target : null;
-        if (target && (pop.contains(target) || anchorBtn.contains(target))) return;
-        closeGroupVisibilityPopover();
-    };
-    const removeOutsidePress = () => document.removeEventListener('pointerdown', onOutsidePress, true);
-    backdrop.addEventListener('wbo:popover-close', removeOutsidePress, { once: true });
-    document.addEventListener('pointerdown', onOutsidePress, true);
-
-    const rect = anchorBtn.getBoundingClientRect();
-    const vw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
-    const vh = globalThis.innerHeight || document.documentElement.clientHeight || 800;
-    const popW = 196;
-    const left = Math.max(10, Math.min(rect.right - popW, vw - popW - 10));
-    const openAbove = vh - rect.bottom < 130 && rect.top > 130;
-    pop.style.width = `${popW}px`;
-    pop.style.left = `${Math.round(left)}px`;
-    if (openAbove) {
-        pop.style.bottom = `${Math.round(vh - rect.top + 4)}px`;
-        pop.style.top = 'auto';
-    } else {
-        pop.style.top = `${Math.round(rect.bottom + 4)}px`;
-        pop.style.bottom = 'auto';
-    }
-
-    backdrop.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (ev.target === backdrop) closeGroupVisibilityPopover();
-    });
-
-    pop.querySelectorAll('input[data-vis-scope]').forEach((cb) => {
-        cb.addEventListener('change', async () => {
+    openAnchoredPopover({
+        anchor: anchorBtn,
+        id: 'wbo-vis-popover-backdrop',
+        popoverKey: 'wbo-group-visibility-popover',
+        toggleKey: `vis:${groupId}`,
+        dataset: { wboGid: groupId },
+        className: 'wbo-modal wbo-vis-popover',
+        width: 196,
+        html: `
+            <div class="wbo-vis-title">${esc(groupName)}</div>
+            <label class="wbo-check-line wbo-switch-line">
+                <input type="checkbox" class="wbo-switch-input" data-vis-scope="globalHiddenGroupIds"${gHidden ? '' : ' checked'}>
+                <span>在全局激活框显示</span>
+            </label>
+            <label class="wbo-check-line wbo-switch-line">
+                <input type="checkbox" class="wbo-switch-input" data-vis-scope="editorHiddenGroupIds"${eHidden ? '' : ' checked'}${editorFollowsGlobal ? ' disabled' : ''}>
+                <span>${editorFollowsGlobal ? '编辑下拉框跟随全局设置' : '在编辑下拉框显示'}</span>
+            </label>
+        `,
+        onChange: async (cb) => {
             if (!(cb instanceof HTMLInputElement) || !_callbacks) return;
             const scopeKey = cb.getAttribute('data-vis-scope');
             if (!scopeKey) return;
@@ -1830,7 +1780,7 @@ function openGroupVisibilityPopover(anchorBtn, groupId, groupName) {
             if (scopeKey === 'editorHiddenGroupIds' && cur.editorHiddenGroupsFollowGlobal === true) return;
             if (!writeGroupVisibility(cur, { type: 'legacy-toggle', scope: scopeKey, id: groupId, excluded: !cb.checked }).changedScopes.length) return;
             await _callbacks.onMutation({ save: true });
-        });
+        },
     });
 }
 

@@ -6530,3 +6530,63 @@ body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
 [data-wbo-dropdown-mode="drilldown"] .wbo-ext-group-trigger {
     display: none !important;
 }
+
+/* 轻量一键撤销浮条（移动分组等高危/易误触操作） */
+.wbo-undo-banner {
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: var(--wbo-z-toast, 2147483000);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 24px);
+    padding: 9px 12px 9px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.35));
+    background: var(--wbo-bg-elevated, var(--wbo-bg, #1f232b));
+    color: var(--wbo-fg, #f0f2f5);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    font-size: 13px;
+    line-height: 1.4;
+    box-sizing: border-box;
+}
+.wbo-undo-banner-msg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wbo-undo-banner-btn {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--wbo-accent, #5a8dee);
+    background: var(--wbo-accent, #5a8dee);
+    color: var(--wbo-accent-contrast, #ffffff);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    line-height: 1.3;
+}
+.wbo-undo-banner-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+.wbo-undo-banner-close {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--wbo-fg-muted, currentColor);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}

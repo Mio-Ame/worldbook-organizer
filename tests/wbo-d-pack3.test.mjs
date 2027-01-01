@@ -116,9 +116,8 @@ test('Part 2 (#9 R21-11 & #10 R21-12): portal menu ownership guard and restored 
     assert.match(mgrListJs, /#wbo-mgr-tools-menu|\.wbo-mgr-tools-menu\.is-floating-portal/);
     assert.match(toolsJs, /suppressNextClick|click.*capture|pointerdown/i);
 
-    // R21-12
-    assert.match(listsCss, /\.wbo-acc-drag-handle,\s*[\r\n]+\s*\.weg-entry-drag,\s*[\r\n]+\s*\[data-acc-drag-handle\]\s*\{[^}]*touch-action:\s*none;/s);
-    assert.doesNotMatch(listsCss, /\[data-acc-drag-handle\]\s*\{[^}]*display:\s*none\s*!important;/s);
+    // R21-12 reverted in Pack 4: mobile drag handles stay hidden to avoid stealing row width
+    assert.match(listsCss, /\[data-acc-drag-handle\]\s*\{[^}]*display:\s*none\s*!important;/s);
 });
 
 test('Part 2 (#11 R21-13, #12 R21-25, #13 R21-26): details marker strip, unlocked footer order, 13px parity, and mobile 16px/440px', () => {

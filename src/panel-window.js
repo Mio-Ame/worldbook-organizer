@@ -136,6 +136,7 @@ function ensurePopoverGlobalListeners() {
         if (_openPopovers.size === 0) return;
         const target = e.target;
         for (const entry of [..._openPopovers]) {
+            if (entry.managedOutsideClose) continue;
             if (typeof entry.contains === 'function' && target && entry.contains(target)) continue;
             _openPopovers.delete(entry);
             try { entry.close(); } catch { /* ignore */ }
@@ -806,7 +807,9 @@ function closeGroupVisibilityPopover() {
     const quickExcludeBackdrop = document.getElementById('wbo-quick-exclude-backdrop');
     const searchOptsBackdrop = document.getElementById('wbo-search-opts-backdrop');
     try {
-        visibilityPopover?.dispatchEvent(new Event('wbo:popover-close'));
+        for (const overlay of [visibilityPopover, quickExcludeBackdrop, searchOptsBackdrop]) {
+            overlay?.dispatchEvent(new Event('wbo:popover-close'));
+        }
     } finally {
         for (const overlay of [visibilityPopover, quickExcludeBackdrop, searchOptsBackdrop]) {
             if (!overlay) continue;
@@ -2488,6 +2491,81 @@ function syncExcludeChip(btn, sec, hidden) {
     btn.innerHTML = excludeChipInnerHtml(sec, hidden);
 }
 
+const UNDO_BANNER_ID = 'wbo-undo-banner';
+let _undoBannerTimer = null;
+
+function dismissUndoBanner() {
+    if (_undoBannerTimer) {
+        clearTimeout(_undoBannerTimer);
+        _undoBannerTimer = null;
+    }
+    if (typeof document === 'undefined') return;
+    document.getElementById(UNDO_BANNER_ID)?.remove();
+}
+
+/**
+ * Show a lightweight floating undo banner with a one-click undo action.
+ * @param {{ message: string, undoLabel?: string, durationMs?: number, onUndo?: () => (void|Promise<void>) }} opts
+ */
+function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUndo = null } = {}) {
+    if (typeof document === 'undefined' || !message) return null;
+    dismissUndoBanner();
+    const banner = document.createElement('div');
+    banner.id = UNDO_BANNER_ID;
+    banner.className = 'wbo-undo-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    applyThemeClass(banner);
+
+    const msgEl = document.createElement('span');
+    msgEl.className = 'wbo-undo-banner-msg';
+    msgEl.textContent = String(message);
+    banner.appendChild(msgEl);
+
+    if (typeof onUndo === 'function') {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'wbo-undo-banner-btn';
+        undoBtn.textContent = String(undoLabel || '撤销');
+        let running = false;
+        undoBtn.addEventListener('click', async () => {
+            if (running) return;
+            running = true;
+            undoBtn.disabled = true;
+            dismissUndoBanner();
+            try {
+                await onUndo();
+            } catch (err) {
+                console.error('[WBO] Undo action failed:', err);
+            }
+        });
+        banner.appendChild(undoBtn);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'wbo-undo-banner-close';
+    closeBtn.setAttribute('aria-label', '关闭提示');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => dismissUndoBanner());
+    banner.appendChild(closeBtn);
+
+    document.body.appendChild(banner);
+    if (durationMs > 0) {
+        _undoBannerTimer = setTimeout(() => {
+            if (typeof document === 'undefined') {
+                _undoBannerTimer = null;
+                return;
+            }
+            if (document.getElementById(UNDO_BANNER_ID) === banner) {
+                dismissUndoBanner();
+            }
+        }, durationMs);
+        _undoBannerTimer?.unref?.();
+    }
+    return banner;
+}
+
 export {
     bindPromptViewportHeight,
     markSubModalHostDialog,
@@ -2527,7 +2605,9 @@ export {
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
     readHostThemeVar,
+    dismissUndoBanner,
     registerOpenPopover,
+    showUndoBanner,
     syncAllOpenModalsTheme,
     syncOpenPanelUiStyle,
     THEME_PALETTES,
