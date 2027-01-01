@@ -42,7 +42,9 @@ import {
     openConfirmDialog,
     openInlineTextPrompt,
     registerOpenPopover,
+    showUndoBanner,
 } from './panel-window.js';
+import { mountAnchoredPortal } from './anchored-popover.js';
 import { openLazyPanel } from './core/runtime-handles.js';
 import {
     createEmptyWorldbookDirect,
@@ -3950,20 +3952,8 @@ function showFavUndoToast(message, record, index) {
         if (cleanUids.length === 0) return;
 
         if (kind === 'favorites') {
-            if (cleanUids.length > 1) {
-                const ok = await openConfirmDialog({
-                    title: '移出收藏库',
-                    message: `确定要将所选的 ${cleanUids.length} 条从收藏库移出吗？此批量移出不可通过顶部「撤回」恢复。`,
-                    confirmText: '确认移出',
-                    cancelText: '取消',
-                    danger: true,
-                });
-                if (!ok) return;
-            }
             const settings = getSettings();
-            let removed = 0;
-            let lastRemoved = null;
-            let lastIdx = -1;
+            const removedItems = [];
             for (const id of cleanUids) {
                 const curIdx = Array.isArray(settings.favoriteEntries)
                     ? settings.favoriteEntries.findIndex((f) => f.id === id)
@@ -3972,12 +3962,10 @@ function showFavUndoToast(message, record, index) {
                 const curBody = curRec ? resolveFavoriteBody(curRec, getFavoriteBodyLookup()) : '';
                 const r = removeFavoriteEntryById(settings, id);
                 if (r.ok) {
-                    removed += 1;
-                    lastRemoved = { ...r.removed, content: curBody };
-                    lastIdx = curIdx;
+                    removedItems.push({ record: { ...r.removed, content: curBody }, index: curIdx });
                 }
             }
-            if (removed > 0) {
+            if (removedItems.length > 0) {
                 saveSettings();
                 window.dispatchEvent(new Event('wbo:favorites-changed'));
                 void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
@@ -3990,10 +3978,33 @@ function showFavUndoToast(message, record, index) {
                 if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
                 if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
                 recomputeAlignment();
-                if (removed === 1 && lastRemoved) {
-                    showFavUndoToast(`已移出收藏库「${lastRemoved.title || '(无标题)'}」`, lastRemoved, lastIdx);
+                if (removedItems.length === 1) {
+                    const only = removedItems[0];
+                    showFavUndoToast(`已移出收藏库「${only.record.title || '(无标题)'}」`, only.record, only.index);
                 } else {
                     render({ preserveScroll: true });
+                    showUndoBanner({
+                        message: `已从收藏库移出 ${removedItems.length} 条`,
+                        undoLabel: '撤回',
+                        onUndo: () => {
+                            const curSettings = getSettings();
+                            if (!Array.isArray(curSettings.favoriteEntries)) curSettings.favoriteEntries = [];
+                            for (const item of [...removedItems].reverse()) {
+                                if (item.record?.id && !curSettings.favoriteEntries.some((f) => f.id === item.record.id)) {
+                                    const at = Math.max(0, Math.min(Number(item.index) || 0, curSettings.favoriteEntries.length));
+                                    curSettings.favoriteEntries.splice(at, 0, item.record);
+                                }
+                            }
+                            saveSettings();
+                            window.dispatchEvent(new Event('wbo:favorites-changed'));
+                            void syncFavoriteStoreWithSettings(curSettings);
+                            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
+                            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
+                            recomputeAlignment();
+                            render({ preserveScroll: true });
+                            showToast('success', `已恢复 ${removedItems.length} 条收藏`);
+                        },
+                    });
                 }
             }
             return;
@@ -4022,6 +4033,14 @@ function showFavUndoToast(message, record, index) {
             }
             renderAfterTargetMutation(kind, targetName);
             restoreScrollPositions(scrollSaved);
+            const actualDeleted = Number(res.deletedCount ?? cleanUids.length);
+            if (actualDeleted > 0) {
+                showUndoBanner({
+                    message: actualDeleted > 1 ? `已删除 ${actualDeleted} 条条目` : `已删除「${deletedTitle}」`,
+                    undoLabel: '撤回',
+                    onUndo: () => performUndo(side),
+                });
+            }
         });
     }
 
@@ -4405,14 +4424,6 @@ function showFavUndoToast(message, record, index) {
         if (!presetName || !groupId) return;
         const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
         const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
-        const confirmed = await openConfirmDialog({
-            title: '解散预设分组',
-            message: `解散分组「${group?.name || ''}」？组内所有条目会原地保留，不会删除任何条目。`,
-            confirmText: '解散分组',
-            cancelText: '取消',
-            danger: true,
-        });
-        if (disposed || !confirmed) return;
         await runBusy(async () => {
             const scrollSaved = captureScrollPositions();
             const res = await applyTargetDraftMutation('preset', presetName, '解散分组', (draftPayload) => (
@@ -4426,6 +4437,11 @@ function showFavUndoToast(message, record, index) {
             state.presetGroupMenu = null;
             renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
+            showUndoBanner({
+                message: `已解散分组「${group?.name || ''}」（条目已原地保留）`,
+                undoLabel: '撤回',
+                onUndo: () => performUndo(side),
+            });
         });
     }
 
@@ -4436,14 +4452,6 @@ function showFavUndoToast(message, record, index) {
         const groupCfg = side === 'left' ? state.leftGroupConfig : state.rightGroupConfig;
         const group = (groupCfg?.groups || []).find((g) => String(g.id) === String(groupId));
         const confirmedIds = getPresetGroupMemberIds(groupCfg, groupId);
-        const confirmed = await openConfirmDialog({
-            title: '删除分组及组内全部条目',
-            message: `确定从当前草稿删除分组「${group?.name || ''}」以及组内的 ${confirmedIds.length} 条条目吗？（可通过「撤回」恢复，点击「保存」才写入酒馆）`,
-            confirmText: '确认删除分组及条目',
-            cancelText: '取消',
-            danger: true,
-        });
-        if (disposed || !confirmed) return;
         await runBusy(async () => {
             const scrollSaved = captureScrollPositions();
             const res = await applyTargetDraftMutation('preset', presetName, `删除分组「${group?.name || ''}」及条目`, (draftPayload) => (
@@ -4457,6 +4465,11 @@ function showFavUndoToast(message, record, index) {
             state.presetGroupMenu = null;
             renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
+            showUndoBanner({
+                message: `已删除分组「${group?.name || ''}」及 ${confirmedIds.length} 条条目`,
+                undoLabel: '撤回',
+                onUndo: () => performUndo(side),
+            });
         });
     }
 
@@ -8201,65 +8214,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
      * caps its height (scrolls inside), and re-runs on every visualViewport/window change.
      * @returns {() => void} detach
      */
-    function positionAnchoredPortal(anchor, menu, { gap = 4, align = 'end', minWidth = 0 } = {}) {
-        const vv = globalThis.visualViewport;
-        let raf = 0;
-        const position = () => {
-            if (!anchor?.isConnected || !menu.isConnected) return;
-            const a = anchor.getBoundingClientRect();
-            const offsetLeft = vv?.offsetLeft ?? 0;
-            const offsetTop = vv?.offsetTop ?? 0;
-            const vw = vv?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
-            const vh = vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 768;
-            const minLeft = offsetLeft + 8;
-            const maxRight = offsetLeft + vw - 8;
-            const minTop = offsetTop + 8;
-            const maxBottom = offsetTop + vh - 8;
-
-            menu.style.maxWidth = `${Math.max(120, Math.round(maxRight - minLeft))}px`;
-            const menuW = Math.max(minWidth, Math.min(menu.offsetWidth || minWidth || 132, maxRight - minLeft));
-            const rawLeft = align === 'end' ? a.right - menuW : a.left;
-            const left = Math.max(minLeft, Math.min(rawLeft, maxRight - menuW));
-            menu.style.left = `${Math.round(left)}px`;
-
-            const belowEdge = Math.min(Math.max(a.bottom + gap, minTop), maxBottom);
-            const aboveEdge = Math.max(Math.min(a.top - gap, maxBottom), minTop);
-            const below = Math.max(0, maxBottom - belowEdge);
-            const above = Math.max(0, aboveEdge - minTop);
-            const wantedH = menu.scrollHeight + 8;
-            const openAbove = wantedH > below && above > below;
-            const cap = Math.max(72, Math.round(openAbove ? above : below));
-            menu.style.setProperty('max-height', `${cap}px`, 'important');
-            menu.style.overflowY = 'auto';
-            const h = menu.getBoundingClientRect().height;
-            const wantedTop = openAbove ? aboveEdge - h : belowEdge;
-            const top = Math.max(minTop, Math.min(wantedTop, maxBottom - h));
-            menu.style.top = `${Math.round(top)}px`;
-        };
-
-        const schedule = () => {
-            if (raf) return;
-            raf = globalThis.requestAnimationFrame(() => {
-                raf = 0;
-                position();
-            });
-        };
-        position();
-        vv?.addEventListener('resize', schedule, { passive: true });
-        vv?.addEventListener('scroll', schedule, { passive: true });
-        globalThis.addEventListener('resize', schedule, { passive: true });
-        // Scroll events do not bubble, but a capture listener still sees the pane list scroll.
-        globalThis.addEventListener('scroll', schedule, { capture: true, passive: true });
-        return () => {
-            if (raf) globalThis.cancelAnimationFrame?.(raf);
-            raf = 0;
-            vv?.removeEventListener('resize', schedule);
-            vv?.removeEventListener('scroll', schedule);
-            globalThis.removeEventListener('resize', schedule);
-            globalThis.removeEventListener('scroll', schedule, true);
-        };
-    }
-
     function mountActiveBodyPortals() {
         cleanupBodyPortals();
         const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
@@ -8270,18 +8224,58 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             applyPanelFontToElement(portalEl, modal);
         };
 
-        const attachDismiss = (portalId, portalEl, anchorEl, onDismiss, dispose = null) => {
-            bindDrawerSafeBubbleGuard(portalEl);
-            const unregister = registerOpenPopover({
+        const bindPassiveReposition = (repositionFn) => {
+            if (typeof repositionFn !== 'function') return () => {};
+            const vv = globalThis.visualViewport;
+            let raf = 0;
+            const schedule = () => {
+                if (raf) return;
+                raf = globalThis.requestAnimationFrame
+                    ? globalThis.requestAnimationFrame(() => { raf = 0; repositionFn(); })
+                    : (repositionFn(), 0);
+            };
+            vv?.addEventListener('resize', schedule, { passive: true });
+            vv?.addEventListener('scroll', schedule, { passive: true });
+            globalThis.addEventListener('resize', schedule, { passive: true });
+            globalThis.addEventListener('scroll', schedule, { capture: true, passive: true });
+            return () => {
+                if (raf) { globalThis.cancelAnimationFrame?.(raf); raf = 0; }
+                vv?.removeEventListener('resize', schedule);
+                vv?.removeEventListener('scroll', schedule);
+                globalThis.removeEventListener('resize', schedule);
+                globalThis.removeEventListener('scroll', schedule, true);
+            };
+        };
+
+        const mountStitchPortal = (portalId, portalEl, anchorEl, onDismiss, posOpts = {}, onDisposeFn = null) => {
+            let disposedOnce = false;
+            const stopPassive = posOpts.autoPosition === false && typeof posOpts.onReposition === 'function'
+                ? bindPassiveReposition(posOpts.onReposition)
+                : () => {};
+            const dispose = () => {
+                if (disposedOnce) return;
+                disposedOnce = true;
+                stopPassive();
+                if (typeof onDisposeFn === 'function') onDisposeFn();
+            };
+            const handle = mountAnchoredPortal({
                 id: portalId,
-                contains: (target) => portalEl.contains(target) || Boolean(anchorEl && anchorEl.contains(target)),
-                close: onDismiss,
+                portal: portalEl,
+                anchor: anchorEl,
+                autoPosition: posOpts.autoPosition !== false,
+                gap: posOpts.gap ?? 4,
+                margin: posOpts.margin ?? 8,
+                align: posOpts.align ?? 'end',
+                width: posOpts.width ?? 0,
+                minWidth: posOpts.minWidth ?? 0,
+                maxHeight: posOpts.maxHeight ?? 0,
+                closeOnEscape: false,
+                onDismiss,
+                onDispose: dispose,
             });
-            activePortalCleanups.add({
-                unregister,
-                dispose,
-                remove: () => portalEl.remove(),
-            });
+            const unregister = () => handle.close();
+            activePortalCleanups.add({ unregister, dispose, remove: () => portalEl.remove() });
+            return handle;
         };
 
         // 0.4 顶栏聚合工具菜单浮层（批量替换 / 体检 / 项目 + 遇重策略）
@@ -8326,9 +8320,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         </div>
                     </div>
                 `;
-                document.body.appendChild(menu);
+                const toolsHandle = mountStitchPortal('stitch-tools-menu', menu, toolsAnchor, () => closeToolsMenu(), { gap: 6, align: 'end', minWidth: 236 });
                 syncSegmentedTracks(menu);
-                const stopToolsPosition = positionAnchoredPortal(toolsAnchor, menu, { gap: 6, align: 'end', minWidth: 236 });
+                toolsHandle.reposition();
                 const closeToolsMenu = () => {
                     state.chromeToolsMenu = false;
                     menu.remove();
@@ -8371,7 +8365,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         syncChromeToolsButton();
                     });
                 });
-                attachDismiss('stitch-tools-menu', menu, toolsAnchor, closeToolsMenu, stopToolsPosition);
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -8405,9 +8399,8 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     ...favGroups.map((g) => renderOpt(g.id, g.name, countByGid(g.id))),
                     renderOpt(FAVORITE_GROUP_UNGROUPED, '未分组', countByGid('')),
                 ].join('');
-                document.body.appendChild(pop);
                 const anchorW = Math.round(favAnchor.getBoundingClientRect().width || 0);
-                const stopCompactFavPos = positionAnchoredPortal(favAnchor, pop, {
+                mountStitchPortal('stitch-compact-fav', pop, favAnchor, () => closeCompactFavMenu(), {
                     gap: 4,
                     align: 'start',
                     minWidth: Math.max(180, anchorW),
@@ -8434,7 +8427,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         void loadSide(favSide, gid, { explicitKind: 'favorites' });
                     });
                 });
-                attachDismiss('stitch-compact-fav', pop, favAnchor, closeCompactFavMenu, stopCompactFavPos);
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -8496,8 +8489,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <button type="button" class="wbo-stitch-menu-item" data-row-menu-copy="${esc(menuSide)}" data-uid="${esc(uidKey)}">复制条目</button>
                     <button type="button" class="wbo-stitch-menu-item is-danger-item" data-row-menu-delete="${esc(menuSide)}" data-uid="${esc(uidKey)}">删除条目</button>
                 `;
-                document.body.appendChild(menu);
-                const stopRowMenuPosition = positionAnchoredPortal(anchor, menu, { gap: 4, align: 'end', minWidth: 132 });
+                mountStitchPortal('stitch-row-menu', menu, anchor, () => closeRowMenu(), { gap: 4, align: 'end', minWidth: 132 });
                 const closeRowMenu = () => {
                     if (!state.rowActionMenu) return;
                     state.rowActionMenu = null;
@@ -8539,7 +8531,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     closeRowMenu();
                     void handleDeleteEntries(vSide, [vUid]);
                 }));
-                attachDismiss('stitch-row-menu', menu, anchor, closeRowMenu, stopRowMenuPosition);
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -8619,9 +8611,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         </div>
                     ` : ''}
                 `;
-                document.body.appendChild(menu);
+                const toolboxHandle = mountStitchPortal('stitch-pane-toolbox', menu, tbAnchor, () => closeToolbox(), { gap: 6, align: 'end', minWidth: 256 });
                 syncSegmentedTracks(menu);
-                const stopToolboxPosition = positionAnchoredPortal(tbAnchor, menu, { gap: 6, align: 'end', minWidth: 256 });
+                toolboxHandle.reposition();
                 const closeToolbox = () => {
                     if (!state.paneToolbox) return;
                     state.paneToolbox = null;
@@ -8742,7 +8734,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     closeToolbox();
                     void handleSaveDraft(tbSide);
                 });
-                attachDismiss('stitch-pane-toolbox', menu, tbAnchor, closeToolbox, stopToolboxPosition);
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -8763,8 +8755,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <button type="button" class="is-danger-item" data-preset-group-dissolve="${esc(side)}" data-group-id="${esc(gid)}">解散分组（保留条目）</button>
                     <button type="button" class="is-danger-item" data-preset-group-delete-all="${esc(side)}" data-group-id="${esc(gid)}">删除分组及条目</button>
                 `;
-                document.body.appendChild(menuEl);
-                const stopPosition = positionAnchoredPortal(anchorBtn, menuEl, { gap: 4, align: 'end', minWidth: 160 });
+                mountStitchPortal('stitch-preset-group-menu', menuEl, anchorBtn, () => closePresetGroupMenu(), { gap: 4, align: 'end', minWidth: 160 });
                 const closePresetGroupMenu = () => {
                     if (!state.presetGroupMenu) return;
                     state.presetGroupMenu = null;
@@ -8779,7 +8770,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     else if (btn.hasAttribute('data-preset-group-dissolve')) void handleDissolvePresetGroup(side, gid);
                     else if (btn.hasAttribute('data-preset-group-delete-all')) void handleDeletePresetGroupWithEntries(side, gid);
                 });
-                attachDismiss('stitch-preset-group-menu', menuEl, anchorBtn, closePresetGroupMenu, stopPosition);
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -8836,8 +8827,18 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-replace-submit>替换 0 条</button>
                 </div>
             `;
-            document.body.appendChild(pop);
-            const stopPositioning = anchorReplacePopover(pop, anchor);
+            let stopPositioning = () => {};
+            mountStitchPortal('stitch-replace', pop, anchor, () => {
+                if (!state.replacePicker) return;
+                state.replacePicker = null;
+                cleanupBodyPortals();
+                anchor?.classList.remove('is-active');
+                syncChromeToolsButton();
+            }, { autoPosition: false }, () => {
+                clearTimeout(previewTimer);
+                stopPositioning();
+            });
+            stopPositioning = anchorReplacePopover(pop, anchor);
             let previewTimer;
 
             const updateSubmitCount = () => {
@@ -8975,16 +8976,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             if (rp.refreshPending) refresh();
             else bindPreview(computeReplaceHits(rp));
 
-            attachDismiss('stitch-replace', pop, anchor, () => {
-                if (!state.replacePicker) return;
-                state.replacePicker = null;
-                cleanupBodyPortals();
-                anchor?.classList.remove('is-active');
-                syncChromeToolsButton();
-            }, () => {
-                clearTimeout(previewTimer);
-                stopPositioning();
-            });
+            /* portal lifecycle managed by mountStitchPortal */
         }
 
         // 1. Body-mounted + 新建 / + 分组 menu (immune to pane overflow:hidden clipping)
@@ -9029,9 +9021,12 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ` : ''}
                         <button type="button" class="wbo-stitch-menu-item" data-book-import="${side}">导入 JSON</button>
                     `;
-                document.body.appendChild(menu);
-
-                const stopCreateMenuPosition = positionAnchoredPortal(anchor, menu, { gap: 4, align: 'end', minWidth: 152 });
+                mountStitchPortal('stitch-create-menu', menu, anchor, () => {
+                    if (!state.createMenuSide) return;
+                    state.createMenuSide = null;
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-active');
+                }, { gap: 4, align: 'end', minWidth: 152 });
 
                 menu.querySelectorAll('[data-fav-new-group]').forEach((b) => b.addEventListener('click', () => {
                     state.createMenuSide = null;
@@ -9084,12 +9079,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     void handleImportJson(side);
                 }));
 
-                attachDismiss('stitch-create-menu', menu, anchor, () => {
-                    if (!state.createMenuSide) return;
-                    state.createMenuSide = null;
-                    cleanupBodyPortals();
-                    anchor?.classList.remove('is-active');
-                }, stopCreateMenuPosition);
+                /* portal lifecycle managed by mountStitchPortal */
                 return;
             }
         }
@@ -9120,15 +9110,23 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                             : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('')}
                     </div>
                 `;
-                document.body.appendChild(pop);
-
                 const rect = anchor.getBoundingClientRect();
                 const popW = Math.min(Math.max(300, rect.width || 280), Math.max(200, vw - 24));
-                const left = Math.max(12, Math.min(rect.left, vw - popW - 12));
-                const top = Math.max(8, Math.min(rect.bottom + 4, vh - 290));
-                pop.style.width = `${Math.round(popW)}px`;
-                pop.style.left = `${Math.round(left)}px`;
-                pop.style.top = `${Math.round(top)}px`;
+                mountStitchPortal('stitch-preset-picker', pop, anchor, () => {
+                    if (!state.presetPickerSide) return;
+                    state.presetPickerSide = null;
+                    state.presetPickerQuery = '';
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-open');
+                    anchor?.setAttribute('aria-expanded', 'false');
+                    const chev = anchor?.querySelector('i, svg');
+                    if (chev) {
+                        const nextChev = document.createElement('i');
+                        nextChev.className = 'fa-solid fa-chevron-down';
+                        nextChev.setAttribute('aria-hidden', 'true');
+                        chev.replaceWith(nextChev);
+                    }
+                }, { gap: 4, align: 'start', width: Math.round(popW), margin: 12 });
 
                 pop.addEventListener('click', ev => {
                     const opt = ev.target.closest?.('[data-preset-picker-opt]');
@@ -9163,21 +9161,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                     });
                 }
 
-                attachDismiss('stitch-preset-picker', pop, anchor, () => {
-                    if (!state.presetPickerSide) return;
-                    state.presetPickerSide = null;
-                    state.presetPickerQuery = '';
-                    cleanupBodyPortals();
-                    anchor?.classList.remove('is-open');
-                    anchor?.setAttribute('aria-expanded', 'false');
-                    const chev = anchor?.querySelector('i, svg');
-                    if (chev) {
-                        const nextChev = document.createElement('i');
-                        nextChev.className = 'fa-solid fa-chevron-down';
-                        nextChev.setAttribute('aria-hidden', 'true');
-                        chev.replaceWith(nextChev);
-                    }
-                });
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
 
@@ -9207,30 +9191,16 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         ${disabled.length > 0 ? `<div class="wbo-stitch-syntax-pop-sec">已关闭条目（${disabled.length}）</div>${renderGroupItems(disabled, true)}` : ''}
                     </div>
                 `;
-                document.body.appendChild(pop);
-
-                const rect = anchor.getBoundingClientRect();
                 const effVw = Math.round(globalThis.visualViewport?.width || vw);
                 const effVh = Math.round(globalThis.visualViewport?.height || vh);
                 const popW = Math.min(360, Math.max(220, effVw - 16));
-                const left = Math.max(8, Math.min(rect.right - popW, effVw - popW - 8));
-                const spaceBelow = Math.floor(effVh - rect.bottom - 12);
-                const spaceAbove = Math.floor(rect.top - 12);
                 const capH = Math.min(420, Math.floor(effVh * 0.68), Math.max(150, effVh - 24));
-                pop.style.width = `${Math.round(popW)}px`;
-                pop.style.left = `${Math.round(left)}px`;
-                if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
-                    const top = Math.max(8, Math.round(rect.bottom + 4));
-                    const maxH = Math.max(140, Math.min(capH, effVh - top - 12));
-                    pop.style.maxHeight = `${maxH}px`;
-                    pop.style.top = `${top}px`;
-                } else {
-                    const maxH = Math.max(140, Math.min(capH, spaceAbove));
-                    pop.style.maxHeight = `${maxH}px`;
-                    const actualH = Math.min(maxH, Math.ceil(pop.getBoundingClientRect().height || pop.scrollHeight || maxH));
-                    const top = Math.max(8, Math.round(rect.top - 4 - actualH));
-                    pop.style.top = `${top}px`;
-                }
+                mountStitchPortal('stitch-syntax-popover', pop, anchor, () => {
+                    if (!state.syntaxPopoverSide) return;
+                    state.syntaxPopoverSide = null;
+                    cleanupBodyPortals();
+                    anchor?.classList.remove('is-active');
+                }, { gap: 4, align: 'end', width: Math.round(popW), maxHeight: capH });
 
                 pop.querySelector('[data-syntax-pop-close]')?.addEventListener('click', () => {
                     state.syntaxPopoverSide = null;
@@ -9246,12 +9216,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         if (targetSide && uid) jumpToSyntaxIssue(targetSide, uid);
                     });
                 });
-                attachDismiss('stitch-syntax-popover', pop, anchor, () => {
-                    if (!state.syntaxPopoverSide) return;
-                    state.syntaxPopoverSide = null;
-                    cleanupBodyPortals();
-                    anchor?.classList.remove('is-active');
-                });
+                /* portal lifecycle managed by mountStitchPortal */
             }
         }
     }

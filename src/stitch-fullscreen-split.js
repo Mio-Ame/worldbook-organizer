@@ -1,4 +1,4 @@
-import { bindPromptViewportHeight, openConfirmDialog } from './panel-window.js';
+import { bindPromptViewportHeight } from './panel-window.js';
 import { bindEditorStats } from './core/editor-tokenizer.js';
 import { createEditorDirty } from './core/editor-dirty.js';
 
@@ -261,16 +261,8 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
         if (closed || composing || applying || switching) { select.value = previous; return; }
         if (peerItem && previous === next) return;
         if (peerItem && !comparison.readOnly && peerBaseline.isDirty(comparison.value)) {
-            switching = true;
-            select.value = previous;
-            const ok = await openConfirmDialog({
-                title: '对侧有未确认的修改',
-                message: '切换后会保留当前条目的编辑内容，尚未写入原文件。',
-                confirmText: '保留并切换', cancelText: '继续编辑',
-            });
-            switching = false;
-            if (!ok || closed) return;
-            select.value = next;
+            // R22-11: Draft stays preserved in splitDraftBuffer while IME/conflict guards remain active.
+            buffer.update(peerItem, comparison.value);
         }
         if (peerItem) scroll.set(peerItem.uid, comparison.scrollTop);
         peerItem = peer.entry(select.value);

@@ -14,6 +14,7 @@ import {
 } from '../core.js';
 import { getCurrentCharacterAvatar, getPowerUserSettings, saveSettings } from '../host.js';
 import { applyThemeClass, clearSubModalHostMarker, markSubModalHostDialog } from '../panel-window.js';
+import { mountAnchoredPortal } from '../anchored-popover.js';
 import { ensureDropdownSurface, readDropdownBackground } from './bar-mount.js';
 import {
     createHostWorldbookSurfaceReference,
@@ -397,10 +398,17 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     const hostDialog = trigger.closest('dialog[open]') || selectEl?.closest?.('dialog[open]') || null;
     if (hostDialog instanceof HTMLElement) {
         markSubModalHostDialog(hostDialog);
-        hostDialog.appendChild(popover);
-    } else {
-        document.body.appendChild(popover);
     }
+    const extPortalHandle = mountAnchoredPortal({
+        id: `ext-group-${role}`,
+        portal: popover,
+        anchor: trigger,
+        host: hostDialog instanceof HTMLElement ? hostDialog : null,
+        autoPosition: false,
+        registerPopover: false,
+        closeOnEscape: false,
+        onDismiss: () => close(),
+    });
     trigger.classList.add('is-open');
     trigger.setAttribute('aria-expanded', 'true');
 
@@ -436,7 +444,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
             releaseSurface();
         } finally {
             delete popover.dataset.wboDropdownMode;
-            popover.remove();
+            extPortalHandle.close();
             if (hostDialog instanceof HTMLElement) clearSubModalHostMarker(hostDialog);
             trigger.classList.remove('is-open');
             trigger.setAttribute('aria-expanded', 'false');

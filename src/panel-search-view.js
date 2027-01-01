@@ -177,7 +177,7 @@ function openManagerSearchOptionsPopover(anchorBtn) {
         id: 'wbo-search-opts-backdrop',
         popoverKey: 'wbo-search-opts-popover',
         toggleKey: 'mgr-search-opts',
-        className: 'wbo-modal wbo-vis-popover wbo-search-opts-popover',
+        className: 'wbo-modal wbo-vis-popover wbo-search-opts-popover wbo-anchored-portal',
         width: 228,
         applyFont: true,
         html: `

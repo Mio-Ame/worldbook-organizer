@@ -23,6 +23,7 @@ import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSe
 import { wboIcon } from './icons.js';
 import { applyThemeClass, openConfirmDialog } from './panel-window.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
+import { mountAnchoredPortal } from './anchored-popover.js';
 import { openLazyPanel } from './core/runtime-handles.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
@@ -2153,26 +2154,19 @@ export function mountEntryAccordion(
         };
 
         renderPop();
-        document.body.appendChild(pop);
-        bindDrawerSafeBubbleGuard(pop);
-        const rect = anchorBtn.getBoundingClientRect();
-        const vw = globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
-        const vh = globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+        const vw = globalThis.visualViewport?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const popW = Math.min(300, Math.max(220, vw - 16));
-        const left = Math.max(8, Math.min(rect.right - popW, vw - popW - 8));
-        const top = Math.max(8, Math.min(rect.bottom + 6, vh - 170));
-        pop.style.width = `${popW}px`;
-        pop.style.left = `${Math.round(left)}px`;
-        pop.style.top = `${Math.round(top)}px`;
-
-        const unregister = registerOpenPopover({
+        const portalHandle = mountAnchoredPortal({
             id: 'acc-fav-picker',
-            contains: (target) => pop.contains(target) || anchorBtn.contains(target),
-            close: () => closeAccFavPopover(),
+            portal: pop,
+            anchor: anchorBtn,
+            width: popW,
+            gap: 6,
+            align: 'end',
+            onDismiss: () => closeAccFavPopover(),
         });
         activeFavPopoverCleanup = () => {
-            unregister();
-            pop.remove();
+            portalHandle.close();
         };
     };
 

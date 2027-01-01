@@ -52,6 +52,7 @@ import { resolveManagerLayoutMode, syncManagerLayoutMode } from './panel-manager
 import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
+import { mountAnchoredPortal } from './anchored-popover.js';
 
 // 条目分组是默认关闭的功能，这里**不能**静态 import 它那套模块（AGENTS §12）。
 // 渲染期只能读"已加载就有的" API；真正启用/停用由 index.js 通过 onEntryGroupingToggle 负责。
@@ -2124,7 +2125,11 @@ function openSettingsModal() {
     // 「复制简要诊断」 (Discord-friendly text) or 「下载详细诊断」 (a .txt file).
     // Both are structure-only — no book, character or group name ever leaves the user's machine.
     let diagMenuOpenedAt = 0;
+    let diagPortalHandle = null;
     closeDiagMenu = () => {
+        const handle = diagPortalHandle;
+        diagPortalHandle = null;
+        handle?.close();
         const menu = document.getElementById('wbo-diag-menu');
         menu?.remove();
         diagMenuOpenedAt = 0;
@@ -2402,10 +2407,19 @@ function openSettingsModal() {
             <button type="button" role="menuitem" data-diag="env">${wboIcon('smartphone', 14)} 复制精炼诊断<span>约 0.5 KB，只含环境与判定</span></button>
             <div class="wbo-diag-menu-note">反馈也可以发到 Discord 帖子或私聊 <b>niviskitten</b></div>
         `;
-        // Lives on <body> outside the modal; give it the same theme scope so CSS variables
-        // follow palette/mode hot switches instead of freezing copied colours.
+        // Lives on <body> (or top-layer <dialog open>) via shared mountAnchoredPortal.
         applyThemeClass(menu);
-        document.body.append(menu);
+        diagPortalHandle = mountAnchoredPortal({
+            id: 'settings-diag-menu',
+            portal: menu,
+            anchor,
+            applyTheme: true,
+            align: 'start',
+            gap: 6,
+            preferAbove: true,
+            registerPopover: false,
+            onDismiss: () => closeDiagMenu(),
+        });
         positionDiagMenu(menu, anchor);
         diagMenuOpenedAt = Date.now();
         menu.addEventListener('click', (ev) => {

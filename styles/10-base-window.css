@@ -2768,6 +2768,8 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
         .wbo-mp-popover,
         .wbo-qhub-popover,
         .wbo-vis-popover,
+        .wbo-anchored-portal,
+        .wbo-diag-menu,
         .wbo-stitch-portal-popover,
         .wbo-acc-fav-popover,
         .select2-dropdown[data-wbo-instance-role],
@@ -2794,6 +2796,8 @@ body.no-blur :is(
     .wbo-theme-scope,
     .wbo-qhub-popover,
     .wbo-vis-popover,
+    .wbo-anchored-portal,
+    .wbo-diag-menu,
     .wbo-stitch-portal-popover,
     .wbo-acc-fav-popover
 )[data-wbo-palette="host"] {
@@ -5757,6 +5761,10 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
         background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-bg)) !important;
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
+    }
+    .wbo-anchored-portal {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
     }
 }
 

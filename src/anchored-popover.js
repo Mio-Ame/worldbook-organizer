@@ -158,13 +158,14 @@ export function openAnchoredPopover(options) {
 
     const pop = document.createElement('div');
     pop.className = className;
+    pop.classList.add('wbo-anchored-portal');
     if (applyTheme) applyThemeClass(pop);
     if (applyFont) applyPanelFontToElement(pop);
     if (html) pop.innerHTML = html;
     if (typeof render === 'function') render(pop);
 
     backdrop.appendChild(pop);
-    document.body.appendChild(backdrop);
+    resolvePortalHost(anchor).appendChild(backdrop);
     anchor.setAttribute('aria-expanded', 'true');
     bindDrawerSafeBubbleGuard(backdrop);
     bindDrawerSafeBubbleGuard(pop);
@@ -293,4 +294,257 @@ export function openAnchoredPopover(options) {
     }
 
     return handle;
+}
+
+/**
+ * Resolve the top-layer mount host for an anchored portal:
+ * prefers an explicit `host`, then the anchor's nearest open native `<dialog open>`,
+ * and falls back to `document.body`.
+ *
+ * @param {Element | null | undefined} anchor
+ * @param {HTMLElement | null | undefined} [explicitHost]
+ * @returns {HTMLElement}
+ */
+export function resolvePortalHost(anchor, explicitHost = null) {
+    if (explicitHost && typeof explicitHost.appendChild === 'function') return explicitHost;
+    const openDialog = anchor?.closest?.('dialog[open]') || null;
+    if (openDialog && typeof openDialog.appendChild === 'function') return openDialog;
+    return document.body;
+}
+
+/**
+ * Dynamically place a mounted portal next to its anchor inside `visualViewport`,
+ * flipping above when space below is insufficient and clamping `max-height`.
+ *
+ * @param {Element} anchor
+ * @param {HTMLElement} portal
+ * @param {{ gap?: number, margin?: number, align?: 'end' | 'start', width?: number, minWidth?: number, maxWidth?: number, maxHeight?: number, preferAbove?: boolean }} [opts]
+ * @returns {{ reposition: () => void, stop: () => void }}
+ */
+export function positionAnchoredPortal(anchor, portal, {
+    gap = 4,
+    margin = 8,
+    align = 'end',
+    width = 0,
+    minWidth = 0,
+    maxWidth = 0,
+    maxHeight = 0,
+    preferAbove = false,
+} = {}) {
+    const vv = globalThis.visualViewport;
+    let raf = 0;
+    const position = () => {
+        if (!anchor?.isConnected || !portal?.isConnected) return;
+        const a = anchor.getBoundingClientRect();
+        const offsetLeft = vv?.offsetLeft ?? 0;
+        const offsetTop = vv?.offsetTop ?? 0;
+        const vw = vv?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
+        const vh = vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 768;
+        const minLeft = offsetLeft + margin;
+        const maxRight = offsetLeft + vw - margin;
+        const minTop = offsetTop + margin;
+        const maxBottom = offsetTop + vh - margin;
+        const availW = Math.max(120, Math.round(maxRight - minLeft));
+
+        const effMaxW = maxWidth > 0 ? Math.min(maxWidth, availW) : availW;
+        portal.style.maxWidth = `${effMaxW}px`;
+        if (width > 0) {
+            portal.style.width = `${Math.round(Math.min(width, effMaxW))}px`;
+        }
+        const measuredW = width > 0
+            ? Math.min(width, effMaxW)
+            : Math.max(minWidth, Math.min(portal.offsetWidth || portal.getBoundingClientRect().width || minWidth || 132, effMaxW));
+        const rawLeft = align === 'start' ? a.left : a.right - measuredW;
+        const left = Math.max(minLeft, Math.min(rawLeft, maxRight - measuredW));
+        portal.style.left = `${Math.round(left)}px`;
+
+        const belowEdge = Math.min(Math.max(a.bottom + gap, minTop), maxBottom);
+        const aboveEdge = Math.max(Math.min(a.top - gap, maxBottom), minTop);
+        const below = Math.max(0, maxBottom - belowEdge);
+        const above = Math.max(0, aboveEdge - minTop);
+        const wantedH = (portal.scrollHeight || portal.getBoundingClientRect().height || 0) + 8;
+        const openAbove = preferAbove
+            ? (above >= wantedH || above > below)
+            : (wantedH > below && above > below);
+        const rawCap = Math.max(72, Math.round(openAbove ? above : below));
+        const cap = maxHeight > 0 ? Math.min(maxHeight, rawCap) : rawCap;
+        portal.style.maxHeight = `${cap}px`;
+        portal.style.setProperty('max-height', `${cap}px`, 'important');
+        portal.style.overflowY = 'auto';
+        const h = Math.min(cap, portal.getBoundingClientRect().height || cap);
+        const wantedTop = openAbove ? aboveEdge - h : belowEdge;
+        const top = Math.max(minTop, Math.min(wantedTop, maxBottom - h));
+        portal.style.top = `${Math.round(top)}px`;
+    };
+
+    const schedule = () => {
+        if (raf) return;
+        raf = globalThis.requestAnimationFrame
+            ? globalThis.requestAnimationFrame(() => { raf = 0; position(); })
+            : (position(), 0);
+    };
+    position();
+    vv?.addEventListener('resize', schedule, { passive: true });
+    vv?.addEventListener('scroll', schedule, { passive: true });
+    globalThis.addEventListener('resize', schedule, { passive: true });
+    globalThis.addEventListener('scroll', schedule, { capture: true, passive: true });
+    return {
+        reposition: position,
+        stop() {
+            if (raf) globalThis.cancelAnimationFrame?.(raf);
+            raf = 0;
+            vv?.removeEventListener('resize', schedule);
+            vv?.removeEventListener('scroll', schedule);
+            globalThis.removeEventListener('resize', schedule);
+            globalThis.removeEventListener('scroll', schedule, true);
+        },
+    };
+}
+
+/**
+ * Frozen R22-5 unified portal mount & lifecycle contract:
+ * 1. Resolves top-layer `<dialog open>` or `document.body` host and attaches `.wbo-anchored-portal`.
+ * 2. Applies optional theme/font scope and drawer-safe bubble guard.
+ * 3. Runs `positionAnchoredPortal` (unless `autoPosition: false`) with visualViewport & scroll tracking.
+ * 4. Registers with `registerOpenPopover`, `Escape`, and `wbo:popover-close`, returning an idempotent `close()`.
+ *
+ * @param {{
+ *   id: string,
+ *   portal: HTMLElement,
+ *   anchor?: Element | null,
+ *   host?: HTMLElement | null,
+ *   applyTheme?: boolean,
+ *   applyFont?: boolean,
+ *   fontSource?: Element | null,
+ *   autoPosition?: boolean,
+ *   gap?: number,
+ *   margin?: number,
+ *   align?: 'end' | 'start',
+ *   width?: number,
+ *   minWidth?: number,
+ *   maxWidth?: number,
+ *   maxHeight?: number,
+ *   preferAbove?: boolean,
+ *   manageAriaExpanded?: boolean,
+ *   registerPopover?: boolean,
+ *   closeOnEscape?: boolean,
+ *   contains?: (target: Node) => boolean,
+ *   onDismiss?: () => void,
+ *   onDispose?: (() => void) | null,
+ * }} options
+ * @returns {{ portal: HTMLElement, host: HTMLElement, reposition: () => void, close: () => void, isClosed: () => boolean }}
+ */
+export function mountAnchoredPortal(options) {
+    const {
+        id = 'wbo-anchored-portal',
+        portal,
+        anchor = null,
+        host: explicitHost = null,
+        applyTheme = false,
+        applyFont = false,
+        fontSource = null,
+        autoPosition = true,
+        gap = 4,
+        margin = 8,
+        align = 'end',
+        width = 0,
+        minWidth = 0,
+        maxWidth = 0,
+        maxHeight = 0,
+        preferAbove = false,
+        manageAriaExpanded = false,
+        registerPopover = true,
+        closeOnEscape = true,
+        contains = null,
+        onDismiss = null,
+        onDispose = null,
+    } = options || {};
+
+    if (!portal) {
+        return { portal: null, host: null, reposition: () => {}, close: () => {}, isClosed: () => true };
+    }
+
+    portal.classList.add('wbo-anchored-portal');
+    portal.dataset.wboPortalId = String(id);
+    if (applyTheme) applyThemeClass(portal);
+    if (applyFont) applyPanelFontToElement(portal, fontSource || undefined);
+
+    const host = resolvePortalHost(anchor, explicitHost);
+    if (portal.parentNode !== host) {
+        host.appendChild(portal);
+    }
+    bindDrawerSafeBubbleGuard(portal);
+    if (manageAriaExpanded && anchor instanceof Element) {
+        anchor.setAttribute('aria-expanded', 'true');
+    }
+
+    const posHandle = autoPosition && anchor instanceof Element
+        ? positionAnchoredPortal(anchor, portal, { gap, margin, align, width, minWidth, maxWidth, maxHeight, preferAbove })
+        : { reposition: () => {}, stop: () => {} };
+
+    let closed = false;
+    let unregister = () => {};
+
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        posHandle.stop();
+        if (closeOnEscape) document.removeEventListener('keydown', onKeyDown, true);
+        portal.removeEventListener('wbo:popover-close', onPopoverClose);
+        unregister();
+        if (typeof onDispose === 'function') {
+            try { onDispose(); } catch { /* ignore */ }
+        }
+        if (manageAriaExpanded && anchor instanceof Element) {
+            anchor.setAttribute('aria-expanded', 'false');
+        }
+        if (portal.isConnected) portal.remove();
+    };
+
+    const triggerDismiss = () => {
+        if (closed) return;
+        if (typeof onDismiss === 'function') {
+            onDismiss();
+            if (!closed) close();
+        } else {
+            close();
+        }
+    };
+
+    const onKeyDown = (ev) => {
+        if (!portal.isConnected) {
+            close();
+            return;
+        }
+        if (ev.key === 'Escape') {
+            ev.stopPropagation();
+            triggerDismiss();
+        }
+    };
+
+    const onPopoverClose = () => {
+        triggerDismiss();
+    };
+
+    portal.addEventListener('wbo:popover-close', onPopoverClose, { once: true });
+    if (closeOnEscape) {
+        document.addEventListener('keydown', onKeyDown, true);
+    }
+    if (registerPopover) {
+        unregister = registerOpenPopover({
+            id,
+            contains: typeof contains === 'function'
+                ? contains
+                : (target) => portal.contains(target) || Boolean(anchor && anchor.contains(target)),
+            close: triggerDismiss,
+        });
+    }
+
+    return {
+        portal,
+        host,
+        reposition: posHandle.reposition,
+        close,
+        isClosed: () => closed,
+    };
 }
