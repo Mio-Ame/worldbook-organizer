@@ -464,8 +464,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         offState.mutatingOffscreen = false;
     }
 
-    mountForeignDrilldownRowsChunked(state, offState, matchedItems, { pinnedSet, showOrigin: searching
-        || ddState.groupId === SPECIAL_GROUPS.PINNED || ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID });
+    mountForeignDrilldownRowsChunked(state, offState, matchedItems, { pinnedSet, showOrigin: Boolean(searching) });
     state.units = matchedItems.map((it) => it.row);
     state.visibleRows = state.units;
     fitForeignList(state, searching ? 'search' : 'pill');
@@ -1160,7 +1159,7 @@ function applyForeignVisibility(state, action, foldedGid = '') {
             empty.style.display = collapsed ? 'none' : '';
             if (!collapsed && inView) empty.style.setProperty('--wbo-foreign-order', String(orderIdx++));
         }
-        const showPill = block.id === PINNED_BLOCK || block.id === GLOBALS_BLOCK;
+        const showPill = false;
         for (const row of blockRows.get(block.id)) {
             row.classList.toggle(FOREIGN_HIDDEN_CLASS, hidden);
             row.classList.toggle(HIDDEN_CLASS, hidden);

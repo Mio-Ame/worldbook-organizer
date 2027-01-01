@@ -1,4 +1,3 @@
-import { setOriginBadgeText } from './drilldown-controller.js';
 import { ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 /**
@@ -875,15 +874,6 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 bodyEl.append(hintEl);
             }
             optionsHost.insertBefore(favoritesSectionEl, globalsSectionEl ? globalsSectionEl.nextElementSibling : optionsHost.firstChild);
-            for (const optEl of favoriteOptions) {
-                const right = optEl.querySelector('.wbo-s2-right');
-                if (right && !right.querySelector('.is-origin')) {
-                    const origin = document.createElement('span');
-                    origin.className = 'wbo-s2-badge is-search-origin is-origin';
-                    setOriginBadgeText(origin, bookGroupLabel(_latestClassification?.byName?.get(getOptionText(optEl))));
-                    right.prepend(origin);
-                }
-            }
     }
     // The 「选择以编辑」 row has to lead the whole list, above every block we insert.
     for (const ph of [...placeholders].reverse()) {
@@ -1069,10 +1059,6 @@ export function enhanceCustomDropdownPopover(containerEl) {
             // (not from `isIsolated`) keeps it out of every group view, which is what native does:
             // a favourited book stays pinned inside its own group instead of creating a block.
             favoritesSectionEl.classList.toggle('wbo-dd-group-hidden', !showFavoritesBlock);
-        }
-        // The origin badge only belongs to the flat favorites list.
-        for (const optEl of favoriteOptions) {
-            optEl.querySelector(':scope > .wbo-s2-right > .is-origin')?.classList.toggle('wbo-origin-hidden', !isPinFilter);
         }
     };
 

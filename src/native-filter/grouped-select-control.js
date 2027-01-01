@@ -808,7 +808,7 @@ export function attachGroupedSelectControl(
                     const pool = id ? groups.find(g => g.id === id).books : [...bareBooks, ...sections.flatMap(s => s.books)];
                     return q ? pool.filter(b => matchesPickerSearch(b.searchableText || b.realName, searchQuery)) : pool;
                 }, id => renderBooks(id === DRILLDOWN_ENABLED_GROUP_ID ? bareBooks.filter(b => !selectedSet.has(b.value)) : bareBooks),
-                (books, id) => renderBooks(books, q || id === SPECIAL_GROUPS.PINNED || id === DRILLDOWN_ENABLED_GROUP_ID),
+                (books) => renderBooks(books, Boolean(q)),
                 () => rowQueue.mount());
                 syncPopCharacterRows();
                 syncCharacterFitPause();

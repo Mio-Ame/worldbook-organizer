@@ -121,9 +121,9 @@ function foldStateFor(gid) {
     return gid === ACTIVE_GLOBAL_SECTION_ID || gid === SPECIAL_GROUPS.PINNED;
 }
 
-// WHY: Only mixed results need an origin label. A normal section already names the group.
-const showGroupPill = (name, mounted) => isDrilldownDropdownGroupMode(_latestSettings) ? false : mounted || _activeGlobalPillId === SPECIAL_GROUPS.PINNED
-    || (_activeGlobalPillId === SPECIAL_GROUPS.ALL && Boolean(_latestClassification?.byName.get(name)?.isPinned));
+// WHY: Origin group badges are shown strictly in keyword search results (via addSearchOrigins),
+// never on favorites or mounted global rows.
+const showGroupPill = () => false;
 
 // Select2 runs its first query before the open enhancer, and subsequent queries
 // while it is live. Keep the primary and any cloned selects independent.

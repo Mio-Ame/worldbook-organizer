@@ -1,4 +1,3 @@
-import { setOriginBadgeText } from './drilldown-controller.js';
 import { SPECIAL_GROUPS } from '../core/primitives.js';
 import { getEffectiveHiddenGroupIds } from '../core/settings.js';
 import { GLOBALS_LABEL, bookGroupLabel } from '../worldbook-labels.js';
@@ -55,12 +54,6 @@ export function markDesktopEditing(row, plan) {
         badge.dataset.wboEditingBadge = badge.dataset.wboUi = '1';
         badge.textContent = '当前编辑';
         right.prepend(badge);
-    }
-    if (plan.cross && !right.querySelector('.wbo-origin-badge')) {
-        const origin = document.createElement('span');
-        origin.className = 'wbo-origin-badge';
-        setOriginBadgeText(origin, plan.origin);
-        right.prepend(origin);
     }
 }
 

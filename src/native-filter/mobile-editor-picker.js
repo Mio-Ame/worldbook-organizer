@@ -215,7 +215,7 @@ export function openMobileEditorPickerSheet() {
             if (isCurrentChatCharBook || isActiveGlobal || (drilldownMode ? isEditing : externalGroupMode ? leading.cross === realName : isEditing && isFromHiddenGroup)) {
                 bareNames.add(realName);
                 bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));
-                bareBooks.push(leading?.cross === realName ? { ...meta, __origin: leading.origin } : meta || {
+                bareBooks.push(meta || {
                     realName,
                     primaryTitle: realName,
                     subtitle: '',
@@ -1030,7 +1030,7 @@ export function openMobileEditorPickerSheet() {
                 const pool = id ? groups.find(g => g.id === id).books : [...bareBooks, ...sections.flatMap(s => s.books)];
                 return q ? pool.filter(b => matchesPickerSearch(b.searchableText || b.realName, searchQuery)) : pool;
             }, renderLeadingSections, (books, id) => {
-                const showOrigin = q || id === SPECIAL_GROUPS.PINNED || id === EDITOR_GLOBALS_GROUP_ID;
+                const showOrigin = Boolean(q);
                 const html = rows.html(books, b => renderMpRowHtml(showOrigin ? { ...b, __origin: bookGroupLabel(b) } : b,
                     { inGlobalSection: id === EDITOR_GLOBALS_GROUP_ID }));
                 return `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${html}</div></div>`;

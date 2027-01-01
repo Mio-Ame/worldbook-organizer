@@ -783,7 +783,50 @@ try {
     assert.deepEqual(pal720.liqRows, [10], `[Gate 7d] 720px liquid orbs must be single row of 10, got ${JSON.stringify(pal720.liqRows)}`);
     assert.deepEqual(pal720.clsRows, [5, 5], `[Gate 7d] 720px classic chips must be 5+5, got ${JSON.stringify(pal720.clsRows)}`);
 
-    console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid)');
+    // 7e. .wbo-mobile-editor-trigger fixed 34px height & .wbo-middle-name zero vertical bounce across plain/emoji/long titles
+    await cdp.setViewport(390, 844);
+    const gate7e = await cdp.evalFn(() => {
+        document.body.innerHTML = `
+            <div class="wbo-modal wbo-theme-dark" style="width:240px; padding:8px; display:flex; align-items:center; gap:6px;">
+                <div class="wbo-mobile-editor-trigger" id="mob-trig" role="button" tabindex="0">
+                    <span class="wbo-mobile-trigger-text" id="mob-txt">世界书A</span>
+                    <span class="wbo-mobile-trigger-chev">▾</span>
+                </div>
+            </div>
+        `;
+        const trig = document.getElementById('mob-trig');
+        const txt = document.getElementById('mob-txt');
+        const measure = (html) => {
+            txt.innerHTML = html;
+            const tr = trig.getBoundingClientRect();
+            const tx = txt.getBoundingClientRect();
+            const csTrig = getComputedStyle(trig);
+            const csTxt = getComputedStyle(txt);
+            const mid = txt.querySelector('.wbo-middle-name');
+            return {
+                trigH: tr.height,
+                trigCenterY: tr.top + tr.height / 2,
+                txtCenterY: tx.top + tx.height / 2,
+                lineHeight: csTxt.lineHeight,
+                midAlign: mid ? getComputedStyle(mid).alignItems : null,
+                midValign: mid ? getComputedStyle(mid).verticalAlign : null,
+            };
+        };
+        const plain = measure('世界书A');
+        const emoji = measure('🌸 角色世界书 🔥');
+        const longMid = measure('<span class="wbo-middle-name"><span class="wbo-middle-name-head">这是一个超级超级长的世界书名字测试垂直居中防跳动</span><span class="wbo-middle-name-tail">_v2</span></span>');
+        return { plain, emoji, longMid };
+    });
+    for (const [label, m] of Object.entries(gate7e)) {
+        assert.ok(Math.abs(m.trigH - 34) <= 0.5, `[Gate 7e ${label}] trigger height must be 34px, got ${m.trigH}`);
+        assert.ok(Math.abs(m.trigCenterY - m.txtCenterY) <= 1.0, `[Gate 7e ${label}] text center Y delta=${Math.abs(m.trigCenterY - m.txtCenterY).toFixed(2)}px > 1px`);
+    }
+    assert.ok(Math.abs(gate7e.plain.trigH - gate7e.emoji.trigH) <= 0.5, '[Gate 7e] plain vs emoji height bounce');
+    assert.ok(Math.abs(gate7e.plain.trigH - gate7e.longMid.trigH) <= 0.5, '[Gate 7e] plain vs long middle-name height bounce');
+    assert.equal(gate7e.longMid.midAlign, 'center', '[Gate 7e] .wbo-middle-name align-items must be center');
+    assert.equal(gate7e.longMid.midValign, 'middle', '[Gate 7e] .wbo-middle-name vertical-align must be middle');
+
+    console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid, mobile trigger 34px zero-bounce)');
     console.log('[R19 Track D Browser Gates] ALL 6 GATES (Gate 1/2/3/4/6/7) PASS');
 } finally {
     await cdp.close();

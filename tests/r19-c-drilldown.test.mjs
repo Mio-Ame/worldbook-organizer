@@ -68,9 +68,12 @@ test('R19-7/8: both shared pickers and all four DOM writers use the frozen layer
         assert.match(source(name), /is-search-origin"><span class="wbo-badge-text">\$\{escHtml\(b\.__origin\)\}/);
         assert.match(source(name), /cap\(opts\)\s*\{\s*listEl\.dataset\.wboCapSig = ''/);
     }
-    for (const name of ['editor-leading', 'editor-dropdown', 'enhanced-popover', 'global-dropdown']) {
-        assert.match(source(name), /setOriginBadgeText\((origin|badge)/);
+    for (const name of ['editor-dropdown', 'global-dropdown']) {
+        assert.match(source(name), /setOriginBadgeText\((origin|badge|originBadge)/);
         assert.doesNotMatch(source(name), /\b(?:origin|originBadge)\.textContent\s*=/);
+    }
+    for (const name of ['editor-leading', 'enhanced-popover']) {
+        assert.doesNotMatch(source(name), /is-search-origin|wbo-origin-badge/);
     }
 });
 

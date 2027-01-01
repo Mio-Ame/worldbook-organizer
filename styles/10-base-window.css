@@ -1122,6 +1122,9 @@
 .wbo-mobile-editor-trigger {
     flex: 1 1 0 !important;
     min-width: 0 !important;
+    height: var(--wbo-char-btn-h, 34px) !important;
+    min-height: var(--wbo-char-btn-h, 34px) !important;
+    max-height: var(--wbo-char-btn-h, 34px) !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: space-between !important;
@@ -1135,21 +1138,25 @@
 
 .wbo-middle-name {
     display: inline-flex;
-    vertical-align: bottom;
+    align-items: center;
+    vertical-align: middle;
     max-width: 100%;
     min-width: 0;
+    line-height: 1;
     overflow: hidden;
     white-space: pre;
 }
 
 .wbo-middle-name-head {
     min-width: 0;
+    line-height: 1;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .wbo-middle-name-tail {
     flex: none;
+    line-height: 1;
 }
 
 .wbo-mobile-trigger-text {
@@ -1158,8 +1165,8 @@
     max-height: 100% !important;
     margin: 0 !important;
     font-family: inherit !important;
-    line-height: 1.35 !important;
-    padding: 1px 0;
+    line-height: 1 !important;
+    padding: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
