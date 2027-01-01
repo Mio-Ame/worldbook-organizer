@@ -37,8 +37,6 @@
     --weg-track-on: var(--wbo-sw-track-on);
     --weg-thumb-off: var(--wbo-sw-thumb-off);
     --weg-thumb: var(--wbo-sw-thumb-on);
-    --weg-thumb: #1c1e22;
-    --weg-thumb-off: #e7e7e4;
     --weg-pin: #c9a86a;
     --weg-pin-soft: rgba(201, 168, 106, 0.13);
 }
@@ -75,8 +73,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #fcfcfb;
-    --weg-thumb-off: #ffffff;
     --weg-pin: #9b7332;
     --weg-pin-soft: rgba(155, 115, 50, 0.10);
 }
@@ -106,7 +102,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
     --weg-pin: #9a7438;
     --weg-pin-soft: rgba(154, 116, 56, 0.10);
 }
@@ -135,7 +130,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #132226;
     --weg-pin: #c8a96e;
     --weg-pin-soft: rgba(200, 169, 110, 0.14);
 }
@@ -165,7 +159,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
     --weg-pin: #b66634;
     --weg-pin-soft: rgba(182, 102, 52, 0.11);
 }
@@ -194,7 +187,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #231810;
     --weg-pin: #de935f;
     --weg-pin-soft: rgba(222, 147, 95, 0.15);
 }
@@ -224,7 +216,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
     --weg-pin: #9c6a44;
     --weg-pin-soft: rgba(156, 106, 68, 0.10);
 }
@@ -253,7 +244,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #24131c;
     --weg-pin: #d0a47c;
     --weg-pin-soft: rgba(208, 164, 124, 0.14);
 }
@@ -283,7 +273,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
     --weg-pin: var(--weg-accent);
     --weg-pin-soft: color-mix(in srgb, var(--weg-accent) 11%, var(--weg-surface-base));
 }
@@ -312,7 +301,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #14181d;
     --weg-pin: var(--weg-accent);
     --weg-pin-soft: color-mix(in srgb, var(--weg-accent) 16%, var(--weg-surface-base));
 }
@@ -1998,7 +1986,7 @@
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--weg-thumb-off);
+    background: var(--wbo-sw-thumb-off, var(--weg-thumb-off, #ffffff));
     transition: transform 0.14s ease, background-color 0.14s ease;
 }
 
@@ -2009,7 +1997,7 @@
 
 .weg-switch.is-on .weg-switch-thumb {
     transform: translateX(16px);
-    background: var(--weg-thumb);
+    background: var(--wbo-sw-thumb-on, var(--weg-thumb, #ffffff));
 }
 
 .weg-switch.weg-switch-sm.is-on .weg-switch-thumb {
@@ -3678,8 +3666,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
-    --weg-thumb-off: #ffffff;
 }
 
 .weg-modal[data-weg-palette="mist-blue"].weg-theme-dark,
@@ -3706,8 +3692,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #1c1e22;
-    --weg-thumb-off: #eaf1f8;
 }
 
 .weg-modal[data-weg-palette="sage-green"].weg-theme-light,
@@ -3734,8 +3718,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #ffffff;
-    --weg-thumb-off: #ffffff;
 }
 
 .weg-modal[data-weg-palette="sage-green"].weg-theme-dark,
@@ -3762,8 +3744,6 @@
     --wbo-sw-thumb-on: #ffffff;
     --weg-track-off: var(--wbo-sw-track-off);
     --weg-track-on: var(--wbo-sw-track-on);
-    --weg-thumb: #1c1e22;
-    --weg-thumb-off: #ebf3ee;
 }
 
 /* Responsive scrollbar policy strictly inside Entry Groups plugin namespace (zero host pollution) */

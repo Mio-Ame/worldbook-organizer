@@ -289,6 +289,67 @@ try {
             }
         }
 
+        // 2b. Classic dark solid (non-liquid) .weg-modal: verify .weg-switch-thumb is pure white #ffffff (zero legacy dark override)
+        for (const pal of ['', 'ink', 'warm', 'sakura', 'host', 'glacier', 'sage']) {
+            const cWeg = document.createElement('div');
+            cWeg.className = 'weg-modal weg-theme-dark';
+            if (pal) cWeg.setAttribute('data-weg-palette', pal);
+            cWeg.innerHTML = '<button class="weg-switch csw-off"><span class="weg-switch-thumb"></span></button><button class="weg-switch is-on csw-on"><span class="weg-switch-thumb"></span></button>';
+            stage.appendChild(cWeg);
+            const pBg = effectiveBg(cWeg);
+            for (const st of ['off', 'on']) {
+                const el = cWeg.querySelector('.csw-' + st);
+                const compTrack = composite(parseRgba(getComputedStyle(el).backgroundColor), pBg);
+                const thumb = parseRgba(getComputedStyle(el.querySelector('.weg-switch-thumb')).backgroundColor);
+                const cr = contrast(thumb, compTrack);
+                if (thumb[0] !== 255 || thumb[1] !== 255 || thumb[2] !== 255) {
+                    report.failures.push('classic-dark-weg-thumb-' + (pal || 'default') + ':' + st + ' non-white=' + JSON.stringify(thumb));
+                }
+                if (cr < 3.0) {
+                    report.failures.push('classic-dark-weg-contrast-' + (pal || 'default') + ':' + st + ' cr=' + cr.toFixed(2));
+                }
+            }
+        }
+
+        // 2c. Bare native #world_popup host DOM (NO .wbo-theme-* / NO .weg-modal ancestor) across light/pink/dark host themes
+        const bareHosts = [
+            { name: 'bare-host-light', bg: '#ffffff', fg: '#1f2329', quote: '#4a5568' },
+            { name: 'bare-host-pink', bg: '#fdf2f6', fg: '#3a222b', quote: '#d66c96' },
+            { name: 'bare-host-dark', bg: '#1a1c22', fg: '#e2e8f0', quote: '#8ab4f8' },
+        ];
+        for (const h of bareHosts) {
+            const hostWrap = document.createElement('div');
+            hostWrap.setAttribute('style', \`background:\${h.bg};color:\${h.fg};--SmartThemeQuoteColor:\${h.quote};\`);
+            hostWrap.innerHTML = \`
+                <div id="weg-native-entry-controls">
+                    <button id="weg-native-group-enabled" aria-checked="false" class="ng-off"><span class="weg-native-entry-track"><span></span></span></button>
+                    <button id="weg-native-group-enabled" aria-checked="true" class="ng-on"><span class="weg-native-entry-track"><span></span></span></button>
+                </div>
+                <button class="weg-native-entry-switch ne-off" aria-checked="false"><span class="weg-native-entry-track"><span></span></span></button>
+                <button class="weg-native-entry-switch ne-on" aria-checked="true"><span class="weg-native-entry-track"><span></span></span></button>
+            \`;
+            stage.appendChild(hostWrap);
+            const pBg = parseRgba(getComputedStyle(hostWrap).backgroundColor);
+            for (const sel of ['.ng-off', '.ng-on', '.ne-off', '.ne-on']) {
+                const track = hostWrap.querySelector(sel + ' .weg-native-entry-track');
+                const thumb = track.querySelector('span');
+                const rawBg = parseRgba(getComputedStyle(track).backgroundColor);
+                if (!rawBg || rawBg[3] === 0) {
+                    report.failures.push(h.name + ':' + sel + ' track background is transparent!');
+                    continue;
+                }
+                const compTrack = composite(rawBg, pBg);
+                const thumbRgba = parseRgba(getComputedStyle(thumb).backgroundColor);
+                const cr = contrast(thumbRgba, compTrack);
+                if (thumbRgba[0] !== 255 || thumbRgba[1] !== 255 || thumbRgba[2] !== 255) {
+                    report.failures.push(h.name + ':' + sel + ' non-white thumb=' + JSON.stringify(thumbRgba));
+                }
+                if (cr < 3.0) {
+                    report.failures.push(h.name + ':' + sel + ' cr=' + cr.toFixed(2));
+                }
+            }
+        }
+
         // 3. Unthemed legacy popover (.wbo-qhub-popover.is-exclusion-view without .wbo-theme-light/.wbo-theme-dark)
         const legacyPop = document.createElement('div');
         legacyPop.className = 'wbo-qhub-popover is-exclusion-view';
