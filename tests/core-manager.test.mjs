@@ -126,6 +126,15 @@ test('the configured global shortcut renders and toggles the native global selec
     }
 });
 
+
+async function waitForLazyPanel(predicate, timer = setTimeout) {
+    for (let i = 0; i < 100; i++) {
+        if (predicate()) return;
+        await new Promise(resolve => timer(resolve, 5));
+    }
+    assert.ok(predicate(), 'lazy panel must finish opening');
+}
+
 test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 全部 pinned hoisting, bare 当前编辑, scan prompt + 1-click assign, floating settings & Quick Hub split isolation', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
     const prevConfirm = globalThis.confirm;
@@ -334,6 +343,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         // 6. R3 Scan modal surfaces 同名角色甲 + 1-click 归入角色世界书 clears prompt & blurs scanBtn
         scanBtn.focus();
         scanBtn.click();
+        await waitForLazyPanel(() => dom.doc.querySelector('[data-cov-assign-char]'), prevSetTimeout);
         const assignCharBtn = dom.doc.querySelector('[data-cov-assign-char="同名角色甲"]');
         assert.ok(assignCharBtn, 'Scan modal must surface unbound same-name book 同名角色甲 with 1-click assign');
         assignCharBtn.click();
@@ -362,6 +372,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
 
         // 8. R5 Non-blocking Settings + quickActionsOnly topbar stability
         dom.doc.querySelector('#wbo-manager-overlay [data-action="open-settings-modal"]').click();
+        await waitForLazyPanel(() => dom.doc.querySelector('[data-settings-tab]'), prevSetTimeout);
         const settingsOverlay = dom.doc.getElementById('wbo-submodal-overlay');
         assert.ok(settingsOverlay.classList.contains('wbo-floating-overlay'), 'Settings overlay must be non-blocking floating');
         settingsOverlay.querySelector('[data-settings-tab="organize"]')?.click();
@@ -378,6 +389,7 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         const cbBtn = dom.doc.getElementById('wbo-wi-combo-btn');
         assert.ok(cbBtn);
         cbBtn.click();
+        await waitForLazyPanel(() => dom.doc.querySelector('.wbo-qhub-popover'), prevSetTimeout);
         const qhubPop = dom.doc.querySelector('.wbo-qhub-popover');
         assert.ok(qhubPop, 'Quick Hub opens in split mode');
         assert.equal(qhubPop.querySelector('.wbo-qhub-tabs'), null, 'split mode hides cross-tab bar');
@@ -617,6 +629,7 @@ test('M3 R2 regression: 1-click 归入角色世界书 on embedded same-name book
         const scanBtn = dom.doc.getElementById('wbo-mgr-scan-btn');
         assert.ok(scanBtn);
         scanBtn.click();
+        await waitForLazyPanel(() => dom.doc.querySelector('[data-cov-assign-char]'), prevSetTimeout);
 
         const assignBtn = dom.doc.querySelector('[data-cov-assign-char="旧内嵌F"]');
         assert.ok(assignBtn, 'embedded same-name book renders 归入角色世界书 button');
@@ -753,6 +766,7 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
 
         // 1. Confirm both embedded books via 1-click scan action
         dom.doc.getElementById('wbo-mgr-scan-btn').click();
+        await waitForLazyPanel(() => dom.doc.querySelector('[data-cov-assign-char]'), prevSetTimeout);
         for (const name of ['旧内嵌F', '内嵌孤书G']) {
             const btn = dom.doc.querySelector(`[data-cov-assign-char="${name}"]`);
             assert.ok(btn, `1-click assign button for ${name}`);
@@ -926,6 +940,7 @@ test('M3 R3 regression: AI organize isCharBoundFn persists include_in_char when 
 
         panelMod.openManagerModal();
         dom.doc.querySelector('[data-action="open-ai-organize"]').click();
+        await waitForLazyPanel(() => dom.doc.getElementById('wbo-ai-json-input'), prevSetTimeout);
 
         const jsonInput = dom.doc.getElementById('wbo-ai-json-input');
         assert.ok(jsonInput);
@@ -1059,6 +1074,7 @@ test('M3 R4 regression: AI organize outbound moves to custom group or 未分组 
 
         panelMod.openManagerModal();
         dom.doc.querySelector('[data-action="open-ai-organize"]').click();
+        await waitForLazyPanel(() => dom.doc.getElementById('wbo-ai-json-input'), prevSetTimeout);
 
         const jsonInput = dom.doc.getElementById('wbo-ai-json-input');
         assert.ok(jsonInput);
@@ -1186,6 +1202,7 @@ test('M3 R4 regression: 1-click NSFW & moveBooksToNamedGroup preserve exclude_fr
 
         panelMod.openManagerModal();
         dom.doc.querySelector('[data-action="open-ai-organize"]').click();
+        await waitForLazyPanel(() => dom.doc.getElementById('wbo-ai-json-input'), prevSetTimeout);
         dom.doc.querySelector('[data-ai-tab="organize"]').click();
 
         dom.doc.querySelector('[data-ai-book-tab="sensitive"]').click();

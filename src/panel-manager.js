@@ -9,7 +9,6 @@ import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
 import { flushHostScrollGuard } from './scroll-guard.js';
 import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
-import { bindManagerTouchDrag } from './manager-touch-drag.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -48,7 +47,6 @@ import {
     executeGlobalBooksSwitch,
     openGlobalCombosModal,
     openGroupVisibilityPopover,
-    syncManagerComboStripUi,
     syncNativeQuickActionsUi,
     syncNativeQuickComboTitles,
     takeGlobalSwitchUndo,
@@ -64,7 +62,7 @@ import {
     SPECIAL_GROUPS,
     togglePinnedBook,
 } from './core.js';
-import { closePanelsThenOpenNative } from './native-filter.js';
+import { closePanelsThenOpenNative } from './core/native-host-actions.js';
 import {
     _mgrInlineEntrySignal,
     cancelManagerInlineEntrySearch,
@@ -75,19 +73,14 @@ import {
     runManagerInlineEntrySearch,
     syncManagerSearchBarUi,
 } from './panel-search-view.js';
-import { openAiOrganizeModal } from './panel-organize.js';
-import { openScanAndImportModal } from './panel-scan-view.js';
-import { openSettingsModal } from './panel-settings.js';
 import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
-import { closeTokenInspectorModal, openTokenInspectorModal } from './panel-token-inspector.js';
-import { openFavoriteLibraryModal } from './panel-favorite-library.js';
 import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs, deleteGroupRecordsOnly } from './panel-manager-dialogs.js';
-import { exportBatchWorldbooks, openBatchWorldbookImportDialog } from './batch-worldbook-io.js';
 import { wboIcon } from './icons.js';
+import { openLazyPanel, openTokenInspectorModal, closeTokenInspectorModal, syncManagerComboStripUi } from './core/runtime-handles.js';
 
 // 与 `entry-groups/feature-gate.js` 同值：条目分组改成懒加载后，那边不再被静态 import，
 // 事件名只好两边各留一份常量（改名必须同时改两处）。
@@ -1377,9 +1370,15 @@ function openManagerModal() {
         ev.stopPropagation();
         cancelManagerDrag();
     });
-    const cleanupTouchDrag = bindManagerTouchDrag(modal, {
-        start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
-    });
+    let cleanupTouchDrag = () => {};
+    let touchDragDisposed = false;
+    // Diagnostics used by touch dragging must not pull the native graph into cold startup.
+    void import('./manager-touch-drag.js').then(({ bindManagerTouchDrag }) => {
+        if (!touchDragDisposed && modal.isConnected) cleanupTouchDrag = bindManagerTouchDrag(modal, {
+            start: startManagerDrag, over: updateManagerDrag, drop: dropManagerDrag, cancel: cancelManagerDrag,
+        });
+    }).catch(() => {});
+
     const readManagerFoldState = (el) => {
         const grp = el?.closest?.('.wbo-group');
         if (grp) {
@@ -1418,6 +1417,7 @@ function openManagerModal() {
     _modalWindowCleanupMap.set(modal, () => {
         disposeFoldTrace();
         removeHostDragGuard();
+        touchDragDisposed = true;
         cleanupTouchDrag();
         managerHeaderMenu.dispose();
         cleanupManager?.();
@@ -1502,7 +1502,7 @@ function openManagerModal() {
                 const generalBooks = allBooks.filter((name) => !charBookSet.has(name));
                 modal._wboBatchActionBusy = true;
                 try {
-                    await exportBatchWorldbooks(allBooks, {
+                    await (await import('./batch-worldbook-io.js')).exportBatchWorldbooks(allBooks, {
                         title: '导出全部世界书',
                         scopeOptions: charBooks.length > 0 ? { generalBooks, charBooks } : null,
                     });
@@ -1517,7 +1517,7 @@ function openManagerModal() {
                 if (books.length > 0) {
                     modal._wboBatchActionBusy = true;
                     try {
-                        await exportBatchWorldbooks(books);
+                        await (await import('./batch-worldbook-io.js')).exportBatchWorldbooks(books);
                     } finally {
                         modal._wboBatchActionBusy = false;
                     }
@@ -1987,16 +1987,16 @@ function openManagerModal() {
                 break;
             }
             case 'open-ai-organize': {
-                openAiOrganizeModal();
+                openLazyPanel(() => import('./panel-organize.js'), 'openAiOrganizeModal');
                 break;
             }
             case 'open-local-organize': {
-                openAiOrganizeModal({ initialTab: 'local' });
+                openLazyPanel(() => import('./panel-organize.js'), 'openAiOrganizeModal', { initialTab: 'local' });
                 break;
             }
             case 'open-scan-modal': {
                 document.getElementById('wbo-mgr-scan-btn')?.blur?.();
-                openScanAndImportModal();
+                openLazyPanel(() => import('./panel-scan-view.js'), 'openScanAndImportModal');
                 break;
             }
             case 'open-stitch-modal': {
@@ -2012,11 +2012,11 @@ function openManagerModal() {
             case 'open-scan-prompt-action': {
                 const targetTab = target.getAttribute('data-scan-tab') || '';
                 document.getElementById('wbo-mgr-scan-btn')?.blur?.();
-                openScanAndImportModal({ initialTab: targetTab });
+                openLazyPanel(() => import('./panel-scan-view.js'), 'openScanAndImportModal', { initialTab: targetTab });
                 break;
             }
             case 'open-settings-modal': {
-                openSettingsModal();
+                openLazyPanel(() => import('./panel-settings.js'), 'openSettingsModal');
                 break;
             }
             case 'open-token-inspector': {
@@ -2045,7 +2045,7 @@ function openManagerModal() {
                 break;
             }
             case 'open-favorite-library': {
-                void openFavoriteLibraryModal({ stack: true });
+                void openLazyPanel(() => import('./panel-favorite-library.js'), 'openFavoriteLibraryModal', { stack: true });
                 break;
             }
             case 'cycle-char-title-mode': {
@@ -2077,7 +2077,7 @@ function openManagerModal() {
         if (files.length > 0 && !modal._wboBatchImportOpening) {
             modal._wboBatchImportOpening = true;
             try {
-                await openBatchWorldbookImportDialog(files, {
+                await (await import('./batch-worldbook-io.js')).openBatchWorldbookImportDialog(files, {
                     onRepickFiles: () => modal.querySelector('#wbo-batch-import-input')?.click(),
                 });
             } finally {

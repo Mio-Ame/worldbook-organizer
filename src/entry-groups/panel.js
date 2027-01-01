@@ -1,3 +1,4 @@
+import '../core/runtime-handles.js';
 /** Entry group panel lifecycle, book changes and shell events. */
 import {
     applyPanelAdaptiveFlags,
@@ -47,7 +48,7 @@ import {
     showToast,
 } from './host.js';
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
-import { attachGroupedSelectControl, canVirtualizeGroupedSelect, closeGroupedSelectControl } from '../native-filter.js';
+import { attachGroupedSelectControl, canVirtualizeGroupedSelect, closeGroupedSelectControl } from '../native-filter/grouped-select-control.js';
 import { flushHostScrollGuard } from '../scroll-guard.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from '../diag-trace.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';

@@ -11,7 +11,7 @@ import {
     getCurrentCharacterAvatar,
     getCurrentEditorWorldName,
 } from './host.js';
-import { syncManagerComboStripUi } from './panel-quick-view.js';
+import { syncManagerComboStripUi } from './core/runtime-handles.js';
 import {
     computeScanPromptState,
     getEffectiveHiddenGroupIds,
@@ -21,7 +21,7 @@ import {
 } from './core.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import { recordFoldTraceBranch } from './diag-trace.js';
-import { closePanelsThenOpenNative } from './native-filter.js';
+import { closePanelsThenOpenNative } from './core/native-host-actions.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
 import { syncManagerHeaderToolPlacement } from './manager-header-tools.js';

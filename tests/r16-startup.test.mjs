@@ -15,7 +15,7 @@ function graph(before) {
         }
         if (before && url.pathname.endsWith('/native-filter/diag-report.js')) visit(new URL('../entry-groups/database-auto-group-runtime.js',url));
     }
-    visit(new URL('../index.js',import.meta.url));
+    visit(new URL(before ? '../src/native-filter/diag-report.js' : '../index.js',import.meta.url));
     return seen;
 }
 
@@ -24,7 +24,7 @@ test('R16 static diagnostic graph has no database runtime path (relative ESM)',t
     const hasDb = graph => [...graph].some(path=>path.endsWith('/database-auto-group-runtime.js'));
     assert.ok(hasDb(before));
     assert.ok(!hasDb(after));
-    t.diagnostic('static ESM '+before.size+' -> '+after.size);
+    t.diagnostic('legacy diagnostic root '+before.size+' modules; current cold index '+after.size+' modules');
 });
 
 test('R16 drag state is isolated, copied and released without global coordination keys',()=>{

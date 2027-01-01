@@ -27,15 +27,11 @@ import {
     openManagerModal,
     syncEmbeddedPanelIndicators,
 } from './panel-manager-actions.js';
-import {
-    closeAllOpenWorldDropdowns,
-    createHostWorldbookSurfaceReference,
-    setGlobalWorldsBatch,
-} from './native-filter.js';
-import { bindExternalEditorActions } from './native-filter/external-group-filter.js';
+import { closeAllOpenWorldDropdowns } from './native-filter/runtime-state.js';
+import { setGlobalWorldsBatch } from './core/native-host-actions.js';
+import { bindManagerComboStrip, openTokenInspectorModal, loadOptionalStyles } from './core/runtime-handles.js';
 import { ensureDropdownSurface } from './native-filter/bar-mount.js';
 import { openEntrySearchModal } from './panel-search-view.js';
-import { openTokenInspectorModal } from './panel-token-inspector.js';
 import { wboIcon } from './icons.js';
 import {
     deleteGlobalPreset,
@@ -52,7 +48,6 @@ import {
     getActiveGlobalWorldSet,
     showToast,
 } from './host.js';
-import { bindForeignComboActions } from './native-filter/foreign-combo-shortcut.js';
 import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
 import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
 
@@ -305,7 +300,7 @@ function yieldCharacterButton(trigger) {
     }
 }
 
-bindExternalEditorActions({
+const externalEditorActions = {
     mount: yieldCharacterButton,
     release(trigger) {
         if (shortcutTarget === trigger) clearCharacterShortcut();
@@ -313,7 +308,7 @@ bindExternalEditorActions({
         syncTopbarCharSlotVisibility();
     },
     restore: syncNativeQuickActionsUi,
-});
+};
 
 function ensureTopbarControls(headerRow) {
     let controls = headerRow.querySelector(':scope > .wbo-wi-topbar-controls');
@@ -1317,7 +1312,12 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
  * @param {HTMLElement} anchorEl
  * @param {{ forceTab?: 'presets' | 'exclude' | null }} [opts]
  */
-function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
+let quickHubOpenGeneration = 0;
+let pendingQuickHubAnchor = null;
+async function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
+    const generation = ++quickHubOpenGeneration;
+    if (pendingQuickHubAnchor === anchorEl) { pendingQuickHubAnchor = null; return; }
+    pendingQuickHubAnchor = null;
     const existing = document.getElementById('wbo-quick-exclude-backdrop');
     if (existing) {
         const prevAnchorId = existing.getAttribute('data-anchor-id') || '';
@@ -1330,8 +1330,16 @@ function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     }
     closeGroupVisibilityPopover();
     if (!_callbacks) return;
+    pendingQuickHubAnchor = anchorEl;
+    const [surface, stylesReady] = await Promise.all([
+        import('./native-filter/enhanced-theme.js'),
+        loadOptionalStyles(['styles/82-quick-exclusions.css']),
+    ]).catch(() => [null, false]);
+    if (generation !== quickHubOpenGeneration) return;
+    pendingQuickHubAnchor = null;
+    if (!stylesReady || !surface || !anchorEl?.isConnected || !_callbacks) return;
+    const { createHostWorldbookSurfaceReference } = surface;
     const { settings, classification } = _callbacks.getState();
-
     const isSplitMode = Boolean(forceTab);
     let activeHubTab = forceTab || (settings.quickHubLastTab === 'exclude' ? 'exclude' : 'presets');
     let selectedQhubPresetId = '';
@@ -1824,7 +1832,11 @@ function disconnectNativeCharBtnWidthObserver() {
     _charBtnWidthObserver = null;
 }
 
-bindForeignComboActions({ openGlobalCombosModal, paintCharacterBookToggle, toggleCharacterBooks });
+bindManagerComboStrip(syncManagerComboStripUi);
+export function bindNativeQuickIntegrations({ bindExternalEditorActions, bindForeignComboActions }) {
+    bindExternalEditorActions(externalEditorActions);
+    bindForeignComboActions({ openGlobalCombosModal, paintCharacterBookToggle, toggleCharacterBooks });
+}
 
 export {
     disconnectNativeCharBtnWidthObserver,

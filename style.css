@@ -2,11 +2,9 @@
 /*
  * Worldbook Organizer — stylesheet index.
  *
- * The rules live in styles/*.css, sliced contiguously out of the former single file at
- * top-level rule boundaries: the concatenation of the slices, in this order, is byte-identical
- * to the pre-split style.css. Order matters (these selectors share specificity), so this list
- * and the unconditional subset of src/style-manifest.js must stay in sync. index.js links the same files directly, one
- * <link> per file with its own ?v= query.
+ * The rules live in styles/*.css. This index keeps only shared first-frame rules.
+ * Order matters (these selectors share specificity), so this list and FIRST_FRAME_STYLE_SHEETS
+ * must stay in sync. Optional module styles load at their original STYLE_SHEETS ranks.
  *
  * ⚠️ 基础首帧 @import **不许删**（2026-11-30 实测）：
  *   曾把这些 @import 删空、只靠 index.js 注入 8 颗带 ?v= 的 <link>，本意是把"每次加载 9 份未版本化
@@ -27,8 +25,4 @@
 @import url('./styles/60-responsive-media.css');
 @import url('./styles/70-accordion-editor.css');
 @import url('./styles/80-quick-hub-picker.css');
-@import url('./styles/81-character-replace.css');
-@import url('./styles/82-entry-search-modal.css');
-@import url('./styles/82-quick-exclusions.css');
-@import url('./styles/83-token-inspector.css');
-/* Workbench styles load when the workbench or its shared favorite picker opens. */
+/* Character replacement, entry-search, quick exclusions, Token and workbench styles mount on demand. */

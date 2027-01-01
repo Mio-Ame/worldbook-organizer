@@ -44,7 +44,7 @@ import {
 } from './core.js';
 import { getHostContext, saveSettings, showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
-import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter.js';
+import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter/runtime-state.js';
 import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';

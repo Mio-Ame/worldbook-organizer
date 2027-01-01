@@ -56,7 +56,7 @@ import {
     confirmAndDeleteWorldbooks,
 } from './panel-manager-actions.js';
 import { openBookEntryBrowserModal } from './panel-search-view.js';
-import { openWorldInNativeEditor } from './native-filter.js';
+import { openWorldInNativeEditor } from './core/native-host-actions.js';
 
 // A card can share several books. A newer or undated copy protected in any
 // group must also stay unchecked everywhere else.

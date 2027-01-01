@@ -1,3 +1,4 @@
+import { withOptionalStyles } from './core/runtime-handles.js';
 /** Cross-worldbook entry search and entry browser. */
 
 import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
@@ -38,7 +39,7 @@ import {
     searchEntriesInPayload,
     SPECIAL_GROUPS,
 } from './core.js';
-import { closePanelsThenOpenNative } from './native-filter.js';
+import { closePanelsThenOpenNative } from './core/native-host-actions.js';
 import { mountEntryAccordion } from './entry-accordion.js';
 import {
     createEntrySearchPager, createSearchCache, mountMoreHits,
@@ -563,6 +564,10 @@ function highlightTokensHtml(text, tokens) {
  * @param {string} [initialQuery='']
  */
 function openEntrySearchModal(initialQuery = '') {
+    return withOptionalStyles(['styles/82-entry-search-modal.css'], () => renderEntrySearchModal(initialQuery));
+}
+
+function renderEntrySearchModal(initialQuery) {
     if (!_callbacks) return;
     const { settings, classification } = _callbacks.getState();
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { STYLE_SHEETS } from '../src/style-manifest.js';
+import { STYLE_SHEETS, FIRST_FRAME_STYLE_SHEETS, OPTIONAL_STYLE_SHEETS } from '../src/style-manifest.js';
 import { NATIVE_DROPDOWN_STYLES } from '../src/style-loader.js';
 import { createNativeEnhanceGate, isNativeDropdownEnhanceEnabled, setGlobalWorldsBatch, openWorldInNativeEditor } from '../src/core/native-host-actions.js';
 
@@ -12,9 +12,10 @@ test('style.css @import entries and src/style-manifest.js match and exist on dis
     const styleCss = readFileSync(resolve(ROOT, 'style.css'), 'utf8');
     const imports = [...styleCss.matchAll(/@import\s+url\(\s*['"]\.\/([^'"]+)['"]\s*\)\s*;/g)].map((m) => m[1]);
     assert.ok(imports.length > 0, 'style.css must contain at least one @import');
-    assert.deepEqual(imports, STYLE_SHEETS.filter(path => !NATIVE_DROPDOWN_STYLES.includes(path)), 'static imports match unconditional manifest order');
+    assert.deepEqual(imports, FIRST_FRAME_STYLE_SHEETS, 'static imports match unconditional manifest order');
     assert.deepEqual(STYLE_SHEETS.slice(2,4), NATIVE_DROPDOWN_STYLES);
-    for (const relPath of imports) {
+    assert.equal(new Set([...imports, ...OPTIONAL_STYLE_SHEETS, ...NATIVE_DROPDOWN_STYLES]).size, STYLE_SHEETS.length);
+    for (const relPath of STYLE_SHEETS) {
         const fullPath = resolve(ROOT, relPath);
         assert.equal(existsSync(fullPath), true, `Missing stylesheet referenced by style.css: ${relPath}`);
     }

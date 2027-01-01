@@ -50,21 +50,12 @@ import {
     syncFallbackSettingsData,
     waitForTauriReadyIfPresent,
 } from './src/host.js';
-import {
-    getDetachedWorldNames,
-    invalidateScriptTreesCache,
-    pruneDetachedWorldNames,
-    globalSelectionChangedForEditor,
-    notePrimaryGlobalChange,
-    consumePrimaryGlobalChange,
-    invalidatePrimaryGlobalChange,
-    refreshOpenWorldPicker,
-    scheduleMobileEditorTriggerPlacement,
-    setCurrentlyEditingWorld,
-    setNativeFilterContext,
-    syncMobileEditorTriggerLabel,
-    teardownNativeFilters,
-} from './src/native-filter.js';
+import { getDetachedWorldNames, invalidateScriptTreesCache } from './src/native-filter/runtime-state.js';
+import { loadNativeFilterRuntime, peekNativeFilterRuntime, syncNativeRuntimeContext, isTokenInspectorOpen,
+    captureChatCompletionPromptReady, captureMessageReceivedTokens, clearLastTurnTokenSnapshots,
+    recordLastActivatedWorldInfo, stageChatCompletionPromptReady, stageLastActivatedWorldInfo, stageMessageReceivedTokens,
+    loadOptionalStyles, unmountOptionalStyle, unmountAllOptionalStyles,
+} from './src/core/runtime-handles.js';
 import {
     bindPanelCallbacks,
     invalidatePreviewCache,
@@ -77,7 +68,7 @@ import {
 // 条目分组默认关闭 → 只静态引用 loader（它零副作用），真正开启时才 import 整条子图（AGENTS §12）。
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingApi } from './src/entry-groups/loader.js';
 import { setNativeScrollEnabled } from './src/content-scroll.js';
-import { closeManagerModal } from './src/panel-manager.js';
+import { closeManagerModal } from './src/panel-manager-actions.js';
 import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
 import {
     collectExistingBookOwners,
@@ -86,22 +77,12 @@ import {
     createWorldbookImportProtector,
 } from './src/worldbook-import-protect.js';
 import { syncLiquidStyleSheets } from './src/liquid-styles.js';
-import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
-import { insertWboStylesheet, mountNativeDropdownStyles, unmountNativeDropdownStyles, NATIVE_DROPDOWN_STYLES } from './src/style-loader.js';
+import { STYLE_ASSET_VERSION, STYLE_SHEETS, FIRST_FRAME_STYLE_SHEETS } from './src/style-manifest.js';
+import { insertWboStylesheet, mountNativeDropdownStyles, unmountNativeDropdownStyles } from './src/style-loader.js';
 import { createNativeEnhanceGate, isNativeDropdownEnhanceEnabled } from './src/core/native-host-actions.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
-import {
-    captureChatCompletionPromptReady,
-    captureMessageReceivedTokens,
-    clearLastTurnTokenSnapshots,
-    recordLastActivatedWorldInfo,
-    stageChatCompletionPromptReady,
-    stageLastActivatedWorldInfo,
-    stageMessageReceivedTokens,
-} from './src/core/token-inspector.js';
-import { isTokenInspectorOpen } from './src/panel-token-inspector.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
 export { STYLE_ASSET_VERSION };
@@ -179,7 +160,7 @@ function checkCharacterBindings(snapshot, characters, cache) {
 }
 
 function isPureGlobalActivation() {
-    return consumePrimaryGlobalChange() && classificationInputsUnchanged();
+    return peekNativeFilterRuntime()?.consumePrimaryGlobalChange() && classificationInputsUnchanged();
 }
 
 function classificationInputsUnchanged() {
@@ -321,19 +302,18 @@ function applyNewBookImportRules(settings, worldNames, characters, charLore) {
  * Bust stale browser/WebView disk cache on the stylesheets after an extension update
  * without causing a flash of unstyled content.
  *
- * `style.css` is now an `@import` index over `STYLE_SHEETS`; here every sheet is linked
- * individually, in manifest order, so the cascade order is exactly the order recorded in
- * `src/style-manifest.js`. New links are appended before the stale ones are dropped, and only
- * once all of them have loaded.
+ * Refresh only the manifest's shared first-frame sheets at original global ranks.
+ * Optional panels and native enhancement own their links separately. New links
+ * are appended before the stale ones are dropped, once all have settled.
  */
 function ensureFreshStylesheet() {
     if (typeof document === 'undefined' || !document.head) return;
     try {
-        const unconditional = STYLE_SHEETS.filter(rel => !NATIVE_DROPDOWN_STYLES.includes(rel));
+        const unconditional = FIRST_FRAME_STYLE_SHEETS;
         const targets = unconditional.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
         const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
         const isOwnSheet = (el) => {
-            if (el.hasAttribute('data-wbo-workbench-style') || el.hasAttribute('data-wbo-liquid-sheet') || el.hasAttribute('data-wbo-native-dropdown-style')) return false;
+            if (el.hasAttribute('data-wbo-workbench-style') || el.hasAttribute('data-wbo-liquid-sheet') || el.hasAttribute('data-wbo-native-dropdown-style') || el.hasAttribute('data-wbo-optional-style')) return false;
             const h = el.getAttribute('href') || '';
             return h.includes('worldbook-organizer/style.css') || h.includes('worldbook-organizer/styles/');
         };
@@ -646,10 +626,11 @@ async function setEntryGroupingEnabled(enabled) {
 function syncNativeEnhancement(classification, settings, options = {}) {
     if (_disabled || !classification) return Promise.resolve(false);
     if (!nativeEnhanceGate) nativeEnhanceGate = createNativeEnhanceGate({
-        loadNative: () => import('./src/native-filter.js'),
-        mountStyles: signal => mountNativeDropdownStyles({ signal, version: STYLE_ASSET_VERSION, baseUrl: new URL('./', import.meta.url).href }),
-        unmountStyles: () => unmountNativeDropdownStyles(),
-        updateContext: (cls, cfg, enabled) => setNativeFilterContext(cls, cfg, { enabled }),
+        loadNative: loadNativeFilterRuntime,
+        mountStyles: signal => Promise.all([mountNativeDropdownStyles({ signal, version: STYLE_ASSET_VERSION, baseUrl: new URL('./', import.meta.url).href }),
+            loadOptionalStyles(['styles/81-character-replace.css'], { signal })]).then(results => results.every(Boolean)),
+        unmountStyles: () => { unmountNativeDropdownStyles(); unmountOptionalStyle('styles/81-character-replace.css'); },
+        updateContext: syncNativeRuntimeContext,
         onError: error => console.warn('[WorldbookOrganizer] native dropdown enhancement:', error),
     });
     return nativeEnhanceGate.sync(classification, settings, { ...options, onUpstreamChanged: () => scheduleRefresh(380) });
@@ -657,7 +638,7 @@ function syncNativeEnhancement(classification, settings, options = {}) {
 
 function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}, titleModeOnly = false) {
     if (_disabled) return;
-    invalidatePrimaryGlobalChange();
+    peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
     _classificationInputs = null;
     const settings = getSettings();
     const characters = getCharactersInMemory();
@@ -675,7 +656,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     const snapshot = {};
     const worldNames = getWorldNames(getDetachedWorldNames(), { snapshot });
     const worldNamesSet = new Set(worldNames);
-    pruneDetachedWorldNames(worldNamesSet);
+    peekNativeFilterRuntime()?.pruneDetachedWorldNames(worldNamesSet);
     // WHY: Never prune user groups/aliases/notes/presets when getWorldNames() fell back to a
     // partial DOM <select> before host modules finished populating; only prune on authoritative lists.
     if (isWorldListAuthoritative() && pruneStaleWorldbookSettings(settings, worldNamesSet)) {
@@ -815,7 +796,7 @@ function applyCharToggleFastPath({ save = true } = {}) {
         if (document.getElementById('wbo-manager-overlay') || document.getElementById('wbo-gm-floating-overlay')) {
             renderEmbeddedPanel();
         }
-        if (nativeEnhanceGate?.active) refreshOpenWorldPicker(_classification, settings);
+        if (nativeEnhanceGate?.active) peekNativeFilterRuntime()?.refreshOpenWorldPicker(_classification, settings);
         _toggleTimer = setTimeout(() => {
             _toggleTimer = null;
             if (_initialized && !_disabled && _classification) {
@@ -876,7 +857,7 @@ function scheduleEmbeddedPanelIndicatorSync() {
 }
 
 function scheduleRefresh(delayMs = 550) {
-    invalidatePrimaryGlobalChange();
+    peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
     clearTimeout(_debounceTimer);
     cancelPendingIdleRefresh();
     _debounceTimer = setTimeout(() => {
@@ -1053,7 +1034,7 @@ async function init() {
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
         onMutation: async ({ save = true, modeOnly = false, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
-            invalidatePrimaryGlobalChange();
+            peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
             if (typeof document !== 'undefined' && document.documentElement) {
                 document.documentElement.dataset.wboPillShape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
             }
@@ -1125,22 +1106,22 @@ async function init() {
     const $ = globalThis.jQuery;
     if ($) {
         _domWorldInfoChangeHandler = (ev) => {
-            notePrimaryGlobalChange(ev?.target);
+            peekNativeFilterRuntime()?.notePrimaryGlobalChange(ev?.target);
             scheduleEmbeddedPanelIndicatorSync();
             // Active globals sit at the top of the editor picker, so invalidate its ordering.
             if (nativeEnhanceGate?.active) {
-                globalSelectionChangedForEditor();
-                scheduleMobileEditorTriggerPlacement();
+                peekNativeFilterRuntime()?.globalSelectionChangedForEditor();
+                peekNativeFilterRuntime()?.scheduleMobileEditorTriggerPlacement();
             }
         };
         _domEditorChangeHandler = () => {
-            invalidatePrimaryGlobalChange();
+            peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
             const sel = document.getElementById('world_editor_select');
             const selectedOpt = sel?.selectedOptions?.[0];
             const name = selectedOpt && selectedOpt.value !== '' ? (selectedOpt.textContent || '').trim() : null;
             if (nativeEnhanceGate?.active) {
-                setCurrentlyEditingWorld(name);
-                syncMobileEditorTriggerLabel();
+                peekNativeFilterRuntime()?.setCurrentlyEditingWorld(name);
+                peekNativeFilterRuntime()?.syncMobileEditorTriggerLabel();
             }
             syncEmbeddedPanelIndicators();
         };
@@ -1209,10 +1190,10 @@ async function init() {
     // When user opens a character's hidden lorebook directly via the character card globe icon,
     // keep that book temporarily visible in `#world_editor_select`.
     trackHostEvent(eventSource, et.WORLDINFO_ENTRIES_LOADED, (worldName) => {
-        invalidatePrimaryGlobalChange();
+        peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
         if (nativeEnhanceGate?.active && typeof worldName === 'string' && worldName.trim()) {
             const trimmed = worldName.trim();
-            setCurrentlyEditingWorld(trimmed);
+            peekNativeFilterRuntime()?.setCurrentlyEditingWorld(trimmed);
             const editorEl = document.getElementById('world_editor_select');
             let present = false;
             if (editorEl && editorEl.options) {
@@ -1225,7 +1206,7 @@ async function init() {
                 }
             }
             if (!present) scheduleRefresh(120);
-            else syncMobileEditorTriggerLabel();
+            else peekNativeFilterRuntime()?.syncMobileEditorTriggerLabel();
         }
     });
 
@@ -1418,8 +1399,9 @@ export function onDisable() {
     try {
         nativeEnhanceGate?.dispose();
         nativeEnhanceGate = null;
-        teardownNativeFilters();
+        peekNativeFilterRuntime()?.teardownNativeFilters();
         teardownPanels();
+        unmountAllOptionalStyles();
     } finally {
         // Closing the last modal may itself call isLowMemMobile().
         disposePhoneLike();

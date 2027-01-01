@@ -43,7 +43,7 @@ import {
     openInlineTextPrompt,
     registerOpenPopover,
 } from './panel-window.js';
-import { openFavoriteLibraryModal } from './panel-favorite-library.js';
+import { openLazyPanel } from './core/runtime-handles.js';
 import {
     createEmptyWorldbookDirect,
     extractWorldbookEntriesForStitchFromPayload,
@@ -130,7 +130,7 @@ import {
     attachGroupedSelectControl,
     canVirtualizeGroupedSelect,
     closeGroupedSelectControl,
-} from './native-filter.js';
+} from './native-filter/grouped-select-control.js';
 import { renderStitchInlineActionIcons } from './stitch-entry-footer.js';
 import { middleNameHtml } from './middle-name.js';
 import {
@@ -7704,7 +7704,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         pickerEl.querySelector('[data-fav-picker-done]')?.addEventListener('click', closeFavPickerDom);
         pickerEl.querySelector('[data-fav-picker-open-library]')?.addEventListener('click', () => {
             closeFavPickerDom();
-            void openFavoriteLibraryModal({ stack: true });
+            void openLazyPanel(() => import('./panel-favorite-library.js'), 'openFavoriteLibraryModal', { stack: true });
         });
         pickerEl.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
             if (!state.favPicker) return;

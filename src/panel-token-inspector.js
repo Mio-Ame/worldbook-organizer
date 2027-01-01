@@ -38,7 +38,10 @@ import {
     showToast,
     unbindExtraWorldbookFromChar,
 } from './host.js';
-import { closeAllOpenWorldDropdowns, openWorldInNativeEditor, setGlobalWorldActive } from './native-filter.js';
+import { closeAllOpenWorldDropdowns } from './native-filter/runtime-state.js';
+import { openWorldInNativeEditor, setGlobalWorldActive } from './core/native-host-actions.js';
+import * as tokenRuntime from './core/token-inspector.js';
+import { registerTokenInspector, loadOptionalStyles } from './core/runtime-handles.js';
 import { charaFileName } from './core/settings.js';
 import { isLowMemMobile } from './core/env.js';
 import {
@@ -174,6 +177,7 @@ function dismissBackgroundWorldDropdowns() {
  * @param {{ stack?: boolean }} [opts={}]
  */
 export function openTokenInspectorModal(opts = {}) {
+    void loadOptionalStyles(['styles/83-token-inspector.css']);
     dismissBackgroundWorldDropdowns();
     if (_activeInspector && _activeInspector.overlay?.isConnected) {
         bringOverlayToFront(_activeInspector.overlay);
@@ -1747,3 +1751,5 @@ export function openTokenInspectorModal(opts = {}) {
 
     void loadData();
 }
+
+registerTokenInspector(tokenRuntime, { open: openTokenInspectorModal, close: closeTokenInspectorModal, isOpen: isTokenInspectorOpen });

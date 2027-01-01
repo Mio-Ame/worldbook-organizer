@@ -1,10 +1,12 @@
 import { ensureTokenizersModule, getHostContext } from '../host.js';
 import { estimateEntryTokens } from './entries.js';
-import { resolveTokenCounter } from './token-inspector.js';
+
 
 let loadingModule;
 
 async function countTokens(text, current) {
+    const { resolveTokenCounter } = await import('./token-inspector.js');
+    if (!current()) return;
     let counter = resolveTokenCounter(getHostContext());
     if (counter.mode === 'estimate') {
         // WHY: The host marks imports tried before they resolve. Both panes must await the same import.

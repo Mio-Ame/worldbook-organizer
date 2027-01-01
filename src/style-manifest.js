@@ -38,3 +38,13 @@ export const STYLE_SHEETS = [
     'styles/82-quick-exclusions.css',
     'styles/83-token-inspector.css',
 ];
+
+// 40/50/60/70/80 include shared manager/shortcut/picker rules and stay first-frame.
+export const OPTIONAL_STYLE_SHEETS = Object.freeze([
+    'styles/81-character-replace.css',
+    'styles/82-entry-search-modal.css',
+    'styles/82-quick-exclusions.css',
+    'styles/83-token-inspector.css',
+]);
+export const FIRST_FRAME_STYLE_SHEETS = Object.freeze(STYLE_SHEETS.filter(path =>
+    !OPTIONAL_STYLE_SHEETS.includes(path) && !/^styles\/3[01]-/.test(path)));

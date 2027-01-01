@@ -26,9 +26,9 @@ import {
     parseCharacterImportTimestamp,
     resolveUniqueWorldbookName,
 } from './core.js';
-import { closePanelsThenOpenNative, setGlobalWorldActive } from './native-filter.js';
+import { closePanelsThenOpenNative, setGlobalWorldActive } from './core/native-host-actions.js';
 import { openCharacterBindingModal } from './panel-binding.js';
-import { exportWorldbooksSequentially } from './batch-worldbook-io.js';
+
 import { triggerBlobDownload } from './download-url.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
 
@@ -310,7 +310,7 @@ export function createBookActions({
                 break;
             case 'export-single-book': {
                 try {
-                    const result = await exportWorldbooksSequentially([book.realName], { yieldBetween: false });
+                    const result = await (await import('./batch-worldbook-io.js')).exportWorldbooksSequentially([book.realName], { yieldBetween: false });
                     if (result?.error || !result?.blob || !result?.filename) {
                         const reason = result?.error || result?.failed?.[0]?.error || '导出失败';
                         showToast('error', `导出世界书失败：${reason}`);

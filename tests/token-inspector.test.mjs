@@ -363,6 +363,7 @@ test('showNativeTokenBtn defaults, migration, backup round-trip, and merged/spli
         const mergedBtn = dom.doc.getElementById('wbo-wi-merged-btn');
         assert.ok(mergedBtn);
         mergedBtn.click();
+        for (let i = 0; i < 100 && !dom.doc.getElementById('wbo-qe-open-token'); i++) await new Promise(r => setTimeout(r, 5));
         const openTokBtn = dom.doc.getElementById('wbo-qe-open-token');
         assert.ok(openTokBtn, 'merged Quick Hub footer exposes Token 占用 entry');
         openTokBtn.click();

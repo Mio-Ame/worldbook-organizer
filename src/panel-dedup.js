@@ -61,7 +61,7 @@ import {
 } from './core/stitch-dedup.js';
 import { presentSimilarPair } from './core/stitch-dedup-presentation.js';
 import { middleNameHtml } from './middle-name.js';
-import { confirmAndDeleteWorldbooks } from './panel-manager.js';
+import { confirmAndDeleteWorldbooks } from './panel-manager-actions.js';
 import {
     avatarFileLabel,
     buildDedupGroupDisplayInfo,
@@ -1164,7 +1164,9 @@ async function openPairCompareDiff(bookA, bookB) {
                     });
                 }
                 if (recheck.signal.aborted || !modal.isConnected) return;
-                await confirmAndDeleteWorldbooks(targets, {
+                const deleteBooks = confirmAndDeleteWorldbooks || (await import('./panel-manager.js')).confirmAndDeleteWorldbooks;
+                if (recheck.signal.aborted || !modal.isConnected) return;
+                await deleteBooks(targets, {
                     stack: true,
                     skipConfirm: true,
                     suppressToast: true,

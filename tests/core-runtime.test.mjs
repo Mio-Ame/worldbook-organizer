@@ -512,6 +512,7 @@ test('M4 P2 regression (Bug 6): #wbo-api-key renders with spellcheck="false" eve
         });
         panelMod.openManagerModal();
         dom.doc.querySelector('[data-action="open-ai-organize"]')?.click();
+        for (let i = 0; i < 100 && !dom.doc.getElementById('wbo-goto-api-tab'); i++) await new Promise(r => setTimeout(r, 5));
         dom.doc.getElementById('wbo-goto-api-tab')?.click();
         const apiKeyInput = dom.doc.getElementById('wbo-api-key');
         assert.ok(apiKeyInput, '#wbo-api-key should render in API config view');

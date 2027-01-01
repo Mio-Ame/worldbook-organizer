@@ -23,7 +23,7 @@ import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSe
 import { wboIcon } from './icons.js';
 import { applyThemeClass, openConfirmDialog } from './panel-window.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
-import { openFavoriteLibraryModal } from './panel-favorite-library.js';
+import { openLazyPanel } from './core/runtime-handles.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
@@ -2103,7 +2103,7 @@ export function mountEntryAccordion(
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
             pop.querySelector('[data-acc-fav-open-library]')?.addEventListener('click', () => {
                 closeAccFavPopover();
-                void openFavoriteLibraryModal({ stack: true });
+                void openLazyPanel(() => import('./panel-favorite-library.js'), 'openFavoriteLibraryModal', { stack: true });
             });
             const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
             if (accFilterInput) {
