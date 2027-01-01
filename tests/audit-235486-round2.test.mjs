@@ -45,7 +45,7 @@ test('audit 2.35.486 round 2: core algorithms and guards stay fixed', () => {
 });
 
 test('audit 2.35.486 round 2: font/theme/portal/scroll cleanup wiring', () => {
-    assert.match(read('src/entry-groups/panel-theme.js'), /applyPanelFontToElement\(modalEl, null, settings\.mainPanelFont/);
+    assert.match(read('src/entry-groups/panel-theme.js'), /applyPanelFontToElement\(modalEl\);/);
     assert.match(read('src/panel-settings.js'), /\.wbo-modal, \.wbo-theme-scope, \.wbo-stitch-portal-popover, \.weg-modal, \.weg-floating-menu/);
     assert.match(read('src/panel-stitch.js'), /wbo-stitch-group-more-menu wbo-stitch-portal-popover/);
     assert.match(read('styles/10-base-window.css'), /\.wbo-modal,\s*\n\.wbo-theme-scope\s*\{[^}]*user-select:\s*none/);

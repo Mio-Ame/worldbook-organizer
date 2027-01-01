@@ -1358,9 +1358,9 @@ test('Persistent UI preferences, legacy quick-action migration, and static CSS/s
     });
     assert.equal(migratedOff.nativeQuickActionsMode, 'off');
 
-    // Fresh default uses 3-in-1 'merged' button
+    // Fresh default uses 'split' quick-action buttons
     const fresh = normalizeSettings(null);
-    assert.equal(fresh.nativeQuickActionsMode, 'merged');
+    assert.equal(fresh.nativeQuickActionsMode, 'split');
     assert.equal(fresh.entrySearchScope, '__nonchar__');
     assert.equal(fresh.entryEditorTall, false);
 

@@ -5232,15 +5232,6 @@ body.no-blur :is(
     box-shadow: none;
 }
 
-.wbo-range-slider::-moz-range-thumb {
-    width: var(--wbo-range-thumb-size, 18px);
-    height: var(--wbo-range-thumb-size, 18px);
-    border-radius: 50%;
-    background: #fdfcfa;
-    border: 2px solid var(--wbo-accent);
-    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24);
-    box-sizing: border-box;
-}
 
 .wbo-range-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
@@ -6835,7 +6826,7 @@ body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
     margin: 0 0 6px;
 }
 
-/* R22-25: Disable full-screen main modal blur(18px) on iOS WKWebView/Safari to prevent 3x DPR IOSurface VRAM purge */
+/* R22-25: Disable full-screen main modal backdrop blur on iOS WKWebView/Safari to prevent 3x DPR IOSurface VRAM purge */
 @supports (-webkit-touch-callout: none) {
     .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before {
         -webkit-backdrop-filter: none !important;

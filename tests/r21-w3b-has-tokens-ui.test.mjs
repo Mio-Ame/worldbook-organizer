@@ -142,12 +142,12 @@ test('R21-24: all 6 .wbo-tool-switch consumers & CSS share unified accessible tr
     assert.match(respCss, /\.wbo-tool-switch\s*\{[^}]*min-height:\s*32px/);
 });
 
-test('W3b-D ratchet tightened to raw<=33 / stripped<=31 and redline audit passes', () => {
-    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 33);
-    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 31);
+test('W3b-D ratchet tightened to raw<=31 / stripped<=29 and redline audit passes', () => {
+    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 31);
+    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 29);
     assert.equal(MAX_NON_PROTECTED_IMPORTANT, 5505);
     const res = auditWboRedlines({ rootDir: REPO_ROOT, baseRef: 'ccad5a3' });
     assert.deepEqual(res.errors, []);
-    assert.ok(res.nonProtectedHasRawCount <= 33);
-    assert.ok(res.nonProtectedHasStrippedCount <= 31);
+    assert.ok(res.nonProtectedHasRawCount <= 31);
+    assert.ok(res.nonProtectedHasStrippedCount <= 29);
 });

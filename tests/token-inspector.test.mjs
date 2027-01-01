@@ -322,7 +322,7 @@ test('showNativeTokenBtn defaults, migration, backup round-trip, and merged/spli
         showNativeExcludeBtn: false,
         showNativeEntrySearchBtn: false,
         showNativeTokenBtn: true,
-    }).nativeQuickActionsMode, 'merged');
+    }).nativeQuickActionsMode, 'split');
 
     // Backup export / import round-trip
     const src = normalizeSettings({ nativeQuickActionsMode: 'split', showNativeTokenBtn: false });

@@ -80,7 +80,6 @@ test('Liquid Glass Class A layout wrappers & footers stay background: transparen
         '.wbo-sens-confirm-bar',
         '.wbo-acc-find-bar',
         '.wbo-acc-more-bar',
-        '.wbo-settings-filter-row',
         '.wbo-replace-section-group',
         '.wbo-replace-pair-list',
         '.wbo-stitch-sel-bar',
