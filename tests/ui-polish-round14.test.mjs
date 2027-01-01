@@ -14,7 +14,8 @@ test('fullscreen liquid shells force opaque --wbo-liquid-shell-bg / --weg-liq-sh
     // R18 Wave A retired the main-modal iOS live-blur opt-in; shell alpha replaces it.
     assert.doesNotMatch(css95, /data-wbo-ios-blur/);
     assert.match(css95, /--wbo-liquid-shell-alpha/);
-    assert.match(css96, /\[data-wbo-ios-blur="on"\]:not\([^)]*\[data-wbo-full\][^)]*\.wbo-touch-window:not\(\.is-resized\)/);
+    // R20 Wave B1-D completely seals the legacy data-wbo-ios-blur="on" bypass in 96-entry-groups-liquid.css as well.
+    assert.doesNotMatch(css96, /data-wbo-ios-blur/);
 });
 
 test('header fullscreen/maximize ghost icons do not keep a permanent grey circle on .is-active', () => {

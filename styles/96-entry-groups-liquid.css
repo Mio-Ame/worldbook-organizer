@@ -38,7 +38,7 @@
     --weg-liq-seg-on-base: var(--weg-liq-sticky-base);
     --weg-liq-seg-on-ink: var(--weg-liq-accent-ink);
     --weg-liq-seg-on-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.20);
-    --weg-liq-switch-off: color-mix(in srgb, var(--weg-fg) 18%, transparent);
+    --weg-liq-switch-off: rgba(255, 255, 255, 0.24);
     --weg-liq-switch-border: var(--weg-liq-hairline);
     --weg-liq-rim-top: rgba(255,255,255,0.06);
     --weg-liq-rim-inner: rgba(255,255,255,0.05);
@@ -52,7 +52,21 @@
     --weg-liq-window-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 16px 40px rgba(0,0,0,0.32);
     --weg-liq-card-shadow: 0 3px 10px rgba(0,0,0,0.22);
     --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.18);
-    --weg-track-on: var(--weg-liq-accent);
+    --wbo-sw-track-off: var(--weg-liq-switch-off);
+    --wbo-sw-track-on: color-mix(in srgb, var(--weg-liq-accent) 50%, #1b1d22);
+    --wbo-sw-thumb-off: #ffffff;
+    --wbo-sw-thumb-on: #ffffff;
+    --weg-track-off: var(--wbo-sw-track-off);
+    --weg-track-on: var(--wbo-sw-track-on);
+    --weg-thumb-off: var(--wbo-sw-thumb-off);
+    --weg-thumb: var(--wbo-sw-thumb-on);
+    --wbo-track-off: var(--wbo-sw-track-off);
+    --wbo-track-on: var(--wbo-sw-track-on);
+    --wbo-switch-off-bg: var(--wbo-sw-track-off);
+    --wbo-switch-on-bg: var(--wbo-sw-track-on);
+    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
+    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
+    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
     --weg-check-on: var(--weg-liq-accent);
     --weg-row-active-bar: var(--weg-liq-accent);
     --weg-accent-soft: color-mix(in srgb, var(--weg-liq-accent) 15%, transparent);
@@ -89,6 +103,22 @@
     --weg-liq-rim-inner: rgba(255,255,255,0.68);
     --weg-liq-card-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 2px 6px rgba(0,0,0,0.05);
     --weg-liq-btn-shadow: inset 0 1px 0 var(--weg-liq-rim-top), 0 1px 3px rgba(0,0,0,0.045);
+    --weg-liq-switch-off: rgba(28, 32, 40, 0.54);
+    --wbo-sw-track-off: var(--weg-liq-switch-off);
+    --wbo-sw-track-on: var(--weg-liq-accent);
+    --wbo-sw-thumb-off: #ffffff;
+    --wbo-sw-thumb-on: #ffffff;
+    --weg-track-off: var(--wbo-sw-track-off);
+    --weg-track-on: var(--wbo-sw-track-on);
+    --weg-thumb-off: var(--wbo-sw-thumb-off);
+    --weg-thumb: var(--wbo-sw-thumb-on);
+    --wbo-track-off: var(--wbo-sw-track-off);
+    --wbo-track-on: var(--wbo-sw-track-on);
+    --wbo-switch-off-bg: var(--wbo-sw-track-off);
+    --wbo-switch-on-bg: var(--wbo-sw-track-on);
+    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
+    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
+    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 :is(.weg-modal, .weg-floating-menu).weg-ui-liquid:not(.weg-theme-light)[data-wbo-liquid-palette="frost"] {
@@ -110,6 +140,7 @@
     --weg-bg: #f2f2ef; --weg-surface: #f8f8f6;
     --weg-fg: #222224; --weg-fg-muted: #666668;
     --weg-accent: #3a3a3d; --weg-accent-fg: #fafaf8;
+    --wbo-sw-track-on: #6b6963;
     --weg-track-on: #6b6963;
     --weg-check-on: #6b6963;
     --wbo-check-on: #6b6963;
@@ -218,7 +249,7 @@
     --weg-accent-soft: color-mix(in srgb, var(--weg-accent) 15%, transparent);
     --weg-on-bg: var(--weg-accent); --weg-on-fg: var(--weg-accent-fg);
     --weg-row-active-bg: var(--weg-liq-selection); --weg-row-active-bar: var(--weg-accent);
-    --weg-track-off: var(--weg-liq-switch-off); --weg-track-on: var(--weg-accent); --weg-check-on: var(--weg-accent);
+    --weg-track-off: var(--wbo-sw-track-off); --weg-track-on: var(--wbo-sw-track-on); --weg-check-on: var(--weg-accent);
 }
 
 /* Shell, Header & Footer */
@@ -374,6 +405,7 @@
 
 .weg-modal.weg-ui-liquid :is(
     .weg-btn:not(.weg-btn-primary):not(.weg-btn-danger),
+    .weg-btn#weg-btn-new-group,
     .weg-mini-btn,
     .weg-filter-pill:not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]),
     .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
@@ -387,6 +419,7 @@
 
 .weg-modal.weg-ui-liquid :is(
     .weg-btn:not(.weg-btn-primary):not(.weg-btn-danger),
+    .weg-btn#weg-btn-new-group,
     .weg-mini-btn,
     .weg-filter-pill:not(.is-active):not([aria-pressed="true"]):not([aria-selected="true"]),
     .weg-group-nav-pill:not(.is-active):not([aria-current="true"]),
@@ -395,8 +428,13 @@
     background: var(--weg-liq-btn-hover) !important;
 }
 
+.weg-modal.weg-ui-liquid .weg-btn#weg-btn-new-group:focus-visible {
+    outline: 2px solid var(--weg-liq-accent) !important;
+    outline-offset: 2px !important;
+}
+
 .weg-modal.weg-ui-liquid :is(
-    .weg-btn.weg-btn-primary,
+    .weg-btn.weg-btn-primary:not(#weg-btn-new-group),
     .weg-filter-pill:is(.is-active, [aria-pressed="true"], [aria-selected="true"]),
     .weg-group-nav-pill:is(.is-active, [aria-current="true"])
 ):not(.weg-page-tabs .weg-filter-pill):not(:disabled) {
@@ -477,24 +515,24 @@
 .weg-modal.weg-ui-liquid .weg-switch {
     border: none !important;
     padding: 2px !important;
-    background: var(--weg-liq-switch-off) !important;
+    background: var(--wbo-sw-track-off, var(--weg-liq-switch-off)) !important;
     box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-switch[aria-checked="true"],
 .weg-modal.weg-ui-liquid .weg-switch.is-on {
-    background: var(--weg-track-on, var(--weg-liq-accent)) !important;
+    background: var(--wbo-sw-track-on, var(--weg-track-on, var(--weg-liq-accent))) !important;
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
-        0 1px 4px color-mix(in srgb, var(--weg-track-on, var(--weg-liq-accent)) 28%, transparent) !important;
+        0 1px 4px color-mix(in srgb, var(--wbo-sw-track-on, var(--weg-liq-accent)) 28%, transparent) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-switch .weg-switch-thumb {
-    background: var(--weg-thumb-off, #ffffff) !important;
+    background: var(--wbo-sw-thumb-off, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24), 0 0 0 0.5px rgba(15, 23, 42, 0.08) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-switch:is([aria-checked="true"], .is-on) .weg-switch-thumb {
-    background: var(--weg-thumb, #ffffff) !important;
+    background: var(--wbo-sw-thumb-on, #ffffff) !important;
 }
 
 /* Floating Context Menus */
@@ -539,24 +577,29 @@
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]) {
-    --wbo-track-off: var(--weg-liq-switch-off, var(--wbo-liquid-switch-off));
-    --wbo-track-on: var(--weg-liq-accent, var(--wbo-liquid-accent));
+    --wbo-track-off: var(--wbo-sw-track-off);
+    --wbo-track-on: var(--wbo-sw-track-on);
     border-color: transparent !important;
     box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
 }
 
+.weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden])::before {
+    content: none !important;
+    display: none !important;
+}
+
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]):checked {
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
-        0 1px 4px color-mix(in srgb, var(--weg-liq-accent, var(--wbo-liquid-accent)) 28%, transparent) !important;
+        0 1px 4px color-mix(in srgb, var(--wbo-sw-track-on, var(--weg-liq-accent)) 28%, transparent) !important;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden])::after {
-    background: var(--wbo-switch-thumb-off, #ffffff) !important;
+    background: var(--wbo-sw-thumb-off, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
 }
 
 .weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]):checked::after {
-    background: var(--wbo-switch-thumb-on, #ffffff) !important;
+    background: var(--wbo-sw-thumb-on, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
 }
 
@@ -610,26 +653,15 @@
     }
     body.no-blur .weg-ui-liquid,
     body.no-blur .weg-ui-liquid *,
-    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]),
-    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]):not([data-wbo-ios-blur="on"]) * {
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]),
+    .weg-ui-liquid:is(.wbo-touch-window, [data-tt-mobile-surface]) * {
         --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
     }
-    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"]:not(.is-dragging-modal, .is-resizing-modal, [data-wbo-full], .wbo-touch-window:not(.is-resized)),
-    body:not(.no-blur) .weg-modal.weg-ui-liquid[data-wbo-ios-blur="on"] .weg-submodal-card,
-    body:not(.no-blur) :is(.weg-floating-menu).weg-ui-liquid[data-wbo-ios-blur="on"] {
-        --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) var(--weg-liq-shell-alpha, 86%), transparent);
-        backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%) !important;
-        -webkit-backdrop-filter: blur(var(--weg-liq-blur, 18px)) saturate(145%) !important;
-    }
-    .weg-ui-liquid[data-wbo-ios-blur="on"] :is(.weg-group-card, .weg-entry-row) {
-        backdrop-filter: none !important;
-        -webkit-backdrop-filter: none !important;
-    }
     @supports (-webkit-touch-callout: none) {
-        .weg-ui-liquid:not([data-wbo-ios-blur="on"]),
-        .weg-ui-liquid:not([data-wbo-ios-blur="on"]) * {
+        .weg-ui-liquid,
+        .weg-ui-liquid * {
             --weg-liq-shell-bg: color-mix(in srgb, var(--weg-liq-canvas-base) 98%, transparent);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
@@ -664,7 +696,7 @@
         }
     }
     @supports (-webkit-touch-callout: none) {
-        .weg-modal.weg-ui-liquid:not([data-wbo-ios-blur="on"]) .weg-submodal-card {
+        .weg-modal.weg-ui-liquid .weg-submodal-card {
             --weg-liq-shell-bg: var(--weg-liq-canvas-base);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
@@ -698,4 +730,15 @@
 }
 .weg-modal.weg-ui-liquid[data-wbo-corner-style="sharp"] {
     border-radius: 14px !important;
+}
+
+/* R20 Wave B1-D: Liquid light host/custom switch contrast clamp + WB-03 stage bar */
+:is(.weg-modal, .weg-floating-menu).weg-ui-liquid.weg-theme-light:is([data-wbo-liquid-palette="host"], [data-wbo-liquid-palette="custom"]) {
+    --wbo-sw-track-on: color-mix(in srgb, var(--weg-liq-accent) 48%, #1a1e24);
+    --weg-track-on: var(--wbo-sw-track-on);
+}
+
+.weg-modal.weg-ui-liquid [data-weg-stage-bar] {
+    background: var(--weg-liq-header-bg) !important;
+    border-top-color: var(--weg-liq-hairline) !important;
 }

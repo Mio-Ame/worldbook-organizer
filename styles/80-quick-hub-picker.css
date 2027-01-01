@@ -985,3 +985,9 @@
     padding-left: 5px !important;
     padding-right: 5px !important;
 }
+
+/* R20 Wave B1-D (WB-01.4): Quick hub picker dropdown mode guard */
+[data-wbo-dropdown-mode="external"] .wbo-mp-popover .wbo-dd-dir-list,
+[data-wbo-dropdown-mode="pills"] .wbo-mp-popover .wbo-dd-dir-list {
+    display: none !important;
+}

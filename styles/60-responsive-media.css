@@ -1337,3 +1337,10 @@
 .wbo-mobile-trigger-overlay > * {
     display: none !important;
 }
+
+
+/* R20 Wave B1-D (WB-01.4): Mobile dropdown mode isolation */
+[data-wbo-dropdown-mode="pills"] .wbo-dd-group-backbar,
+[data-wbo-dropdown-mode="external"] .wbo-dd-group-backbar {
+    display: none !important;
+}

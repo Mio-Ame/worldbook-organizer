@@ -28,8 +28,6 @@
     --wbo-z-popover: 100100;
     --wbo-z-confirm: 100200;
     --wbo-z-toast: 100300;
-    --wbo-track-on: #2f7d6e;
-    --wbo-switch-thumb-on: #1c1e22;
     --wbo-fs-lg: 15px;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
@@ -91,10 +89,9 @@
     --wbo-on-fg: #18191c;
     --wbo-row-active-bg: rgba(220, 220, 216, 0.10);
     --wbo-row-active-bar: #cfcfc9;
-    --wbo-track-off: #484a52;
-    --wbo-track-on: #dcdcd8;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #1c1e22;
+    --wbo-sw-track-off: #484a52; --wbo-sw-track-on: #6b7078;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
     --wbo-check-border: #5A6478;
     --wbo-check-on: #7B8598;
     color-scheme: dark;
@@ -147,10 +144,9 @@
     --wbo-on-fg: #fcfcfb;
     --wbo-row-active-bg: rgba(44, 44, 46, 0.06);
     --wbo-row-active-bar: #2c2c2e;
-    --wbo-track-off: #7f8590;
-    --wbo-track-on: #5E6470;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #ffffff;
+    --wbo-sw-track-off: #7f8590; --wbo-sw-track-on: #5E6470;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
     --wbo-check-border: #AEB4BC;
     --wbo-check-on: #5E6470;
 }
@@ -175,10 +171,9 @@
     --wbo-on-fg: #ffffff;
     --wbo-row-active-bg: rgba(44, 122, 123, 0.10);
     --wbo-row-active-bar: #2c7a7b;
-    --wbo-track-off: #738594;
-    --wbo-track-on: #2c7a7b;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #ffffff;
+    --wbo-sw-track-off: #738594; --wbo-sw-track-on: #2c7a7b;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 :is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="ink"].wbo-theme-dark {
@@ -199,10 +194,9 @@
     --wbo-on-fg: #132226;
     --wbo-row-active-bg: rgba(86, 180, 176, 0.14);
     --wbo-row-active-bar: #56b4b0;
-    --wbo-track-off: #4a5568;
-    --wbo-track-on: #56b4b0;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #1c1e22;
+    --wbo-sw-track-off: #4a5568; --wbo-sw-track-on: #2f8a87;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 /* Palette 3: 暖笺琥珀 (soft ivory parchment + warm terracotta amber) */
@@ -225,10 +219,9 @@
     --wbo-on-fg: #ffffff;
     --wbo-row-active-bg: rgba(182, 102, 52, 0.09);
     --wbo-row-active-bar: #b66634;
-    --wbo-track-off: #8a7c6a;
-    --wbo-track-on: #b66634;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #ffffff;
+    --wbo-sw-track-off: #8a7c6a; --wbo-sw-track-on: #b66634;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 :is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="warm"].wbo-theme-dark {
@@ -249,10 +242,9 @@
     --wbo-on-fg: #231810;
     --wbo-row-active-bg: rgba(222, 147, 95, 0.13);
     --wbo-row-active-bar: #de935f;
-    --wbo-track-off: #544940;
-    --wbo-track-on: #de935f;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #1c1e22;
+    --wbo-sw-track-off: #544940; --wbo-sw-track-on: #b36a38;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 /* Palette 4: 雾粉紫烟 (misty rose-plum) */
@@ -275,10 +267,9 @@
     --wbo-on-fg: #ffffff;
     --wbo-row-active-bg: rgba(184, 92, 136, 0.09);
     --wbo-row-active-bar: #b85c88;
-    --wbo-track-off: #8f7a88;
-    --wbo-track-on: #b85c88;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #ffffff;
+    --wbo-sw-track-off: #8f7a88; --wbo-sw-track-on: #b85c88;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 :is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="sakura"].wbo-theme-dark {
@@ -299,10 +290,9 @@
     --wbo-on-fg: #24131c;
     --wbo-row-active-bg: rgba(220, 136, 176, 0.13);
     --wbo-row-active-bar: #dc88b0;
-    --wbo-track-off: #53485c;
-    --wbo-track-on: #dc88b0;
-    --wbo-switch-thumb-off: #ffffff;
-    --wbo-switch-thumb-on: #1c1e22;
+    --wbo-sw-track-off: #53485c; --wbo-sw-track-on: #b35c86;
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 /* Palette 5: 跟随酒馆 (clean native light/dark match to active SillyTavern SmartTheme tokens) */
@@ -325,16 +315,20 @@
     --wbo-on-fg: var(--wbo-fg);
     --wbo-row-active-bg: color-mix(in srgb, var(--wbo-fg) 8%, transparent);
     --wbo-row-active-bar: var(--wbo-accent);
-    --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 22%, transparent);
-    --wbo-track-on: var(--wbo-accent);
+    --wbo-sw-track-off: rgba(28, 32, 40, 0.54); --wbo-sw-track-on: color-mix(in srgb, var(--wbo-accent, #2f6f66) 48%, #1a1e24);
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off);
+    --wbo-track-on: var(--wbo-sw-track-on);
     --wbo-ctl-hover-bg: rgba(0, 0, 0, 0.06);
     --wbo-ctl-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 14%, rgba(0, 0, 0, 0.04));
     --wbo-ctl-btn-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 18%, rgba(0, 0, 0, 0.06));
     --wbo-ctl-active-border: color-mix(in srgb, var(--wbo-accent, #2f5e58) 62%, rgba(0, 0, 0, 0.34));
     --wbo-ctl-active-bar: var(--wbo-accent, #2f5e58);
-    --wbo-switch-on-bg: #2f6f66;
-    --wbo-switch-off-bg: rgba(0, 0, 0, 0.22);
-    --wbo-switch-thumb: #ffffff;
+    --wbo-switch-on-bg: var(--wbo-sw-track-on);
+    --wbo-switch-off-bg: var(--wbo-sw-track-off);
+    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
+    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
+    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 :is(.wbo-modal, .wbo-theme-scope)[data-wbo-palette="host"].wbo-theme-dark,
@@ -357,29 +351,32 @@
     --wbo-on-fg: var(--wbo-fg);
     --wbo-row-active-bg: color-mix(in srgb, var(--wbo-fg) 10%, transparent);
     --wbo-row-active-bar: var(--wbo-accent);
-    --wbo-track-off: color-mix(in srgb, var(--wbo-fg) 26%, transparent);
-    --wbo-track-on: var(--wbo-accent);
+    --wbo-sw-track-off: rgba(255, 255, 255, 0.24); --wbo-sw-track-on: color-mix(in srgb, var(--wbo-accent, #2f7d6e) 48%, #1a1e24);
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off);
+    --wbo-track-on: var(--wbo-sw-track-on);
     --wbo-ctl-hover-bg: rgba(255, 255, 255, 0.09);
     --wbo-ctl-active-bg: rgba(255, 255, 255, 0.14);
     --wbo-ctl-btn-active-bg: rgba(255, 255, 255, 0.22);
     --wbo-ctl-active-border: rgba(255, 255, 255, 0.58);
     --wbo-ctl-active-bar: rgba(255, 255, 255, 0.88);
-    --wbo-switch-on-bg: var(--wbo-track-on, var(--wbo-accent));
-    --wbo-switch-off-bg: rgba(255, 255, 255, 0.20);
-    --wbo-switch-thumb: #ffffff;
+    --wbo-switch-on-bg: var(--wbo-sw-track-on);
+    --wbo-switch-off-bg: var(--wbo-sw-track-off);
+    --wbo-switch-thumb-off: var(--wbo-sw-thumb-off);
+    --wbo-switch-thumb-on: var(--wbo-sw-thumb-on);
+    --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
-/* Shared surface-adaptive interactive & mini-switch tokens (safe on dark glass and light themes) */
-:root,
+/* Shared surface-adaptive interactive & switch tokens (scoped to theme roots; zero :root leak) */
 .wbo-theme-dark {
     --wbo-ctl-hover-bg: rgba(255, 255, 255, 0.09);
     --wbo-ctl-active-bg: rgba(255, 255, 255, 0.14);
     --wbo-ctl-btn-active-bg: rgba(255, 255, 255, 0.22);
     --wbo-ctl-active-border: rgba(255, 255, 255, 0.58);
     --wbo-ctl-active-bar: rgba(255, 255, 255, 0.88);
-    --wbo-switch-on-bg: var(--wbo-track-on, var(--wbo-accent, #6b6963));
-    --wbo-switch-off-bg: rgba(255, 255, 255, 0.20);
-    --wbo-switch-thumb: #ffffff;
+    --wbo-sw-track-off: rgba(255, 255, 255, 0.24); --wbo-sw-track-on: color-mix(in srgb, var(--wbo-accent, #2f7d6e) 48%, #1a1e24);
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 .wbo-theme-light {
@@ -388,9 +385,9 @@
     --wbo-ctl-btn-active-bg: color-mix(in srgb, var(--wbo-accent, #2f5e58) 18%, rgba(0, 0, 0, 0.06));
     --wbo-ctl-active-border: color-mix(in srgb, var(--wbo-accent, #2f5e58) 58%, rgba(0, 0, 0, 0.30));
     --wbo-ctl-active-bar: var(--wbo-accent, #2f5e58);
-    --wbo-switch-on-bg: var(--wbo-track-on, var(--wbo-accent, #6b6963));
-    --wbo-switch-off-bg: rgba(0, 0, 0, 0.22);
-    --wbo-switch-thumb: #ffffff;
+    --wbo-sw-track-off: rgba(28, 32, 40, 0.54); --wbo-sw-track-on: color-mix(in srgb, var(--wbo-accent, #2f6f66) 48%, #1a1e24);
+    --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
+    --wbo-track-off: var(--wbo-sw-track-off); --wbo-track-on: var(--wbo-sw-track-on); --wbo-switch-off-bg: var(--wbo-sw-track-off); --wbo-switch-on-bg: var(--wbo-sw-track-on); --wbo-switch-thumb-off: var(--wbo-sw-thumb-off); --wbo-switch-thumb-on: var(--wbo-sw-thumb-on); --wbo-switch-thumb: var(--wbo-sw-thumb-on);
 }
 
 /* Shared compact iOS-style mini toggle switch */
@@ -405,7 +402,7 @@
     padding: 2px;
     border: 0 !important;
     border-radius: 999px;
-    background: var(--wbo-switch-off-bg, rgba(128, 128, 128, 0.34)) !important;
+    background: var(--wbo-sw-track-off, #686e78) !important;
     box-sizing: border-box;
     transition: background-color 0.16s ease;
 }
@@ -416,7 +413,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: var(--wbo-switch-thumb-off, var(--wbo-switch-thumb, #ffffff)) !important;
+    background: var(--wbo-sw-thumb-off, #ffffff) !important;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
     transform: translateX(0);
     transition: transform 0.16s ease;
@@ -425,12 +422,12 @@
 [aria-checked="true"] > .wbo-mini-switch,
 .wbo-mini-switch.is-on,
 [aria-checked="true"] > .wbo-qe-switch-track {
-    background: var(--wbo-switch-on-bg, var(--wbo-track-on, var(--wbo-accent))) !important;
+    background: var(--wbo-sw-track-on, #2f7d6e) !important;
 }
 
 [aria-checked="true"] > .wbo-mini-switch::after,
 .wbo-mini-switch.is-on::after {
-    background: var(--wbo-switch-thumb-on, var(--wbo-switch-thumb, #ffffff)) !important;
+    background: var(--wbo-sw-thumb-on, #ffffff) !important;
     transform: translateX(14px);
 }
 
@@ -2061,7 +2058,7 @@
     width: 28px;
     height: 16px;
     border-radius: 999px;
-    background: var(--wbo-track-off);
+    background: var(--wbo-sw-track-off, #686e78);
     transition: background-color 0.15s ease;
     flex-shrink: 0;
 }
@@ -2074,17 +2071,17 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    background: var(--wbo-switch-thumb-off, var(--wbo-switch-thumb, #ffffff));
+    background: var(--wbo-sw-thumb-off, #ffffff);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .wbo-tool-switch input:checked + .wbo-switch-track {
-    background: var(--wbo-track-on);
+    background: var(--wbo-sw-track-on, #2f7d6e);
 }
 
 .wbo-tool-switch input:checked + .wbo-switch-track::after {
-    background: var(--wbo-switch-thumb-on, var(--wbo-switch-thumb, #ffffff));
+    background: var(--wbo-sw-thumb-on, #ffffff);
     transform: translateX(12px);
 }
 
@@ -2676,7 +2673,7 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
     max-height: calc(100vh - 32px);
 }
 
-/* WHY: Disable full-screen backdrop-filter on TauriTavern mobile WebViews ([data-tt-mobile-surface])
+/* WHY: Disable full-screen glass frosting on TauriTavern mobile WebViews ([data-tt-mobile-surface])
    because 3x DPR blurred IOSurfaces spike VRAM and can purge to blank white on iOS app resume. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     @media not (prefers-reduced-transparency: reduce) {
@@ -2917,11 +2914,16 @@ body.no-blur :is(
     padding: 0 !important;
     border-radius: var(--wbo-radius-pill, 999px) !important;
     border: 1px solid color-mix(in srgb, var(--wbo-border-strong, currentColor) 65%, transparent) !important;
-    background: var(--wbo-track-off, color-mix(in srgb, currentColor 20%, transparent)) !important;
+    background: var(--wbo-sw-track-off, #686e78) !important;
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14) !important;
     cursor: pointer !important;
     vertical-align: middle !important;
     transition: background-color 0.16s ease, border-color 0.16s ease !important;
+}
+
+:is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden])::before {
+    content: none !important;
+    display: none !important;
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden])::after {
@@ -2934,19 +2936,19 @@ body.no-blur :is(
     border-radius: 50% !important;
     -webkit-mask: none !important;
     mask: none !important;
-    background: var(--wbo-switch-thumb-on, #ffffff) !important;
+    background: var(--wbo-sw-thumb-off, #ffffff) !important;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.24) !important;
     transform: translate(0, -50%) scale(1) !important;
     transition: transform 0.16s ease, background-color 0.16s ease !important;
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden]):checked {
-    background: var(--wbo-track-on, var(--wbo-accent, #4f6ef7)) !important;
-    border-color: var(--wbo-track-on, var(--wbo-accent, #4f6ef7)) !important;
+    background: var(--wbo-sw-track-on, #2f7d6e) !important;
+    border-color: var(--wbo-sw-track-on, #2f7d6e) !important;
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden]):checked::after {
-    background: var(--wbo-switch-thumb-on, #ffffff) !important;
+    background: var(--wbo-sw-thumb-on, #ffffff) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28) !important;
     transform: translate(14px, -50%) scale(1) !important;
 }
@@ -6454,4 +6456,22 @@ body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
         backdrop-filter: none !important;
         background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-bg))) !important;
     }
+}
+
+/* ==========================================================================
+   R20 Wave B1-D (WB-01.4): Dropdown mode isolation via data-wbo-dropdown-mode
+   ========================================================================== */
+[data-wbo-dropdown-mode="pills"] .wbo-ext-group-trigger,
+[data-wbo-dropdown-mode="pills"] .wbo-dd-dir-list,
+[data-wbo-dropdown-mode="pills"] .wbo-dd-group-backbar {
+    display: none !important;
+}
+
+[data-wbo-dropdown-mode="external"] .wbo-dd-dir-list,
+[data-wbo-dropdown-mode="external"] .wbo-dd-group-backbar {
+    display: none !important;
+}
+
+[data-wbo-dropdown-mode="drilldown"] .wbo-ext-group-trigger {
+    display: none !important;
 }

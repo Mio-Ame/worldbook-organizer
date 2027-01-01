@@ -229,3 +229,22 @@
         padding: 8px 14px max(10px, env(safe-area-inset-bottom, 0px)) !important;
     }
 }
+
+/* R20 Wave B1-D (WB-04 / WB-06): Split compare editor unified footer */
+.wbo-split-editor [data-wbo-editor-footer] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.wbo-split-editor [data-wbo-editor-footer] [data-editor-back] {
+    flex: 0 0 auto;
+}
+
+.wbo-split-editor [data-wbo-editor-footer] [data-editor-save] {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+}

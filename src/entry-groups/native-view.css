@@ -173,8 +173,8 @@
 }
 
 .weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track {
-    background-color: var(--wbo-switch-on-bg, var(--weg-accent));
-    border-color: color-mix(in srgb, var(--wbo-switch-on-bg, var(--weg-accent)) 82%, transparent);
+    background-color: var(--wbo-sw-track-on, var(--wbo-switch-on-bg, var(--weg-accent)));
+    border-color: color-mix(in srgb, var(--wbo-sw-track-on, var(--wbo-switch-on-bg, var(--weg-accent))) 82%, transparent);
     box-shadow: none;
 }
 
@@ -188,8 +188,8 @@
 }
 
 #weg-native-group-enabled[aria-checked="true"] .weg-native-entry-track {
-    border-color: color-mix(in srgb, var(--wbo-switch-on-bg, var(--weg-accent)) 82%, transparent);
-    background: var(--wbo-switch-on-bg, var(--weg-accent));
+    border-color: color-mix(in srgb, var(--wbo-sw-track-on, var(--wbo-switch-on-bg, var(--weg-accent))) 82%, transparent);
+    background: var(--wbo-sw-track-on, var(--wbo-switch-on-bg, var(--weg-accent)));
 }
 
 #weg-native-group-enabled[aria-checked="true"] .weg-native-entry-track > span {

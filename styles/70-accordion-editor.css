@@ -1454,3 +1454,44 @@
         font-size: var(--wbo-reading-mono-size, clamp(12.5px, calc(var(--mainFontSize, 14px) - 0.5px), 16.5px));
     }
 }
+
+/* ==========================================================================
+   R20 Wave B1-D (WB-04 / WB-06): Unified editor footer & syntax pulse
+   ========================================================================== */
+[data-wbo-editor-footer] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--wbo-border);
+    background: var(--wbo-bg-elevated);
+}
+
+[data-wbo-editor-footer] [data-editor-back] {
+    flex: 0 0 auto;
+}
+
+[data-wbo-editor-footer] [data-editor-save] {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+}
+
+@keyframes wboSyntaxPulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wbo-accent, #2f7d6e) 42%, transparent); }
+    65% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--wbo-accent, #2f7d6e) 0%, transparent); }
+    100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.is-wbo-syntax-pulse {
+    animation: wboSyntaxPulse 0.85s ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .is-wbo-syntax-pulse {
+        animation: none !important;
+        outline: 2px solid var(--wbo-accent, #2f7d6e);
+        outline-offset: 1px;
+    }
+}

@@ -32,7 +32,7 @@ test('R17 D-3: paper palette decouples switch & checkbox fill from pure black (D
     );
     assert.match(
         liquidCss,
-        /--wbo-track-on:\s*var\(--wbo-liquid-track-on,\s*var\(--wbo-liquid-accent\)\);/
+        /--wbo-sw-track-on:\s*var\(--wbo-liquid-track-on,\s*var\(--wbo-liquid-accent\)\);/
     );
     assert.match(
         wegLiquidCss,
@@ -40,7 +40,7 @@ test('R17 D-3: paper palette decouples switch & checkbox fill from pure black (D
     );
     assert.match(
         wegLiquidCss,
-        /\.weg-modal\.weg-ui-liquid\s+\.weg-switch\.is-on\s*\{[\s\S]*?background:\s*var\(--weg-track-on,\s*var\(--weg-liq-accent\)\)\s*!important;/
+        /\.weg-modal\.weg-ui-liquid\s+\.weg-switch\.is-on\s*\{[\s\S]*?background:\s*var\(--wbo-sw-track-on,\s*var\(--weg-track-on,\s*var\(--weg-liq-accent\)\)\)\s*!important;/
     );
 });
 
