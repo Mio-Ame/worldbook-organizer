@@ -830,10 +830,10 @@ try {
     const gate7f = await cdp.evalFn(() => {
         const poll = document.createElement('style');
         poll.id = 'host-light-btn-theme';
-        poll.textContent = 'button, .menu_button { background: rgb(255, 240, 245); border: 1px solid rgb(210, 160, 175); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); color: rgb(40, 40, 40); }';
+        poll.textContent = 'button, .menu_button { background: rgb(255, 240, 245); border: 1px solid rgb(210, 160, 175); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); color: rgb(40, 40, 40); backdrop-filter: blur(8px); }';
         document.head.append(poll);
         document.body.innerHTML = `
-            <div class="wbo-mobile-trigger-host" style="position:relative; width:240px; height:34px;">
+            <div class="wbo-mobile-trigger-host" style="position:relative; width:240px; height:40px;">
                 <span class="select2-selection__rendered">当前世界书名</span>
                 <button type="button" id="ov-btn" class="menu_button wbo-mobile-editor-trigger wbo-mobile-trigger-overlay">
                     <span id="ov-txt" class="wbo-mobile-trigger-text">覆盖文本</span>
@@ -848,6 +848,8 @@ try {
             borderColor: cs.borderTopColor,
             boxShadow: cs.boxShadow,
             color: cs.color,
+            height: cs.height,
+            backdropFilter: cs.backdropFilter,
             txtDisplay: getComputedStyle(document.getElementById('ov-txt')).display,
             chevDisplay: getComputedStyle(document.getElementById('ov-chev')).display,
         };
@@ -858,6 +860,8 @@ try {
     assert.equal(gate7f.borderColor, 'rgba(0, 0, 0, 0)', `[Gate 7f] overlay border-color must be transparent, got ${gate7f.borderColor}`);
     assert.equal(gate7f.boxShadow, 'none', `[Gate 7f] overlay box-shadow must be none, got ${gate7f.boxShadow}`);
     assert.equal(gate7f.color, 'rgba(0, 0, 0, 0)', `[Gate 7f] overlay color must be transparent, got ${gate7f.color}`);
+    assert.equal(gate7f.height, '40px', `[Gate 7f] overlay height in 40px host must equal 40px (not clamped to 34px), got ${gate7f.height}`);
+    assert.equal(gate7f.backdropFilter, 'none', `[Gate 7f] overlay backdrop-filter must be none, got ${gate7f.backdropFilter}`);
     assert.equal(gate7f.txtDisplay, 'none', `[Gate 7f] overlay child text display must be none, got ${gate7f.txtDisplay}`);
     assert.equal(gate7f.chevDisplay, 'none', `[Gate 7f] overlay child chevron display must be none, got ${gate7f.chevDisplay}`);
 
