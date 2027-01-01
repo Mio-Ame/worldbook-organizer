@@ -48,3 +48,14 @@ export const OPTIONAL_STYLE_SHEETS = Object.freeze([
 ]);
 export const FIRST_FRAME_STYLE_SHEETS = Object.freeze(STYLE_SHEETS.filter(path =>
     !OPTIONAL_STYLE_SHEETS.includes(path) && !/^styles\/3[01]-/.test(path)));
+
+// Feature sets are subsets of the original global cascade, never local ranks.
+const [shared, dedup, ai, contrast, dedupLayout, compare, differences] = WORKBENCH_STYLE_SHEETS;
+export const WORKBENCH_FEATURE_ASSETS = Object.freeze({
+    favoritePicker: Object.freeze([shared, contrast]),
+    favorites: Object.freeze([shared, contrast]),
+    stitch: Object.freeze([shared, contrast]),
+    dedup: Object.freeze([shared, dedup, contrast, dedupLayout]),
+    compare: Object.freeze([shared, contrast, compare, differences]),
+    ai: Object.freeze([shared, ai, contrast]),
+});

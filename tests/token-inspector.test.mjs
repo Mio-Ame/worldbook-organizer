@@ -550,10 +550,13 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
 
         // Collapse & re-expand reuses in-memory per-modal cache (no second fetch)
         entryExpandBtn.click();
-        assert.equal(previewEl.hidden, true);
+        assert.equal(previewEl.isConnected, false, 'collapsed previews release their DOM');
+        assert.equal(entryExpandBtn.closest('[data-tok-entry-row]').querySelector('[data-tok-entry-preview]'), null);
         entryExpandBtn.click();
         await new Promise((r) => setTimeout(r, 10));
-        assert.equal(previewEl.hidden, false);
+        const reopenedPreview = entryExpandBtn.closest('[data-tok-entry-row]').querySelector('[data-tok-entry-preview]');
+        assert.ok(reopenedPreview && reopenedPreview !== previewEl && !reopenedPreview.hidden);
+        assert.match(reopenedPreview.textContent, /abcdefghij/);
         assert.equal(getCounts.全局书, readsBeforePreview + 1, 're-expanding same entry reuses ephemeral cache');
 
         const entryToggle = [...modal.querySelectorAll('[data-tok-entry-toggle]')].find(

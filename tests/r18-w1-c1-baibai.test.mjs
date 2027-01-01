@@ -40,7 +40,7 @@ test('C-1 Path B: select2:opening is intercepted with ev.preventDefault() at win
     // 1. Window-level select2:opening guard
     assert.match(
         nfSrc,
-        /if \(ev\?\.target\?\.id === 'world_editor_select'\)\s*\{\s*if \(isNativeMobileSelectMode\(\) && _mobileEditorTrigger\?\.isConnected\)\s*\{\s*ev\.preventDefault\?\.\(\);\s*return;\s*\}/,
+        /if \(ev\?\.target\?\.id === 'world_editor_select'\)\s*\{\s*if \(editorCompatibilityYield\(_latestSettings, ev.target\)\) return;\s*if \(isNativeMobileSelectMode\(\) && _mobileEditorTrigger\?\.isConnected\)\s*\{\s*ev\.preventDefault\?\.\(\);\s*return;\s*\}/,
         'window-level select2:opening handler must preventDefault in mobile Path B overlay',
     );
 

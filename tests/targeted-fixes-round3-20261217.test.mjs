@@ -39,15 +39,16 @@ test('filter bar disposers and lifecycle cleanup hooks are wired across dropdown
 
 test('restoreBorrowedPopover restores the list host, removes the search panel, and releases disposers', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
-    const { restoreBorrowedPopover } = await import('../src/native-filter/enhanced-observer-utils.js');
+    const { restoreBorrowedPopover, hideBorrowedDisplay } = await import('../src/native-filter/enhanced-observer-utils.js');
     try {
         const container = dom.doc.createElement('div');
         container.className = 'gr-container-enhanced';
         dom.doc.body.appendChild(container);
         const listHost = dom.doc.createElement('div');
         listHost.className = 'gr-options-container';
-        listHost.style.display = 'none';
+        listHost.style.display = 'flex';
         container.appendChild(listHost);
+        hideBorrowedDisplay(listHost, container);
         const panel = dom.doc.createElement('div');
         panel.className = 'wbo-enhanced-search-panel is-in-flow';
         container.appendChild(panel);
@@ -76,7 +77,7 @@ test('restoreBorrowedPopover restores the list host, removes the search panel, a
         assert.equal(container._wboPresetFilterBarDispose, undefined);
         assert.equal(container._wboDisposeGlobalSync, undefined);
         assert.equal(container._wboOnPinChanged, undefined);
-        assert.equal(listHost.style.getPropertyValue('display'), '', 'hidden listHost display is restored');
+        assert.equal(listHost.style.getPropertyValue('display'), 'flex', 'original borrowed listHost display is restored');
         assert.equal(panel.isConnected, false, 'residual search panel node is removed');
         assert.equal(container.classList.contains('wbo-enhanced-searching'), false);
     } finally {
@@ -93,7 +94,7 @@ test('enhanced search panel cleanup and fallback mount classes are guarded', () 
     assert.match(enhancedPopover, /if \(viewport\?\.addEventListener\) \{\s*listenPanel\(viewport, 'resize', (?:schedulePositionEnhancedSearchPanel|positionEnhancedSearchPanel)\);\s*listenPanel\(viewport, 'scroll', (?:schedulePositionEnhancedSearchPanel|positionEnhancedSearchPanel)\);/);
     assert.match(enhancedPopover, /containerEl\._wboRemoveSearchPanel = removeEnhancedSearchPanel/);
     assert.match(enhancedObserver, /container\._wboRemoveSearchPanel\?\.\(\)/);
-    assert.match(enhancedObserver, /searchPanelHost\.style\.removeProperty\('display'\)/);
+    assert.match(enhancedObserver, /restoreBorrowedDisplay\(searchPanelHost\)/);
 });
 
 test('narrow-screen and iOS backdrop CSS compatibility patches are scoped correctly', () => {

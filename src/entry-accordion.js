@@ -2067,7 +2067,7 @@ export function mountEntryAccordion(
     window.addEventListener('wbo:favorites-changed', onFavoritesChanged);
 
     const openAccFavGroupPicker = async (anchorBtn, favId) => {
-        await loadWorkbenchStyles();
+        if (!await loadWorkbenchStyles('favoritePicker')) return;
         if (destroyed || !anchorBtn.isConnected || anchorBtn.getAttribute('aria-pressed') !== 'true') return;
         closeAccFavPopover();
         const pop = document.createElement('div');

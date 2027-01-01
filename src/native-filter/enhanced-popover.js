@@ -43,6 +43,11 @@ import {
     listenOnBorrowed,
     markIfPersistentPopover,
     rememberBorrowedLayout,
+    registerBorrowedNode,
+    restoreBorrowedPopover,
+    hideBorrowedDisplay,
+    restoreBorrowedDisplay,
+    pruneBorrowedNodes,
     scheduleEnhancedRaf,
 } from './enhanced-observer-utils.js';
 import {
@@ -94,6 +99,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
     _diag.lastRenderPath = 'enhanced-script';
     if (!containerEl || !containerEl.isConnected) return;
     if (containerEl.dataset.wboEnhancing === '1') return;
+    pruneBorrowedNodes(containerEl);
+    registerBorrowedNode(containerEl, containerEl);
 
     markIfPersistentPopover(containerEl);
     ensureEnhancedContainerObserver(containerEl);
@@ -101,6 +108,11 @@ export function enhanceCustomDropdownPopover(containerEl) {
     let observedHost = null;
     try {
     const detectedRole = detectEnhancedPopoverRole(containerEl);
+    if (detectedRole === 'editor' && _latestSettings?.cfmCompatMode === true
+        && document.getElementById('world_editor_select')?.closest('#world_popup')?.querySelector('[data-nf-type="worldinfo"].menu_button')) {
+        restoreBorrowedPopover(containerEl);
+        return;
+    }
     syncEnhancedHostTheme(containerEl, Boolean(detectedRole));
     containerEl._wboReleaseResultsSurface?.refresh();
     containerEl.querySelectorAll('.wbo-enhanced-sticky').forEach(toolbar => paintDropdownToolbarSurface(containerEl, toolbar));
@@ -174,6 +186,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
     const optionsHost = existingSec?.parentElement || optionNodes[0].parentElement;
     if (!(optionsHost instanceof HTMLElement)) return;
     observedHost = optionsHost;
+    registerBorrowedNode(optionsHost, containerEl);
+    for (const row of optionNodes) registerBorrowedNode(row, containerEl);
     rememberBorrowedLayout(optionsHost);
     const useEnhancedStyle = optionsHost.classList.contains('gr-options-container');
     if (useEnhancedStyle) {
@@ -703,6 +717,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         containerEl.insertBefore(searchInput, containerEl.firstChild);
     }
     const filterGlobalSearch = isGlobalPopover && searchInput instanceof HTMLInputElement;
+    if (searchInput instanceof HTMLElement) registerBorrowedNode(searchInput, containerEl);
     if (filterGlobalSearch && searchInput.dataset.wboExplicitSearch !== '1') {
         searchInput.dataset.wboExplicitSearch = '1';
         let deliberate = false;
@@ -1254,7 +1269,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             panel.remove();
         }
         const listHost = containerEl._wboSearchPanelListHost;
-        if (listHost instanceof HTMLElement) listHost.style.removeProperty('display');
+        if (listHost instanceof HTMLElement) restoreBorrowedDisplay(listHost);
         containerEl._wboSearchPanelListHost = null;
         containerEl._wboSearchPanel = null;
         containerEl._wboSearchPanelMount = null;
@@ -1423,7 +1438,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         if (listParent) {
             panel.classList.add('is-in-flow');
             listParent.insertBefore(panel, listHost);
-            listHost.style.display = 'none';
+            hideBorrowedDisplay(listHost, containerEl);
             containerEl._wboSearchPanelListHost = listHost;
             pushDiagTrace('enh-panel:mount=in-flow');
         } else {
@@ -1779,6 +1794,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
     // Listen on BOTH optionsHost and discovered scrollHost (and containerEl) in case popover layout settles lazily
     const scrollTargets = new Set([optionsHost, popoverScrollHost, containerEl]);
     for (const st of scrollTargets) {
+        registerBorrowedNode(st, containerEl);
         if (st.dataset.wboScrollBound === '1') continue;
         st.dataset.wboScrollBound = '1';
         listenOnBorrowed(st, 'scroll', () => {
@@ -1807,6 +1823,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         }, { passive: true });
     }
 
+    if (searchInput instanceof HTMLInputElement) registerBorrowedNode(searchInput, containerEl);
     if (searchInput instanceof HTMLInputElement && searchInput.dataset.wboPopSearchBound !== '1') {
         searchInput.dataset.wboPopSearchBound = '1';
         const syncSearch = () => {

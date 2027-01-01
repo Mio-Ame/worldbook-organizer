@@ -219,6 +219,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeCharToggleBtn: true,
     mobileDropdownWidthMode: 'full', // 'full' | 'right' | 'center'
     nativeCharTogglePosition: 'topbar', // 'topbar' | 'editor' | 'hidden'
+    autoCollapseLargeGroups: true,
+    cfmCompatMode: false,
     nativeQuickActionsMode: 'split', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
@@ -506,6 +508,8 @@ export function normalizeSettings(raw) {
     merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     merged.nativeDropdownEnhanceEnabled = merged.nativeDropdownEnhanceEnabled !== false;
+    merged.autoCollapseLargeGroups = merged.autoCollapseLargeGroups !== false;
+    merged.cfmCompatMode = merged.cfmCompatMode === true;
     if (!['inline', 'external', 'drilldown', 'native'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
     }

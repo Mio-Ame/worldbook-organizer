@@ -41,12 +41,12 @@ import { normalizeTextareaNewlines } from './textarea-selection.js';
 import { middleNameHtml } from './middle-name.js';
 import { wboIcon } from './icons.js';
 import { createDiffBaseline, createDiffWarnings, renderDiffEntryPicker, selectedTextWithin } from './diff-editor-controls.js';
-import { loadWorkbenchStyles } from './workbench-styles.js';
+import { loadWorkbenchStyles, workbenchStylesReady } from './workbench-styles.js';
 import { compareEntryDrafts, createDraftFromEntry } from './stitch-entry-differences.js';
 import { renderAdditionalEntryDifferences, renderEntryDifferenceSummary } from './stitch-difference-view.js';
 import { createStitchDiffMobileEditor } from './stitch-diff-mobile-editor.js';
 
-await loadWorkbenchStyles();
+await loadWorkbenchStyles('compare');
 
 const LIVE_DIFF_DELAY_MS = 140;
 
@@ -1783,7 +1783,10 @@ export function mountEntryCompareDiffView(root, {
 }
 
 export function openEntryCompareDiffModal(opts = {}) {
-    void loadWorkbenchStyles();
+    if (!workbenchStylesReady('compare')) {
+        void loadWorkbenchStyles('compare').then(ok => { if (ok) openEntryCompareDiffModal(...arguments); });
+        return null;
+    }
     const cleanPairs = Array.isArray(opts.pairs) ? opts.pairs.filter((p) => p && (p.left || p.right)) : [];
     if (cleanPairs.length === 0) {
         showToast('info', '没有可供对比的条目');

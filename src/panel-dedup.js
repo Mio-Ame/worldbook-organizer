@@ -77,10 +77,10 @@ import {
     settleDedupBookRebindings,
 } from './dedup-card-safety.js';
 import { openWorldbookStitchModal } from './workbench-entry.js';
-import { loadWorkbenchStyles } from './workbench-styles.js';
+import { loadWorkbenchStyles, workbenchStylesReady } from './workbench-styles.js';
 import { wboIcon } from './icons.js';
 
-await loadWorkbenchStyles();
+await loadWorkbenchStyles('dedup');
 
 const SIMILARITY_THRESHOLDS = [0.5, 0.6, 0.75, 0.9];
 const DEDUP_SESSION_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -285,7 +285,10 @@ export function openWorldbookDedupModal({
         bringOverlayToFront(_activeDedupHandle.overlay);
         return _activeDedupHandle;
     }
-    void loadWorkbenchStyles();
+    if (!workbenchStylesReady('dedup')) {
+        void loadWorkbenchStyles('dedup').then(ok => { if (ok) openWorldbookDedupModal(...arguments); });
+        return null;
+    }
     const allWorldNames = () => [...getWorldNames()].sort(compareZhCn);
     let handle = null;
     const pendingRefreshBooks = new Set();

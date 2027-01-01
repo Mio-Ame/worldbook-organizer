@@ -140,33 +140,47 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         entry.row.remove();
     }
 
-    const observer = new MutationObserver(records => {
-        if (document.hidden) return;
-        for (const [dialog, entry] of mounted) {
+    const candidates = new Map();
+    const review = dialog => {
+        const entry = mounted.get(dialog);
+        if (entry) {
             if (!dialog.isConnected || !entry.row.isConnected || (entry.wasOpen && !dialog.open)) detach(dialog, entry);
             else if (!entry.wasOpen && dialog.open) {
                 entry.wasOpen = true;
                 resetReplaceMenu();
             }
         }
-        const candidates = new Set();
-        for (const record of records) {
-            if (record.target instanceof Element && record.target.closest('#chat')) continue;
-            if (record.target instanceof Element && record.target.closest('.wbo-modal, .wbo-modal-overlay')) continue;
-            const enclosing = record.target.parentElement?.closest(openDialogSelector);
-            if (enclosing) candidates.add(enclosing);
-            if (record.target.matches?.(openDialogSelector)) candidates.add(record.target);
-            for (const node of record.addedNodes) {
-                if (node.matches?.(openDialogSelector)) candidates.add(node);
-                node.querySelectorAll?.(openDialogSelector).forEach(dialog => candidates.add(dialog));
-            }
+        if (dialog.isConnected) attach(dialog);
+    };
+    const watch = dialog => {
+        if (!dialog.isConnected || candidates.has(dialog)) return;
+        // Only the dialog, not the chat subtree, can affect these controls.
+        const observer = new MutationObserver(() => review(dialog));
+        observer.observe(dialog, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-i18n'] });
+        candidates.set(dialog, observer);
+        dialog.addEventListener('close', () => review(dialog), { signal });
+        review(dialog);
+    };
+    const scanAdded = node => {
+        if (node.matches?.(openDialogSelector)) watch(node);
+        node.querySelectorAll?.(openDialogSelector).forEach(watch);
+    };
+    const observer = new MutationObserver(records => {
+        for (const [dialog, watcher] of candidates) {
+            if (dialog.isConnected) continue;
+            watcher.disconnect();
+            candidates.delete(dialog);
+            const entry = mounted.get(dialog);
+            if (entry) detach(dialog, entry);
         }
-        for (const dialog of candidates) attach(dialog);
+        for (const record of records) for (const node of record.addedNodes) scanAdded(node);
     });
-    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-i18n'] });
-    document.querySelectorAll(openDialogSelector).forEach(attach);
+    observer.observe(document.body, { childList: true });
+    document.querySelectorAll(openDialogSelector).forEach(watch);
     signal.addEventListener('abort', () => {
         observer.disconnect();
+        for (const watcher of candidates.values()) watcher.disconnect();
+        candidates.clear();
         for (const [dialog, entry] of mounted) detach(dialog, entry);
     }, { once: true });
 }

@@ -1,36 +1,83 @@
-import { STYLE_ASSET_VERSION, WORKBENCH_STYLE_SHEETS } from './style-manifest.js';
+import { STYLE_ASSET_VERSION, WORKBENCH_STYLE_SHEETS, WORKBENCH_FEATURE_ASSETS } from './style-manifest.js';
 import { insertWboStylesheet } from './style-loader.js';
 
-let ready;
-/** @type {HTMLLinkElement[]} */
-let loadedLinks = [];
+const byDocument = new WeakMap();
+const requestsByDocument = new WeakMap();
+function pathsFor(feature) {
+    return feature === undefined ? WORKBENCH_STYLE_SHEETS : WORKBENCH_FEATURE_ASSETS[feature];
+}
+function recordsFor(doc) {
+    let records = byDocument.get(doc);
+    if (!records) { records = new Map(); byDocument.set(doc, records); }
+    return records;
+}
+function nonvisual(doc) {
+    return !doc?.head || import.meta.url.startsWith('file:');
+}
+export function workbenchStylesReady(feature, doc = globalThis.document) {
+    const paths = pathsFor(feature);
+    if (!paths) return false;
+    if (nonvisual(doc)) return true;
+    const records = recordsFor(doc);
+    return paths.every(path => {
+        const r = records.get(path);
+        return r?.loaded && r.link.isConnected !== false;
+    });
+}
 
-export function loadWorkbenchStyles() {
-    if (!globalThis.document?.head || import.meta.url.startsWith('file:')) return;
-    if (ready && loadedLinks.length > 0 && loadedLinks.some((link) => link.isConnected === false)) {
-        ready = null;
-        loadedLinks = [];
-    }
-    // WHY: Await all lazy sheets before measuring; startup and manager must load none.
-    ready ??= (() => {
-        const links = [];
-        loadedLinks = links;
-        return Promise.all(WORKBENCH_STYLE_SHEETS.map((path, index) => new Promise((resolve) => {
-            const link = document.createElement('link');
-            links.push(link);
-            link.rel = 'stylesheet';
-            link.href = new URL('../' + path + '?v=' + STYLE_ASSET_VERSION, import.meta.url).href;
-            link.dataset.wboWorkbenchStyle = '';
-            link.addEventListener('load', () => resolve(true), { once: true });
-            link.addEventListener('error', () => resolve(false), { once: true });
-            insertWboStylesheet(document.head, link, 'workbench', index);
-        }))).then((loaded) => {
-            if (loaded.every(Boolean)) return;
-            // Retry the group together after an asset failure, without duplicating successful links.
-            for (const link of links) link.remove();
-            loadedLinks = [];
-            ready = null;
+export function loadWorkbenchStyles(feature, doc = globalThis.document) {
+    const paths = pathsFor(feature);
+    if (!paths) return Promise.resolve(false);
+    if (nonvisual(doc)) return Promise.resolve(true);
+    const records = recordsFor(doc);
+    let requests = requestsByDocument.get(doc);
+    if (!requests) requestsByDocument.set(doc, requests = new Map());
+    const existing = requests.get(feature);
+    if (existing && paths.every(path => records.get(path)?.link.isConnected !== false && records.has(path) && !records.get(path).failed)) return existing;
+    const load = path => {
+        const prior = records.get(path);
+        if (prior && !prior.failed && prior.link.isConnected !== false) { if (feature !== undefined) prior.featureOwned = true; return prior.promise; }
+        if (prior?.failed) prior.link.remove?.();
+        const link = doc.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = new URL('../' + path + '?v=' + STYLE_ASSET_VERSION, import.meta.url).href;
+        link.dataset.wboWorkbenchStyle = '';
+        const record = { link, loaded: false, promise: null, featureOwned: feature !== undefined };
+        record.promise = new Promise(resolve => {
+            const done = ok => {
+                link.removeEventListener?.('load', success);
+                link.removeEventListener?.('error', fail);
+                record.loaded = ok;
+                if (!ok) record.failed = true;
+                resolve(ok);
+            };
+            const success = () => done(true);
+            const fail = () => done(false);
+            link.addEventListener('load', success, { once: true });
+            link.addEventListener('error', fail, { once: true });
         });
-    })();
-    return ready;
+        records.set(path, record);
+        insertWboStylesheet(doc.head, link, 'workbench', WORKBENCH_STYLE_SHEETS.indexOf(path));
+        return record.promise;
+    };
+    const pending = feature === undefined ? WORKBENCH_STYLE_SHEETS.map(load) : paths.map(load);
+    const promise = Promise.all(pending).then(results => {
+        const ok = results.every(Boolean);
+        if (!ok) {
+            for (const path of paths) {
+                const record = records.get(path);
+                if (record?.failed) { record.link.remove(); records.delete(path); }
+            }
+            if (requests.get(feature) === promise) requests.delete(feature);
+            // Legacy all-workbench callers retain group rollback. Never drop a stylesheet owned
+            // by another feature; explicit callers retry just the missing path.
+            if (feature === undefined) for (const path of paths) {
+                const record = records.get(path);
+                if (record && !record.featureOwned) { record.link.remove(); records.delete(path); }
+            }
+        }
+        return ok;
+    });
+    requests.set(feature, promise);
+    return promise;
 }

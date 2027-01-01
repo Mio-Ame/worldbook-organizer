@@ -55,6 +55,7 @@ export function createManagerList(panel, {
     let batchSelectionSyncFrame = 0;
     const groupRows = new Map();
     const searchCollapsed = new Set();
+    const minimizedGroups = new Map();
     let foldSignature;
     function foldKey(settings) {
         return JSON.stringify([settings.charGroupCollapsed, settings.currentCharGroupCollapsed,
@@ -64,6 +65,7 @@ export function createManagerList(panel, {
     function clearGroupRows() {
         groupRows.clear();
         searchCollapsed.clear();
+        minimizedGroups.clear();
         foldSignature = undefined;
         cachedEmbeddedMatches = null;
     }
@@ -88,10 +90,28 @@ export function createManagerList(panel, {
             controller.setEntryGroupingAction?.(available ? () => openEntryGroupsForBook(bookName) : null);
         }
         if (!available) document.querySelector('.wbo-book-more-popover [data-more-act="entry-groups"]')?.remove();
-        if (_callbacks?.getState?.()?.settings?.managerBookShortcut === 'entry-groups') {
-            document.querySelectorAll('.wbo-book-shortcut[data-book-shortcut="entry-groups"]').forEach((button) => {
-                button.hidden = !available;
-            });
+        const settings = _callbacks?.getState?.()?.settings;
+        const shortcuts = settings?.managerBookShortcuts?.length ? settings.managerBookShortcuts : [settings?.managerBookShortcut];
+        const showShortcut = available && shortcuts.includes('entry-groups');
+        const list = document.getElementById('wbo-mgr-groups-list');
+        // Availability can change after the unchanged manager revision has rendered.
+        // Patch just this button; don't rebuild list DOM or disturb a dirty preview.
+        for (const actions of list?.querySelectorAll('.wbo-book-actions') || []) {
+            const existing = actions.querySelector('[data-book-shortcut="entry-groups"]');
+            if (!showShortcut) { existing?.remove(); continue; }
+            if (existing) continue;
+            const { label, icon } = MANAGER_BOOK_SHORTCUTS['entry-groups'];
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'wbo-icon-btn wbo-book-shortcut';
+            button.dataset.action = 'book-shortcut';
+            button.dataset.bookShortcut = 'entry-groups';
+            button.title = label;
+            button.setAttribute('aria-label', label);
+            button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
+            const index = shortcuts.indexOf('entry-groups');
+            const next = [...actions.querySelectorAll('[data-book-shortcut]')].find(item => shortcuts.indexOf(item.dataset.bookShortcut) > index);
+            actions.insertBefore(button, next || actions.querySelector('[data-action="delete-single-book"]'));
         }
     }
 
@@ -230,12 +250,12 @@ export function createManagerList(panel, {
         const shortcutHtml = shortcutList.map((act) => {
             const meta = MANAGER_BOOK_SHORTCUTS[act];
             const isGlob = act === 'toggle-global';
-            if (isGlob && book.isInCharGroup) return '';
+            if ((isGlob && book.isInCharGroup) || (act === 'entry-groups' && !isEntryGroupingAvailable())) return '';
             const lbl = isGlob ? (isActive ? '取消全局激活' : '设为全局激活') : meta.label;
             const pressed = isGlob ? ` aria-pressed="${isActive}"` : '';
             const cls = isGlob ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
             const content = isGlob ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${meta.icon}" aria-hidden="true"></i>`;
-            return `<button type="button" class="${cls} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${act}" title="${esc(lbl)}" aria-label="${esc(lbl)}"${pressed}${act === 'entry-groups' && !isEntryGroupingAvailable() ? ' hidden' : ''}>${content}</button>`;
+            return `<button type="button" class="${cls} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${act}" title="${esc(lbl)}" aria-label="${esc(lbl)}"${pressed}>${content}</button>`;
         }).join('');
 
         return `
@@ -244,18 +264,14 @@ export function createManagerList(panel, {
                 <span class="wbo-drag-handle" title="拖动调序或移动已勾选项"><i class="fa-solid fa-grip-vertical"></i></span>
                 <div role="button" tabindex="0" class="wbo-book-main" data-action="toggle-book-preview" title="点击展开条目列表，多选时勾选或取消勾选">
                     <i class="fa-solid fa-chevron-right wbo-book-chev"></i>
-                    <span class="wbo-book-text-col">
-                        <span class="wbo-book-title-line">
-                            <span class="wbo-book-title">${esc(book.primaryTitle)}</span>
-                            ${subHtml}
-                            ${editingBadgeHtml}
-                            ${localSameNameTag}
-                            ${extraTag}
-                            ${ownerHint}
-                            ${personaHint}
-                        </span>
-                        ${noteHtml}
-                    </span>
+                    ${!noteHtml && !subHtml && !editingBadgeHtml && !localSameNameTag && !extraTag && !ownerHint && !personaHint
+                        ? `<span class="wbo-book-text-col wbo-book-title-line" style="flex-direction:row"><span class="wbo-book-title">${esc(book.primaryTitle)}</span></span>`
+                        : `<span class="wbo-book-text-col">
+                            <span class="wbo-book-title-line">
+                                <span class="wbo-book-title">${esc(book.primaryTitle)}</span>
+                                ${subHtml}${editingBadgeHtml}${localSameNameTag}${extraTag}${ownerHint}${personaHint}
+                            </span>${noteHtml}
+                        </span>`}
                 </div>
                 <div class="wbo-book-actions">
                     ${globalShortcut && shortcutHtml ? '' : globalBtnHtml}
@@ -275,7 +291,6 @@ export function createManagerList(panel, {
                     </button>
                 </div>
             </div>
-            <div class="wbo-book-preview" hidden></div>
         </div>
     `;
     }
@@ -286,7 +301,7 @@ export function createManagerList(panel, {
      * @param {string} bookName
      */
     async function toggleInlineBookPreview(itemEl, bookName) {
-        const previewEl = itemEl.querySelector('.wbo-book-preview');
+        let previewEl = itemEl.querySelector('.wbo-book-preview');
         const rowEl = itemEl.querySelector('.wbo-book-row');
         const readPreviewState = () => ({
             expanded: previewEl instanceof HTMLElement ? !previewEl.hidden : false,
@@ -294,12 +309,8 @@ export function createManagerList(panel, {
             bodyMounted: Boolean(previewEl?.childElementCount),
             connected: Boolean(previewEl?.isConnected),
         });
-        if (!(previewEl instanceof HTMLElement)) {
-            recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'short-circuit:no-slot', slotConnected: false, targetEl: itemEl, readDomState: readPreviewState });
-            return;
-        }
-
-        const willOpen = previewEl.hidden;
+        if (!itemEl.isConnected) return;
+        const willOpen = !(previewEl instanceof HTMLElement) || previewEl.hidden;
         if (!willOpen) {
             const existingCtrl = _activePreviewControllers.get(bookName);
             const hasDirty = Boolean(existingCtrl?.hasDirtyEditors?.());
@@ -315,8 +326,7 @@ export function createManagerList(panel, {
             }
             existingCtrl?.destroy?.();
             _activePreviewControllers.delete(bookName);
-            previewEl.innerHTML = '';
-            previewEl.hidden = true;
+            previewEl.remove();
             rowEl?.classList.remove('is-preview-open');
             recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'applied', slotConnected: previewEl.isConnected, dirtyConfirm: hasDirty ? 'confirmed' : 'none', targetEl: itemEl, readDomState: readPreviewState });
             if (_activePreviewControllers.size === 0 && panel.hasPendingDeferredListRender) {
@@ -332,6 +342,11 @@ export function createManagerList(panel, {
             _activePreviewControllers.delete(bookName);
         }
 
+        if (!previewEl) {
+            previewEl = (itemEl.ownerDocument || document).createElement('div');
+            previewEl.className = 'wbo-book-preview';
+            itemEl.appendChild(previewEl);
+        }
         previewEl.hidden = false;
         rowEl?.classList.add('is-preview-open');
         recordFoldTraceBranch('manager', { kind: 'accordion', branch: 'applied', slotConnected: previewEl.isConnected, dirtyConfirm: 'none', targetEl: itemEl, readDomState: readPreviewState });
@@ -1220,6 +1235,87 @@ export function createManagerList(panel, {
         return { applied: true, cacheHit: true, connected: group.isConnected };
     }
 
+    function syncFoldChrome(group, collapse) {
+        const toggle = group.querySelector('[data-action="toggle-group-collapse"]');
+        toggle?.setAttribute('aria-expanded', String(!collapse));
+        const icon = toggle?.querySelector('.wbo-chevron');
+        if (icon) syncChevronIcon(icon, collapse ? 'right' : 'down', 'wbo-chevron');
+    }
+
+    function rememberGroupFold(settings, id, collapse) {
+        const field = new Map([
+            [SPECIAL_GROUPS.CHARACTER, 'charGroupCollapsed'],
+            [SPECIAL_GROUPS.UNGROUPED, 'ungroupedCollapsed'],
+            [SPECIAL_GROUPS.PINNED, 'pinnedGroupCollapsed'],
+            [CURRENT_CHAR_BOOK_SECTION_ID, 'currentCharGroupCollapsed'],
+            [ACTIVE_GLOBAL_SECTION_ID, 'activeGlobalGroupCollapsed'],
+        ]).get(id);
+        if (field) settings[field] = collapse;
+        else {
+            const group = settings.groups.find(item => item.id === id);
+            if (!group) return false;
+            group.collapsed = collapse;
+        }
+        return true;
+    }
+
+    function collapseOtherLargeGroups(group, settings, searching) {
+        if (settings.autoCollapseLargeGroups === false || Number(group.dataset.bookCount) <= 200) return;
+        const list = group.closest('#wbo-mgr-groups-list');
+        if (!list) return;
+        const host = getManagerScrollHost(list);
+        const anchor = createListAnchor({ rowAttribute: 'data-book', headerAttribute: 'data-group-id', escapeId: value => globalThis.CSS?.escape?.(value) || value });
+        const snap = anchor.capture(host, group);
+        for (const other of list.querySelectorAll('.wbo-group:not(.is-collapsed)')) {
+            if (other === group || Number(other.dataset.bookCount) <= 200) continue;
+            const id = other.dataset.groupId;
+            if (!searching && !rememberGroupFold(settings, id, true)) continue;
+            if (foldGroup(other, id, true, settings, searching).applied) syncFoldChrome(other, true);
+        }
+        anchor.restore(host, snap);
+    }
+
+    function suspendLargeGroups(list) {
+        minimizedGroups.clear();
+        if (!list) return;
+        for (const group of list.querySelectorAll('.wbo-group:not(.is-collapsed)')) {
+            const id = group.dataset.groupId;
+            const rows = groupRows.get(id);
+            if (!rows || rows.books.length <= 200) continue;
+            // Never destroy live preview/editor controllers (including pending loads) on minimize.
+            if (rows.books.some(book => _activePreviewControllers.has(book.realName))) continue;
+            const body = group.querySelector('.wbo-group-body');
+            if (!body) continue;
+            minimizedGroups.set(id, { group, count: body.childElementCount });
+            _managerRowQueue.cancelGroup(id);
+            // Detach immediately; no hidden large subtree remains in the manager.
+            body.remove();
+            body.replaceChildren();
+        }
+    }
+
+    function resumeLargeGroups(list) {
+        if (!list) { minimizedGroups.clear(); return; }
+        for (const [id, spec] of minimizedGroups) {
+            const rows = groupRows.get(id);
+            if (!rows || !spec.group.isConnected || spec.group.classList.contains('is-collapsed') ||
+                spec.group.querySelector('.wbo-group-body')) continue;
+            const body = document.createElement('div');
+            body.className = 'wbo-group-body';
+            // Restore the previous materialized prefix before the saved scroll position is applied.
+            const keep = Math.max(8, spec.count);
+            const books = _managerRowQueue.partition(id, rows.books, rows.embeddedMatchSet, true, keep);
+            body.innerHTML = renderLiveRows(books, rows.embeddedMatchSet, createRowSnapshot());
+            if (_managerRowQueue.has(id)) {
+                body.classList.add('wbo-group-body-deferred');
+                body.setAttribute('data-wbo-defer-group', id);
+            }
+            spec.group.appendChild(body);
+        }
+        minimizedGroups.clear();
+        scheduleDeferredGroupMaterialization(list);
+    }
+
     /**
      * Re-render ONLY `#wbo-mgr-groups-list` while preserving scroll position and search input!
      * @param {{ skipIndicatorSync?: boolean }} [options]
@@ -1232,6 +1328,7 @@ export function createManagerList(panel, {
         if (!_callbacks) return false;
         const listEl = document.getElementById('wbo-mgr-groups-list');
         if (!listEl) return false;
+        if (minimizedGroups.size && listEl.closest('#' + MANAGER_OVERLAY_ID)?.hidden) { panel.hasPendingDeferredListRender = true; return false; }
 
         const { settings, classification, bindingMap, managerRenderRevision } = _callbacks.getState();
         const cachedMatch = managerRenderRevision != null && cachedEmbeddedMatches?.revision === managerRenderRevision && cachedEmbeddedMatches.map === bindingMap;
@@ -1596,6 +1693,7 @@ export function createManagerList(panel, {
     return {
         bindFloatingManagerTools,
         clearGroupRows, foldGroup, getCharTitleModeShortLabel,
+        collapseOtherLargeGroups, suspendLargeGroups, resumeLargeGroups,
         confirmDiscardDirtyPreviewEditors,
         destroyAllPreviewControllers,
         getRenderedGroupBookNames,

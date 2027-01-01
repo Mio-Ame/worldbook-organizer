@@ -11,6 +11,7 @@ export { _containerObserverMap, _activeEnhancedObservers };
 import { SCRIPT_THEME_PROPERTIES } from './enhanced-theme.js';
 import {
     _observersActive,
+    ENHANCED_POPOVER_SELECTORS,
     detectEnhancedPopoverRole,
     enhanceCustomDropdownPopover,
     getEnhancedOptionNodes,
@@ -40,8 +41,81 @@ export const _activeEnhancedRafs = new Set();
 const _borrowedListeners = new WeakMap();
 
 const _borrowedLayouts = new WeakMap();
+const borrowedNodes = new WeakMap();
+const borrowedDisplays = new WeakMap();
+const borrowedClasses = ['wbo-has-pin', 'wbo-pop-search-hidden', 'wbo-dd-pin-hidden',
+    'wbo-preset-group-hidden', 'wbo-enhanced-clear-option'];
+const borrowedProperties = () => [
+    ...SCRIPT_THEME_PROPERTIES.map(key => `--wbo-script-${key}`),
+    '--wbo-enhanced-toolbar-height', '--wbo-enhanced-fg', '--wbo-picker-font',
+];
 
-export function listenOnBorrowed(target, type, listener, options) {
+export function registerBorrowedNode(node, owner = node?.closest?.(ENHANCED_POPOVER_SELECTORS.containerSelector)) {
+    if (!node || !owner) return;
+    let nodes = borrowedNodes.get(owner);
+    if (!nodes) borrowedNodes.set(owner, nodes = new Map());
+    if (nodes.has(node)) return;
+    nodes.set(node, {
+        data: new Map(Object.entries(node.dataset || {}).filter(([key]) => key.startsWith('wbo'))),
+        classes: new Set(borrowedClasses.filter(cls => node.classList?.contains(cls))),
+        styles: new Map(borrowedProperties().map(name => [name, [
+            node.style?.getPropertyValue?.(name) || '', node.style?.getPropertyPriority?.(name) || '',
+        ]])),
+    });
+}
+export function hideBorrowedDisplay(node, owner) {
+    registerBorrowedNode(node, owner);
+    if (!borrowedDisplays.has(node)) borrowedDisplays.set(node, [
+        node.style.getPropertyValue('display'), node.style.getPropertyPriority('display'),
+    ]);
+    node.style.display = 'none';
+}
+export function restoreBorrowedDisplay(node) {
+    const before = borrowedDisplays.get(node);
+    if (!before) return;
+    borrowedDisplays.delete(node);
+    if (node.style.display !== 'none') return;
+    if (before[0]) node.style.setProperty('display', before[0], before[1]);
+    else node.style.removeProperty('display');
+}
+function releaseBorrowedNode(node, before) {
+    for (const [type, listener, options] of _borrowedListeners.get(node) || []) node.removeEventListener(type, listener, options);
+    _borrowedListeners.delete(node);
+    const hostObserver = _hostObserverMap.get(node);
+    if (hostObserver) {
+        hostObserver.disconnect();
+        _hostObserverMap.delete(node);
+        _observedHosts.delete(node);
+        _activeEnhancedObservers.delete(hostObserver);
+    }
+    unbindDrawerSafeBubbleGuard(node);
+    restoreBorrowedDisplay(node);
+    for (const cls of borrowedClasses) node.classList.toggle(cls, before.classes.has(cls));
+    for (const key of Object.keys(node.dataset || {})) {
+        if (key.startsWith('wbo') && !before.data.has(key)) delete node.dataset[key];
+    }
+    for (const [key, value] of before.data) node.dataset[key] = value;
+    // A previous marker must never claim that a now-disposed listener is still installed.
+    for (const key of ['wboBorrowedListeners', 'wboBorrowedLayout', 'wboBubbleGuarded', 'wboOptObserved',
+        'wboHostListenersBound', 'wboControlFocusBound', 'wboPinDelegated', 'wboScrollBound',
+        'wboPopSearchBound', 'wboExplicitSearch']) delete node.dataset[key];
+    for (const [key, [value, priority]] of before.styles) {
+        if (value) node.style?.setProperty?.(key, value, priority);
+        else node.style?.removeProperty?.(key);
+    }
+}
+export function pruneBorrowedNodes(owner) {
+    const nodes = borrowedNodes.get(owner);
+    if (!nodes) return;
+    for (const [node, before] of nodes) if (node !== owner && !node.isConnected) {
+        releaseBorrowedNode(node, before);
+        nodes.delete(node);
+    }
+}
+
+export function listenOnBorrowed(target, type, listener, options, owner) {
+
+    registerBorrowedNode(target, owner);
     target.addEventListener(type, listener, options);
     let listeners = _borrowedListeners.get(target);
     if (!listeners) _borrowedListeners.set(target, listeners = []);
@@ -50,6 +124,7 @@ export function listenOnBorrowed(target, type, listener, options) {
 }
 
 export function rememberBorrowedLayout(host) {
+    registerBorrowedNode(host);
     const rows = new Set(getEnhancedOptionNodes(host));
     const previous = _borrowedLayouts.get(host);
     if (previous && [...rows].every((row) => previous.rows.has(row))) return;
@@ -65,6 +140,8 @@ export function rememberBorrowedLayout(host) {
 
 export function restoreBorrowedPopover(container) {
     if (!container) return;
+    registerBorrowedNode(container, container);
+    const registered = borrowedNodes.get(container);
     // R11: capture while the enhanced dropdown is still laid out.
     try {
         const bar = container.querySelector('.wbo-pop-filter-bar');
@@ -83,7 +160,7 @@ export function restoreBorrowedPopover(container) {
         searchPanel.remove();
     }
     const searchPanelHost = container._wboSearchPanelListHost;
-    if (searchPanelHost instanceof HTMLElement) searchPanelHost.style.removeProperty('display');
+    if (searchPanelHost instanceof HTMLElement) restoreBorrowedDisplay(searchPanelHost);
     container._wboSearchPanelListHost = null;
     container._wboSearchPanel = null;
     container._wboSearchPanelMount = null;
@@ -109,7 +186,8 @@ export function restoreBorrowedPopover(container) {
         node.remove();
     });
     container.querySelectorAll('.wbo-enhanced-sticky').forEach((node) => node.replaceWith(...node.children));
-    for (const row of getEnhancedOptionNodes(container)) {
+    for (const row of registered.keys()) {
+        if (!row.matches?.(ENHANCED_POPOVER_SELECTORS.optionSelector)) continue;
         // WHY: Restore borrowed text before the host's controls, preserving node identity and order on disable.
         const label = row.querySelector(':scope > .wbo-gr-world-title');
         for (const holder of row.querySelectorAll(':scope > .wbo-orig-text')) {
@@ -120,15 +198,8 @@ export function restoreBorrowedPopover(container) {
         }
         label?.remove();
     }
-    for (const node of [container, ...container.querySelectorAll('*')]) {
-        for (const [type, listener, options] of _borrowedListeners.get(node) || []) node.removeEventListener(type, listener, options);
-        _borrowedListeners.delete(node);
-        unbindDrawerSafeBubbleGuard(node);
-        for (const cls of ['wbo-has-pin', 'wbo-pop-search-hidden', 'wbo-dd-pin-hidden', 'wbo-preset-group-hidden', 'wbo-enhanced-clear-option']) node.classList.remove(cls);
-        for (const key of Object.keys(node.dataset || {})) if (key.startsWith('wbo')) delete node.dataset[key];
-        for (const key of SCRIPT_THEME_PROPERTIES) node.style?.removeProperty?.(`--wbo-script-${key}`);
-        node.style?.removeProperty?.('--wbo-enhanced-toolbar-height');
-    }
+    for (const [node, before] of registered) releaseBorrowedNode(node, before);
+    borrowedNodes.delete(container);
     delete container._wboPopState;
     delete container._wboOnPinChanged;
 }
@@ -180,6 +251,7 @@ export function markIfPersistentPopover(el) {
     // WHY: Our detached search panel hides a direct-row list, not the host popup's open lifecycle (R3/R13).
     if (el?._wboSearchPanelListHost === el && el._wboSearchPanel?.isConnected && !el.hidden) return;
     if (el instanceof HTMLElement && (el.hidden || el.style.display === 'none')) {
+        registerBorrowedNode(el, el);
         el.dataset.wboPersistentPopover = '1';
         delete el.dataset.wboGlobalOpen;
     }
@@ -292,6 +364,7 @@ export function handleEnhancedContainerMutations(containerEl, mutations) {
 export function ensureEnhancedContainerObserver(containerEl) {
     if (!_observersActive || !(containerEl instanceof HTMLElement) || _containerObserverMap.has(containerEl)) return;
     if (typeof MutationObserver !== 'function') return;
+    registerBorrowedNode(containerEl, containerEl);
     if (_observedContainers.size > 32) {
         for (const el of _observedContainers) {
             if (!el.isConnected) {

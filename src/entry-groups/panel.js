@@ -19,6 +19,7 @@ import {
     extractWorldbookEntrySummaries,
     formatOrphanedDraftText,
     isBookConfigEmpty,
+    matchEntries,
     normalizeBookConfig,
     reconcileAccordionDraftOnExternalRefresh,
     setEntryPinned,
@@ -50,7 +51,7 @@ import {
 import { removeNativeEntryPoint, syncNativeEntryPoint } from './native-entry-point.js';
 import { attachGroupedSelectControl, canVirtualizeGroupedSelect, closeGroupedSelectControl } from '../native-filter/grouped-select-control.js';
 import { flushHostScrollGuard } from '../scroll-guard.js';
-import { attachFoldGestureTrace, recordFoldTraceBranch } from '../diag-trace.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from '../core/diag-proxy.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
 import { syncSegmentedTracks } from '../interaction-primitives.js';
 import {
@@ -691,6 +692,8 @@ export function syncAllNativeEntryPoints() {
         _nativeView?.removeNativeEntryGroups();
         return;
     }
+    const drawer = document.getElementById('WorldInfo');
+    if (drawer?.classList.contains('closedDrawer') || drawer?.hidden) return;
     if (!_nativeView) {
         _nativeViewJob ||= import('./native-view.js').then((view) => {
             _nativeView = view;
@@ -1579,7 +1582,36 @@ function wireShellEvents(modal) {
             const wasExpanded = _databaseExpandedSections.has(groupId);
             if (wasExpanded) _databaseExpandedSections.delete(groupId);
             else _databaseExpandedSections.add(groupId);
-            renderBodyAndFooterOnly();
+            const card = databaseCollapse.closest('.weg-db-derived-card');
+            if (card) {
+                databaseCollapse.setAttribute('aria-expanded', String(!wasExpanded));
+                const chevron = databaseCollapse.querySelector('.weg-chevron');
+                chevron?.classList.toggle('fa-chevron-right', wasExpanded);
+                chevron?.classList.toggle('fa-chevron-down', !wasExpanded);
+                if (wasExpanded) card.querySelector('.weg-db-derived-list')?.remove();
+                else {
+                    const settings = getSettings();
+                    const config = normalizeBookConfig(settings.books?.[_currentBook]);
+                    const section = getDatabaseGroupingView(_loadedSummaries, config).sections.find(sec => sec.id === groupId);
+                    const match = matchEntries(_loadedSummaries, _searchQuery, {
+                        multiTerm: Boolean(settings.searchMultiTerm),
+                        statusFilter: panel.statusFilter,
+                        greetingByUid: _greetingIndex?.byUid || null,
+                        pinnedEntrySet: new Set(config.pinnedEntryUids || []),
+                        pinnedGroupSet: new Set(config.pinnedGroupIds || []),
+                        assignments: config.assignments,
+                    });
+                    const entries = section?.entries.filter(entry => match.has(entry.uid));
+                    if (section && entries?.length) {
+                        const template = (card.ownerDocument || document).createElement('template');
+                        template.innerHTML = peekDatabaseAutoGroupModule().renderDatabaseSectionHtml(section, {
+                            collapsed: false, entries, limit: panel.visibleRenderLimit,
+                        });
+                        const list = template.content.querySelector('.weg-db-derived-list');
+                        if (list) card.appendChild(list);
+                    }
+                }
+            }
             recordFoldTraceBranch('entry-groups', {
                 kind: 'db-group-collapse',
                 branch: wasExpanded ? 'applied:collapse' : 'applied:expand',

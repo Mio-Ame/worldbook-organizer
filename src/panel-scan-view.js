@@ -416,8 +416,27 @@ export function selectDefaultCompareBooks(entriesWithMeta = []) {
     const rest = list.filter((item) => item.worldName !== primary.worldName);
     const nonEmptyExtra = rest.find((item) => item.source === 'extra' && Number(item.entryCount) > 0)
         || rest.find((item) => Number(item.entryCount) > 0)
+        || rest.find((item) => item.source === 'extra' && item.entryCount == null)
         || rest[0];
     return [primary.worldName, nonEmptyExtra?.worldName || ''];
+}
+
+/** Only chosen names reach this bounded reader. No body fetch occurs while the picker is open. */
+export async function readScanComparisonPair(bookA, bookB, {
+    fetcher = fetchWorldbookEntriesForStitch, current = () => true, lowMem = isLowMemMobile(),
+} = {}) {
+    if (!bookA || !bookB || bookA === bookB || !current()) return [];
+    const pair = [bookA, bookB];
+    const results = new Array(pair.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < pair.length && current()) {
+            const index = next++;
+            results[index] = await fetcher(pair[index]);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(pair.length, lowMem ? 2 : 4) }, worker));
+    return current() ? results : [];
 }
 
 async function buildAlignedPairsForScanCompare(leftEntries = [], rightEntries = []) {
@@ -1292,12 +1311,24 @@ const bindHandlers = () => {
                 stack: true,
             });
         };
-        const openMultiBookComparePicker = (charName, booksWithEntries) => {
-            const [defaultA, defaultB] = selectDefaultCompareBooks(booksWithEntries);
-            const optionHtml = (selectedName) => booksWithEntries.map((item) => {
+        const readAndComparePair = async (bookA, bookB, same) => {
+            // The picker resolves two names first; no other books are materialized.
+            const current = () => modal.isConnected && !cancelSignal.cancelled && gen === renderGen;
+            const results = await readScanComparisonPair(bookA, bookB, { current });
+            if (!current() || results.length !== 2) return;
+            const failed = results.find(result => !result?.ok);
+            if (failed || results.some(result => !result?.ok)) {
+                showToast('error', failed?.error || '读取对比世界书失败');
+                return;
+            }
+            await launchPairCompare(bookA, bookB, results[0].entries, results[1].entries, same);
+        };
+        const openMultiBookComparePicker = (charName, booksWithMeta) => {
+            const [defaultA, defaultB] = selectDefaultCompareBooks(booksWithMeta);
+            const optionHtml = (selectedName) => booksWithMeta.map((item) => {
                 const roleLabel = sourceLabel(item.source);
                 const selectedAttr = item.worldName === selectedName ? ' selected' : '';
-                return `<option value="${esc(item.worldName)}"${selectedAttr}>${esc(item.worldName)}（${esc(roleLabel)} · ${item.entryCount} 条）</option>`;
+                return `<option value="${esc(item.worldName)}"${selectedAttr}>${esc(item.worldName)}（${esc(roleLabel)}）</option>`;
             }).join('');
             const created = createSubModal('选择要对比的两本世界书', `
                 <div class="wbo-cov-picker-body">
@@ -1339,10 +1370,14 @@ const bindHandlers = () => {
                 const bookA = leftSel?.value || '';
                 const bookB = rightSel?.value || '';
                 if (!bookA || !bookB || bookA === bookB) return;
-                const itemA = booksWithEntries.find((item) => item.worldName === bookA);
-                const itemB = booksWithEntries.find((item) => item.worldName === bookB);
+                if (openingDiffModal) return;
                 if (pickOverlay?.isConnected) closeSubModal({ overlay: pickOverlay, force: true });
-                await launchPairCompare(bookA, bookB, itemA?.entries || [], itemB?.entries || [], false);
+                openingDiffModal = true;
+                try {
+                    await readAndComparePair(bookA, bookB, false);
+                } catch (err) {
+                    if (modal.isConnected && !cancelSignal.cancelled && gen === renderGen) showToast('error', `对比失败：${err?.message || err}`);
+                } finally { openingDiffModal = false; }
             });
         };
         modal.querySelectorAll('[data-cov-diff]').forEach((btn) => {
@@ -1362,24 +1397,15 @@ const bindHandlers = () => {
                 const sameNameComparison = btn.hasAttribute('data-cov-same-compare');
                 openingDiffModal = true;
                 try {
-                    const results = await Promise.all(names.map((name) => fetchWorldbookEntriesForStitch(name)));
-                    if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
-                    const failed = results.find((res) => !res?.ok);
-                    if (failed) {
-                        showToast('error', failed.error || '读取对比世界书失败');
-                        return;
-                    }
                     if (names.length >= 3) {
-                        const booksWithEntries = names.map((worldName, idx) => ({
+                        const booksWithMeta = names.map((worldName, idx) => ({
                             worldName,
                             source: Array.isArray(sources) ? (sources[idx] || 'extra') : 'extra',
-                            entries: results[idx]?.entries || [],
-                            entryCount: Array.isArray(results[idx]?.entries) ? results[idx].entries.length : 0,
                         }));
-                        openMultiBookComparePicker(charName, booksWithEntries);
+                        openMultiBookComparePicker(charName, booksWithMeta);
                         return;
                     }
-                    await launchPairCompare(names[0], names[1], results[0].entries, results[1].entries, sameNameComparison);
+                    await readAndComparePair(names[0], names[1], sameNameComparison);
                 } catch (err) {
                     if (!modal.isConnected || cancelSignal.cancelled || gen !== renderGen) return;
                     showToast('error', `对比失败：${err?.message || err}`);

@@ -1,4 +1,9 @@
-import { markBookSwitchAlignDone } from '../diag-trace.js';
+import { onWorldInfoDrawerActiveChange } from '../core/drawer-lifecycle.js';
+import { isDiagnosticCaptureEnabled } from '../core/diag-proxy.js';
+function markBookSwitchAlignDone(list, heading) {
+    if (isDiagnosticCaptureEnabled()) void import('../diag-trace.js')
+        .then(api => { if (isDiagnosticCaptureEnabled()) api.markBookSwitchAlignDone(list, heading); }).catch(() => {});
+}
 const NATIVE_COLUMNS = new Map([
     ['Title/Memo', 'textarea[name="comment"]'],
     ['Strategy', '[name="entryStateSelector"]'],
@@ -85,6 +90,8 @@ export function syncNativeLayout(list, pagination, button) {
         element.style.setProperty(property, value);
     };
     let observer = null;
+    let drawerActive = true;
+    let unsubscribe = null;
     let observedSample = new Set();
     const observeSample = (sample) => {
         for (const element of observedSample) observer?.unobserve(element);
@@ -111,7 +118,7 @@ export function syncNativeLayout(list, pagination, button) {
     };
     const update = () => {
         const current = nativeLayout;
-        if (!current || current.update !== update) return;
+        if (!drawerActive || !current || current.update !== update) return;
         list?.classList.toggle('weg-native-scroll-boundary', list.clientHeight > 0
             && list.scrollHeight > list.clientHeight
             && /^(auto|scroll|overlay)$/.test(getComputedStyle(list).overflowY));
@@ -192,14 +199,24 @@ export function syncNativeLayout(list, pagination, button) {
     };
 
     observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
-    if (list) observer?.observe(list);
-    if (heading) observer?.observe(heading);
-    if (sizeControl) observer?.observe(sizeControl);
     nativeLayout = { list, heading, row, sizeControl, button, observer, schedule, update,
-        cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; } };
-    observeSample(row);
-    if (row) update();
-    else schedule();
+        cancel: () => { if (frame) cancelAnimationFrame(frame); frame = 0; unsubscribe?.(); } };
+    const setActive = active => {
+        drawerActive = active;
+        observer?.disconnect();
+        if (!active) {
+            if (frame) cancelAnimationFrame(frame);
+            frame = 0;
+            return;
+        }
+        if (list) observer?.observe(list);
+        if (heading) observer?.observe(heading);
+        if (sizeControl) observer?.observe(sizeControl);
+        observeSample(nativeLayout?.row);
+        update();
+    };
+    if (globalThis.document?.getElementById('WorldInfo')?.contains(list || button)) unsubscribe = onWorldInfoDrawerActiveChange(setActive);
+    else setActive(true);
 }
 
 export function updateNativeLayout() {

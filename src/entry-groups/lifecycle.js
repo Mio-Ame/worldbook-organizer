@@ -1,3 +1,4 @@
+import { onWorldInfoDrawerActiveChange } from '../core/drawer-lifecycle.js';
 /**
  * Worldbook Entry Groups — Entry module for SillyTavern & TauriTavern.
  *
@@ -44,7 +45,16 @@ import {
 } from './panel.js';
 import { hasEnabledLegacyGrouping, isLegacyGroupingMounted } from './legacy.js';
 import { isEntryGroupingEnabled } from './feature-gate.js';
-import { beginBookSwitchTiming, clearDiagTraces, markBookSwitchEntryMount } from '../diag-trace.js';
+import { isDiagnosticCaptureEnabled } from '../core/diag-proxy.js';
+let bookTraceApi;
+function withBookTrace(name, ...args) {
+    if (!isDiagnosticCaptureEnabled()) return;
+    bookTraceApi ??= import('../diag-trace.js').catch(() => { bookTraceApi = null; return null; });
+    void bookTraceApi.then(api => { if (isDiagnosticCaptureEnabled()) api?.[name](...args); });
+}
+const beginBookSwitchTiming = () => withBookTrace('beginBookSwitchTiming');
+const markBookSwitchEntryMount = count => withBookTrace('markBookSwitchEntryMount', count);
+function clearDiagTraces() { void bookTraceApi?.then(api => api?.clearDiagTraces()); }
 import { createNativeRowSync } from './native-row-sync.js';
 import { insertWboStylesheet } from '../style-loader.js';
 
@@ -137,14 +147,17 @@ function scheduleChatSaveRouteSync(reason, delayMs) {
     }, delayMs);
 }
 
-function stopNativeEditorObserver() {
+function disconnectNativeRows() {
     _rowSync?.dispose();
     _rowSync = null;
     _nativeMountObserver?.disconnect();
     _nativeMountObserver = null;
-    _drawerVisibilityObserver?.disconnect();
-    _drawerVisibilityObserver = null;
     _nativeMountTarget = null;
+}
+function stopNativeEditorObserver() {
+    disconnectNativeRows();
+    _drawerVisibilityDispose?.();
+    _drawerVisibilityDispose = null;
 }
 
 function syncNativeEditorIntegration() {
@@ -161,7 +174,7 @@ function syncNativeEditorIntegration() {
 
 const NATIVE_ENTRY_SYNC_DEBOUNCE_MS = 40;
 let _drawerClosedDirty = false;
-let _drawerVisibilityObserver = null;
+let _drawerVisibilityDispose = null;
 
 function isWorldInfoDrawerClosed() {
     const drawer = typeof document !== 'undefined' ? document.getElementById('WorldInfo') : null;
@@ -192,11 +205,27 @@ function scheduleNativeEntrySync() {
 
 function startNativeEditorObserver(scheduleSync) {
     if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
-    const popup = document.getElementById('world_popup');
     const drawer = document.getElementById('WorldInfo');
+    if (!_drawerVisibilityDispose && drawer) {
+        // Set a sentinel before the immediate callback, so re-entry cannot subscribe twice.
+        _drawerVisibilityDispose = () => {};
+        _drawerVisibilityDispose = onWorldInfoDrawerActiveChange(active => {
+            if (!active) {
+                _mountJob?.(); _mountJob = null;
+                _drawerClosedDirty = true;
+                disconnectNativeRows();
+            } else if (_initialized && getNativeGroupingPreferences().active) {
+                _drawerClosedDirty = false;
+                startNativeEditorObserver(scheduleSync);
+                scheduleSync();
+            }
+        });
+    }
+    if (isWorldInfoDrawerClosed()) return;
+    const popup = document.getElementById('world_popup');
     const target = drawer?.contains(popup) ? drawer : popup || drawer;
     if (_nativeMountTarget === target) return;
-    stopNativeEditorObserver();
+    disconnectNativeRows();
     _nativeMountTarget = target;
     if (!target) return;
 
@@ -217,15 +246,7 @@ function startNativeEditorObserver(scheduleSync) {
     });
     _nativeMountObserver = new MutationObserver(_rowSync.observe);
     _nativeMountObserver.observe(target, { childList: true, subtree: true });
-    if (drawer) {
-        _drawerVisibilityObserver?.disconnect();
-        _drawerVisibilityObserver = new MutationObserver(() => {
-            if (!_drawerClosedDirty || isWorldInfoDrawerClosed()) return;
-            _drawerClosedDirty = false;
-            scheduleNativeEntrySync();
-        });
-        _drawerVisibilityObserver.observe(drawer, { attributes: true, attributeFilter: ['class', 'hidden'] });
-    }
+
 }
 
 /**

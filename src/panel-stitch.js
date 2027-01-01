@@ -27,7 +27,7 @@ import { getStitchJsonImportSizeAction } from './stitch-import-size.js';
 import { triggerBlobDownload } from './download-url.js';
 import { conflictingStitchEdits, openStitchSplit } from './stitch-fullscreen-split.js';
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
-import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from './core/diag-proxy.js';
 
 import {
     _callbacks,
@@ -140,7 +140,7 @@ import {
     syncFavoriteStoreWithSettings,
 } from './favorite-store.js';
 import { wboIcon } from './icons.js';
-import { loadWorkbenchStyles } from './workbench-styles.js';
+import { loadWorkbenchStyles, workbenchStylesReady } from './workbench-styles.js';
 import { anchorReplacePopover } from './stitch-replace-popover.js';
 import { prepareStitchEntryContent } from './stitch-entry-content-cache.js';
 import { readNewEntryFields, restoreNewEntryFields } from './stitch-entry-form.js';
@@ -156,7 +156,7 @@ import {
     summarizeStitchProjectTargets,
 } from './stitch-projects.js';
 
-await loadWorkbenchStyles();
+await loadWorkbenchStyles('stitch');
 
 /** 预设显示名：优先取用户设置的别名（不改真实文件名） */
 function presetLabel(realName) {
@@ -208,7 +208,10 @@ export function openWorldbookStitchModal({
     openCompareDirect = false,
     stack = true,
 } = {}) {
-    void loadWorkbenchStyles();
+    if (!workbenchStylesReady('stitch')) {
+        void loadWorkbenchStyles('stitch').then(ok => { if (ok) openWorldbookStitchModal(...arguments); });
+        return null;
+    }
     const initialWorlds = allWorldNames();
     const normalizeKind = (k) => (k === 'preset' ? 'preset' : (k === 'favorites' ? 'favorites' : 'worldbook'));
     const session = getStitchSessionStore();
@@ -2473,6 +2476,7 @@ function showFavUndoToast(message, record, index) {
             let mountEntryCompareDiffView;
             try {
                 ({ mountEntryCompareDiffView } = await import('./panel-stitch-diff.js'));
+                if (!await loadWorkbenchStyles('compare')) return;
             } catch (error) {
                 if (!disposed) showToast('error', '打开对比失败：' + error.message);
                 return;
@@ -3590,6 +3594,7 @@ function showFavUndoToast(message, record, index) {
         _openingAiModal = true;
         try {
             const { openStitchAiModal } = await import('./panel-stitch-ai.js');
+            if (!await loadWorkbenchStyles('ai')) return;
             if (disposed || !modal.isConnected) return;
             activeAiModal = openStitchAiModal({
                 initialTab: tabName,

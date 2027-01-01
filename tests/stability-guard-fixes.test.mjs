@@ -63,7 +63,10 @@ test('scan modal recovers its scan button and rejects stale diff completions', (
     const diffHandler = scan.slice(diffStart, embeddedStart);
     const embeddedHandler = scan.slice(embeddedStart, personaStart);
     const staleGuard = /if \(!modal\.isConnected \|\| cancelSignal\.cancelled \|\| gen !== renderGen\) return;/g;
-    assert.equal((diffHandler.match(staleGuard) || []).length, 4, 'two fetches, pair construction, import and error path are guarded');
+    assert.ok((diffHandler.match(staleGuard) || []).length >= 3, 'pair construction, import and error path are guarded');
+    assert.match(diffHandler, /const current = \(\) => modal\.isConnected && !cancelSignal\.cancelled && gen === renderGen/);
+    assert.match(diffHandler, /await readScanComparisonPair\(bookA, bookB, \{ current \}\)/);
+    assert.match(diffHandler, /if \(!current\(\) \|\| results\.length !== 2\) return;/);
     assert.equal((embeddedHandler.match(staleGuard) || []).length, 4, 'character fetch, pair construction, import and error path are guarded');
     assert.match(scan, /const bindHandlers = \(\) => \{\s*const gen = \+\+renderGen/);
 });

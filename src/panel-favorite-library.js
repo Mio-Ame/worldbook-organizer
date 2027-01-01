@@ -33,7 +33,7 @@ async function copyFavoriteText(text) {
 
 export async function openFavoriteLibraryModal({ stack = true } = {}) {
     if (!_callbacks) return;
-    await loadWorkbenchStyles();
+    if (!await loadWorkbenchStyles('favorites')) return;
     if (!_callbacks) return;
 
     const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;

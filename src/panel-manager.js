@@ -151,6 +151,7 @@ const panel = {
 const {
     bindFloatingManagerTools,
     clearGroupRows, foldGroup, getCharTitleModeShortLabel,
+    collapseOtherLargeGroups, suspendLargeGroups, resumeLargeGroups,
     cancelBatchSelectionDomSync,
     confirmDiscardDirtyPreviewEditors,
     destroyAllPreviewControllers,
@@ -417,6 +418,8 @@ function closeFloatingGroupManager() {
 }
 
 function restoreManagerModal() {
+    const snaps = _minimizedScrollSnapshots;
+    _minimizedScrollSnapshots = [];
     _managerMinimized = false;
     sweepStaleTapLayers();
     syncRestorePill();
@@ -432,8 +435,7 @@ function restoreManagerModal() {
     bringOverlayToFront(overlay);
     // WHY: reopening must recover invalid geometry without resetting a valid manual window.
     overlay.querySelector('.wbo-manager-modal')?.dispatchEvent(new Event('wbo:window-recover'));
-    const snaps = _minimizedScrollSnapshots;
-    _minimizedScrollSnapshots = [];
+    resumeLargeGroups(overlay.querySelector('#wbo-mgr-groups-list'));
     requestAnimationFrame(() => {
         for (const snap of snaps) {
             if (snap.el.isConnected) snap.el.scrollTop = snap.top;
@@ -458,6 +460,7 @@ function minimizeManagerModal() {
         if (el instanceof HTMLElement && el.scrollTop > 0) snaps.push({ el, top: el.scrollTop });
     });
     _minimizedScrollSnapshots = snaps;
+    suspendLargeGroups(overlay.querySelector('#wbo-mgr-groups-list'));
 
     overlay.hidden = true;
     overlay.style.display = 'none';
@@ -1587,6 +1590,7 @@ function openManagerModal() {
                         grp.collapsed = collapse;
                     }
                 }
+                if (!collapse) collapseOtherLargeGroups(group, settings, searching);
                 const foldRes = foldGroup(group, gid, collapse, settings, searching);
                 target.setAttribute('aria-expanded', String(!collapse));
                 const chev = target.querySelector('.wbo-chevron');
@@ -2141,6 +2145,7 @@ export {
     closeManagerModal,
     confirmAndDeleteWorldbooks,
     invalidatePreviewCache,
+    minimizeManagerModal,
     openManagerModal,
     renderEmbeddedPanel,
     renderManagerGroupsListOnly,

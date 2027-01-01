@@ -1,3 +1,4 @@
+import { onWorldInfoDrawerActiveChange } from '../core/drawer-lifecycle.js';
 import { applyDropdownHeight } from './picker-height.js';
 
 export function railBounds(root, list) {
@@ -11,6 +12,7 @@ export function railBounds(root, list) {
 
 export function watchGlobalRail(root, list, selection, dropdown) {
     let frame = null, timer = null;
+    let active = null;
     const view = globalThis.visualViewport;
     const fit = box => {
         const excess = Math.max(0, box.start - box.top) + Math.max(0, box.bottom - box.start - box.height);
@@ -22,7 +24,7 @@ export function watchGlobalRail(root, list, selection, dropdown) {
     };
     function run() {
         frame = timer = null;
-        if (!root.isConnected || !list.isConnected) return;
+        if (!active || !root.isConnected || !list.isConnected) return;
         const before = railBounds(root, list);
         // Above the control, Select2 computes an absolute top from the final height.
         if (before?.above && selection?.isConnected) {
@@ -33,7 +35,7 @@ export function watchGlobalRail(root, list, selection, dropdown) {
         fit(railBounds(root, list));
     }
     function changed() {
-        if (frame !== null || timer !== null) return;
+        if (!active || frame !== null || timer !== null) return;
         if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(run);
         else timer = setTimeout(run, 0);
     }
@@ -59,17 +61,29 @@ export function watchGlobalRail(root, list, selection, dropdown) {
             height = next;
             changed();
         });
-        observer.observe(selection);
+
     }
-    view?.addEventListener?.('resize', changed);
-    view?.addEventListener?.('scroll', changed);
-    globalThis.addEventListener?.('resize', changed);
-    return { changed, runNow, dispose() {
+    const detach = () => {
         observer?.disconnect();
         if (frame !== null) globalThis.cancelAnimationFrame?.(frame);
         if (timer !== null) clearTimeout(timer);
+        frame = timer = null;
         view?.removeEventListener?.('resize', changed);
         view?.removeEventListener?.('scroll', changed);
         globalThis.removeEventListener?.('resize', changed);
-    } };
+    };
+    const setActive = value => {
+        const prior = active;
+        if (prior !== null) detach();
+        active = value;
+        if (!value) return;
+        if (selection) observer?.observe(selection);
+        view?.addEventListener?.('resize', changed);
+        view?.addEventListener?.('scroll', changed, { passive: true });
+        globalThis.addEventListener?.('resize', changed);
+        if (prior === false) runNow();
+    };
+    const drawer = globalThis.document?.getElementById('WorldInfo');
+    const unsubscribe = drawer?.contains(selection) ? onWorldInfoDrawerActiveChange(setActive) : (setActive(true), null);
+    return { changed, runNow, dispose() { active = false; unsubscribe?.(); detach(); } };
 }

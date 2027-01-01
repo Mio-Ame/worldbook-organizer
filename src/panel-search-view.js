@@ -3,7 +3,7 @@ import { withOptionalStyles } from './core/runtime-handles.js';
 /** Cross-worldbook entry search and entry browser. */
 
 import { bookGroupLabel, groupLabel } from './worldbook-labels.js';
-import { noteDiagStat } from './core/diag-stats.js';
+import { noteDiagStat } from './core/diag-proxy.js';
 import { syncIconClass } from './group-chevron-icon.js';
 import { wboIcon } from './icons.js';
 import { syncWindowFullscreenIcon } from './window-controls-state.js';

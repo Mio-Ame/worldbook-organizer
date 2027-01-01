@@ -156,7 +156,7 @@ test('B1/B2/B3/B4/B5/B6 structural CSS & source invariants hold', () => {
     assert.doesNotMatch(stitchCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
     assert.match(managerCss, /\.wbo-mgr-header-tools\[data-has-hidden="1"\]/);
     assert.match(managerCss, /\.wbo-header-tool-toggles/);
-    assert.match(panelStitch, /export function openWorldbookStitchModal[\s\S]*?loadWorkbenchStyles\(\);/);
-    assert.match(panelDiff, /export function openEntryCompareDiffModal[\s\S]*?loadWorkbenchStyles\(\);/);
-    assert.match(panelDedup, /export function openWorldbookDedupModal[\s\S]*?loadWorkbenchStyles\(\);/);
+    assert.match(panelStitch, /export function openWorldbookStitchModal[\s\S]*?workbenchStylesReady\('stitch'\)[\s\S]*?loadWorkbenchStyles\('stitch'\)/);
+    assert.match(panelDiff, /export function openEntryCompareDiffModal[\s\S]*?workbenchStylesReady\('compare'\)[\s\S]*?loadWorkbenchStyles\('compare'\)/);
+    assert.match(panelDedup, /export function openWorldbookDedupModal[\s\S]*?workbenchStylesReady\('dedup'\)[\s\S]*?loadWorkbenchStyles\('dedup'\)/);
 });

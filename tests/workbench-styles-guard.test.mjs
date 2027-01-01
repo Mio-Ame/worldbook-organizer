@@ -56,7 +56,7 @@ test('Every standalone modal using styles/90-94 exclusive classes calls loadWork
 
         checkedModals.push(rel);
         const importsLoader = /import\s*\{[^}]*\bloadWorkbenchStyles\b[^}]*\}\s*from\s*['"][^'"]*workbench-styles\.js['"]/.test(src);
-        const callsLoader = /\bloadWorkbenchStyles\s*\(\s*\)/.test(src);
+        const callsLoader = /\bloadWorkbenchStyles\s*\(\s*['\"][a-zA-Z]+['\"]\s*\)/.test(src);
         if (!importsLoader || !callsLoader) {
             violations.push({
                 file: rel,
@@ -81,10 +81,10 @@ test('Every standalone modal using styles/90-94 exclusive classes calls loadWork
 test('panel-favorite-library awaits loadWorkbenchStyles() inside openFavoriteLibraryModal (never at module top-level)', () => {
     const src = read('src/panel-favorite-library.js');
     assert.match(src, /export\s+async\s+function\s+openFavoriteLibraryModal\s*\(/);
-    assert.match(src, /export\s+async\s+function\s+openFavoriteLibraryModal[\s\S]{0,220}await\s+loadWorkbenchStyles\s*\(\s*\)/);
+    assert.match(src, /export\s+async\s+function\s+openFavoriteLibraryModal[\s\S]{0,220}await\s+loadWorkbenchStyles\s*\(\s*'favorites'\s*\)/);
     // Ensure it is NOT called at module top-level (which would eagerly load styles on manager startup)
     const beforeExport = src.slice(0, src.indexOf('export async function openFavoriteLibraryModal'));
-    assert.doesNotMatch(beforeExport, /loadWorkbenchStyles\s*\(\s*\)/);
+    assert.doesNotMatch(beforeExport, /loadWorkbenchStyles\s*\(/);
 });
 
 test('Favorite Library is pure browse + single open-in-stitch CTA, and Move Group omits redundant close button', () => {

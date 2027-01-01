@@ -1,3 +1,4 @@
+import { registerBorrowedNode } from './enhanced-observer-utils.js';
 /** Host palette, typography, material sampling and enhanced script colors. */
 import { _observersActive, _latestSettings, _containerObserverMap, updateDropdownInstance } from './runtime-state.js';
 import {
@@ -52,6 +53,7 @@ function enhancedColorCss(color) {
 
 function syncEnhancedHostTheme(element, eligible = true) {
     if (!element) return;
+    registerBorrowedNode(element);
     const enabled = eligible && _latestSettings?.overrideEnhancedDropdownStyle === true;
     if (enabled) {
         if (!element.hasAttribute('data-wbo-enhanced-host-theme')) element.setAttribute('data-wbo-enhanced-host-theme', '');

@@ -1,3 +1,4 @@
+import { onWorldInfoDrawerActiveChange } from './core/drawer-lifecycle.js';
 let nativeScrollBoundary = null;
 let nativeScrollEnabled = true;
 
@@ -10,9 +11,7 @@ function clearNativeScrollBoundary() {
     const state = nativeScrollBoundary;
     if (!state) return;
     nativeScrollBoundary = null;
-    state.resize?.disconnect();
-    state.mutations?.disconnect();
-    if (state.frame) cancelAnimationFrame(state.frame);
+    state.unsubscribe?.();
     state.scroller.classList.remove('wbo-native-scroll-boundary', 'wbo-native-contained-scroll');
     state.scroller.style.removeProperty('--wbo-native-entry-list-space');
     state.scroller.style.removeProperty('--wbo-native-entry-list-top');
@@ -21,25 +20,13 @@ function clearNativeScrollBoundary() {
 function containNativeScroll(scroller) {
     if (nativeScrollBoundary?.scroller === scroller) return;
     clearNativeScrollBoundary();
-    const state = { scroller, frame: 0, resize: null, mutations: null };
+    const state = { scroller, unsubscribe: null };
     nativeScrollBoundary = state;
     scroller.classList.add('wbo-native-scroll-boundary');
-    // Only watch the content explicitly navigated to; release once it stops scrolling.
-    const schedule = () => {
-        if (state.frame || nativeScrollBoundary !== state) return;
-        state.frame = requestAnimationFrame(() => {
-            state.frame = 0;
-            if (!scroller.isConnected || scroller.clientHeight <= 0 || scroller.scrollHeight <= scroller.clientHeight
-                || !/^(auto|scroll|overlay)$/.test(getComputedStyle(scroller).overflowY)) clearNativeScrollBoundary();
-        });
-    };
-    if (typeof ResizeObserver === 'function') {
-        state.resize = new ResizeObserver(schedule);
-        state.resize.observe(scroller);
-    }
-    if (typeof MutationObserver === 'function') {
-        state.mutations = new MutationObserver(schedule);
-        state.mutations.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    if (globalThis.document?.getElementById('WorldInfo')) {
+        const dispose = onWorldInfoDrawerActiveChange(active => { if (!active) clearNativeScrollBoundary(); });
+        if (nativeScrollBoundary === state) state.unsubscribe = dispose;
+        else dispose();
     }
 }
 

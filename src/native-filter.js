@@ -1,3 +1,4 @@
+import { onWorldInfoDrawerActiveChange } from './core/drawer-lifecycle.js';
 import { markManagerRenderRevision } from './core/runtime-handles.js';
 import { createSharedThemeObserver } from './core/theme-observer.js';
 /**
@@ -906,7 +907,7 @@ function syncOpenEditingBadges() {
         }
     };
     const $ = globalThis.jQuery;
-    const select = document.getElementById('world_editor_select');
+    const select = globalThis.document?.getElementById?.('world_editor_select');
     const dropdown = resolveDropdownNode($ && select ? $(select).data('select2')?.$dropdown?.[0] : null);
     dropdown?.querySelectorAll('.wbo-s2-item[data-wbo-world]').forEach((row) => {
         // WHY: an external 3+ globals block parks the source and displays its mirror.
@@ -1020,6 +1021,76 @@ function hasHostFilterControl(select) {
         && !select.nextElementSibling.className?.includes?.('wbo-'));
 }
 
+// Structural filter contract. Do not infer ownership from vendor class prefixes.
+const worldFilterContract = '[data-nf-type="worldinfo"], [data-nf-type="globalworldinfo"]';
+function editorCompatibilityYield(settings = _latestSettings, select = document.getElementById('world_editor_select')) {
+    return Boolean(settings?.cfmCompatMode && select && (hasHostFilterControl(select)
+        || select.closest('#world_popup')?.querySelector('[data-nf-type="worldinfo"].menu_button')));
+}
+function foreignWorldFilterTarget(target) {
+    if (!(target instanceof Element)) return false;
+    if (target.closest(worldFilterContract)) return true;
+    const button = target.closest('.menu_button');
+    const parent = button?.parentElement;
+    // The matching activation-group button is an adjacent host tool, not a WBO node.
+    return Boolean(parent && parent.closest('#WIMultiSelector, #WorldInfo')
+        && [...parent.children].some(node => node !== button && node.matches('[data-nf-type="globalworldinfo"].menu_button'))
+        && !button.closest('[data-wbo-ui], .wbo-native-toolbar-btn'));
+}
+function closeForeignWorldFilterPanel() {
+    // Ask the host's matching toggle to close its own open panel; no foreign DOM deletion.
+    for (const panel of document.querySelectorAll(worldFilterContract)) {
+        if (panel.classList.contains('menu_button') || !panel.isConnected || panel.hidden || !panel.getClientRects().length) continue;
+        const type = panel.getAttribute('data-nf-type');
+        if (panel.hasAttribute('data-nf-kind')) continue; // separate character selector
+        const button = document.querySelector(`[data-nf-type="${type}"].menu_button`);
+        if (button && button !== panel && button.getClientRects().length) button.click();
+    }
+}
+let yieldedEditor = null;
+function releaseEditorEnhancement(select) {
+    if (!select) return;
+    if (yieldedEditor !== select || nativeOptionLayouts.has(select)) {
+        const jq = globalThis.jQuery?.(select);
+        const record = nativeOptionLayouts.get(select);
+        const instance = jq?.data?.('select2') || null;
+        restoreSelect2Options(jq);
+        // A host rebuild owns its option universe. Only undo our current generation.
+        if (record && record.instance === instance) {
+            restoreOwnedNativeOptions(select, _editorDetachedMap);
+            jq?.trigger?.('change.select2');
+        } else { nativeOptionLayouts.delete(select); _editorDetachedMap.clear(); }
+        _editorDetachedIndex.clear();
+        delete select.dataset.wboS2Ready;
+        cleanupOpenEditorDropdown();
+    }
+    yieldedEditor = select;
+    editorStructurePending = false;
+    _lastEditorSignature = null;
+    syncMobileEditorTrigger(select, false);
+    select.classList.remove('wbo-editor-select2-backed', 'wbo-ext-paired-select');
+    const display = getBoundEditorDisplay(select);
+    display?.classList.remove('wbo-editor-font-follow', 'wbo-ext-editor-display');
+    select.closest('#world_popup')?.querySelectorAll('.wbo-inactive-editor-select2').forEach(node => node.classList.remove('wbo-inactive-editor-select2'));
+}
+function syncCompatibleExternalGroupFilters(classification, settings, options) {
+    const yielded = editorCompatibilityYield(settings);
+    const current = () => {
+        const trigger = document.getElementById('wbo-ext-editor-group-trigger');
+        if (trigger) {
+            if (yielded) {
+                trigger.hidden = true;
+                trigger.parentElement?.classList.remove('wbo-ext-group-host', 'wbo-ext-editor-host');
+                trigger._wboEditorDisplay?.classList.remove('wbo-ext-editor-display');
+                document.getElementById('world_editor_select')?.classList.remove('wbo-ext-paired-select');
+            } else if (trigger.hidden) trigger.hidden = false;
+        }
+        if (!yielded) options?.onEditorLayoutChanged?.();
+    };
+    const result = syncExternalGroupFilters(classification, settings, { ...options, onEditorLayoutChanged: current });
+    current();
+    return result;
+}
 function restoreOwnedNativeOptions(select, detachedMap) {
     const record = nativeOptionLayouts.get(select);
     if (!record) return;
@@ -1535,6 +1606,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const $ = globalThis.jQuery;
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return;
+    if (editorCompatibilityYield(settings, selectEl)) { releaseEditorEnhancement(selectEl); return false; }
+    if (yieldedEditor === selectEl) yieldedEditor = null;
     rememberHostOptionLayout(selectEl, _editorDetachedMap);
 
     editorStructurePending = false;
@@ -1923,6 +1996,7 @@ function collectMobileEditorObserveTargets(selectEl) {
 
 function syncMobileEditorAnchorObserver(selectEl, trigger) {
     if (typeof ResizeObserver !== 'function' || !selectEl || !trigger) return;
+    if (selectEl.closest?.('#WorldInfo.closedDrawer, #WorldInfo[hidden]')) { _mobileEditorAnchorObserver?.disconnect(); _mobileEditorAnchorObserver = null; return; }
     const targets = collectMobileEditorObserveTargets(selectEl);
     const sameTargets = _mobileEditorAnchorObserver
         && targets.size === _mobileEditorAnchorTargets.size
@@ -1940,7 +2014,7 @@ function syncMobileEditorAnchorObserver(selectEl, trigger) {
 
 export function scheduleMobileEditorTriggerPlacement() {
     if (!nativeEnhancementEnabled()) return;
-    if (!_mobileEditorTrigger || !_mobileEditorAnchorSelect) return;
+    if (!_mobileEditorTrigger || !_mobileEditorAnchorSelect || _mobileEditorAnchorSelect.closest?.('#WorldInfo.closedDrawer, #WorldInfo[hidden]')) return;
     if (_mobileEditorPlaceRaf) {
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_mobileEditorPlaceRaf);
         else clearTimeout(_mobileEditorPlaceRaf);
@@ -1965,6 +2039,7 @@ export function scheduleMobileEditorTriggerPlacement() {
  */
 function syncMobileEditorTrigger(selectEl, enabled) {
     const $jq = globalThis.jQuery;
+    if (enabled && editorCompatibilityYield(_latestSettings, selectEl)) enabled = false;
     if (!enabled) {
         if ($jq) {
             if (_mobileEditorAnchorSelect) $jq(_mobileEditorAnchorSelect)?.off?.('select2:opening.wboMobilePathB');
@@ -2013,6 +2088,7 @@ function syncMobileEditorTrigger(selectEl, enabled) {
             }
             ev.preventDefault();
             ev.stopPropagation();
+            closeForeignWorldFilterPanel();
             closeAllOpenWorldDropdowns({ except: 'editor' });
             flushDeferredThemeSyncIfDirty();
             openMobileEditorPickerSheet();
@@ -2112,6 +2188,7 @@ function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
 
 function reconcileEditorEntrypoint(selectEl) {
     const bound = getBoundEditorDisplay(selectEl);
+    if (editorCompatibilityYield(_latestSettings, selectEl)) { releaseEditorEnhancement(selectEl); return bound; }
     const trigger = _mobileEditorTrigger;
     if (trigger) {
         if (bound && !isNativeMobileSelectMode()) syncMobileEditorTrigger(selectEl, false);
@@ -2209,7 +2286,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
         }
     }
     if (deferGlobal) {
-        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
+        syncCompatibleExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
         _deferredGlobalTimer = setTimeout(() => {
             _deferredGlobalTimer = null;
             if (_isApplying || !_latestClassification || !_latestSettings) return;
@@ -2220,12 +2297,12 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
                 _globalSelectObserver?.takeRecords();
                 setIsApplying(false);
             }
-            syncExternalGroupFilters(_latestClassification, _latestSettings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
+            syncCompatibleExternalGroupFilters(_latestClassification, _latestSettings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
             // 第三方把全局下拉换成自己的 DOM 时，原生这条路根本没得插；顺手补一次分组标题。
             refreshForeignGroupingIfNeeded();
         }, 60);
     } else {
-        syncExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
+        syncCompatibleExternalGroupFilters(classification, settings, { onEditorLayoutChanged: scheduleMobileEditorTriggerPlacement, onVisibilityChanged: applyAllNativeWorldFilters });
         refreshForeignGroupingIfNeeded();
     }
 }
@@ -2244,7 +2321,7 @@ export function applyDropdownModeChange(classification, settings) {
         const a = effective(settings), b = effective(other);
         return a.size === b.size && [...a].every(id => b.has(id));
     });
-    if (select) {
+    if (select && !editorCompatibilityYield(settings, select)) {
         const jq = globalThis.jQuery?.(select);
         const hasSelect2 = Boolean(jq?.data?.('select2') || select.classList.contains('select2-hidden-accessible'));
         const mobileOverlay = hasSelect2 && isNativeMobileSelectMode();
@@ -2298,7 +2375,7 @@ function flushDeferredGlobalFilter() {
 // Only global membership changed. Keep the native selection intact until the next
 // structure consumer. The normal signature check coalesces even an immediate undo.
 export function globalSelectionChangedForEditor() {
-    if (!nativeEnhancementEnabled()) return;
+    if (!nativeEnhancementEnabled() || editorCompatibilityYield()) return;
     const select = document.getElementById('world_editor_select');
     if (!select || !_latestClassification || !_latestSettings) return;
     const mobile = document.getElementById(MOBILE_PICKER_OVERLAY_ID);
@@ -2337,7 +2414,7 @@ export function ensureEditorOptionAttached(worldName) {
     if (editorStructurePending) refreshEditorWorldSelect();
     const clean = String(worldName ?? '').trim();
     if (!clean) return '';
-    if (!nativeEnhancementEnabled()) return findNativeWorldOption(document.getElementById('world_editor_select'), clean)?.value || '';
+    if (!nativeEnhancementEnabled() || editorCompatibilityYield()) return findNativeWorldOption(document.getElementById('world_editor_select'), clean)?.value || '';
     const liveIndexMap = getLiveWorldIndexMap();
     const liveVal = liveIndexMap.get(clean);
     if (liveIndexMap.size > 0 && liveVal === undefined) {
@@ -2777,6 +2854,7 @@ function rememberDropdownPill(role, gid) {
  * Synchronously assert our custom optgroups on the worldbook editor before opening.
  */
 function syncEditorBeforeOpen(scan = {}) {
+    if (editorCompatibilityYield()) return false;
     if (_isApplying || !_latestClassification || !_latestSettings) return false;
     if (_pinDirtyOnClose) {
         const editorScan = {};
@@ -2954,7 +3032,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const logKey = (event) => {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
             if (diagnosticLifecycle) pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
-            if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) watchForeignDropdownOpen(event);
+            if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+                if (foreignWorldFilterTarget(event.target)) closeAllOpenWorldDropdowns();
+                else if (event.target?.closest?.('.wbo-ext-group-trigger')) closeForeignWorldFilterPanel();
+                watchForeignDropdownOpen(event);
+            }
         };
         const onForeignMouseDown = (event) => {
             if (event.button === 0) watchForeignDropdownOpen(event);
@@ -3432,6 +3514,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             flushPinDirtyOnClose({ beforeOpen: true });
         }
         if (isEditorSelectTriggerTarget(target)) {
+            if (editorCompatibilityYield()) return;
             // The script reads the options during document capture, before native opening hooks.
             if (!prepared) syncEditorBeforeOpen();
             setSharedPopoverOpening({
@@ -3625,11 +3708,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     });
     const nativeGlobalEvents = [['pointerdown', onNativeGlobalDown], ['pointermove', onNativeGlobalMove],
         ['pointercancel', onNativeGlobalCancel], ['pointerup', onNativeGlobalUp], ['click', onNativeGlobalClick]];
-    for (const [type, listener] of nativeGlobalEvents) document.addEventListener(type, listener, { capture: true, passive: true, signal });
-    document.addEventListener('mousedown', clearGesture.mouse, { capture: true, signal });
-    document.addEventListener('click', clearGesture.mouse, { capture: true, signal });
-    document.addEventListener('pointerdown', rememberPress, true);
-    document.addEventListener('click', recoverClick, true);
+    const bindGlobalGestures = () => {
+        for (const [type, listener] of nativeGlobalEvents) document.addEventListener(type, listener, { capture: true, passive: true, signal });
+        document.addEventListener('mousedown', clearGesture.mouse, { capture: true, signal });
+        document.addEventListener('click', clearGesture.mouse, { capture: true, signal });
+        document.addEventListener('pointerdown', rememberPress, true);
+        document.addEventListener('click', recoverClick, true);
+    };
     enhancedGlobalClickHandler = () => {
         clearTimeout(nativeGlobalTapTimer);
         nativeGlobalPress = null;
@@ -3720,13 +3805,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         runThemeSync();
     };
     const worldInfoDrawer = document.getElementById('WorldInfo');
-    const drawerMutationActions = [];
     const rawThemeObs = createSharedThemeObserver(records => {
         handleEnhancedStyleRemoval(records);
-        if (records.some(record => record.target === worldInfoDrawer && record.type === 'attributes'
-            && (record.attributeName === 'class' || record.attributeName === 'hidden'))) {
-            for (const dispatch of drawerMutationActions) dispatch(records);
-        }
         // WHY: Skip synchronous getComputedStyle & DOM sweeps while hidden (iOS/TauriTavern app
         // background/resume fires safe-area/style mutations that can stall WKWebView resume).
         if (!_observersActive || document.hidden || themeObsFrame !== null) return;
@@ -3757,7 +3837,6 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }
-    if (worldInfoDrawer) enhancedHostThemeObserver.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     // A theme can be applied by replacing or editing a <style> block instead of touching :root.
     enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
@@ -3789,13 +3868,26 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             onUpstreamWorldListChanged?.();
         }, 180);
     };
-    if (worldInfoDrawer) drawerMutationActions.push(() => {
-        if (!drawerClosedResyncDirty || isWorldInfoDrawerClosed()) return;
-        drawerClosedResyncDirty = false;
-        scheduleResync();
-    });
-
-    const globalEls = getGlobalSelectEls();
+    let observedEditor = null;
+    const disconnectDrawerSelectObservers = () => {
+        _globalSelectObserver?.disconnect();
+        _globalSelectObserver = null;
+        _globalPromptObserver?.disconnect();
+        _globalPromptObserver = null;
+        _editorSelectObserver?.disconnect();
+        setEditorSelectObserver(null);
+        cancelPendingEditorResync?.();
+        cancelPendingEditorResync = null;
+        if (_editorNativeOpenHandler && observedEditor) {
+            observedEditor.removeEventListener('mousedown', _editorNativeOpenHandler);
+            observedEditor.removeEventListener('focus', _editorNativeOpenHandler);
+        }
+        _editorNativeOpenHandler = null;
+        observedEditor = null;
+    };
+    const mountDrawerSelectObservers = active => {
+        disconnectDrawerSelectObservers();
+    const globalEls = getGlobalSelectEls().filter(el => active || !el.closest?.('#WorldInfo'));
     if (globalEls.length) {
         _globalSelectObserver = new MutationObserver(() => scheduleResync());
         // Observe direct childList ONLY (zero subtree cost)
@@ -3824,7 +3916,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         }
     }
 
-    const editorEl = document.getElementById('world_editor_select');
+    const editorEl = active ? document.getElementById('world_editor_select') : null;
+    observedEditor = editorEl;
     if (editorEl) {
         let boundDisplay = reconcileEditorEntrypoint(editorEl);
         let reconcileRaf = null;
@@ -3896,6 +3989,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         editorEl.addEventListener('focus', _editorNativeOpenHandler);
     }
 
+    };
+
     // Desktop Select2:
     // 1. On `select2:opening` (window level), assert our `<optgroup>`s right before render.
     // 2. On `select2:open`, attach collapsible group headers + in-dropdown group filter bar.
@@ -3904,14 +3999,17 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     if ($) {
         _editorSelect2OpeningHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
+                if (editorCompatibilityYield(_latestSettings, ev.target)) return;
                 if (isNativeMobileSelectMode() && _mobileEditorTrigger?.isConnected) {
                     ev.preventDefault?.();
                     return;
                 }
                 reconcileEditorEntrypoint(ev.target);
+                closeForeignWorldFilterPanel();
                 closeAllOpenWorldDropdowns({ except: 'editor' });
                 syncEditorBeforeOpen();
             } else if (isGlobalSelectElement(ev?.target)) {
+                closeForeignWorldFilterPanel();
                 if (clearGesture.blockOpening(ev.target)) {
                     ev.preventDefault?.();
                     return;
@@ -3929,6 +4027,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         };
         _editorSelect2OpenHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
+                if (editorCompatibilityYield(_latestSettings, ev.target)) return;
                 const editorSelect = ev.target;
                 requestAnimationFrame(() => {
                     if (signal.aborted) return;
@@ -4102,6 +4201,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     _docDrawerGuardMouseDown = (ev) => {
         const t = ev.target instanceof Element ? ev.target : null;
         if (!t) return;
+        if (foreignWorldFilterTarget(t)) {
+            closeAllOpenWorldDropdowns();
+            _drawerOpeningGesture.begin(true);
+            return;
+        }
         const inSortTrigger = isNativeSortTriggerTarget(t);
         const inGlobalTrigger = Boolean(
             t.closest(`#world_info, #WIMultiSelector, ${ENHANCED_POPOVER_SELECTORS.displaySelector}`),
@@ -4126,6 +4230,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const s2Drop = t.closest('.select2-dropdown');
         const inSortS2Drop = Boolean(s2Drop?.querySelector('#select2-world_info_sort_order-results'));
         const inWorldS2Drop = Boolean(s2Drop && !inSortS2Drop);
+        if (inGlobalTrigger || (inEditorTrigger && !editorCompatibilityYield()) || t.closest('.wbo-ext-group-trigger')) closeForeignWorldFilterPanel();
         if (inGlobalTrigger) {
             closeAllOpenWorldDropdowns({ except: 'global' });
             schedulePopoverSweep(ev);
@@ -4172,7 +4277,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             + '.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]',
         ));
         const isRecentOrphanClick = _drawerOpeningGesture.protects(ev);
-        if (inDropdownOverlay || inWorldTriggerPath || isRecentOrphanClick || consumePickerDismissClick(ev)) {
+        if (foreignWorldFilterTarget(t) || inDropdownOverlay || inWorldTriggerPath || isRecentOrphanClick || consumePickerDismissClick(ev)) {
             ev.stopPropagation();
         }
     };
@@ -4182,23 +4287,63 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         const protect = _drawerOpeningGesture.capture(ev, orphan);
         if (protect && ev.target === document.documentElement) ev.stopPropagation();
     };
-    document.addEventListener('pointerdown', _docDrawerGuardMouseDown, true);
-    document.addEventListener('mousedown', _docDrawerGuardMouseDown, true);
-    document.addEventListener('pointercancel', _drawerOpeningGesture.reset, true);
-    // An html-retargeted click never passes through body; only that orphan case is intercepted early.
-    document.addEventListener('click', _docDrawerGuardCaptureClick, true);
-    // Attach on `document.body` in BUBBLE phase (fires AFTER all dropdown inner buttons/options,
-    // and strictly BEFORE SillyTavern's `$(document).on('click')` unpinned-drawer auto-closer!).
-    document.body.addEventListener('click', _docDrawerGuardClick);
-
-    if (worldInfoDrawer) drawerMutationActions.push(records => {
-        if (!records.some(record => record.target === worldInfoDrawer && record.attributeName === 'class')
-            || !_observersActive || !worldInfoDrawer.classList.contains('closedDrawer')) return;
-        clearTimeout(enhancedGlobalRecoveryTimer);
-        enhancedGlobalRecoveryTimer = null;
+    const bindDrawerGuards = () => {
+        document.addEventListener('pointerdown', _docDrawerGuardMouseDown, true);
+        document.addEventListener('mousedown', _docDrawerGuardMouseDown, true);
+        document.addEventListener('pointercancel', _drawerOpeningGesture.reset, true);
+        document.addEventListener('click', _docDrawerGuardCaptureClick, true);
+        document.body.addEventListener('click', _docDrawerGuardClick);
+    };
+    const unbindDrawerGuards = () => {
+        document.removeEventListener('pointerdown', _docDrawerGuardMouseDown, true);
+        document.removeEventListener('mousedown', _docDrawerGuardMouseDown, true);
+        document.removeEventListener('pointercancel', _drawerOpeningGesture.reset, true);
+        document.removeEventListener('click', _docDrawerGuardCaptureClick, true);
+        document.body.removeEventListener('click', _docDrawerGuardClick);
         _drawerOpeningGesture.reset();
-        closeAllOpenWorldDropdowns();
+    };
+    let priorDrawerActive = null;
+    const onDrawerActive = active => {
+        if (signal.aborted) return;
+        unbindDrawerGuards();
+        enhancedGlobalClickHandler?.();
+        mountDrawerSelectObservers(active);
+        if (active) {
+            bindGlobalGestures();
+            bindDrawerGuards();
+            invalidatePrimaryGlobalChange();
+            resetGlobalSelectSignatures();
+            _lastEditorSignature = null;
+            const needsRefresh = priorDrawerActive === false || drawerClosedResyncDirty;
+            drawerClosedResyncDirty = false;
+            if (needsRefresh) {
+                flushDeferredThemeSyncIfDirty();
+                scheduleMobileEditorTriggerPlacement();
+                scheduleResync();
+            }
+        } else {
+            clearTimeout(enhancedGlobalRecoveryTimer);
+            enhancedGlobalRecoveryTimer = null;
+            clearTimeout(_resyncTimer);
+            _resyncTimer = null;
+            drawerClosedResyncDirty = true;
+            _mobileEditorAnchorObserver?.disconnect();
+            _mobileEditorAnchorObserver = null;
+            if (_mobileEditorPlaceRaf) { globalThis.cancelAnimationFrame?.(_mobileEditorPlaceRaf); clearTimeout(_mobileEditorPlaceRaf); _mobileEditorPlaceRaf = 0; }
+            if (priorDrawerActive === true) closeAllOpenWorldDropdowns();
+        }
+        priorDrawerActive = active;
+    };
+    let seenDrawer = Boolean(worldInfoDrawer);
+    const unsubscribeDrawer = onWorldInfoDrawerActiveChange(active => {
+        seenDrawer ||= Boolean(document.getElementById('WorldInfo'));
+        onDrawerActive(active || !seenDrawer);
     });
+    signal.addEventListener('abort', () => {
+        unsubscribeDrawer();
+        unbindDrawerGuards();
+        disconnectDrawerSelectObservers();
+    }, { once: true });
 
     // Lightweight popup observer: inspects only newly added top-level dialog/popup/custom-dropdown nodes
     _charPopupObserver = new MutationObserver((mutations) => {

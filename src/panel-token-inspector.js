@@ -477,10 +477,16 @@ export function openTokenInspectorModal(opts = {}) {
     const updateEntryPreviewInPlace = (bookName, uid) => {
         const row = findEntryRowEl(bookName, uid);
         if (!row) return;
-        const previewEl = row.querySelector('[data-tok-entry-preview]');
-        if (!(previewEl instanceof HTMLElement)) return;
+        let previewEl = row.querySelector('[data-tok-entry-preview]');
         const expanded = state.expandedEntries.has(entryKey(bookName, uid));
-        previewEl.hidden = !expanded;
+        if (!expanded) previewEl?.remove();
+        else if (!previewEl) {
+            previewEl = (row.ownerDocument || document).createElement('div');
+            previewEl.className = 'wbo-tok-entry-preview';
+            previewEl.dataset.tokEntryPreview = bookName;
+            previewEl.dataset.tokUid = uid;
+            row.appendChild(previewEl);
+        }
         row.classList.toggle('is-preview-open', expanded);
         const trigger = row.querySelector('[data-tok-entry-expand]');
         if (trigger) trigger.setAttribute('aria-expanded', String(expanded));
@@ -840,7 +846,7 @@ export function openTokenInspectorModal(opts = {}) {
                         <span class="wbo-switch-track" aria-hidden="true"></span>
                     </label>
                 </div>
-                <div class="wbo-tok-entry-preview" data-tok-entry-preview="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${expanded ? '' : ' hidden'}>${expanded ? renderEntryPreviewInnerHtml(book.name, entry.uid) : ''}</div>
+                ${expanded ? `<div class="wbo-tok-entry-preview" data-tok-entry-preview="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}">${renderEntryPreviewInnerHtml(book.name, entry.uid)}</div>` : ''}
             </div>
         `;
     };
@@ -1031,8 +1037,8 @@ export function openTokenInspectorModal(opts = {}) {
                 if (trigger) trigger.setAttribute('aria-expanded', String(isPreviewOpen));
                 const chev = row.querySelector('.wbo-tok-entry-chev');
                 if (chev) chev.innerHTML = wboIcon(isPreviewOpen ? 'chevron-down' : 'chevron-right', 12);
-                const previewEl = row.querySelector('[data-tok-entry-preview]');
-                if (previewEl instanceof HTMLElement) previewEl.hidden = !isPreviewOpen;
+                if (!isPreviewOpen) row.querySelector('[data-tok-entry-preview]')?.remove();
+                else if (!row.querySelector('[data-tok-entry-preview]')) updateEntryPreviewInPlace(book.name, entry.uid);
             });
         }
 
