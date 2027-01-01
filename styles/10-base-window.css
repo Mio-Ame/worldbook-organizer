@@ -144,7 +144,7 @@
     --wbo-sw-thumb-off: #ffffff; --wbo-sw-thumb-on: #ffffff;
 
     --wbo-check-border: #AEB4BC;
-    --wbo-check-on: #5E6470;
+    --wbo-check-on: var(--wbo-accent);
 }
 
 /* Palette 2: 素纸青岚 (cool ink-wash silk-paper + celadon-teal) */
@@ -6059,11 +6059,11 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     }
 }
 
-.wbo-topbar-char-slot:not(:empty) + .wbo-wi-quick-actions {
+.wbo-topbar-char-slot.has-visible-char-btn + .wbo-wi-quick-actions {
     position: relative;
     margin-left: 7px;
 }
-.wbo-topbar-char-slot:not(:empty) + .wbo-wi-quick-actions::before {
+.wbo-topbar-char-slot.has-visible-char-btn + .wbo-wi-quick-actions::before {
     content: "";
     position: absolute;
     left: -4px;

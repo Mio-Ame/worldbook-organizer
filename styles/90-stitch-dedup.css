@@ -3859,8 +3859,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 999px !important;
-    border: 1px solid transparent !important;
-    background: transparent !important;
+    border: 1px solid var(--wbo-st-border) !important;
+    background: var(--wbo-st-canvas) !important;
     color: var(--wbo-st-fg) !important;
     font-size: 12px !important;
     font-weight: 500 !important;

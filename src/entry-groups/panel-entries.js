@@ -988,7 +988,7 @@ export function createEntryView(panel, {
                                     aria-label="分组操作菜单"
                                     aria-expanded="false"
                                     data-weg-group-menu="${esc(sec.id)}"
-                                >···</button>
+                                ><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
                             </div>
                         </div>
                         ${rowsHtml}
@@ -1155,8 +1155,6 @@ export function createEntryView(panel, {
 
         return `
         <div class="weg-entry-main" title="${esc(rowTooltip)}">
-            ${!panel.searchQuery.trim() && panel.statusFilter === 'all'
-                    ? '<span class="weg-entry-drag" data-weg-entry-drag title="拖动调整组内顺序"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></span>' : ''}
             <span class="weg-strategy-dot ${dotClass}" title="${esc(dotTitle)}"></span>
             <span class="weg-entry-uid" title="#${esc(entry.uid)}" hidden aria-hidden="true">#${esc(entry.uid)}</span>
             <span class="weg-entry-title">${esc(displayTitle)}</span>
@@ -1190,7 +1188,7 @@ export function createEntryView(panel, {
                 aria-label="条目操作菜单"
                 aria-expanded="false"
                 data-weg-entry-menu="${esc(entry.uid)}"
-            >···</button>
+            ><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
         </div>
     `;
     }

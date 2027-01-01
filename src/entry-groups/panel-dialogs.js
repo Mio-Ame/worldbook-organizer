@@ -1,6 +1,7 @@
 /** Entry and group menus, confirmations and batch operations. */
 import { wboIcon } from '../icons.js';
 import { closeSubModal, createSubModal, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
+import { openAnchoredPopover } from '../anchored-popover.js';
 import {
     GROUP_MODES,
     SPECIAL_GROUP_UNGROUPED,
@@ -115,92 +116,79 @@ export function createPanelDialogs(panel, {
         });
     }
 
+    const FLOATING_MENU_BACKDROP_ID = `${FLOATING_MENU_ID}-backdrop`;
+
     function closeFloatingMenu() {
-        if (_floatingMenuCleanup) {
-            _floatingMenuCleanup();
+        if (typeof _floatingMenuCleanup === 'function') {
+            const fn = _floatingMenuCleanup;
             _floatingMenuCleanup = null;
+            fn();
         }
         if (typeof document !== 'undefined') {
+            document.getElementById(FLOATING_MENU_BACKDROP_ID)?.remove();
             document.getElementById(FLOATING_MENU_ID)?.remove();
         }
     }
 
     function openFloatingMenu(anchorEl, items) {
-        const wasOpen = anchorEl?.getAttribute('aria-expanded') === 'true';
+        if (!anchorEl || typeof document === 'undefined') return;
+        const wasOpen = anchorEl.getAttribute('aria-expanded') === 'true';
         closeFloatingMenu();
-        if (!anchorEl || wasOpen || typeof document === 'undefined') return;
+        if (wasOpen) return;
 
-        const menu = document.createElement('div');
-        menu.id = FLOATING_MENU_ID;
-        menu.className = 'weg-floating-menu';
-        menu.setAttribute('role', 'menu');
-        applyModalThemeAttributes(menu);
-        stopStDrawerCollapsePropagation(menu);
+        const validItems = (items || []).filter(Boolean);
+        const toggleKey = anchorEl.dataset?.wegGroupMenu
+            ? `weg-group:${anchorEl.dataset.wegGroupMenu}`
+            : (anchorEl.dataset?.wegEntryMenu ? `weg-entry:${anchorEl.dataset.wegEntryMenu}` : FLOATING_MENU_ID);
 
-        for (const item of items) {
-            if (!item) continue;
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = `weg-floating-menu-item${item.danger ? ' is-danger' : ''}`;
-            btn.disabled = Boolean(item.disabled);
-            btn.setAttribute('role', 'menuitem');
-            btn.innerHTML = `${item.icon ? `<i class="fa-solid ${esc(item.icon)} weg-menu-icon" aria-hidden="true"></i>` : ''}<span>${esc(item.label)}</span>`;
-            btn.addEventListener('click', (ev) => {
-                ev.stopPropagation();
-                closeFloatingMenu();
-                if (!item.disabled) item.onClick();
-            });
-            menu.appendChild(btn);
-        }
+        const modalBody = anchorEl.closest?.('.weg-modal-body') || null;
+        const onModalScroll = () => closeFloatingMenu();
 
-        document.body.appendChild(menu);
-        anchorEl.setAttribute('aria-expanded', 'true');
+        const handle = openAnchoredPopover({
+            anchor: anchorEl,
+            id: FLOATING_MENU_BACKDROP_ID,
+            popoverKey: FLOATING_MENU_ID,
+            toggleKey,
+            className: 'weg-floating-menu',
+            width: 196,
+            margin: 8,
+            gap: 4,
+            applyTheme: false,
+            itemSelector: '.weg-floating-menu-item',
+            render(pop) {
+                pop.id = FLOATING_MENU_ID;
+                pop.setAttribute('role', 'menu');
+                applyModalThemeAttributes(pop);
+                stopStDrawerCollapsePropagation(pop);
+                validItems.forEach((item, idx) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `weg-floating-menu-item${item.danger ? ' is-danger' : ''}`;
+                    btn.disabled = Boolean(item.disabled);
+                    btn.setAttribute('role', 'menuitem');
+                    btn.dataset.wegMenuIdx = String(idx);
+                    btn.innerHTML = `${item.icon ? `<i class="fa-solid ${esc(item.icon)} weg-menu-icon" aria-hidden="true"></i>` : ''}<span>${esc(item.label)}</span>`;
+                    pop.appendChild(btn);
+                });
+            },
+            onItemClick(itemEl, _ev, popHandle) {
+                const idx = Number(itemEl.getAttribute('data-weg-menu-idx'));
+                const item = validItems[idx];
+                if (!item || item.disabled) return;
+                popHandle.close(false);
+                item.onClick();
+            },
+            onClose() {
+                modalBody?.removeEventListener('scroll', onModalScroll);
+                _floatingMenuCleanup = null;
+            },
+        });
 
-        const anchorRect = anchorEl.getBoundingClientRect();
-        const menuRect = menu.getBoundingClientRect();
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const pad = 8;
-
-        let left = anchorRect.right - menuRect.width;
-        if (left < pad) left = pad;
-        if (left + menuRect.width > vw - pad) left = Math.max(pad, vw - menuRect.width - pad);
-
-        const below = vh - pad - anchorRect.bottom - 4;
-        const above = anchorRect.top - 4 - pad;
-        const openAbove = menuRect.height > below && above > below;
-        const height = Math.max(0, Math.min(menuRect.height, openAbove ? above : below));
-        const top = openAbove ? anchorRect.top - 4 - height : anchorRect.bottom + 4;
-
-        menu.style.left = `${Math.round(left)}px`;
-        menu.style.top = `${Math.round(top)}px`;
-        menu.style.maxHeight = `${Math.floor(height)}px`;
-
-        const onOutsidePointer = (ev) => {
-            const target = ev.target instanceof Node ? ev.target : null;
-            if (target && (menu.contains(target) || anchorEl.contains(target))) return;
-            closeFloatingMenu();
-        };
-        const onEscape = (ev) => {
-            if (ev.key === 'Escape') {
-                ev.stopPropagation();
-                closeFloatingMenu();
-            }
-        };
-        const modalBody = anchorEl.closest('.weg-modal-body');
-        const onLayoutChange = () => closeFloatingMenu();
-
-        document.addEventListener('pointerdown', onOutsidePointer, true);
-        document.addEventListener('keydown', onEscape, true);
-        modalBody?.addEventListener('scroll', onLayoutChange, { passive: true, once: true });
-        window.addEventListener('resize', onLayoutChange);
-
+        if (!handle) return;
+        modalBody?.addEventListener('scroll', onModalScroll, { passive: true, once: true });
         _floatingMenuCleanup = () => {
-            anchorEl.setAttribute('aria-expanded', 'false');
-            document.removeEventListener('pointerdown', onOutsidePointer, true);
-            document.removeEventListener('keydown', onEscape, true);
-            modalBody?.removeEventListener('scroll', onLayoutChange);
-            window.removeEventListener('resize', onLayoutChange);
+            modalBody?.removeEventListener('scroll', onModalScroll);
+            handle.close(false);
         };
     }
 
@@ -684,8 +672,8 @@ export function createPanelDialogs(panel, {
                 <button type="button" class="weg-btn" id="weg-scheme-add"><i class="fa-solid fa-plus" aria-hidden="true"></i> 添加规则</button>
             </div>
             <div class="weg-submodal-footer">
-                <button type="button" class="weg-btn weg-btn-primary" id="weg-scheme-save">保存方案</button>
                 <button type="button" class="weg-btn" data-weg-scheme-back>取消</button>
+                <button type="button" class="weg-btn weg-btn-primary" id="weg-scheme-save">保存方案</button>
             </div>
         </div>
     `;
@@ -894,8 +882,8 @@ export function createPanelDialogs(panel, {
                     </div>
                 </div>
                 <div class="weg-submodal-footer">
-                    <button type="button" class="weg-btn weg-btn-primary" id="weg-group-save-btn">${isEdit ? '保存' : '新建分组'}</button>
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-sub-close="1">取消</button>
+                    <button type="button" class="weg-btn weg-btn-primary" id="weg-group-save-btn">${isEdit ? '保存' : '新建分组'}</button>
                 </div>
             </div>
         `;
@@ -1079,9 +1067,9 @@ export function createPanelDialogs(panel, {
                     ${!bulk || bulk.phase === 'ready' ? `<div class="weg-detect-list">${listHtml}</div>` : ''}
                 </div>
                 <div class="weg-submodal-footer">
-                    <button type="button" class="weg-btn weg-btn-primary" id="weg-detect-apply-btn" ${scanning || applying || checkedCount === 0 ? 'disabled' : ''}>${applying ? '正在复核…' : `应用所选分组 (${checkedCount})`}</button>
                     ${bulk ? `<button type="button" class="weg-btn" id="weg-detect-back" ${applying ? 'disabled' : ''}>${scanning ? '取消扫描' : '返回当前书'}</button>`
                         : '<button type="button" class="weg-btn weg-btn-subtle" data-weg-sub-close="1">取消</button>'}
+                    <button type="button" class="weg-btn weg-btn-primary" id="weg-detect-apply-btn" ${scanning || applying || checkedCount === 0 ? 'disabled' : ''}>${applying ? '正在复核…' : `应用所选分组 (${checkedCount})`}</button>
                 </div>
             </div>
         `;

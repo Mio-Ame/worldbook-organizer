@@ -1310,9 +1310,9 @@
     transform: translate(-50%, -50%) scale(0);
     transition: transform 0.12s ease;
 }
-.weg-modal input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):checked {
-    border-color: var(--wbo-accent, var(--weg-accent)) !important;
-    background: var(--wbo-accent, var(--weg-accent)) !important;
+.weg-modal input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):is(:checked, :indeterminate) {
+    border-color: var(--wbo-check-on, var(--wbo-accent, var(--weg-accent))) !important;
+    background: var(--wbo-check-on, var(--wbo-accent, var(--weg-accent))) !important;
     box-shadow: none !important;
     filter: none !important;
     -webkit-filter: none;
@@ -1324,6 +1324,15 @@
     -webkit-filter: none;
 }
 .weg-modal input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):checked::after {
+    transform: translate(-50%, -50%) scale(1);
+}
+.weg-modal input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):indeterminate::after {
+    width: 9px;
+    height: 2px;
+    border-radius: 1px;
+    -webkit-mask: none;
+    mask: none;
+    background-color: var(--wbo-check-ink, var(--wbo-accent-fg, #f6f4ef));
     transform: translate(-50%, -50%) scale(1);
 }
 .weg-modal input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):focus-visible {
@@ -3286,8 +3295,10 @@
     white-space: nowrap;
 }
 
-.weg-floating-menu-item:hover:not(:disabled) {
-    background: var(--weg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .weg-floating-menu-item:hover:not(:disabled) {
+        background: var(--weg-surface-hover);
+    }
 }
 
 .weg-floating-menu-item:disabled {

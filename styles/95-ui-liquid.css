@@ -782,6 +782,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
     button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
     button.wbo-acc-tool-btn,
+    button.wbo-diffview-back-btn,
     button.wbo-tok-pill:not(.is-active),
     .wbo-char-mode-pill
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
@@ -799,7 +800,8 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-pill-expand-btn,
     button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
     button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
-    button.wbo-acc-tool-btn
+    button.wbo-acc-tool-btn,
+    button.wbo-diffview-back-btn
 ):not(:where(.wbo-mp-popover *, .select2-container *, .select2-dropdown *, .wbo-ext-sticky-slot *,
              .wbo-diffview-jump-popover *, .wbo-ai-book-list *,
              .wbo-mgr-tools-menu-items > .wbo-tool-btn,
@@ -1583,8 +1585,8 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
 }
 .wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"].wbo-batch-check:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):is(:checked, :indeterminate, [data-batch-indeterminate="1"]),
 .wbo-modal.wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sakura"] .wbo-es-progress-fill {
-    background: #cf6e93 !important;
-    border-color: #cf6e93 !important;
+    background: var(--wbo-check-on, var(--wbo-accent)) !important;
+    border-color: var(--wbo-check-on, var(--wbo-accent)) !important;
 }
 
 /* Layer 4 · Progressive desktop frosting; no-blur, touch & iOS stay 0.98 opaque. */

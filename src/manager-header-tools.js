@@ -1,3 +1,4 @@
+import { createOutsideClickGuard } from './interaction-primitives.js';
 /** Settings and placement for the manager's persistent header tools. */
 
 export const MANAGER_HEADER_TOOL_KEYS = Object.freeze([
@@ -152,7 +153,9 @@ export function bindManagerHeaderMenu(modal) {
         });
     };
 
+    const outsideClickGuard = createOutsideClickGuard();
     const close = () => {
+        outsideClickGuard.clear();
         cancelPendingReposition();
         if (menu.hidden && !listening && !portalled) return;
         menu.hidden = true;
@@ -172,24 +175,11 @@ export function bindManagerHeaderMenu(modal) {
     const onOutsidePointerDown = (event) => {
         const target = event.target;
         if (trigger === target || trigger.contains(target) || menu === target || menu.contains(target)) return;
+        // R21-11 (B01): Capture portalled state before close() clears it, then arm gesture-sequence guard.
+        const wasPortalled = portalled;
         close();
-        // R21-11: Prevent outside pointerdown dismiss from clicking through to underlying manager rows.
-        if (event.pointerType === 'touch' || event.pointerType === 'pen' || portalled) {
-            let cleared = false;
-            const blockClick = (ev) => {
-                if (cleared) return;
-                cleared = true;
-                ev.preventDefault();
-                ev.stopPropagation();
-                ev.stopImmediatePropagation?.();
-                document.removeEventListener('click', blockClick, true);
-            };
-            document.addEventListener('click', blockClick, true);
-            globalThis.setTimeout(() => {
-                if (cleared) return;
-                cleared = true;
-                document.removeEventListener('click', blockClick, true);
-            }, 350);
+        if (event.pointerType === 'touch' || event.pointerType === 'pen' || wasPortalled) {
+            outsideClickGuard.arm(event);
         }
     };
     const onEscape = (event) => {

@@ -904,6 +904,13 @@
     cursor: pointer;
     font-weight: 500;
     color: var(--wbo-fg);
+    list-style: none;
+}
+
+.wbo-bind-char-details summary::-webkit-details-marker,
+.wbo-bind-char-details summary::marker {
+    display: none;
+    content: '';
 }
 
 .wbo-bind-char-details-body {

@@ -7,7 +7,7 @@ import {
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
 import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
-import { bindSegmentedTracks } from './interaction-primitives.js';
+import { bindSegmentedTracks, registerUndoBannerHandler } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -2801,7 +2801,8 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     placeOverlayAboveOpenPanels(overlay);
     _subModalStack.push(overlay);
     if (resolvedParent) linkSubModalParent(resolvedParent, overlay);
-    if (closeProtection) subModalCloseProtection.set(overlay, closeProtection);
+    const normalizedCloseProtection = normalizeCloseProtection(closeProtection);
+    if (normalizedCloseProtection) subModalCloseProtection.set(overlay, normalizedCloseProtection);
 
     // Isolate events from SillyTavern and close ONLY via the `×` / action buttons (never backdrop click!)
     if (!floating) {
@@ -2839,7 +2840,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     _modalWindowCleanupMap.set(modal, fullCleanup);
     modal.querySelector('.wbo-modal-close')?.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        if (closeProtection) closeProtection.requestClose();
+        if (normalizedCloseProtection?.isProtected?.()) normalizedCloseProtection.requestClose();
         else closeSubModal({ overlay });
     });
 
@@ -2879,19 +2880,48 @@ function syncExcludeChip(btn, sec, hidden) {
 }
 
 const UNDO_BANNER_ID = 'wbo-undo-banner';
+/**
+ * Normalize/create a unified `closeProtection` descriptor (R21-31/36) so submodals
+ * reuse the single `subModalCloseProtection` channel instead of parallel `onBeforeClose` hooks.
+ * @param {null | undefined | { isProtected?: () => boolean, isDirty?: () => boolean, requestClose?: () => void, onBeforeClose?: () => void }} config
+ */
+function normalizeCloseProtection(config) {
+    if (!config || typeof config !== 'object') return null;
+    const isProtected = typeof config.isProtected === 'function'
+        ? config.isProtected
+        : (typeof config.isDirty === 'function' ? () => Boolean(config.isDirty()) : () => true);
+    const requestClose = typeof config.requestClose === 'function'
+        ? config.requestClose
+        : (typeof config.onBeforeClose === 'function' ? config.onBeforeClose : null);
+    if (!requestClose) return null;
+    return { isProtected, requestClose };
+}
+
+let _activeUndoBanner = null;
 let _undoBannerTimer = null;
 
-function dismissUndoBanner() {
+/**
+ * Dismiss the active undo banner. When `targetBanner` is passed, a stale banner's
+ * timer or dismiss callback never clears a newer banner or its timer (R21-31/36).
+ */
+function dismissUndoBanner(targetBanner = null) {
+    if (targetBanner && _activeUndoBanner !== targetBanner) {
+        targetBanner.remove?.();
+        return;
+    }
     if (_undoBannerTimer) {
         clearTimeout(_undoBannerTimer);
         _undoBannerTimer = null;
     }
+    const prev = _activeUndoBanner;
+    _activeUndoBanner = null;
+    prev?.remove?.();
     if (typeof document === 'undefined') return;
     document.getElementById(UNDO_BANNER_ID)?.remove();
 }
 
 /**
- * Show a lightweight floating undo banner with a one-click undo action.
+ * Show the single global floating undo banner with a one-click undo action (R21-31/36).
  * @param {{ message: string, undoLabel?: string, durationMs?: number, onUndo?: () => (void|Promise<void>) }} opts
  */
 function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUndo = null } = {}) {
@@ -2903,6 +2933,9 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
     applyThemeClass(banner);
+
+    const dismissSelf = () => dismissUndoBanner(banner);
+    banner.dismiss = dismissSelf;
 
     const msgEl = document.createElement('span');
     msgEl.className = 'wbo-undo-banner-msg';
@@ -2919,7 +2952,7 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
             if (running) return;
             running = true;
             undoBtn.disabled = true;
-            dismissUndoBanner();
+            dismissSelf();
             try {
                 await onUndo();
             } catch (err) {
@@ -2934,24 +2967,27 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
     closeBtn.className = 'wbo-undo-banner-close';
     closeBtn.setAttribute('aria-label', '关闭提示');
     closeBtn.textContent = '×';
-    closeBtn.addEventListener('click', () => dismissUndoBanner());
+    closeBtn.addEventListener('click', dismissSelf);
     banner.appendChild(closeBtn);
 
     document.body.appendChild(banner);
+    _activeUndoBanner = banner;
     if (durationMs > 0) {
-        _undoBannerTimer = setTimeout(() => {
-            if (typeof document === 'undefined') {
-                _undoBannerTimer = null;
-                return;
-            }
-            if (document.getElementById(UNDO_BANNER_ID) === banner) {
-                dismissUndoBanner();
+        const timer = setTimeout(() => {
+            if (_activeUndoBanner === banner) {
+                dismissUndoBanner(banner);
             }
         }, durationMs);
-        _undoBannerTimer?.unref?.();
+        timer?.unref?.();
+        _undoBannerTimer = timer;
     }
     return banner;
 }
+
+registerUndoBannerHandler((opts) => {
+    const banner = showUndoBanner(opts);
+    return () => dismissUndoBanner(banner);
+});
 
 export {
     bindPromptViewportHeight,
@@ -2992,6 +3028,7 @@ export {
     openInlineTextPrompt,
     PROMPT_OVERLAY_ID,
     readHostThemeVar,
+    normalizeCloseProtection,
     dismissUndoBanner,
     registerOpenPopover,
     showUndoBanner,

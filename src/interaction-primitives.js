@@ -63,11 +63,82 @@ export function armConfirmButton(button, {
     };
 }
 
+/**
+ * Gesture-sequence-level outside-click pass-through guard (R21-11).
+ * Swallows only the trailing `click` synthesized by the same outside `pointerdown`
+ * that dismissed a floating menu/flyout, and releases immediately on any new
+ * `pointerdown`, `pointercancel`, explicit `clear()`, or safety timeout.
+ */
+export function createOutsideClickGuard({
+    doc = globalThis.document,
+    timeoutMs = 400,
+} = {}) {
+    let active = null;
+
+    const clear = () => {
+        if (!active) return;
+        const current = active;
+        active = null;
+        if (current.timer) clearTimeout(current.timer);
+        current.doc?.removeEventListener('click', current.onClick, true);
+        current.doc?.removeEventListener('pointerdown', current.onPointerDown, true);
+        current.doc?.removeEventListener('pointercancel', current.onPointerCancel, true);
+    };
+
+    const arm = (downEvent = null) => {
+        clear();
+        const targetDoc = doc || globalThis.document;
+        if (!targetDoc || typeof targetDoc.addEventListener !== 'function') return;
+        const armedPointerId = Number.isFinite(downEvent?.pointerId) ? downEvent.pointerId : null;
+        const state = {
+            doc: targetDoc,
+            pointerId: armedPointerId,
+            timer: null,
+            onPointerDown: (ev) => {
+                if (ev === downEvent) return;
+                clear();
+            },
+            onPointerCancel: (ev) => {
+                if (state.pointerId !== null && Number.isFinite(ev?.pointerId) && ev.pointerId !== state.pointerId) return;
+                clear();
+            },
+            onClick: (ev) => {
+                clear();
+                ev.preventDefault?.();
+                ev.stopPropagation?.();
+                ev.stopImmediatePropagation?.();
+            },
+        };
+        active = state;
+        targetDoc.addEventListener('pointerdown', state.onPointerDown, true);
+        targetDoc.addEventListener('pointercancel', state.onPointerCancel, true);
+        targetDoc.addEventListener('click', state.onClick, true);
+        state.timer = setTimeout(clear, Math.max(50, Number(timeoutMs) || 400));
+        state.timer?.unref?.();
+    };
+
+    return {
+        arm,
+        clear,
+        isArmed: () => Boolean(active),
+    };
+}
+
 let _activeUndoToast = null;
-let _activeUndoTimer = 0;
+let _activeUndoTimer = null;
+let _registeredUndoBannerHandler = null;
 
 /**
- * Singleton 5-second Toast with an inline Undo action button (never stacks).
+ * Register the single global `showUndoBanner` implementation (R21-31/36) so
+ * legacy `showUndoToast` callers share the exact same singleton banner & timer.
+ */
+export function registerUndoBannerHandler(handler) {
+    _registeredUndoBannerHandler = typeof handler === 'function' ? handler : null;
+}
+
+/**
+ * Singleton Undo notification (delegates to the unified `showUndoBanner` singleton
+ * when registered; falls back to an instance-scoped timer toast otherwise).
  */
 export function showUndoToast({
     message = '',
@@ -76,10 +147,14 @@ export function showUndoToast({
     onUndo = null,
     host = globalThis.document?.body,
 } = {}) {
+    if (_registeredUndoBannerHandler) {
+        const dismiss = _registeredUndoBannerHandler({ message, undoLabel, durationMs, onUndo });
+        return typeof dismiss === 'function' ? dismiss : () => {};
+    }
     if (!host || !globalThis.document) return () => {};
     if (_activeUndoTimer) {
         clearTimeout(_activeUndoTimer);
-        _activeUndoTimer = 0;
+        _activeUndoTimer = null;
     }
     if (_activeUndoToast) {
         _activeUndoToast.remove();
@@ -94,12 +169,16 @@ export function showUndoToast({
         ${typeof onUndo === 'function' ? `<button type="button" class="wbo-undo-toast-btn" data-wbo-undo-act>${esc(undoLabel)}</button>` : ''}
     `;
 
+    let myTimer = null;
     const dismiss = () => {
-        if (_activeUndoTimer) {
-            clearTimeout(_activeUndoTimer);
-            _activeUndoTimer = 0;
+        if (myTimer) {
+            clearTimeout(myTimer);
+            myTimer = null;
         }
-        if (_activeUndoToast === toast) _activeUndoToast = null;
+        if (_activeUndoToast === toast) {
+            _activeUndoToast = null;
+            _activeUndoTimer = null;
+        }
         toast.remove();
     };
 
@@ -110,7 +189,9 @@ export function showUndoToast({
 
     host.appendChild(toast);
     _activeUndoToast = toast;
-    _activeUndoTimer = setTimeout(dismiss, Math.max(1500, Number(durationMs) || 5000));
+    myTimer = setTimeout(dismiss, Math.max(1500, Number(durationMs) || 5000));
+    myTimer?.unref?.();
+    _activeUndoTimer = myTimer;
     return dismiss;
 }
 

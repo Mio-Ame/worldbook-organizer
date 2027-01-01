@@ -1,4 +1,5 @@
 /** Manager list, inline previews, selection and floating toolbar layout. */
+import { createOutsideClickGuard } from './interaction-primitives.js';
 import { ACTIVE_GLOBALS_LABEL, groupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isLowMemMobile } from './core/env.js';
@@ -680,23 +681,7 @@ export function createManagerList(panel, {
             scrollHost.scrollTop = top;
         };
 
-        const swallowTrailingClick = () => {
-            let cleared = false;
-            const blockClick = (ev) => {
-                if (cleared) return;
-                cleared = true;
-                ev.preventDefault();
-                ev.stopPropagation();
-                ev.stopImmediatePropagation?.();
-                document.removeEventListener('click', blockClick, true);
-            };
-            document.addEventListener('click', blockClick, true);
-            globalThis.setTimeout(() => {
-                if (cleared) return;
-                cleared = true;
-                document.removeEventListener('click', blockClick, true);
-            }, 350);
-        };
+        const outsideClickGuard = createOutsideClickGuard();
         const onPointerDown = (event) => {
             if (flyout.hidden) return;
             const target = event.target instanceof Element ? event.target : null;
@@ -709,12 +694,13 @@ export function createManagerList(panel, {
             if (target.closest('.wbo-drag-handle, .wbo-book-row[data-book]')) return;
             close();
             if (event.pointerType === 'touch' || event.pointerType === 'pen') {
-                swallowTrailingClick();
+                outsideClickGuard.arm(event);
             }
         };
         const onKeyDown = (event) => {
             if (event.key === 'Escape' && !event.isComposing && !panel.isComposing && !flyout.hidden) {
                 event.stopPropagation();
+                outsideClickGuard.clear();
                 close();
             }
         };
@@ -747,6 +733,7 @@ export function createManagerList(panel, {
         document.addEventListener('visibilitychange', onVisibilityChange);
         close.dispose = () => {
             disposed = true;
+            outsideClickGuard.clear();
             if (resumeTimer) {
                 clearTimeout(resumeTimer);
                 resumeTimer = 0;

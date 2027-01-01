@@ -412,16 +412,76 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         }));
     }
 
-    function restoreBookGroupSnapshot(settings, snapshot) {
-        if (!settings || !Array.isArray(snapshot)) return;
+    /**
+     * Capture post-move expected state for version-checked undo (R21-31/36).
+     * Undo only restores books still matching the post-move state and only removes
+     * a newly created group when it was created by this action and is still empty.
+     */
+    function finalizeMoveUndoRecord(settings, beforeSnapshot, { createdGroupId = null } = {}) {
+        const assignments = settings?.assignments || {};
+        const overrides = settings?.charBookOverrides || {};
+        return {
+            createdGroupId: createdGroupId || null,
+            items: (beforeSnapshot || []).map((item) => ({
+                ...item,
+                afterHasAssignment: Object.hasOwn(assignments, item.name),
+                afterAssignment: assignments[item.name],
+                afterHasOverride: Object.hasOwn(overrides, item.name),
+                afterOverride: overrides[item.name],
+            })),
+        };
+    }
+
+    function restoreBookGroupSnapshot(settings, snapshotOrRecord) {
+        const result = { restored: 0, skipped: 0, removedCreatedGroup: false };
+        if (!settings) return result;
+        const isRecord = Boolean(snapshotOrRecord && !Array.isArray(snapshotOrRecord) && Array.isArray(snapshotOrRecord.items));
+        const items = isRecord ? snapshotOrRecord.items : (Array.isArray(snapshotOrRecord) ? snapshotOrRecord : []);
         settings.assignments ||= {};
         settings.charBookOverrides ||= {};
-        for (const item of snapshot) {
+        const existingGroupIds = new Set((settings.groups || []).map((g) => g?.id).filter(Boolean));
+        for (const item of items) {
+            if (isRecord) {
+                const curHasA = Object.hasOwn(settings.assignments, item.name);
+                const curHasO = Object.hasOwn(settings.charBookOverrides, item.name);
+                const matchesAfter = curHasA === item.afterHasAssignment
+                    && settings.assignments[item.name] === item.afterAssignment
+                    && curHasO === item.afterHasOverride
+                    && settings.charBookOverrides[item.name] === item.afterOverride;
+                if (!matchesAfter) {
+                    result.skipped += 1;
+                    continue;
+                }
+                const targetIsCustom = item.hasAssignment
+                    && item.assignment
+                    && item.assignment !== SPECIAL_GROUPS.UNGROUPED
+                    && item.assignment !== SPECIAL_GROUPS.CHARACTER;
+                if (targetIsCustom && !existingGroupIds.has(item.assignment)) {
+                    result.skipped += 1;
+                    continue;
+                }
+            }
             if (item.hasAssignment) settings.assignments[item.name] = item.assignment;
             else delete settings.assignments[item.name];
             if (item.hasOverride) settings.charBookOverrides[item.name] = item.override;
             else delete settings.charBookOverrides[item.name];
+            result.restored += 1;
         }
+        const createdId = isRecord ? snapshotOrRecord.createdGroupId : null;
+        if (createdId && Array.isArray(settings.groups)) {
+            const stillReferenced = Object.values(settings.assignments).some((gid) => gid === createdId);
+            if (!stillReferenced) {
+                const idx = settings.groups.findIndex((g) => g?.id === createdId);
+                if (idx >= 0) {
+                    settings.groups.splice(idx, 1);
+                    if (Array.isArray(settings.sectionOrder)) {
+                        settings.sectionOrder = settings.sectionOrder.filter((id) => id !== createdId);
+                    }
+                    result.removedCreatedGroup = true;
+                }
+            }
+        }
+        return result;
     }
 
     function wouldBookChangeGroup(settings, bookMeta, targetGroupId) {
@@ -926,14 +986,17 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             _batchSelected.clear();
             closeSubModal({ overlay });
             if (moved <= 0) return;
+            const undoRecord = finalizeMoveUndoRecord(settings, snapshot);
             await _callbacks.onMutation({ save: true });
             const targetLabel = optionById.get(selectedTargetId)?.label || '目标分组';
             showUndoBanner({
                 message: `已将 ${moved} 本世界书移至「${targetLabel}」`,
                 onUndo: async () => {
-                    restoreBookGroupSnapshot(settings, snapshot);
-                    await _callbacks.onMutation({ save: true });
-                    showToast('info', `已撤销 ${moved} 本世界书的分组移动`);
+                    const res = restoreBookGroupSnapshot(settings, undoRecord);
+                    if (res.restored > 0) await _callbacks.onMutation({ save: true });
+                    showToast('info', res.skipped > 0
+                        ? `已撤销 ${res.restored} 本世界书的分组移动（${res.skipped} 本已有新改动未覆盖）`
+                        : `已撤销 ${res.restored || moved} 本世界书的分组移动`);
                 },
             });
         });
@@ -956,6 +1019,9 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 const meta = classification.byName.get(bookName);
                 if (meta && assignBookToGroup(settings, meta, targetGroup.id)) moved += 1;
             }
+            const undoRecord = finalizeMoveUndoRecord(settings, snapshot, {
+                createdGroupId: existing ? null : targetGroup.id,
+            });
             _batchSelected.clear();
             closeSubModal({ overlay });
             await _callbacks.onMutation({ save: true });
@@ -964,9 +1030,11 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     ? `已将 ${moved || bookNames.length} 本世界书移至「${targetGroup.name}」`
                     : `已新建「${name}」并移入 ${moved || bookNames.length} 本世界书`,
                 onUndo: async () => {
-                    restoreBookGroupSnapshot(settings, snapshot);
-                    await _callbacks.onMutation({ save: true });
-                    showToast('info', '已撤销批量移动');
+                    const res = restoreBookGroupSnapshot(settings, undoRecord);
+                    if (res.restored > 0 || res.removedCreatedGroup) await _callbacks.onMutation({ save: true });
+                    showToast('info', res.skipped > 0
+                        ? `已撤销 ${res.restored} 本世界书的批量移动（${res.skipped} 本已有新改动未覆盖）`
+                        : '已撤销批量移动');
                 },
             });
         });
@@ -1704,8 +1772,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             <div class="wbo-modal-footer">
                 <button type="button" class="wbo-btn" id="wbo-clear-alias-btn">恢复默认</button>
                 <span class="wbo-spacer"></span>
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-alias-btn">保存</button>
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-alias-btn">保存</button>
             </div>
         `,
             { small: true, autoHeight: true },
@@ -1921,14 +1989,19 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             const changed = assignBookToGroup(settings, bookMeta, selectedTargetId);
             closeSubModal({ overlay: moveOverlay });
             if (!changed) return;
+            const undoRecord = finalizeMoveUndoRecord(settings, snapshot);
             await _callbacks.onMutation({ save: true });
             const targetLabel = optionById.get(selectedTargetId)?.label || '目标分组';
             showUndoBanner({
                 message: `已将「${bookMeta.primaryTitle}」移至「${targetLabel}」`,
                 onUndo: async () => {
-                    restoreBookGroupSnapshot(settings, snapshot);
-                    await _callbacks.onMutation({ save: true });
-                    showToast('info', `已撤销「${bookMeta.primaryTitle}」的分组移动`);
+                    const res = restoreBookGroupSnapshot(settings, undoRecord);
+                    if (res.restored > 0) {
+                        await _callbacks.onMutation({ save: true });
+                        showToast('info', `已撤销「${bookMeta.primaryTitle}」的分组移动`);
+                    } else {
+                        showToast('info', `「${bookMeta.primaryTitle}」已有新改动，未执行撤销`);
+                    }
                 },
             });
         });

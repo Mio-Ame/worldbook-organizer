@@ -179,7 +179,10 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     const topbarControls = ensureTopbarControls(headerRow);
     topbarControls.appendChild(box);
     const existingCharSlot = headerRow.querySelector('.wbo-topbar-char-slot');
-    if (existingCharSlot instanceof HTMLElement) topbarControls.insertBefore(existingCharSlot, box);
+    if (existingCharSlot instanceof HTMLElement) {
+        topbarControls.insertBefore(existingCharSlot, box);
+        syncTopbarCharSlotVisibility(existingCharSlot);
+    }
 
     const bind = (id, handler) => {
         const btn = box.querySelector(`#${id}`);
@@ -263,20 +266,43 @@ function bindCharacterShortcut(btn, external) {
     disposeShortcut = () => { cancel(); controller.abort(); };
 }
 
+function syncTopbarCharSlotVisibility(slot = null) {
+    const target = slot instanceof HTMLElement
+        ? slot
+        : document.querySelector('#WorldInfo .wbo-topbar-char-slot');
+    if (!(target instanceof HTMLElement)) return false;
+    const hasVisible = !target.hidden && Array.from(target.children).some((child) => (
+        child instanceof HTMLElement
+        && !child.hidden
+        && child.style.display !== 'none'
+    ));
+    target.classList.toggle('has-visible-char-btn', hasVisible);
+    return hasVisible;
+}
+
 function yieldCharacterButton(trigger) {
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     disconnectNativeCharBtnWidthObserver();
     const settings = _callbacks?.getState()?.settings;
     const pos = getCharTogglePosition(settings);
     let inTopbar = false;
+    let slot = null;
     if (trigger instanceof HTMLElement && (pos === 'topbar' || pos === 'hidden')) {
-        const slot = ensureTopbarCharSlot();
+        slot = ensureTopbarCharSlot();
         if (slot && trigger.parentElement !== slot) slot.appendChild(trigger);
         inTopbar = Boolean(slot && trigger.parentElement === slot);
     }
     if (trigger instanceof HTMLElement && !inTopbar) scheduleNativeCharBtnWidthSync(trigger);
     if (pos !== 'hidden') bindCharacterShortcut(trigger, true);
     else clearCharacterShortcut();
+    if (slot) {
+        slot.classList.toggle(
+            'has-visible-char-btn',
+            inTopbar && pos === 'topbar' && !slot.hidden && !trigger.hidden && trigger.style.display !== 'none',
+        );
+    } else {
+        syncTopbarCharSlotVisibility();
+    }
 }
 
 bindExternalEditorActions({
@@ -284,6 +310,7 @@ bindExternalEditorActions({
     release(trigger) {
         if (shortcutTarget === trigger) clearCharacterShortcut();
         if (document.getElementById('wbo-quick-exclude-backdrop')?.dataset.anchorId === trigger.id) closeGroupVisibilityPopover();
+        syncTopbarCharSlotVisibility();
     },
     restore: syncNativeQuickActionsUi,
 });
@@ -368,6 +395,7 @@ function ensureHeaderBar(position = 'topbar') {
     } else if (!inTopbar && btn.dataset.wboWidthSynced !== '1') {
         syncNativeCharBtnWidth(btn);
     }
+    syncTopbarCharSlotVisibility();
     return btn;
 }
 
@@ -447,6 +475,7 @@ function syncNativeQuickActionsUi() {
         document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
         _charBtnWidthObserver?.disconnect?.();
         _charBtnWidthObserver = null;
+        syncTopbarCharSlotVisibility();
         return;
     }
     const showCharBtn = ensureHeaderBar(charPos);
