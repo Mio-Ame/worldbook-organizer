@@ -1016,7 +1016,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     border-radius: 50% !important;
     border: 0 !important;
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
     color: var(--wbo-fg-muted, #3A3F47) !important;
     font-size: 11px !important;
     line-height: 1 !important;
@@ -1053,7 +1053,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     border-radius: 50% !important;
     border: 0 !important;
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
     color: var(--wbo-fg-muted, #3A3F47) !important;
     line-height: 1 !important;
     box-sizing: border-box !important;
@@ -2224,7 +2224,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-replace-hit:hover {
-    background: var(--wbo-surface-hover));
+    background: var(--wbo-surface-hover);
 }
 
 .wbo-stitch-replace-hit > span {
@@ -2317,7 +2317,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-group-more-menu button:hover {
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
 }
 
 .wbo-stitch-group-more-menu button.is-danger-item {
@@ -3008,7 +3008,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-act:hover {
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: var(--wbo-st-border) !important;
     color: var(--wbo-fg) !important;
 }
@@ -3033,7 +3033,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-diff-btn:hover {
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: var(--wbo-st-edge, var(--wbo-st-border)) !important;
     color: var(--wbo-fg) !important;
 }
@@ -3046,7 +3046,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-diff-btn.is-status-same:hover {
-    background: var(--wbo-surface-hover)) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: var(--wbo-st-border) !important;
     color: var(--wbo-fg) !important;
 }

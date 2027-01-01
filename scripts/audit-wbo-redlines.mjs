@@ -3,11 +3,14 @@
  * Read-only static redline guard for Worldbook Organizer (WBO).
  * Verifies liquid-glass @supports isolation, verified sticky-header opacity,
  * overflow:hidden prohibition on group cards, absence of cold-blue row colors,
- * untouched read-only files against the git base ref (fail-closed), plus ratchet guards:
+ * untouched read-only files against the git base ref (fail-closed), plus ratchet & static guards:
  * - non-protected CSS `!important` count ratchet (<= 5505)
- * - non-protected CSS `:has(` dual-count ratchet (raw <= 41 / stripped <= 39; protected CSS excluded)
+ * - non-protected CSS `:has(` dual-count ratchet (raw <= 33 / stripped <= 31; protected CSS excluded)
  * - no switch outer-glow box-shadow & no deprecated `--weg-liq-*` mirror tokens
  * - light-mode inset pure-white highlight alpha <= 0.55
+ * - whole-repo CSS parenthesis balance state-machine guard (comments/strings/url/data URI safe)
+ * - production JS 0 `setInterval(` guard (index.js & src/ JS files, comments/strings stripped)
+ * - iOS WKWebView `content-visibility: visible` anti-white-screen guardrails
  */
 
 import fs from 'node:fs';
@@ -42,6 +45,17 @@ export const VERIFIED_LIQUID_STICKY_HEADERS = Object.freeze([
     Object.freeze({ file: 'styles/96-entry-groups-liquid.css', selector: '.weg-group-header' }),
 ]);
 
+// iOS WKWebView content-visibility guardrails
+export const IOS_CONTENT_VISIBILITY_VISIBLE_FILES = Object.freeze([
+    'styles/10-base-window.css',
+    'styles/20-manager-lists.css',
+    'src/entry-groups/native-view.css',
+]);
+
+export const IOS_NO_CONTENT_VISIBILITY_AUTO_FILES = Object.freeze([
+    'styles/90-stitch-dedup.css',
+]);
+
 // Ratchet baselines for non-protected CSS (strictly non-increasing)
 export const MAX_NON_PROTECTED_IMPORTANT = 5505;
 export const MAX_NON_PROTECTED_HAS_RAW = 33;
@@ -54,21 +68,391 @@ const DEPRECATED_WEG_LIQ_RE = /--weg-liq-[a-z0-9-]+/gi;
 const DEPRECATED_SWITCH_ALIAS_RE = /(?<![a-z0-9-])(?:--wbo-track-on|--wbo-switch-on-bg|--wbo-switch-off-bg|--wbo-liquid-track-on|--wbo-st-switch-on|--weg-track-on|--wbo-switch-thumb)(?![a-z0-9-])/gi;
 const INSET_PURE_WHITE_RE = /inset\s+[^;{}]*?rgba\(\s*255\s*,\s*255\s*,\s*255\s*,\s*(0?\.\d+|1(?:\.0+)?)\s*\)/gi;
 
-function walkCssFiles(rootDir) {
+function walkFilesByExt(rootDir, subdirs, ext) {
     const out = [];
-    for (const rel of ['styles', 'src/entry-groups']) {
-        const dir = path.join(rootDir, rel);
-        if (!fs.existsSync(dir)) continue;
+    const visit = (dir) => {
+        if (!fs.existsSync(dir)) return;
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const full = path.join(dir, entry.name);
-            if (entry.isFile() && entry.name.endsWith('.css')) {
+            if (entry.isDirectory()) {
+                if (entry.name === 'node_modules' || entry.name === '.git') continue;
+                visit(full);
+            } else if (entry.isFile() && entry.name.endsWith(ext)) {
                 out.push(path.relative(rootDir, full).replace(/\\/g, '/'));
             }
         }
+    };
+    for (const rel of subdirs) {
+        visit(path.join(rootDir, rel));
     }
+    return out;
+}
+
+export function walkCssFiles(rootDir) {
+    const out = walkFilesByExt(rootDir, ['styles', 'src'], '.css');
     const rootCss = path.join(rootDir, 'style.css');
     if (fs.existsSync(rootCss)) out.push('style.css');
     return out.sort();
+}
+
+export function walkProdJsFiles(rootDir) {
+    const out = walkFilesByExt(rootDir, ['src'], '.js');
+    const rootIndex = path.join(rootDir, 'index.js');
+    if (fs.existsSync(rootIndex)) out.push('index.js');
+    return out.sort();
+}
+
+/**
+ * State-machine CSS parenthesis balance checker.
+ * Properly handles:
+ * - block comments
+ * - single/double-quoted strings with backslash escapes
+ * - multi-line selectors (e.g. :is(...)) and nested functions (var/calc/min/max/color-mix)
+ * - quoted and unquoted url(...) / data: URIs containing semicolons (e.g. url(data:image/svg+xml;charset=utf-8,...))
+ * - enforces depth === 0 at `{`, `}`, top-level `;`, and EOF to prevent cross-rule/cross-declaration cancellation.
+ */
+export function findCssParenViolations(cssText) {
+    const len = cssText.length;
+    const violations = [];
+    const parenStack = [];
+    let line = 1;
+    let inComment = false;
+    let quote = '';
+    let pendingUrlArg = false;
+    let inUnquotedUrl = false;
+
+    const isIdentChar = (c) => /[A-Za-z0-9_-]/.test(c);
+    const isWhitespace = (c) => c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\f';
+
+    for (let i = 0; i < len; i += 1) {
+        const ch = cssText[i];
+        const next = cssText[i + 1] || '';
+
+        if (inComment) {
+            if (ch === '\n') line += 1;
+            if (ch === '*' && next === '/') {
+                inComment = false;
+                i += 1;
+            }
+            continue;
+        }
+
+        if (quote) {
+            if (ch === '\\' && i + 1 < len) {
+                if (next === '\n') line += 1;
+                i += 1;
+            } else if (ch === quote) {
+                quote = '';
+            } else if (ch === '\n') {
+                line += 1;
+            }
+            continue;
+        }
+
+        if (pendingUrlArg) {
+            if (isWhitespace(ch)) {
+                if (ch === '\n') line += 1;
+                continue;
+            }
+            pendingUrlArg = false;
+            if (ch === '"' || ch === "'") {
+                quote = ch;
+                continue;
+            }
+            if (ch === ')') {
+                parenStack.pop();
+                continue;
+            }
+            if (ch === '/' && next === '*') {
+                inComment = true;
+                pendingUrlArg = true;
+                i += 1;
+                continue;
+            }
+            inUnquotedUrl = true;
+            // fall through to process `ch` in unquoted url state
+        }
+
+        if (inUnquotedUrl) {
+            if (ch === '\\' && i + 1 < len) {
+                if (next === '\n') line += 1;
+                i += 1;
+                continue;
+            }
+            if (ch === '\n') {
+                line += 1;
+                continue;
+            }
+            if (ch === ')') {
+                inUnquotedUrl = false;
+                if (parenStack.length > 0) {
+                    parenStack.pop();
+                } else {
+                    violations.push({
+                        line,
+                        kind: 'unmatched-close',
+                        message: 'unmatched closing parenthesis ")"',
+                    });
+                }
+            }
+            continue;
+        }
+
+        if (ch === '\n') {
+            line += 1;
+            continue;
+        }
+
+        if (ch === '/' && next === '*') {
+            inComment = true;
+            i += 1;
+            continue;
+        }
+
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            continue;
+        }
+
+        if (ch === '(') {
+            parenStack.push({ line });
+            // Check whether this `(` immediately follows a standalone `url` function name
+            if (i >= 3) {
+                const prev3 = cssText.slice(i - 3, i).toLowerCase();
+                const beforePrev3 = i >= 4 ? cssText[i - 4] : '';
+                if (prev3 === 'url' && !isIdentChar(beforePrev3)) {
+                    pendingUrlArg = true;
+                }
+            }
+            continue;
+        }
+
+        if (ch === ')') {
+            if (parenStack.length === 0) {
+                violations.push({
+                    line,
+                    kind: 'unmatched-close',
+                    message: 'unmatched closing parenthesis ")"',
+                });
+            } else {
+                parenStack.pop();
+            }
+            continue;
+        }
+
+        if (ch === '{' || ch === '}' || ch === ';') {
+            if (parenStack.length > 0) {
+                for (const open of parenStack) {
+                    violations.push({
+                        line: open.line,
+                        kind: 'unclosed-open',
+                        message: `unclosed opening parenthesis "(" before "${ch}"`,
+                    });
+                }
+                parenStack.length = 0;
+            }
+        }
+    }
+
+    if (parenStack.length > 0) {
+        for (const open of parenStack) {
+            violations.push({
+                line: open.line,
+                kind: 'unclosed-open',
+                message: 'unclosed opening parenthesis "(" at end of file',
+            });
+        }
+    }
+
+    return violations;
+}
+
+/**
+ * Strip JS comments and string/template literal text while preserving newlines
+ * and keeping `${...}` expressions inside template literals intact.
+ */
+export function stripJsCommentsAndStrings(jsText) {
+    const len = jsText.length;
+    const out = [];
+    let state = 'code'; // 'code' | 'line-comment' | 'block-comment' | 'single' | 'double' | 'template'
+    const templateBraceStack = [];
+
+    for (let i = 0; i < len; i += 1) {
+        const ch = jsText[i];
+        const next = jsText[i + 1] || '';
+
+        if (state === 'line-comment') {
+            if (ch === '\n') {
+                out.push('\n');
+                state = 'code';
+            }
+            continue;
+        }
+
+        if (state === 'block-comment') {
+            if (ch === '\n') {
+                out.push('\n');
+            } else if (ch === '*' && next === '/') {
+                state = 'code';
+                i += 1;
+            }
+            continue;
+        }
+
+        if (state === 'single' || state === 'double') {
+            const q = state === 'single' ? "'" : '"';
+            if (ch === '\\' && i + 1 < len) {
+                if (next === '\n') out.push('\n');
+                i += 1;
+            } else if (ch === q) {
+                out.push(' ');
+                state = 'code';
+            } else if (ch === '\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+
+        if (state === 'template') {
+            if (ch === '\\' && i + 1 < len) {
+                if (next === '\n') out.push('\n');
+                i += 1;
+            } else if (ch === '`') {
+                out.push(' ');
+                state = 'code';
+            } else if (ch === '$' && next === '{') {
+                templateBraceStack.push(0);
+                out.push(' ');
+                state = 'code';
+                i += 1;
+            } else if (ch === '\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+
+        // state === 'code'
+        if (ch === '/' && next === '/') {
+            state = 'line-comment';
+            i += 1;
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            state = 'block-comment';
+            i += 1;
+            continue;
+        }
+        if (ch === "'") {
+            state = 'single';
+            out.push(' ');
+            continue;
+        }
+        if (ch === '"') {
+            state = 'double';
+            out.push(' ');
+            continue;
+        }
+        if (ch === '`') {
+            state = 'template';
+            out.push(' ');
+            continue;
+        }
+        if (templateBraceStack.length > 0) {
+            if (ch === '{') {
+                templateBraceStack[templateBraceStack.length - 1] += 1;
+            } else if (ch === '}') {
+                if (templateBraceStack[templateBraceStack.length - 1] === 0) {
+                    templateBraceStack.pop();
+                    state = 'template';
+                    out.push(' ');
+                    continue;
+                }
+                templateBraceStack[templateBraceStack.length - 1] -= 1;
+            }
+        }
+        out.push(ch);
+    }
+
+    return out.join('');
+}
+
+/**
+ * Detect production `setInterval(` calls after stripping comments and string literals.
+ */
+export function findProdSetIntervalViolations(jsText) {
+    const stripped = stripJsCommentsAndStrings(jsText);
+    const re = /(?<![A-Za-z0-9_$])setInterval\s*\(/g;
+    const violations = [];
+    let m;
+    while ((m = re.exec(stripped)) !== null) {
+        const line = stripped.slice(0, m.index).split('\n').length;
+        violations.push({ line, match: m[0] });
+    }
+    return violations;
+}
+
+/**
+ * Verify iOS WKWebView `content-visibility: visible` guardrails exist and are intact.
+ */
+export function verifyIosContentVisibilityGuards(rootDir, allCssFiles = walkCssFiles(rootDir)) {
+    const errors = [];
+    const hasRealRepo = fs.existsSync(path.join(rootDir, 'style.css'));
+
+    const hasIosVisibleGuard = (cssText) => {
+        const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+        const iosBlockRe = /@supports\s*\(\s*-webkit-touch-callout\s*:\s*none\s*\)\s*\{([\s\S]*?)\n\}/gi;
+        let m;
+        while ((m = iosBlockRe.exec(stripped)) !== null) {
+            if (/content-visibility\s*:\s*visible\b/i.test(m[1])) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (const rel of IOS_CONTENT_VISIBILITY_VISIBLE_FILES) {
+        const full = path.join(rootDir, rel);
+        if (!fs.existsSync(full)) {
+            if (hasRealRepo) {
+                errors.push(`[ios-content-visibility-guard] ${rel} not found`);
+            }
+            continue;
+        }
+        const css = fs.readFileSync(full, 'utf8');
+        if (!hasIosVisibleGuard(css)) {
+            errors.push(`[ios-content-visibility-guard] ${rel} missing @supports (-webkit-touch-callout: none) content-visibility: visible guardrail`);
+        }
+    }
+
+    for (const rel of IOS_NO_CONTENT_VISIBILITY_AUTO_FILES) {
+        const full = path.join(rootDir, rel);
+        if (!fs.existsSync(full)) {
+            if (hasRealRepo) {
+                errors.push(`[ios-content-visibility-guard] ${rel} not found`);
+            }
+            continue;
+        }
+        const stripped = fs.readFileSync(full, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/content-visibility\s*:\s*auto\b/i.test(stripped)) {
+            errors.push(`[ios-content-visibility-guard] ${rel} must not introduce content-visibility: auto`);
+        }
+    }
+
+    // Any non-protected CSS file that uses content-visibility: auto must also carry an iOS visible override
+    for (const rel of allCssFiles) {
+        if (PROTECTED_CSS_FILES.has(rel) || IOS_CONTENT_VISIBILITY_VISIBLE_FILES.includes(rel) || IOS_NO_CONTENT_VISIBILITY_AUTO_FILES.includes(rel)) {
+            continue;
+        }
+        const full = path.join(rootDir, rel);
+        if (!fs.existsSync(full)) continue;
+        const css = fs.readFileSync(full, 'utf8');
+        const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/content-visibility\s*:\s*auto\b/i.test(stripped) && !hasIosVisibleGuard(css)) {
+            errors.push(`[ios-content-visibility-guard] ${rel} uses content-visibility: auto without @supports (-webkit-touch-callout: none) content-visibility: visible override`);
+        }
+    }
+
+    return errors;
 }
 
 /**
@@ -348,16 +732,22 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     }
     checks.push('liquid-backdrop-supports', 'liquid-ios-guard', 'liquid-no-cold-blue');
 
-    // 2. .wbo-group / .weg-group-card no overflow: hidden + CSS ratchets
+    // 2. .wbo-group / .weg-group-card no overflow: hidden + CSS ratchets + CSS paren balance
     const allCssFiles = walkCssFiles(rootDir);
     let nonProtectedImportantCount = 0;
     let nonProtectedHasRawCount = 0;
     let nonProtectedHasStrippedCount = 0;
     let protectedHasRawCount = 0;
     let protectedHasStrippedCount = 0;
+    let cssParenViolationCount = 0;
 
     for (const rel of allCssFiles) {
         const css = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+        const parenHits = findCssParenViolations(css);
+        for (const p of parenHits) {
+            cssParenViolationCount += 1;
+            errors.push(`[css-paren-balance] ${rel}:${p.line} ${p.message}`);
+        }
         const hits = findForbiddenGroupCardOverflow(css);
         for (const h of hits) {
             errors.push(`[group-card-overflow] ${rel} sets overflow: hidden on "${h.selector}"`);
@@ -398,7 +788,7 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
             }
         }
     }
-    checks.push('group-card-no-overflow-hidden');
+    checks.push('group-card-no-overflow-hidden', 'css-paren-balance');
 
     if (nonProtectedImportantCount > MAX_NON_PROTECTED_IMPORTANT) {
         errors.push(`[important-ratchet] non-protected CSS !important count is ${nonProtectedImportantCount}, exceeding ratchet ceiling ${MAX_NON_PROTECTED_IMPORTANT}`);
@@ -426,6 +816,22 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
 
     errors.push(...verifyLiquidStickyHeaderOpacity({ uiLiquidCss: uiLiquid, egLiquidCss: egLiquid }));
     checks.push('sticky-headers-opaque');
+
+    // 6. Production JS 0 setInterval( guard (index.js & src/ JS files)
+    const prodJsFiles = walkProdJsFiles(rootDir);
+    let prodSetIntervalCount = 0;
+    for (const rel of prodJsFiles) {
+        const jsText = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+        for (const v of findProdSetIntervalViolations(jsText)) {
+            prodSetIntervalCount += 1;
+            errors.push(`[prod-no-setinterval] ${rel}:${v.line} forbidden production setInterval( call`);
+        }
+    }
+    checks.push('prod-no-setinterval');
+
+    // 7. iOS WKWebView content-visibility: visible guardrails
+    errors.push(...verifyIosContentVisibilityGuards(rootDir, allCssFiles));
+    checks.push('ios-content-visibility-guard');
 
     // 5. Read-only files exist & untouched vs baseRef (fail-closed)
     for (const rel of READONLY_FILES) {
@@ -474,6 +880,8 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
         nonProtectedHasStrippedCount,
         protectedHasRawCount,
         protectedHasStrippedCount,
+        cssParenViolationCount,
+        prodSetIntervalCount,
         verifiedStickyHeaders: VERIFIED_LIQUID_STICKY_HEADERS,
     };
 }
@@ -489,6 +897,8 @@ if (isMain) {
             + `:has( raw=${result.nonProtectedHasRawCount}/${MAX_NON_PROTECTED_HAS_RAW}, `
             + `stripped=${result.nonProtectedHasStrippedCount}/${MAX_NON_PROTECTED_HAS_STRIPPED}, `
             + `protected_excl=${result.protectedHasRawCount}/${result.protectedHasStrippedCount}; `
+            + `css_paren_errors=${result.cssParenViolationCount}; `
+            + `prod_setInterval=${result.prodSetIntervalCount}; `
             + `sticky=${result.verifiedStickyHeaders.map((h) => h.selector).join(',')})`,
         );
         process.exit(0);

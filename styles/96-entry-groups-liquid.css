@@ -150,7 +150,6 @@
 }
 
 /* Frosted Pill Toolbar Buttons & Filter Chips (consistent pill geometry across enabled/disabled/primary/danger) */
-.weg-modal.weg-ui-liquid :is(
 .weg-modal.weg-ui-liquid .weg-more-btn {
     padding: 0;
     overflow: hidden;
@@ -158,6 +157,8 @@
     line-height: 1;
     letter-spacing: -0.06em;
 }
+
+.weg-modal.weg-ui-liquid :is(
     .weg-btn, .weg-mini-btn, .weg-filter-pill, .weg-group-nav-pill, .weg-badge, .weg-undo-btn, .weg-preset-undo,
     .weg-book-bar > .weg-icon-btn
 ):not(.weg-page-tabs .weg-filter-pill) {

@@ -997,12 +997,50 @@
     display: flex;
 }
 
-/* R20 Wave B1-D rework: reliable host-adaptive switch fallback for bare #world_popup DOM (no .wbo-theme-* / .weg-modal) */
+/* R22-17: host-adaptive native grouping switch (removes cold-gray/near-black mix & IACVT extra paren; ensures >= 3:1 knob contrast across light/pink/dark themes) */
 #weg-native-entry-controls,
 .weg-native-entry-switch,
 #weg-native-group-enabled {
-    --weg-native-sw-off: color-mix(in srgb, currentColor 34%, #5c626c);
-    --weg-native-sw-on: var(--wbo-sw-track-on, color-mix(in srgb, var(--SmartThemeQuoteColor, #4a5568) 62%, #1c1e22)));
+    --weg-native-sw-off: color-mix(in srgb, currentColor 14%, transparent);
+    --weg-native-sw-off-border: color-mix(in srgb, currentColor 30%, transparent);
+    --weg-native-sw-on: var(--wbo-sw-track-on, var(--SmartThemeQuoteColor, currentColor));
+    --weg-native-sw-knob-off: color-mix(in srgb, currentColor 82%, transparent);
+    --weg-native-sw-knob-on: #ffffff;
+}
+
+@supports (color: oklch(from red l c h)) {
+    #weg-native-entry-controls,
+    .weg-native-entry-switch,
+    #weg-native-group-enabled {
+        --weg-native-sw-knob-on: oklch(from var(--weg-native-sw-on) clamp(0.16, (0.62 - l) * 1000, 1) 0 0);
+    }
+}
+
+#weg-native-entry-controls .weg-native-entry-track,
+.weg-native-entry-switch > .weg-native-entry-track,
+#weg-native-group-enabled .weg-native-entry-track {
+    border-color: var(--weg-native-sw-off-border);
+    background: var(--weg-native-sw-off);
+}
+
+#weg-native-entry-controls .weg-native-entry-track > span,
+.weg-native-entry-switch > .weg-native-entry-track > span,
+#weg-native-group-enabled .weg-native-entry-track > span {
+    background: var(--weg-native-sw-knob-off);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+#weg-native-entry-controls .weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track,
+.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track,
+#weg-native-group-enabled[aria-checked="true"] .weg-native-entry-track {
+    background: var(--weg-native-sw-on);
+    border-color: color-mix(in srgb, var(--weg-native-sw-on) 78%, currentColor);
+}
+
+#weg-native-entry-controls .weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track > span,
+.weg-native-entry-switch[aria-checked="true"] > .weg-native-entry-track > span,
+#weg-native-group-enabled[aria-checked="true"] .weg-native-entry-track > span {
+    background: var(--weg-native-sw-knob-on);
 }
 
 /* R21: isolate only ordinary rows, not sticky group headers or live editors. */
