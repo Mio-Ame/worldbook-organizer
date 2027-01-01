@@ -3,6 +3,8 @@
 import { openCharacterBindingModal } from './panel-binding.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
 import { createSearchCache } from './panel-search-results.js';
+import { createChunkedListRenderer } from './chunked-dom-sync.js';
+import { isLowMemMobile } from './core/env.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
 
 import {
@@ -134,6 +136,7 @@ export async function loadSharedChatCounts(avatars, signal, progress) {
     const counts = new Map();
     const unique = new Set(avatars);
     const queue = unique.values();
+    const lowMem = isLowMemMobile();
     async function worker() {
         while (!signal.aborted) {
             const { value: avatar, done } = queue.next();
@@ -147,16 +150,94 @@ export async function loadSharedChatCounts(avatars, signal, progress) {
             if (signal.aborted) return;
             counts.set(avatar, count);
             progress?.(counts.size, unique.size);
+            // Yield between large JSON parses on WKWebView; only the numeric count survives.
+            if (lowMem && counts.size < unique.size && !signal.aborted) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+            }
         }
     }
-    await Promise.all(Array.from({ length: Math.min(3, unique.size) }, worker));
+    await Promise.all(Array.from({ length: Math.min(lowMem ? 1 : 3, unique.size) }, worker));
     return counts;
 }
 
-async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
+/**
+ * The reviewed targets are frozen by the caller. Mount detailed rows in
+ * bounded batches; the irreversible confirmation is unavailable until shown.
+ */
+function confirmSharedCardCleanup({ targets, deleteChats, withChats, unknown, parentOverlay, signal }) {
+    if (signal.aborted || !parentOverlay?.isConnected) return Promise.resolve(false);
+    const renderer = createChunkedListRenderer({ firstBatch: 25, batchSize: 30 });
+    return new Promise(resolve => {
+        let settled = false;
+        let dlgOverlay = null;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            if (dlgOverlay?.isConnected) closeSubModal({ overlay: dlgOverlay });
+            resolve(Boolean(value && !signal.aborted));
+        };
+        const onEsc = event => {
+            if (event.key !== 'Escape' || event.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            finish(false);
+        };
+        const onAbort = () => finish(false);
+        const rows = renderer.chunkHtml(targets, card => {
+            const refs = card.sharedBooks.map(binding => {
+                const primary = binding.primaryWorld && binding.source !== 'primary' ? `；主绑定「${binding.primaryWorld}」` : '';
+                return `「${binding.worldName}」${cleanupBindingSourceLabel(binding.source)}${primary}`;
+            });
+            return `<li>${esc(card.charName)}（文件 ${esc(card.avatar)}；${esc(refs.join('、'))}）</li>`;
+        });
+        const created = createSubModal('确认删除角色卡', `
+            <div class="wbo-confirm-body">
+                <p class="wbo-confirm-msg">将删除 ${targets.length} 张角色卡，此操作无法撤销。<br>
+                ${withChats ? `其中 ${withChats} 张有聊天记录。` : '未发现已知聊天记录。'}
+                ${unknown ? `${unknown} 张查询失败，可能仍有聊天记录。` : ''}<br>
+                ${deleteChats ? '将同时永久删除所选角色卡关联的聊天记录。' : '将保留所有聊天记录文件。'}共用的世界书不会被删除。</p>
+                <ul class="wbo-cov-list" data-cleanup-reviewed>${rows}</ul>
+                <div class="wbo-modal-footer wbo-footer-pair">
+                    <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-confirm-ok${renderer.pending ? ' disabled' : ''}>${deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡'}</button>
+                    <button type="button" class="wbo-btn" data-wbo-confirm-cancel>取消</button>
+                </div>
+            </div>
+        `, {
+            stack: true, prompt: true, small: true, autoHeight: true,
+            windowClass: 'wbo-confirm-modal',
+            parentOverlay,
+            suspendParentOverlay: parentOverlay,
+            onCleanup: () => {
+                renderer.cancel();
+                document.removeEventListener('keydown', onEsc, true);
+                signal.removeEventListener('abort', onAbort);
+                if (!settled) { settled = true; resolve(false); }
+            },
+        });
+        dlgOverlay = created?.overlay;
+        const dlgModal = created?.modal;
+        if (!dlgModal) { finish(false); return; }
+        const ok = dlgModal.querySelector('[data-wbo-confirm-ok]');
+        document.addEventListener('keydown', onEsc, true);
+        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) { finish(false); return; }
+        dlgOverlay.addEventListener('click', event => { if (event.target === dlgOverlay) finish(false); });
+        ok.addEventListener('click', () => { if (!ok.disabled && !renderer.pending) finish(true); });
+        dlgModal.querySelector('[data-wbo-confirm-cancel]').addEventListener('click', () => finish(false));
+        renderer.mount(dlgModal.querySelector('[data-cleanup-reviewed]'), {
+            isActive: () => dlgModal.isConnected && !signal.aborted,
+            onComplete: () => { if (!settled) ok.disabled = false; },
+        });
+    });
+}
+
+async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverlay) {
     const controller = new AbortController();
     const { signal } = controller;
+    const renderer = createChunkedListRenderer({ firstBatch: 35, batchSize: 45 });
     let deleting = false;
+    let confirming = false;
+    let mounting = true;
     const close = () => {
         if (!deleting) closeSubModal({ overlay });
     };
@@ -177,7 +258,9 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
         </div>
     `, {
         stack: true, pinnedLayout: true, windowClass: 'wbo-card-cleanup',
-        onCleanup: () => controller.abort(),
+        parentOverlay,
+        suspendParentOverlay: parentOverlay,
+        onCleanup: () => { controller.abort(); renderer.cancel(); },
         closeProtection: { isProtected: () => deleting, requestClose: close },
     });
     const cancel = modal.querySelector('[data-cleanup-cancel]');
@@ -188,7 +271,7 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
     cancel.addEventListener('click', close);
     const avatars = sharedBooks.flatMap(group => group.owners.map(owner => owner.avatar));
     const counts = await loadSharedChatCounts(avatars, signal, (done, total) => {
-        status.textContent = `正在查询聊天记录 ${done}/${total}…`;
+        if (!signal.aborted && modal.isConnected) status.textContent = `正在查询聊天记录 ${done}/${total}…`;
     });
     if (signal.aborted || !modal.isConnected) return;
     const { groups, cards } = planSharedCardCleanup(sharedBooks, getCharactersInMemory(), counts, currentChatAvatars());
@@ -199,66 +282,68 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
                 <b>${esc(worldName)}</b>
                 <span data-cleanup-review ${requiresManualReview ? '' : 'hidden'}>需手动核对</span>
             </div>
-            ${rows.map(card => `
+            ${renderer.chunkHtml(rows, card => `
                 <label class="wbo-ai-pick-row">
-                    <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}"${card.disabled ? ' disabled' : ''}${card.checked ? ' checked' : ''}>
+                    <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}" disabled${card.checked ? ' checked' : ''}>
                     <span class="wbo-ai-pick-name">
                         <b>${esc(card.charName)}</b> · ${esc(cleanupBindingSourceLabel(card.source))}${card.primaryWorld && card.source !== 'primary' ? `；主绑定：${esc(card.primaryWorld)}` : ''} · ${card.count == null ? '聊天记录查询失败' : card.count + ' 条聊天'}
                         ${card.current ? '<strong>当前对话中</strong>' : card.disabled ? '角色卡已不在列表中' : ''}
                         <br><span class="wbo-cov-owner-meta"><span>${esc(card.time)}</span><span>文件：${esc(card.avatar)}</span></span>
                     </span>
                 </label>
-            `).join('')}
+            `)}
         </section>
     `).join('');
-    const inputs = [...list.querySelectorAll('[data-cleanup-avatar]')];
-    const selected = () => [...cards.values()].filter(card => card.checked && !card.disabled);
-    const sync = () => {
-        for (const input of inputs) {
-            const card = cards.get(input.dataset.cleanupAvatar);
-            input.checked = card.checked;
-            input.disabled = deleting || card.disabled;
-        }
-        const count = selected().length;
-        remove.disabled = deleting || count === 0;
-        remove.textContent = `删除所选（${count} 张）`;
+    const inputsByAvatar = new Map();
+    const selectedAvatars = new Set([...cards.values()].filter(card => card.checked && !card.disabled).map(card => card.avatar));
+    const selected = () => [...selectedAvatars].map(avatar => cards.get(avatar)).filter(Boolean);
+    const paintCount = () => {
+        remove.disabled = deleting || confirming || mounting || selectedAvatars.size === 0;
+        remove.textContent = `删除所选（${selectedAvatars.size} 张）`;
     };
+    const sync = () => {
+        for (const [avatar, inputs] of inputsByAvatar) {
+            const card = cards.get(avatar);
+            for (const input of inputs) {
+                input.checked = card.checked;
+                input.disabled = deleting || confirming || mounting || card.disabled;
+            }
+        }
+        paintCount();
+    };
+    renderer.mount(list, {
+        isActive: () => modal.isConnected && !signal.aborted,
+        onComplete: () => {
+            for (const input of list.querySelectorAll('[data-cleanup-avatar]')) {
+                const avatar = input.dataset.cleanupAvatar;
+                if (!inputsByAvatar.has(avatar)) inputsByAvatar.set(avatar, []);
+                inputsByAvatar.get(avatar).push(input);
+            }
+            mounting = false;
+            sync();
+        },
+    });
     list.addEventListener('change', event => {
         const input = event.target;
         const card = cards.get(input.dataset.cleanupAvatar);
-        if (!card || card.disabled || deleting) return;
+        if (!card || card.disabled || deleting || confirming || mounting) return;
         card.checked = input.checked;
-        sync();
+        if (card.checked) selectedAvatars.add(card.avatar);
+        else selectedAvatars.delete(card.avatar);
+        for (const peer of inputsByAvatar.get(card.avatar) || []) peer.checked = card.checked;
+        paintCount();
     });
-    sync();
+    paintCount();
     remove.addEventListener('click', async () => {
-        if (remove.disabled || deleting) return;
+        if (remove.disabled || deleting || confirming || signal.aborted) return;
         const targets = selected();
         const deleteChats = chatOption.checked;
         const withChats = targets.filter(card => card.count > 0).length;
         const unknown = targets.filter(card => card.count == null).length;
-        remove.disabled = true;
-        const confirmed = await openConfirmDialog({
-            title: '确认删除角色卡',
-            message: [
-                `将删除 ${targets.length} 张角色卡，此操作无法撤销。`,
-                withChats ? `其中 ${withChats} 张有聊天记录。` : '未发现已知聊天记录。',
-                unknown ? `${unknown} 张查询失败，可能仍有聊天记录。` : '',
-                '删除明细：',
-                ...targets.map((card) => {
-                    const refs = card.sharedBooks.map((binding) => {
-                        const source = cleanupBindingSourceLabel(binding.source);
-                        const primary = binding.primaryWorld && binding.source !== 'primary' ? `；主绑定「${binding.primaryWorld}」` : '';
-                        return `「${binding.worldName}」${source}${primary}`;
-                    });
-                    return `· ${card.charName}（文件 ${card.avatar}；${refs.join('、')}）`;
-                }),
-                deleteChats ? '将同时永久删除所选角色卡关联的聊天记录。' : '将保留所有聊天记录文件。',
-                '共用的世界书不会被删除。',
-            ].filter(Boolean).join('\n'),
-            confirmText: deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡',
-            danger: true,
-        });
+        confirming = true;
+        sync();
+        const confirmed = await confirmSharedCardCleanup({ targets, deleteChats, withChats, unknown, parentOverlay: overlay, signal });
+        confirming = false;
         if (signal.aborted || !modal.isConnected) return;
         if (!confirmed) { sync(); return; }
         deleting = true;
@@ -305,8 +390,10 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody) {
                 sync();
             }
         }
-        if (!signal.aborted) close();
-        rerenderScanBody('shared', message, failed || refreshFailed ? 'error' : 'success');
+        if (!signal.aborted && modal.isConnected && parentOverlay?.isConnected) {
+            close();
+            rerenderScanBody('shared', message, failed || refreshFailed ? 'error' : 'success');
+        }
     });
 }
 
@@ -1074,7 +1161,7 @@ const bindHandlers = () => {
     };
 
         modal.querySelector('[data-cleanup-shared]')?.addEventListener('click', () => {
-            void openSharedCardCleanup(sharedBooks, rerenderScanBody);
+            void openSharedCardCleanup(sharedBooks, rerenderScanBody, overlay);
         });
 
         const getActiveCovTabKey = () =>

@@ -16,6 +16,7 @@ import {
     esc,
 } from './panel-window.js';
 import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { createChunkedListRenderer } from './chunked-dom-sync.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
 import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
@@ -93,6 +94,67 @@ export function selectDefaultDedupPair(books, recommendedBook = '') {
     const first = rec && list.includes(rec) ? rec : list[0];
     const second = list.find((name) => name !== first) || '';
     return second ? [first, second] : [];
+}
+
+/** Build the visible checkbox index and counters once per render, never per ordinary click. */
+export function createDedupSelectionIndex(selected, suggested, metaMap, boxes) {
+    const byBook = new Map();
+    const isRisky = (name) => {
+        const meta = metaMap.get(name);
+        return Boolean(meta?.isGlobal || meta?.boundCount > 0);
+    };
+    let riskyCount = 0;
+    let suggestedSelected = 0;
+    const recount = () => {
+        riskyCount = 0;
+        suggestedSelected = 0;
+        for (const name of selected) {
+            if (isRisky(name)) riskyCount += 1;
+            if (suggested.has(name)) suggestedSelected += 1;
+        }
+    };
+    for (const box of boxes) {
+        if (!byBook.has(box.value)) byBook.set(box.value, []);
+        byBook.get(box.value).push(box);
+    }
+    recount();
+    return {
+        set(name, checked) {
+            const previous = selected.has(name);
+            if (previous !== checked) {
+                if (checked) selected.add(name);
+                else selected.delete(name);
+                const delta = checked ? 1 : -1;
+                if (isRisky(name)) riskyCount += delta;
+                if (suggested.has(name)) suggestedSelected += delta;
+            }
+            for (const box of byBook.get(name) || []) {
+                if (box.checked !== checked) box.checked = checked;
+            }
+        },
+        recount,
+        get riskyCount() { return riskyCount; },
+        get allSuggestedSelected() { return suggested.size > 0 && suggestedSelected === suggested.size; },
+    };
+}
+
+/** Choices live independently of lazy branch DOM, keyed by stable avatar/book names. */
+export function createDedupConfirmationChoices(candidates) {
+    const selectedCards = new Set(candidates.filter(candidate => !candidate.isCurrent).map(candidate => candidate.avatar));
+    const rebindTargets = new Map(candidates.map(candidate => [candidate.avatar, candidate.rebindBooks[0] || '']));
+    const selectable = new Set(selectedCards);
+    let deleteChats = false;
+    return {
+        selectedCards, rebindTargets,
+        setCard(avatar, checked) {
+            if (!selectable.has(avatar)) return;
+            if (checked) selectedCards.add(avatar);
+            else selectedCards.delete(avatar);
+        },
+        setRebind(avatar, name) { if (rebindTargets.has(avatar)) rebindTargets.set(avatar, name); },
+        setDeleteChats(checked) { deleteChats = Boolean(checked); },
+        get deleteChats() { return deleteChats; },
+    };
 }
 
 function cloneCompactFingerprint(fingerprint) {
@@ -271,8 +333,12 @@ export function openWorldbookDedupModal({
     document.addEventListener('visibilitychange', onDedupVisibilityChange);
 
     const dedupCheckDomSync = createChunkedDomSync({ batchSize: 90 });
+    let onSelectionChange = null;
     const cleanupModalState = () => {
         dedupCheckDomSync.cancel();
+        onSelectionChange = null;
+        _suggestedCacheResult = _suggestedCacheMap = null;
+        if (isLowMemMobile()) dedupSessionCache = null;
         document.removeEventListener('visibilitychange', onDedupVisibilityChange);
         if (refreshTimer) {
             clearTimeout(refreshTimer);
@@ -324,6 +390,7 @@ export function openWorldbookDedupModal({
     modal.querySelector('.wbo-modal-close')?.setAttribute('data-dedup-close', '');
 
     const root = modal.querySelector('[data-dedup-root]');
+    root.addEventListener('change', (event) => onSelectionChange?.(event));
 
     const getScanTargetNames = (skipBoundBooks, names = allWorldNames(), metaMap = null) => {
         const sourceMeta = metaMap || buildBookSafetyMetaMap(names);
@@ -333,6 +400,7 @@ export function openWorldbookDedupModal({
     };
 
     const storeSessionCache = (fingerprints, targetNames) => {
+        if (isLowMemMobile()) { dedupSessionCache = null; return; }
         if (!Array.isArray(fingerprints)) return;
         dedupSessionCache = {
             fingerprints: fingerprints.map(cloneCompactFingerprint).filter(Boolean),
@@ -345,12 +413,14 @@ export function openWorldbookDedupModal({
     };
 
     const updateSessionCachePreferences = () => {
+        if (isLowMemMobile()) { dedupSessionCache = null; return; }
         if (!dedupSessionCache || !state.fingerprints) return;
         dedupSessionCache.activeCategory = state.activeCategory;
         dedupSessionCache.threshold = state.threshold;
     };
 
     const replaceCachedFingerprint = (fingerprint) => {
+        if (isLowMemMobile()) { dedupSessionCache = null; return false; }
         if (!dedupSessionCache || !fingerprint) return false;
         const idx = dedupSessionCache.fingerprints.findIndex((item) => item.worldName === fingerprint.worldName);
         if (idx < 0) return false;
@@ -860,6 +930,7 @@ async function openPairCompareDiff(bookA, bookB) {
         for (const name of state.autoDeleteKeeps.keys()) {
             if (state.rejectedSuggestions.has(name)) state.selectedDelete.delete(name);
         }
+        if (isLowMemMobile()) dedupSessionCache = null;
         if (dedupSessionCache) {
             let cachedTargets = [];
             try { cachedTargets = JSON.parse(dedupSessionCache.targetSignature) || []; } catch { /* discard malformed session data */ }
@@ -920,21 +991,25 @@ async function openPairCompareDiff(bookA, bookB) {
                 : '',
             isCurrent: currentAvatars.has(candidate.avatar),
         }));
-        const candidateRows = candidatesWithWarnings.map((candidate) => `
+        const choices = createDedupConfirmationChoices(candidatesWithWarnings);
+        const candidateByAvatar = new Map(candidatesWithWarnings.map(candidate => [candidate.avatar, candidate]));
+        const targetsRenderer = createChunkedListRenderer({ firstBatch: 30, batchSize: 40 });
+        const branchRenderer = createChunkedListRenderer({ firstBatch: 20, batchSize: 25 });
+        const renderCandidate = (candidate) => `
             <label class="wbo-ai-pick-row" data-dedup-card-cleanup-row>
-                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-card-cleanup value="${esc(candidate.avatar)}" ${candidate.isCurrent ? 'disabled' : 'checked'}>
+                <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-card-cleanup value="${esc(candidate.avatar)}" ${candidate.isCurrent ? 'disabled' : choices.selectedCards.has(candidate.avatar) ? 'checked' : ''}>
                 <span><strong>${esc(candidate.charName)}</strong>${candidate.avatarLabel ? ` <span class="wbo-dedup-bind-src">文件：${esc(candidate.avatarLabel)}</span>` : ''}${candidate.isCurrent ? ' <span class="wbo-dedup-bind-src">当前对话中，不能删除</span>' : ''}<br>
                     ${candidate.importTime ? `<span class="wbo-dedup-bind-time">${esc(candidate.importTime)}</span> · ` : ''}主绑定书：${esc(candidate.books.join('、'))}</span>
             </label>
-        `).join('');
-        const rebindRows = candidatesWithWarnings.map((candidate) => `
+        `;
+        const renderRebind = (candidate) => `
             <label class="wbo-ai-pick-row wbo-dedup-rebind-row">
                 <span class="wbo-dedup-rebind-info"><strong>${esc(candidate.charName)}</strong><small>当前主绑定：${esc(candidate.books.join('、'))}</small></span>
                 ${candidate.rebindBooks.length > 0
-                    ? `<span class="wbo-dedup-rebind-choice"><small>改绑为：</small><select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name, index) => `<option value="${esc(name)}"${index === 0 ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></span>`
+                    ? `<span class="wbo-dedup-rebind-choice"><small>改绑为：</small><select class="wbo-select" data-dedup-rebind-target="${esc(candidate.avatar)}" aria-label="为 ${esc(candidate.charName)} 选择保留书">${candidate.rebindBooks.map((name) => `<option value="${esc(name)}"${choices.rebindTargets.get(candidate.avatar) === name ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select></span>`
                     : '<span class="wbo-dedup-rebind-empty"><small>同组没有保留书，选择改绑时将保留对应原书</small></span>'}
             </label>
-        `).join('');
+        `;
         const hasRebindChoices = candidatesWithWarnings.some((candidate) => candidate.rebindBooks.length > 0);
         const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
             <div class="wbo-dedup-delete-plan" data-dedup-delete-plan role="radiogroup" aria-label="角色主绑定处理">
@@ -943,15 +1018,10 @@ async function openPairCompareDiff(bookA, bookB) {
                 ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑到保留书后删除</strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书</span></label>' : ''}
                 <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）</span></label>
             </div>
-            ${hasRebindChoices ? `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options hidden>${rebindRows}</div>` : ''}
-            <div data-dedup-card-cleanup-options hidden>
-                <div class="wbo-label">逐张核对将删除的角色卡；取消勾选可保留单张角色卡。</div>
-                <div class="wbo-cov-list" data-dedup-card-cleanup-list>${candidateRows}</div>
-                <label class="wbo-ai-pick-row"><input type="checkbox" class="wbo-stitch-checkbox" id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）</span></label>
-            </div>
+            <div data-dedup-branch></div>
             <div class="wbo-refusal-box" data-dedup-card-cleanup-warning hidden>保留书未绑定角色 / 角色名不同，请确认不是唯一角色卡或不同分支卡。</div>
         ` : '';
-        const listItemsHtml = targets.map((name) => `<li title="${esc(name)}">${esc(name)}</li>`).join('');
+        const listItemsHtml = targetsRenderer.chunkHtml(targets, (name) => `<li title="${esc(name)}">${esc(name)}</li>`);
         let deleting = false;
         let confirmOverlay = null;
         const createdConfirm = createSubModal(
@@ -976,6 +1046,9 @@ async function openPairCompareDiff(bookA, bookB) {
                 small: true,
                 autoHeight: true,
                 windowClass: 'wbo-dedup-delete-confirm-modal',
+                parentOverlay: overlay,
+                suspendParentOverlay: overlay,
+                onCleanup: () => { targetsRenderer.cancel(); branchRenderer.cancel(); recheck.abort(); },
                 closeProtection: {
                     isProtected: () => deleting,
                     requestClose: () => {
@@ -991,26 +1064,65 @@ async function openPairCompareDiff(bookA, bookB) {
         cancelButton?.addEventListener('click', () => {
             if (!deleting && confirmOverlay.isConnected) closeSubModal({ overlay: confirmOverlay });
         });
-        const planInputs = [...confirmModal.querySelectorAll('input[name="wbo-dedup-delete-plan"]')];
         const getDeletePlan = () => confirmModal.querySelector('input[name="wbo-dedup-delete-plan"]:checked')?.value || 'books';
-        const rebindOptions = confirmModal.querySelector('[data-dedup-rebind-options]');
-        const cleanupOptions = confirmModal.querySelector('[data-dedup-card-cleanup-options]');
+        const branch = confirmModal.querySelector('[data-dedup-branch]');
         const warningBox = confirmModal.querySelector('[data-dedup-card-cleanup-warning]');
+        const confirmButton = confirmModal.querySelector('[data-dedup-confirm-delete]');
+        let targetsReady = !targetsRenderer.pending;
+        let branchReady = true;
+        let renderedPlan = 'books';
+        const paintConfirmReady = () => {
+            if (confirmButton) confirmButton.disabled = deleting || !targetsReady || !branchReady;
+        };
+        const paintWarning = () => {
+            if (!warningBox) return;
+            warningBox.hidden = renderedPlan !== 'cards'
+                || ![...choices.selectedCards].some(avatar => candidateByAvatar.get(avatar)?.warnings.length > 0);
+        };
         const syncCleanupOptions = () => {
             const plan = getDeletePlan();
-            if (cleanupOptions) cleanupOptions.hidden = plan !== 'cards';
-            if (rebindOptions) rebindOptions.hidden = plan !== 'rebind';
-            const selected = [...confirmModal.querySelectorAll('[data-dedup-card-cleanup]:checked')];
-            const hasWarnings = selected.some((input) => {
-                const candidate = candidatesWithWarnings.find((item) => item.avatar === input.value);
-                return candidate?.warnings.length > 0;
+            if (deleting || !branch || plan === renderedPlan) return;
+            branchRenderer.reset();
+            renderedPlan = plan;
+            branchReady = false;
+            if (plan === 'cards') {
+                branch.innerHTML = `
+                    <div data-dedup-card-cleanup-options>
+                        <div class="wbo-label">逐张核对将删除的角色卡；取消勾选可保留单张角色卡。</div>
+                        <div class="wbo-cov-list" data-dedup-card-cleanup-list>${branchRenderer.chunkHtml(candidatesWithWarnings, renderCandidate)}</div>
+                        <label class="wbo-ai-pick-row"><input type="checkbox" class="wbo-stitch-checkbox" id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）</span></label>
+                    </div>`;
+                branch.querySelector('#wbo-dedup-delete-card-chats').checked = choices.deleteChats;
+            } else if (plan === 'rebind') {
+                branch.innerHTML = `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options>${branchRenderer.chunkHtml(candidatesWithWarnings, renderRebind)}</div>`;
+            } else branch.innerHTML = '';
+            branchReady = !branchRenderer.pending;
+            paintConfirmReady();
+            paintWarning();
+            branchRenderer.mount(branch, {
+                isActive: () => confirmModal.isConnected && !recheck.signal.aborted && renderedPlan === plan,
+                onComplete: () => { branchReady = true; paintConfirmReady(); },
             });
-            if (warningBox) warningBox.hidden = plan !== 'cards' || !hasWarnings;
         };
-        planInputs.forEach((input) => input.addEventListener('change', syncCleanupOptions));
-        confirmModal.querySelectorAll('[data-dedup-card-cleanup]').forEach((input) => input.addEventListener('change', syncCleanupOptions));
+        confirmModal.addEventListener('change', (event) => {
+            if (deleting) return;
+            const input = event.target;
+            if (input?.getAttribute?.('name') === 'wbo-dedup-delete-plan') syncCleanupOptions();
+            else if (input?.hasAttribute?.('data-dedup-card-cleanup')) {
+                choices.setCard(input.value, input.checked);
+                paintWarning();
+            } else if (input?.hasAttribute?.('data-dedup-rebind-target')) {
+                choices.setRebind(input.getAttribute('data-dedup-rebind-target'), String(input.value || '').trim());
+            } else if (input?.id === 'wbo-dedup-delete-card-chats') choices.setDeleteChats(input.checked);
+        });
+        paintConfirmReady();
+        targetsRenderer.mount(confirmModal.querySelector('.wbo-del-book-list'), {
+            isActive: () => confirmModal.isConnected && !recheck.signal.aborted,
+            onComplete: () => { targetsReady = true; paintConfirmReady(); },
+        });
 
         confirmModal.querySelector('[data-dedup-confirm-delete]')?.addEventListener('click', async (event) => {
+            if (!targetsReady || !branchReady || recheck.signal.aborted) return;
             if (deleting) return;
             deleting = true;
             const button = event.currentTarget;
@@ -1018,16 +1130,18 @@ async function openPairCompareDiff(bookA, bookB) {
             if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = true;
             const status = confirmModal.querySelector('[data-dedup-delete-status]');
             const deletePlan = getDeletePlan();
-            if (status) status.textContent = deletePlan === 'rebind' ? '核对主绑定并改绑；全部验证成功后才删除原书...' : '正在删除世界书...';
+            if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = deletePlan === 'rebind' ? '核对主绑定并改绑；全部验证成功后才删除原书...' : '正在删除世界书...';
+            if (deletePlan === 'cards') {
+                confirmModal.querySelectorAll('[data-dedup-card-cleanup]').forEach(input => choices.setCard(input.value, input.checked));
+            } else if (deletePlan === 'rebind') {
+                confirmModal.querySelectorAll('[data-dedup-rebind-target]').forEach(input => choices.setRebind(
+                    input.getAttribute('data-dedup-rebind-target'), String(input.value || '').trim(),
+                ));
+            }
             const selectedCards = deletePlan === 'cards'
-                ? [...confirmModal.querySelectorAll('[data-dedup-card-cleanup]:checked')]
-                    .map((input) => candidatesWithWarnings.find((candidate) => candidate.avatar === input.value))
-                    .filter(Boolean)
+                ? [...choices.selectedCards].map(avatar => candidateByAvatar.get(avatar)).filter(Boolean)
                 : [];
-            const selectedRebindTargets = new Map(
-                [...confirmModal.querySelectorAll('[data-dedup-rebind-target]')]
-                    .map((input) => [input.getAttribute('data-dedup-rebind-target'), String(input.value || '').trim()]),
-            );
+            const selectedRebindTargets = deletePlan === 'rebind' ? new Map(choices.rebindTargets) : new Map();
             const deleteChats = confirmModal.querySelector('#wbo-dedup-delete-card-chats')?.checked === true;
             // Freeze every choice before the first await. Confirmation grants permission
             // for this reviewed plan, so later UI changes cannot alter its effects.
@@ -1042,19 +1156,20 @@ async function openPairCompareDiff(bookA, bookB) {
             try {
                 let sharedBindingSnapshot = null;
                 if (deletePlan === 'rebind' || deletePlan === 'cards') {
-                    if (status) status.textContent = '正在一次性初筛角色主绑定...';
+                    if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = '正在一次性初筛角色主绑定...';
                     sharedBindingSnapshot = await getPrimaryWorldbookBindingSnapshotForDedup({
                         onProgress: (done, total) => {
-                            if (status) status.textContent = `正在初筛角色主绑定 ${done}/${total}...`;
+                            if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = `正在初筛角色主绑定 ${done}/${total}...`;
                         },
                     });
                 }
+                if (recheck.signal.aborted || !modal.isConnected) return;
                 await confirmAndDeleteWorldbooks(targets, {
                     stack: true,
                     skipConfirm: true,
                     suppressToast: true,
                     onProgress: ({ done, total, currentName }) => {
-                        if (status) {
+                        if (status && confirmModal.isConnected && !recheck.signal.aborted) {
                             status.textContent = currentName
                                 ? `正在删除 ${done} / ${total} · ${currentName}`
                                 : `正在删除 ${done} / ${total}`;
@@ -1064,6 +1179,7 @@ async function openPairCompareDiff(bookA, bookB) {
                         const bookRebound = [];
                         const bookPartialRebound = [];
                         try {
+                            if (recheck.signal.aborted || !modal.isConnected) throw new Error('去重确认窗口已关闭');
                             if (suggestions.has(name)) {
                                 const suggestion = suggestions.get(name);
                                 if (!modal.isConnected) throw new Error('去重窗口已关闭');
@@ -1081,11 +1197,12 @@ async function openPairCompareDiff(bookA, bookB) {
                                 });
                             }
                             if (deletePlan === 'rebind' || deletePlan === 'cards') {
+                                if (recheck.signal.aborted) throw new Error('去重确认窗口已关闭');
                                 const planned = candidatesWithWarnings.filter((candidate) => candidate.books.includes(name));
                                 const expectedSourceBindings = new Map(planned.map((candidate) => [candidate.avatar, name]));
                                 const bindingSnapshot = await getPrimaryWorldbookBindingAvatarsForDedup(name, {
                                     onProgress: (done, total) => {
-                                        if (status) status.textContent = `正在核对受影响角色绑定 ${done}/${total}...`;
+                                        if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = `正在核对受影响角色绑定 ${done}/${total}...`;
                                     },
                                     expectedBindings: expectedSourceBindings,
                                     snapshot: sharedBindingSnapshot,
@@ -1098,13 +1215,14 @@ async function openPairCompareDiff(bookA, bookB) {
                                 const expectedRebindings = new Map();
                                 if (deletePlan === 'rebind') {
                                     for (const candidate of planned) {
+                                        if (recheck.signal.aborted) throw new Error('去重确认窗口已关闭');
                                         const targetName = selectedRebindTargets.get(candidate.avatar) || '';
                                         if (!targetName || targetSet.has(targetName) || !candidate.rebindBooks.includes(targetName)) {
                                             throw new Error(`${candidate.charName}：没有有效的同组保留书，已阻止删除原世界书`);
                                         }
                                         rebindTargets.push(targetName);
                                         expectedRebindings.set(candidate.avatar, targetName);
-                                        if (status) status.textContent = `正在改绑 ${candidate.charName} 到「${targetName}」...`;
+                                        if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = `正在改绑 ${candidate.charName} 到「${targetName}」...`;
                                         const moved = await rebindPrimaryWorldbookForDedup(candidate.avatar, targetName, name, getSettings());
                                         if (!moved?.ok) {
                                             if (moved?.changed) bookPartialRebound.push({ candidate, targetName: moved.name || targetName });
@@ -1123,7 +1241,7 @@ async function openPairCompareDiff(bookA, bookB) {
                                 const finalBindings = finalCheckAvatars.size > 0
                                     ? await getPrimaryWorldbookBindingAvatarsForDedup(name, {
                                         onProgress: (done, total) => {
-                                            if (status) status.textContent = `删除前最后核对受影响角色 ${done}/${total}...`;
+                                            if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = `删除前最后核对受影响角色 ${done}/${total}...`;
                                         },
                                         expectedBindings: finalExpectedBindings,
                                         avatars: [...finalCheckAvatars],
@@ -1166,8 +1284,10 @@ async function openPairCompareDiff(bookA, bookB) {
                                 }
                                 const invalidTarget = rebindTargets.find((targetName) => !hasUniqueExactWorldbookName(directoryNames, targetName));
                                 if (invalidTarget) throw new Error(`保留目标世界书「${invalidTarget}」标识已变化或存在重名歧义，已阻止删除原世界书`);
+                                if (recheck.signal.aborted) throw new Error('去重确认窗口已关闭');
                                 settleDedupBookRebindings(cleanupResult, bookRebound, { verified: true });
                             }
+                            if (recheck.signal.aborted) throw new Error('去重确认窗口已关闭');
                         } catch (error) {
                             let detailMessage = error?.message || '已阻止删除原世界书';
                             if (bookRebound.length > 0 || bookPartialRebound.length > 0) {
@@ -1178,7 +1298,7 @@ async function openPairCompareDiff(bookA, bookB) {
                                         rebindFn: rebindPrimaryWorldbookForDedup,
                                         settings: getSettings(),
                                         onProgress: (done, total, item) => {
-                                            if (status) status.textContent = `正在回滚角色绑定 ${done}/${total}（${item?.candidate?.charName || ''}）...`;
+                                            if (status && confirmModal.isConnected && !recheck.signal.aborted) status.textContent = `正在回滚角色绑定 ${done}/${total}（${item?.candidate?.charName || ''}）...`;
                                         },
                                     },
                                 );
@@ -1198,6 +1318,7 @@ async function openPairCompareDiff(bookA, bookB) {
                     afterDelete: async (bookResult) => {
                         const deletedBooks = new Set(bookResult.deleted || []);
                         for (const candidate of selectedCards) {
+                            if (recheck.signal.aborted) break;
                             const linkedDeletedBook = candidate.books.find((book) => deletedBooks.has(book));
                             if (!linkedDeletedBook) continue;
                             try {
@@ -1233,7 +1354,7 @@ async function openPairCompareDiff(bookA, bookB) {
                         if (rejected.size > 0) {
                             for (const name of rejected.keys()) state.rejectedSuggestions.add(name);
                         }
-                        await refreshDedupAfterDelete(bookResult.deleted || []);
+                        if (modal.isConnected) await refreshDedupAfterDelete(bookResult.deleted || []);
                         if ((cleanupResult.rebound.length > 0 || cleanupResult.partialRebound.length > 0) && cleanupResult.deleted.length === 0) {
                             try { await refreshCharacterList(); } catch (error) {
                                 cleanupResult.refreshError ||= String(error?.message || error);
@@ -1472,12 +1593,14 @@ async function openPairCompareDiff(bookA, bookB) {
                 </div>
             ` : ''}
             <div class="wbo-dedup-body${!res && !state.scanning ? ' is-unscanned' : ''}">${renderActiveCategoryBody()}</div>
-            <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden' : ''}>
-                <span>已选 <strong>${selectedArr.length}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}</span>
+            <div class="wbo-dedup-footer-slot"${!res ? ' hidden' : ''}>
+            <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden' : ''} aria-hidden="${selectedArr.length === 0}">
+                <span class="wbo-dedup-selection-summary"><span>已选 <strong data-dedup-selected-count>${selectedArr.length}</strong> 本</span><span class="wbo-dedup-risk-warn" data-dedup-risk-count>${riskyCount > 0 ? `含 ${riskyCount} 本已全局 / 已绑角色书` : ''}</span></span>
                 <div class="wbo-dedup-footer-actions">
-                    <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del>清空</button>
-                    <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del>删除选中 (${selectedArr.length})</button>
+                    <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del${selectedArr.length ? '' : ' disabled'}>清空</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del${selectedArr.length ? '' : ' disabled'}>删除选中 (${selectedArr.length})</button>
                 </div>
+            </div>
             </div>
         `;
         if (preserveScroll) {
@@ -1588,80 +1711,58 @@ async function openPairCompareDiff(bookA, bookB) {
         });
         root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
-        const syncDedupDeleteSelectionUi = ({ changedBook = null, suggested = null } = {}) => {
-            const autoSelectBtn = root.querySelector('[data-dedup-auto-select]');
+        const suggested = getSuggestedSafeDeletes();
+        const boxes = [...root.querySelectorAll('[data-dedup-del-check]')];
+        const selection = createDedupSelectionIndex(state.selectedDelete, suggested, state.metaMap, boxes);
+        const autoSelectBtn = root.querySelector('[data-dedup-auto-select]');
+        const footer = root.querySelector('.wbo-dedup-footer');
+        const count = footer?.querySelector('[data-dedup-selected-count]');
+        const risk = footer?.querySelector('[data-dedup-risk-count]');
+        const clearBtn = footer?.querySelector('[data-dedup-clear-del]');
+        const delBtn = footer?.querySelector('[data-dedup-exec-del]');
+        const paintSelection = () => {
             if (autoSelectBtn) {
-                const safeSuggested = suggested || getSuggestedSafeDeletes();
-                let allSelected = safeSuggested.size > 0;
-                if (allSelected) {
-                    for (const n of safeSuggested.keys()) {
-                        if (!state.selectedDelete.has(n)) {
-                            allSelected = false;
-                            break;
-                        }
-                    }
-                }
-                autoSelectBtn.classList.toggle('is-active', allSelected);
-                autoSelectBtn.setAttribute('aria-pressed', allSelected ? 'true' : 'false');
-                autoSelectBtn.textContent = allSelected ? '取消全选' : '勾选建议删除项';
+                const active = selection.allSuggestedSelected;
+                autoSelectBtn.classList.toggle('is-active', active);
+                autoSelectBtn.setAttribute('aria-pressed', String(active));
+                autoSelectBtn.textContent = active ? '取消全选' : '勾选建议删除项';
             }
-            const footer = root.querySelector('.wbo-dedup-footer');
             if (footer) {
                 const selectedCount = state.selectedDelete.size;
-                if (selectedCount === 0) {
-                    footer.hidden = true;
-                    footer.style.display = 'none';
-                } else {
-                    footer.hidden = false;
-                    footer.style.display = '';
-                    let riskyCount = 0;
-                    for (const name of state.selectedDelete) {
-                        const m = state.metaMap.get(name) || {};
-                        if (m.isGlobal || m.boundCount > 0) riskyCount += 1;
-                    }
-                    const summary = footer.querySelector('span');
-                    if (summary) {
-                        summary.innerHTML = `已选 <strong>${selectedCount}</strong> 本${riskyCount > 0 ? `（<span class="wbo-dedup-risk-warn">含 ${riskyCount} 本已全局 / 已绑角色书</span>）` : ''}`;
-                    }
-                    const delBtn = footer.querySelector('[data-dedup-exec-del]');
-                    if (delBtn) delBtn.textContent = `删除选中 (${selectedCount})`;
+                footer.hidden = selectedCount === 0;
+                footer.setAttribute('aria-hidden', String(selectedCount === 0));
+                if (count) count.textContent = String(selectedCount);
+                if (risk) risk.textContent = selection.riskyCount > 0 ? `含 ${selection.riskyCount} 本已全局 / 已绑角色书` : '';
+                if (clearBtn) clearBtn.disabled = selectedCount === 0;
+                if (delBtn) {
+                    delBtn.disabled = selectedCount === 0;
+                    delBtn.textContent = `删除选中 (${selectedCount})`;
                 }
             }
-            const applyCheckbox = (cb) => {
-                const nextChecked = state.selectedDelete.has(cb.value);
-                if (cb.checked !== nextChecked) cb.checked = nextChecked;
-            };
+        };
+        const syncDedupDeleteSelectionUi = ({ changedBook = null } = {}) => {
             if (changedBook !== null) {
-                const boxes = root.querySelectorAll('[data-dedup-del-check]');
-                for (const cb of boxes) {
-                    if (cb.value === changedBook) applyCheckbox(cb);
-                }
+                // The indexed change already synchronized duplicate instances and counters.
+                paintSelection();
                 return;
             }
-            dedupCheckDomSync.sync(
-                root.querySelectorAll('[data-dedup-del-check]'),
-                applyCheckbox,
-                {
-                    scrollHost: root.querySelector('.wbo-dedup-body'),
-                    isActive: () => modal.isConnected,
-                },
-            );
+            selection.recount();
+            paintSelection();
+            dedupCheckDomSync.sync(boxes, cb => {
+                const checked = state.selectedDelete.has(cb.value);
+                if (cb.checked !== checked) cb.checked = checked;
+            }, {
+                scrollHost: root.querySelector('.wbo-dedup-body'),
+                isActive: () => modal.isConnected,
+            });
         };
 
-        root.querySelector('[data-dedup-auto-select]')?.addEventListener('click', () => {
-            const suggested = getSuggestedSafeDeletes();
+        autoSelectBtn?.addEventListener('click', () => {
             if (suggested.size === 0) {
                 showToast('info', '没有可安全自动勾选的冗余副本');
                 return;
             }
-            let allSelected = true;
-            for (const n of suggested.keys()) {
-                if (!state.selectedDelete.has(n)) {
-                    allSelected = false;
-                    break;
-                }
-            }
-            if (allSelected) {
+            if (selection.allSuggestedSelected) {
                 for (const name of suggested.keys()) {
                     state.selectedDelete.delete(name);
                     state.autoDeleteKeeps.delete(name);
@@ -1673,17 +1774,16 @@ async function openPairCompareDiff(bookA, bookB) {
                     state.autoDeleteKeeps.set(name, suggestion);
                 }
             }
-            syncDedupDeleteSelectionUi({ suggested });
+            syncDedupDeleteSelectionUi();
         });
 
-        root.querySelectorAll('[data-dedup-del-check]').forEach((cb) => {
-            cb.addEventListener('change', () => {
-                state.autoDeleteKeeps.delete(cb.value);
-                if (cb.checked) state.selectedDelete.add(cb.value);
-                else state.selectedDelete.delete(cb.value);
-                syncDedupDeleteSelectionUi({ changedBook: cb.value });
-            });
-        });
+        onSelectionChange = (event) => {
+            const cb = event.target;
+            if (!cb?.hasAttribute?.('data-dedup-del-check')) return;
+            state.autoDeleteKeeps.delete(cb.value);
+            selection.set(cb.value, Boolean(cb.checked));
+            syncDedupDeleteSelectionUi({ changedBook: cb.value });
+        };
 
         root.querySelectorAll('[data-dedup-compare]').forEach((btn) => {
             btn.addEventListener('click', () => {
@@ -1747,6 +1847,7 @@ async function openPairCompareDiff(bookA, bookB) {
 
     let reuseSession = false;
     let rescanStaleSession = false;
+    if (isLowMemMobile()) dedupSessionCache = null;
     if (dedupSessionCache) {
         if (Date.now() - Number(dedupSessionCache.scannedAt || 0) > DEDUP_SESSION_CACHE_TTL_MS) {
             dedupSessionCache = null;

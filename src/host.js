@@ -3230,12 +3230,14 @@ export async function fetchCharacterChats(avatar, { signal } = {}) {
         { url: '/api/chats/search', body: { avatar_url: clean, query: '' } },
     ];
     for (const { url, body } of attempts) {
+        signal?.throwIfAborted?.();
         try {
             const res = await fetch(url, {
                 method: 'POST', headers: buildRequestHeaders(), body: JSON.stringify(body), signal,
             });
             if (!res.ok) continue;
             const payload = await res.json();
+            signal?.throwIfAborted?.();
             if (payload?.error) continue;
             if (Array.isArray(payload)) return payload;
             for (const key of ['chats', 'chatList', 'data', 'items']) {

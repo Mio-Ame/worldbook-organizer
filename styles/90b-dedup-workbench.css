@@ -488,13 +488,24 @@
     white-space: pre;
 }
 
+/* Reserve the same footer slot when nothing is selected; hidden controls stay
+   inaccessible and the scroll surface never shrinks on the first check. */
+.wbo-dedup-footer-slot {
+    --wbo-dedup-footer-size: 58px;
+    flex: 0 0 var(--wbo-dedup-footer-size);
+    min-height: var(--wbo-dedup-footer-size);
+}
+.wbo-dedup-footer-slot[hidden] {
+    display: none;
+}
 .wbo-dedup-footer {
-    display: flex;
-    flex-wrap: wrap;
+    box-sizing: border-box;
+    block-size: var(--wbo-dedup-footer-size);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 6px 10px;
     border-radius: 10px;
     border: 1px solid var(--wbo-st-danger);
     background: var(--wbo-st-card-on);
@@ -505,16 +516,33 @@
 .wbo-dedup-footer[hidden] {
     display: none !important;
 }
-
+.wbo-dedup-selection-summary {
+    min-width: 0;
+    display: grid;
+    grid-template-rows: repeat(2, 1.25em);
+    line-height: 1.25;
+}
 .wbo-dedup-risk-warn {
     color: var(--wbo-st-danger);
     font-weight: 700;
 }
-
 .wbo-dedup-footer-actions {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+}
+@media (max-width: 520px) {
+    .wbo-dedup-footer-slot {
+        --wbo-dedup-footer-size: 86px;
+    }
+    .wbo-dedup-footer {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: 2.5em auto;
+        gap: 4px;
+    }
+    .wbo-dedup-footer-actions > button {
+        flex: 1 1 0;
+    }
 }
 
 .wbo-dedup-delete-plan {

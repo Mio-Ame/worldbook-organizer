@@ -222,24 +222,26 @@ test('dedup delete confirmation defaults to books only and keeps card cleanup mu
         assert.equal(booksOnly.checked, true);
         const rebindPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
         assert.ok(rebindPlan);
-        const rebindSelect = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
-        assert.ok(rebindSelect);
-        assert.equal(rebindSelect.value, 'Original (1)');
-        assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats').checked, false);
-        assert.deepEqual([...dom.doc.querySelectorAll('[data-dedup-card-cleanup]')].map((input) => input.value), ['primary.png']);
-        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, true);
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]'), null, 'inactive rebind branch does not mount');
+        assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats'), null, 'inactive card branch does not mount');
+        assert.equal(dom.doc.querySelectorAll('[data-dedup-card-cleanup]').length, 0);
         const cleanupPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="cards"]');
         booksOnly.checked = false;
         cleanupPlan.checked = true;
         cleanupPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
         assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]').hidden, false);
+        assert.equal(dom.doc.querySelector('#wbo-dedup-delete-card-chats').checked, false);
+        assert.deepEqual([...dom.doc.querySelectorAll('[data-dedup-card-cleanup]')].map(input => input.value), ['primary.png']);
         assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-warning]').hidden, false);
-        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, true);
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]'), null);
         cleanupPlan.checked = false;
         rebindPlan.checked = true;
         rebindPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
-        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]').hidden, true);
+        assert.equal(dom.doc.querySelector('[data-dedup-card-cleanup-options]'), null);
         assert.equal(dom.doc.querySelector('[data-dedup-rebind-options]').hidden, false);
+        const rebindSelect = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
+        assert.ok(rebindSelect);
+        assert.equal(rebindSelect.value, 'Original (1)');
         dom.doc.querySelector('[data-dedup-cancel-delete]').click();
     } finally {
         fixture.close();
@@ -316,10 +318,11 @@ test('dedup freezes rebind plan and target before its first asynchronous read', 
         fixture.handle.modal.querySelector('[data-dedup-exec-del]').click();
         const confirm = await waitFor(() => dom.doc.querySelector('[data-dedup-confirm-delete]'));
         const rebindPlan = dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="rebind"]');
-        const target = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
+        assert.equal(dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]'), null);
         dom.doc.querySelector('input[name="wbo-dedup-delete-plan"][value="books"]').checked = false;
         rebindPlan.checked = true;
         rebindPlan.dispatchEvent(new dom.MockEvent('change', { bubbles: true }));
+        const target = dom.doc.querySelector('[data-dedup-rebind-target="primary.png"]');
         assert.deepEqual([...target.options].map((option) => option.value), ['Original (1)', 'Original (2)']);
         target.value = 'Original (1)';
 
