@@ -14,7 +14,7 @@
  */
 
 import { isLowMemMobile } from '../core/env.js';
-import { bookGroupLabel } from '../worldbook-labels.js';
+import { ACTIVE_GLOBALS_LABEL, groupLabel, bookGroupLabel } from '../worldbook-labels.js';
 import {
     _enhancedSearchKeyboardIntent,
     _latestClassification,
@@ -32,7 +32,7 @@ import {
     syncPickerFontFollow,
 } from './enhanced-theme.js';
 import { setDropdownGroupCollapsed } from './fold-state.js';
-import { getActiveGlobalWorldSet, getPowerUserSettings } from '../host.js';
+import { getActiveGlobalWorldSet, getCurrentCharacterAvatar, getPowerUserSettings } from '../host.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit, getEffectiveHiddenGroupIds, orderSectionsForExternalDropdown, shouldRevealAllExcludedGroups } from '../core/settings.js';
 import { isBookVisibleInSelector } from '../core/classify.js';
 import { isInternalPluginWorldbook } from '../core/entry-favorites.js';
@@ -55,7 +55,6 @@ import {
     clearDrilldownHostClasses,
     createDrilldownController,
     isDrilldownDropdownGroupMode,
-    matchesDrilldownGroup,
     renderDrilldownBackbar,
     renderDrilldownDirectory,
 } from './drilldown-controller.js';
@@ -135,7 +134,7 @@ const _foreignStates = new Map();
  *  1) WeakMap<HTMLElement, OffscreenState> with allRows (origIndex), offscreenMap, offscreenSet
  *  2) Detached bucketed offscreenHolder + mutatingOffscreen guard + unknown-row vendor rebuild detection
  *  3) Drilldown search takeover via matchesSearchTerms + rAF chunk mount
- *  4) Real-time 「已启用 (N)」 computed from getActiveGlobalWorldSet() + live row checkbox/selected state
+ *  4) Real-time global counts computed from getActiveGlobalWorldSet() + live row checkbox/selected state
  *  5) Dual-path cleanup (restore in origIndex if list.isConnected; release refs if disconnected)
  *  6) fitForeignList includes .wbo-dd-dir-row, skips scrollOcclusion in L1, never mounts .wbo-foreign-bar-slot
  */
@@ -168,13 +167,15 @@ function cleanupForeignOffscreen(state, { restoreIfConnected = true } = {}) {
     const offState = _foreignOffscreenStates.get(list);
     if (!offState) return;
     cancelForeignDrilldownChunkMount(offState);
+    offState.events.abort();
+    offState.shortcut?.remove();
+    offState.backbarEl?.remove();
+    offState.dirEl?.remove();
     if (restoreIfConnected && list.isConnected) {
         offState.mutatingOffscreen = true;
         try {
-            offState.dirEl?.remove();
-            offState.backbarEl?.remove();
             list.querySelectorAll('.wbo-dd-dir-list, .wbo-dd-group-backbar, .wbo-dd-empty').forEach((el) => el.remove());
-            const sorted = [...offState.allRows].sort((a, b) => a.origIndex - b.origIndex);
+            const sorted = offState.originalRows;
             for (const item of sorted) {
                 item.row.classList.remove(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
                 item.row.style.removeProperty('--wbo-foreign-order');
@@ -198,16 +199,16 @@ function cleanupForeignOffscreen(state, { restoreIfConnected = true } = {}) {
     _foreignOffscreenStates.delete(list);
 }
 
-function moveAllForeignRowsOffscreen(state, offState) {
+function parkMountedRows(state, offState) {
     if (!offState || !offState.offscreenHolder) return;
     offState.mutatingOffscreen = true;
     try {
-        for (const item of offState.allRows) {
-            if (item.row.parentElement !== offState.offscreenHolder) {
-                offState.offscreenHolder.appendChild(item.row);
-            }
-            offState.offscreenSet.add(item.row);
+        // WHY: a directory return must only touch the rows actually mounted before cancellation.
+        for (const row of offState.mountedRows) {
+            offState.offscreenHolder.appendChild(row);
+            offState.offscreenSet.add(row);
         }
+        offState.mountedRows.clear();
         state.observer?.takeRecords?.();
     } finally {
         offState.mutatingOffscreen = false;
@@ -218,19 +219,9 @@ function mountForeignDrilldownRowsChunked(state, offState, items, { pinnedSet, s
     cancelForeignDrilldownChunkMount(offState);
     const list = state.list;
     const gen = offState.mountGen;
-    const targetSet = new Set(items.map((it) => it.row));
-
+    parkMountedRows(state, offState);
     offState.mutatingOffscreen = true;
     try {
-        // Park non-target rows offscreen first
-        for (const item of offState.allRows) {
-            if (!targetSet.has(item.row)) {
-                if (item.row.parentElement !== offState.offscreenHolder) {
-                    offState.offscreenHolder.appendChild(item.row);
-                }
-                offState.offscreenSet.add(item.row);
-            }
-        }
         // Mount first screen chunk synchronously
         const firstBatch = items.slice(0, FOREIGN_DRILLDOWN_CHUNK);
         const frag = document.createDocumentFragment();
@@ -239,7 +230,9 @@ function mountForeignDrilldownRowsChunked(state, offState, items, { pinnedSet, s
             item.row.classList.add('wbo-foreign-option');
             item.row.style.removeProperty('--wbo-foreign-order');
             if (item.meta) ensureForeignActions(item.row, item.name, showOrigin, pinnedSet);
+
             offState.offscreenSet.delete(item.row);
+            offState.mountedRows.add(item.row);
             frag.appendChild(item.row);
         }
         list.appendChild(frag);
@@ -265,7 +258,9 @@ function mountForeignDrilldownRowsChunked(state, offState, items, { pinnedSet, s
                 item.row.classList.add('wbo-foreign-option');
                 item.row.style.removeProperty('--wbo-foreign-order');
                 if (item.meta) ensureForeignActions(item.row, item.name, showOrigin, pinnedSet);
+
                 offState.offscreenSet.delete(item.row);
+                offState.mountedRows.add(item.row);
                 frag.appendChild(item.row);
             }
             list.appendChild(frag);
@@ -284,58 +279,93 @@ function mountForeignDrilldownRowsChunked(state, offState, items, { pinnedSet, s
         : setTimeout(pump, 16);
 }
 
-function buildForeignDrilldownGroups(offState, sections, mountedSet) {
-    const out = [];
-    const enabledItems = offState.allRows.filter((item) => isForeignRowEnabledLive(item, mountedSet));
-    if (enabledItems.length > 0) {
-        out.push({ id: DRILLDOWN_ENABLED_GROUP_ID, name: '已启用', count: enabledItems.length, isEnabledRow: true });
+function indexForeignRows(state, offState, mounted, pinned) {
+    const { offscreenMap, mountedSet, pinnedItems, enabledCounts } = offState;
+    const elements = new WeakMap();
+    function update(item, enabled) {
+        if (enabled === mountedSet.has(item)) return;
+        if (enabled) mountedSet.add(item);
+        else mountedSet.delete(item);
+        const gid = item.groupId;
+        enabledCounts.set(gid, (enabledCounts.get(gid) || 0) + (enabled ? 1 : -1));
+        if (enabled || !pinned.has(item.name)) pinnedItems.delete(item);
+        else pinnedItems.add(item);
     }
-    const pinnedItems = offState.allRows.filter((item) => Boolean(item.meta?.isPinned));
-    if (pinnedItems.length > 0) {
-        out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinnedItems.length });
-    }
-    const byGid = new Map();
     for (const item of offState.allRows) {
         const gid = item.meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
-        if (!byGid.has(gid)) byGid.set(gid, []);
-        byGid.get(gid).push(item);
+        item.groupId = gid;
+        elements.set(item.row, item);
+        if (!offscreenMap.has(gid)) offscreenMap.set(gid, []);
+        offscreenMap.get(gid).push(item);
+        if (pinned.has(item.name)) pinnedItems.add(item);
+        update(item, isForeignRowEnabledLive(item, mounted));
     }
-    offState.offscreenMap.clear();
-    for (const [gid, arr] of byGid.entries()) {
-        offState.offscreenMap.set(gid, arr.map((it) => it.row));
-    }
-    const seen = new Set();
-    for (const sec of sections) {
-        const arr = byGid.get(sec.id) || [];
-        if (!arr.length) continue;
-        seen.add(sec.id);
-        const enabledCount = arr.filter((item) => isForeignRowEnabledLive(item, mountedSet)).length;
-        out.push({ id: sec.id, name: sec.name || sec.id, count: arr.length, enabledCount });
-    }
-    for (const [gid, arr] of byGid.entries()) {
-        if (seen.has(gid) || !arr.length) continue;
-        const enabledCount = arr.filter((item) => isForeignRowEnabledLive(item, mountedSet)).length;
-        out.push({ id: gid, name: gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid, count: arr.length, enabledCount });
+    offState.onPin = (row, enabled) => {
+        const item = elements.get(row);
+        if (!item) return;
+        if (enabled) pinned.add(item.name);
+        else pinned.delete(item.name);
+        if (enabled && !mountedSet.has(item)) pinnedItems.add(item);
+        else pinnedItems.delete(item);
+    };
+    state.list.addEventListener('change', event => {
+        if (!event.target.matches?.('input[type="checkbox"]')) return;
+        let row = event.target;
+        while (row && row !== state.list && !elements.has(row)) row = row.parentElement;
+        const item = elements.get(row);
+        if (item) update(item, event.target.checked);
+    }, { capture: true, signal: offState.events.signal });
+}
+
+function buildForeignDrilldownGroups(offState, sections) {
+    const { mountedSet, pinnedItems, offscreenMap, enabledCounts } = offState;
+    const out = [];
+    if (mountedSet.size) out.push({ id: DRILLDOWN_ENABLED_GROUP_ID, name: ACTIVE_GLOBALS_LABEL, count: mountedSet.size, isEnabledRow: true });
+    if (pinnedItems.size) out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinnedItems.size });
+    const labels = new Map(sections.map(sec => [sec.id, sec.name]));
+    for (const gid of offscreenMap.keys()) if (!labels.has(gid)) labels.set(gid, gid === SPECIAL_GROUPS.UNGROUPED ? '未分组' : gid);
+    for (const [id, name] of labels) {
+        const count = offscreenMap.get(id)?.length;
+        if (count) out.push({ id, name: groupLabel(id, name), count, enabledCount: enabledCounts.get(id) || 0 });
     }
     return out;
 }
 
 function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }) {
     const list = state.list;
-    const mountedSet = getActiveGlobalWorldSet() || new Set();
+    const { mountedSet } = offState;
+    offState.current = { sections, search, pinnedSet };
     const query = String(search?.value || '').trim();
     const searching = Boolean(query);
     if (!searching) offState.drilldownCtrl.resetSearchScope();
-    const dirGroups = buildForeignDrilldownGroups(offState, sections, mountedSet);
+    const dirGroups = buildForeignDrilldownGroups(offState, sections);
     const ddState = offState.drilldownCtrl.syncGroups(dirGroups);
 
     // Never mount .wbo-foreign-bar-slot in drilldown mode (Rule 6)
-    state.disposeBar?.();
-    state.disposeBar = null;
-    state.bar?.remove();
-    state.bar = null;
-    list.querySelectorAll(`[${HEAD_ATTR}="1"], [${EMPTY_ATTR}="1"], [${SLOT_ATTR}]`).forEach((el) => el.remove());
-
+    cancelForeignDrilldownChunkMount(offState);
+    if (!offState.dirEl) {
+        state.disposeBar?.();
+        state.disposeBar = null;
+        state.bar?.remove();
+        state.bar = null;
+        list.querySelectorAll(`[${HEAD_ATTR}="1"], [${EMPTY_ATTR}="1"], [${SLOT_ATTR}]`).forEach(el => el.remove());
+        offState.dirEl = document.createElement('div');
+        list.prepend(offState.dirEl);
+        offState.shortcut = document.createElement('button');
+        offState.shortcut.type = 'button';
+        offState.shortcut.className = 'wbo-dd-group-head';
+        offState.shortcut.addEventListener('click', () => enter(DRILLDOWN_ENABLED_GROUP_ID));
+        list.before(offState.shortcut);
+    }
+    function enter(id) {
+        offState.drilldownCtrl.enterGroup(id);
+        renderForeignDrilldown(state, offState, offState.current);
+    }
+    renderDrilldownDirectory(dirGroups, { container: offState.dirEl, onSelectGroup: enter });
+    offState.shortcut.hidden = !mountedSet.size || searching || ddState.view === 'directory'
+        || ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID;
+    if (!offState.shortcut.hidden) offState.shortcut.textContent = `${ACTIVE_GLOBALS_LABEL} (${mountedSet.size})`;
+    offState.empty?.remove();
     applyDrilldownHostClasses(state.root, ddState.view, searching);
     applyDrilldownHostClasses(list, ddState.view, searching);
 
@@ -348,28 +378,21 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     };
 
     if (!searching && ddState.view === 'directory') {
-        cancelForeignDrilldownChunkMount(offState);
-        moveAllForeignRowsOffscreen(state, offState);
+        parkMountedRows(state, offState);
         offState.mutatingOffscreen = true;
         try {
             offState.backbarEl?.remove();
-            list.querySelectorAll('.wbo-dd-empty').forEach((el) => el.remove());
-            if (!offState.dirEl) offState.dirEl = document.createElement('div');
-            renderDrilldownDirectory(dirGroups, {
-                container: offState.dirEl,
-                onSelectGroup: (gid) => {
-                    offState.drilldownCtrl.enterGroup(gid);
-                    renderForeignDrilldown(state, offState, { sections, search, pinnedSet });
-                },
-            });
-            if (offState.dirEl.parentElement !== list) list.prepend(offState.dirEl);
             state.units = [...offState.dirEl.querySelectorAll('.wbo-dd-dir-row')];
             state.visibleRows = [];
             state.observer?.takeRecords?.();
         } finally {
             offState.mutatingOffscreen = false;
         }
-        fitForeignList(state, 'open');
+        const gen = offState.mountGen;
+        offState.mountRaf = requestAnimationFrame(() => {
+            offState.mountRaf = 0;
+            if (gen === offState.mountGen && list.isConnected) fitForeignList(state, 'open');
+        });
         // Rule 6: skip scrollOcclusion in L1 directory
         return { matched: offState.allRows.length, heads: 0, bars: 0, pills: 0 };
     }
@@ -379,9 +402,11 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         let pool;
         if (ddState.view === 'group' && ddState.groupId && (!searching || !ddState.searchAll)) {
             if (ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID) {
-                pool = offState.allRows.filter((item) => isForeignRowEnabledLive(item, mountedSet));
+                pool = [...mountedSet];
+            } else if (ddState.groupId === SPECIAL_GROUPS.PINNED) {
+                pool = [...offState.pinnedItems];
             } else {
-                pool = offState.allRows.filter((item) => matchesDrilldownGroup(item.meta, item.name, ddState.groupId, { mountedSet }));
+                pool = offState.offscreenMap.get(ddState.groupId) || [];
             }
         } else {
             pool = offState.allRows;
@@ -393,8 +418,6 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     const matchedItems = filterItems();
     offState.mutatingOffscreen = true;
     try {
-        offState.dirEl?.remove();
-        list.querySelectorAll('.wbo-dd-empty').forEach((el) => el.remove());
         if (ddState.view === 'group' && ddState.groupId) {
             const grp = offState.drilldownCtrl.getGroup(ddState.groupId);
             if (!offState.backbarEl) offState.backbarEl = document.createElement('div');
@@ -425,6 +448,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         }
         if (matchedItems.length === 0) {
             const empty = document.createElement('div');
+            offState.empty = empty;
             empty.className = 'wbo-dd-empty';
             empty.textContent = '无匹配世界书';
             list.appendChild(empty);
@@ -434,7 +458,8 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         offState.mutatingOffscreen = false;
     }
 
-    mountForeignDrilldownRowsChunked(state, offState, matchedItems, { pinnedSet, showOrigin: searching });
+    mountForeignDrilldownRowsChunked(state, offState, matchedItems, { pinnedSet, showOrigin: searching
+        || ddState.groupId === SPECIAL_GROUPS.PINNED || ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID });
     state.units = matchedItems.map((it) => it.row);
     state.visibleRows = state.units;
     fitForeignList(state, searching ? 'search' : 'pill');
@@ -771,6 +796,26 @@ function ensureForeignActions(row, name, showGroupPill, pinnedSet = null) {
         actions.append(button);
         row.append(actions);
     }
+    // Reused rows can alternate between aggregate search and a concrete group.
+    const actions = isDrilldownDropdownGroupMode(_latestSettings) && button.closest('[data-wbo-foreign-actions]');
+    if (actions) {
+        const meta = _latestClassification?.byName?.get(name);
+        const avatar = meta?.charOwners?.length ? getCurrentCharacterAvatar() : null;
+        const current = avatar && meta.charOwners.some(owner => owner.avatar === avatar);
+        for (const [selector, label] of [
+            ['.is-current-char', current ? '当前角色' : ''],
+            ['.wbo-s2-badge:not(.is-current-char)', showGroupPill && meta ? bookGroupLabel(meta) : ''],
+        ]) {
+            const existing = actions.querySelector(selector);
+            if (!label) { existing?.remove(); continue; }
+            if (existing?.title === label) continue;
+            const badge = existing || document.createElement('span');
+            badge.className = 'wbo-s2-badge' + (selector === '.is-current-char' ? ' is-current-char' : '');
+            badge.title = badge.dataset.wboBadgeLabel = label;
+            badge.setAttribute('aria-label', label);
+            if (!existing) button.before(badge);
+        }
+    }
     const isPinned = pinnedSet
         ? pinnedSet.has(name)
         : (Array.isArray(_latestSettings?.pinnedBooks) && _latestSettings.pinnedBooks.includes(name));
@@ -788,7 +833,9 @@ function delegateForeignPins(state) {
         event.preventDefault();
         const name = button.getAttribute('data-pin-world');
         if (!name) return;
-        syncForeignPin(button, toggleWorldPinFromNative(name, { source: 'foreign' }));
+        const pinned = toggleWorldPinFromNative(name, { source: 'foreign' });
+        syncForeignPin(button, pinned);
+        _foreignOffscreenStates.get(state.list)?.onPin(button.parentElement.parentElement, pinned);
         scheduleForeignGrouping('pin');
     };
     for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) {
@@ -1345,6 +1392,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             const allRows = [];
             const allRowSet = new Set();
             rows.forEach((row, origIndex) => {
+                if (row.hidden || row.style.display === 'none' || row.matches('[aria-disabled="true"], [disabled]')
+                    || row.querySelector('input[type="checkbox"]:disabled')) return;
                 const { name, text, value } = mapForeignRow(row);
                 const meta = resolveMeta(text, value);
                 const realName = meta?.realName || (meta ? text : name);
@@ -1370,6 +1419,12 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
             offState = {
                 allRows,
                 allRowSet,
+                originalRows: rows.map((row, origIndex) => ({ row, origIndex })),
+                mountedRows: new Set(rows),
+                mountedSet: new Set(),
+                pinnedItems: new Set(),
+                enabledCounts: new Map(),
+                events: new AbortController(),
                 offscreenMap: new Map(),
                 offscreenSet: new Set(),
                 offscreenHolder: document.createElement('div'),
@@ -1380,7 +1435,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
                 mountGen: 0,
                 drilldownCtrl: null,
             };
-            const initGroups = buildForeignDrilldownGroups(offState, sections, mounted0);
+            indexForeignRows(state, offState, mounted0, pinned);
+            const initGroups = buildForeignDrilldownGroups(offState, sections);
             offState.drilldownCtrl = createDrilldownController({ scope: 'global', groups: initGroups });
             _foreignOffscreenStates.set(list, offState);
         }

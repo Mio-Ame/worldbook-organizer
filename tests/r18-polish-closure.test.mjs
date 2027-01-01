@@ -18,8 +18,8 @@ test('R18 polish #2: drilldown backbar [hidden] guard, external sibling mount, a
 
     assert.match(mediaCss, /\.wbo-dd-group-backbar\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
     assert.ok(mediaCss.includes('font-variant-numeric: tabular-nums'));
-    assert.ok(ctrlJs.includes('wbo-dd-dir-lead'));
-    assert.ok(ctrlJs.includes('wbo-dd-dir-dot'));
+    assert.doesNotMatch(ctrlJs, /wbo-dd-dir-(?:lead|dot)/);
+    assert.match(ctrlJs, /wbo-dd-dir-count[\s\S]*wbo-dd-dir-chev/);
     assert.ok(ctrlJs.includes('<span>返回</span>'));
     assert.ok(mobileJs.includes('id="wbo-mp-dd-backbar"'));
     assert.ok(!mobileJs.includes('listEl.appendChild(backbar)'));

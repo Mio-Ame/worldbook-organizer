@@ -90,6 +90,9 @@ try {
             item.className = 'vendor-wi-global-selector-option';
             item.dataset.value = name;
             item.textContent = name;
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            item.append(cb);
             list.appendChild(item);
         }
 
@@ -105,11 +108,12 @@ try {
         const l1DirRows = list.querySelectorAll('.wbo-dd-dir-row').length;
         const barSlots = document.querySelectorAll('.wbo-foreign-bar-slot').length;
 
+        const directory = list.querySelector('.wbo-dd-dir-list');
         // 2. Click grp-fantasy -> mounts only its 3 vendor rows + backbar
         list.querySelector('.wbo-dd-dir-row[data-wbo-dir-group="grp-fantasy"]').click();
         await new Promise((r) => setTimeout(r, 40));
         const l2VendorRows = list.querySelectorAll('.vendor-wi-global-selector-option').length;
-        const l2Backbar = Boolean(list.querySelector('.wbo-dd-group-backbar'));
+        const l2Backbar = Boolean(list.parentElement.querySelector(':scope > .wbo-dd-group-backbar'));
 
         // 3. Multi-term AND search inside L2 ("fantasy dragon") -> 1 row
         const searchInput = document.querySelector('.vendor-wi-global-selector-search');
@@ -124,12 +128,27 @@ try {
         await new Promise((r) => setTimeout(r, 260));
         const clearedRows = list.querySelectorAll('.vendor-wi-global-selector-option').length;
 
+        const row = list.querySelector('.vendor-wi-global-selector-option');
+        const cb = row.querySelector('input');
+        cb.checked = true;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+        const query = Element.prototype.querySelector;
+        let checkboxReads = 0;
+        Element.prototype.querySelector = function (selector) {
+            if (selector.includes('checkbox')) checkboxReads++;
+            return query.call(this, selector);
+        };
+        list.parentElement.querySelector('.wbo-dd-back-btn').click();
+        Element.prototype.querySelector = query;
+        const stayedMounted = list.querySelector('.wbo-dd-dir-list') === directory;
+        const active = directory.querySelector('.wbo-dd-dir-name').textContent;
+        const incremental = directory.querySelector('.wbo-dd-dir-count').textContent;
         // 4. Teardown restores all 6 vendor rows in exact original order
         teardownForeignGrouping();
         const restoredOrder = [...list.querySelectorAll('.vendor-wi-global-selector-option')].map((el) => el.dataset.value);
 
         return {
-            l1VendorRows,
+            l1VendorRows, checkboxReads, stayedMounted, active, incremental,
             l1DirRows,
             barSlots,
             l2VendorRows,
@@ -142,6 +161,10 @@ try {
     });
 
     assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join('; ')}`);
+    assert.equal(result.checkboxReads, 0);
+    assert.equal(result.stayedMounted, true);
+    assert.equal(result.active, '已开启的全局');
+    assert.equal(result.incremental, '1');
     assert.equal(result.l1VendorRows, 0, 'L1 directory must detach all vendor rows offscreen (0 in list DOM)');
     assert.ok(result.l1DirRows >= 2, `Expected >=2 L1 dir rows, got ${result.l1DirRows}`);
     assert.equal(result.barSlots, 0, 'Drilldown mode must never mount .wbo-foreign-bar-slot');

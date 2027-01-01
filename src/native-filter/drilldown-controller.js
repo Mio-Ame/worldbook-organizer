@@ -1,10 +1,7 @@
 /**
  * Two-level drilldown controller for worldbook dropdowns (R18 C-2 / C-3, Req 75).
  *
- * Level 1 (`view: 'directory'`): renders only group directory rows (`.wbo-dd-dir-list > .wbo-dd-dir-row`)
- * with zero worldbook row DOM mounted.
- * Level 2 (`view: 'group', groupId`): renders a sticky opaque `.wbo-dd-group-backbar`
- * (`← 返回分组` + group title) and mounts only the selected group's rows.
+ * The directory stays mounted alongside the leading context and the active group.
  *
  * Per-scope memory (`localStorage` key `wbo-drilldown-view:<scope>`) strictly remembers
  * `{ view: 'directory' | 'group', groupId: string | null }`:
@@ -13,6 +10,7 @@
  *   reopening MUST stay on directory rather than jumping back to the selected book's group.
  * - Invalid, deleted, or empty `groupId` falls back to `{ view: 'directory', groupId: null }`.
  */
+import { ACTIVE_GLOBALS_LABEL, groupLabel } from '../worldbook-labels.js';
 import { SPECIAL_GROUPS } from '../core.js';
 
 export const DRILLDOWN_STORAGE_PREFIX = 'wbo-drilldown-view:';
@@ -209,9 +207,13 @@ export function renderDrilldownDirectory(groups = [], {
     emptyText = '暂无可用分组',
 } = {}) {
     const dirList = container instanceof HTMLElement ? container : document.createElement('div');
-    dirList.className = 'wbo-dd-dir-list';
+    if (!dirList.classList.contains('wbo-dd-dir-list')) dirList.className = 'wbo-dd-dir-list';
     dirList.setAttribute('role', 'listbox');
     dirList.setAttribute('aria-label', '世界书分组目录');
+    // Preserve buttons, focus and directory scroll across navigation and search.
+    const signature = JSON.stringify((groups || []).map(({ id, name, count, enabledCount }) => [id, name, count, enabledCount]));
+    if (dirList.dataset.wboDirectory === signature) return dirList;
+    dirList.dataset.wboDirectory = signature;
     dirList.replaceChildren();
 
     const visibleGroups = (groups || []).filter((group) => group && Number(group.count || 0) > 0);
@@ -223,10 +225,6 @@ export function renderDrilldownDirectory(groups = [], {
         return dirList;
     }
 
-    const SVG_STAR = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 1.6l1.95 3.95 4.36.63-3.15 3.07.74 4.34L8 11.54l-3.9 2.05.74-4.34L1.69 6.18l4.36-.63L8 1.6z"/></svg>';
-    const SVG_BOLT = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4l3.1 3.1L12.8 5"/></svg>';
-    const SVG_USER = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="5.2" r="2.6"/><path d="M3 13.4c.7-2.4 2.6-3.6 5-3.6s4.3 1.2 5 3.6"/></svg>';
-    const SVG_FOLDER = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.2h4l1.3 1.5h6.3v6.8a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1V4.2z"/></svg>';
     const SVG_CHEV_R = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>';
 
     const frag = document.createDocumentFragment();
@@ -237,43 +235,15 @@ export function renderDrilldownDirectory(groups = [], {
         row.setAttribute('role', 'option');
         row.dataset.wboDirGroup = group.id;
 
-        const leadEl = document.createElement('span');
-        leadEl.className = 'wbo-dd-dir-lead';
-        leadEl.setAttribute('aria-hidden', 'true');
-        if (group.isEnabledRow) {
-            leadEl.classList.add('is-special', 'is-enabled');
-            leadEl.innerHTML = SVG_BOLT;
-        } else if (group.id === SPECIAL_GROUPS.PINNED) {
-            leadEl.classList.add('is-special', 'is-pinned');
-            leadEl.innerHTML = SVG_STAR;
-        } else if (group.id === SPECIAL_GROUPS.CHARACTER) {
-            leadEl.classList.add('is-special', 'is-char');
-            leadEl.innerHTML = SVG_USER;
-        } else if (group.id === SPECIAL_GROUPS.ALL || group.id === SPECIAL_GROUPS.UNGROUPED || group.id === SPECIAL_GROUPS.DEFAULT) {
-            leadEl.classList.add('is-special');
-            leadEl.innerHTML = SVG_FOLDER;
-        } else {
-            const dot = document.createElement('span');
-            dot.className = 'wbo-dd-dir-dot';
-            if (group.color) dot.style.setProperty('--wbo-dd-dot-color', String(group.color));
-            leadEl.appendChild(dot);
-        }
-        row.appendChild(leadEl);
-
         const nameEl = document.createElement('span');
         nameEl.className = 'wbo-dd-dir-name';
-        nameEl.textContent = group.name;
+        nameEl.textContent = groupLabel(group.id, group.name);
         row.appendChild(nameEl);
 
-        if (group.isEnabledRow) {
+        if (!group.isEnabledRow && group.enabledCount > 0) {
             const enabledEl = document.createElement('span');
             enabledEl.className = 'wbo-dd-dir-enabled';
-            enabledEl.textContent = `已启用 ${group.count}`;
-            row.appendChild(enabledEl);
-        } else if (Number(group.enabledCount || 0) > 0) {
-            const enabledEl = document.createElement('span');
-            enabledEl.className = 'wbo-dd-dir-enabled';
-            enabledEl.textContent = `已启用 ${group.enabledCount}`;
+            enabledEl.textContent = `${ACTIVE_GLOBALS_LABEL} ${group.enabledCount}`;
             row.appendChild(enabledEl);
         }
 
@@ -393,4 +363,215 @@ export function matchesDrilldownGroup(meta, realName, groupId, { mountedSet = nu
     }
     const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
     return gid === groupId;
+}
+
+export function selectableOption(option) {
+    const parent = option?.parentElement;
+    return option && option.value !== '' && !option.disabled && !option.hidden
+        && !(parent?.tagName === 'OPTGROUP' && (parent.disabled || parent.hidden));
+}
+
+// WHY: derive both counts and membership from the options in this instance, never the whole library.
+export function indexDrilldownGroups(options, sections, byName, { leading = new Set(), mounted = new Set(),
+    globalsId = DRILLDOWN_ENABLED_GROUP_ID, globalsLabel = ACTIVE_GLOBALS_LABEL, globalsMin = 1 } = {}) {
+    const groups = [];
+    const buckets = new Map();
+    const globals = new Set();
+    const pinned = new Set();
+    for (const [name, option] of options) {
+        if (!selectableOption(option)) continue;
+        const meta = byName.get(name);
+        if (!meta) continue;
+        if (mounted.has(name)) globals.add(name);
+        if (leading.has(name)) continue;
+        if (meta.isPinned && !mounted.has(name)) pinned.add(name);
+        const id = meta.groupId || SPECIAL_GROUPS.UNGROUPED;
+        if (!buckets.has(id)) buckets.set(id, new Set());
+        buckets.get(id).add(name);
+    }
+    if (globals.size >= globalsMin) {
+        buckets.set(globalsId, globals);
+        groups.push({ id: globalsId, name: globalsLabel, count: globals.size, isEnabledRow: true });
+    }
+    if (pinned.size) {
+        buckets.set(SPECIAL_GROUPS.PINNED, pinned);
+        groups.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinned.size });
+    }
+    for (const { id, name } of sections) {
+        const books = buckets.get(id);
+        if (!books?.size || id === globalsId || id === SPECIAL_GROUPS.PINNED) continue;
+        groups.push({ id, name: groupLabel(id, name), count: books.size });
+    }
+    return { groups, buckets };
+}
+
+// WHY: a second entry or a search may reuse the same list before the queued cleanup runs.
+export function createDrilldownCleanup() {
+    let cleanupGen = 0;
+    let frame = null;
+    const cancel = () => {
+        ++cleanupGen;
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+    };
+    return {
+        cancel,
+        defer(clean) {
+            cancel();
+            const generation = cleanupGen;
+            frame = requestAnimationFrame(() => {
+                if (generation !== cleanupGen) return;
+                frame = null;
+                clean();
+            });
+        },
+    };
+}
+
+export function createSelect2Drilldown({ scope, list, index, query, clearSearch, cancelRows, clearRows, refresh }) {
+    const host = list.parentElement;
+    const cleanup = createDrilldownCleanup();
+    const controller = createDrilldownController({ scope, groups: index.groups });
+    const bar = document.createElement('div');
+    const dir = document.createElement('div');
+    host.insertBefore(bar, list);
+    host.insertBefore(dir, list);
+    const shortcut = scope === 'global' ? document.createElement('button') : null;
+    if (shortcut) {
+        shortcut.type = 'button';
+        shortcut.className = 'select2-results__group wbo-dd-group-head';
+        host.insertBefore(shortcut, bar);
+        shortcut.addEventListener('click', () => {
+            cleanup.cancel();
+            controller.enterGroup(DRILLDOWN_ENABLED_GROUP_ID);
+            query();
+        });
+    }
+    const draw = () => renderDrilldownDirectory(index.groups, { container: dir, onSelectGroup(id) {
+        cleanup.cancel();
+        controller.enterGroup(id);
+        query();
+    } });
+    draw();
+    function directory() {
+        cancelRows();
+        applyDrilldownHostClasses(host, 'directory');
+        if (shortcut) shortcut.hidden = true;
+        bar.hidden = true;
+        if (list.firstChild) cleanup.defer(clearRows);
+    }
+    function sync(searching) {
+        cleanup.cancel();
+        if (!searching) controller.resetSearchScope();
+        const state = controller.getState();
+        if (!searching && state.view === 'directory') {
+            directory();
+            return null;
+        }
+        applyDrilldownHostClasses(host, state.view, searching);
+        const group = controller.getGroup();
+        if (shortcut) {
+            const globals = controller.getGroup(DRILLDOWN_ENABLED_GROUP_ID);
+            shortcut.hidden = !globals || searching || group === globals;
+            if (!shortcut.hidden) shortcut.textContent = `${ACTIVE_GLOBALS_LABEL} (${globals.count})`;
+        }
+        bar.hidden = !group;
+        if (group) renderDrilldownBackbar({
+            bar, title: group.name, count: group.count, showSearchAll: searching, searchAllActive: state.searchAll,
+            onBack() {
+                clearSearch();
+                controller.backToDirectory();
+                directory();
+            },
+            onSearchAll() {
+                controller.setSearchAll(true);
+                refresh();
+            },
+        });
+        return {
+            groupId: state.groupId,
+            names: state.searchAll ? null : index.buckets.get(state.groupId),
+            synthetic: searching || group?.isEnabledRow || state.groupId === SPECIAL_GROUPS.PINNED,
+        };
+    }
+    return {
+        sync,
+        update(next) {
+            index = next;
+            controller.syncGroups(index.groups);
+            draw();
+        },
+        dispose() {
+            cleanup.cancel();
+            shortcut?.remove();
+            bar.remove();
+            dir.remove();
+            clearDrilldownHostClasses(host);
+        },
+    };
+}
+
+// Keep context and directory as siblings of a disposable group body in the same scroll host.
+export function createPickerDrilldown({ scope, list, host, bar, groups, render, cancel, clearSearch, cap }) {
+    const ctrl = createDrilldownController({ scope, groups });
+    const cleanup = createDrilldownCleanup();
+    const dir = document.createElement('div');
+    const directorySection = document.createElement('div');
+    directorySection.className = 'wbo-mp-sec wbo-mp-bare-sec';
+    directorySection.append(dir);
+    const body = document.createElement('div');
+    const context = document.createElement('div');
+    list.append(context, directorySection, body);
+    const draw = next => {
+        renderDrilldownDirectory(next, { container: dir, onSelectGroup(id) {
+            ctrl.enterGroup(id);
+            render();
+        } });
+        // Count directory rows in the same height budget as the leading book sections.
+        dir.classList.add('wbo-mp-sec-body');
+    };
+    function back() {
+        cancel();
+        clearSearch();
+        ctrl.backToDirectory();
+        applyDrilldownHostClasses(host, 'directory');
+        bar.hidden = body.hidden = true;
+        directorySection.hidden = false;
+        context.hidden = false;
+        list.scrollTop = 0;
+        cleanup.defer(() => {
+            if (!list.isConnected) return;
+            render();
+        });
+    }
+    return {
+        cancel: cleanup.cancel,
+        update(next) { draw(next); },
+        show(next, query, booksFor, renderLeadingSections, renderBooks, mount) {
+            cleanup.cancel();
+            if (!query) ctrl.resetSearchScope();
+            const state = ctrl.syncGroups(next);
+            const id = state.searchAll ? null : state.groupId;
+            const directory = !query && !id;
+            draw(next);
+            applyDrilldownHostClasses(host, state.view, Boolean(query));
+            context.hidden = Boolean(query);
+            if (!query) context.innerHTML = renderLeadingSections(id);
+            directorySection.hidden = !directory;
+            body.hidden = directory;
+            bar.hidden = !state.groupId;
+            body.replaceChildren();
+            if (!directory) {
+                const books = booksFor(id);
+                if (state.groupId) renderDrilldownBackbar({
+                    bar, title: ctrl.getGroup().name, count: books.length,
+                    showSearchAll: Boolean(query), searchAllActive: state.searchAll,
+                    onBack: back, onSearchAll() { ctrl.setSearchAll(true); render(); },
+                });
+                body.innerHTML = books.length ? renderBooks(books, id) : '<div class="wbo-empty-hint">无匹配世界书</div>';
+            }
+            mount();
+            cap({ isolated: !directory, search: Boolean(query) });
+        },
+    };
 }

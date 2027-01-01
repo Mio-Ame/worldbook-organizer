@@ -77,14 +77,12 @@ import {
 } from './external-group-filter.js';
 import {
     DRILLDOWN_ENABLED_GROUP_ID,
-    applyDrilldownHostClasses,
-    clearDrilldownHostClasses,
-    createDrilldownController,
+    createSelect2Drilldown,
+    indexDrilldownGroups,
     isDrilldownDropdownGroupMode,
     matchesDrilldownGroup,
+    selectableOption,
     readDrilldownView,
-    renderDrilldownBackbar,
-    renderDrilldownDirectory,
 } from './drilldown-controller.js';
 import {
     _dropdownMemory,
@@ -123,7 +121,7 @@ function foldStateFor(gid) {
 }
 
 // WHY: Only mixed results need an origin label. A normal section already names the group.
-const showGroupPill = (name, mounted) => mounted || _activeGlobalPillId === SPECIAL_GROUPS.PINNED
+const showGroupPill = (name, mounted) => isDrilldownDropdownGroupMode(_latestSettings) ? false : mounted || _activeGlobalPillId === SPECIAL_GROUPS.PINNED
     || (_activeGlobalPillId === SPECIAL_GROUPS.ALL && Boolean(_latestClassification?.byName.get(name)?.isPinned));
 
 // Select2 runs its first query before the open enhancer, and subsequent queries
@@ -145,6 +143,7 @@ export function globalSelect2Matcher(params, data, select = data.element?.parent
     const name = String(data.text ?? '').trim();
     const meta = _latestClassification?.byName?.get(name);
     if (isDrilldownDropdownGroupMode(_latestSettings)) {
+        if (data.element?.tagName === 'OPTION' && !selectableOption(data.element)) return null;
         const ddState = readDrilldownView('global');
         if (ddState.view !== 'group' || !ddState.groupId) return null;
         if (ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID) {
@@ -185,7 +184,8 @@ export function globalOptionTemplate(state, defer, select = state.element?.paren
     const meta = defer && state.id && _latestClassification?.byName.get(name);
     if (meta && globalThis.jQuery) {
         const mounted = inGlobalBlock(select, state, name);
-        const gid = mounted ? ACTIVE_GLOBAL_SECTION_ID : _activeGlobalPillId !== SPECIAL_GROUPS.ALL
+        const drilldown = isDrilldownDropdownGroupMode(_latestSettings);
+        const gid = drilldown ? null : mounted ? ACTIVE_GLOBAL_SECTION_ID : _activeGlobalPillId !== SPECIAL_GROUPS.ALL
             ? _activeGlobalPillId : meta.isPinned ? SPECIAL_GROUPS.PINNED : meta.groupId || SPECIAL_GROUPS.UNGROUPED;
         const makeStub = () => {
             const stub = document.createElement('span');
@@ -194,7 +194,7 @@ export function globalOptionTemplate(state, defer, select = state.element?.paren
             stub.textContent = name;
             return globalThis.jQuery(stub);
         };
-        if (foldStateFor(gid) || (!mounted && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId))) {
+        if (!drilldown && (foldStateFor(gid) || (!mounted && !matchesGlobalDropdownGroup(meta, _activeGlobalPillId)))) {
             return makeStub();
         }
         scheduleGlobalTemplateQuotaReset();
@@ -314,7 +314,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     let initialRows = null;
     const sessionActiveGlobals = readMountedNames();
     activeAtOpen.set(globalSel, sessionActiveGlobals);
-    if (globalSel.dataset.wboS2Ready === '1' && _activeGlobalPillId === SPECIAL_GROUPS.ALL
+    const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
+    if (!drilldownMode && globalSel.dataset.wboS2Ready === '1' && _activeGlobalPillId === SPECIAL_GROUPS.ALL
         && !(dropdownEl.querySelector('.select2-search__field')
             || globalSel.parentElement?.querySelector('.select2-search__field'))?.value?.trim()
         && resultsList.querySelector('.wbo-s2-item[data-wbo-world], [data-wbo-deferred-world]')) {
@@ -537,105 +538,56 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         return groups;
     };
     const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
-    const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
-    const initialGroups = readGroups();
+    const initialGroups = drilldownMode ? [] : readGroups();
     const defaultGlobalPillId = initialGroups[0]?.id === SPECIAL_GROUPS.PINNED ? SPECIAL_GROUPS.PINNED : SPECIAL_GROUPS.ALL;
-    const rememberedPillId = externalGroupMode
+    const rememberedPillId = drilldownMode ? null : externalGroupMode
         ? resolveExternalGroupId('global', _latestClassification, _latestSettings)
         : (_sessionGlobalPillId
             && (_sessionGlobalPillId === SPECIAL_GROUPS.ALL || initialGroups.some((group) => group.id === _sessionGlobalPillId))
             ? _sessionGlobalPillId
             : defaultGlobalPillId);
-    const renderedPill = _activeGlobalPillId;
-    setActiveGlobalPillId(rememberedPillId);
+    const renderedPill = drilldownMode ? null : _activeGlobalPillId;
+    if (!drilldownMode) setActiveGlobalPillId(rememberedPillId);
 
     const groupHeading = document.createElement('button');
     groupHeading.type = 'button';
     groupHeading.className = 'select2-results__group wbo-dd-group-head wbo-global-group-heading';
-    groupHeading.setAttribute('data-wbo-group-id', _activeGlobalPillId);
-    groupHeading.setAttribute('data-wbo-dd-group', _activeGlobalPillId);
     groupHeading.hidden = true;
-    resultsList.parentElement.insertBefore(groupHeading, resultsList);
-    let drilldownCtrl = null;
-    let drilldownDirEl = null;
-    let drilldownBackbarEl = null;
-    const buildGlobalDrilldownGroups = () => {
-        const mounted = readMountedNames();
-        const pinnedCount = [...(_latestClassification?.byName?.values?.() || [])].filter((m) => m?.isPinned).length;
-        const out = [];
-        if (mounted.size > 0) {
-            out.push({ id: DRILLDOWN_ENABLED_GROUP_ID, name: '已启用', count: mounted.size, isEnabledRow: true });
-        }
-        if (pinnedCount > 0) {
-            out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinnedCount });
-        }
-        for (const sec of groupSections) {
-            const books = sec.books || [];
-            if (!books.length) continue;
-            const enabledCount = books.filter((b) => mounted.has(b.realName)).length;
-            out.push({ id: sec.id, name: groupLabel(sec.id, sec.name), count: books.length, enabledCount });
-        }
-        return out;
-    };
-    const syncGlobalDrilldownUi = (searching) => {
-        if (!drilldownMode || !drilldownCtrl) return;
-        const dirGroups = buildGlobalDrilldownGroups();
-        const state = drilldownCtrl.syncGroups(dirGroups);
-        applyDrilldownHostClasses(resultsWrap, state.view, searching);
-        if (!searching && state.view === 'directory') {
-            if (drilldownBackbarEl) drilldownBackbarEl.hidden = true;
-            renderDrilldownDirectory(dirGroups, {
-                container: drilldownDirEl,
-                onSelectGroup: (gid) => {
-                    drilldownCtrl.enterGroup(gid);
-                    try { inst.trigger('query', { term: '' }); } catch { /* ignore */ }
-                    refreshResults();
-                },
-            });
-            resultsList.replaceChildren();
-            return;
-        }
-        if (state.view === 'group' && state.groupId) {
-            const grp = drilldownCtrl.getGroup(state.groupId);
-            if (drilldownBackbarEl) {
-                drilldownBackbarEl.hidden = false;
-                renderDrilldownBackbar({
-                    bar: drilldownBackbarEl,
-                    title: grp?.name || state.groupId,
-                    count: grp?.count ?? null,
-                    showSearchAll: Boolean(searching),
-                    searchAllActive: Boolean(state.searchAll),
-                    onBack: () => {
-                        if (separateSearch && separateSearch.value) {
-                            separateSearch.value = '';
-                            const nf = liveSearchField();
-                            if (nf && nf !== separateSearch) nf.value = '';
-                        }
-                        drilldownCtrl.backToDirectory();
-                        resultsList.replaceChildren();
-                        syncGlobalDrilldownUi(false);
-                    },
-                    onSearchAll: () => {
-                        drilldownCtrl.setSearchAll(true);
-                        refreshResults();
-                    },
-                });
-            }
-        } else if (drilldownBackbarEl) {
-            drilldownBackbarEl.hidden = true;
-        }
-    };
-    if (drilldownMode) {
-        const initDirGroups = buildGlobalDrilldownGroups();
-        drilldownCtrl = createDrilldownController({ scope: 'global', groups: initDirGroups });
-        drilldownBackbarEl = document.createElement('div');
-        drilldownBackbarEl.className = 'wbo-dd-group-backbar';
-        drilldownBackbarEl.hidden = true;
-        drilldownDirEl = document.createElement('div');
-        drilldownDirEl.className = 'wbo-dd-dir-list';
-        resultsWrap.insertBefore(drilldownBackbarEl, resultsList);
-        resultsWrap.insertBefore(drilldownDirEl, resultsList);
+    if (!drilldownMode) {
+        groupHeading.setAttribute('data-wbo-group-id', _activeGlobalPillId);
+        groupHeading.setAttribute('data-wbo-dd-group', _activeGlobalPillId);
+        resultsList.parentElement.insertBefore(groupHeading, resultsList);
     }
+    const buildIndex = () => {
+        const options = new Map();
+        for (const opt of globalSel.options) {
+            const name = (opt.dataset.wboRealName || opt.textContent).trim();
+            if (!hideExcludedGroups || !globalHiddenSet.has(_latestClassification.byName.get(name)?.groupId)
+                || sessionActiveGlobals.has(name)) options.set(name, opt);
+        }
+        return indexDrilldownGroups(options, groupSections, _latestClassification.byName, { mounted: sessionActiveGlobals });
+    };
+    const drilldown = drilldownMode ? createSelect2Drilldown({
+        scope: 'global', list: resultsList, index: buildIndex(),
+        query: () => refreshResults(), refresh: () => syncResults(),
+        clearSearch() {
+            clearTimeout(separateSearchTimer);
+            if (separateSearch) separateSearch.value = '';
+            const field = liveSearchField();
+            if (field) field.value = '';
+        },
+        cancelRows() {
+            cancelHydration();
+            previousLayout = null;
+        },
+        clearRows() {
+            ownFoldMutationDepth++;
+            try {
+                resultsList.replaceChildren();
+                observer.takeRecords();
+            } finally { ownFoldMutationDepth--; }
+        },
+    }) : null;
 
     /**
      * Build foldable group headings above the rows while the "all" pill is active, matching the
@@ -985,15 +937,26 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         syncResultsSeq += 1;
         cancelHydration();
         const searching = isGlobalSearching();
-        if (drilldownMode && drilldownCtrl) {
-            if (!searching) drilldownCtrl.resetSearchScope();
-            syncGlobalDrilldownUi(searching);
-            const ddState = drilldownCtrl.getState();
-            if (!searching && ddState.view === 'directory') {
-                groupHeading.hidden = true;
-                observer.takeRecords();
-                return;
+        if (drilldown) {
+            const view = drilldown.sync(searching);
+            if (view) {
+                const rows = readRows();
+                const names = readMountedNames();
+                const index = indexGlobalRows(rows, sessionActiveGlobals, rowWorldName, searching);
+                previousLayout = { rows, index, names };
+                visualRows = rows.filter(row => {
+                    const name = rowWorldName(row);
+                    syncRowSelected(row, names.has(name));
+                    const keep = !view.names || view.names.has(name);
+                    row.classList.toggle('wbo-dd-pin-hidden', !keep);
+                    return keep;
+                });
+                _lastGlobalSearchSig = view.synthetic ? 'aggregate' : '';
+                const visible = decorateVisibleRows(visualRows, true);
+                applyDesktopResultsFit(resultsList, null, null, visible);
             }
+            observer.takeRecords();
+            return;
         }
         const rows = selection?.initialRows ?? readRows();
         const names = selection?.names ?? readMountedNames();
@@ -1006,13 +969,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         for (const row of rows) {
             const name = rowWorldName(row);
             syncRowSelected(row, names.has(name));
-            const ddState = drilldownMode ? drilldownCtrl?.getState?.() : null;
-            const hideForDrilldown = Boolean(
-                drilldownMode && ddState?.view === 'group' && ddState.groupId && (!searching || !ddState.searchAll)
-                && !matchesDrilldownGroup(_latestClassification.byName.get(name), name, ddState.groupId, { mountedSet: names })
-            );
-            const hideForPin = hideForDrilldown || (!drilldownMode && !searching && !isAllPill && !sessionActiveGlobals.has(name)
-                && !matchesGlobalDropdownGroup(_latestClassification.byName.get(name), _activeGlobalPillId));
+            const hideForPin = !searching && !isAllPill && !sessionActiveGlobals.has(name)
+                && !matchesGlobalDropdownGroup(_latestClassification.byName.get(name), _activeGlobalPillId);
             if (row.classList.contains('wbo-dd-pin-hidden') !== hideForPin) {
                 row.classList.toggle('wbo-dd-pin-hidden', hideForPin);
             }
@@ -1429,18 +1387,20 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
     dropdownEl.addEventListener('click', onResultsOptionClick, true);
     const unbindPin = bindSelect2PinHandlers(resultsList, () => {
-        if (!externalGroupMode && !drilldownMode) renderBar();
+        if (drilldown) drilldown.update(buildIndex());
+        else if (!externalGroupMode) renderBar();
         refreshResults();
     });
     const syncForeignPin = (event) => {
         if (event.detail?.source !== 'foreign') return;
-        if (!externalGroupMode && !drilldownMode) renderBar();
+        if (drilldown) drilldown.update(buildIndex());
+        else if (!externalGroupMode) renderBar();
         refreshResults();
     };
     window.addEventListener('wbo:pin-changed', syncForeignPin);
     if (!externalGroupMode && !drilldownMode) renderBar(initialGroups);
     // A patched Select2 has already queried and rendered this view on open.
-    if (renderedPill === _activeGlobalPillId && !isGlobalSearching()
+    if (!drilldownMode && renderedPill === _activeGlobalPillId && !isGlobalSearching()
         && globalSel.dataset.wboS2Ready === '1' && resultsList.querySelector('.wbo-s2-item[data-wbo-world], [data-wbo-deferred-world]')) syncResults({ initialRows, names: sessionActiveGlobals });
     else refreshResults();
     initialRows = null;
@@ -1551,9 +1511,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         window.removeEventListener('wbo:pin-changed', syncForeignPin);
         dropdownEl.querySelectorAll('.wbo-fold-shadowed').forEach((head) => head.classList.remove('wbo-fold-shadowed'));
         resultsList.querySelectorAll('li.wbo-global-group-head').forEach((head) => head.remove());
-        drilldownDirEl?.remove();
-        drilldownBackbarEl?.remove();
-        clearDrilldownHostClasses(resultsWrap);
+        drilldown?.dispose();
         groupHeading.remove();
         resultsList.classList.remove('wbo-global-results-collapsed');
         barEl?.remove();

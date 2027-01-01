@@ -1,4 +1,4 @@
-import { editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
+import { mountEditorLeading, editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
 /**
  * Desktop ordinary Select2 editor worldbook dropdown enhancer
@@ -87,13 +87,10 @@ import {
     resolveExternalGroupId,
 } from './external-group-filter.js';
 import {
-    applyDrilldownHostClasses,
-    clearDrilldownHostClasses,
-    createDrilldownController,
+    createSelect2Drilldown,
+    indexDrilldownGroups,
     isDrilldownDropdownGroupMode,
-    matchesDrilldownGroup,
-    renderDrilldownBackbar,
-    renderDrilldownDirectory,
+    selectableOption,
 } from './drilldown-controller.js';
 
 export function cleanupOpenEditorDropdown() {
@@ -357,9 +354,10 @@ export function enhanceOpenEditorDropdown() {
         return matchKnownWorldName(raw) || raw;
     };
 
+    const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
     const optionByName = new Map();
     for (const opt of selectEl.options) {
-        if (opt.value === '') continue;
+        if (opt.value === '' || (drilldownMode && !selectableOption(opt))) continue;
         optionByName.set((opt.dataset.wboRealName || opt.textContent || '').trim(), opt);
     }
     const readEditorPins = () => {
@@ -396,7 +394,7 @@ export function enhanceOpenEditorDropdown() {
 
     const groupByLabel = new Map(groups.map((g) => [g.fullLabel, g]));
     const validGroupIds = new Set(groups.map((g) => g.id));
-    if (initialPinnedCount > 0 || _dropdownMemory.activePillGroupId === SPECIAL_GROUPS.PINNED) {
+    if (initialPinnedCount > 0 || (!drilldownMode && _dropdownMemory.activePillGroupId === SPECIAL_GROUPS.PINNED)) {
         validGroupIds.add(SPECIAL_GROUPS.PINNED);
     }
     if (!_latestSettings.dropdownCollapsed || typeof _latestSettings.dropdownCollapsed !== 'object') {
@@ -407,7 +405,6 @@ export function enhanceOpenEditorDropdown() {
     // the current optgroup happens to contain it. A group can disappear from the current select
     // while it still exists in settings/classification.
     const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
-    const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
     const sectionIds = new Set([
         ...((_latestClassification?.orderedSections || []).map((section) => section.id)),
         ...((_latestClassification?.customGroups || []).map((group) => group.id)),
@@ -415,7 +412,7 @@ export function enhanceOpenEditorDropdown() {
         SPECIAL_GROUPS.CHARACTER,
         EDITOR_GLOBALS_GROUP_ID,
     ]);
-    const savedPill = typeof _latestSettings.editorPillGroupId === 'string'
+    const savedPill = drilldownMode ? null : typeof _latestSettings.editorPillGroupId === 'string'
         ? _latestSettings.editorPillGroupId
         : _dropdownMemory.activePillGroupId;
     const fromSettings = typeof _latestSettings.editorPillGroupId === 'string';
@@ -434,7 +431,7 @@ export function enhanceOpenEditorDropdown() {
         activePillGroupId = SPECIAL_GROUPS.ALL;
         editorPillWhy = 'group-missing';
     }
-    if (!externalGroupMode) {
+    if (!externalGroupMode && !drilldownMode) {
         if (_latestSettings.editorPillGroupId !== activePillGroupId) {
             _latestSettings.editorPillGroupId = activePillGroupId;
             try { saveSettings(); } catch { /* ignore */ }
@@ -458,79 +455,42 @@ export function enhanceOpenEditorDropdown() {
 
     const isSearching = () =>
         searchInput instanceof HTMLInputElement && searchInput.value.trim().length > 0;
-    const resultsWrap = resultsList.parentElement;
-    let drilldownCtrl = null;
-    let drilldownDirEl = null;
-    let drilldownBackbarEl = null;
-    const buildEditorDrilldownGroups = () => {
-        const out = [];
-        const pinnedCount = [...(_latestClassification?.byName?.values?.() || [])].filter((m) => m?.isPinned).length;
-        const mountedCount = mountedGlobalsForRender().size;
-        if (mountedCount >= 3) out.push({ id: EDITOR_GLOBALS_GROUP_ID, name: GLOBALS_LABEL, count: mountedCount });
-        if (pinnedCount > 0) out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinnedCount });
-        for (const sec of (_latestClassification?.orderedSections || [])) {
-            const count = sec.books?.length || 0;
-            if (!count) continue;
-            out.push({ id: sec.id, name: sec.name || sec.id, count });
-        }
-        return out;
-    };
-    const syncEditorDrilldownUi = (searching) => {
-        if (!drilldownMode || !drilldownCtrl || !(resultsWrap instanceof HTMLElement)) return;
-        const dirGroups = buildEditorDrilldownGroups();
-        const state = drilldownCtrl.syncGroups(dirGroups);
-        applyDrilldownHostClasses(resultsWrap, state.view, searching);
-        if (!searching && state.view === 'directory') {
-            if (drilldownBackbarEl) drilldownBackbarEl.hidden = true;
-            renderDrilldownDirectory(dirGroups, {
-                container: drilldownDirEl,
-                onSelectGroup: (gid) => {
-                    drilldownCtrl.enterGroup(gid);
-                    try { inst.trigger('query', { term: '' }); } catch { /* ignore */ }
-                    decorateGroupItems();
-                },
-            });
-            resultsList.replaceChildren();
-            return;
-        }
-        if (state.view === 'group' && state.groupId) {
-            const grp = drilldownCtrl.getGroup(state.groupId);
-            if (drilldownBackbarEl) {
-                drilldownBackbarEl.hidden = false;
-                renderDrilldownBackbar({
-                    bar: drilldownBackbarEl,
-                    title: grp?.name || state.groupId,
-                    count: grp?.count ?? null,
-                    showSearchAll: Boolean(searching),
-                    searchAllActive: Boolean(state.searchAll),
-                    onBack: () => {
-                        if (searchInput instanceof HTMLInputElement && searchInput.value) {
-                            searchInput.value = '';
-                        }
-                        drilldownCtrl.backToDirectory();
-                        resultsList.replaceChildren();
-                        syncEditorDrilldownUi(false);
-                    },
-                    onSearchAll: () => {
-                        drilldownCtrl.setSearchAll(true);
-                        decorateGroupItems();
-                    },
-                });
-            }
-        } else if (drilldownBackbarEl) {
-            drilldownBackbarEl.hidden = true;
-        }
-    };
-    if (drilldownMode && resultsWrap instanceof HTMLElement) {
-        drilldownCtrl = createDrilldownController({ scope: 'editor', groups: buildEditorDrilldownGroups() });
-        drilldownBackbarEl = document.createElement('div');
-        drilldownBackbarEl.className = 'wbo-dd-group-backbar';
-        drilldownBackbarEl.hidden = true;
-        drilldownDirEl = document.createElement('div');
-        drilldownDirEl.className = 'wbo-dd-dir-list';
-        resultsWrap.insertBefore(drilldownBackbarEl, resultsList);
-        resultsWrap.insertBefore(drilldownDirEl, resultsList);
-    }
+    let ownFoldMutationDepth = 0;
+    const context = drilldownMode ? mountEditorLeading({
+        list: resultsList, options: optionByName, byName: _latestClassification.byName,
+        plan: editorLeading(selectEl, editingWorldForRender(), _latestClassification.byName, null,
+            editorGlobalNameSet, _latestSettings, getCurrentCharacterAvatar()),
+        mounted: editorGlobalNameSet, render: renderSelect2OptionResult,
+        select(option) {
+            $(selectEl).val(option.value).trigger('change');
+            $(selectEl).select2('close');
+        },
+    }) : null;
+    const buildIndex = () => indexDrilldownGroups(optionByName, _latestClassification.orderedSections,
+        _latestClassification.byName, { leading: context.names, mounted: context.globals,
+            globalsId: EDITOR_GLOBALS_GROUP_ID, globalsLabel: GLOBALS_LABEL, globalsMin: 3 });
+    const drilldown = drilldownMode ? createSelect2Drilldown({
+        scope: 'editor', list: resultsList, index: buildIndex(),
+        query() {
+            inst.trigger('query', { term: '' });
+            decorateGroupItems();
+        },
+        refresh: () => decorateGroupItems(),
+        clearSearch() { if (searchInput) searchInput.value = ''; },
+        cancelRows() {
+            rowBatches.cancel();
+            rowByName.clear();
+            context.root.hidden = false;
+            if (context.block) context.block.hidden = false;
+        },
+        clearRows() {
+            ownFoldMutationDepth++;
+            try {
+                resultsList.replaceChildren();
+                _openDropdownResultsObserver?.takeRecords();
+            } finally { ownFoldMutationDepth--; }
+        },
+    }) : null;
 
     /**
      * Build a mirror block (globals / favorites): mirrors select the real option when pressed.
@@ -959,18 +919,11 @@ export function enhanceOpenEditorDropdown() {
 
     const decorateGroupItems = () => {
         _diag.decorateRuns += 1;
-        if (drilldownMode && drilldownCtrl) {
-            const searchingNow = isSearching();
-            if (!searchingNow) drilldownCtrl.resetSearchScope();
-            syncEditorDrilldownUi(searchingNow);
-            const ddState = drilldownCtrl.getState();
-            if (!searchingNow && ddState.view === 'directory') {
-                return;
-            }
-        }
+        const view = drilldown?.sync(isSearching());
+        if (drilldown && !view) return;
         const pinnedNames = readEditorPins();
         if (pinnedNames.length) showFavorites = true;
-        syncPinnedPillBtn(pinnedNames.length);
+        if (!drilldown) syncPinnedPillBtn(pinnedNames.length);
         rowByName.clear();
         const realRows = [];
         const groupedRows = new Map();
@@ -983,6 +936,19 @@ export function enhanceOpenEditorDropdown() {
             if (!groupedRows.has(parent)) groupedRows.set(parent, []);
             groupedRows.get(parent).push(row);
             realRows.push(row);
+        }
+        if (drilldown) {
+            // WHY: old pill folds and mirrored headings must never filter a drilldown result.
+            context.root.hidden = isSearching();
+            if (context.block) context.block.hidden = view.groupId === EDITOR_GLOBALS_GROUP_ID;
+            for (const head of resultsList.querySelectorAll('.select2-results__group')) head.hidden = true;
+            for (const row of realRows) {
+                row.classList.toggle('wbo-dd-pin-hidden', Boolean(view.names && !view.names.has(row._wboWorldName)));
+            }
+            const visible = decorateVisible(realRows, view.synthetic);
+            _openDropdownResultsObserver?.takeRecords();
+            applyDesktopResultsFit(resultsList, null, null, visible);
+            return;
         }
         layoutEditorGlobalBlock(pinnedNames);
         const searching = isSearching();
@@ -1017,19 +983,6 @@ export function enhanceOpenEditorDropdown() {
             for (const optLi of optionRows) {
                 const name = getDropdownOptionWorldName(optLi);
                 optLi.classList.toggle('wbo-dd-pin-hidden', !editorGlobalNameSet.has(name) && !pinned.has(name));
-            }
-        } else if (drilldownMode && drilldownCtrl) {
-            const ddState = drilldownCtrl.getState();
-            const filterToGroup = ddState.view === 'group' && ddState.groupId && (!searching || !ddState.searchAll);
-            for (const optLi of optionRows) {
-                if (!filterToGroup) {
-                    optLi.classList.remove('wbo-dd-pin-hidden');
-                    continue;
-                }
-                const name = getDropdownOptionWorldName(optLi);
-                const meta = _latestClassification?.byName?.get(name);
-                const keep = matchesDrilldownGroup(meta, name, ddState.groupId, { mountedSet: editorGlobalNameSet, globalsGroupId: EDITOR_GLOBALS_GROUP_ID });
-                optLi.classList.toggle('wbo-dd-pin-hidden', !keep);
             }
         } else {
             for (const optLi of optionRows) {
@@ -1428,7 +1381,8 @@ export function enhanceOpenEditorDropdown() {
         if (resultsWrap) storeDropdownBarCheck(dropdownEl, ensureDropdownBar(dropdownEl, filterBar, selectEl), 'editor');
     }
 
-    const unbindPinHandlers = bindSelect2PinHandlers(resultsList, () => {
+    const unbindPinHandlers = bindSelect2PinHandlers(drilldown ? resultsList.parentElement : resultsList, () => {
+        if (drilldown) drilldown.update(buildIndex());
         const scrollHost = getScrollHost();
         const top = scrollHost.scrollTop;
         decorateGroupItems();
@@ -1522,6 +1476,7 @@ export function enhanceOpenEditorDropdown() {
 
     // Re-decorate whenever Select2 rebuilds result `<li>` nodes during search
     setOpenDropdownResultsObserver(new MutationObserver((records) => {
+        if (ownFoldMutationDepth) return;
         if (records.some(({ target, addedNodes, removedNodes }) => target === resultsList
             || [...addedNodes, ...removedNodes].some((node) => node.matches?.('.select2-results__option, .select2-results__group, i[class*="fa-"], svg, [data-wbo-fold-icon]')))) {
             scheduleDecoration();
@@ -1610,9 +1565,8 @@ export function enhanceOpenEditorDropdown() {
         try { disposeFilterBar?.(); } catch { /* ignore */ }
         disposeFilterBar = null;
         filterBar?.remove();
-        drilldownDirEl?.remove();
-        drilldownBackbarEl?.remove();
-        clearDrilldownHostClasses(resultsWrap);
+        drilldown?.dispose();
+        context?.root.remove();
     };
     setOpenDropdownCleanup(cleanup);
 

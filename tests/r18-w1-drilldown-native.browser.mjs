@@ -89,6 +89,7 @@ try {
 
         // 2. Click grp-fantasy to enter L2
         const fantasyDirBtn = overlay().querySelector('.wbo-dd-dir-row[data-wbo-dir-group="grp-fantasy"]');
+        const originalDirectory = fantasyDirBtn.parentElement;
         fantasyDirBtn.click();
         await new Promise((r) => setTimeout(r, 40));
 
@@ -116,6 +117,11 @@ try {
         await new Promise((r) => setTimeout(r, 120));
         const backBtn = overlay().querySelector('.wbo-dd-back-btn');
         backBtn.click();
+        const sameDirectory = fantasyDirBtn.isConnected && fantasyDirBtn.parentElement === originalDirectory;
+        fantasyDirBtn.click();
+        await new Promise(requestAnimationFrame);
+        const rapidReentry = overlay().querySelectorAll('.wbo-mp-row').length;
+        overlay().querySelector('.wbo-dd-back-btn').click();
         await new Promise((r) => setTimeout(r, 40));
         const afterBackDirRows = overlay().querySelectorAll('.wbo-dd-dir-row').length;
         const afterBackBookRows = overlay().querySelectorAll('.wbo-mp-row').length;
@@ -130,7 +136,7 @@ try {
 
         teardownNativeFilters();
         return {
-            l1DirRows,
+            l1DirRows, sameDirectory, rapidReentry,
             l1BookRows,
             l2Backbar,
             l2BookRows,
@@ -144,7 +150,82 @@ try {
         };
     });
 
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const desktop = await page.evaluate(async () => {
+        const { normalizeSettings, classifyWorldbooks, SPECIAL_GROUPS } = await import('/src/core.js');
+        const state = await import('/src/native-filter/runtime-state.js');
+        const global = await import('/src/native-filter/global-dropdown.js');
+        const editor = await import('/src/native-filter/editor-dropdown.js');
+        const { editorSelect2Matcher } = await import('/src/native-filter/external-group-filter.js');
+        const { attachGroupedSelectControl, groupedSelectControls, detachGroupedSelectControl } =
+            await import('/src/native-filter/grouped-select-control.js');
+        const worldNames = ['A1', 'A2', 'A3', 'B1', 'B2'];
+        const settings = normalizeSettings({ dropdownGroupFilterMode: 'drilldown',
+            editorPillGroupId: SPECIAL_GROUPS.PINNED, pinnedBooks: ['B1', 'A3'],
+            groups: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+            assignments: { A1: 'a', A2: 'a', A3: 'a', B1: 'b', B2: 'b' } });
+        const cls = classifyWorldbooks({ worldNames, settings, bindingMap: new Map() });
+        state.setLatestClassification(cls);
+        state.setLatestSettings(settings);
+        state.setActiveGlobalPillId(SPECIAL_GROUPS.PINNED);
+        const root = document.querySelector('#world_popup');
+        root.innerHTML = '<select id="world_editor_select"></select><select id="world_info" multiple></select><select id="aux"></select>';
+        const data = [];
+        for (const select of root.querySelectorAll('select')) {
+            const isGlobal = select.id === 'world_info';
+            const isPopup = select.id === 'aux';
+            select.innerHTML = (isGlobal ? '' : '<option value="">-</option>') +
+                worldNames.map((n, i) => `<option value="${i}" ${i === 2 ? 'disabled' : ''}>${n}</option>`).join('');
+            if (isPopup) {
+                attachGroupedSelectControl(select);
+                groupedSelectControls.get(select).trigger.click();
+                const dir = document.querySelector('.wbo-mp-popover .wbo-dd-dir-list');
+                dir.querySelector('[data-wbo-dir-group="a"]').click();
+                data.push(document.querySelectorAll('.wbo-mp-popover .wbo-mp-row').length);
+                detachGroupedSelectControl(select);
+                continue;
+            }
+            localStorage.clear();
+            const dropdown = document.createElement('div');
+            dropdown.className = 'select2-dropdown';
+            dropdown.innerHTML = '<input class="select2-search__field"><span class="select2-results"><ul class="select2-results__options"></ul></span>';
+            document.body.append(dropdown);
+            const list = dropdown.querySelector('ul');
+            const paint = () => {
+                const match = isGlobal ? global.globalSelect2Matcher : editorSelect2Matcher;
+                list.innerHTML = [...select.options].map(element => ({ element, id: element.value, text: element.text }))
+                    .filter(item => match({}, item, select)).map(item =>
+                        '<li class="select2-results__option">' + (isGlobal ? global.globalOptionTemplate(item, true, select)
+                            : state.renderSelect2OptionResult(item, { showGroupPill: false })) + '</li>').join('');
+            };
+            dropdown.querySelector('input').addEventListener('input', paint);
+            const instance = { $dropdown: [dropdown], trigger: paint };
+            window.jQuery = target => target instanceof HTMLSpanElement ? target.outerHTML : typeof target === 'string' ? target :
+                { data: () => instance, trigger() {}, hasClass: () => false };
+            if (isGlobal) global.enhanceOpenGlobalDropdown(select);
+            else editor.enhanceOpenEditorDropdown();
+            const dir = dropdown.querySelector('.wbo-dd-dir-list');
+            const enter = id => dir.querySelector('[data-wbo-dir-group="' + id + '"]').click();
+            enter('b');
+            dropdown.querySelector('.wbo-dd-back-btn').click();
+            enter('a');
+            await new Promise(requestAnimationFrame);
+            const visible = [...list.children].filter(row => row.getClientRects().length);
+            data.push([visible.length, Number(dir.querySelector('[data-wbo-dir-group="a"] .wbo-dd-dir-count').textContent),
+                dropdown.querySelectorAll('.wbo-global-group-heading, .wbo-global-heading-slot').length,
+                list.querySelectorAll('.wbo-origin-badge, .wbo-dd-forced-hidden').length,
+                /^rgb\(/.test(dropdown.style.getPropertyValue('--wbo-dropdown-shell-opaque-base'))]);
+            if (isGlobal) state.cleanupOpenGlobalDropdown(select);
+            else editor.cleanupOpenEditorDropdown();
+            dropdown.remove();
+        }
+        return data;
+    });
+    assert.deepEqual(desktop, [[2, 2, 0, 0, true], [2, 2, 0, 0, true], 2]);
+    console.log('Select2 editor/global and shared picker', desktop);
     assert.deepEqual(errors, [], `Unexpected page errors: ${errors.join('; ')}`);
+    assert.equal(result.sameDirectory, true);
+    assert.equal(result.rapidReentry, 3);
     assert.ok(result.l1DirRows >= 2, `Expected >=2 L1 dir rows, got ${result.l1DirRows}`);
     assert.equal(result.l1BookRows, 0, 'L1 directory must mount 0 book rows');
     assert.equal(result.l2Backbar, true, 'L2 group view must mount .wbo-dd-group-backbar');

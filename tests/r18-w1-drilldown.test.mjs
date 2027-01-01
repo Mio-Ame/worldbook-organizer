@@ -7,6 +7,8 @@ import {
     applyDrilldownHostClasses,
     clearDrilldownHostClasses,
     createDrilldownController,
+    createDrilldownCleanup,
+    indexDrilldownGroups,
     drilldownStorageKey,
     isDrilldownDropdownGroupMode,
     matchesDrilldownGroup,
@@ -151,12 +153,14 @@ test('C-2 drilldown DOM builders & matcher: L1 zero book rows, L2 backbar & sear
 
         let selected = null;
         const dirEl = renderDrilldownDirectory([
-            { id: DRILLDOWN_ENABLED_GROUP_ID, name: '已启用', count: 3, isEnabledRow: true },
+            { id: DRILLDOWN_ENABLED_GROUP_ID, name: '已开启的全局', count: 3, isEnabledRow: true },
             { id: 'grp_1', name: '分组A', count: 10, enabledCount: 2 },
             { id: 'grp_empty', name: '空组', count: 0 },
         ], { onSelectGroup: (gid) => { selected = gid; } });
         assert.equal(dirEl.className, 'wbo-dd-dir-list');
         assert.equal(dirEl.children.length, 2);
+        assert.deepEqual(dirEl.children[1].children.map(c => c.className),
+            ['wbo-dd-dir-name', 'wbo-dd-dir-enabled', 'wbo-dd-dir-count', 'wbo-dd-dir-chev']);
         dirEl.children[1].click();
         assert.equal(selected, 'grp_1');
 
@@ -186,4 +190,33 @@ test('C-2 drilldown DOM builders & matcher: L1 zero book rows, L2 backbar & sear
         globalThis.document = prevDoc;
         globalThis.HTMLElement = prevHTMLElement;
     }
+});
+
+test('directory counts only selectable options outside the editor context', () => {
+    const options = new Map(['visible', 'disabled', 'hidden', 'optgroup', 'leading', 'global'].map(value => [value, { value }]));
+    options.get('disabled').disabled = true;
+    options.get('hidden').hidden = true;
+    options.get('optgroup').parentElement = { tagName: 'OPTGROUP', disabled: true };
+    const byName = new Map([...options.keys(), 'absent'].map(name => [name, { groupId: 'g', isPinned: true }]));
+    const { groups, buckets } = indexDrilldownGroups(options, [{ id: 'g', name: 'A' }, { id: 'empty' }], byName,
+        { leading: new Set(['leading', 'global']), mounted: new Set(['absent', 'global']) });
+    assert.deepEqual(groups.map(g => [g.id, g.count]), [[DRILLDOWN_ENABLED_GROUP_ID, 1], [SPECIAL_GROUPS.PINNED, 1], ['g', 1]]);
+    assert.deepEqual([...buckets.get('g')], ['visible']);
+});
+
+test('stale cleanup cannot clear a newly entered group, even after frame dispatch', t => {
+    const frames = [];
+    const saved = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame];
+    t.after(() => { [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = saved; });
+    globalThis.requestAnimationFrame = fn => frames.push(fn);
+    globalThis.cancelAnimationFrame = () => {};
+    const task = createDrilldownCleanup();
+    const rows = ['group'];
+    task.defer(() => rows.pop());
+    task.cancel();
+    frames.shift()();
+    assert.deepEqual(rows, ['group']);
+    task.defer(() => rows.pop());
+    frames.shift()();
+    assert.equal(rows.length, 0);
 });

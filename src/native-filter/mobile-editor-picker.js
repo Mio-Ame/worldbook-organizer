@@ -105,11 +105,9 @@ import {
     selectorVisibility,
 } from './external-group-filter.js';
 import {
-    applyDrilldownHostClasses,
-    createDrilldownController,
+    createPickerDrilldown,
     isDrilldownDropdownGroupMode,
-    renderDrilldownBackbar,
-    renderDrilldownDirectory,
+    selectableOption,
 } from './drilldown-controller.js';
 
 // Reopening creates a new picker closure, but the host select survives.
@@ -178,13 +176,13 @@ export function openMobileEditorPickerSheet() {
         optValueByRealName.clear();
         if (preScannedByName instanceof Map) {
             for (const [name, opt] of preScannedByName.entries()) {
-                if (opt && opt.value !== '') optValueByRealName.set(name, opt.value);
+                if (opt && opt.value !== '' && (!drilldownMode || selectableOption(opt))) optValueByRealName.set(name, opt.value);
             }
         } else {
             const opts = selectEl.options ? Array.from(selectEl.options) : Array.from(selectEl.querySelectorAll('option'));
             for (const opt of opts) {
-                if (opt.value !== '') {
-                    optValueByRealName.set((opt.textContent || '').trim(), opt.value);
+                if (opt.value !== '' && (!drilldownMode || selectableOption(opt))) {
+                    optValueByRealName.set((opt.dataset?.wboRealName || opt.textContent || '').trim(), opt.value);
                 }
             }
         }
@@ -199,7 +197,7 @@ export function openMobileEditorPickerSheet() {
             ? getCurrentCharacterAvatar()
             : null;
         const activeGlobalSet = getActiveGlobalWorldSet();
-        leading = externalGroupMode && editorLeading(selectEl, activeEditName, _latestClassification.byName,
+        leading = (externalGroupMode || drilldownMode) && editorLeading(selectEl, activeEditName, _latestClassification.byName,
             activePillId, activeGlobalSet, _latestSettings, currentChatAvatar);
         const bareNames = new Set();
         bareBooks.length = 0;
@@ -214,7 +212,7 @@ export function openMobileEditorPickerSheet() {
             const isEditing = Boolean(activeEditName && realName === activeEditName);
             const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
             const isFromHiddenGroup = Boolean(!revealAllEditorExclusions && editorHiddenSet.has(gid));
-            if (isCurrentChatCharBook || isActiveGlobal || (externalGroupMode ? leading.cross === realName : isEditing && isFromHiddenGroup)) {
+            if (isCurrentChatCharBook || isActiveGlobal || (drilldownMode ? isEditing : externalGroupMode ? leading.cross === realName : isEditing && isFromHiddenGroup)) {
                 bareNames.add(realName);
                 bareTierByName.set(realName, bareTopTier({ isCurrentChatCharBook, isActiveGlobal }));
                 bareBooks.push(leading?.cross === realName ? { ...meta, __origin: leading.origin } : meta || {
@@ -253,7 +251,8 @@ export function openMobileEditorPickerSheet() {
 
     }
     readPickerBooks(initialSyncedByName);
-    if (externalGroupMode) {
+    if (drilldownMode) activePillId = SPECIAL_GROUPS.ALL;
+    else if (externalGroupMode) {
         if (activePillId !== SPECIAL_GROUPS.ALL && !manualFoldSet(true).has(activePillId)) {
             setDropdownGroupCollapsed(activePillId, false, { isolated: true });
         }
@@ -517,6 +516,7 @@ export function openMobileEditorPickerSheet() {
         writePillScrollMemory();
         clearPendingSearchTimers();
         pendingScroll = null;
+        drilldown?.cancel();
         rows?.cancel();
         cancelSectionRowQueues();
         if (_closeMobileEditorPicker === closePicker) {
@@ -861,27 +861,31 @@ export function openMobileEditorPickerSheet() {
             stats: { sections: heads.length, collapsed, expanded: heads.length - collapsed },
         });
     };
-    const getMobileDrilldownGroupBooks = (gid) => {
-        if (gid === SPECIAL_GROUPS.PINNED) return getPinnedBooks();
-        if (gid === EDITOR_GLOBALS_GROUP_ID) return getMobileGlobalBooks();
-        const sec = sections.find((s) => s.id === gid);
-        return sec ? sec.books : [];
+    const drillGroups = () => {
+        const mounted = mountedGlobalsForRender();
+        const globals = bareBooks.filter(b => !leading.character(b) && mounted.has(b.realName));
+        const pinned = sections.flatMap(sec => sec.books.filter(b => b.isPinned));
+        return [
+            ...(globals.length >= 3 ? [{ id: EDITOR_GLOBALS_GROUP_ID, name: GLOBALS_LABEL, books: globals }] : []),
+            { id: SPECIAL_GROUPS.PINNED, name: '已收藏', books: pinned },
+            ...sections,
+        ].filter(sec => sec.books.length).map(sec => ({ ...sec, count: sec.books.length }));
     };
-    const buildMobileDrilldownGroups = () => {
-        const out = [];
-        const globals = getMobileGlobalBooks();
-        const pinned = getPinnedBooks();
-        if (globals.length >= 3) out.push({ id: EDITOR_GLOBALS_GROUP_ID, name: GLOBALS_LABEL, count: globals.length });
-        if (pinned.length > 0) out.push({ id: SPECIAL_GROUPS.PINNED, name: '已收藏', count: pinned.length });
-        for (const sec of sections) {
-            if (!sec.books?.length) continue;
-            out.push({ id: sec.id, name: sec.name, count: sec.books.length });
-        }
-        return out;
-    };
-    const drilldownCtrl = drilldownMode
-        ? createDrilldownController({ scope: 'editor', groups: buildMobileDrilldownGroups() })
-        : null;
+    const drilldown = drilldownMode ? createPickerDrilldown({
+        scope: 'editor', list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(),
+        render: () => renderList({ restore: false }),
+        clearSearch() {
+            clearTimeout(searchTimer);
+            clearPendingSearchTimers();
+            searchQuery = searchInput.value = '';
+        },
+        cancel() {
+            rows?.cancel();
+            cancelSectionRowQueues();
+            characterFits?.cancel();
+        },
+        cap: capList,
+    }) : null;
 
     const renderList = ({ restore = true, opening = false } = {}) => {
         sectionBooks.clear();
@@ -914,78 +918,7 @@ export function openMobileEditorPickerSheet() {
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-        const hideDdBackbar = () => {
-            if (!ddBackbarEl) return;
-            ddBackbarEl.hidden = true;
-            ddBackbarEl.textContent = '';
-        };
-        if (drilldownMode && drilldownCtrl) {
-            if (!q) drilldownCtrl.resetSearchScope();
-            const dirGroups = buildMobileDrilldownGroups();
-            const ddState = drilldownCtrl.syncGroups(dirGroups);
-            applyDrilldownHostClasses(popover, ddState.view, Boolean(q));
-            const handleDrilldownBack = () => {
-                if (searchQuery) {
-                    searchQuery = '';
-                    if (searchInput instanceof HTMLInputElement) searchInput.value = '';
-                }
-                drilldownCtrl.backToDirectory();
-                renderList({ restore: false });
-            };
-            if (!q && ddState.view === 'directory') {
-                hideDdBackbar();
-                listEl.replaceChildren();
-                const dirEl = renderDrilldownDirectory(dirGroups, {
-                    onSelectGroup: (gid) => {
-                        drilldownCtrl.enterGroup(gid);
-                        renderList({ restore: false });
-                    },
-                });
-                listEl.appendChild(dirEl);
-                capList({ isolated: false });
-                syncCharacterFitPause();
-                return;
-            }
-            if (ddState.view === 'group' && ddState.groupId && (!q || !ddState.searchAll)) {
-                const grp = drilldownCtrl.getGroup(ddState.groupId);
-                const groupBooks = getMobileDrilldownGroupBooks(ddState.groupId);
-                const filtered = q
-                    ? groupBooks.filter((book) => matchesPickerSearch(book.searchableText || book.realName, searchQuery))
-                    : groupBooks;
-                rows = startRows(24);
-                listEl.replaceChildren();
-                renderDrilldownBackbar({
-                    bar: ddBackbarEl,
-                    title: grp?.name || ddState.groupId,
-                    count: filtered.length,
-                    showSearchAll: Boolean(q),
-                    searchAllActive: false,
-                    onBack: handleDrilldownBack,
-                    onSearchAll: () => {
-                        drilldownCtrl.setSearchAll(true);
-                        renderList({ restore: false });
-                    },
-                });
-                if (ddBackbarEl) ddBackbarEl.hidden = false;
-                if (filtered.length === 0) {
-                    const empty = document.createElement('div');
-                    empty.className = 'wbo-empty-hint';
-                    empty.textContent = '无匹配世界书';
-                    listEl.appendChild(empty);
-                } else {
-                    const secWrap = document.createElement('div');
-                    secWrap.className = 'wbo-mp-sec wbo-mp-bare-sec';
-                    secWrap.innerHTML = `<div class="wbo-mp-sec-body">${rows.html(filtered, (b) => renderMpRowHtml(b, { inGlobalSection: ddState.groupId === EDITOR_GLOBALS_GROUP_ID }))}</div>`;
-                    listEl.appendChild(secWrap);
-                    rows.mount();
-                }
-                capList({ isolated: true, search: Boolean(q) });
-                syncCharacterFitPause();
-                return;
-            }
-        }
-        hideDdBackbar();
-        if (q) {
+        if (q && !drilldown) {
             rows = startRows(24);
             // Search across every group so favorites / globals pills never come up empty.
             const matchesTokens = (book) => matchesPickerSearch(book.searchableText || book.realName, searchQuery);
@@ -1029,7 +962,7 @@ export function openMobileEditorPickerSheet() {
         const globals = getMobileGlobalBooks();
         const mobileGlobalBooks = leading ? globals.filter(book => !leading.character(book)) : globals;
         const mobileGlobalNames = new Set(mobileGlobalBooks.map((book) => book.realName));
-        const hasMobileGlobalSection = globals.length >= 3 && mobileGlobalBooks.length > 0;
+        const hasMobileGlobalSection = drilldown ? mobileGlobalBooks.length >= 3 : globals.length >= 3 && mobileGlobalBooks.length > 0;
         if (hasMobileGlobalSection) sectionBooks.set(EDITOR_GLOBALS_GROUP_ID, mobileGlobalBooks);
         const globalsCollapsed = (() => {
             if (!hasMobileGlobalSection) return true;
@@ -1066,8 +999,18 @@ export function openMobileEditorPickerSheet() {
             matchingBare.sort((a,b) => (rank.get(a.realName) ?? Infinity) - (rank.get(b.realName) ?? Infinity));
         }
         const renderLeadingSections = expanded => {
-            const initial = pickerRestoreBudget(opening && pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
+            const initial = drilldown ? 24 : pickerRestoreBudget(opening && pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
             rows = startRows(initial);
+            if (drilldown) {
+                const bare = books => books.length
+                    ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(books, renderMpRowHtml)}</div></div>` : '';
+                const current = bareBooks.filter(b => leading.character(b)).map(b => ({ ...b, __currentChar: true }));
+                const editing = bareBooks.filter(b => !leading.character(b) && !mobileGlobalNames.has(b.realName));
+                const prefix = bare(current);
+                const globalBlock = expanded === EDITOR_GLOBALS_GROUP_ID ? ''
+                    : hasMobileGlobalSection ? renderGlobalsSectionHtml(globalsCollapsed) : bare(mobileGlobalBooks);
+                return prefix + globalBlock + bare(editing);
+            }
             const globalsHtml = renderGlobalsSectionHtml(globalsCollapsed);
             const bareHtml = matchingBare.length > 0
                 ? `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${rows.html(matchingBare, renderMpRowHtml)}</div></div>`
@@ -1076,6 +1019,22 @@ export function openMobileEditorPickerSheet() {
             return externalGroupMode && prefix && expanded.length
                 ? prefix + '<hr class="wbo-ext-group-divider" role="presentation">' : prefix;
         };
+
+        if (drilldown) {
+            const groups = drillGroups();
+            if (q) rows = startRows(24);
+            drilldown.show(groups, q, id => {
+                const pool = id ? groups.find(g => g.id === id).books : [...bareBooks, ...sections.flatMap(s => s.books)];
+                return q ? pool.filter(b => matchesPickerSearch(b.searchableText || b.realName, searchQuery)) : pool;
+            }, renderLeadingSections, (books, id) => {
+                const showOrigin = q || id === SPECIAL_GROUPS.PINNED || id === EDITOR_GLOBALS_GROUP_ID;
+                const html = rows.html(books, b => renderMpRowHtml(showOrigin ? { ...b, __origin: bookGroupLabel(b) } : b,
+                    { inGlobalSection: id === EDITOR_GLOBALS_GROUP_ID }));
+                return `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${html}</div></div>`;
+            }, () => rows.mount());
+            syncCharacterFitPause();
+            return;
+        }
 
         if (activePillId === SPECIAL_GROUPS.PINNED) {
             const allPinned = getPinnedBooks();
@@ -1470,6 +1429,10 @@ export function openMobileEditorPickerSheet() {
                         dirtySections.add(sec);
                     }
                 }
+            }
+            if (drilldown) {
+                renderList({ restore: false });
+                return;
             }
             const favoritesHead = listEl.querySelector(`[data-mp-toggle="${SPECIAL_GROUPS.PINNED}"]`);
             const favoritesSec = favoritesHead?.closest('.wbo-mp-sec');

@@ -1031,9 +1031,10 @@ export function disposeAllDropdownSurfaces() {
 }
 
 /** Preserve theme paint and put a backing color only behind uncovered results. */
-export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false, opaqueShellBase: requestedOpaqueBase = false } = {}) {
-    // WHY: Publish the opaque fallback to external & mobile/custom popover receivers so translucent host themes never bleed text through.
-    const opaqueShellBase = requestedOpaqueBase || root?.matches?.('.wbo-ext-group-popover, .wbo-mp-popover');
+export function ensureDropdownSurface(root, list, onChange, { observe = true, reference = null, inkContrastFloor = 3, fontSource = null, deferInitialRefresh = false, opaqueShellBase: requestedOpaqueBase = true } = {}) {
+    // WHY: every host now needs the backbar base. Keep legacy popover guarantees for explicit opt-outs.
+    const opaqueShellBase = requestedOpaqueBase || root?.matches?.('.wbo-ext-group-popover, .wbo-mp-popover')
+        || root?.matches?.('.select2-dropdown, .wbo-foreign-dropdown');
     if (root && typeof root === 'object') {
         const previousDispose = dropdownSurfaceDisposers.get(root);
         if (typeof previousDispose === 'function') {

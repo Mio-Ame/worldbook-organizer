@@ -1,6 +1,6 @@
 import { SPECIAL_GROUPS } from '../core/primitives.js';
 import { getEffectiveHiddenGroupIds } from '../core/settings.js';
-import { bookGroupLabel } from '../worldbook-labels.js';
+import { GLOBALS_LABEL, bookGroupLabel } from '../worldbook-labels.js';
 
 // WHY: read identity before materializing either picker. Option indices change on every regroup.
 export function editorLeading(select, fallback, byName, view, mounted, settings, avatar) {
@@ -61,4 +61,57 @@ export function markDesktopEditing(row, plan) {
         origin.textContent = plan.origin;
         right.prepend(origin);
     }
+}
+
+// The Select2 matcher returns no rows in the directory. Keep context outside its disposable results.
+export function mountEditorLeading({ list, options, plan, mounted, byName, render, select }) {
+    const root = document.createElement('div');
+    root.className = 'wbo-dd-leading';
+    const names = new Set();
+    const globals = [];
+    const append = (name, parent = root, current = false) => {
+        const option = options.get(name);
+        if (!option || names.has(name) || !byName.has(name)) return;
+        names.add(name);
+        const row = document.createElement('div');
+        row.className = 'select2-results__option';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', String(option.selected));
+        row.innerHTML = render({ id: option.value, text: name }, { showGroupPill: false, showEditingBadge: true },
+            { mounted, editing: plan.name, inGlobalSection: parent !== root });
+        const right = row.querySelector('.wbo-s2-right');
+        if (current && right && right.querySelectorAll('.wbo-s2-badge').length < 2) {
+            const badge = document.createElement('span');
+            badge.className = 'wbo-s2-badge is-current-char';
+            badge.textContent = '当前角色';
+            right.prepend(badge);
+        }
+        const activate = event => {
+            if (event.target.closest('.wbo-s2-pin-btn')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (option.isConnected && !option.disabled) select(option);
+        };
+        row.addEventListener('click', activate);
+        row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') activate(e); });
+        parent.append(row);
+    };
+    for (const name of options.keys()) {
+        if (plan.character(byName.get(name))) append(name, root, true);
+        else if (mounted.has(name)) globals.push(name);
+    }
+    let block = root;
+    if (globals.length >= 3) {
+        block = document.createElement('details');
+        const head = document.createElement('summary');
+        head.className = 'select2-results__group wbo-dd-group-head';
+        head.textContent = `${GLOBALS_LABEL} (${globals.length})`;
+        block.append(head);
+        root.append(block);
+    }
+    for (const name of globals) append(name, block);
+    append(plan.name);
+    if (names.size) list.before(root);
+    return { root, names, globals: new Set(globals), block: block === root ? null : block };
 }
