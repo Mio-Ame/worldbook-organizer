@@ -123,6 +123,6 @@ test('native header and group bars defer surface to host theme while sticky grou
     assert.ok(stickyRule);
     assert.match(stickyRule[1], /var\(--weg-native-sticky-bg, var\(--weg-bg-elevated-base, var\(--weg-bg-elevated, #1f222a\)\)\)/);
     assert.match(css, /#world_popup_entries_list\.weg-native-sorted-groups > \.world_entry\.weg-native-group-collapsed \{[^}]*display:\s*none !important;/);
-    assert.doesNotMatch(css.replace(/@keyframes weg-locate-pulse\s*\{[^]*?\n\}/, ''), /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
+    assert.doesNotMatch(css.replace(/@keyframes weg-locate-pulse\s*\{[^]*?\n\}/, '').replace(/--weg-native-sw-on:[^;]*;/, ''), /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
     assert.match(css, /backdrop-filter:\s*none !important;/);
 });

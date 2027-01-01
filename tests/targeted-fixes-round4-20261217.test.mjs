@@ -210,10 +210,10 @@ test('sampled dark mobile host overrides local tokens and search/pill text, icon
     const tokens = tokenRule[1];
     assert.match(tokens, /--wbo-fg:\s*var\(--wbo-dropdown-shell-ink, #f5f5f7\);/);
     assert.match(tokens, /--wbo-fg-muted:\s*color-mix\(in srgb, var\(--wbo-fg\) 68%, transparent\);/);
-    assert.match(tokens, /--wbo-bg:\s*var\(--wbo-dropdown-shell-base, rgba\(20, 22, 28, 0\.72\)\);/);
+    assert.match(tokens, /--wbo-bg:\s*var\(--wbo-dropdown-shell-base, rgba\(18, 18, 18, 0\.92\)\);/);
     assert.match(tokens, /--wbo-bg-elevated:\s*color-mix\(in srgb, var\(--wbo-fg\) 8%, var\(--wbo-bg\)\);/);
-    assert.match(tokens, /--wbo-surface:\s*color-mix\(in srgb, var\(--wbo-fg\) 10%, rgba\(20, 22, 28, 0\.45\)\);/);
-    assert.match(tokens, /--wbo-surface-hover:\s*color-mix\(in srgb, var\(--wbo-fg\) 16%, rgba\(20, 22, 28, 0\.58\)\);/);
+    assert.match(tokens, /--wbo-surface:\s*color-mix\(in srgb, var\(--wbo-fg\) 7%, transparent\);/);
+    assert.match(tokens, /--wbo-surface-hover:\s*color-mix\(in srgb, var\(--wbo-fg\) 15%, transparent\);/);
     assert.match(tokens, /--wbo-border:\s*color-mix\(in srgb, var\(--wbo-fg\) 22%, transparent\);/);
     assert.match(tokens, /--wbo-border-strong:\s*color-mix\(in srgb, var\(--wbo-fg\) 38%, transparent\);/);
     const scope = '\\.wbo-mp-popover\\[data-wbo-palette="host"\\]\\[data-wbo-sampled-tone="dark"\\]';
