@@ -1,3 +1,4 @@
+import { getManagerRenderRevision, getManagerSelectionRevision } from './core/runtime-handles.js';
 import { createListAnchor } from './worldbook-picker-list.js';
 /** Manager list, inline previews, selection and floating toolbar layout. */
 import { createOutsideClickGuard } from './interaction-primitives.js';
@@ -21,7 +22,7 @@ import {
     SPECIAL_GROUPS,
 } from './core.js';
 import { mountEntryAccordion } from './entry-accordion.js';
-import { recordFoldTraceBranch } from './diag-trace.js';
+import { recordFoldTraceBranch } from './core/diag-proxy.js';
 import { closePanelsThenOpenNative } from './core/native-host-actions.js';
 import { syncManagerSearchBarUi } from './panel-search-view.js';
 import { getEntryGroupingApi } from './entry-groups/loader.js';
@@ -64,6 +65,7 @@ export function createManagerList(panel, {
         groupRows.clear();
         searchCollapsed.clear();
         foldSignature = undefined;
+        cachedEmbeddedMatches = null;
     }
     const _renderedEmptyCustomGroupIds = new Set();
 
@@ -1150,18 +1152,33 @@ export function createManagerList(panel, {
         panel.syncFloatingGroupManager?.();
     }
 
-    function renderLiveRows(books, embeddedMatchSet) {
-        const activeGlobals = getActiveGlobalWorldSet();
-        const currentEditor = getCurrentEditorWorldName();
+    function createRowSnapshot() {
         const curSettings = _callbacks?.getState?.()?.settings;
         const shortcutAction = Array.isArray(curSettings?.managerBookShortcuts) && curSettings.managerBookShortcuts.length
-            ? curSettings.managerBookShortcuts
-            : curSettings?.managerBookShortcut;
+            ? curSettings.managerBookShortcuts : curSettings?.managerBookShortcut;
+        return { activeGlobals: getActiveGlobalWorldSet(), currentEditor: getCurrentEditorWorldName(), shortcutAction };
+    }
+    function createRowSnapshotProvider() {
+        let snapshot, revision, selection, primary, editor;
+        return () => {
+            const nextRevision = getManagerRenderRevision();
+            const nextSelection = getManagerSelectionRevision();
+            const nextPrimary = document.getElementById('world_info');
+            const nextEditor = document.getElementById('world_editor_select');
+            if (!snapshot || revision !== nextRevision || selection !== nextSelection || primary !== nextPrimary || editor !== nextEditor) {
+                snapshot = createRowSnapshot();
+                revision = nextRevision; selection = nextSelection; primary = nextPrimary; editor = nextEditor;
+            }
+            return snapshot;
+        };
+    }
+    function renderLiveRows(books, embeddedMatchSet, snapshot = createRowSnapshot()) {
+        const { activeGlobals, currentEditor, shortcutAction } = snapshot;
         return books.map(book => renderBookRowHtml(book, activeGlobals, currentEditor, embeddedMatchSet, shortcutAction)).join('');
     }
 
     function queueOptions(listEl) {
-        return { scrollHost: getManagerScrollHost(listEl), complete: Boolean(panel.searchQuery.trim()) };
+        return { scrollHost: getManagerScrollHost(listEl), complete: Boolean(panel.searchQuery.trim()), snapshot: createRowSnapshotProvider() };
     }
 
     function scheduleDeferredGroupMaterialization(listEl) {
@@ -1192,13 +1209,13 @@ export function createManagerList(panel, {
         }
         const body = document.createElement('div');
         body.className = 'wbo-group-body';
-        group.appendChild(body);
         if (!rows.books.length) {
             body.classList.add('wbo-empty-hint');
             body.textContent = '暂无世界书，可直接拖动世界书到此处';
+            group.appendChild(body);
         } else {
             _managerRowQueue.expandGroup(id, rows.books, body, rows.embeddedMatchSet, renderLiveRows,
-                queueOptions(group.closest('#wbo-mgr-groups-list')));
+                { ...queueOptions(group.closest('#wbo-mgr-groups-list')), parent: group });
         }
         return { applied: true, cacheHit: true, connected: group.isConnected };
     }
@@ -1208,6 +1225,7 @@ export function createManagerList(panel, {
      * @param {{ skipIndicatorSync?: boolean }} [options]
      * @returns {boolean} true if the list DOM was rebuilt, false if skipped
      */
+    let cachedEmbeddedMatches = null;
     function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
         cancelBatchSelectionDomSync();
         panel.hasPendingDeferredListRender = false;
@@ -1215,9 +1233,10 @@ export function createManagerList(panel, {
         const listEl = document.getElementById('wbo-mgr-groups-list');
         if (!listEl) return false;
 
-        const { settings, classification, bindingMap } = _callbacks.getState();
-        const embeddedMatchSet = new Set();
-        if (bindingMap instanceof Map) {
+        const { settings, classification, bindingMap, managerRenderRevision } = _callbacks.getState();
+        const cachedMatch = managerRenderRevision != null && cachedEmbeddedMatches?.revision === managerRenderRevision && cachedEmbeddedMatches.map === bindingMap;
+        const embeddedMatchSet = cachedMatch ? cachedEmbeddedMatches.names : new Set();
+        if (!cachedMatch && bindingMap instanceof Map) {
             const realBoundAvatars = new Set();
             for (const owners of bindingMap.values()) {
                 for (const o of owners || []) {
@@ -1234,6 +1253,7 @@ export function createManagerList(panel, {
                 }
             }
         }
+        if (!cachedMatch && managerRenderRevision != null) cachedEmbeddedMatches = { revision: managerRenderRevision, map: bindingMap, names: embeddedMatchSet };
         const q = panel.searchQuery.trim();
         const orderedSections = classification.orderedSections || [];
         const liveGroupById = new Map((settings.groups || []).map((g) => [g.id, g]));
@@ -1270,8 +1290,8 @@ export function createManagerList(panel, {
             searchOpts.splitSpaces,
             [...globalHiddenSet].sort().join(','),
             [...editorHiddenSet].sort().join(','),
-            [...embeddedMatchSet].sort().join(','),
-            orderedSections.map((sec) => [
+            managerRenderRevision ?? [...embeddedMatchSet].sort().join(','),
+            managerRenderRevision ?? orderedSections.map((sec) => [
                 sec.id,
                 sec.name,
                 sec.color,

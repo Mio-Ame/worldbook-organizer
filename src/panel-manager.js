@@ -2,7 +2,6 @@
 import { beginBookDrag, endBookDrag } from './book-drag-session.js';
 import { writeGroupVisibility } from './core/group-visibility.js';
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
-import { resetStitchSessionStore } from './stitch-draft.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
 import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 import { scrollContentToItem } from './content-scroll.js';
@@ -73,10 +72,11 @@ import {
     runManagerInlineEntrySearch,
     syncManagerSearchBarUi,
 } from './panel-search-view.js';
-import { openWorldbookDedupModal, openWorldbookStitchModal } from './workbench-entry.js';
+import { openWorldbookDedupModal as openDedupWorkbench, openWorldbookStitchModal as openStitchWorkbench } from './workbench-entry.js';
+import { resetLoadedStitchSessionStore, markManagerRenderRevision, noteStitchWorkbenchOpened } from './core/runtime-handles.js';
 import { bindManagerHeaderMenu } from './manager-header-tools.js';
 import { createManagerList } from './panel-manager-list.js';
-import { attachFoldGestureTrace, recordFoldTraceBranch } from './diag-trace.js';
+import { attachFoldGestureTrace, recordFoldTraceBranch } from './core/diag-proxy.js';
 import { bindManagerActions, createBookActions } from './panel-manager-actions.js';
 import { createManagerDialogs, deleteGroupRecordsOnly } from './panel-manager-dialogs.js';
 import { wboIcon } from './icons.js';
@@ -127,6 +127,9 @@ let _lastRenderedSearchQuery = '';
 
 /** @type {string[]} */
 let _renderedMovableSectionIds = [];
+
+function openWorldbookStitchModal(...args) { noteStitchWorkbenchOpened(); return openStitchWorkbench(...args); }
+function openWorldbookDedupModal(...args) { noteStitchWorkbenchOpened(); return openDedupWorkbench(...args); }
 
 // Read live values when an event fires, including after an asynchronous book switch.
 const panel = {
@@ -1599,7 +1602,7 @@ function openManagerModal() {
                     readDomState: readManagerFoldState,
                 });
                 if (collapse) scrollContentToItem(modal.querySelector('#wbo-mgr-groups-list'), group);
-                if (!searching) await _callbacks.onMutation({ save: true, uiOnly: true });
+                if (!searching) await _callbacks.onMutation({ save: true, foldOnly: true });
                 break;
             }
             case 'move-section-up': {
@@ -1929,6 +1932,7 @@ function openManagerModal() {
                     const meta = classification.byName.get(bookName);
                     if (meta) {
                         meta.isPinned = nextPinned;
+                        markManagerRenderRevision();
                     }
                     const pinnedSet = new Set(Array.isArray(settings.pinnedBooks) ? settings.pinnedBooks : []);
                     classification.pinnedBooks = [...classification.byName.values()].filter((b) => pinnedSet.has(b.realName));
@@ -2094,6 +2098,7 @@ function openManagerModal() {
  * Remove all DOM nodes mounted by this panel module cleanly.
  */
 function teardownPanels() {
+    if (document.querySelector('[data-stitch-root]')) noteStitchWorkbenchOpened();
     _isSyncingEmbeddedIndicators = false;
     _searchQuery = '';
     _lastRenderedSearchQuery = _searchQuery;
@@ -2115,7 +2120,7 @@ function teardownPanels() {
     document.getElementById('wbo-header-bar')?.remove();
     document.getElementById(WAND_ENTRY_ID)?.remove();
     document.getElementById(SETTINGS_ROOT_ID)?.remove();
-    resetStitchSessionStore();
+    resetLoadedStitchSessionStore();
     disposePopoverGlobalListeners();
 }
 

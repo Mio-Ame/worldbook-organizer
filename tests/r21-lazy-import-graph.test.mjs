@@ -96,3 +96,22 @@ test('R21 first frame imports only shared CSS; all global ranks unchanged', () =
     assert.equal(STYLE_SHEETS.indexOf('styles/31-editor-dropdown.css'), 3);
     assert.equal(STYLE_SHEETS.indexOf('styles/83-token-inspector.css'), 12);
 });
+
+test('R22 W1b: cold entry and manager closure exclude unopened binding/draft, import protection and heavyweight diagnostic modules', () => {
+    for (const entry of ['index.js', 'src/panel-manager.js']) {
+        const paths = graph(entry);
+        for (const dep of ['src/panel-binding.js', 'src/stitch-draft.js', 'src/worldbook-import-protect.js',
+            'src/diag-trace.js', 'src/core/crumbs.js', 'src/native-filter/diag-report.js', 'src/diag-upload.js']) {
+            const chain = [];
+            for (let path = dep; paths.has(path) && path; path = paths.get(path)) chain.unshift(path);
+            assert.equal(paths.has(dep), false, chain.join(' -> '));
+        }
+        assert(paths.has('src/core/diag-proxy.js'));
+        // Search-view (W2a owner) still imports the now-thin stats re-export.
+        assert.match(read('src/core/diag-stats.js'), /^export .*from '.\/diag-proxy.js';/);
+    }
+    // W2a owns the remaining optional consumers; this is NOT a global
+    // diagnostic-zero assertion beyond the W1b entry/manager closure.
+    assert.match(read('src/panel-manager-actions.js'), /import\('\.\/panel-binding\.js'\)/);
+    assert.match(read('index.js'), /import\('\.\/src\/worldbook-import-protect\.js'\)/);
+});

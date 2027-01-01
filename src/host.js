@@ -32,7 +32,7 @@ import {
 } from './core.js';
 import { resolveEntryByUid } from './core/entries.js';
 import { isInternalPluginWorldbook } from './core/entry-favorites.js';
-import { pushCrumb } from './core/crumbs.js';
+import { recordDiagnosticCrumb as pushCrumb } from './core/diag-proxy.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
@@ -473,10 +473,11 @@ export function getActiveGlobalWorldSet() {
         const sel = document.getElementById('world_info');
         if (sel) {
             const active = new Set();
-            sel.querySelectorAll('option:checked').forEach((opt) => {
+            const selected = sel.selectedOptions ?? sel.querySelectorAll('option:checked');
+            for (const opt of selected) {
                 const t = (opt.textContent || '').trim();
                 if (opt.value !== '' && t && !isInternalPluginWorldbook(t)) active.add(t);
-            });
+            }
             return active;
         }
     }
@@ -3732,4 +3733,14 @@ export async function createEmptyWorldbookDirect(worldName) {
         emitBridgeEvent('wbo:entries-updated', { worldName: clean });
         return { ok: true, worldName: clean };
     });
+}
+
+/** Modern clipboard gateway. A rejected or absent API must never report success. */
+export async function copyTextToClipboard(text) {
+    try {
+        const clipboard = globalThis.navigator?.clipboard;
+        if (typeof clipboard?.writeText !== 'function') return false;
+        await clipboard.writeText(String(text ?? ''));
+        return true;
+    } catch { return false; }
 }

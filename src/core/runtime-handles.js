@@ -50,6 +50,7 @@ if (!toggleWorldPinFromNative) bindNativeFilterActions({
         if (cls?.byName) {
             const meta = cls.byName.get(clean);
             if (meta) meta.isPinned = pinned;
+            markManagerRenderRevision();
             cls.pinnedBooks = [...cls.byName.values()].filter(book => book.isPinned)
                 .sort((a, b) => compareZhCn(a.primaryTitle || a.realName, b.primaryTitle || b.realName));
             cls.pinnedCount = cls.pinnedBooks.length;
@@ -235,3 +236,33 @@ export function closeTokenInspectorModal() {
     invalidatePendingPanelOpens();
     inspector?.close();
 }
+
+// The manager is a necessary startup shell; drafts are not. The draft module
+// is only read on teardown if a workbench was actually opened.
+let stitchDraftApi;
+let stitchDraftGeneration = 0;
+let lastStitchOpenGeneration = -1;
+export function noteStitchWorkbenchOpened() {
+    const generation = stitchDraftGeneration;
+    lastStitchOpenGeneration = generation;
+    void import('../stitch-draft.js').then(api => {
+        if (generation === stitchDraftGeneration) stitchDraftApi = api;
+        else if (lastStitchOpenGeneration < stitchDraftGeneration) api.resetStitchSessionStore();
+    }).catch(() => {});
+}
+export function resetLoadedStitchSessionStore() {
+    stitchDraftGeneration++;
+    stitchDraftApi?.resetStitchSessionStore();
+    stitchDraftApi = undefined;
+}
+let managerRenderRevision = 0;
+export function markManagerRenderRevision() { return ++managerRenderRevision; }
+export function getManagerRenderRevision() { return managerRenderRevision; }
+
+let managerCloseHandler;
+export function bindManagerCloseHandle(fn) { managerCloseHandler = fn; }
+export function closeManagerIfOpen() { return managerCloseHandler?.(); }
+
+let managerSelectionRevision = 0;
+export function markManagerSelectionRevision() { return ++managerSelectionRevision; }
+export function getManagerSelectionRevision() { return managerSelectionRevision; }

@@ -68,21 +68,18 @@ import {
 // 条目分组默认关闭 → 只静态引用 loader（它零副作用），真正开启时才 import 整条子图（AGENTS §12）。
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting, loadEntryGroupingApi } from './src/entry-groups/loader.js';
 import { setNativeScrollEnabled } from './src/content-scroll.js';
-import { closeManagerModal } from './src/panel-manager-actions.js';
-import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks } from './src/import-organizer.js';
-import {
-    collectExistingBookOwners,
-    createCharacterFileImportProtector,
-    createCharacterImportBookProtector,
-    createWorldbookImportProtector,
-} from './src/worldbook-import-protect.js';
+import { markManagerRenderRevision, getManagerRenderRevision, closeManagerIfOpen, markManagerSelectionRevision } from './src/core/runtime-handles.js';
+// The necessary panel shell owns manager close; do not add an extra entry edge.
+const closeManagerModal = () => closeManagerIfOpen();
+import { applyImportedWorldbookPlan, createWorldbookImportTracker, planImportedWorldbooks, createLazyImportInterceptor } from './src/import-organizer.js';
+
 import { syncLiquidStyleSheets } from './src/liquid-styles.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS, FIRST_FRAME_STYLE_SHEETS } from './src/style-manifest.js';
 import { insertWboStylesheet, mountNativeDropdownStyles, unmountNativeDropdownStyles } from './src/style-loader.js';
 import { createNativeEnhanceGate, isNativeDropdownEnhanceEnabled } from './src/core/native-host-actions.js';
-import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
+import { recordDiagnosticCrumb as pushCrumb, setCrumbsPersistence, setDiagnosticCaptureEnabled } from './src/core/diag-proxy.js';
 import { disposePhoneLike } from './src/core/env.js';
-import { noteStartupMark } from './src/core/diag-stats.js';
+import { recordDiagnosticStartupMark as noteStartupMark } from './src/core/diag-proxy.js';
 import { installHostScrollGuard } from './src/scroll-guard.js';
 
 export { STYLE_ASSET_VERSION };
@@ -200,79 +197,137 @@ function updateImportProtectionPreference({ introSeen, mode, enabled } = {}) {
     if (dirty) saveSettings();
 }
 
-function getExistingBookOwnersForImport(worldName, excludeAvatar = '') {
-    const cfg = getSettings();
-    return collectExistingBookOwners(worldName, {
-        characters: getCharactersInMemory(),
-        cachedCharBindings: cfg?.cachedCharBindings || {},
-        charLore: getCharLoreEntries(),
-        excludeAvatar,
-    });
+let importProtectors = null;
+let importProtectorPromise = null;
+let importProtectionGeneration = 0;
+let importCaptureActive = false;
+function currentImportSettings() { return getHostContext()?.extensionSettings?.[MODULE_NAME] ?? getSettings(); }
+function protectionEnabled() { return !_disabled && currentImportSettings()?.protectWorldbookImportOverwrite !== false; }
+function importRulesEnabled() {
+    const cfg = currentImportSettings()?.importOrganize;
+    return Boolean(cfg?.rules?.length || cfg?.sensitiveGroupId);
 }
+function loadImportProtectors() {
+    if (!protectionEnabled()) return Promise.resolve(null);
+    if (importProtectors) return Promise.resolve(importProtectors);
+    if (importProtectorPromise) return importProtectorPromise;
+    const generation = importProtectionGeneration;
+    const baseline = [...getCharactersInMemory()];
+    const pending = import('./src/worldbook-import-protect.js').then(module => {
+        if (generation !== importProtectionGeneration || !protectionEnabled()) return null;
+        const { collectExistingBookOwners, createWorldbookImportProtector, createCharacterImportBookProtector, createCharacterFileImportProtector } = module;
+        function getExistingBookOwnersForImport(worldName, excludeAvatar = '') {
+            const cfg = getSettings();
+            return collectExistingBookOwners(worldName, {
+                characters: getCharactersInMemory(),
+                cachedCharBindings: cfg?.cachedCharBindings || {},
+                charLore: getCharLoreEntries(),
+                excludeAvatar,
+            });
+        }
 
-const worldbookImportProtector = createWorldbookImportProtector({
-    getSettings,
-    getWorldNames,
-    getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
-    trackImports: (fileNames, knownNames) => worldbookImports.capture(fileNames, knownNames),
-    saveWorldbook: (worldName, payload, opts) => saveWorldbookFromImport(worldName, payload, opts),
-    refreshWorldList: () => flushWorldInfoListRefresh(),
-    onAfterImport: async () => {
-        if (!_disabled) await recomputeAndRender({ save: true });
-    },
-    onPreferenceChange: updateImportProtectionPreference,
-    showToast,
-});
-const characterImportBookProtector = createCharacterImportBookProtector({
-    getSettings,
-    getCharacters: getCharactersInMemory,
-    getWorldNames,
-    getBookOwners: (worldName, excludeAvatar) => getExistingBookOwnersForImport(worldName, excludeAvatar),
-    fetchFullCharacter: (avatar) => fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
-    importEmbeddedBook: importEmbeddedWorldbookForCharacter,
-    refreshAfterSplit: async () => {
-        if (_disabled) return;
-        await flushWorldInfoListRefresh();
-        if (!_disabled) recomputeAndRender({ save: true });
-    },
-    onPreferenceChange: updateImportProtectionPreference,
-    showToast,
-});
-const characterFileImportProtector = createCharacterFileImportProtector({
-    getSettings,
-    getWorldNames,
-    getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
-    ensureWorldbookSaved: ensureEmbeddedWorldbookSaved,
-    refreshAfterImport: async () => {
-        if (_disabled) return;
-        await flushWorldInfoListRefresh();
-        if (!_disabled) recomputeAndRender({ save: true });
-    },
-    onExplicitKeep: (charName) => characterImportBookProtector.suppressCharName(charName),
-    onPreferenceChange: updateImportProtectionPreference,
-    showToast,
-});
-
-function captureWorldbookImport(event) {
-    const id = event?.target?.id;
-    if (id === 'character_import_file') {
-        void characterFileImportProtector.handleInputChange(event).catch((err) => {
-            console.error('[WorldbookOrganizer] character file import protect failed:', err);
-            showToast('error', `角色卡导入保护失败：${err?.message || err}`);
+        const worldbookImportProtector = createWorldbookImportProtector({
+            getSettings,
+            getWorldNames,
+            getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
+            trackImports: (fileNames, knownNames) => { if (importRulesEnabled()) worldbookImports.capture(fileNames, knownNames); },
+            saveWorldbook: (worldName, payload, opts) => saveWorldbookFromImport(worldName, payload, opts),
+            refreshWorldList: () => flushWorldInfoListRefresh(),
+            onAfterImport: async () => {
+                if (!_disabled) await recomputeAndRender({ save: true });
+            },
+            onPreferenceChange: updateImportProtectionPreference,
+            showToast,
         });
-        return;
-    }
-    void worldbookImportProtector.handleChange(event).catch((err) => {
-        console.error('[WorldbookOrganizer] worldbook import protect failed:', err);
-        showToast('error', `世界书导入保护失败：${err?.message || err}`);
-    });
-}
+        const characterImportBookProtector = createCharacterImportBookProtector({
+            getSettings,
+            getCharacters: getCharactersInMemory,
+            getWorldNames,
+            getBookOwners: (worldName, excludeAvatar) => getExistingBookOwnersForImport(worldName, excludeAvatar),
+            fetchFullCharacter: (avatar) => fetchFullCharacterOnDemand(avatar, { allowUnshallow: false }),
+            importEmbeddedBook: importEmbeddedWorldbookForCharacter,
+            refreshAfterSplit: async () => {
+                if (_disabled) return;
+                await flushWorldInfoListRefresh();
+                if (!_disabled) recomputeAndRender({ save: true });
+            },
+            onPreferenceChange: updateImportProtectionPreference,
+            showToast,
+        });
+        const characterFileImportProtector = createCharacterFileImportProtector({
+            getSettings,
+            getWorldNames,
+            getBookOwners: (worldName) => getExistingBookOwnersForImport(worldName),
+            ensureWorldbookSaved: ensureEmbeddedWorldbookSaved,
+            refreshAfterImport: async () => {
+                if (_disabled) return;
+                await flushWorldInfoListRefresh();
+                if (!_disabled) recomputeAndRender({ save: true });
+            },
+            onExplicitKeep: (charName) => characterImportBookProtector.suppressCharName(charName),
+            onPreferenceChange: updateImportProtectionPreference,
+            showToast,
+        });
 
+        characterImportBookProtector.seedBaselineIfEmpty(baseline);
+        return importProtectors = { world: worldbookImportProtector, characterBook: characterImportBookProtector, characterFile: characterFileImportProtector };
+    }).finally(() => { if (importProtectorPromise === pending) importProtectorPromise = null; });
+    importProtectorPromise = pending;
+    return pending;
+}
+const importInterceptor = createLazyImportInterceptor({
+    enabled: protectionEnabled,
+    load: loadImportProtectors,
+    peek: () => importProtectors,
+    runLoaded(api, event, kind) {
+        const { world: worldbookImportProtector, characterFile: characterFileImportProtector } = api;
+        const handleFailure = err => showToast('error', `导入保护失败：${err?.message || err}`);
+        if (kind === 'character') return characterFileImportProtector.handleInputChange(event).catch(handleFailure);
+        if (kind === 'drop') return characterFileImportProtector.handleDrop(event).catch(handleFailure);
+        return worldbookImportProtector.handleChange(event).catch(handleFailure);
+    },
+    track: files => {
+        if (importRulesEnabled()) worldbookImports.capture(files.map(file => file.name), getWorldNames());
+    },
+    report: err => showToast('error', `导入保护失败：${err?.message || err}`),
+});
+function captureWorldbookImport(event) {
+    const input = event?.target;
+    if (input?.type !== 'file') return;
+    if (input.id === 'world_import_file') importInterceptor.capture(event, 'world');
+    else if (input.id === 'character_import_file') importInterceptor.capture(event, 'character');
+}
 function captureCharacterFileDrop(event) {
-    void characterFileImportProtector.handleDrop(event).catch((err) => {
-        console.error('[WorldbookOrganizer] character drop import protect failed:', err);
-        showToast('error', `角色卡拖入保护失败：${err?.message || err}`);
-    });
+    if (!protectionEnabled() || event.target?.closest?.('.wbo-modal, [data-wbo-modal], input, textarea')) return;
+    const files = Array.from(event.dataTransfer?.files || []);
+    if (!files.some(file => /\.(png|json)$/i.test(file.name || '') || /^(image\/png|application\/json)$/i.test(file.type || ''))) return;
+    importInterceptor.capture(event, 'drop');
+}
+function noteNativeSelectionForManager(event) {
+    if (event.target?.id === 'world_info' || event.target?.id === 'world_editor_select') markManagerSelectionRevision();
+}
+function syncImportProtectionListeners({ preload = false } = {}) {
+    const enabled = protectionEnabled();
+    const capture = !_disabled && (enabled || importRulesEnabled());
+    if (capture !== importCaptureActive) {
+        importCaptureActive = capture;
+        if (capture) document.addEventListener('change', captureWorldbookImport, true);
+        else document.removeEventListener('change', captureWorldbookImport, true);
+    }
+    if (enabled) {
+        document.addEventListener('drop', captureCharacterFileDrop, true);
+        if (preload) void loadImportProtectors().catch(err => console.warn('[WBO] import protection preload:', err));
+    } else {
+        document.removeEventListener('drop', captureCharacterFileDrop, true);
+        if (importProtectors || importProtectorPromise) {
+            importProtectionGeneration++;
+            importInterceptor.invalidate();
+            importProtectors?.characterFile.dispose();
+            importProtectors?.characterBook.dispose();
+            importProtectors = null;
+            importProtectorPromise = null;
+        }
+    }
 }
 
 function applyNewBookImportRules(settings, worldNames, characters, charLore) {
@@ -579,6 +634,7 @@ function scheduleIdleAutoScanCatchUp(settings, characters) {
 function syncCrumbPersistence(settings) {
     try {
         setCrumbsPersistence(Boolean(String(settings?.diagnosticUploadUrl || '').trim()));
+        setDiagnosticCaptureEnabled(settings?.diagnosticMode === true);
     } catch { /* never break boot */ }
 }
 
@@ -642,7 +698,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     _classificationInputs = null;
     const settings = getSettings();
     const characters = getCharactersInMemory();
-    characterImportBookProtector.seedBaselineIfEmpty(characters);
+    importProtectors?.characterBook.seedBaselineIfEmpty(characters);
 
     // Update lazy-load cache purely from already-loaded in-memory characters
     const { cached, changed } = updateCachedCharBindings(settings.cachedCharBindings, characters, {
@@ -664,6 +720,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     }
     const charLore = getCharLoreEntries();
     const powerUser = getPowerUserSettings();
+    if (_initialized) syncImportProtectionListeners({ preload: true });
     const importedMovedCount = applyNewBookImportRules(settings, worldNames, characters, charLore);
     if (importedMovedCount > 0) save = true;
 
@@ -678,6 +735,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
 
     const personaMap = buildPersonaBindingIndex(powerUser);
 
+    markManagerRenderRevision();
     _classification = classifyWorldbooks({
         worldNames,
         bindingMap: _bindingMap,
@@ -973,8 +1031,6 @@ async function init() {
     if (_initialized || _disabled) return;
     _initialized = true;
     try {
-        characterFileImportProtector.reset();
-        characterImportBookProtector.reset();
         setNativeScrollEnabled(true);
         // 根治 iOS / TauriTavern 上「整页向上漂移」：聚焦前记位置，失焦后 50ms 复位宿主滚动
         _disposeScrollGuard?.();
@@ -1031,12 +1087,25 @@ async function init() {
             autoScanProgress: _autoScanProgress,
             settings: getSettings(),
             bindingMap: _bindingMap,
+            managerRenderRevision: getManagerRenderRevision(),
             classification: _classification || classifyWorldbooks({ worldNames: [], bindingMap: new Map(), settings: getSettings() }),
         }),
-        onMutation: async ({ save = true, modeOnly = false, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
+        onMutation: async ({ save = true, modeOnly = false, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false, foldOnly = false } = {}) => {
+            if (foldOnly) {
+                if (save) {
+                    clearTimeout(_deferredSaveTimer);
+                    _deferredSaveTimer = setTimeout(() => {
+                        _deferredSaveTimer = null;
+                        if (_initialized) saveSettings();
+                    }, 120);
+                }
+                return;
+            }
+            markManagerRenderRevision();
             peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
             if (typeof document !== 'undefined' && document.documentElement) {
-                document.documentElement.dataset.wboPillShape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+                const shape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+                if (document.documentElement.dataset.wboPillShape !== shape) document.documentElement.dataset.wboPillShape = shape;
             }
             if (modeOnly) {
                 if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);
@@ -1057,6 +1126,7 @@ async function init() {
                 if (save) saveSettings();
                 // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
                 syncCrumbPersistence(getSettings());
+                syncImportProtectionListeners({ preload: true });
                 // 设置里可能刚开关了第三方脚本的适配（AGENTS §26）：脚本树缓存要立刻作废。
                 invalidateScriptTreesCache();
                 if (quickActionsOnly) {
@@ -1095,17 +1165,18 @@ async function init() {
     await nativeEnhanceGate?.ready;
     if (_disabled) return;
     document.addEventListener('visibilitychange', handleScanVisibility);
-    document.addEventListener('change', captureWorldbookImport, true);
-    document.addEventListener('drop', captureCharacterFileDrop, true);
+    syncImportProtectionListeners({ preload: true });
 
     // The native enhancement gate owns native observers; main panel
     // keeps lightweight indicator events independently.
 
+    document.addEventListener('change', noteNativeSelectionForManager, true);
     // Listen to native select changes so checkboxes & active indicators stay in sync
     // WITHOUT full DOM innerHTML rebuilds (preserves scroll position & IME state!)
     const $ = globalThis.jQuery;
     if ($) {
         _domWorldInfoChangeHandler = (ev) => {
+            markManagerSelectionRevision();
             peekNativeFilterRuntime()?.notePrimaryGlobalChange(ev?.target);
             scheduleEmbeddedPanelIndicatorSync();
             // Active globals sit at the top of the editor picker, so invalidate its ordering.
@@ -1115,6 +1186,7 @@ async function init() {
             }
         };
         _domEditorChangeHandler = () => {
+            markManagerSelectionRevision();
             peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
             const sel = document.getElementById('world_editor_select');
             const selectedOpt = sel?.selectedOptions?.[0];
@@ -1135,7 +1207,7 @@ async function init() {
 
     const onCharOrWorldChanged = () => scheduleRefresh(700);
     const onCharStructureChanged = () => {
-        characterImportBookProtector.syncBaseline(getCharactersInMemory());
+        importProtectors?.characterBook.syncBaseline(getCharactersInMemory());
         onCharOrWorldChanged();
     };
     trackHostEvent(eventSource, et.CHARACTER_EDITED, onCharOrWorldChanged);
@@ -1144,11 +1216,11 @@ async function init() {
     trackHostEvent(eventSource, et.CHARACTER_DUPLICATED, onCharStructureChanged);
     trackHostEvent(eventSource, et.CHARACTER_IMPORTED, (importedArg) => {
         onCharOrWorldChanged();
-        void characterImportBookProtector.handleCharacterImported(importedArg);
+        if (protectionEnabled()) void loadImportProtectors().then(api => api?.characterBook.handleCharacterImported(importedArg)).catch(console.warn);
     });
     trackHostEvent(eventSource, et.CHARACTER_PAGE_LOADED, () => {
         onCharOrWorldChanged();
-        void characterImportBookProtector.handleCharacterListLoaded();
+        if (protectionEnabled()) void loadImportProtectors().then(api => api?.characterBook.handleCharacterListLoaded()).catch(console.warn);
     });
     trackHostEvent(eventSource, et.WORLDINFO_SETTINGS_UPDATED, () => {
         if (!isPureGlobalActivation()) scheduleRefresh(80);
@@ -1212,7 +1284,8 @@ async function init() {
 
     // Always rescan once APP_READY fires (in SillyTavern, `getCharacters()` finishes right before APP_READY!)
     if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.dataset.wboPillShape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+        const shape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+        if (document.documentElement.dataset.wboPillShape !== shape) document.documentElement.dataset.wboPillShape = shape;
     }
     trackHostEvent(eventSource, et.APP_READY, () => scheduleRefresh(120));
     trackHostEvent(eventSource, et.EXTENSION_SETTINGS_LOADED, () => scheduleRefresh(200));
@@ -1319,6 +1392,7 @@ export function onDisable() {
     clearFavoriteStoreMemoryCache();
     // 面包屑落盘 + 手机判定缓存失效监听随扩展一起关掉（AGENTS §12 / §21）。
     setCrumbsPersistence(false);
+    setDiagnosticCaptureEnabled(false);
     cleanupDownloadUrls();
     _disposeScrollGuard?.();
     _disposeScrollGuard = null;
@@ -1332,8 +1406,13 @@ export function onDisable() {
     globalThis.document?.removeEventListener?.('visibilitychange', handleScanVisibility);
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     globalThis.document?.removeEventListener?.('drop', captureCharacterFileDrop, true);
-    characterFileImportProtector.dispose();
-    characterImportBookProtector.dispose();
+    globalThis.document?.removeEventListener?.('change', noteNativeSelectionForManager, true);
+    importCaptureActive = false;
+    importProtectionGeneration++;
+    importInterceptor.invalidate();
+    importProtectors?.characterFile.dispose();
+    importProtectors?.characterBook.dispose();
+    importProtectors = importProtectorPromise = null;
     worldbookImports.clear();
     importsAwaitingCharacterScan.clear();
     if (_openPanelBridgeHandler && typeof window !== 'undefined') {

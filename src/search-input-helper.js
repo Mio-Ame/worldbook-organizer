@@ -2,7 +2,7 @@
  * Consumers own their render/query and pass the surface's AbortSignal.
  */
 export function bindDebouncedImeSearch(input, onCommit, {
-    delay = 80, signal, capture = false, intercept = false, onPending, onRevert,
+    delay = 80, signal, capture = false, intercept = false, onPending, onRevert, onRawInput,
 } = {}) {
     let generation = 0;
     let timer = null;
@@ -51,6 +51,7 @@ export function bindDebouncedImeSearch(input, onCommit, {
     }
     function changed(event) {
         if (intercept) event.stopImmediatePropagation();
+        onRawInput?.();
         if (composing || event.isComposing) return;
         queue();
     }
@@ -94,7 +95,8 @@ export function bindPickerImeSearch(input, onCommit, options = {}) {
     const binding = bindDebouncedImeSearch(input, value => {
         sync();
         onCommit(value);
-    }, options);
+    }, { ...options, onRawInput: sync, onPending: () => { sync(); options.onPending?.(); }, onRevert: () => { sync(); options.onRevert?.(); } });
+    sync();
     const down = event => event.preventDefault();
     const click = () => {
         if (binding.composing) return;

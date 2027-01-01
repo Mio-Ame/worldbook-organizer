@@ -30,10 +30,12 @@ import {
     resolveUniqueWorldbookName,
 } from './core.js';
 import { closePanelsThenOpenNative, setGlobalWorldActive } from './core/native-host-actions.js';
-import { openCharacterBindingModal } from './panel-binding.js';
 
 import { triggerBlobDownload } from './download-url.js';
-import { openWorldbookStitchModal } from './workbench-entry.js';
+import { openWorldbookStitchModal as openStitchWorkbench } from './workbench-entry.js';
+import { noteStitchWorkbenchOpened, bindManagerCloseHandle, openLazyPanel } from './core/runtime-handles.js';
+
+function openWorldbookStitchModal(...args) { noteStitchWorkbenchOpened(); return openStitchWorkbench(...args); }
 
 // The search, scan and shortcut panels call the same manager instance without importing its entry.
 export let openManagerModal;
@@ -56,6 +58,7 @@ export function bindManagerActions(actions) {
         _activePreviewControllers,
         getManagerSearchQuery,
     } = actions);
+    bindManagerCloseHandle(closeManagerModal);
 }
 
 export function createBookActions({
@@ -308,7 +311,10 @@ export function createBookActions({
                 break;
             case 'rename-alias': openAliasNoteModal(book); break;
             case 'move-group': openMoveGroupModal(book); break;
-            case 'bind-book-to-character': openCharacterBindingModal(book.realName); break;
+            case 'bind-book-to-character': {
+                await openLazyPanel(() => import('./panel-binding.js'), 'openCharacterBindingModal', book.realName);
+                break;
+            }
             case 'unbind-book-from-character': await unbindBookFromCharacters(book); break;
             case 'split-embedded-book': {
                 const owners = getSplitEmbeddedOwners(book);

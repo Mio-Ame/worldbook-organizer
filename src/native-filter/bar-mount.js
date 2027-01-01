@@ -1,3 +1,6 @@
+// Logical MutationObserver backed by the document's shared theme hub.
+import { createSharedThemeObserver } from '../core/theme-observer.js';
+const MutationObserver = createSharedThemeObserver;
 /**
  * 243-nodedrop: the host may put the real dropdown inside `.select2-container` and expose the
  * container as `select2.$dropdown[0]`. Always resolve to the element that owns `.select2-results`.

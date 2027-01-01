@@ -1048,6 +1048,7 @@ export function noteNativeDialogFollowUp(dialogEl, target) {
 
 /** 抽屉观察器的宿主与实例，供 `disposeDrawerWatcher()` 回收（AGENTS §21）。 */
 let _drawerWatcherTarget = null;
+let _drawerWatcherTimer = null;
 
 export function installDrawerWatcher() {
     if (typeof document === 'undefined') return;
@@ -1066,7 +1067,9 @@ export function installDrawerWatcher() {
         if (!closedFromOpen) return;
         // Observe only. Closing here killed the popover the user had just opened: the host drops
         // `openDrawer` for a moment on every trigger click.
-        setTimeout(() => {
+        clearTimeout(_drawerWatcherTimer);
+        _drawerWatcherTimer = setTimeout(() => {
+            _drawerWatcherTimer = null;
             if (drawer.classList.contains('openDrawer')) return;
             const orphan = document.querySelector('.gr-container-enhanced.open, #gr-global-dropdown-container.open');
             if (orphan) pushDiagTrace('drawer:popover-orphan=1');
@@ -1082,6 +1085,8 @@ export function installDrawerWatcher() {
  * 之前它只被创建、从不 disconnect：`onDisable` 之后仍挂着，且会让下一次 start 直接跳过安装。
  */
 export function disposeDrawerWatcher() {
+    clearTimeout(_drawerWatcherTimer);
+    _drawerWatcherTimer = null;
     const observer = _drawerWatcherTarget?._wboDrawerWatcher;
     if (observer) {
         try { observer.disconnect(); } catch { /* ignore */ }
@@ -1966,7 +1971,7 @@ export function buildConsistencyAudit(input = {}) {
     if (doc?.getElementById) {
         const hostReady = Boolean(doc.getElementById('WorldInfo') || doc.getElementById('WI_panel_pin_div'));
         if (hostReady) {
-            const mode = settings.nativeQuickActionsMode || 'merged';
+            const mode = settings.nativeQuickActionsMode || 'split';
             const expected = mode === 'off' ? [] : mode === 'merged' ? ['wbo-wi-merged-btn'] : [
                 ...(settings.showNativeComboBtn !== false ? ['wbo-wi-combo-btn'] : []),
                 ...(settings.showNativeExcludeBtn !== false ? ['wbo-wi-exclude-btn'] : []),

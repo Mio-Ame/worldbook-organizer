@@ -881,7 +881,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
     }
     if (!isGlobalPopover) {
         const select = document.getElementById('world_editor_select');
-        const currentOption = select ? [...select.options].find((item) => item.value === select.value) : null;
+        const currentOption = select ? (select.selectedOptions?.[0] ?? select.options?.[select.selectedIndex] ?? null) : null;
         const editedName = (currentOption?.dataset?.wboRealName || currentOption?.textContent || '').trim();
         // The book bound to the current chat character is what native ST pins above everything.
         // Read it straight from the host context first (the classification can lag or lack owners).
@@ -1336,18 +1336,18 @@ export function enhanceCustomDropdownPopover(containerEl) {
         }
         return names;
     };
-    const isGloballySelected = (realName) => {
+    const readGloballySelected = () => {
+        const names = new Set();
         try {
             for (const select of getGlobalSelectEls()) {
-                for (let i = 0; i < select.options.length; i += 1) {
-                    const item = select.options[i];
-                    if (item?.selected && (item.dataset?.wboRealName || item.textContent.trim()) === realName) return true;
+                for (const item of (select.selectedOptions ?? select.options)) {
+                    if (!item?.selected) continue;
+                    const name = (item.dataset?.wboRealName || item.textContent || '').trim();
+                    if (name) names.add(name);
                 }
             }
-            return false;
-        } catch {
-            return false;
-        }
+        } catch { /* detached host */ }
+        return names;
     };
     const pickEnhancedSearchRow = (realName) => {
         const select = searchSelectEl();
@@ -1524,8 +1524,9 @@ export function enhanceCustomDropdownPopover(containerEl) {
             const head = matches.length > shown.length
                 ? '搜索匹配到的世界书 (' + matches.length + '，显示前 ' + shown.length + ')'
                 : '搜索匹配到的世界书 (' + matches.length + ')';
+            const selectedNames = isGlobalPopover ? readGloballySelected() : new Set();
             const rowsHtml = shown.map((meta) => {
-                const on = isGlobalPopover && isGloballySelected(meta.realName);
+                const on = isGlobalPopover && selectedNames.has(meta.realName);
                 return [
                     '<button type="button" class="wbo-esp-row' + (on ? ' is-on' : '') + '" data-wbo-esp="' + escHtml(meta.realName) + '">',
                     '    <span class="wbo-esp-main">',

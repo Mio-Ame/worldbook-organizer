@@ -388,7 +388,13 @@ function resolveEnhancedRowMeta(row) {
     const select = document.getElementById('world_editor_select');
     if (select) {
         const value = row.dataset?.value;
-        let option = value !== undefined ? [...select.options].find((item) => item.value === value) : null;
+        let option = value !== undefined && select.value === value
+            ? (select.selectedOptions?.[0] ?? select.options?.[select.selectedIndex]) : null;
+        if (!option && value !== undefined) {
+            // A dropdown row can represent an unselected option. Preserve
+            // full-universe lookup for that case without allocating an array.
+            for (const item of select.options || []) { if (item.value === value) { option = item; break; } }
+        }
         if (!option) {
             const index = Number(row.dataset?.index);
             if (Number.isInteger(index) && index >= 0) option = select.options[index] || null;

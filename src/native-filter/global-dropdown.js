@@ -19,7 +19,7 @@ import {
     getCurrentCharacterAvatar,
     getPowerUserSettings,
 } from '../host.js';
-import { pushCrumb } from '../core/crumbs.js';
+import { recordDiagnosticCrumb as pushCrumb } from '../core/diag-proxy.js';
 import { enforceSelect2GroupOrder } from './dropdown-order.js';
 import { pushDiagTrace, recordStickyProbe } from './diagnostics.js';
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
@@ -280,7 +280,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const readMountedNames = () => {
         if (isPrimaryGlobal) return getActiveGlobalWorldSet();
         const names = new Set();
-        for (const option of globalSel.querySelectorAll('option')) {
+        for (const option of (globalSel.selectedOptions ?? globalSel.querySelectorAll('option'))) {
             if (!option.selected) continue;
             const name = (option.dataset?.wboRealName || option.textContent || '').trim();
             if (name) names.add(name);

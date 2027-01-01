@@ -1,3 +1,5 @@
+import { markManagerRenderRevision } from './core/runtime-handles.js';
+import { createSharedThemeObserver } from './core/theme-observer.js';
 /**
  * Worldbook Organizer — Native SillyTavern / TauriTavern selector filter & display layer.
  *
@@ -363,6 +365,7 @@ export function toggleWorldPinFromNative(worldName, { source = '' } = {}) {
     if (_latestClassification?.byName) {
         const meta = _latestClassification.byName.get(clean);
         if (meta) meta.isPinned = isPinnedNow;
+        markManagerRenderRevision();
         const pinnedBooks = [];
         for (const m of _latestClassification.byName.values()) {
             if (m.isPinned) pinnedBooks.push(m);
@@ -1586,7 +1589,8 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const prevValue = selectEl.value;
     const prevSelectedOpt =
         selectEl.selectedOptions?.[0] ||
-        Array.from(selectEl.options || []).find((o) => o.selected || (prevValue !== '' && o.value === prevValue));
+        (selectEl.selectedOptions?.[0] ?? (selectEl.selectedIndex >= 0 ? selectEl.options?.[selectEl.selectedIndex] : null) ??
+            (prevValue !== '' ? Array.from(selectEl.options || []).find(o => o.value === prevValue) : null));
     const prevSelectedName =
         prevSelectedOpt && prevSelectedOpt.value !== '' ? (prevSelectedOpt.textContent || '').trim() : '';
 
@@ -2148,6 +2152,7 @@ export function setNativeFilterContext(classification, settings, { enabled = isN
     setLatestClassification(classification);
     setLatestSettings(settings);
     nativeEnhancementAllowed = enabled;
+    refreshNativeDiagnosticListeners?.();
 }
 
 function nativeEnhancementEnabled(settings = _latestSettings) {
@@ -2157,6 +2162,7 @@ function nativeEnhancementEnabled(settings = _latestSettings) {
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan, deferClosedEditor = false } = {}) {
     setLatestClassification(classification);
     setLatestSettings(settings);
+    refreshNativeDiagnosticListeners?.();
     if (!nativeEnhancementEnabled(settings)) return;
     document.documentElement?.setAttribute('data-wbo-native-enhance', '1');
     syncForeignBookJump(_lifecycle?.signal, settings);
@@ -2803,6 +2809,8 @@ function syncEditorBeforeOpen(scan = {}) {
  * @type {AbortController | null}
  */
 let _lifecycle = null;
+let refreshNativeDiagnosticListeners = null;
+let diagnosticLifecycle = null;
 
 // Third-party enhanced dropdown popover adapter extracted to ./native-filter/enhanced-popover.js
 
@@ -2925,18 +2933,17 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         globalThis.window.wboAuditConsistency = () => buildConsistencyAuditSnapshot();
         // D0 (v2.35.236): per-open-dropdown structure only; no names.
         globalThis.window.wboAuditDropdowns = () => auditOpenDropdowns();
-        installDrawerWatcher();
-        installErrorCapture({ signal });
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
             if (isDiagnosticSnapshotEnabled()) {
+                refreshNativeDiagnosticListeners?.();
                 pushDiagUi('down', event.target instanceof Element ? event.target : null);
                 // Arm the pointer sequence of this gesture. The tail listeners (pointerup / click) are
                 // created here — on the first real press inside a worldbook area — and never at boot.
                 noteNativeGestureDown(event);
                 // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
                 noteRenderTakeoverSample();
-            }
+            } else if (diagnosticLifecycle) refreshNativeDiagnosticListeners?.();
             // Some host selectors open and replace their pressed node before a click can occur.
             if (event.button === 0 && event.isPrimary !== false) {
                 noteForeignBookJumpPress(event.target);
@@ -2946,7 +2953,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         };
         const logKey = (event) => {
             const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
-            pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
+            if (diagnosticLifecycle) pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
             if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) watchForeignDropdownOpen(event);
         };
         const onForeignMouseDown = (event) => {
@@ -2994,7 +3001,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 // confirm). That click is outside the entry area, so it gets its own follow-up window
                 // instead of being dropped — otherwise "确定之后到底删没删" stays unanswerable.
                 const dialog = dialogOf(target);
-                if (dialog) noteNativeDialogFollowUp(dialog, target);
+                if (dialog && diagnosticLifecycle) noteNativeDialogFollowUp(dialog, target);
                 // Never assume where the entry rows live: ST versions differ (drawer `#WorldInfo`,
                 // list `#world_popup_entries_list`, editor `#world_popup`). Cover all of them.
                 const host = target?.closest(NATIVE_WB_AREA_SELECTOR);
@@ -3014,12 +3021,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     || /(copy|move|transfer|duplicate|trash|delete)/i.test(cls)
                     || /复制|转移|删除|移动/.test(`${label} ${button?.getAttribute?.('title') || ''}`);
                 if (!looksLikeEntryAction) {
-                    noteUnresolvedRowClick(target, gesture);
+                    if (diagnosticLifecycle) noteUnresolvedRowClick(target, gesture);
                     return;
                 }
                 // Our capture listener runs BEFORE the host's handler: make sure the row still tells
                 // the host which entry and which book it belongs to (stale attributes = silent bail).
                 const attrsRepaired = repairNativeRowActionAttrs();
+                if (!diagnosticLifecycle) return;
+                const diagSignal = diagnosticLifecycle.signal;
                 pushDiagTrace(`native-entry:click,cls=${cls},label=${label},host=${host.id || String(host.className || '').slice(0, 16)}`
                     + (attrsRepaired > 0 ? `,attrs=${attrsRepaired}` : ''));
                 // Outcome: did the action actually change anything? 复制/转移 must change a row count.
@@ -3200,7 +3209,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                         try { listObserver?.disconnect(); } catch { /* ignore */ }
                     }
                 }, 1000);
-                signal.addEventListener('abort', cancelProbe, { once: true });
+                diagSignal.addEventListener('abort', cancelProbe, { once: true });
                 if (typeof settleTimer?.unref === 'function') settleTimer.unref();
             }, { capture: true, signal });
             const popupWatcher = new MutationObserver(() => {
@@ -3258,11 +3267,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             /** @type {MutationObserver | null} */
             let listObserver = null;
             const ensureListObserver = () => {
-                if (listObserver) return;
+                refreshNativeDiagnosticListeners?.();
+                if (!diagnosticLifecycle || listObserver) return;
                 const list = document.getElementById('world_popup_entries_list');
                 if (!list) return;
                 listObserver = new MutationObserver(throttledSnapshot);
                 listObserver.observe(list, { childList: true, subtree: true });
+                diagnosticLifecycle?.signal.addEventListener('abort', () => { listObserver?.disconnect(); listObserver = null; }, { once: true });
             };
             // WHY: Reset guard and disconnect popupWatcher/listObserver when lifecycle aborts so
             // disable -> re-enable restores native entry action handling and leaks zero observers.
@@ -3273,45 +3284,67 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             }, { once: true });
         }
         document.addEventListener('keydown', logKey, { capture: true, signal });
-        // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
-        // report can only be proven with composition + blur counters.
-        let composing = false;
-        document.addEventListener('compositionstart', (event) => {
-            composing = true;
-            _diag.ime.compositionStart += 1;
-            pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
-        }, { capture: true, signal });
-        document.addEventListener('compositionend', (event) => {
-            composing = false;
-            _diag.ime.compositionEnd += 1;
-            pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
-        }, { capture: true, signal });
-        document.addEventListener('focusin', (event) => {
-            const target = event.target;
-            if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
-                _diag.ime.focus += 1;
+        refreshNativeDiagnosticListeners = () => {
+            const enabled = isDiagnosticSnapshotEnabled();
+            if (!enabled) {
+                if (diagnosticLifecycle) {
+                    diagnosticLifecycle.abort();
+                    diagnosticLifecycle = null;
+                    disposeDrawerWatcher();
+                    disposeGestureTailRecorders();
+                    clearDiagTraces();
+                    for (const key of ['ui', 'errors', 'nativeActions', 'nativeGestures', 'nativeUnresolved', 'nativeSnapshots', 'pickerGestures', 'trace', 'highlights']) {
+                        if (Array.isArray(_diag[key])) _diag[key].length = 0;
+                    }
+                }
+                return;
             }
-        }, { capture: true, signal });
-        document.addEventListener('focusout', (event) => {
-            const target = event.target;
-            if (!(target instanceof Element)) return;
-            if (!target.closest('.gr-search-input, .gr-search-box')) return;
-            _diag.ime.blur += 1;
-            if (composing) _diag.ime.blurDuringComposition += 1;
-            pushDiagUi('search-blur', target);
-        }, { capture: true, signal });
-        globalThis.window.addEventListener?.('error', (event) => {
-            const message = String(event?.message || event?.error?.message || 'error');
-            _diag.errors.push(sanitizeDiagText(message));
-            if (_diag.errors.length > 6) _diag.errors.shift();
-        }, { signal });
-        // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
-        globalThis.window.addEventListener?.('unhandledrejection', (event) => {
-            const reason = event?.reason;
-            const message = String(reason?.message || reason || 'unhandled-rejection');
-            _diag.errors.push('promise: ' + sanitizeDiagText(message));
-            if (_diag.errors.length > 6) _diag.errors.shift();
-        }, { signal });
+            if (diagnosticLifecycle || signal.aborted) return;
+            diagnosticLifecycle = new AbortController();
+            const diagnosticSignal = diagnosticLifecycle.signal;
+            installDrawerWatcher();
+            installErrorCapture({ signal: diagnosticSignal });
+            // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
+            // report can only be proven with composition + blur counters.
+            let composing = false;
+            document.addEventListener('compositionstart', (event) => {
+                composing = true;
+                _diag.ime.compositionStart += 1;
+                pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
+            }, { capture: true, signal: diagnosticSignal });
+            document.addEventListener('compositionend', (event) => {
+                composing = false;
+                _diag.ime.compositionEnd += 1;
+                pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
+            }, { capture: true, signal: diagnosticSignal });
+            document.addEventListener('focusin', (event) => {
+                const target = event.target;
+                if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
+                    _diag.ime.focus += 1;
+                }
+            }, { capture: true, signal: diagnosticSignal });
+            document.addEventListener('focusout', (event) => {
+                const target = event.target;
+                if (!(target instanceof Element)) return;
+                if (!target.closest('.gr-search-input, .gr-search-box')) return;
+                _diag.ime.blur += 1;
+                if (composing) _diag.ime.blurDuringComposition += 1;
+                pushDiagUi('search-blur', target);
+            }, { capture: true, signal: diagnosticSignal });
+            globalThis.window.addEventListener?.('error', (event) => {
+                const message = String(event?.message || event?.error?.message || 'error');
+                _diag.errors.push(sanitizeDiagText(message));
+                if (_diag.errors.length > 6) _diag.errors.shift();
+            }, { signal: diagnosticSignal });
+            // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
+            globalThis.window.addEventListener?.('unhandledrejection', (event) => {
+                const reason = event?.reason;
+                const message = String(reason?.message || reason || 'unhandled-rejection');
+                _diag.errors.push('promise: ' + sanitizeDiagText(message));
+                if (_diag.errors.length > 6) _diag.errors.shift();
+            }, { signal: diagnosticSignal });
+        };
+        refreshNativeDiagnosticListeners();
         globalThis.window.wboTitleReport = () => {
             const cls = _latestClassification;
             if (!cls) return { error: 'no classification yet' };
@@ -3688,7 +3721,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     };
     const worldInfoDrawer = document.getElementById('WorldInfo');
     const drawerMutationActions = [];
-    const rawThemeObs = new MutationObserver(records => {
+    const rawThemeObs = createSharedThemeObserver(records => {
         handleEnhancedStyleRemoval(records);
         if (records.some(record => record.target === worldInfoDrawer && record.type === 'attributes'
             && (record.attributeName === 'class' || record.attributeName === 'hidden'))) {
@@ -4228,6 +4261,9 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
     resetPrimarySession();
     // ① 一次性作废本生命周期的所有 document / window 监听（AGENTS §21）。
     //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
+    try { diagnosticLifecycle?.abort(); } catch { /* ignore */ }
+    diagnosticLifecycle = null;
+    refreshNativeDiagnosticListeners = null;
     try { _lifecycle?.abort(); } catch { /* ignore */ }
     _lifecycle = null;
     cancelPendingSurfaceRefresh();

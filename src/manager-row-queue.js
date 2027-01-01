@@ -49,17 +49,21 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
 
     function expandGroup(id, books, body, context, renderRows, options) {
         cancelGroup(id);
+        const parent = options?.parent || body.parentElement;
         const live = () => body.isConnected && body.closest('.wbo-group')?.getAttribute('data-group-id') === id;
-        if (!live()) return;
+        if (!parent?.isConnected || (body.isConnected ? !live() : parent.getAttribute('data-group-id') !== id)) return;
         const child = createManagerRowQueue({ firstRows, chunkSize, runtime });
         expansions.set(id, child);
         const first = child.partition(id, books, context);
-        const html = renderRows(first, context);
-        if (!live() || expansions.get(id) !== child) return;
+        const html = renderRows(first, context, options?.snapshot?.());
+        if (!parent.isConnected || expansions.get(id) !== child) return;
         body.innerHTML = html;
-        if (!child.has(id)) return;
-        body.setAttribute('data-wbo-defer-group', id);
-        body.classList.add('wbo-group-body-deferred');
+        if (child.has(id)) {
+            body.setAttribute('data-wbo-defer-group', id);
+            body.classList.add('wbo-group-body-deferred');
+        }
+        if (!body.isConnected) parent.appendChild(body);
+        if (!live() || !child.has(id)) return;
         child.schedule(body.parentElement, renderRows, () => live() && expansions.get(id) === child, options);
     }
 
@@ -91,7 +95,7 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
         return books.slice(0, count);
     }
 
-    function schedule(list, renderRows, valid = () => true, { scrollHost = list, complete = false } = {}) {
+    function schedule(list, renderRows, valid = () => true, { scrollHost = list, complete = false, snapshot } = {}) {
         if (!pending.size) return;
         const token = generation;
         let collected = false;
@@ -138,6 +142,7 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
                 }
                 collected = true;
             }
+            const frameSnapshot = snapshot?.();
             let budget = perFrameLimit;
             for (const [id, spec] of pending) {
                 if (budget <= 0) break;
@@ -150,7 +155,7 @@ export function createManagerRowQueue({ firstRows = 8, chunkSize = 30, runtime =
                 const limit = complete || spec.resume ? Infinity : softLimit;
                 const batch = spec.books.slice(spec.offset, Math.min(limit, spec.offset + budget));
                 if (batch.length > 0) {
-                    const html = renderRows(batch, spec.context);
+                    const html = renderRows(batch, spec.context, frameSnapshot);
                     if (!valid() || body.isConnected === false || pending.get(id) !== spec) continue;
                     body.insertAdjacentHTML('beforeend', html);
                     spec.offset += batch.length;
