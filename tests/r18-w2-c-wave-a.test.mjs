@@ -24,3 +24,11 @@ test('native normal and sticky disclosures keep separate title and count nodes',
     assert.ok(code.includes("!stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > .weg-native-group-count')"));
     assert.equal(code.split("!heading.querySelector('.weg-native-group-disclosure > .weg-native-group-count')").length - 1, 2);
 });
+
+test('the global picker profiler starts and ends hydration timing in the ordinary view', () => {
+    const code = source('native-filter/global-dropdown.js');
+    const start = 'const visible = decorateVisibleRows(visualRows, true);';
+    assert.equal(code.split(start).length - 1, 1);
+    assert.ok(code.indexOf(start) > code.indexOf('const reuse = selection?.fold'));
+    assert.ok(code.indexOf(start) < code.indexOf('// Host-rendered search rows'));
+});

@@ -952,8 +952,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                     return keep;
                 });
                 _lastGlobalSearchSig = view.synthetic ? 'aggregate' : '';
-                const visible = decorateVisibleRows(visualRows, true);
-                applyDesktopResultsFit(resultsList, null, null, visible);
+                // WHY: keep the ordinary view's hydration timing marker unique to its own scope.
+                const drilldownRows = decorateVisibleRows(visualRows, true);
+                applyDesktopResultsFit(resultsList, null, null, drilldownRows);
             }
             observer.takeRecords();
             return;
