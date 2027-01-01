@@ -1004,3 +1004,23 @@
     --weg-native-sw-off: color-mix(in srgb, currentColor 34%, #5c626c);
     --weg-native-sw-on: var(--wbo-sw-track-on, color-mix(in srgb, var(--SmartThemeQuoteColor, #4a5568) 62%, #1c1e22)));
 }
+
+/* R21: isolate only ordinary rows, not sticky group headers or live editors. */
+@supports (content-visibility: auto) {
+    .weg-modal .weg-entry-row:not(.is-expanded) {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 40px;
+    }
+}
+.weg-modal .weg-entry-row.is-expanded {
+    content-visibility: visible;
+    contain-intrinsic-size: auto;
+}
+/* WKWebView must paint every mounted row: its auto containment can white-screen. */
+@supports (-webkit-touch-callout: none) {
+    .weg-modal .weg-entry-row:not(.is-expanded),
+    .weg-modal .weg-entry-row.is-expanded {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+    }
+}

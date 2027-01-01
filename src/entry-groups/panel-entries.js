@@ -7,6 +7,7 @@ import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
+import { createModalFoldQueue, createDeferredGroupFoldStore, createListAnchor, createEntryGroupFoldRenderer } from '../worldbook-picker-list.js';
 import { scrollContentToItem } from '../content-scroll.js';
 import { recordFoldTraceBranch } from '../diag-trace.js';
 import {
@@ -80,7 +81,7 @@ export function createEntryView(panel, {
     entryDisplayLabel,
     esc,
     flushPendingDatabaseRefresh,
-    getBookConfigMutable,
+    getBookConfigMutable: readBookConfigMutable,
     getDatabaseActionableSummaries,
     getDatabaseGroupingView,
     getDirtyEditorUids,
@@ -101,6 +102,33 @@ export function createEntryView(panel, {
     loadEntryForEdit = loadWorldbookEntryForEditUncached,
     mountAccordionForm = null,
 }) {
+    const foldQueue = createModalFoldQueue({ batchSize: 48 });
+    let databaseDisplay = { total: 0, shown: 0 };
+    const { read: getBookConfigMutable, enqueue: deferFoldSave } = createDeferredGroupFoldStore({
+        readSettings: getSettings, readConfig: readBookConfigMutable, writeConfig: rememberCollapse,
+        getOwner: () => panel.callbacks, ungroupedId: SPECIAL_GROUP_UNGROUPED,
+        onError: error => showToast('warning', error?.message || '折叠状态保存失败'),
+    });
+    const { capture: captureFoldAnchor, restore: restoreFoldAnchor } = createListAnchor({
+        rowAttribute: 'data-weg-entry-item', headerAttribute: 'data-weg-group-header', escapeId: cssEsc,
+    });
+    const { updateFoldLoadMore, discardFoldBody, expandFoldBody } = createEntryGroupFoldRenderer({
+        panel, getSections: () => panel.navigationSections, getDatabaseDisplay: () => databaseDisplay, step: INCREMENTAL_RENDER_STEP,
+        foldQueue, openEditors: _openEditors, mountedEditorEls: _mountedEditorEls, renderEntryItemHtml,
+        restoreMountedEditors, captureFoldAnchor, restoreFoldAnchor,
+    });
+    function applyFoldCard(card, section, collapsed, config, requested, immediate) {
+        const heading = card?.querySelector('[data-weg-group-header]');
+        if (!card || !heading) return false;
+        section.effectiveCollapsed = collapsed;
+        heading.setAttribute('aria-expanded', String(!collapsed));
+        card.classList.toggle('is-collapsed', collapsed);
+        if (collapsed) discardFoldBody(card, section);
+        else expandFoldBody(card, section, config, requested, immediate);
+        const chev = heading.querySelector('.weg-chevron');
+        if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
+        return true;
+    }
     function measureGroupNavigation() {
         if (!panel.isOpen) return;
         const nav = document.getElementById('weg-group-navigation');
@@ -112,7 +140,8 @@ export function createEntryView(panel, {
         const singleRowWidth = items.reduce((width, item) => width + item.getBoundingClientRect().width, 0)
             + Math.max(0, items.length - 1) * gap;
         const style = getComputedStyle(nav);
-        const available = nav.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const prefixWidth = nav.querySelector('.weg-group-nav-prefix')?.getBoundingClientRect().width || 0;
+        const available = nav.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (prefixWidth > 0 ? prefixWidth + (parseFloat(style.columnGap) || 0) : 0);
         const overflowing = singleRowWidth > available + 1;
         button.hidden = !overflowing;
         if (!overflowing) nav.classList.remove('is-expanded');
@@ -122,16 +151,16 @@ export function createEntryView(panel, {
         button.title = expanded ? '收起分组导航' : '展开所有分组';
         syncGroupChevronIcon(button, expanded);
     }
-
     function renderGroupNavigation(sections) {
-        panel.navigationSections = sections.filter((section) => section.visibleEntries.length > 0);
+        panel.navigationSections = sections;
+        const visibleNavigation = sections.filter(section => section.visibleEntries.length > 0);
         const nav = document.getElementById('weg-group-navigation');
         if (!nav) return;
-        nav.hidden = panel.navigationSections.length < 2;
-        if (!panel.navigationSections.some(({ id }) => id === panel.navigationGroupId)) panel.navigationGroupId = '';
+        nav.hidden = visibleNavigation.length < 2;
+        if (!visibleNavigation.some(({ id }) => id === panel.navigationGroupId)) panel.navigationGroupId = '';
         const list = nav.querySelector('#weg-group-nav-list');
         const scrollLeft = list.scrollLeft;
-        list.innerHTML = panel.navigationSections.map(({ id, name }) => `<button type="button" class="weg-group-nav-pill" data-weg-group-nav="${esc(id)}" aria-controls="weg-body" ${id === panel.navigationGroupId ? 'aria-current="true"' : ''} title="${esc(name)}">${esc(name)}</button>`).join('');
+        list.innerHTML = visibleNavigation.map(({ id, name }) => `<button type="button" class="weg-group-nav-pill" data-weg-group-nav="${esc(id)}" aria-controls="weg-body" ${id === panel.navigationGroupId ? 'aria-current="true"' : ''} title="${esc(name)}">${esc(name)}</button>`).join('');
         list.scrollLeft = scrollLeft;
         measureGroupNavigation();
         const current = list.querySelector('[aria-current="true"]');
@@ -142,7 +171,6 @@ export function createEntryView(panel, {
             if (delta) list.scrollLeft += delta;
         }
     }
-
     function navigateToGroup(groupId) {
         const target = panel.navigationSections.find(({ id }) => id === groupId);
         if (!target || !panel.currentBook) return;
@@ -157,7 +185,7 @@ export function createEntryView(panel, {
                 if (!group) return;
                 group.collapsed = false;
             }
-            if (target.effectiveCollapsed) rememberCollapse(settings, panel.currentBook, bookCfg);
+            if (target.effectiveCollapsed) deferFoldSave(panel.currentBook, [[groupId, false]]);
         }
         // Include only the destination's first batch, not every preceding group.
         panel.navigationGroupId = groupId;
@@ -167,7 +195,6 @@ export function createEntryView(panel, {
         const card = body?.querySelector(`[data-weg-group-card="${cssEsc(groupId)}"]`);
         if (body && card) scrollContentToItem(body, card, { align: 'start', margin: parseFloat(getComputedStyle(body).paddingTop) || 0 });
     }
-
     function restoreMountedEditors(bodyEl, partial = false) {
         // Re-attach live accordion editor DOM nodes or rehydrate dirty drafts for re-expanded groups & deleted-entry cards
         for (const [uid, state] of [..._openEditors.entries()]) {
@@ -177,7 +204,7 @@ export function createEntryView(panel, {
                 if (row instanceof HTMLElement) row.classList.add('is-expanded');
                 if (_mountedEditorEls.has(uid)) {
                     const existingPanel = _mountedEditorEls.get(uid);
-                    slot.appendChild(existingPanel);
+                    if (existingPanel.parentElement !== slot) slot.appendChild(existingPanel);
                     syncAccordionPanelPreferences(existingPanel);
                     updateAccordionPanelChrome(existingPanel, state);
                 } else {
@@ -217,7 +244,6 @@ export function createEntryView(panel, {
             }
         }
     }
-
     function syncCollapseAll(backdrop, collapseTargets) {
         const collapseAllBtn = backdrop.querySelector('#weg-collapse-all');
         if (collapseAllBtn instanceof HTMLButtonElement) {
@@ -228,127 +254,88 @@ export function createEntryView(panel, {
             collapseAllBtn.onclick = () => toggleCollapseAllGroups(collapseTargets.map(({ id }) => id), !allCollapsed);
         }
     }
-
     function toggleGroupCollapse(groupId, heading) {
         const stateBefore = heading?.getAttribute?.('aria-expanded') === 'false' ? 'collapsed' : 'expanded';
-        if (!panel.currentBook) {
-            recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-book', targetEl: heading, stateBefore });
-            return;
-        }
+        if (!panel.currentBook) return recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-book', targetEl: heading, stateBefore });
         const settings = getSettings();
         const bookCfg = getBookConfigMutable(settings, panel.currentBook);
         const filtering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
-        let collapsed = false;
-
+        let collapsed;
         if (filtering) {
-            if (!_filteredCollapsed.has(groupId)) _filteredCollapsed.add(groupId);
-            else _filteredCollapsed.delete(groupId);
-            collapsed = _filteredCollapsed.has(groupId);
+            collapsed = !_filteredCollapsed.has(groupId);
+            if (collapsed) _filteredCollapsed.add(groupId); else _filteredCollapsed.delete(groupId);
         } else if (groupId === SPECIAL_GROUP_UNGROUPED) {
-            if (!bookCfg.groups.length) {
-                recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-groups', targetEl: heading, stateBefore });
-                return;
-            }
-            bookCfg.ungroupedCollapsed = !bookCfg.ungroupedCollapsed;
-            collapsed = bookCfg.ungroupedCollapsed;
+            if (!bookCfg.groups.length) return recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:no-groups', targetEl: heading, stateBefore });
+            collapsed = bookCfg.ungroupedCollapsed = !bookCfg.ungroupedCollapsed;
         } else {
-            const grp = bookCfg.groups.find((g) => g.id === groupId);
-            if (!grp) {
-                recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:group-missing', targetEl: heading, stateBefore });
-                return;
-            }
-            grp.collapsed = !grp.collapsed;
-            collapsed = grp.collapsed;
+            const group = bookCfg.groups.find(g => g.id === groupId);
+            if (!group) return recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: 'short-circuit:group-missing', targetEl: heading, stateBefore });
+            collapsed = group.collapsed = !group.collapsed;
         }
-        if (!filtering) rememberCollapse(settings, panel.currentBook, bookCfg);
         const card = heading?.closest('.weg-group-card');
-        if (card instanceof HTMLElement) {
-            const section = panel.navigationSections.find(sec => sec.id === groupId);
-            const scroller = card.closest('#weg-body');
-            const foldScroll = scroller?.scrollTop;
-            const foldTop = heading.getBoundingClientRect().top;
-            if (section) section.effectiveCollapsed = collapsed;
-            heading.setAttribute('aria-expanded', String(!collapsed));
-            const backdrop = document.getElementById(MODAL_BACKDROP_ID);
-            if (backdrop) syncCollapseAll(backdrop, panel.navigationSections.filter(sec => sec.canCollapse));
-            // An unavailable section (e.g. a database card) retains the navigation fallback.
-            if (!collapsed && section && !card.querySelector('.weg-entry-list, .weg-group-empty')) {
-                if (section.visibleEntries.length === 0) {
-                    const emptyEl = document.createElement('div');
-                    emptyEl.className = 'weg-group-empty';
-                    emptyEl.textContent = '暂无条目，可通过「多选」或条目菜单移入';
-                    card.appendChild(emptyEl);
-                } else {
-                    const list = document.createElement('div');
-                    list.className = 'weg-entry-list';
-                    const pinned = new Set(bookCfg.pinnedEntryUids || []);
-                    list.innerHTML = section.visibleEntries.map(entry => renderEntryItemHtml(entry, pinned.has(entry.uid))).join('');
-                    card.appendChild(list);
-                    restoreMountedEditors(list, true);
-                }
-                card.querySelector('.weg-badge-dirty')?.remove();
-            }
-            if (!collapsed && card.querySelectorAll('.weg-entry-list, .weg-group-empty').length === 0) {
-                recordFoldTraceBranch('entry-groups', {
-                    kind: 'group-collapse',
-                    branch: 'applied:expand-rerender',
-                    targetEl: heading,
-                    stateBefore,
-                });
-            }
+        const section = panel.navigationSections.find(sec => sec.id === groupId);
+        const body = card?.closest('#weg-body');
+        const anchor = captureFoldAnchor(body, heading);
+        if (section && card instanceof HTMLElement) {
+            applyFoldCard(card, section, collapsed, bookCfg);
+            if (!filtering) deferFoldSave(panel.currentBook, [[groupId, collapsed]]);
+            // Only a missing/unavailable card may use the historical fallback.
             const bodies = card.querySelectorAll('.weg-entry-list, .weg-group-empty');
             if (!collapsed && bodies.length === 0) {
                 panel.navigationGroupId = groupId;
                 renderBodyAndFooterOnly();
                 return;
             }
-            card.classList.toggle('is-collapsed', collapsed);
-            bodies.forEach((list) => {
-                if (list instanceof HTMLElement) list.hidden = collapsed;
-            });
-            // WHY: shrinking the card releases its sticky heading. Keep the tapped title at the same viewport offset.
-            if (scroller) {
-                if (collapsed) {
-                    const displacement = heading.getBoundingClientRect().top - foldTop;
-                    if (displacement) scroller.scrollTop += displacement;
-                } else scroller.scrollTop = foldScroll;
-            }
-            const chev = card.querySelector('[data-weg-group-header] .weg-chevron');
-            if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
-            recordFoldTraceBranch('entry-groups', {
-                kind: 'group-collapse',
-                branch: collapsed ? 'applied:collapse' : 'applied:expand',
-                targetEl: heading,
-                stateBefore,
-            });
+            restoreFoldAnchor(body, anchor);
+            updateFoldLoadMore(body);
+            const backdrop = document.getElementById(MODAL_BACKDROP_ID);
+            if (backdrop) syncCollapseAll(backdrop, panel.navigationSections.filter(sec => sec.canCollapse));
         } else {
-            renderBodyAndFooterOnly();
-            recordFoldTraceBranch('entry-groups', {
-                kind: 'group-collapse',
-                branch: collapsed ? 'applied:collapse-rerender' : 'applied:expand-rerender',
-                targetEl: heading,
-                stateBefore,
-            });
-        }
-    }
-
-    function toggleCollapseAllGroups(groupIds, collapsed) {
-        if (!panel.currentBook || !groupIds.length) return;
-        if (panel.searchQuery.trim() || panel.statusFilter !== 'all') {
-            _filteredCollapsed.clear();
-            if (collapsed) for (const id of groupIds) _filteredCollapsed.add(id);
+            // An external/full refresh may have removed this card.
+            if (!filtering) deferFoldSave(panel.currentBook, [[groupId, collapsed]]);
             renderBodyAndFooterOnly();
             return;
         }
+        recordFoldTraceBranch('entry-groups', { kind: 'group-collapse', branch: collapsed ? 'applied:collapse' : 'applied:expand', targetEl: heading, stateBefore });
+    }
+    function toggleCollapseAllGroups(groupIds, collapsed) {
+        if (!panel.currentBook || !groupIds.length) return;
         const settings = getSettings();
         const bookCfg = getBookConfigMutable(settings, panel.currentBook);
+        const filtering = Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all';
         const targets = new Set(groupIds);
-        for (const group of bookCfg.groups) if (targets.has(group.id)) group.collapsed = collapsed;
-        if (targets.has(SPECIAL_GROUP_UNGROUPED)) bookCfg.ungroupedCollapsed = collapsed;
-        rememberCollapse(settings, panel.currentBook, bookCfg);
-        renderBodyAndFooterOnly();
+        const body = document.getElementById('weg-body');
+        const anchor = captureFoldAnchor(body);
+        if (filtering) {
+            for (const id of groupIds) {
+                if (collapsed) _filteredCollapsed.add(id); else _filteredCollapsed.delete(id);
+            }
+        } else {
+            for (const group of bookCfg.groups) if (targets.has(group.id)) group.collapsed = collapsed;
+            if (targets.has(SPECIAL_GROUP_UNGROUPED)) bookCfg.ungroupedCollapsed = collapsed;
+        }
+        // Reuse every existing header. Expanding all respects the existing
+        // page budget; forced dirty editors stay mounted even beyond that budget.
+        for (const sec of panel.navigationSections) if (targets.has(sec.id)) sec.effectiveCollapsed = collapsed;
+        const sliced = sliceGroupedSectionsForRender(panel.navigationSections, {
+            limit: panel.visibleRenderLimit,
+            alwaysIncludeUids: new Set(_openEditors.keys()), isFiltering: filtering,
+        });
+        const byId = new Map(sliced.sections.map(sec => [sec.id, sec.renderedEntries]));
+        let immediate = 24;
+        for (const sec of panel.navigationSections) {
+            if (!targets.has(sec.id)) continue;
+            const card = body?.querySelector(`[data-weg-group-card="${cssEsc(sec.id)}"]`);
+            const requested = byId.get(sec.id) || [];
+            applyFoldCard(card, sec, collapsed, bookCfg, requested, immediate);
+            immediate = Math.max(0, immediate - requested.length);
+        }
+        restoreFoldAnchor(body, anchor);
+        updateFoldLoadMore(body);
+        const backdrop = document.getElementById(MODAL_BACKDROP_ID);
+        if (backdrop) syncCollapseAll(backdrop, panel.navigationSections.filter(sec => sec.canCollapse));
+        if (!filtering) deferFoldSave(panel.currentBook, groupIds.map(id => [id, collapsed]));
     }
-
     function toggleSelectAllVisibleEntries() {
         const settings = getSettings();
         const bookCfg = panel.currentBook ? getBookConfigMutable(settings, panel.currentBook) : normalizeBookConfig(null);
@@ -509,7 +496,7 @@ export function createEntryView(panel, {
             if (element) element.hidden = presets;
         }
         const nav = modal.querySelector('#weg-group-navigation');
-        if (nav) nav.hidden = presets || panel.navigationSections.length < 2;
+        if (nav) nav.hidden = presets || panel.navigationSections.filter(sec => sec.visibleEntries.length > 0).length < 2;
         modal.querySelector('#weg-save-bar').hidden = !presets;
         const footer = modal.querySelector('[data-weg-stage-bar]');
         if (footer) footer.hidden = presets || !(panel.stageCount || panel.batchMode);
@@ -696,7 +683,9 @@ export function createEntryView(panel, {
         const bodyEl = backdrop.querySelector('#weg-body');
         const footerEl = backdrop.querySelector('[data-weg-stage-bar]') || backdrop.querySelector('#weg-footer');
         if (!(bodyEl instanceof HTMLElement) || !(footerEl instanceof HTMLElement)) return;
-
+        foldQueue.cancelAll();
+        panel.navigationSections = [];
+        databaseDisplay = { total: 0, shown: 0 };
         const prevScrollTop = bodyEl.scrollTop;
         const collapseTargets = [];
         let navigationSections = [];
@@ -894,6 +883,7 @@ export function createEntryView(panel, {
                     if (canCollapse) collapseTargets.push(candidate);
                 }
                 navigationSections = candidateSections;
+                panel.navigationSections = candidateSections;
 
                 const sliced = sliceGroupedSectionsForRender(candidateSections, {
                     limit: panel.visibleRenderLimit,
@@ -907,9 +897,8 @@ export function createEntryView(panel, {
 
                 const sectionsHtml = [];
                 for (const sec of sliced.sections) {
-                    if (!sec.effectiveCollapsed && sec.renderedEntries.length === 0 && sec.visibleEntries.length > 0) {
-                        continue;
-                    }
+                    const liveSection = panel.navigationSections.find(candidate => candidate.id === sec.id);
+                    if (liveSection) liveSection.mountedCount = sec.renderedEntries.length;
 
                     let modeBadge = '';
                     if (sec.mode === GROUP_MODES.IF_LINE) {
@@ -935,7 +924,7 @@ export function createEntryView(panel, {
                     let rowsHtml = '';
                     if (!sec.effectiveCollapsed) {
                         if (sec.visibleEntries.length === 0) {
-                            rowsHtml = `<div class="weg-group-empty">暂无条目，可通过「多选」或条目菜单移入</div>`;
+                            rowsHtml = `<div class="weg-group-empty">暂无条目，可通过「批量」或条目菜单移入</div>`;
                         } else {
                             rowsHtml = `<div class="weg-entry-list">${sec.renderedEntries.map((entry) => renderEntryItemHtml(entry, pinnedEntrySet.has(entry.uid))).join('')}</div>`;
                         }
@@ -959,7 +948,7 @@ export function createEntryView(panel, {
                     ${allSelected ? 'checked' : ''} ${selectedCount && !allSelected ? 'data-weg-group-mixed' : ''} ${batchScopeCount === 0 ? 'disabled' : ''}>`;
                     sectionsHtml.push(`
                     <section class="weg-group-card${sec.mode === GROUP_MODES.IF_LINE && sec.enabledCount > 0 ? ' is-active-if' : ''}${sec.pinned ? ' is-pinned' : ''}${sec.effectiveCollapsed ? ' is-collapsed' : ''}" data-weg-group-card="${esc(sec.id)}">
-                        <div class="weg-group-header"${sec.canCollapse ? ` data-weg-group-header="${esc(sec.id)}"` : ''}>
+                        <div class="weg-group-header"${sec.canCollapse ? ` data-weg-group-header="${esc(sec.id)}" aria-expanded="${!sec.effectiveCollapsed}"` : ''}>
                             <div class="weg-group-header-main">
                                 ${batchCheckHtml}
                                 <i class="fa-solid ${sec.canCollapse ? `fa-chevron-${sec.effectiveCollapsed ? 'right' : 'down'}` : 'fa-list-ul'} weg-chevron" aria-hidden="true"></i>
@@ -1012,6 +1001,7 @@ export function createEntryView(panel, {
                     }) || '');
                 }
 
+                databaseDisplay = { total: databaseTotalCount, shown: databaseShownCount };
                 const allHiddenCount = sliced.hiddenCount + Math.max(0, databaseTotalCount - databaseShownCount);
                 const allShownCount = sliced.shownCount + databaseShownCount;
                 const allTotalCount = sliced.totalCount + databaseTotalCount;
@@ -1099,12 +1089,22 @@ export function createEntryView(panel, {
         if (batchToggle) {
             batchToggle.disabled = panel.loadedSummaries.length === 0 || panel.loadingBook;
             batchToggle.setAttribute('aria-pressed', String(panel.batchMode));
+            batchToggle.classList.toggle('is-active', panel.batchMode);
+            const label = panel.batchMode ? '退出批量' : '批量';
+            let text = batchToggle.querySelector('[data-weg-batch-label]');
+            if (!text) {
+                for (const node of [...batchToggle.childNodes]) if (node.nodeType === 3) node.remove();
+                text = document.createElement('span');
+                text.setAttribute('data-weg-batch-label', '');
+                batchToggle.appendChild(text);
+            }
+            if (text.textContent !== label) text.textContent = label;
         }
         const status = panel.batchMode ? `已选 <strong>${_selectedUids.size}</strong> 条` : `待保存 ${count} 项`;
         const multi = panel.batchMode ? [
             button('select-visible', `${hasActiveFilter ? '全选筛选' : '全选列表'} (${visibleSelectableCount})`),
             button('batch-move', '移入分组…', !_selectedUids.size, !count),
-            button('exit-batch', '退出多选'),
+            button('exit-batch', '退出批量'),
         ].join('') : '';
         footerEl.innerHTML = count || panel.batchMode ? `
             <div class="weg-footer-status-wrap"><div class="weg-footer-status" data-weg-stage-count="${count}">${status}</div>${undo}</div>
@@ -1498,7 +1498,7 @@ export function createEntryView(panel, {
                     <div class="weg-acc-editor-tools">
                         <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="undo" title="撤回正文改动 (Ctrl+Z)" disabled>${UNDO_SVG}<span>撤回</span></button>
                         <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="redo" title="重做 / 取消撤回 (Ctrl+Y / Ctrl+Shift+Z)" disabled>${REDO_SVG}<span>重做</span></button>
-                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="copy-content" title="复制完整条目正文">${wboIcon('copy', 12)}<span>复制正文</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="copy-content" data-weg-copy-content title="复制完整条目正文">${wboIcon('copy', 12)}<span>复制正文</span></button>
                         <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="toggle-find" aria-pressed="false" title="在正文中查找关键词">${wboIcon('search', 12)}<span>查找</span></button>
                         <button type="button" class="weg-editor-tool-btn${isMono ? ' is-active' : ''}" data-weg-acc-action="toggle-monospace" aria-pressed="${isMono}" title="切换等宽代码字体 / 常规字体">${wboIcon('code', 12)}<span>等宽</span></button>
                         <div class="weg-size-seg" role="group" aria-label="编辑框高度">
