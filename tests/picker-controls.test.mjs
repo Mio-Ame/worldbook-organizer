@@ -200,27 +200,27 @@ function dismiss(t) {
     f.send('up');
     t.mock.timers.tick(80);
     assert.deepEqual(f.actions, ['val']);
-    const listeners = () => ['pointerdown', 'click'].map(k => getEventListeners(f.doc, k).length);
-    assert.deepEqual(listeners(), [1, 1]);
-    const click = (props = {}) => {
-        const e = Object.assign(new Event('click', { cancelable: true }), {
-            pointerId: 1, detail: 1, clientX: 0, clientY: 0, ...props,
-        });
+    const types = ['pointerdown', 'keydown', 'mousedown', 'touchstart', 'focusin', 'click'];
+    const listeners = () => types.filter(k => getEventListeners(f.doc, k).length);
+    assert.deepEqual(listeners(), types);
+    const fire = (type, props = {}) => {
+        const e = Object.assign(new Event(type, { cancelable: type !== 'focusin' }), props);
         Object.defineProperty(e, 'isTrusted', { value: props.trusted ?? true });
         let leaked = false;
         const underlying = () => { leaked = true; };
-        f.doc.addEventListener('click', underlying);
+        f.doc.addEventListener(type, underlying);
         f.doc.dispatchEvent(e);
-        f.doc.removeEventListener('click', underlying);
-        assert.equal(leaked, !e.defaultPrevented);
-        return e.defaultPrevented;
+        f.doc.removeEventListener(type, underlying);
+        if (e.cancelable) assert.equal(leaked, !e.defaultPrevented);
+        return !leaked;
     };
     const timer = schedule.mock.calls.find(call => call.arguments[1] === 350).result;
     const assertClean = () => {
-        assert.deepEqual(listeners(), [0, 0]);
+        assert.deepEqual(listeners(), []);
         assert.ok(clear.mock.calls.some(call => call.arguments[0] === timer));
     };
-    return { ...f, click, listeners, assertClean };
+    const click = props => fire('click', { pointerId: 1, detail: 1, clientX: 0, clientY: 0, ...props });
+    return { ...f, fire, click, listeners, types, assertClean };
 }
 
 for (const [ms, props] of [[90, { clientX: 100 }], [300, { pointerId: 9, clientX: 24 }]]) {
@@ -238,11 +238,40 @@ test('keyboard, untrusted and unrelated clicks are let through, guard self-expir
     assert.equal(f.click({ trusted: false }), false);
     assert.equal(f.click({ pointerId: 8, clientX: 25 }), false);
     t.mock.timers.tick(349);
-    assert.deepEqual(f.listeners(), [1, 1]);
+    assert.deepEqual(f.listeners(), f.types);
     t.mock.timers.tick(1);
     f.assertClean();
     assert.equal(f.click(), false);
 });
+test('delayed touch and compatibility mouse cannot focus through the closed picker before click', t => {
+    const f = dismiss(t);
+    const point = { clientX: 24, clientY: 0 };
+    t.mock.timers.tick(349);
+    assert.equal(f.fire('touchstart', { changedTouches: [point], detail: 0 }), true);
+    assert.equal(f.fire('mousedown', point), true);
+    assert.equal(f.click({ pointerId: 0, ...point }), true);
+    f.assertClean();
+});
+
+test('untrusted, distant and multitouch starts do not get swallowed', t => {
+    const f = dismiss(t);
+    const point = { clientX: 0, clientY: 0 };
+    assert.equal(f.fire('mousedown', { ...point, trusted: false }), false);
+    assert.equal(f.fire('mousedown', { ...point, clientY: 25 }), false);
+    assert.equal(f.fire('touchstart', { touches: [point, point] }), false);
+    assert.equal(f.fire('touchstart', { touches: [{ ...point, clientY: 25 }] }), false);
+    assert.equal(f.fire('touchstart', { touches: [point], trusted: false }), false);
+    t.mock.timers.tick(350);
+    f.assertClean();
+    assert.equal(f.fire('mousedown', point), false);
+});
+
+test('keyboard navigation immediately disarms dismissal', t => {
+    const f = dismiss(t);
+    assert.equal(f.fire('keydown', { key: 'Tab' }), false);
+    f.assertClean();
+});
+
 test('next pointerdown immediately disarms dismissal', t => {
     const f = dismiss(t);
     f.send('down');

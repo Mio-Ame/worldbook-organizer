@@ -167,13 +167,42 @@ try {
     await page.mouse.click(x, y);
     assert.equal(await page.evaluate(() => changes.under), 1);
 
+    // A real editable host underneath the row receives a trusted, non-cancelable focusin.
+    await page.evaluate(() => {
+        const field = document.createElement('textarea');
+        field.id = 'host-field';
+        field.rows = 60;
+        field.cols = 48;
+        document.querySelector('#under').replaceChildren(field);
+    });
     await open('editor');
     await tap('[data-mp-pin="Book1"]');
     assert.ok(await page.evaluate(() => pickers.settings.pinnedBooks.includes('Book1')));
     assert.equal(await page.evaluate(() => changes.world_editor_select), 0);
-    await tap('[data-mp-world="Book10"]', 10);
+    const book = await tap('[data-mp-world="Book10"]', 10);
     assert.equal(await page.locator('#world_editor_select').inputValue(), '10');
     assert.deepEqual(await page.evaluate(() => changes), { single: 1, multi: 1, world_editor_select: 1, under: 1 });
+    const checkFocus = async point => page.evaluate(({ x, y }) => {
+        const field = document.querySelector('#host-field');
+        const exposed = document.elementFromPoint(x, y) === field;
+        let leaked = 0;
+        field.addEventListener('focusin', () => leaked++);
+        field.focus({ preventScroll: true });
+        return { exposed, focused: document.activeElement === field, leaked };
+    }, point);
+    const blocked = { exposed: true, focused: false, leaked: 0 };
+    assert.deepEqual(await checkFocus(book), blocked);
+    await page.touchscreen.tap(book.x, book.y);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'host-field', 'fresh press must focus normally');
+    await page.evaluate(() => document.querySelector('#host-field').blur());
+    await open('editor');
+    const nativeRow = page.locator('[data-mp-world="Book11"]').first();
+    await nativeRow.tap();
+    assert.equal(await page.locator('#world_editor_select').inputValue(), '11');
+    assert.deepEqual(await checkFocus(book), blocked, 'native touch selection also guards the exposed field');
+    await page.keyboard.press('Tab');
+    await page.evaluate(() => document.querySelector('#host-field').remove());
+    console.log('Picker focus PASS: fallback + native touch, leaked=0, fresh tap allowed');
     // Reopen at a real saved offset. Deliver the notification synchronously
     // around up, before the next frame, or let Chromium deliver it naturally.
     for (const phase of ['during', 'after', 'browser', 'drag']) {

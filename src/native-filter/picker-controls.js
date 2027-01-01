@@ -82,6 +82,7 @@ export function createListScrollGuard(listEl, signal, restore) {
     };
 }
 
+const DISMISS_GUARD_MS = 350;
 const ghostGuards = new Set();
 let teardownGeneration = 0;
 
@@ -92,24 +93,41 @@ export function clearPickerGhostClickGuards() {
 
 // Only retain coordinates and pointer identity across dismissal, never picker DOM.
 function guardDismissedTap(doc, { id, x, y }) {
+    const types = ['pointerdown', 'keydown', 'touchstart', 'mousedown', 'focusin', 'click'];
     const dispose = () => {
-        doc.removeEventListener('pointerdown', dispose, { capture: true });
-        doc.removeEventListener('click', capture, { capture: true });
+        for (const type of types) doc.removeEventListener(type, capture, { capture: true });
         clearTimeout(timer);
         ghostGuards.delete(dispose);
     };
+    const until = Date.now() + DISMISS_GUARD_MS;
     const capture = e => {
-        if (!e.isTrusted || e.detail === 0) return;
-        const nearby = Math.hypot(e.clientX - x, e.clientY - y) <= 24;
-        if (e.pointerId !== id && !nearby) return;
+        if (e.type === 'pointerdown' || e.type === 'keydown' || Date.now() >= until) return dispose();
+        if (!e.isTrusted) return;
+        // WHY: WebKit can focus the exposed editor before click. focusin is not cancelable.
+        if (e.type === 'focusin') {
+            const field = e.target;
+            const input = field.matches?.('input, textarea') && !field.readOnly
+                && /^(textarea|text|search|number|email|tel|url|password)$/.test(field.type);
+            if (!input && !field.isContentEditable) return;
+            if (!field.contains(doc.elementFromPoint(x, y))) return;
+            e.stopImmediatePropagation();
+            field.blur();
+            return;
+        }
+        if (e.type === 'click' && e.detail === 0) return;
+        const touch = e.type === 'touchstart';
+        if (touch && (e.touches?.length > 1 || e.changedTouches?.length > 1)) return;
+        const point = touch ? e.changedTouches?.[0] || e.touches?.[0] : e;
+        const nearby = point && Math.hypot(point.clientX - x, point.clientY - y) <= 24;
+        if (!nearby && (id == null || e.pointerId !== id)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        dispose();
+        // A delayed press and its click belong to the same gesture.
+        if (e.type === 'click') dispose();
     };
-    const timer = setTimeout(dispose, 350);
+    const timer = setTimeout(dispose, DISMISS_GUARD_MS);
     ghostGuards.add(dispose);
-    doc.addEventListener('pointerdown', dispose, { capture: true, passive: true });
-    doc.addEventListener('click', capture, { capture: true });
+    for (const type of types) doc.addEventListener(type, capture, { capture: true, passive: false });
 }
 
 // Ordered by action priority, including when the touched node is an SVG child.
@@ -158,6 +176,11 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
                 }
             }
         }
+    };
+    const runAction = (button, action, record, touch) => {
+        const generation = teardownGeneration;
+        activate(button, action, record);
+        if (touch && generation === teardownGeneration && (signal.aborted || !button.isConnected)) guardDismissedTap(doc, touch);
     };
     let tap, timer, completed, lockedRowTap;
     const cancel = (reason = 'superseded') => {
@@ -223,9 +246,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             if (why) { if (t.record) t.record.cancel = why; return; }
             if (t.record) t.record.path = '80ms';
             completed = { key: t.key, action: t.action, id: t.id, until: Date.now() + 700 };
-            const generation = teardownGeneration;
-            activate(t.button, t.action, t.record);
-            if (generation === teardownGeneration && (signal.aborted || !t.button.isConnected)) guardDismissedTap(doc, t);
+            runAction(t.button, t.action, t.record, t);
         }, 80);
     });
     const click = (e, target = e.target) => {
@@ -258,6 +279,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             action = lockedRowTap.action;
         }
         lockedRowTap = null;
+        const touch = e.isTrusted && e.detail !== 0 && action === 'val' && tap?.button === button ? tap : null;
         const record = tap?.button === button ? tap.record : trace?.(action);
         cancel(tap?.button === button ? null : 'different-click');
         completed = null;
@@ -266,7 +288,7 @@ export function bindControlTaps(doc, pills, list, activate, signal, {
             return;
         }
         if (record) record.path = 'click';
-        activate(button, action, record);
+        runAction(button, action, record, touch);
     };
     for (const box of new Set([scrollBox || pills, list])) {
         listen(box, 'scroll', e => { if (tap?.scrollBox === e.target && !restore?.restored(e)) cancel('scroll'); });
