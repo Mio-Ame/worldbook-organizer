@@ -91,8 +91,12 @@ test('audit hardening guardrails: data-safety, memory, search and drag-race fixe
     assert.match(scan, /if \(!modal\.isConnected\) return;/);
     assert.match(coreStitch, /lastBucket && typeof lastBucket === 'object'/);
     // P1-9 / P1-13 / P1-14.
-    assert.match(globalDd, /separateSearchComposing/);
-    assert.match(globalDd, /setTimeout\(runSeparateSearch, 120\)/);
+    const ime = read('src/search-input-helper.js');
+    assert.match(globalDd, /bindDebouncedImeSearch\(separateSearch,[\s\S]*?\{ delay: 120 \}\)/);
+    assert.match(ime, /if \(composing \|\| event\.isComposing\) return;/);
+    assert.match(ime, /gen !== generation/);
+    assert.match(ime, /value === lastCommitted/);
+    assert.match(globalDd, /separateSearchBinding\?\.dispose\(\)/);
     assert.match(settings, /menu\.className = 'wbo-diag-menu wbo-theme-scope'/);
     assert.match(settings, /applyThemeClass\(menu\)/);
     assert.match(diff, /renderJumpListInnerHtml/);

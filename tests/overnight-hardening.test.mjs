@@ -157,8 +157,11 @@ test('800-option grouped picker defers the tail, selects a late row once, and pr
         assert.equal(lateToggle.classList.contains('is-on'), true);
 
         const search = overlay.querySelector('#wbo-pop-search');
+        search.dispatchEvent(new dom.MockEvent('compositionstart', { bubbles: true }));
         search.value = names[count - 1];
         search.dispatchEvent(new dom.MockEvent('compositionend', { bubbles: true }));
+        search.dispatchEvent(new dom.MockEvent('input', { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 120));
         const matches = list.querySelectorAll('.is-multi-row');
         assert.equal(matches.length, 1, 'search narrows the 800-option source to the matching row');
         assert.equal(matches[0].getAttribute('data-pop-row-val'), lateValue);

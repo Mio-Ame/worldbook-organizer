@@ -292,59 +292,86 @@ export function renderDrilldownDirectory(groups = [], {
  * }} opts
  * @returns {HTMLElement}
  */
+const backbars = new WeakMap();
+
+// Keep controls alive through list updates. WKWebView can omit click after touch.
+function bindBackbarTap(button, activate) {
+    let touch = null;
+    let suppressUntil = 0;
+    const run = event => { event.preventDefault(); event.stopPropagation(); activate(event); };
+    button.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        suppressUntil = 0;
+        if (event.pointerType !== 'mouse' && event.isPrimary !== false) {
+            touch = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        }
+    });
+    button.addEventListener('mousedown', event => { event.preventDefault(); event.stopPropagation(); });
+    button.addEventListener('pointermove', event => {
+        if (touch?.id === event.pointerId && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) >= 8) touch.moved = true;
+    });
+    button.addEventListener('pointercancel', () => { touch = null; suppressUntil = Date.now() + 700; });
+    button.addEventListener('pointerup', event => {
+        if (!touch || touch.id !== event.pointerId) return;
+        const moved = touch.moved || Math.hypot(event.clientX - touch.x, event.clientY - touch.y) >= 8;
+        touch = null;
+        suppressUntil = Date.now() + 700;
+        if (!moved) run(event);
+    });
+    button.addEventListener('click', event => {
+        if (event.detail !== 0 && Date.now() < suppressUntil) {
+            event.preventDefault(); event.stopPropagation(); return;
+        }
+        run(event);
+    });
+}
+
+export function drilldownEmptyText(group) {
+    return group ? `「${group.name}」内无匹配世界书` : '无匹配世界书';
+}
+
 export function renderDrilldownBackbar({
-    bar = null,
-    title = '',
-    count = null,
-    showSearchAll = false,
-    searchAllActive = false,
-    onBack = null,
-    onSearchAll = null,
+    bar = null, title = '', count = null, showSearchAll = false, searchAllActive = false,
+    onBack = null, onSearchAll = null,
 } = {}) {
     const el = bar instanceof HTMLElement ? bar : document.createElement('div');
     el.className = 'wbo-dd-group-backbar';
-    el.replaceChildren();
-
-    const backBtn = document.createElement('button');
-    backBtn.type = 'button';
-    backBtn.className = 'wbo-dd-back-btn';
-    backBtn.innerHTML = '<svg class="wbo-dd-back-ico" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg><span>返回</span>';
-    if (typeof onBack === 'function') {
-        backBtn.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onBack(event);
-        });
-    }
-    el.appendChild(backBtn);
-
-    const titleEl = document.createElement('span');
-    titleEl.className = 'wbo-dd-group-title';
-    titleEl.textContent = title;
-    el.appendChild(titleEl);
-
-    if (count !== null && count !== undefined) {
+    let controls = backbars.get(el);
+    if (!controls) {
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'wbo-dd-back-btn';
+        backBtn.innerHTML = '<svg class="wbo-dd-back-ico" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg><span>返回</span>';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'wbo-dd-group-title';
         const countEl = document.createElement('span');
         countEl.className = 'wbo-dd-group-count';
-        countEl.textContent = String(count);
-        el.appendChild(countEl);
+        controls = { backBtn, titleEl, countEl, searchAllBtn: null };
+        backbars.set(el, controls);
+        bindBackbarTap(backBtn, event => controls.onBack?.(event));
+        el.replaceChildren(backBtn, titleEl, countEl);
     }
-
-    if (showSearchAll && !searchAllActive) {
-        const searchAllBtn = document.createElement('button');
-        searchAllBtn.type = 'button';
-        searchAllBtn.className = 'wbo-dd-search-all-btn';
-        searchAllBtn.textContent = '在全部世界书中搜索';
-        if (typeof onSearchAll === 'function') {
-            searchAllBtn.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                onSearchAll(event);
-            });
-        }
-        el.appendChild(searchAllBtn);
+    controls.onBack = onBack;
+    controls.onSearchAll = onSearchAll;
+    const caption = searchAllActive ? '全部世界书' : title;
+    if (controls.titleEl.textContent !== caption) controls.titleEl.textContent = caption;
+    controls.countEl.hidden = count == null;
+    const number = count == null ? '' : String(count);
+    if (controls.countEl.textContent !== number) controls.countEl.textContent = number;
+    if (showSearchAll && !searchAllActive && !controls.searchAllBtn) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'wbo-dd-search-all-btn';
+        button.textContent = '在全部世界书中搜索';
+        bindBackbarTap(button, event => controls.onSearchAll?.(event));
+        controls.searchAllBtn = button;
+        el.appendChild(button);
     }
-
+    if (controls.searchAllBtn && (!showSearchAll || searchAllActive)) {
+        controls.searchAllBtn.remove();
+        controls.searchAllBtn = null;
+    }
     return el;
 }
 
@@ -455,14 +482,19 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     const dir = document.createElement('div');
     host.insertBefore(bar, list);
     host.insertBefore(dir, list);
+    let lastCount = null;
+    let empty = null;
     const draw = () => renderDrilldownDirectory(index.groups, { container: dir, onSelectGroup(id) {
         cleanup.cancel();
         controller.enterGroup(id);
         query();
+        refresh();
     } });
     draw();
     function directory() {
         cancelRows();
+        lastCount = null;
+        empty?.remove();
         applyDrilldownHostClasses(host, 'directory');
         bar.hidden = true;
         if (list.firstChild) cleanup.defer(clearRows);
@@ -479,7 +511,7 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
         const group = controller.getGroup();
         bar.hidden = !group;
         if (group) renderDrilldownBackbar({
-            bar, title: group.name, count: group.count, showSearchAll: searching, searchAllActive: state.searchAll,
+            bar, title: group.name, count: searching ? lastCount : group.count, showSearchAll: searching, searchAllActive: state.searchAll,
             onBack() {
                 clearSearch();
                 controller.backToDirectory();
@@ -487,6 +519,7 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
             },
             onSearchAll() {
                 controller.setSearchAll(true);
+                query();
                 refresh();
             },
         });
@@ -498,6 +531,30 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     }
     return {
         sync,
+        results(rows, searching) {
+            const state = controller.getState();
+            const group = state.searchAll ? null : controller.getGroup();
+            lastCount = rows.length;
+            const count = bar.querySelector('.wbo-dd-group-count');
+            if (count && searching) {
+                count.hidden = false;
+                if (count.textContent !== String(rows.length)) count.textContent = String(rows.length);
+            }
+            if (rows.length || !searching) {
+                empty?.remove();
+                return rows;
+            }
+            for (const message of list.querySelectorAll('.select2-results__message, .select2-results__option--message')) message.remove();
+            if (!empty?.isConnected) {
+                empty = document.createElement('li');
+                empty.className = 'wbo-dd-empty';
+                empty.setAttribute('role', 'status');
+                list.appendChild(empty);
+            }
+            const message = drilldownEmptyText(group);
+            if (empty.textContent !== message) empty.textContent = message;
+            return [empty];
+        },
         update(next, searching = false) {
             const previous = controller.getState();
             const old = index.buckets.get(previous.groupId);
@@ -513,7 +570,7 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
             const group = controller.getGroup();
             if (!group) return false;
             const count = bar.querySelector('.wbo-dd-group-count');
-            if (count && count.textContent !== String(group.count)) count.textContent = String(group.count);
+            if (!searching && count && count.textContent !== String(group.count)) count.textContent = String(group.count);
             // Only aggregate results can change membership when a book is checked.
             if (group.isEnabledRow || group.id === SPECIAL_GROUPS.PINNED) {
                 const names = index.buckets.get(group.id);
@@ -523,6 +580,7 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
         },
         dispose() {
             cleanup.cancel();
+            empty?.remove();
             bar.remove();
             dir.remove();
             clearDrilldownHostClasses(host);
@@ -550,6 +608,17 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
         // Count directory rows in the same height budget as the leading book sections.
         dir.classList.add('wbo-mp-sec-body');
     };
+    function clearHiddenBody() {
+        if (!body.hidden || !list.isConnected) return;
+        let budget = 32;
+        while (budget-- > 0 && body.firstElementChild) {
+            const section = body.firstElementChild;
+            const rows = section.querySelector('.wbo-mp-sec-body');
+            if (rows?.firstElementChild) rows.firstElementChild.remove();
+            else section.remove();
+        }
+        if (body.firstElementChild) cleanup.defer(clearHiddenBody);
+    }
     function back() {
         cancel();
         clearSearch();
@@ -560,10 +629,7 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
         directorySection.hidden = false;
         context.hidden = !context.childElementCount;
         list.scrollTop = 0;
-        cleanup.defer(() => {
-            if (!list.isConnected) return;
-            render();
-        });
+        render();
     }
     return {
         cancel: cleanup.cancel,
@@ -581,15 +647,25 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
             directorySection.hidden = !directory;
             body.hidden = directory;
             bar.hidden = !state.groupId;
-            body.replaceChildren();
-            if (!directory) {
+            if (directory) {
+                for (const marker of body.querySelectorAll('template[data-wbo-tail]')) marker.remove();
+                if (body.firstElementChild) cleanup.defer(clearHiddenBody);
+            } else {
+                body.replaceChildren();
                 const books = booksFor(id);
                 if (state.groupId) renderDrilldownBackbar({
                     bar, title: ctrl.getGroup().name, count: books.length,
                     showSearchAll: Boolean(query), searchAllActive: state.searchAll,
                     onBack: back, onSearchAll() { ctrl.setSearchAll(true); render(); },
                 });
-                body.innerHTML = books.length ? renderBooks(books, id) : '<div class="wbo-empty-hint">无匹配世界书</div>';
+                if (books.length) body.innerHTML = renderBooks(books, id);
+                else {
+                    const empty = document.createElement('div');
+                    empty.className = 'wbo-empty-hint';
+                    empty.setAttribute('role', 'status');
+                    empty.textContent = drilldownEmptyText(state.searchAll ? null : ctrl.getGroup());
+                    body.appendChild(empty);
+                }
             }
             mount();
             cap({ isolated: !directory, search: Boolean(query) });

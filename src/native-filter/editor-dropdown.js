@@ -1,3 +1,4 @@
+import { bindDebouncedImeSearch } from '../search-input-helper.js';
 import { mountEditorLeading, editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
 /**
@@ -453,8 +454,9 @@ export function enhanceOpenEditorDropdown() {
     let isRestoringScroll = true;
     const searchInput = dropdownEl.querySelector('.select2-search__field');
 
+    let searchBinding = null;
     const isSearching = () =>
-        searchInput instanceof HTMLInputElement && searchInput.value.trim().length > 0;
+        Boolean((searchBinding?.value ?? searchInput?.value ?? '').trim());
     let ownFoldMutationDepth = 0;
     const context = drilldownMode ? mountEditorLeading({
         list: resultsList, options: optionByName, byName: _latestClassification.byName,
@@ -472,11 +474,10 @@ export function enhanceOpenEditorDropdown() {
     const drilldown = drilldownMode ? createSelect2Drilldown({
         scope: 'editor', list: resultsList, index: buildIndex(),
         query() {
-            inst.trigger('query', { term: '' });
-            decorateGroupItems();
+            inst.trigger('query', { term: searchBinding?.value ?? searchInput?.value ?? '' });
         },
         refresh: () => decorateGroupItems(),
-        clearSearch() { if (searchInput) searchInput.value = ''; },
+        clearSearch() { if (searchBinding) searchBinding.reset(); else if (searchInput) searchInput.value = ''; },
         cancelRows() {
             rowBatches.cancel();
             rowByName.clear();
@@ -947,8 +948,8 @@ export function enhanceOpenEditorDropdown() {
                 row.classList.toggle('wbo-dd-pin-hidden', Boolean(view.names && !view.names.has(row._wboWorldName)));
             }
             const visible = decorateVisible(realRows, view.synthetic);
+            applyDesktopResultsFit(resultsList, null, null, drilldown.results(visible, isSearching()));
             _openDropdownResultsObserver?.takeRecords();
-            applyDesktopResultsFit(resultsList, null, null, visible);
             return;
         }
         layoutEditorGlobalBlock(pinnedNames);
@@ -1468,11 +1469,27 @@ export function enhanceOpenEditorDropdown() {
             if (_observersActive && _openDropdownCleanup === cleanup) decorateGroupItems();
         });
     };
-    const onSearchInput = () => { rowBatches.cancel(); cancelRestore(); scheduleDecoration(); };
+    const onSearchInput = () => {
+        rowBatches.cancel();
+        cancelRestore();
+        if (_openDropdownCleanup === cleanup) decorateGroupItems();
+    };
     const onSearchDiag = () => pushDiagAction('search-editor');
+    const guardSearchKey = event => {
+        // Select2 additionally listens to keyup. Do not let it query the raw
+        // composing text or select a result when Enter commits the IME.
+        if (event.type === 'keyup' || searchBinding?.composing || event.isComposing || event.keyCode === 229) {
+            event.stopImmediatePropagation();
+        }
+    };
     if (searchInput instanceof HTMLInputElement) {
-        searchInput.addEventListener('input', onSearchDiag);
-        searchInput.addEventListener('input', onSearchInput);
+        searchBinding = bindDebouncedImeSearch(searchInput, term => {
+            onSearchDiag();
+            inst.trigger('query', { term });
+            onSearchInput();
+        }, { capture: true, intercept: true });
+        searchInput.addEventListener('keyup', guardSearchKey, true);
+        searchInput.addEventListener('keydown', guardSearchKey, true);
     }
 
     // Re-decorate whenever Select2 rebuilds result `<li>` nodes during search
@@ -1559,8 +1576,9 @@ export function enhanceOpenEditorDropdown() {
         unbindEditorFold();
         unbindPinHandlers();
         if (searchInput instanceof HTMLInputElement) {
-            searchInput.removeEventListener('input', onSearchDiag);
-            searchInput.removeEventListener('input', onSearchInput);
+            searchBinding?.dispose();
+            searchInput.removeEventListener('keyup', guardSearchKey, true);
+            searchInput.removeEventListener('keydown', guardSearchKey, true);
         }
         cancelScheduledOpenSnapshot(filterBar);
         try { disposeFilterBar?.(); } catch { /* ignore */ }

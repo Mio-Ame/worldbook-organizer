@@ -1,3 +1,4 @@
+import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * 第三方世界书下拉的"盲适配"分组器（248-squeeze / S12 重写）。
  *
@@ -54,6 +55,7 @@ import {
     applyDrilldownHostClasses,
     clearDrilldownHostClasses,
     createDrilldownController,
+    drilldownEmptyText,
     isDrilldownDropdownGroupMode, markDropdownMode,
     renderDrilldownBackbar,
     renderDrilldownDirectory,
@@ -325,7 +327,10 @@ function indexForeignRows(state, offState, mounted, pinned) {
             if (offState.events.signal.aborted || !state.list.isConnected
                 || offState.drilldownCtrl.getState().groupId !== id) return;
             const { search } = offState.current;
-            if (search && !(id === DRILLDOWN_ENABLED_GROUP_ID ? mountedSet : pinnedItems).size) search.value = '';
+            if (search && !(id === DRILLDOWN_ENABLED_GROUP_ID ? mountedSet : pinnedItems).size) {
+                if (state.searchBinding) state.searchBinding.reset();
+                else search.value = '';
+            }
             renderForeignDrilldown(state, offState, offState.current);
         });
     }, { capture: true, signal: offState.events.signal });
@@ -349,7 +354,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     const list = state.list;
     const { mountedSet } = offState;
     offState.current = { sections, search, pinnedSet };
-    const query = String(search?.value || '').trim();
+    const query = String(state.searchBinding?.value ?? search?.value ?? '').trim();
     const searching = Boolean(query);
     if (!searching) offState.drilldownCtrl.resetSearchScope();
     const dirGroups = buildForeignDrilldownGroups(offState, sections);
@@ -375,9 +380,8 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     applyDrilldownHostClasses(list, ddState.view, searching);
 
     const handleBack = () => {
-        if (search && search.value) {
-            search.value = '';
-        }
+        if (state.searchBinding) state.searchBinding.reset();
+        else if (search) search.value = '';
         offState.drilldownCtrl.backToDirectory();
         renderForeignDrilldown(state, offState, { sections, search, pinnedSet });
     };
@@ -428,7 +432,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
             if (!offState.backbarEl) offState.backbarEl = document.createElement('div');
             renderDrilldownBackbar({
                 bar: offState.backbarEl,
-                title: grp?.name || ddState.groupId,
+                title: ddState.searchAll ? '全部世界书' : grp?.name || ddState.groupId,
                 count: matchedItems.length,
                 showSearchAll: searching,
                 searchAllActive: Boolean(ddState.searchAll),
@@ -455,7 +459,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
             const empty = document.createElement('div');
             offState.empty = empty;
             empty.className = 'wbo-dd-empty';
-            empty.textContent = '无匹配世界书';
+            empty.textContent = drilldownEmptyText(ddState.searchAll ? null : offState.drilldownCtrl.getGroup());
             list.appendChild(empty);
         }
         state.observer?.takeRecords?.();
@@ -647,6 +651,8 @@ export function bindForeignSearchAutoFocusGuard(search, signal, { onInput } = {}
 
 function detachForeignSearch(state) {
     if (!state) return;
+    state.searchBinding?.dispose();
+    state.searchBinding = null;
     state.searchAbort?.abort();
     state.searchAbort = null;
     if (state.search?.dataset) delete state.search.dataset.wboExplicitSearch;
@@ -1378,7 +1384,8 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
         state.search = search;
         if (search) {
             state.searchAbort = new AbortController();
-            bindForeignSearchAutoFocusGuard(search, state.searchAbort.signal, { onInput: state.onSearch });
+            bindForeignSearchAutoFocusGuard(search, state.searchAbort.signal);
+            state.searchBinding = bindDebouncedImeSearch(search, state.onSearch, { signal: state.searchAbort.signal });
         }
     }
     const rows = [...list.children].filter(isForeignRow);
@@ -1453,7 +1460,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     } else if (_foreignOffscreenStates.has(list)) {
         cleanupForeignOffscreen(state, { restoreIfConnected: true });
     }
-    if (search?.value.trim()) {
+    if ((state.searchBinding?.value ?? search?.value ?? '').trim()) {
         state.disposeBar?.();
         state.disposeBar = null;
         clearForeignArtifacts(list);

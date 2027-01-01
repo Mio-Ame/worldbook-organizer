@@ -1,3 +1,4 @@
+import { bindPickerImeSearch } from '../search-input-helper.js';
 import { ACTIVE_GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 /**
  * Shared grouped-select popover control (character primary/extra bindings,
@@ -15,16 +16,15 @@ import {
     excludeActiveGlobalFavorites,
     renderPinnedFavoriteSection,
 } from './book-jump-priority.js';
-import { applyPanelFontToElement, getPanelTheme } from '../panel-window.js';
+import { applyPanelFontToElement, getPanelTheme, isDesktopAutoFocusAllowed } from '../panel-window.js';
 import { ensureDropdownSurface } from './bar-mount.js';
 import { liveDialogSelectFor } from './diagnostics.js';
-import { bindPickerSearch, matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
+import { matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
     _latestClassification,
     _latestSettings,
     _openCustomPickerClosers,
-    _pendingSearchTimers,
     bindDrawerSafeBubbleGuard,
     buildPopupGroupedSections,
     clearPendingSearchTimers,
@@ -229,6 +229,7 @@ export function attachGroupedSelectControl(
         openOverlay = null;
         try {
             overlayToRemove._wboCancelRows?.();
+            overlayToRemove._wboDisposeDrilldown?.();
             try { if (overlayToRemove.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
             captureEntryPickerOnClose = null;
             if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
@@ -298,6 +299,7 @@ export function attachGroupedSelectControl(
         }
         if (selectionGroup) localCollapsed[selectionGroup.id] = false;
         let searchQuery = '';
+        let searchBinding = null;
         const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
         const filterSelectable = () => {
             if (!drilldownMode) return;
@@ -770,8 +772,8 @@ export function attachGroupedSelectControl(
             scope: drilldownScope, list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(getSelectedValSet()),
             render: () => renderList(),
             clearSearch() {
-                clearPendingSearchTimers();
-                searchQuery = searchInput.value = '';
+                searchBinding?.reset();
+                searchQuery = '';
             },
             cancel() { characterFits?.cancel(); rowQueue?.cancel(); },
             cap(opts) {
@@ -780,6 +782,7 @@ export function attachGroupedSelectControl(
             },
         }) : null;
 
+        overlay._wboDisposeDrilldown = () => drilldown?.cancel();
         const renderList = (onComplete) => {
             if (!listEl || openOverlay !== overlay) return;
             characterFits?.cancel();
@@ -805,7 +808,7 @@ export function attachGroupedSelectControl(
                     return `<div class="wbo-mp-sec wbo-mp-bare-sec"><div class="wbo-mp-sec-body">${html}</div></div>`;
                 };
                 drilldown.show(groups, q, id => {
-                    const pool = id ? groups.find(g => g.id === id).books : [...bareBooks, ...sections.flatMap(s => s.books)];
+                    const pool = id ? (groups.find(g => g.id === id)?.books || []) : [...bareBooks, ...sections.flatMap(s => s.books)];
                     return q ? pool.filter(b => matchesPickerSearch(b.searchableText || b.realName, searchQuery)) : pool;
                 }, id => renderBooks(id === DRILLDOWN_ENABLED_GROUP_ID ? bareBooks.filter(b => !selectedSet.has(b.value)) : bareBooks),
                 (books) => renderBooks(books, Boolean(q)),
@@ -1113,24 +1116,15 @@ export function attachGroupedSelectControl(
         }
 
         if (searchInput instanceof HTMLInputElement) {
-            let searchTimer = null;
-            bindPickerSearch(searchInput, (query, immediate) => {
-                clearTimeout(searchTimer);
-                _pendingSearchTimers.delete(searchTimer);
+            searchBinding = bindPickerImeSearch(searchInput, query => {
+                if (openOverlay !== overlay) return;
                 characterFits?.cancel();
                 rowQueue?.cancel();
                 searchQuery = query;
-                if (immediate) {
-                    renderList();
-                    return;
-                }
-                searchTimer = setTimeout(() => {
-                    _pendingSearchTimers.delete(searchTimer);
-                    if (!listEl?.isConnected) return;
-                    renderList();
-                }, 80);
-                _pendingSearchTimers.add(searchTimer);
-            });
+                renderList();
+            }, { signal, onPending() { characterFits?.cancel(); rowQueue?.cancel(); },
+                onRevert() { if (openOverlay === overlay) renderList(); }, onClear() { if (isDesktopAutoFocusAllowed()) searchInput.focus({ preventScroll: true }); } });
+
         }
 
         renderPills();

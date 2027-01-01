@@ -1,3 +1,4 @@
+import { bindPickerImeSearch } from '../search-input-helper.js';
 import { priorityRow, rememberDeepRow } from './picker-priority.js';
 import { editorLeading } from './editor-leading.js';
 import { beginPickerGesture } from './diagnostics.js';
@@ -27,8 +28,8 @@ import {
 } from '../host.js';
 import { scrollContentToItem } from '../content-scroll.js';
 import { syncChevronIcon } from '../group-chevron-icon.js';
-import { clearSubModalHostMarker, markSubModalHostDialog } from '../panel-window.js';
-import { DEFAULT_PICKER_SEARCH_PLACEHOLDER, bindPickerSearch, matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
+import { clearSubModalHostMarker, markSubModalHostDialog, isDesktopAutoFocusAllowed } from '../panel-window.js';
+import { DEFAULT_PICKER_SEARCH_PLACEHOLDER, matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     ensureDropdownSurface,
     paintDropdownToolbarSurface,
@@ -320,7 +321,7 @@ export function openMobileEditorPickerSheet() {
         for (const queue of sectionRowQueues) queue?.cancel?.();
         sectionRowQueues.clear();
     };
-    let searchTimer = null;
+    let searchBinding = null;
     let initialVw = globalThis.innerWidth || document.documentElement.clientWidth || 390;
     let lockedOpenAbove = null;
     // 248 / ⑥: top / 方向 / maxHeight 只在**打开那一次**按 opener 算。
@@ -481,8 +482,7 @@ export function openMobileEditorPickerSheet() {
             clearTimeout(viewScrollTimer);
             viewScrollTimer = null;
         }
-        clearTimeout(searchTimer);
-        searchTimer = null;
+        searchBinding?.dispose();
         // 关闭时把还没到 150ms 的横向滚动也落进记忆，避免"滑到文风→立刻关→再开"回最左。
         if (pillScrollTimer) {
             clearTimeout(pillScrollTimer);
@@ -854,9 +854,8 @@ export function openMobileEditorPickerSheet() {
         scope: 'editor', list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(),
         render: () => renderList({ restore: false }),
         clearSearch() {
-            clearTimeout(searchTimer);
-            clearPendingSearchTimers();
-            searchQuery = searchInput.value = '';
+            searchBinding?.reset();
+            searchQuery = '';
         },
         cancel() {
             rows?.cancel();
@@ -1006,7 +1005,7 @@ export function openMobileEditorPickerSheet() {
             const groups = drillGroups();
             if (q) rows = startRows(24);
             drilldown.show(groups, q, id => {
-                const pool = id ? groups.find(g => g.id === id).books : [...bareBooks, ...sections.flatMap(s => s.books)];
+                const pool = id ? (groups.find(g => g.id === id)?.books || []) : [...bareBooks, ...sections.flatMap(s => s.books)];
                 return q ? pool.filter(b => matchesPickerSearch(b.searchableText || b.realName, searchQuery)) : pool;
             }, renderLeadingSections, (books, id) => {
                 const showOrigin = Boolean(q);
@@ -1474,17 +1473,18 @@ export function openMobileEditorPickerSheet() {
                 } catch { /* ignore */ }
             });
         });
-        bindPickerSearch(searchInput, (query, immediate) => {
+        searchBinding = bindPickerImeSearch(searchInput, query => {
             if (pickerClosed) return;
-            clearTimeout(searchTimer);
             characterFits?.cancel();
             rows?.cancel();
             cancelSectionRowQueues();
             scroll.reset();
             searchQuery = query;
-            if (immediate) renderList();
-            else searchTimer = setTimeout(renderList, 80);
-        });
+            renderList();
+        }, { signal: hostDialogLifecycle.signal, onPending() {
+            characterFits?.cancel(); rows?.cancel(); cancelSectionRowQueues();
+        }, onRevert() { if (!pickerClosed) renderList(); }, onClear() { if (isDesktopAutoFocusAllowed()) searchInput.focus({ preventScroll: true }); } });
+
     }
 
     overlay._wboCancelBookRows = () => {

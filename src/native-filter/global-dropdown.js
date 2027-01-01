@@ -1,3 +1,4 @@
+import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * Primary & cloned global Select2 worldbook dropdown enhancer
  * (sticky heading/row occlusion clipping, synthetic global/favorites sections,
@@ -296,7 +297,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const resultsList = dropdownEl.querySelector('.select2-results__options');
     const resultsWrap = dropdownEl.querySelector('.select2-results');
     if (!(resultsList instanceof HTMLElement) || !resultsWrap?.parentElement) return;
-    const readRows = () => [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message)')];
+    const readRows = () => [...resultsList.querySelectorAll('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__message):not(.select2-results__option--message)')];
     const rowWorldName = (row) => {
         if (row._wboWorldName) return row._wboWorldName;
         const fromAttr = row.firstElementChild?.dataset?.wboDeferredWorld
@@ -377,7 +378,8 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const liveSearchField = () => (dropdownEl.querySelector('.select2-search__field')
         || globalSel.parentElement?.querySelector('.select2-search__field')
         || searchField);
-    const isGlobalSearching = () => Boolean((liveSearchField()?.value || '').trim());
+    let separateSearchBinding = null;
+    const isGlobalSearching = () => Boolean((separateSearchBinding?.value ?? liveSearchField()?.value ?? '').trim());
     // 搜索框与「已挂载的书」必须彻底分开。宿主的多选框把内联搜索框放在**挂载条内部**，
     // 而 Select2 的规则是「搜索框为空时按 Backspace/Delete = 摘掉最后一个已选项」——
     // 表现就是「user人设」标题被打掉几个字、关闭下拉后这本书静默取消挂载。
@@ -426,11 +428,6 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         return missing.length;
     };
     let separateSearch = null;
-    let onSeparateSearch = null;
-    let separateSearchTimer = 0;
-    let separateSearchComposing = false;
-    let onSeparateCompositionStart = null;
-    let onSeparateCompositionEnd = null;
     let nativeSearchBox = null;
     let nativeSearchWasHidden = false;
     // 电脑端与手机端统一使用下拉内独立搜索框，顶部内联输入由下方逻辑隔离。
@@ -450,42 +447,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             nativeSearchBox.hidden = true;
         }
         separateSearch.value = nativeField?.value || '';
-        const runSeparateSearch = () => {
+        separateSearchBinding = bindDebouncedImeSearch(separateSearch, term => {
             cancelHydration();
             resetGlobalOptionTemplateQuota();
-            if (separateSearchTimer) {
-                clearTimeout(separateSearchTimer);
-                separateSearchTimer = 0;
-            }
-            if (nativeField) nativeField.value = separateSearch.value;
-            if (nativeField) nativeField.dispatchEvent(new Event('input', { bubbles: true }));
-            else inst.trigger('query', { term: separateSearch.value });
+            const field = liveSearchField();
+            if (field) field.value = term;
+            inst.trigger('query', { term });
             pushDiagTrace('global-search:explicit=1');
-        };
-        onSeparateSearch = (event) => {
-            if (separateSearchComposing || event?.isComposing) return;
-            cancelHydration();
-            if (!separateSearch.value) {
-                runSeparateSearch();
-                return;
-            }
-            if (separateSearchTimer) clearTimeout(separateSearchTimer);
-            separateSearchTimer = setTimeout(runSeparateSearch, 120);
-        };
-        onSeparateCompositionStart = () => {
-            separateSearchComposing = true;
-            if (separateSearchTimer) {
-                clearTimeout(separateSearchTimer);
-                separateSearchTimer = 0;
-            }
-        };
-        onSeparateCompositionEnd = () => {
-            separateSearchComposing = false;
-            onSeparateSearch();
-        };
-        separateSearch.addEventListener('input', onSeparateSearch);
-        separateSearch.addEventListener('compositionstart', onSeparateCompositionStart);
-        separateSearch.addEventListener('compositionend', onSeparateCompositionEnd);
+        }, { delay: 120 });
         separateSearch.addEventListener('mousedown', (event) => event.stopPropagation());
         resultsWrap.parentElement.insertBefore(separateSearch, resultsWrap);
         pushDiagTrace('global-search:separate=1');
@@ -570,10 +539,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
     const drilldown = drilldownMode ? createSelect2Drilldown({
         scope: 'global', list: resultsList, index: buildIndex(),
-        query: () => refreshResults(), refresh: () => syncResults(),
+        query() {
+            cancelHydration();
+            resetGlobalOptionTemplateQuota();
+            inst.trigger('query', { term: separateSearchBinding?.value ?? liveSearchField()?.value ?? '' });
+        },
+        refresh: () => syncResults(),
         clearSearch() {
-            clearTimeout(separateSearchTimer);
-            if (separateSearch) separateSearch.value = '';
+            separateSearchBinding?.reset();
             const field = liveSearchField();
             if (field) field.value = '';
         },
@@ -955,7 +928,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 _lastGlobalSearchSig = view.synthetic ? 'aggregate' : '';
                 // WHY: keep the ordinary view's hydration timing marker unique to its own scope.
                 const drilldownRows = decorateVisibleRows(visualRows, true);
-                applyDesktopResultsFit(resultsList, null, null, drilldownRows);
+                applyDesktopResultsFit(resultsList, null, null, drilldown.results(drilldownRows, searching));
             }
             observer.takeRecords();
             return;
@@ -1222,8 +1195,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         cancelHydration();
         resetGlobalOptionTemplateQuota();
         const beforeSeq = syncResultsSeq;
-        if (searchField) searchField.dispatchEvent(new Event('input', { bubbles: true }));
-        else inst.trigger?.('query', { term: '' });
+        inst.trigger?.('query', { term: separateSearchBinding?.value ?? liveSearchField()?.value ?? '' });
         if (syncResultsSeq === beforeSeq) syncResults();
     };
 
@@ -1493,13 +1465,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         releaseSurface();
         dropdownEl.style.removeProperty('--wbo-dropdown-book-size');
         railFit.dispose();
-        separateSearch?.removeEventListener('input', onSeparateSearch);
-        separateSearch?.removeEventListener('compositionstart', onSeparateCompositionStart);
-        separateSearch?.removeEventListener('compositionend', onSeparateCompositionEnd);
-        if (separateSearchTimer) {
-            clearTimeout(separateSearchTimer);
-            separateSearchTimer = 0;
-        }
+        separateSearchBinding?.dispose();
         separateSearch?.remove();
         if (nativeSearchBox) nativeSearchBox.hidden = nativeSearchWasHidden;
         // Before unwiring: a book that vanished without any explicit mount/unmount action is put

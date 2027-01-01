@@ -17,8 +17,8 @@ test('filter bar disposers and lifecycle cleanup hooks are wired across dropdown
     assert.match(editorDropdown, /disposeFilterBar = built\.dispose/);
     assert.match(editorDropdown, /try \{ disposeFilterBar\?\.\(\); \}[\s\S]{0,120}filterBar\?\.remove\(\)/);
     assert.match(editorDropdown, /const onSearchDiag = \(\) => pushDiagAction\('search-editor'\)/);
-    assert.match(editorDropdown, /searchInput\.addEventListener\('input', onSearchDiag\)/);
-    assert.match(editorDropdown, /searchInput\.removeEventListener\('input', onSearchDiag\)/);
+    assert.match(editorDropdown, /searchBinding = bindDebouncedImeSearch\(searchInput, term => \{\s*onSearchDiag\(\)/);
+    assert.match(editorDropdown, /searchBinding\?\.dispose\(\)/);
     assert.match(desktopExtras, /results\.querySelectorAll\(':scope > li'\)\.forEach\(\(li\) => \{\s*if \(li instanceof HTMLElement\) li\.style\.display = '';/);
     assert.match(desktopExtras, /try \{ built\.dispose\?\.\(\); \}[\s\S]{0,80}barEl\.remove\(\)/);
     assert.match(enhancedPopover, /containerEl\._wboFilterBarDispose = built\.dispose/);

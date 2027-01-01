@@ -1,3 +1,4 @@
+import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * R12 Wave 2A (C1): External front-mounted dropdown group filter mode
  * with zero `<option>` trimming and Select2 / mobile-picker front-end short-circuiting.
@@ -351,12 +352,13 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     const search = popover.querySelector('.wbo-ext-group-search');
     const character = popover.querySelector('[data-ext-action="character"]');
     const manage = popover.querySelector('[data-ext-action="manage"]');
-    let expanded = false, managing = false, composing = false;
+    let expanded = false, managing = false;
+    let searchBinding = null;
     const manageable = g => g.kind === 'character' || custom(g);
     const lifecycle = new AbortController();
     const actions = visibilityActions(popover, role, () => _latestSettings, action => commitHidden(action), lifecycle.signal);
     function render(listOnly = false) {
-        const query = search.value.trim().toLowerCase();
+        const query = (searchBinding?.value ?? search.value).trim().toLowerCase();
         const hidden = groups.filter(g => custom(g) && g.excluded);
         const matches = g => !query || g.label.toLowerCase().includes(query);
         const option = g => {
@@ -485,9 +487,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         return true;
     }
     const options = { signal: lifecycle.signal };
-    search.addEventListener('compositionstart', () => { composing = true; }, options);
-    search.addEventListener('compositionend', () => { composing = false; render(true); }, options);
-    search.addEventListener('input', ev => { if (!composing && !ev.isComposing) render(true); }, options);
+    searchBinding = bindDebouncedImeSearch(search, () => render(true), { signal: lifecycle.signal });
     // WHY: WKWebView may omit click. Route all controls through one native/fallback dispatcher.
     const listDragged = createListScrollGuard(listEl, lifecycle.signal);
     bindControlTaps(document, null, popover, function activate(button, action) {
@@ -536,10 +536,10 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
         if (!t || (!popover.contains(t) && !trigger.contains(t))) close();
     }, { capture: true, signal: lifecycle.signal });
     document.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Escape' && !composing && !ev.isComposing) { ev.stopPropagation(); close(); }
+        if (ev.key === 'Escape' && !searchBinding?.composing && !ev.isComposing) { ev.stopPropagation(); close(); }
     }, { capture: true, signal: lifecycle.signal });
     globalThis.addEventListener?.('resize', () => {
-        if (document.activeElement !== search && !composing && !globalThis.visualViewport) close();
+        if (document.activeElement !== search && !searchBinding?.composing && !globalThis.visualViewport) close();
     }, options);
     globalThis.addEventListener?.('orientationchange', close, { signal: lifecycle.signal });
     hostDialog?.addEventListener('close', close, { once: true, signal: lifecycle.signal });
