@@ -11,7 +11,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const readText = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 
 function findChrome() {
-    for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) {
+    for (const p of [process.env.WBO_BROWSER_BIN, process.env.CHROMIUM_PATH, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].filter(Boolean)) {
         if (existsSync(p)) return p;
     }
     throw new Error('No Chromium/Chrome binary found');
