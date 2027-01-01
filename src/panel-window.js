@@ -24,6 +24,13 @@ const WAND_ENTRY_ID = 'wbo-wand-entry';
 
 const MANAGER_OVERLAY_ID = 'wbo-manager-overlay';
 
+// Ownership boundary for native enhancement teardown. Internal panel pickers
+// and their host-theme surfaces survive disabling the native integration.
+export function isInternalWboPicker(node) {
+    return Boolean(node?.closest?.('.wbo-modal-overlay, .weg-modal-backdrop, #wbo-manager-overlay'));
+}
+
+
 const GROUP_MGR_OVERLAY_ID = 'wbo-gm-floating-overlay';
 
 const SUBMODAL_OVERLAY_ID = 'wbo-submodal-overlay';

@@ -24,6 +24,8 @@
  *      worldbooks by default while preserving the current character's own books.
  */
 import { groupLabel } from './worldbook-labels.js';
+import { isInternalWboPicker } from './panel-window.js';
+import { isNativeDropdownEnhanceEnabled, findNativeWorldOption, notifyNativeWorldChange, bindNativeHostEnhancement } from './core/native-host-actions.js';
 import { createGlobalClearGesture } from './native-filter/global-clear-gesture.js';
 import { clearDiagTraces } from './diag-trace.js';
 import {
@@ -57,6 +59,7 @@ import {
     _closeMobileEditorPicker,
     consumeRecentDismissedTap,
     getBoundEditorDisplay,
+    getEditorHostLayout,
     getEditorSelect2Copies,
     _isApplying,
     _editorSelectObserver,
@@ -76,6 +79,7 @@ import {
     _openCustomPickerClosers,
     _containerObserverMap,
     restoreSelect2Options,
+    isCurrentSelect2Patch,
     unbindDrawerSafeBubbleGuard,
     hasCompatibleDropdownScript,
     isTabletViewport,
@@ -881,7 +885,7 @@ export function setCurrentlyEditingWorld(worldName) {
     const clean = worldName ? String(worldName).trim() : null;
     setEditingWorldValue(clean);
     if (clean) setPendingClearedEditingWorld(false);
-    if (typeof document !== 'undefined') syncOpenEditingBadges();
+    if (typeof document !== 'undefined' && nativeEnhancementEnabled()) syncOpenEditingBadges();
 }
 
 function syncOpenEditingBadges() {
@@ -973,6 +977,83 @@ function clearSelectChildren(selectEl) {
         return;
     }
     for (const child of Array.from(selectEl.children || [])) child.remove?.();
+}
+
+// Record only host structure; never resurrect options that an outside filter
+// detached. WBO's own parked nodes are tracked separately by detachedMap.
+const nativeOptionLayouts = new Map();
+
+function rememberHostOptionLayout(select, parked = null) {
+    for (const old of nativeOptionLayouts.keys()) if (!old.isConnected) nativeOptionLayouts.delete(old);
+    const bound = globalThis.jQuery?.(select)?.data?.('select2') || null;
+    let record = nativeOptionLayouts.get(select);
+    if (!record) {
+        record = { groups: new Map(), order: new Map(), next: 0, instance: bound };
+        nativeOptionLayouts.set(select, record);
+    }
+    if (record.instance !== bound) {
+        record.instance = bound;
+        // A recreated Select2 presents a new host ordering, not our former one.
+        record.order.clear();
+        record.next = 0;
+    }
+    const keep = new Set([...(select.options || []), ...(parked?.values() || [])]);
+    for (const option of record.order.keys()) if (!keep.has(option)) record.order.delete(option);
+    for (const option of record.groups.keys()) if (!keep.has(option)) record.groups.delete(option);
+    for (const option of select.options || []) {
+        const parent = option.parentElement;
+        if (!record.order.has(option)) record.order.set(option, record.next++);
+        if (parent?.tagName === 'OPTGROUP' && !parent.hasAttribute('data-wbo-group')) record.groups.set(option, parent);
+    }
+}
+
+function hasHostFilterControl(select) {
+    const bound = globalThis.jQuery?.(select)?.data?.('select2')?.$container?.[0];
+    // Generic native-filter data contract, plus a bound container displaced by
+    // another real control; do not key this off a third-party plugin name.
+    const scope = select.parentElement;
+    if (scope?.querySelector?.('[data-nf-type]')) return true;
+    return Boolean(bound && select.nextElementSibling && select.nextElementSibling !== bound
+        && !select.nextElementSibling.id?.startsWith('wbo-')
+        && !select.nextElementSibling.className?.includes?.('wbo-'));
+}
+
+function restoreOwnedNativeOptions(select, detachedMap) {
+    const record = nativeOptionLayouts.get(select);
+    if (!record) return;
+    const selected = new Set([...select.selectedOptions]);
+    const options = [...select.options];
+    const attached = new Set(options);
+    const names = new Set(options.map(opt => opt.textContent?.trim()));
+    for (const opt of detachedMap.values()) {
+        const name = opt.textContent?.trim();
+        if (!attached.has(opt) && !names.has(name)) { options.push(opt); names.add(name); }
+    }
+    detachedMap.clear();
+    // Restore the captured host order. A replacement instance has already
+    // rebased the record to the vendor's current option set and ordering.
+    options.sort((a,b) =>
+        (record.order.get(a) ?? Number.MAX_SAFE_INTEGER) - (record.order.get(b) ?? Number.MAX_SAFE_INTEGER));
+    const fragment = document.createDocumentFragment();
+    const mountedGroups = new Set();
+    for (const opt of options) {
+        const externalParent = opt.parentElement?.tagName === 'OPTGROUP' && !opt.parentElement.hasAttribute('data-wbo-group')
+            ? opt.parentElement : record.groups.get(opt);
+        if (externalParent) {
+            if (!mountedGroups.has(externalParent)) {
+                clearSelectChildren(externalParent);
+                mountedGroups.add(externalParent);
+                fragment.appendChild(externalParent);
+            }
+            externalParent.appendChild(opt);
+        } else fragment.appendChild(opt);
+        delete opt.dataset.wboEditing;
+    }
+    clearSelectChildren(select);
+    select.appendChild(fragment);
+    for (const opt of select.options) opt.selected = selected.has(opt);
+    if (!selected.size) select.selectedIndex = -1;
+    nativeOptionLayouts.delete(select);
 }
 
 function restoreSelectOptions(selectEl, detachedMap) {
@@ -1351,8 +1432,8 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     if (!isSelectElement(selectEl)) return;
     const $ = globalThis.jQuery;
     syncSplitGlobalSearch(selectEl);
-
     const { map: detachedMap, index: detachedIndex } = getGlobalDetachedMaps(selectEl);
+    rememberHostOptionLayout(selectEl, detachedMap);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
     // WHY: Phones without Select2 still need the same grouped picker (R3); never duplicate
@@ -1360,7 +1441,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     syncGlobalMobileFallbackControl(selectEl, settings, { refreshText: true });
 
     const sig = computeSelectSignature(selectEl, detachedMap, classification, settings, 'global');
-    if (sig === _lastGlobalSignatures.get(selectEl)) return;
+    if (sig === _lastGlobalSignatures.get(selectEl) && (!hasSelect2 || isCurrentSelect2Patch($select))) return;
     _lastGlobalSignatures.set(selectEl, sig);
 
     restoreSelectOptions(selectEl, detachedMap);
@@ -1370,6 +1451,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     const visibleOpts = [];
 
     const { hidden: globalHiddenSet, reveal } = selectorVisibility(settings, 'global');
+    const hostFiltered = hasHostFilterControl(selectEl);
     const allOpts = Array.from(selectEl.querySelectorAll('option'));
     // Clear the live <select> once before partitioning so hiding hundreds of character
     // worldbooks triggers 1 atomic clear + 1 append instead of N live opt.remove() reindexes.
@@ -1393,7 +1475,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
                 isCurrentlyEditing: false,
             });
 
-        if (visible) {
+        if (visible || hostFiltered) {
             visibleOpts.push(opt);
         } else {
             // Remember the original index: SillyTavern maps option index ↔ world_names, so restoring
@@ -1412,7 +1494,7 @@ function applyGlobalWorldSelectFilterToSelect(selectEl, classification, settings
     }
     selectEl.appendChild(frag);
 
-    if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
+    if (hasSelect2 && $select && !isCurrentSelect2Patch($select)) {
         const patched = patchExistingSelect2InPlace($select, {
             matcher: (params, data) => globalSelect2Matcher(params, data, selectEl),
             templateResult: (state) => globalOptionTemplate(state, _observersActive, selectEl),
@@ -1451,13 +1533,14 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const $ = globalThis.jQuery;
     const selectEl = document.getElementById('world_editor_select');
     if (!selectEl) return;
+    rememberHostOptionLayout(selectEl, _editorDetachedMap);
 
     editorStructurePending = false;
     const sig = precomputedSig ?? computeSelectSignature(selectEl, _editorDetachedMap, classification, settings, 'editor', scan);
     const $select = $ ? $(selectEl) : null;
     const hasSelect2 = Boolean($select && ($select.data('select2') || $select.hasClass('select2-hidden-accessible')));
     // WHY: A replaced Select2 instance can have the same option signature.
-    if (hasSelect2 && $select && selectEl.dataset.wboS2Ready !== '1') {
+    if (hasSelect2 && $select && !isCurrentSelect2Patch($select)) {
         const patched = patchExistingSelect2InPlace($select, {
             matcher: editorSelect2Matcher,
             templateResult: (state) => {
@@ -1516,6 +1599,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
     const visibleByGroup = new Map();
 
     const { hidden: editorHiddenSet, reveal: revealAllEditorExclusions } = selectorVisibility(settings, 'editor');
+    const hostFiltered = hasHostFilterControl(selectEl);
     const currentChatAvatar = settings.pinCurrentChatCharBookInEditor !== false
         ? getCurrentCharacterAvatar()
         : null;
@@ -1567,7 +1651,7 @@ function applyEditorWorldSelectFilter(classification, settings, { skipSelectionS
                 isCurrentChatCharBook,
             });
 
-        if (visible) {
+        if (visible || hostFiltered) {
             if (isActiveEditing) opt.dataset.wboEditing = '1';
             else delete opt.dataset.wboEditing;
             const gid = meta?.groupId || SPECIAL_GROUPS.UNGROUPED;
@@ -1852,6 +1936,7 @@ function syncMobileEditorAnchorObserver(selectEl, trigger) {
 }
 
 export function scheduleMobileEditorTriggerPlacement() {
+    if (!nativeEnhancementEnabled()) return;
     if (!_mobileEditorTrigger || !_mobileEditorAnchorSelect) return;
     if (_mobileEditorPlaceRaf) {
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(_mobileEditorPlaceRaf);
@@ -1886,13 +1971,14 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         _mobileEditorAnchorObserver?.disconnect();
         _mobileEditorAnchorObserver = null;
         clearMobileEditorAnchorRow();
-        _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor');
+        _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor', 'wbo-editor-wide-anchor');
         _mobileEditorAnchorSelect = null;
-        selectEl?.classList.remove('wbo-editor-trigger-anchor');
+        selectEl?.classList.remove('wbo-editor-trigger-anchor', 'wbo-editor-wide-anchor');
         selectEl?.parentElement?.classList.remove('wbo-editor-trigger-row');
         _mobileEditorTriggerHost?.classList?.remove('wbo-mobile-trigger-host');
         _mobileEditorTriggerHost = null;
         _mobileEditorTrigger?.classList?.remove('wbo-mobile-trigger-overlay');
+        if (_mobileEditorTrigger) clearMirroredAppearance(selectEl, _mobileEditorTrigger);
         _mobileEditorTrigger?.remove();
         _mobileEditorTrigger = null;
         document.getElementById(MOBILE_PICKER_OVERLAY_ID)?.remove();
@@ -1937,12 +2023,14 @@ function syncMobileEditorTrigger(selectEl, enabled) {
         _mobileEditorAnchorObserver?.disconnect();
         _mobileEditorAnchorObserver = null;
         _mobileEditorAnchorTargets.clear();
-        _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor');
+        _mobileEditorAnchorSelect?.classList.remove('wbo-editor-trigger-anchor', 'wbo-editor-wide-anchor');
         _mobileEditorAnchorSelect = selectEl;
     }
     syncMobileEditorAnchorObserver(selectEl, trigger);
 
-    selectEl.classList.add('wbo-editor-trigger-anchor');
+    const layout = getEditorHostLayout(selectEl);
+    selectEl.classList.toggle('wbo-editor-trigger-anchor', !layout.bound && !layout.wide);
+    selectEl.classList.toggle('wbo-editor-wide-anchor', !layout.bound && layout.wide);
     if ($jq) {
         $jq(selectEl)?.off?.('select2:opening.wboMobilePathB')?.on?.('select2:opening.wboMobilePathB', (ev) => {
             if (isNativeMobileSelectMode() && _mobileEditorTrigger?.isConnected) {
@@ -1958,6 +2046,7 @@ function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
     if (!selectEl.isConnected) return;
     const bound = boundDisplay || (isNativeMobileSelectMode() ? getBoundEditorDisplay(selectEl) : null);
     if (bound && isNativeMobileSelectMode()) {
+        selectEl.classList.remove('wbo-editor-trigger-anchor', 'wbo-editor-wide-anchor');
         if (_mobileEditorTriggerHost && _mobileEditorTriggerHost !== bound) {
             _mobileEditorTriggerHost.classList.remove('wbo-mobile-trigger-host');
         }
@@ -1983,6 +2072,9 @@ function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
         mirrorNativeSelectAppearance(selectEl, trigger);
     }
     for (const child of trigger.children) child.hidden = false;
+    const layout = getEditorHostLayout(selectEl);
+    selectEl.classList.toggle('wbo-editor-wide-anchor', layout.wide);
+    selectEl.classList.toggle('wbo-editor-trigger-anchor', !layout.wide);
     syncMobileEditorAnchorRow(selectEl);
     if (selectEl.nextElementSibling !== trigger) selectEl.insertAdjacentElement('afterend', trigger);
     // The native select stays in the host's layout, including when the host moves it to a new row.
@@ -2051,9 +2143,23 @@ function reconcileEditorEntrypoint(selectEl) {
  * @param {Record<string, any>} settings
  * @param {{ force?: boolean, deferGlobal?: boolean }} [opts]
  */
+let nativeEnhancementAllowed = true;
+
+export function setNativeFilterContext(classification, settings, { enabled = isNativeDropdownEnhanceEnabled(settings) } = {}) {
+    setLatestClassification(classification);
+    setLatestSettings(settings);
+    nativeEnhancementAllowed = enabled;
+}
+
+function nativeEnhancementEnabled(settings = _latestSettings) {
+    return nativeEnhancementAllowed && isNativeDropdownEnhanceEnabled(settings);
+}
+
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan, deferClosedEditor = false } = {}) {
     setLatestClassification(classification);
     setLatestSettings(settings);
+    if (!nativeEnhancementEnabled(settings)) return;
+    document.documentElement?.setAttribute('data-wbo-native-enhance', '1');
     syncForeignBookJump(_lifecycle?.signal, settings);
     document.querySelectorAll('.gr-select2-display[data-gr-select-id="world_info"], .gr-select2-display[data-gr-select-id="world_editor_select"]')
         .forEach((element) => syncEnhancedHostTheme(element));
@@ -2121,6 +2227,7 @@ export function applyAllNativeWorldFilters(classification, settings, { force = f
 
 // WHY: the editor's trigger is needed immediately even when its option tree can wait.
 export function applyDropdownModeChange(classification, settings) {
+    if (!nativeEnhancementEnabled(settings)) return;
     const select = document.getElementById('world_editor_select');
     const external = isExternalDropdownGroupMode(settings);
     const other = { ...settings, dropdownGroupFilterMode: external ? 'inline' : 'external' };
@@ -2147,6 +2254,7 @@ export function applyDropdownModeChange(classification, settings) {
 export function refreshOpenWorldPicker(classification, settings) {
     setLatestClassification(classification);
     setLatestSettings(settings);
+    if (!nativeEnhancementEnabled(settings)) return;
     const editor = document.getElementById(MOBILE_PICKER_OVERLAY_ID);
     if (editor?._wboRefreshBooks) {
         refreshEditorWorldSelect();
@@ -2185,6 +2293,7 @@ function flushDeferredGlobalFilter() {
 // Only global membership changed. Keep the native selection intact until the next
 // structure consumer. The normal signature check coalesces even an immediate undo.
 export function globalSelectionChangedForEditor() {
+    if (!nativeEnhancementEnabled()) return;
     const select = document.getElementById('world_editor_select');
     if (!select || !_latestClassification || !_latestSettings) return;
     const mobile = document.getElementById(MOBILE_PICKER_OVERLAY_ID);
@@ -2201,6 +2310,7 @@ export function globalSelectionChangedForEditor() {
 
 /** Re-sort only `#world_editor_select` (e.g. after a global toggle) without touching `#world_info`. */
 export function refreshEditorWorldSelect() {
+    if (!nativeEnhancementEnabled()) return;
     if (_isApplying || !_latestClassification || !_latestSettings) return;
     setIsApplying(true);
     try {
@@ -2222,6 +2332,7 @@ export function ensureEditorOptionAttached(worldName) {
     if (editorStructurePending) refreshEditorWorldSelect();
     const clean = String(worldName ?? '').trim();
     if (!clean) return '';
+    if (!nativeEnhancementEnabled()) return findNativeWorldOption(document.getElementById('world_editor_select'), clean)?.value || '';
     const liveIndexMap = getLiveWorldIndexMap();
     const liveVal = liveIndexMap.get(clean);
     if (liveIndexMap.size > 0 && liveVal === undefined) {
@@ -2347,12 +2458,8 @@ export function openWorldInNativeEditor(realName, { focusUid = null } = {}) {
         o.selected = o === targetOpt;
     }
     const $ = globalThis.jQuery;
-    if ($) {
-        $(selectEl).val(targetOpt.value).trigger('change');
-    } else {
-        selectEl.value = targetOpt.value;
-        selectEl.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    selectEl.value = targetOpt.value;
+    notifyNativeWorldChange(selectEl);
     syncMobileEditorTriggerLabel();
 
     // Expand WorldInfo drawer if currently closed
@@ -2443,12 +2550,12 @@ export function setGlobalWorldActive(realName, active) {
     }
 
     // Only re-hide a detached hidden book (char group or user-excluded global group) if it was deactivated
-    if (!active && _latestClassification && _latestSettings) {
+    if (!active && nativeEnhancementEnabled() && _latestClassification && _latestSettings) {
         const meta = _latestClassification.byName?.get(clean);
         const { hidden, reveal } = selectorVisibility(_latestSettings, 'global');
         if (meta && hidden.has(meta.groupId) && !reveal) {
             setTimeout(() => {
-                if (_latestClassification && _latestSettings) {
+                if (nativeEnhancementEnabled() && _latestClassification && _latestSettings) {
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);
                 }
             }, 0);
@@ -2590,7 +2697,7 @@ export function setGlobalWorldsBatch(targetBookNames, { mode = 'replace' } = {})
         }
         if (_latestClassification && _latestSettings) {
             setTimeout(() => {
-                if (_latestClassification && _latestSettings) {
+                if (nativeEnhancementEnabled() && _latestClassification && _latestSettings) {
                     applyAllNativeWorldFilters(_latestClassification, _latestSettings);
                 }
             }, 0);
@@ -2791,7 +2898,8 @@ function buildConsistencyAuditSnapshot() {
 }
 
 export function startNativeObservers(onUpstreamWorldListChanged) {
-    stopNativeObservers();
+    if (!nativeEnhancementEnabled()) return;
+    if (_lifecycle) stopNativeObservers({ nativeOnly: true });
     setObserversActive(true);
     // 所有 document / window 级监听统一挂在同一个 AbortController 上（AGENTS §21）：
     // 之前这些诊断监听（logDown / logKey / 原生动作窗口 / IME / 焦点）是函数内闭包，
@@ -3689,7 +3797,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 
     const editorEl = document.getElementById('world_editor_select');
     if (editorEl) {
-        let hasBoundDisplay = Boolean(reconcileEditorEntrypoint(editorEl));
+        let boundDisplay = reconcileEditorEntrypoint(editorEl);
         let reconcileRaf = null;
         let pendingEditorChildList = false;
         cancelPendingEditorResync = () => {
@@ -3707,14 +3815,12 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             const needResync = pendingEditorChildList;
             pendingEditorChildList = false;
             if (!editorEl.isConnected) return;
-            const boundNow = Boolean(reconcileEditorEntrypoint(editorEl));
-            if (boundNow !== hasBoundDisplay) {
-                hasBoundDisplay = boundNow;
-                if (!boundNow) {
-                    _lastEditorSignature = null;
-                    scheduleResync(true);
-                    return;
-                }
+            const boundNow = reconcileEditorEntrypoint(editorEl);
+            if (boundNow !== boundDisplay) {
+                boundDisplay = boundNow;
+                _lastEditorSignature = null;
+                scheduleResync(true);
+                return;
             }
             if (needResync) scheduleResync(true);
         };
@@ -3730,7 +3836,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 }
                 for (const node of [...addedNodes, ...removedNodes]) {
                     if (node.nodeType === Node.ELEMENT_NODE
-                        && (node === editorEl || node.contains(editorEl) || node.matches('.select2-container'))) {
+                        && (node === editorEl || node.contains(editorEl) || node.matches('.select2-container, [data-nf-type]'))) {
                         moved = true;
                         break;
                     }
@@ -3796,10 +3902,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (ev?.target?.id === 'world_editor_select') {
                 const editorSelect = ev.target;
                 requestAnimationFrame(() => {
+                    if (signal.aborted) return;
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenEditorDropdown();
                     recordDropdownSnapshot(editorSelect, 'open');
-                    if (isDiagnosticSnapshotEnabled()) setTimeout(() => captureSnapshotForSelect(editorSelect), 120);
+                    if (isDiagnosticSnapshotEnabled()) {
+                        const timer = setTimeout(() => { if (!signal.aborted) captureSnapshotForSelect(editorSelect); }, 120);
+                        signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+                    }
                 });
             } else if (isGlobalSelectElement(ev?.target)) {
                 const globalSelect = ev.target;
@@ -3825,7 +3935,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenGlobalDropdown(globalSelect);
                     recordDropdownSnapshot(globalSelect, 'open');
-                    if (isDiagnosticSnapshotEnabled()) setTimeout(() => captureSnapshotForSelect(globalSelect), 120);
+                    if (isDiagnosticSnapshotEnabled()) {
+                        const timer = setTimeout(() => { if (!signal.aborted) captureSnapshotForSelect(globalSelect); }, 120);
+                        signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+                    }
                 });
             }
         };
@@ -4118,7 +4231,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
 /**
  * Stop observers cleanly.
  */
-export function stopNativeObservers() {
+export function stopNativeObservers({ nativeOnly = false } = {}) {
     resetPrimarySession();
     // ① 一次性作废本生命周期的所有 document / window 监听（AGENTS §21）。
     //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
@@ -4170,10 +4283,17 @@ export function stopNativeObservers() {
     setObserversActive(false);
     cleanupOpenEditorDropdown();
     cleanupOpenGlobalDropdown();
-    for (const closer of [..._openCustomPickerClosers]) {
-        try { closer(); } catch { /* ignore */ }
+    if (!nativeOnly) {
+        for (const closer of [..._openCustomPickerClosers]) {
+            try { closer(); } catch { /* ignore */ }
+        }
+        _openCustomPickerClosers.clear();
+    } else {
+        _closeMobileEditorPicker?.();
+        for (const select of document.querySelectorAll('select[data-wbo-grouped-control]')) {
+            if (!isInternalWboPicker(select)) groupedSelectControls.get(select)?.closePopover?.();
+        }
     }
-    _openCustomPickerClosers.clear();
     cancelPendingEditorResync?.();
     cancelPendingEditorResync = null;
     clearTimeout(_resyncTimer);
@@ -4280,32 +4400,37 @@ export function stopNativeObservers() {
  * Fully restore native `#world_info` and `#world_editor_select` to untouched state
  * (used on extension disable / clean).
  */
-export function teardownNativeFilters() {
-    clearPickerGhostClickGuards();
+export function teardownNativeFilters({ nativeOnly = false } = {}) {
+    if (nativeOnly) nativeEnhancementAllowed = false;
+    if (!nativeOnly) clearPickerGhostClickGuards();
+    const cloneOptions = [..._duplicateGlobalDetached.entries()];
+    document.documentElement?.removeAttribute('data-wbo-native-enhance');
     editorStructurePending = false;
-    document.querySelectorAll('.wbo-inactive-editor-select2, .wbo-editor-select2-backed')
-        .forEach((element) => element.classList.remove('wbo-inactive-editor-select2', 'wbo-editor-select2-backed'));
-    document.querySelectorAll('[data-wbo-enhanced-style]').forEach((element) => {
-        for (const key of SCRIPT_THEME_PROPERTIES) element.style.removeProperty(`--wbo-script-${key}`);
-    });
-    document.querySelectorAll('[data-wbo-enhanced-host-theme]').forEach((element) => {
-        element.removeAttribute('data-wbo-enhanced-host-theme');
-        element.removeAttribute('data-wbo-enhanced-host-tone');
-    });
     clearTimeout(_deferredGlobalTimer);
     _deferredGlobalTimer = null;
-    stopNativeObservers();
+    stopNativeObservers({ nativeOnly });
     // WHY: startNativeObservers also stops observers after the initial filters have mounted.
     teardownExternalGroupFilters();
     teardownForeignGrouping();
-    disposeAllDropdownSurfaces();
+    if (!nativeOnly) disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
     clearControlFontCache();
     clearEditorMaterialCaches();
     setDiagnosticSnapshotEnabled(false);
+    document.querySelectorAll('.wbo-inactive-editor-select2, .wbo-editor-select2-backed, .wbo-editor-font-follow, .wbo-ext-editor-display, .wbo-editor-wide-anchor')
+        .forEach((element) => element.classList.remove('wbo-inactive-editor-select2', 'wbo-editor-select2-backed', 'wbo-editor-font-follow', 'wbo-ext-editor-display', 'wbo-editor-wide-anchor'));
+    document.querySelectorAll('[data-wbo-enhanced-style]').forEach((element) => {
+        for (const key of SCRIPT_THEME_PROPERTIES) element.style.removeProperty(`--wbo-script-${key}`);
+        element.removeAttribute('data-wbo-enhanced-style');
+    });
+    document.querySelectorAll('[data-wbo-enhanced-host-theme]').forEach((element) => {
+        element.removeAttribute('data-wbo-enhanced-host-theme');
+        element.removeAttribute('data-wbo-enhanced-host-tone');
+        element.style.removeProperty('--wbo-enhanced-fg');
+    });
     document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach(restoreBorrowedPopover);
     document.querySelectorAll('[data-wbo-grouped-control]').forEach((select) => {
-        detachGroupedSelectControl(select);
+        if (!nativeOnly || !isInternalWboPicker(select)) detachGroupedSelectControl(select);
     });
     setEditingWorldValue(null);
     setPendingClearedEditingWorld(false);
@@ -4314,47 +4439,49 @@ export function teardownNativeFilters() {
     setIsApplying(true);
     try {
         const $ = globalThis.jQuery;
-        for (const [id, detachedMap] of [
-            ['world_info', _globalDetachedMap],
-            ['world_editor_select', _editorDetachedMap],
-        ]) {
-            const sel = document.getElementById(id);
-            if (!sel) continue;
+        const ownedSelects = [
+            [document.getElementById('world_info'), _globalDetachedMap],
+            [document.getElementById('world_editor_select'), _editorDetachedMap],
+            ...cloneOptions.map(([select, state]) => [select, state.map]),
+        ];
+        for (const [sel, detachedMap] of ownedSelects) {
+            if (!sel?.isConnected) continue;
             delete sel.dataset.wboS2Ready;
             const $sel = $ ? $(sel) : null;
-            const selected = new Set([...sel.selectedOptions]);
-            if ($sel?.data('select2')?.isOpen?.()) $sel.select2('close');
+            if ($sel?.data?.('select2')?.isOpen?.()) $sel.select2('close');
             restoreSelect2Options($sel);
-            restoreSelectOptions(sel, detachedMap);
-            const placeholders = [];
-            const rest = [];
-            for (const opt of Array.from(sel.querySelectorAll('option'))) {
-                if (opt.value === '') placeholders.push(opt);
-                else rest.push(opt);
-            }
-            sortByNativeValue(rest);
-            for (const opt of [...placeholders, ...rest]) sel.appendChild(opt);
-            for (const opt of [...sel.options]) {
-                opt.selected = selected.has(opt);
-                delete opt.dataset.wboEditing;
-            }
-            if (!selected.size) sel.selectedIndex = -1;
-            if ($sel?.data('select2')) $sel.trigger('change.select2');
+            restoreOwnedNativeOptions(sel, detachedMap);
+            if ($sel?.data?.('select2')) $sel.trigger('change.select2');
         }
-        if ($) document.querySelectorAll('select').forEach((select) => restoreSelect2Options($(select)));
-        document.querySelectorAll('[data-wbo-bubble-guarded]').forEach(unbindDrawerSafeBubbleGuard);
+        nativeOptionLayouts.clear();
+        _globalDetachedMap.clear(); _editorDetachedMap.clear();
+        _globalDetachedIndex.clear(); _editorDetachedIndex.clear();
+        if ($) document.querySelectorAll('select').forEach((select) => {
+            if (!nativeOnly || !isInternalWboPicker(select)) restoreSelect2Options($(select));
+        });
+        document.querySelectorAll('[data-wbo-bubble-guarded]').forEach(el => { if (!nativeOnly || !isInternalWboPicker(el)) unbindDrawerSafeBubbleGuard(el); });
         document.querySelectorAll('.wbo-charpopup-bar').forEach((el) => el.remove());
         syncMobileEditorTrigger(document.getElementById('world_editor_select'), false);
     } finally {
         if (_diag.pickerGestures) _diag.pickerGestures = [];
         clearDiagTraces();
-        setLatestClassification(null);
-        setLatestSettings(null);
+        if (!nativeOnly) {
+            setLatestClassification(null);
+            setLatestSettings(null);
+            nativeEnhancementAllowed = true;
+        }
         setIsApplying(false);
         // Opening a picker can lazily install the viewport cache listeners.
         disposePhoneLike();
     }
 }
+
+bindNativeHostEnhancement({
+    enabled: nativeEnhancementEnabled,
+    open: openWorldInNativeEditor,
+    setGlobal: setGlobalWorldActive,
+    setBatch: setGlobalWorldsBatch,
+});
 
 bindNativeFilterActions({
     PLUGIN_VERSION,

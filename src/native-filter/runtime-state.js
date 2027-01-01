@@ -1227,6 +1227,12 @@ function patchExistingSelect2InPlace($select, patch) {
     }
 }
 
+function isCurrentSelect2Patch($select) {
+    const instance = $select?.data?.('select2');
+    const originals = _originalSelect2Options.get(instance);
+    return Boolean(originals?.size && [...originals].every(([key, value]) => instance.options?.options?.[key] === value.applied));
+}
+
 function restoreSelect2Options($select) {
     const inst = $select?.data?.('select2');
     const originals = _originalSelect2Options.get(inst);
@@ -1319,10 +1325,23 @@ const editorBoundShells = new WeakSet();
 
 function getBoundEditorDisplay(selectEl) {
     if (!selectEl) return null;
-    const container = globalThis.jQuery?.(selectEl)?.data('select2')?.$container?.[0];
+    const container = globalThis.jQuery?.(selectEl)?.data?.('select2')?.$container?.[0];
     if (!container?.isConnected) return null;
     editorBoundShells.add(container);
     return container;
+}
+
+// Measure the actual host display, not a sibling that a filter button can displace.
+function getEditorHostLayout(selectEl) {
+    const bound = getBoundEditorDisplay(selectEl);
+    const display = bound || selectEl;
+    const row = display?.parentElement || selectEl?.parentElement;
+    const width = display?.getBoundingClientRect?.().width || 0;
+    const rowWidth = row?.getBoundingClientRect?.().width || row?.clientWidth || 0;
+    const authoredWidth = display?.style?.width || '';
+    const wide = (authoredWidth.endsWith('%') && parseFloat(authoredWidth) >= 75)
+        || (rowWidth > 0 && width / rowWidth >= .75);
+    return { bound, display, row, wide };
 }
 
 function getEditorSelect2Copies(selectEl, bound, scope) {
@@ -1768,6 +1787,7 @@ export {
     findMetaByAnyName,
     flushPinDirtyOnClose,
     getBoundEditorDisplay,
+    getEditorHostLayout,
     getDetachedWorldNames,
     getEditorSelect2Copies,
     getEnhancedOptionNodes,
@@ -1799,6 +1819,7 @@ export {
     renderSelect2OptionResult,
     resolveEnhancedRowMeta,
     restoreSelect2Options,
+    isCurrentSelect2Patch,
     setActiveGlobalPillId,
     setCloseMobileEditorPicker,
     setCurrentlyEditingWorld,

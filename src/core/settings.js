@@ -159,6 +159,7 @@ export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
     inline: '框内胶囊',
     external: '外置前置',
     drilldown: DRILLDOWN_FILTER_MODE_LABEL,
+    native: '原生下拉（不注入分组）',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -210,7 +211,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeOptgroups: true,
     pinCurrentChatCharBookInEditor: true,
     rememberDropdownScroll: true,
-    dropdownGroupFilterMode: 'inline', // 'inline' | 'external' | 'drilldown'
+    nativeDropdownEnhanceEnabled: true,
+    dropdownGroupFilterMode: 'inline', // 'inline' | 'external' | 'drilldown' | 'native'
     dropdownPillShape: 'square', // 'square' | 'pill'
     externalGlobalGroupId: '',
     externalEditorGroupId: '',
@@ -503,7 +505,8 @@ export function normalizeSettings(raw) {
     merged.showNativeEntrySearchBtn = merged.showNativeEntrySearchBtn !== false;
     merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
-    if (!['inline', 'external', 'drilldown'].includes(merged.dropdownGroupFilterMode)) {
+    merged.nativeDropdownEnhanceEnabled = merged.nativeDropdownEnhanceEnabled !== false;
+    if (!['inline', 'external', 'drilldown', 'native'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
     }
     if (!['square', 'pill'].includes(merged.dropdownPillShape)) {

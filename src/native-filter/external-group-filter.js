@@ -35,6 +35,7 @@ import {
     editingWorldForRender,
     escHtml,
     getGlobalSelectEls,
+    getEditorHostLayout,
     getPrimaryGlobalSelectEl,
     mountedGlobalsForRender,
     setActiveGlobalPillId,
@@ -558,6 +559,8 @@ export function bindExternalEditorActions(actions) {
 
 function clearPlacement(selectEl, trigger) {
     selectEl.classList.remove('wbo-ext-paired-select');
+    trigger._wboEditorDisplay?.classList.remove('wbo-ext-editor-display');
+    trigger._wboEditorDisplay = null;
     const row = trigger.parentElement;
     if (row && ![...row.children].some(el => el !== trigger && el.classList.contains('wbo-ext-group-trigger'))) {
         row.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host', 'wbo-ext-editor-host', 'wbo-ext-title-host');
@@ -607,10 +610,21 @@ function placeTrigger(selectEl, trigger, role) {
         trigger.classList.remove('is-capsule');
         host.classList.remove('wbo-ext-title-host');
         host.classList.add('wbo-ext-group-host', editor ? 'wbo-ext-editor-host' : 'wbo-ext-global-host');
-        selectEl.classList.add('wbo-ext-paired-select');
+        if (!editor) selectEl.classList.add('wbo-ext-paired-select');
         if (multi) multi.classList.add('wbo-has-ext-group');
     }
-    if (editor && trigger.isConnected) editorActions?.mount(trigger);
+    if (editor) {
+        const { bound, display, wide } = getEditorHostLayout(selectEl);
+        // An actual Select2 display already owns its width (wide OR compact).
+        // Unbound native compact fields may retain the legacy compact treatment.
+        selectEl.classList.toggle('wbo-ext-paired-select', !bound && !wide);
+        if (trigger._wboEditorDisplay !== display) {
+            trigger._wboEditorDisplay?.classList.remove('wbo-ext-editor-display');
+            trigger._wboEditorDisplay = display;
+        }
+        if (bound) bound.classList.add('wbo-ext-editor-display');
+        if (trigger.isConnected) editorActions?.mount(trigger);
+    }
 }
 
 export function teardownExternalGroupFilters({ onEditorLayoutChanged } = {}) {
@@ -625,8 +639,8 @@ export function teardownExternalGroupFilters({ onEditorLayoutChanged } = {}) {
     _mountedTriggers.clear();
     if (typeof document !== 'undefined') {
         document.querySelectorAll('.wbo-ext-group-trigger').forEach((el) => el.remove());
-        document.querySelectorAll('.wbo-ext-group-host, .wbo-ext-global-host, .wbo-ext-editor-host, .wbo-has-ext-group, .wbo-ext-paired-select')
-            .forEach((el) => el.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host', 'wbo-ext-editor-host', 'wbo-has-ext-group', 'wbo-ext-paired-select'));
+        document.querySelectorAll('.wbo-ext-group-host, .wbo-ext-global-host, .wbo-ext-editor-host, .wbo-has-ext-group, .wbo-ext-paired-select, .wbo-ext-editor-display')
+            .forEach((el) => el.classList.remove('wbo-ext-group-host', 'wbo-ext-global-host', 'wbo-ext-editor-host', 'wbo-has-ext-group', 'wbo-ext-paired-select', 'wbo-ext-editor-display'));
     }
     _extMounted = false;
     setActiveGlobalPillId(_sessionGlobalPillId || SPECIAL_GROUPS.ALL);

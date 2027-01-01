@@ -278,7 +278,7 @@ test('background scan checkpoints defer native select filtering until the final 
     assert.match(scan, /recomputeAndRender\(\{ save: false, deferGlobal: true, backgroundCatchUp: true, skipNativeFilters: true \}\)/);
     assert.match(scan, /if \(_initialized\) recomputeAndRender\(\{ save: false, backgroundCatchUp: true \}\)/);
     assert.match(index, /function recomputeAndRender\(\{ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false \} = \{\}/);
-    assert.match(index, /if \(!skipNativeFilters\) applyAllNativeWorldFilters\(_classification, settings, \{ deferGlobal \}\)/);
+    assert.match(index, /if \(!skipNativeFilters \|\| !isNativeDropdownEnhanceEnabled\(settings\) \|\| !nativeEnhanceGate\?\.active\) void syncNativeEnhancement\(_classification, settings, \{ deferGlobal \}\)/);
 });
 
 test('stitch portal cleanup tracks every portal and runs before modal entry points', () => {

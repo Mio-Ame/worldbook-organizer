@@ -5415,15 +5415,15 @@ body.no-blur :is(
 }
 
 /* R12 D1: Stabilize #WIMultiSelector height on 0 -> 1 and collapse inline search beside chips (zero :has()). */
-#WIMultiSelector .select2-selection--multiple {
+:root[data-wbo-native-enhance="1"] #WIMultiSelector .select2-selection--multiple {
     min-height: 41px;
     box-sizing: border-box;
 }
 
-#WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline,
-#WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline .select2-search__field,
-#WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline,
-#WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline .select2-search__field {
+:root[data-wbo-native-enhance="1"] #WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline,
+:root[data-wbo-native-enhance="1"] #WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline .select2-search__field,
+:root[data-wbo-native-enhance="1"] #WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline,
+:root[data-wbo-native-enhance="1"] #WIMultiSelector .select2-selection--multiple .select2-selection__rendered:not(:empty) ~ .select2-search--inline .select2-search__field {
     width: 0 !important;
     min-width: 0 !important;
     height: 0 !important;
@@ -5473,15 +5473,22 @@ body.no-blur :is(
     white-space: nowrap;
 }
 
-/* R17 D-fix: Use 0% flex-basis so flex-wrap does not push the native delete button to row 2 at 440px. */
-#WorldInfo #world_popup .flex-container.wbo-ext-editor-host > #world_create_button ~ #world_editor_select.wbo-ext-paired-select,
-#WorldInfo #world_popup .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
-.wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
-.wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select + .select2-container,
-.wbo-ext-editor-host > .gr-select2-display[data-gr-select-id="world_editor_select"] {
+/* R21-38: only a compact, unbound native select may share remaining
+   toolbar width. The actual Select2 display remains host-owned. */
+:root[data-wbo-native-enhance="1"] #WorldInfo #world_popup .flex-container.wbo-ext-editor-host > #world_create_button ~ #world_editor_select.wbo-ext-paired-select,
+:root[data-wbo-native-enhance="1"] #WorldInfo #world_popup .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select,
+:root[data-wbo-native-enhance="1"] .wbo-ext-editor-host > #world_editor_select.wbo-ext-paired-select {
     flex: 1 1 0% !important;
     width: auto !important;
     min-width: 0 !important;
+}
+:root[data-wbo-native-enhance="1"] .wbo-ext-editor-display {
+    max-width: 100%;
+    min-width: 0;
+}
+:root[data-wbo-native-enhance="1"] #WorldInfo #world_editor_select.wbo-editor-wide-anchor {
+    visibility: hidden;
+    pointer-events: none;
 }
 
 .wbo-ext-group-trigger {

@@ -5,10 +5,10 @@
  * The rules live in styles/*.css, sliced contiguously out of the former single file at
  * top-level rule boundaries: the concatenation of the slices, in this order, is byte-identical
  * to the pre-split style.css. Order matters (these selectors share specificity), so this list
- * and src/style-manifest.js must stay in sync. index.js links the same files directly, one
+ * and the unconditional subset of src/style-manifest.js must stay in sync. index.js links the same files directly, one
  * <link> per file with its own ?v= query.
  *
- * ⚠️ 这里的 @import **不许删**（2026-11-30 实测）：
+ * ⚠️ 基础首帧 @import **不许删**（2026-11-30 实测）：
  *   曾把这些 @import 删空、只靠 index.js 注入 8 颗带 ?v= 的 <link>，本意是把"每次加载 9 份未版本化
  *   + 8 份版本化 = 17 个 CSS 请求"减半。结果 `native-picker-window` 的
  *   「enhanced editor includes the newly active character before rendering an excluded group」
@@ -21,8 +21,7 @@
  */
 @import url('./styles/10-base-window.css');
 @import url('./styles/20-manager-lists.css');
-@import url('./styles/30-dropdown-select2.css');
-@import url('./styles/31-editor-dropdown.css');
+/* R21-38: native dropdown styles 30/31 are exclusively mounted by nativeEnhanceGate. */
 @import url('./styles/40-organize-ai.css');
 @import url('./styles/50-entry-browser.css');
 @import url('./styles/60-responsive-media.css');

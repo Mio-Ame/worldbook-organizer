@@ -51,8 +51,6 @@ import {
     waitForTauriReadyIfPresent,
 } from './src/host.js';
 import {
-    applyAllNativeWorldFilters,
-    applyDropdownModeChange,
     getDetachedWorldNames,
     invalidateScriptTreesCache,
     pruneDetachedWorldNames,
@@ -63,7 +61,7 @@ import {
     refreshOpenWorldPicker,
     scheduleMobileEditorTriggerPlacement,
     setCurrentlyEditingWorld,
-    startNativeObservers,
+    setNativeFilterContext,
     syncMobileEditorTriggerLabel,
     teardownNativeFilters,
 } from './src/native-filter.js';
@@ -89,7 +87,8 @@ import {
 } from './src/worldbook-import-protect.js';
 import { syncLiquidStyleSheets } from './src/liquid-styles.js';
 import { STYLE_ASSET_VERSION, STYLE_SHEETS } from './src/style-manifest.js';
-import { insertWboStylesheet } from './src/style-loader.js';
+import { insertWboStylesheet, mountNativeDropdownStyles, unmountNativeDropdownStyles, NATIVE_DROPDOWN_STYLES } from './src/style-loader.js';
+import { createNativeEnhanceGate, isNativeDropdownEnhanceEnabled } from './src/core/native-host-actions.js';
 import { pushCrumb, setCrumbsPersistence } from './src/core/crumbs.js';
 import { disposePhoneLike } from './src/core/env.js';
 import { noteStartupMark } from './src/core/diag-stats.js';
@@ -108,6 +107,7 @@ import { installHostScrollGuard } from './src/scroll-guard.js';
 export { STYLE_ASSET_VERSION };
 let _initialized = false;
 let _entryGroupingGate = null;
+let nativeEnhanceGate = null;
 let _disabled = false;
 let _disposeScrollGuard = null;
 let _bootCleanup = null;
@@ -329,10 +329,11 @@ function applyNewBookImportRules(settings, worldNames, characters, charLore) {
 function ensureFreshStylesheet() {
     if (typeof document === 'undefined' || !document.head) return;
     try {
-        const targets = STYLE_SHEETS.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
+        const unconditional = STYLE_SHEETS.filter(rel => !NATIVE_DROPDOWN_STYLES.includes(rel));
+        const targets = unconditional.map((rel) => new URL(`./${rel}?v=${STYLE_ASSET_VERSION}`, import.meta.url).href);
         const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
         const isOwnSheet = (el) => {
-            if (el.hasAttribute('data-wbo-workbench-style') || el.hasAttribute('data-wbo-liquid-sheet')) return false;
+            if (el.hasAttribute('data-wbo-workbench-style') || el.hasAttribute('data-wbo-liquid-sheet') || el.hasAttribute('data-wbo-native-dropdown-style')) return false;
             const h = el.getAttribute('href') || '';
             return h.includes('worldbook-organizer/style.css') || h.includes('worldbook-organizer/styles/');
         };
@@ -349,7 +350,7 @@ function ensureFreshStylesheet() {
         };
         for (let idx = 0; idx < targets.length; idx += 1) {
             const href = targets[idx];
-            const rel = STYLE_SHEETS[idx];
+            const rel = unconditional[idx];
             const link = document.createElement('link');
             link.rel = 'stylesheet';
             link.href = href;
@@ -358,7 +359,7 @@ function ensureFreshStylesheet() {
             link.addEventListener('error', dropStale);
             fresh.push(link);
             const layer = rel === 'styles/10-base-window.css' ? 'base' : 'module';
-            insertWboStylesheet(document.head, link, layer, idx);
+            insertWboStylesheet(document.head, link, layer, STYLE_SHEETS.indexOf(rel));
         }
     } catch {
         // Ignore in non-browser or restricted environments
@@ -642,6 +643,18 @@ async function setEntryGroupingEnabled(enabled) {
     return true;
 }
 
+function syncNativeEnhancement(classification, settings, options = {}) {
+    if (_disabled || !classification) return Promise.resolve(false);
+    if (!nativeEnhanceGate) nativeEnhanceGate = createNativeEnhanceGate({
+        loadNative: () => import('./src/native-filter.js'),
+        mountStyles: signal => mountNativeDropdownStyles({ signal, version: STYLE_ASSET_VERSION, baseUrl: new URL('./', import.meta.url).href }),
+        unmountStyles: () => unmountNativeDropdownStyles(),
+        updateContext: (cls, cfg, enabled) => setNativeFilterContext(cls, cfg, { enabled }),
+        onError: error => console.warn('[WorldbookOrganizer] native dropdown enhancement:', error),
+    });
+    return nativeEnhanceGate.sync(classification, settings, { ...options, onUpstreamChanged: () => scheduleRefresh(380) });
+}
+
 function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatchUp = false, skipNativeFilters = false } = {}, titleModeOnly = false) {
     if (_disabled) return;
     invalidatePrimaryGlobalChange();
@@ -715,8 +728,8 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         }
     }
 
-    if (titleModeOnly) applyAllNativeWorldFilters(_classification, settings, { deferClosedEditor: true });
-    else if (!skipNativeFilters) applyAllNativeWorldFilters(_classification, settings, { deferGlobal });
+    if (titleModeOnly) void syncNativeEnhancement(_classification, settings, { deferClosedEditor: true });
+    else if (!skipNativeFilters || !isNativeDropdownEnhanceEnabled(settings) || !nativeEnhanceGate?.active) void syncNativeEnhancement(_classification, settings, { deferGlobal });
     renderEmbeddedPanel({ backgroundCatchUp });
     if (importedMovedCount > 0) showToast('success', `已按标题将 ${importedMovedCount} 本导入世界书归组`);
 
@@ -802,11 +815,11 @@ function applyCharToggleFastPath({ save = true } = {}) {
         if (document.getElementById('wbo-manager-overlay') || document.getElementById('wbo-gm-floating-overlay')) {
             renderEmbeddedPanel();
         }
-        refreshOpenWorldPicker(_classification, settings);
+        if (nativeEnhanceGate?.active) refreshOpenWorldPicker(_classification, settings);
         _toggleTimer = setTimeout(() => {
             _toggleTimer = null;
             if (_initialized && !_disabled && _classification) {
-                applyAllNativeWorldFilters(_classification, getSettings(), { deferGlobal: true });
+                void syncNativeEnhancement(_classification, getSettings(), { deferGlobal: true });
             }
         }, 0);
     });
@@ -998,6 +1011,8 @@ async function init() {
         }
 
         const settings = getSettings();
+        // Load unconditional layers before enabling native-only CSS.
+        ensureFreshStylesheet();
         syncLiquidStyleSheets(settings.uiStyle === 'liquid');
         // 「角色书显隐」统一由排除列表推导（与小人图标、两个下拉框同一口径）。
         // 旧逻辑是"只要有任何一个默认排除组就一律隐藏角色书"，会出现
@@ -1050,11 +1065,13 @@ async function init() {
                     clearTimeout(_deferredSaveTimer);
                     _deferredSaveTimer = null;
                     if (save) saveSettings();
-                    applyDropdownModeChange(_classification, getSettings());
+                    await syncNativeEnhancement(_classification, getSettings(), { modeOnly: true });
                     return;
                 }
             }
             if (uiOnly) {
+                const settings = getSettings();
+                if (!isNativeDropdownEnhanceEnabled(settings) || !nativeEnhanceGate?.active) await syncNativeEnhancement(_classification, settings);
                 if (_autoScanSignal && getSettings().autoScanNewCharacters === false) cancelBackgroundScan();
                 if (save) saveSettings();
                 // 诊断上传地址是面包屑落盘的唯一开关（AGENTS §21），改完立刻生效。
@@ -1077,7 +1094,7 @@ async function init() {
                         if (_initialized) saveSettings();
                     }, 120);
                 }
-                applyAllNativeWorldFilters(_classification, getSettings(), { deferGlobal: true });
+                void syncNativeEnhancement(_classification, getSettings(), { deferGlobal: true });
                 return;
             }
             if (charToggleOnly && _classification) {
@@ -1094,14 +1111,14 @@ async function init() {
     document.getElementById('wbo-extension-settings')?.remove();
 
     recomputeAndRender({ save: false });
+    await nativeEnhanceGate?.ready;
+    if (_disabled) return;
     document.addEventListener('visibilitychange', handleScanVisibility);
     document.addEventListener('change', captureWorldbookImport, true);
     document.addEventListener('drop', captureCharacterFileDrop, true);
 
-    // Watch only direct `<option>` changes in `#world_info` / `#world_editor_select` + bind popup
-    startNativeObservers(() => {
-        scheduleRefresh(380);
-    });
+    // The native enhancement gate owns native observers; main panel
+    // keeps lightweight indicator events independently.
 
     // Listen to native select changes so checkboxes & active indicators stay in sync
     // WITHOUT full DOM innerHTML rebuilds (preserves scroll position & IME state!)
@@ -1111,16 +1128,20 @@ async function init() {
             notePrimaryGlobalChange(ev?.target);
             scheduleEmbeddedPanelIndicatorSync();
             // Active globals sit at the top of the editor picker, so invalidate its ordering.
-            globalSelectionChangedForEditor();
-            scheduleMobileEditorTriggerPlacement();
+            if (nativeEnhanceGate?.active) {
+                globalSelectionChangedForEditor();
+                scheduleMobileEditorTriggerPlacement();
+            }
         };
         _domEditorChangeHandler = () => {
             invalidatePrimaryGlobalChange();
             const sel = document.getElementById('world_editor_select');
             const selectedOpt = sel?.selectedOptions?.[0];
             const name = selectedOpt && selectedOpt.value !== '' ? (selectedOpt.textContent || '').trim() : null;
-            setCurrentlyEditingWorld(name);
-            syncMobileEditorTriggerLabel();
+            if (nativeEnhanceGate?.active) {
+                setCurrentlyEditingWorld(name);
+                syncMobileEditorTriggerLabel();
+            }
             syncEmbeddedPanelIndicators();
         };
         $(document).on('change.wbo', '#world_info', _domWorldInfoChangeHandler);
@@ -1189,7 +1210,7 @@ async function init() {
     // keep that book temporarily visible in `#world_editor_select`.
     trackHostEvent(eventSource, et.WORLDINFO_ENTRIES_LOADED, (worldName) => {
         invalidatePrimaryGlobalChange();
-        if (typeof worldName === 'string' && worldName.trim()) {
+        if (nativeEnhanceGate?.active && typeof worldName === 'string' && worldName.trim()) {
             const trimmed = worldName.trim();
             setCurrentlyEditingWorld(trimmed);
             const editorEl = document.getElementById('world_editor_select');
@@ -1288,7 +1309,6 @@ async function init() {
     }
 
     registerSlashCommands(ctx);
-    ensureFreshStylesheet();
     // 条目分组只在用户真的开启时才加载整条子图（默认关闭 → 这里什么都不会 import）。
     if (isEntryGroupingEnabledSetting(settings)) {
         await ensureEntryGroupingGate({ sync: true });
@@ -1396,6 +1416,8 @@ export function onDisable() {
     else getEntryGroupingApi()?.lifecycle?.stopEntryGrouping?.();
     _entryGroupingGate = null;
     try {
+        nativeEnhanceGate?.dispose();
+        nativeEnhanceGate = null;
         teardownNativeFilters();
         teardownPanels();
     } finally {

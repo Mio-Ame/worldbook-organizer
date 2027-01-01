@@ -33,7 +33,7 @@ test('filter bar disposers and lifecycle cleanup hooks are wired across dropdown
     assert.match(enhancedPopover, /_activeGlobalSyncDisposers\.delete\(disposeGlobalSync\)/);
 
     assert.match(nativeFilter, /export function cancelPendingSurfaceRefresh\(\)[\s\S]{0,220}cancelAnimationFrame\(_surfaceRefreshFrame\)/);
-    assert.match(nativeFilter, /export function stopNativeObservers\(\)[\s\S]{0,500}cancelPendingSurfaceRefresh\(\)/);
+    assert.match(nativeFilter, /export function stopNativeObservers\(\{ nativeOnly = false \} = \{\}\)[\s\S]{0,500}cancelPendingSurfaceRefresh\(\)/);
     assert.match(enhancedObserver, /cancelPendingSurfaceRefresh\(\)/);
 });
 
