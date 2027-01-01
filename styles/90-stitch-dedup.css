@@ -1168,10 +1168,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* Keep unchecked checkboxes naturally transparent with zero host glow. */
-.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
-.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked),
-.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):not(:checked) {
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked) {
     border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
     background: transparent !important;
     filter: none !important;
@@ -1179,18 +1179,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 /* Checked = soft graphite fill + centered rounded SVG checkmark */
-.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
-.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked,
-.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked {
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked {
     background: var(--wbo-st-check-on, #5E6470) !important;
     border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
 }
 
-.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
-.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
-.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after,
-.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not([hidden]):checked::after {
+.wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked::after,
+.wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked::after,
+.wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked::after,
+.wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked::after {
     border: none !important;
     width: 11px !important;
     height: 11px !important;
@@ -3843,7 +3843,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     cursor: pointer;
 }
 
-.wbo-modal .wbo-diffview-root .wbo-diffview-hl-toggle > input[type="checkbox"].wbo-stitch-checkbox:not([hidden]) {
+.wbo-modal .wbo-diffview-root .wbo-diffview-hl-toggle > input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]) {
     width: 16px !important;
     height: 16px !important;
     min-width: 16px !important;

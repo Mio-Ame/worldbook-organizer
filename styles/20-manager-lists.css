@@ -797,7 +797,10 @@
     flex-direction: column;
     min-width: 0;
 }
-.wbo-bind-choices > [role="option"]:is(:hover, .is-active, [aria-selected="true"]) { background: var(--wbo-surface-hover); }
+.wbo-bind-choices > [role="option"]:is(.is-active, [aria-selected="true"]) { background: var(--wbo-surface-hover); }
+@media (hover: hover) and (pointer: fine) {
+    .wbo-bind-choices > [role="option"]:hover { background: var(--wbo-surface-hover); }
+}
 .wbo-bind-choices small { color: var(--wbo-fg-muted); font-size: 0.8em; }
 
 .wbo-bind-heading,
@@ -943,17 +946,19 @@
     }
 }
 
+.wbo-modal .wbo-bind-option-card,
 .wbo-bind-option-card {
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     padding: 10px 12px;
     border: 1px solid var(--wbo-border);
     border-radius: 10px;
     background: color-mix(in srgb, var(--wbo-bg-elevated) 76%, var(--wbo-surface));
+    box-sizing: border-box;
     cursor: pointer;
-    transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
 }
 
 .wbo-bind-option-card > input[type="radio"] {
@@ -962,13 +967,56 @@
     pointer-events: none;
 }
 
+.wbo-bind-option-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.wbo-bind-option-radio {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 1.5px solid var(--wbo-border-strong, var(--wbo-border));
+    background: transparent;
+    box-sizing: border-box;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.wbo-bind-option-radio::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--wbo-accent);
+    transform: scale(0);
+    transition: transform 0.12s ease;
+}
+
+.wbo-modal .wbo-bind-option-card.is-selected,
 .wbo-bind-option-card.is-selected {
     border-color: var(--wbo-accent);
     background: color-mix(in srgb, var(--wbo-accent) 12%, var(--wbo-surface));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wbo-accent) 32%, transparent);
 }
 
+.wbo-bind-option-card.is-selected .wbo-bind-option-radio {
+    border-color: var(--wbo-accent);
+}
+
+.wbo-bind-option-card.is-selected .wbo-bind-option-radio::after {
+    transform: scale(1);
+}
+
+.wbo-modal .wbo-bind-option-card.is-disabled,
 .wbo-bind-option-card.is-disabled {
-    opacity: 0.56;
+    opacity: 0.52;
     cursor: not-allowed;
 }
 
@@ -1404,9 +1452,11 @@
     transition: opacity 0.12s ease;
 }
 
-.wbo-group-header:hover .wbo-group-drag-handle,
-.wbo-book-row:hover .wbo-drag-handle {
-    opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+    .wbo-group-header:hover .wbo-group-drag-handle,
+    .wbo-book-row:hover .wbo-drag-handle {
+        opacity: 1;
+    }
 }
 
 .wbo-group-drag-handle:active,
@@ -1560,8 +1610,10 @@
     border-bottom: none;
 }
 
-.wbo-book-row:hover {
-    background: var(--wbo-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .wbo-book-row:hover {
+        background: var(--wbo-surface-hover);
+    }
 }
 
 .wbo-book-row.is-active {

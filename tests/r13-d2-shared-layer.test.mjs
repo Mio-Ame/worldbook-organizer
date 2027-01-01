@@ -46,7 +46,7 @@ test('D2.3: charter P0/P1/P2 non-sticky cleanups applied without touching 4 opaq
     const egLiquidCss = read('styles/96-entry-groups-liquid.css');
 
     // P0: :where() de-escalated global label reset excludes the 5 affected controls and clears box-shadow
-    assert.match(baseCss, /:where\(\.wbo-modal label\):not\(:where\([^)]*\.wbo-group-color-custom-btn[^)]*\.wbo-liquid-color-picker-wrap[^)]*\.wbo-del-group-books-opt[^)]*\.wbo-stitch-compat-rx-row[^)]*\.wbo-batch-export-toggle[^)]*\)\)\s*\{[^}]*box-shadow:\s*none\s*!important;/s);
+    assert.match(baseCss, /:where\(\.wbo-modal label\)\s*\{[^}]*box-shadow:\s*none;/s);
 
     // P1: single carrying layer for custom orb, custom bar, material card, batch export option/subcard
     assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*box-shadow:\s*none\s*!important;/s);

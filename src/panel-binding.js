@@ -62,14 +62,20 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
             <div class="wbo-bind-options" data-bind-options role="radiogroup" aria-label="绑定方式">
                 <div class="wbo-bind-options-head">绑定方式</div>
                 <div class="wbo-bind-option-grid">
-                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="primary">
+                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="primary" aria-checked="false" aria-disabled="true">
                         <input type="radio" name="wbo-bind-kind" value="primary" disabled>
-                        <span class="wbo-bind-option-title">设为主世界书</span>
+                        <span class="wbo-bind-option-head">
+                            <span class="wbo-bind-option-radio" aria-hidden="true"></span>
+                            <span class="wbo-bind-option-title">设为主世界书</span>
+                        </span>
                         <span class="wbo-bind-option-desc">唯一主绑，导出角色卡时随卡带走</span>
                     </label>
-                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="extra">
+                    <label class="wbo-bind-option-card is-disabled" data-bind-option-card="extra" aria-checked="false" aria-disabled="true">
                         <input type="radio" name="wbo-bind-kind" value="extra" disabled>
-                        <span class="wbo-bind-option-title">添加为附加世界书</span>
+                        <span class="wbo-bind-option-head">
+                            <span class="wbo-bind-option-radio" aria-hidden="true"></span>
+                            <span class="wbo-bind-option-title">添加为附加世界书</span>
+                        </span>
                         <span class="wbo-bind-option-desc">可绑定多本，仅在本机随角色生效</span>
                     </label>
                 </div>
@@ -168,8 +174,11 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
         for (const input of options.querySelectorAll('input[name="wbo-bind-kind"]')) {
             input.disabled = optionsDisabled;
             const card = input.closest('[data-bind-option-card]');
+            const isSelected = !optionsDisabled && input.checked;
             card?.classList.toggle('is-disabled', optionsDisabled);
-            card?.classList.toggle('is-selected', !optionsDisabled && input.checked);
+            card?.classList.toggle('is-selected', isSelected);
+            card?.setAttribute('aria-disabled', String(optionsDisabled));
+            card?.setAttribute('aria-checked', String(isSelected));
         }
         select.disabled = busy || select.options.length <= 1;
         search.disabled = busy || !characters.length;

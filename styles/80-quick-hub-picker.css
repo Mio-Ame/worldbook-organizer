@@ -935,16 +935,20 @@
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
-    line-height: calc(var(--wbo-inline-chip-h, 18px) - 2px) !important;
 }
 
 .select2-dropdown .wbo-s2-right .wbo-s2-badge,
 .select2-dropdown .wbo-s2-right .wbo-origin-badge,
-.wbo-foreign-actions .wbo-s2-badge {
-    display: block !important;
-    text-align: left !important;
-    justify-content: flex-start !important;
-    line-height: calc(var(--wbo-inline-chip-h, 18px) - 2px) !important;
+.wbo-foreign-actions .wbo-s2-badge,
+.wbo-foreign-actions .wbo-origin-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: var(--wbo-inline-chip-h, 18px) !important;
+    line-height: 1 !important;
+    padding: 0 5px !important;
+    vertical-align: middle !important;
+    box-sizing: border-box !important;
     flex-shrink: 1;
 }
 

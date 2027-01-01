@@ -686,46 +686,61 @@ function openSettingsModal() {
                     <div class="wbo-rescue-grid">
                         <div class="wbo-rescue-item" data-rescue-action="drilldown">
                             <span class="wbo-rescue-head">
-                                <span class="wbo-rescue-title">启用「${DRILLDOWN_FILTER_MODE_LABEL}」模式</span>
-                                <button type="button" class="wbo-rescue-apply-btn" data-rescue-apply="drilldown">应用</button>
+                                <span class="wbo-rescue-title">分组筛选方式</span>
+                                <span class="wbo-rescue-state">推荐：${DRILLDOWN_FILTER_MODE_LABEL}</span>
                             </span>
                             <span class="wbo-rescue-desc">书库大、展开卡顿时先选分组再进列表</span>
+                            <div class="wbo-rescue-seg" role="group" aria-label="分组筛选方式" data-rescue-seg="dropdownGroupFilterMode">
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="inline" aria-pressed="false">框内</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="external" aria-pressed="false">外置</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="drilldown" aria-pressed="false">${DRILLDOWN_FILTER_MODE_LABEL}</button>
+                            </div>
                         </div>
                         <div class="wbo-rescue-item" data-rescue-action="mobile-width-full">
                             <span class="wbo-rescue-head">
-                                <span class="wbo-rescue-title">手机端下拉宽度设为「铺满」</span>
-                                <button type="button" class="wbo-rescue-apply-btn" data-rescue-apply="mobile-width-full">应用</button>
+                                <span class="wbo-rescue-title">手机端下拉宽度</span>
+                                <span class="wbo-rescue-state">推荐：铺满</span>
                             </span>
                             <span class="wbo-rescue-desc">手机下拉框太窄或文字裁切时使用</span>
+                            <div class="wbo-rescue-seg" role="group" aria-label="手机端下拉宽度" data-rescue-seg="mobileDropdownWidthMode">
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="full" aria-pressed="false">铺满</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="right" aria-pressed="false">靠右</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="center" aria-pressed="false">居中</button>
+                            </div>
                         </div>
-                        <label class="wbo-rescue-item" data-rescue-action="hide-char-books">
-                            <span class="wbo-rescue-head">
+                        <div class="wbo-rescue-item" data-rescue-action="hide-char-books">
+                            <label class="wbo-rescue-head wbo-rescue-switch-head">
                                 <span class="wbo-rescue-title">默认隐藏角色卡世界书</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="hide-char-books">
-                            </span>
+                            </label>
                             <span class="wbo-rescue-desc">角色书太多、找不到全局书时开启</span>
-                        </label>
+                        </div>
                         <div class="wbo-rescue-item" data-rescue-action="char-toggle-topbar">
                             <span class="wbo-rescue-head">
-                                <span class="wbo-rescue-title">角色书显隐移至顶栏</span>
-                                <button type="button" class="wbo-rescue-apply-btn" data-rescue-apply="char-toggle-topbar">应用</button>
+                                <span class="wbo-rescue-title">角色书显隐按钮位置</span>
+                                <span class="wbo-rescue-state">推荐：顶栏</span>
                             </span>
                             <span class="wbo-rescue-desc">编辑栏按钮太挤时移到顶栏「快捷」旁</span>
+                            <div class="wbo-rescue-seg" role="group" aria-label="角色书显隐按钮位置" data-rescue-seg="nativeCharTogglePosition">
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="topbar" aria-pressed="false">顶栏</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="editor" aria-pressed="false">编辑栏</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="hidden" aria-pressed="false">隐藏</button>
+                            </div>
                         </div>
-                        <label class="wbo-rescue-item" data-rescue-action="remember-scroll">
-                            <span class="wbo-rescue-head">
+                        <div class="wbo-rescue-item" data-rescue-action="remember-scroll">
+                            <label class="wbo-rescue-head wbo-rescue-switch-head">
                                 <span class="wbo-rescue-title">记忆下拉框滚动位置</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="remember-scroll">
-                            </span>
+                            </label>
                             <span class="wbo-rescue-desc">每次重新打开都滚回顶部时开启</span>
-                        </label>
-                        <label class="wbo-rescue-item" data-rescue-action="foreign-bar">
-                            <span class="wbo-rescue-head">
+                        </div>
+                        <div class="wbo-rescue-item" data-rescue-action="foreign-bar">
+                            <label class="wbo-rescue-head wbo-rescue-switch-head">
                                 <span class="wbo-rescue-title">美化框下拉同款分组</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="foreign-bar">
-                            </span>
+                            </label>
                             <span class="wbo-rescue-desc">第三方下拉或美化框不显示分组时开启</span>
-                        </label>
+                        </div>
                     </div>
                 </div>
                 <details class="wbo-card wbo-settings-collapse" data-settings-section="exclusions">
@@ -1540,6 +1555,11 @@ function openSettingsModal() {
                     'remember-scroll': remScroll,
                     'foreign-bar': foreignBar,
                 };
+                const segValueMap = {
+                    dropdownGroupFilterMode: filterMode,
+                    mobileDropdownWidthMode: widthMode,
+                    nativeCharTogglePosition: charPos,
+                };
                 pane.querySelectorAll('[data-rescue-action]').forEach((item) => {
                     const act = item.getAttribute('data-rescue-action');
                     const on = Boolean(activeMap[act]);
@@ -1548,11 +1568,15 @@ function openSettingsModal() {
                     if (toggle instanceof HTMLInputElement) {
                         toggle.checked = on;
                     }
-                    const applyBtn = item.querySelector('[data-rescue-apply]');
-                    if (applyBtn instanceof HTMLButtonElement) {
-                        applyBtn.classList.toggle('is-applied', on);
-                        applyBtn.textContent = on ? '已生效 ✓' : '应用';
-                        applyBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    const segGroup = item.querySelector('[data-rescue-seg]');
+                    if (segGroup) {
+                        const key = segGroup.getAttribute('data-rescue-seg');
+                        const currentVal = segValueMap[key];
+                        segGroup.querySelectorAll('[data-rescue-val]').forEach((btn) => {
+                            const selected = btn.getAttribute('data-rescue-val') === currentVal;
+                            btn.classList.toggle('is-active', selected);
+                            btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                        });
                     }
                 });
             };
@@ -1585,45 +1609,40 @@ function openSettingsModal() {
                     await _callbacks.onMutation({ save: true, uiOnly: act === 'remember-scroll' });
                 });
             });
-            pane.querySelectorAll('[data-rescue-apply]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
-                    if (!_callbacks) return;
-                    const act = btn.getAttribute('data-rescue-apply');
-                    const cur = _callbacks.getState().settings;
-                    let modeOnly = false;
-                    let toastMsg = '';
-                    if (act === 'drilldown') {
-                        if ((cur.dropdownGroupFilterMode || 'inline') === 'drilldown') {
-                            showToast('info', `当前已启用「${FILTER_LABELS.drilldown}」模式`);
-                            return;
+            pane.querySelectorAll('[data-rescue-seg]').forEach((segGroup) => {
+                const key = segGroup.getAttribute('data-rescue-seg');
+                segGroup.querySelectorAll('[data-rescue-val]').forEach((btn) => {
+                    btn.addEventListener('click', async () => {
+                        if (!_callbacks) return;
+                        const val = btn.getAttribute('data-rescue-val');
+                        if (!key || !val) return;
+                        const cur = _callbacks.getState().settings;
+                        let modeOnly = false;
+                        let toastMsg = '';
+                        if (key === 'dropdownGroupFilterMode') {
+                            if ((cur.dropdownGroupFilterMode || 'inline') === val) return;
+                            cur.dropdownGroupFilterMode = val;
+                            closeAllOpenWorldDropdowns();
+                            clearPendingSearchTimers();
+                            modeOnly = true;
+                            toastMsg = `分组筛选方式已切换为「${FILTER_LABELS[val] || val}」`;
+                        } else if (key === 'mobileDropdownWidthMode') {
+                            if ((cur.mobileDropdownWidthMode || 'full') === val) return;
+                            cur.mobileDropdownWidthMode = val;
+                            toastMsg = `手机端下拉宽度已设为「${WIDTH_LABELS[val] || val}」`;
+                        } else if (key === 'nativeCharTogglePosition') {
+                            const curPos = cur.nativeCharTogglePosition || (cur.showNativeCharToggleBtn === false ? 'hidden' : 'topbar');
+                            if (curPos === val) return;
+                            cur.nativeCharTogglePosition = val;
+                            cur.showNativeCharToggleBtn = val !== 'hidden';
+                            toastMsg = `角色书显隐按钮位置已切换为「${CHAR_POS_LABELS[val] || val}」`;
                         }
-                        cur.dropdownGroupFilterMode = 'drilldown';
-                        closeAllOpenWorldDropdowns();
-                        clearPendingSearchTimers();
-                        modeOnly = true;
-                        toastMsg = `分组筛选方式已切换为「${FILTER_LABELS.drilldown}」`;
-                    } else if (act === 'mobile-width-full') {
-                        if ((cur.mobileDropdownWidthMode || 'full') === 'full') {
-                            showToast('info', `手机端下拉宽度已设为「${WIDTH_LABELS.full}」`);
-                            return;
-                        }
-                        cur.mobileDropdownWidthMode = 'full';
-                        toastMsg = `手机端下拉宽度已设为「${WIDTH_LABELS.full}」`;
-                    } else if (act === 'char-toggle-topbar') {
-                        const curPos = cur.nativeCharTogglePosition || (cur.showNativeCharToggleBtn === false ? 'hidden' : 'topbar');
-                        if (curPos === 'topbar') {
-                            showToast('info', `角色书显隐按钮已在「${CHAR_POS_LABELS.topbar}」`);
-                            return;
-                        }
-                        cur.nativeCharTogglePosition = 'topbar';
-                        cur.showNativeCharToggleBtn = true;
-                        toastMsg = `角色书显隐按钮已移至「${CHAR_POS_LABELS.topbar}」`;
-                    }
-                    syncSettingControlsInPlace(modal, cur);
-                    syncSegmentedTracks(modal);
-                    syncRescueCard();
-                    if (toastMsg) showToast('success', toastMsg);
-                    await _callbacks.onMutation({ save: true, modeOnly });
+                        syncSettingControlsInPlace(modal, cur);
+                        syncSegmentedTracks(modal);
+                        syncRescueCard();
+                        if (toastMsg) showToast('success', toastMsg);
+                        await _callbacks.onMutation({ save: true, modeOnly });
+                    });
                 });
             });
             pane.querySelectorAll('[data-exclude-target]').forEach((btn) => {

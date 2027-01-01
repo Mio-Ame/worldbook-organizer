@@ -86,7 +86,7 @@ test('2. Custom palette tint sync, yellow anti-muddy guard, and pure white switc
     );
     assert.match(
         liquidCss,
-        /input\[type="checkbox"\]:is\(\s*\[data-setting\],\s*\[data-entry-native-button\],\s*\[data-header-tool-toggle\]\s*\):checked::after\s*\{[^}]*background:\s*(?:var\(--wbo-switch-thumb-on,\s*#ffffff\)|#ffffff)\s*!important;/,
+        /input\[type="checkbox"\]\.wbo-switch-input:not\(\[hidden\]\):checked::after\s*\{[^}]*background:\s*(?:var\(--wbo-switch-thumb-on,\s*#ffffff\)|#ffffff)\s*!important;/,
     );
 });
 

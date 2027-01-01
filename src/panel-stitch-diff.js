@@ -1291,7 +1291,7 @@ export function mountEntryCompareDiffView(root, {
                 <div class="wbo-diffview-dimensions" data-diff-dimensions role="status">${renderEntryDifferenceSummary(differences, fixedNavigationSet, state.viewMode === 'line-diff')}</div>
                 <div class="wbo-diffview-topbar-sub">
                     <label class="wbo-stitch-check-label wbo-diffview-hl-toggle">
-                        <input type="checkbox" class="wbo-stitch-checkbox wbo-switch-input" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
+                        <input type="checkbox" class="wbo-switch-input" data-diff-highlight-toggle ${state.highlightDiff ? 'checked' : ''}>
                         <span>高亮差异</span>
                     </label>
                     <div class="wbo-diffview-syntax-slot" data-diff-syntax-slot>${renderSyntaxWarnHtml()}</div>

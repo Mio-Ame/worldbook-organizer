@@ -1719,8 +1719,10 @@
     display: none;
 }
 
-.wbo-es-entry-sum:hover {
-    background: var(--wbo-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .wbo-es-entry-sum:hover {
+        background: var(--wbo-surface-hover);
+    }
 }
 
 .wbo-es-entry-head {
@@ -1836,9 +1838,13 @@
     opacity: 0.45;
 }
 
-.wbo-book-row:hover .wbo-star-btn,
 .wbo-star-btn.is-pinned {
     opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+    .wbo-book-row:hover .wbo-star-btn {
+        opacity: 1;
+    }
 }
 
 .wbo-star-btn.is-pinned {

@@ -515,26 +515,48 @@
 }
 
 /* Unified Liquid Glass checkboxes & selected row tint in Entry Groups */
-.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]) {
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]) {
     border-radius: 6px !important;
     border: 1.5px solid color-mix(in srgb, var(--weg-fg) 26%, transparent) !important;
     background: var(--weg-liq-input-bg) !important;
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06) !important;
 }
 
-.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):not(:checked):not(:disabled):hover {
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):not(:checked):not(:disabled):hover {
     border-color: color-mix(in srgb, var(--weg-liq-accent) 62%, transparent) !important;
     background: var(--weg-liq-btn-bg) !important;
 }
 
-.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):is(:checked, :indeterminate) {
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):is(:checked, :indeterminate) {
     background: var(--weg-check-on, var(--weg-liq-accent)) !important;
     border-color: var(--weg-check-on, var(--weg-liq-accent)) !important;
     box-shadow: 0 1px 4px color-mix(in srgb, var(--weg-check-on, var(--weg-liq-accent)) 32%, transparent) !important;
 }
 
-.weg-modal.weg-ui-liquid input[type="checkbox"]:not([hidden]):checked::after {
+.weg-modal.weg-ui-liquid input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):checked::after {
     background-color: var(--wbo-check-ink, #f6f4ef) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]) {
+    --wbo-track-off: var(--weg-liq-switch-off, var(--wbo-liquid-switch-off));
+    --wbo-track-on: var(--weg-liq-accent, var(--wbo-liquid-accent));
+    border-color: transparent !important;
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.16) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]):checked {
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.18),
+        0 1px 4px color-mix(in srgb, var(--weg-liq-accent, var(--wbo-liquid-accent)) 28%, transparent) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden])::after {
+    background: var(--wbo-switch-thumb-off, #ffffff) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
+}
+
+.weg-modal.weg-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]):checked::after {
+    background: var(--wbo-switch-thumb-on, #ffffff) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.06) !important;
 }
 
 .weg-modal.weg-ui-liquid .weg-entry-row.is-batch-selected {
@@ -561,7 +583,8 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 2px 8px rgba(204, 107, 144, 0.28) !important;
 }
 .weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] .weg-switch:is([aria-checked="true"], .is-on),
-.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"]:not([hidden]):is(:checked, :indeterminate) {
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"].wbo-switch-input:not([hidden]):checked,
+.weg-modal.weg-ui-liquid.weg-theme-light[data-wbo-liquid-palette="sakura"] input[type="checkbox"]:not(.wbo-switch-input):not([hidden]):is(:checked, :indeterminate) {
     background: #cf6e93 !important;
     border-color: #cf6e93 !important;
 }

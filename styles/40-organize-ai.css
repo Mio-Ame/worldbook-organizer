@@ -42,8 +42,10 @@
     transition: background-color 0.14s ease;
 }
 
-.wbo-collapse-summary:hover {
-    background: var(--wbo-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .wbo-collapse-summary:hover {
+        background: var(--wbo-surface-hover);
+    }
 }
 
 .wbo-collapse-summary::-webkit-details-marker {
@@ -307,8 +309,10 @@ details[open] > summary .wbo-details-chev {
     line-height: 1.35;
 }
 
-.wbo-preview-entry-head:hover {
-    background: var(--wbo-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .wbo-preview-entry-head:hover {
+        background: var(--wbo-surface-hover);
+    }
 }
 
 .wbo-preview-entry-head::-webkit-details-marker {
@@ -726,8 +730,10 @@ details[open] > summary .wbo-details-chev {
     transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
-.wbo-gm-row:hover {
-    background: var(--wbo-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+    .wbo-gm-row:hover {
+        background: var(--wbo-surface-hover);
+    }
 }
 
 .wbo-gm-row.is-selected {

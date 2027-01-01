@@ -38,7 +38,7 @@ test('R17 D-2: checkbox/radio box-model, range slider anti-glow, icon alignment,
     assert.match(baseCss, /\.wbo-range-slider[\s\S]*?filter:\s*none\s*!important;[\s\S]*?text-shadow:\s*none\s*!important;/);
     assert.match(baseCss, /\.wbo-ext-manage-head\s+\[data-ext-action="back"\]\s*\{[\s\S]*?display:\s*inline-flex\s*!important;[\s\S]*?width:\s*36px\s*!important;/);
 
-    assert.match(wegCss, /\.weg-modal\s+input\[type="checkbox"\]:not\(\[hidden\]\)\s*\{[\s\S]*?max-width:\s*17px\s*!important;[\s\S]*?box-sizing:\s*border-box\s*!important;/);
+    assert.match(wegCss, /\.weg-modal\s+input\[type="checkbox"\](?::not\(\.wbo-switch-input\))?:not\(\[hidden\]\)\s*\{[\s\S]*?max-width:\s*17px\s*!important;[\s\S]*?box-sizing:\s*border-box\s*!important;/);
     assert.match(wegCss, /\.weg-modal\s+input\[type="radio"\]:not\(\[hidden\]\)\s*\{[\s\S]*?width:\s*16px\s*!important;[\s\S]*?max-height:\s*16px\s*!important;/);
     assert.match(wegCss, /\.weg-btn-primary#weg-btn-new-group\s*\{[\s\S]*?border-color:\s*var\(--weg-border-strong\);/);
 });

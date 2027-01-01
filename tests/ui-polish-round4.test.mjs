@@ -34,7 +34,7 @@ test('Round 4 #3: entry save button is hidden until dirty and stays inline on th
 
 test('Round 4 #4: common-layer .wbo-tool-switch checkbox override beats generic .wbo-modal input[type="checkbox"] rule', () => {
     const baseCss = read('styles/10-base-window.css');
-    const genericIdx = baseCss.indexOf('.wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([hidden])');
+    const genericIdx = baseCss.indexOf('.wbo-modal input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not(.wbo-switch-input):not([hidden])');
     const guardIdx = baseCss.indexOf('.wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([hidden])');
     assert.ok(genericIdx > 0 && guardIdx > genericIdx, 'tool-switch checkbox guard must appear after generic modal checkbox rule');
     const guardSlice = baseCss.slice(guardIdx, guardIdx + 420);
