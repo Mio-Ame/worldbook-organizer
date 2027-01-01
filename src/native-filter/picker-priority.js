@@ -2,9 +2,11 @@
 // against the freshly sorted, expanded books; no old absolute row position is reused.
 const lastVisible = new WeakMap();
 export function rememberDeepRow(select, list, key) {
-    lastVisible.delete(select);
-    if (list.scrollTop < 6000) return;
-    const rows = list.querySelectorAll('.wbo-mp-row');
+    let views = lastVisible.get(select);
+    if (!views) lastVisible.set(select, views = new Map());
+    views.delete(key);
+    if (!(list.scrollTop > 0)) return;
+    const rows = list.querySelectorAll('.wbo-mp-row, .is-collapsed > .wbo-mp-sec-head');
     const top = list.getBoundingClientRect().top;
     let lo = 0, hi = rows.length;
     while (lo < hi) {
@@ -14,21 +16,32 @@ export function rememberDeepRow(select, list, key) {
     }
     const row = rows[lo];
     const name = row?.querySelector('[data-mp-world]')?.dataset.mpWorld;
-    if (name) lastVisible.set(select, { key, saved:list.scrollTop, name, offset:row.getBoundingClientRect().top - top });
+    const header = row?.dataset.mpToggle;
+    if (name || header) views.set(key, { saved: list.scrollTop, name, header, offset: row.getBoundingClientRect().top - top });
 }
 
 export function priorityRow(select, restore) {
-    const last = lastVisible.get(select);
-    if (!restore || restore.saved < 6000) return null;
-    return restore.anchor || (last?.key === restore.key && last.saved === restore.saved ? last : null);
+    if (!restore) return null;
+    const last = lastVisible.get(select)?.get(restore.key);
+    return restore.anchor || (last?.saved === restore.saved ? last : null);
 }
 
 // WHY: include one real target neighborhood in the opening budget. Keep every inserted
 // row, fill the gap first, then append the tail. No spacers or scrolling window.
 export function splitPriority(books, count, priority) {
-    if (!priority || books.length <= count || count < 48) return null;
+    if (!priority) return null;
+    // A planned interval may cross several section bodies, including an empty prefix.
+    if (priority.range) {
+        const { head, start, end } = priority.range;
+        const offset = priority.cursor;
+        priority.cursor += books.length;
+        if (offset >= end || priority.cursor <= head) return null;
+        const local = index => Math.max(0, Math.min(books.length, index - offset));
+        return { head: local(head), start: local(start), end: local(end) };
+    }
     const at = books.findIndex(book => book.realName === priority.name);
-    if (at < count) return null;
-    const start = Math.min(at - 8, books.length - 36);
-    return { head:count - 36, start, end:start + 36 };
+    if (at < 0 || books.length <= count || at + 12 < count || count <= 0) return null;
+    const length = Math.min(count, 36);
+    const start = Math.min(Math.max(count - length, at - Math.floor(length / 3)), books.length - length);
+    return { head: count - length, start, end: start + length };
 }

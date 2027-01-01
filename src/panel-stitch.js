@@ -6584,7 +6584,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             if (dirty && !session.drafts.has(key) && !pendingSplitReads.has(key)) {
                 if (bases.get(key)) session.drafts.set(key, bases.get(key));
                 else {
-                    // The second pane may already have evicted the first pane's clean snapshot.
                     const read = ensureInitialSnapshot(item.kind, item.targetName)
                         .catch(() => null).finally(() => pendingSplitReads.delete(key));
                     pendingSplitReads.set(key, read);
@@ -6598,10 +6597,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const live = root.querySelector(`[data-entry-wrap="${position}"][data-entry-uid="${cssAttrEscape(item.uid)}"] .wbo-stitch-inline-panel`);
                 const textarea = live?.querySelector('[data-ie-field="content"]');
                 if (textarea) textarea.value = value;
-                if (live && dirty) syncInlineSaveBtn(live, true);
+                if (live) syncInlineSaveBtn(live, dirty);
             };
-            syncSide('left');
-            syncSide('right');
+            ['left', 'right'].forEach(syncSide);
         };
         openStitchSplit({
             state, side, uid: uidKey, isVirtualSide, publish, keyFor: draftKeyFor,

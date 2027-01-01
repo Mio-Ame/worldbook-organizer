@@ -1,4 +1,6 @@
-import { bindPromptViewportHeight } from './panel-window.js';
+import { bindPromptViewportHeight, openConfirmDialog } from './panel-window.js';
+import { bindEditorStats } from './core/editor-tokenizer.js';
+import { createEditorDirty } from './core/editor-dirty.js';
 
 const opposite = side => side === 'left' ? 'right' : 'left';
 const identity = ({ kind, targetName, uid }) => JSON.stringify([kind, targetName, String(uid)]);
@@ -74,23 +76,30 @@ export function splitDraftBuffer(drafts, keyFor, publish, conflict) {
         const owner = keys.find(k => drafts.get(k)?.content !== undefined) || keys[0];
         const prev = drafts.get(owner);
         const { side, kind, targetName, uid } = item;
-        const draft = { ...prev, kind, targetName, uid, side: prev?.side ?? side, content, dirty: true };
-        drafts.set(owner, draft);
+        const changed = content !== item.content;
+        if (changed) drafts.set(owner, { ...prev, kind, targetName, uid, side: prev?.side ?? side, content, dirty: true });
         for (const k of keys) {
-            if (k === owner || drafts.get(k)?.content === undefined) continue;
+            if ((changed && k === owner) || drafts.get(k)?.content === undefined) continue;
             const other = { ...drafts.get(k) };
             delete other.content;
             if (editFields.some(field => other[field] !== undefined)) drafts.set(k, other);
             else drafts.delete(k);
         }
-        touched.set(identity(item), item);
-        publish(item, content);
+        // WHY: Undoing the body must not drop an unrelated metadata edit.
+        if (changed) touched.set(identity(item), item);
+        else touched.delete(identity(item));
+        publish(item, content, keys.some(k => drafts.get(k)?.dirty));
     }
     return { value, blocked, update, touched, pair, remember };
 }
 
-export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVirtualSide,
+export async function openStitchSplit({ state, side, uid, title, initial, keyFor, isVirtualSide,
     createEditor, publish, apply, warn, disposers }) {
+    for (const close of [...disposers]) {
+        if (close.requestClose) {
+            if (!await close.requestClose()) return;
+        } else close();
+    }
     const origin = captureStitchPane(state, side, isVirtualSide)?.entry(uid);
     if (!origin) return;
     const peer = captureStitchPane(state, opposite(side), isVirtualSide);
@@ -98,15 +107,12 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     const conflict = () => warn('同一条目有两份不同的修改，已保留双方。请先核对两侧草稿。');
     const buffer = splitDraftBuffer(state.draftEdits, keyFor, publish, conflict);
     if (buffer.blocked(origin)) return conflict();
-    // One editor per workbench. An old floating window must not overwrite newer edits.
-    for (const close of [...disposers]) close();
     origin.title = title || origin.title;
-    if (initial != null) origin.content = initial;
     buffer.remember(origin);
-    const primaryValue = buffer.value(origin);
+    const primaryValue = buffer.touched.size ? buffer.value(origin) : initial ?? origin.content;
     let closed = false, applying = false, composing = false, peerItem = null;
-    let release, closeHandle, comparison, peerStats, lastPrimary = primaryValue, lastPeer;
-    let refreshStats = () => {};
+    let switching = false, peerBaseline, peerCounter;
+    let release, closeHandle, comparison, lastPrimary = primaryValue, lastPeer;
     const same = () => peerItem && identity(origin) === identity(peerItem);
     const input = val => {
         if (closed || origin.readOnly) return;
@@ -114,7 +120,7 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         buffer.update(origin, val);
         if (same() && !peerItem.readOnly && comparison && !buffer.blocked(origin)) {
             comparison.value = val;
-            refreshStats();
+            peerCounter.refresh();
         }
     };
     const collect = val => {
@@ -127,31 +133,45 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         floating: true, desktopWindowId: 'expanded-editor',
         extraWindowClass: 'wbo-stitch-fs-modal',
         readOnly: origin.readOnly, readOnlyTitle: '临时载入的 JSON 只读',
-        applyText: '确认', showCancel: false, confirmUnsaved: false,
+        applyText: '应用到草稿',
+        leaveGuard: {
+            isDirty: () => buffer.touched.size > 0 || applying || composing || switching,
+            dialog: {
+                title: '仍有未确认的修改',
+                message: '返回后会保留已编辑的条目，尚未写入原文件。',
+                confirmText: '保留并返回', cancelText: '继续编辑',
+            },
+        },
         onInput: input,
         onClose(val) {
             // Only input events dirty inline fields. Preserve a caller-set value on close.
             if (!closed && !applying && val !== lastPrimary && !origin.readOnly) publish(origin, val, false);
             closed = true;
+            peerCounter?.dispose();
             release?.();
             disposers.delete(closeHandle);
         },
         async onApply(val) {
-            if (closed || applying || composing) return false;
+            if (closed || applying || composing || switching) return false;
             collect(val);
             applying = true;
+            const locked = comparison?.readOnly;
+            primary.readOnly = true;
+            if (comparison) comparison.readOnly = true;
             try {
-                if (!await apply(buffer)) { applying = false; return false; }
-                return true;
+                return Boolean(await apply(buffer));
             } catch (error) {
-                applying = false;
                 warn(error.message || '确认失败，已保留编辑内容。');
                 return false;
+            } finally {
+                applying = false;
+                primary.readOnly = origin.readOnly;
+                if (comparison) comparison.readOnly = locked;
             }
         },
     };
     const created = createEditor(options);
-    closeHandle = created.close;
+    closeHandle = Object.assign(() => created.close(), { requestClose: created.requestClose });
     disposers.add(closeHandle);
     const { modal, overlay } = created;
     const primary = modal.querySelector('[data-fse-textarea]');
@@ -163,12 +183,14 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     if (!hasPeer) return;
     if (origin.readOnly && !peer.readOnly) {
         // The common editor disables apply for its own read-only textarea.
-        const button = modal.querySelector('[data-fse-apply]');
-        button.disabled = false;
-        button.title = '确认对侧修改';
-        button.addEventListener('click', async () => {
-            if (await options.onApply(primary.value)) closeHandle();
-        });
+        const button = modal.querySelector('[data-editor-save]') ?? modal.querySelector('[data-fse-apply]');
+        if (button) {
+            button.disabled = false;
+            button.title = '确认对侧修改';
+            button.addEventListener('click', async () => {
+                if (await options.onApply(primary.value)) closeHandle();
+            });
+        }
     }
     const first = modal.querySelector('.wbo-fse-body');
     const stack = document.createElement('div');
@@ -229,15 +251,27 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
     comparison.setAttribute('aria-label', '对侧正文');
     comparison.spellcheck = false;
     second.appendChild(comparison);
-    peerStats = document.createElement('span');
+    const peerStats = document.createElement('span');
     peerStats.className = 'wbo-fse-stats';
     second.appendChild(peerStats);
     const scroll = new Map();
-    refreshStats = () => {
-        peerStats.textContent = !peerItem ? '' : (comparison.readOnly ? '只读 · ' : '') + comparison.value.length + ' 字';
-    };
-    function choose() {
-        if (closed || composing || applying) { select.value = peerItem?.uid ?? ''; return; }
+    async function choose() {
+        const next = select.value;
+        const previous = peerItem?.uid ?? '';
+        if (closed || composing || applying || switching) { select.value = previous; return; }
+        if (peerItem && previous === next) return;
+        if (peerItem && !comparison.readOnly && peerBaseline.isDirty(comparison.value)) {
+            switching = true;
+            select.value = previous;
+            const ok = await openConfirmDialog({
+                title: '对侧有未确认的修改',
+                message: '切换后会保留当前条目的编辑内容，尚未写入原文件。',
+                confirmText: '保留并切换', cancelText: '继续编辑',
+            });
+            switching = false;
+            if (!ok || closed) return;
+            select.value = next;
+        }
         if (peerItem) scroll.set(peerItem.uid, comparison.scrollTop);
         peerItem = peer.entry(select.value);
         // WHY: Move only the picker. Clearing even from peer-only view must restore the original editor.
@@ -260,13 +294,14 @@ export function openStitchSplit({ state, side, uid, title, initial, keyFor, isVi
         comparison.value = peerItem ? buffer.value(peerItem) : '';
         comparison.scrollTop = scroll.get(peerItem?.uid) || 0;
         lastPeer = comparison.value;
-        refreshStats();
+        peerBaseline = createEditorDirty(lastPeer);
+        if (peerCounter) peerCounter.refresh();
+        else peerCounter = bindEditorStats(comparison, peerStats, { prefix: () => comparison.readOnly ? '只读 · ' : '' });
     }
     select.addEventListener('change', choose);
     comparison.addEventListener('input', () => {
         if (!comparison.readOnly && !closed) buffer.update(peerItem, comparison.value);
         lastPeer = comparison.value;
-        refreshStats();
     });
     choose();
 }

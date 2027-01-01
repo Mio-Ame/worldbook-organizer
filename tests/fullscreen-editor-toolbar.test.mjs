@@ -113,6 +113,8 @@ test('fullscreen editor direct Save button saves and closes on success, stays op
     const saveBtn = modal.querySelector('[data-fse-save]');
 
     assert.ok(saveBtn, 'direct save button must render when onSave is provided');
+    assert.equal(modal.querySelector('[data-wbo-editor-footer] [data-editor-save]'), saveBtn);
+    assert.equal(modal.querySelector('[data-editor-back]'), modal.querySelector('[data-fse-cancel]'));
     assert.equal(saveBtn.textContent, '保存');
     assert.equal(applyBtn.textContent, '仅应用');
     assert.equal(saveBtn.classList.contains('wbo-btn-primary'), true);
@@ -246,4 +248,61 @@ test('fullscreen editor prevents textarea bleed behind footer and paper ambient 
     assert.equal(paperLight.shell, '#f2f2ef');
     assert.equal(paperLight.tile, '#f8f8f6');
     assert.equal(paperLight.ctaFg, '#fafaf8');
+});
+
+test('shared footer keeps edits entered during save and confirms a metadata-only change', async t => {
+    const dom = installMockNativeFilterDom();
+    let finish;
+    const handle = openFullscreenTextEditor({
+        value: 'before',
+        entryMeta: { comment: 'title' },
+        onSave: () => new Promise(resolve => { finish = resolve; }),
+    });
+    t.after(() => { handle.close(); dom.restore(); });
+    const { modal, overlay } = handle;
+    const body = modal.querySelector('[data-fse-textarea]');
+    const back = modal.querySelector('[data-editor-back]');
+    dispatchInput(dom, body, 'submitted');
+    assert.equal(modal.querySelector('[data-fse-stats]').textContent, '9 字 · … tokens');
+    modal.querySelector('[data-editor-save]').click();
+    dispatchInput(dom, body, 'new');
+    finish(true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(overlay.isConnected);
+    assert.equal(body.value, 'new');
+    dispatchInput(dom, body, 'submitted');
+    const title = modal.querySelector('[data-fse-meta-field="comment"]');
+    dispatchInput(dom, title, 'changed');
+    back.click();
+    dom.doc.querySelector('[data-wbo-confirm-cancel]').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(overlay.isConnected);
+    dispatchInput(dom, title, 'title');
+    back.click();
+    assert.equal(overlay.isConnected, false);
+});
+
+test('draft-only application stays retryable after rejection and closes without a disk save', async t => {
+    const dom = installMockNativeFilterDom();
+    const values = [];
+    const handle = openFullscreenTextEditor({
+        onApply: async text => {
+            values.push(text);
+            if (values.length === 1) throw Error('failed');
+        },
+    });
+    t.after(() => { handle.close(); dom.restore(); });
+    const { modal, overlay } = handle;
+    const apply = modal.querySelector('[data-editor-save]');
+    assert.equal(apply, modal.querySelector('[data-fse-apply]'));
+    assert.equal(modal.querySelector('[data-fse-save]'), null);
+    dispatchInput(dom, modal.querySelector('[data-fse-textarea]'), 'draft');
+    apply.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(apply.disabled, false);
+    assert.ok(overlay.isConnected);
+    apply.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(overlay.isConnected, false);
+    assert.deepEqual(values, ['draft', 'draft']);
 });

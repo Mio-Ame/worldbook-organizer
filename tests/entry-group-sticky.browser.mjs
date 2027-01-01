@@ -37,6 +37,10 @@ async function withPanel(viewport, verify) {
         await cdp.clickSelector('.wbo-book-item .wbo-book-main');
         await cdp.clickSelector('[data-acc-extra="open-entry-groups"]');
         await waitForCondition(cdp, () => document.querySelectorAll('#weg-body .weg-entry-row').length === 45);
+        assert.deepEqual(await cdp.evalFn(() => {
+            const bar = document.querySelector('[data-weg-stage-bar]');
+            return [document.querySelectorAll('[data-weg-stage-bar]').length, bar.offsetHeight, bar.hidden];
+        }), [1, 0, true]);
         await verify(cdp);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
     } finally {
@@ -46,7 +50,7 @@ async function withPanel(viewport, verify) {
 }
 
 async function shrinkByTouch(cdp) {
-    const box = await cdp.evalFn(() => document.querySelector('.weg-modal .wbo-resize-se').getBoundingClientRect().toJSON());
+    const box = await cdp.evalFn(() => document.querySelector('.weg-modal [data-weg-resize-handle]').getBoundingClientRect().toJSON());
     const x = Math.round(box.left + box.width / 2);
     const y = Math.round(box.top + box.height / 2);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
@@ -57,6 +61,10 @@ async function shrinkByTouch(cdp) {
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await settle(cdp);
+    assert.ok(await cdp.evalFn(() => {
+        const saved = JSON.parse(localStorage.getItem('wbo-window-size:entry-groups'));
+        return saved.mode === 'floating' && saved.width > 0 && saved.height > 0;
+    }));
     assert.equal(await cdp.evalFn(() => document.querySelector('.weg-modal').matches('.wbo-touch-window.is-resized')), true);
 }
 
@@ -71,7 +79,7 @@ async function metrics(cdp, groupId = 'a') {
             windowY: window.scrollY, overlayTop: document.getElementById('weg-modal-backdrop').getBoundingClientRect().top,
             closeTop: document.getElementById('weg-btn-close').getBoundingClientRect().top,
             modalTop: document.querySelector('.weg-modal').getBoundingClientRect().top,
-            hostTop: box.top, stickyTop: box.top + host.clientTop + parseFloat(getComputedStyle(host).paddingTop),
+            hostTop: box.top, stickyTop: box.top + host.clientTop,
             scroll: host.scrollTop, maxScroll: host.scrollHeight - host.clientHeight,
             headerTop: rect.top, headerBottom: rect.bottom, headerHeight: rect.height,
             cardTop: card.getBoundingClientRect().top, cardBottom: card.getBoundingClientRect().bottom,
@@ -154,17 +162,18 @@ for (const scenario of [
             assertShellStable(await metrics(cdp), initial);
             await cdp.clickSelector(`${header} [data-weg-pin-group]`, { scroll: false });
             await waitForCondition(cdp, () => document.querySelector('[data-weg-pin-group="a"]').getAttribute('aria-pressed') === 'true');
+            assert.ok(await cdp.evalFn(() => document.querySelector('.weg-modal.has-staged-changes [data-weg-stage-bar]').offsetHeight > 0));
             await cdp.clickSelector(`${header} [data-weg-pin-group]`, { scroll: false });
             await waitForCondition(cdp, () => document.querySelector('[data-weg-pin-group="a"]').getAttribute('aria-pressed') === 'false');
             const beforeCollapse = await metrics(cdp);
             await cdp.clickSelector(`${header} .weg-group-name`, { scroll: false });
-            await waitForCondition(cdp, () => !document.querySelector('[data-weg-group-card="a"] .weg-entry-row'));
+            await waitForCondition(cdp, () => !document.querySelector('[data-weg-group-card="a"] .weg-entry-row')?.getClientRects().length);
             const firstCollapsed = await metrics(cdp);
             assertShellStable(firstCollapsed, initial);
             assert.ok(Math.abs(firstCollapsed.headerTop - beforeCollapse.headerTop) <= 1,
                 JSON.stringify({ beforeCollapse, firstCollapsed }));
             await cdp.clickSelector(`${header} .weg-group-name`, { scroll: false });
-            await waitForCondition(cdp, () => document.querySelectorAll('[data-weg-group-card="a"] .weg-entry-row').length === 15);
+            await waitForCondition(cdp, () => [...document.querySelectorAll('[data-weg-group-card="a"] .weg-entry-row')].filter(row => row.getClientRects().length).length === 15);
             assert.ok(Math.abs((await metrics(cdp)).headerTop - firstCollapsed.headerTop) <= 1);
 
             // At the boundary, the outgoing heading cannot escape its card or cover the next heading.
@@ -186,7 +195,7 @@ for (const scenario of [
             const stuckLast = await metrics(cdp, 'c');
             assert.ok(Math.abs(stuckLast.headerTop - stuckLast.stickyTop) <= 1, JSON.stringify(stuckLast));
             await cdp.clickSelector('[data-weg-group-header="c"] .weg-group-name', { scroll: false });
-            await waitForCondition(cdp, () => !document.querySelector('[data-weg-group-card="c"] .weg-entry-row'));
+            await waitForCondition(cdp, () => !document.querySelector('[data-weg-group-card="c"] .weg-entry-row')?.getClientRects().length);
             const collapsed = await metrics(cdp, 'c');
             assertShellStable(collapsed, initial);
             assert.ok(collapsed.headerTop >= collapsed.hostTop && collapsed.headerBottom <= collapsed.bodyBottom + 1,
@@ -194,7 +203,7 @@ for (const scenario of [
             assert.ok(collapsed.bodyBottom - collapsed.cardBottom <= 18, 'do not insert a viewport of empty space below the last group');
             await assertHit(cdp, '[data-weg-group-header="c"] .weg-group-name');
             await cdp.clickSelector('[data-weg-group-header="c"] .weg-group-name', { scroll: false });
-            await waitForCondition(cdp, () => document.querySelectorAll('[data-weg-group-card="c"] .weg-entry-row').length === 15);
+            await waitForCondition(cdp, () => [...document.querySelectorAll('[data-weg-group-card="c"] .weg-entry-row')].filter(row => row.getClientRects().length).length === 15);
             const reopened = await metrics(cdp, 'c');
             assertShellStable(reopened, initial);
             assert.ok(Math.abs(reopened.headerTop - collapsed.headerTop) <= 1, JSON.stringify({ collapsed, reopened }));

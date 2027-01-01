@@ -13,6 +13,12 @@
 import { ACTIVE_GLOBALS_LABEL, groupLabel } from '../worldbook-labels.js';
 import { SPECIAL_GROUPS } from '../core.js';
 
+// Mode belongs to the mounted surface, never to the host select or persisted settings.
+export function markDropdownMode(root, mode) {
+    const value = mode === 'external' || mode === 'drilldown' ? mode : 'pills';
+    if (root.dataset.wboDropdownMode !== value) root.dataset.wboDropdownMode = value;
+}
+
 export const DRILLDOWN_STORAGE_PREFIX = 'wbo-drilldown-view:';
 export const DRILLDOWN_ENABLED_GROUP_ID = '__wbo_drilldown_enabled__';
 
@@ -174,6 +180,7 @@ export function createDrilldownController({ scope, groups = [], onChange = null 
 export function applyDrilldownHostClasses(hostEl, view, searching = false) {
     if (!(hostEl instanceof HTMLElement)) return;
     hostEl.classList.add('wbo-dd-drilldown');
+    hostEl._wboScheduleUnchecked?.();
     const showDirectory = !searching && view === 'directory';
     hostEl.classList.toggle('is-drilldown-dir', showDirectory);
     hostEl.classList.toggle('is-drilldown-group', !showDirectory);

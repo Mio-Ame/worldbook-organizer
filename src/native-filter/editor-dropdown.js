@@ -90,7 +90,7 @@ import {
     createSelect2Drilldown,
     setOriginBadgeText,
     indexDrilldownGroups,
-    isDrilldownDropdownGroupMode,
+    isDrilldownDropdownGroupMode, markDropdownMode,
     selectableOption,
 } from './drilldown-controller.js';
 
@@ -356,6 +356,7 @@ export function enhanceOpenEditorDropdown() {
     };
 
     const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
+    markDropdownMode(dropdownEl, _latestSettings.dropdownGroupFilterMode);
     const optionByName = new Map();
     for (const opt of selectEl.options) {
         if (opt.value === '' || (drilldownMode && !selectableOption(opt))) continue;
@@ -402,9 +403,7 @@ export function enhanceOpenEditorDropdown() {
         _latestSettings.dropdownCollapsed = {};
     }
 
-    // 246 M5: persist the editor pill by group existence in classification, never by whether
-    // the current optgroup happens to contain it. A group can disappear from the current select
-    // while it still exists in settings/classification.
+    // Persist by classification even when the current optgroup is missing.
     const externalGroupMode = isExternalDropdownGroupMode(_latestSettings);
     const sectionIds = new Set([
         ...((_latestClassification?.orderedSections || []).map((section) => section.id)),
@@ -1568,6 +1567,7 @@ export function enhanceOpenEditorDropdown() {
         disposeFilterBar = null;
         filterBar?.remove();
         drilldown?.dispose();
+        delete dropdownEl.dataset.wboDropdownMode;
         context?.root.remove();
     };
     setOpenDropdownCleanup(cleanup);

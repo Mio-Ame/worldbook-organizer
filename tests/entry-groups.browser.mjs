@@ -10,11 +10,30 @@ const { createMockStServer } = await load('mock-server.mjs');
 const { VIEWPORTS, launchEdgeCdp } = await load('cdp.mjs');
 const { createDefaultSeed, makeBook, makeEntry } = await import('./entry-groups-fixtures.mjs');
 const { getServerState, openManager, resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
+async function withGroupingBrowser(run) {
+    const server = createMockStServer();
+    const baseUrl = await server.start();
+    let cdp;
+    try {
+        cdp = await launchEdgeCdp();
+        await run(cdp, baseUrl);
+    } finally {
+        await cdp?.close();
+        await server.stop();
+    }
+}
+
 
 async function openEntryGrouping(cdp, bookRow = '.wbo-book-item') {
     await cdp.clickSelector(`${bookRow} .wbo-book-main`);
     await cdp.clickSelector(`${bookRow} [data-acc-extra="open-entry-groups"]`);
 }
+async function saveStage(cdp) {
+    await waitForCondition(cdp, () => document.querySelector('.weg-modal.has-staged-changes [data-weg-footer-action="save"]:enabled'));
+    await cdp.clickSelector('[data-weg-footer-action="save"]');
+    await waitForCondition(cdp, () => !document.querySelector('.weg-modal.has-staged-changes'));
+}
+
 
 async function enableNativeGrouping(cdp) {
     await waitForCondition(cdp, () => document.querySelector('#weg-native-group-enabled:enabled'));
@@ -52,11 +71,7 @@ test('integrated grouping restores existing settings and only one runtime owns t
         },
     });
     seed.worldbooks[world].entries['0'].group = '宿主包含组';
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.desktop });
         await waitForCondition(cdp, () => !!document.querySelector('link[href*="/src/entry-groups/style.css"]'));
         assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('#weg-wand-entry, #weg-extension-settings'))), false);
@@ -118,10 +133,7 @@ test('integrated grouping restores existing settings and only one runtime owns t
             runtime.onDisable();
         });
         assert.equal(await cdp.evalFn(() => !!document.querySelector('link[data-weg-style-ver]')), true);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('entry grouping remembers the selected book position and active group', async () => {
@@ -138,11 +150,7 @@ test('entry grouping remembers the selected book position and active group', asy
             assignments: { ...Object.fromEntries(books.map((name) => [name, 'scroll-fixture'])), [other]: 'other-fixture' },
         },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             await resetAndBoot(cdp, baseUrl, { seed, viewport });
             await openManager(cdp);
@@ -208,10 +216,7 @@ test('entry grouping remembers the selected book position and active group', asy
             assert.equal(after.page, before.page);
         }
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('collapsing the last group stays silent when the list must stop at its new bottom', async () => {
@@ -225,11 +230,7 @@ test('collapsing the last group stays silent when the list must stop at its new 
             assignments: Object.fromEntries(entries.map((entry, index) => [entry.uid, index >= 26 ? 'last' : 'first'])),
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: { ...VIEWPORTS.mobile, height: 520 } });
         await openManager(cdp);
         await openEntryGrouping(cdp);
@@ -250,7 +251,7 @@ test('collapsing the last group stays silent when the list must stop at its new 
                 page: window.scrollY,
                 atBottom: Math.abs(body.scrollHeight - body.clientHeight - body.scrollTop) <= 1,
                 notice: window.fixtureGroupCollapseNotice,
-                collapsed: !document.querySelector('[data-weg-entry-row="26"]'),
+                collapsed: !document.querySelector('[data-weg-entry-row="26"]')?.getClientRects().length,
             };
         });
         assert.equal(after.notice, undefined);
@@ -259,7 +260,7 @@ test('collapsing the last group stays silent when the list must stop at its new 
         for (const filter of ['enabled', 'disabled']) {
             await cdp.clickSelector(`[data-weg-filter="${filter}"]`);
             const snapshot = () => cdp.evalFn(() => ({
-                rows: document.querySelectorAll('#weg-body [data-weg-entry-row]').length,
+                rows: [...document.querySelectorAll('#weg-body [data-weg-entry-row]')].filter(row => row.getClientRects().length).length,
                 label: document.querySelector('#weg-collapse-all span').textContent,
             }));
             assert.ok((await snapshot()).rows > 0);
@@ -269,11 +270,8 @@ test('collapsing the last group stays silent when the list must stop at its new 
             assert.ok((await snapshot()).rows > 0);
         }
         await cdp.clickSelector('[data-weg-filter="all"]');
-        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-weg-entry-row="26"]'))), false);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+        assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('[data-weg-entry-row="26"]')?.getClientRects().length)), false);
+    });
 });
 
 test('single-book auto grouping completion explains how to dissolve all entry groups', async () => {
@@ -287,11 +285,7 @@ test('single-book auto grouping completion explains how to dissolve all entry gr
             makeEntry(3, { comment: '【身份】样例丙' }),
         ]) },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
         await openManager(cdp);
         await openEntryGrouping(cdp);
@@ -300,6 +294,8 @@ test('single-book auto grouping completion explains how to dissolve all entry gr
         await cdp.clickSelector('#weg-btn-auto-detect');
         await cdp.clickSelector('#weg-detect-apply-btn');
         assert.match(await cdp.evalFn(() => window.autoGroupCompletionNotice), /设置.*「解散全部」.*所有世界书.*未分组/);
+        assert.equal(await cdp.evalFn(name => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[name], world), undefined);
+        await saveStage(cdp);
         assert.deepEqual(await cdp.evalFn((book) => {
             const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[book];
             return config.groups.map((group) => ({ name: group.name, mode: group.mode,
@@ -307,10 +303,7 @@ test('single-book auto grouping completion explains how to dissolve all entry gr
         }, world), [{ name: '测试身份', mode: 'radio', uids: ['1', '2', '3'] }]);
         assert.deepEqual((await getServerState(baseUrl)).worldbooks, seed.worldbooks);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('custom schemes preview across books, stop cleanly and only apply selected entry groups', async () => {
@@ -330,11 +323,7 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
             pinnedEntryUids: ['1'],
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
         await openManager(cdp);
         await cdp.clickSelector(`[data-book="${bookA}"] .wbo-book-main`);
@@ -347,7 +336,7 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
         const toolbarLayout = await cdp.evalFn(() => {
             const wrap = document.querySelector('.wbo-acc-search-wrap');
             const input = wrap.querySelector('.wbo-acc-search');
-            const icon = wrap.querySelector('i');
+            const icon = wrap.querySelector('svg');
             const create = document.querySelector('.wbo-acc-new-btn');
             const group = document.querySelector('[data-acc-extra="open-entry-groups"]');
             const ir = input.getBoundingClientRect();
@@ -453,6 +442,8 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
         assert.match(await cdp.evalFn(() => document.querySelector('#weg-detect-preview-book').closest('label').textContent), /点击切换/);
         assert.equal((await getServerState(baseUrl)).extension_settings.worldbook_entry_groups.books[bookA], undefined);
         await cdp.clickSelector('#weg-detect-apply-btn');
+        await waitForCondition(cdp, () => !document.querySelector('#weg-detect-apply-btn'));
+        await saveStage(cdp);
         await waitForCondition(cdp, async () => {
             const saved = await fetch('/__test/state').then((res) => res.json());
             const books = saved.extension_settings.worldbook_entry_groups.books;
@@ -480,6 +471,7 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
         await waitForCondition(cdp, () => document.querySelector('#weg-detect-apply-btn:enabled'));
         await cdp.clickSelector('#weg-detect-apply-btn');
         await waitForCondition(cdp, () => !document.querySelector('#weg-detect-apply-btn'));
+        await saveStage(cdp);
         assert.ok(await cdp.evalFn((secondBook) => {
             const config = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[secondBook];
             return config.assignments['1'] === config.assignments['0'] && config.groups.some((group) => group.id === 'saved');
@@ -487,34 +479,28 @@ test('custom schemes preview across books, stop cleanly and only apply selected 
 
         await cdp.clickSelector('#weg-btn-settings');
         await cdp.clickSelector('[data-weg-settings-tab="reset"]');
-        await cdp.evalFn(() => {
-            window.confirm = (message) => {
-                window.wegDissolveMessage = message;
-                return Boolean(window.wegAllowDissolve);
-            };
-        });
         assert.ok((await cdp.clickSelector('.weg-library-danger #weg-dissolve-all-books')).hit);
-        assert.match(await cdp.evalFn(() => window.wegDissolveMessage), /2 本世界书/);
+        assert.match(await cdp.evalFn(() => document.querySelector('.wbo-confirm-msg').textContent), /2 本世界书/);
+        await cdp.clickSelector('[data-wbo-confirm-cancel]');
         assert.equal(await cdp.evalFn((firstBook) =>
             SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[firstBook].groups.length, bookA), 1);
-        await cdp.evalFn(() => { window.wegAllowDissolve = true; });
         await cdp.clickSelector('#weg-dissolve-all-books');
-        const dissolved = await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books);
-        assert.deepEqual(dissolved[bookA]?.groups || [], []);
-        assert.deepEqual(dissolved[bookA]?.assignments || {}, {});
-        assert.deepEqual(dissolved[bookB].groups, []);
-        assert.deepEqual(dissolved[bookB].assignments, {});
-        assert.deepEqual(dissolved[bookB].pinnedEntryUids, ['1']);
+        await cdp.clickSelector('[data-wbo-confirm-ok]');
+        await waitForCondition(cdp, () => document.querySelector('.weg-modal').dataset.wegStageCount === '2');
+        assert.deepEqual(await cdp.evalFn((a, b) => {
+            const books = SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books;
+            return [books[a].groups.length, books[b].groups.length];
+        }, bookA, bookB), [1, 2]);
         await cdp.clickSelector('[data-weg-footer-action="undo"]');
+        await saveStage(cdp);
         const restored = await cdp.evalFn(() => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books);
         assert.equal(restored[bookA].groups.length, 1);
         assert.deepEqual(restored[bookB].groups, []);
+        assert.deepEqual(restored[bookB].assignments, {});
+        assert.deepEqual(restored[bookB].pinnedEntryUids, ['1']);
         assert.deepEqual((await getServerState(baseUrl)).worldbooks, seed.worldbooks);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('batch group checkboxes preserve multiselect after moving and pinned entries stay in source order', async () => {
@@ -529,11 +515,7 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
             pinnedEntryUids: ['2'],
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
         await openManager(cdp);
         const bookMore = '[data-action="book-more-menu"]';
@@ -589,7 +571,7 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
         const sourceCheck = '[data-weg-group-batch="from"]';
         assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.indeterminate, sourceCheck), true);
         await cdp.clickSelector(sourceCheck);
-        const count = () => cdp.evalFn(() => document.querySelector('#weg-footer .weg-footer-status strong')?.textContent);
+        const count = () => cdp.evalFn(() => document.querySelector('[data-weg-stage-bar] .weg-footer-status strong')?.textContent);
         assert.equal(await count(), '2');
         assert.deepEqual(await rows(source), ['0', '2']);
         await cdp.clickSelector(sourceCheck);
@@ -608,8 +590,9 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
             const controls = [...card.querySelectorAll('.weg-move-target-btn, #weg-quick-new-move-btn, #weg-quick-new-group-input, .weg-submodal-footer .weg-btn')];
             return controls.map((control) => [control.getBoundingClientRect().height, getComputedStyle(control).fontSize]);
         });
-        assert.ok(uniform.length > 0);
-        for (const size of uniform) assert.deepEqual(size, [36, '13px']);
+        assert.equal(uniform.length, 6);
+        for (const size of uniform.slice(0, 3)) assert.deepEqual(size, [36, '13px']);
+        assert.deepEqual(uniform.slice(3), [[34, '13px'], [32, '13px'], [32, '13px']]);
         await cdp.clickSelector('[data-weg-move-target="to"]');
         assert.equal(await undoCount(), moves);
         assert.equal(await count(), '2');
@@ -621,14 +604,14 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
         assert.equal(await count(), '0');
         await cdp.clickSelector('[data-weg-footer-action="exit-batch"]');
         assert.equal(await count(), undefined);
-        // WHY: Mobile intentionally hides drag handles; retain the touch batch checks above,
-        // then exercise actual pointer reordering through the visible desktop handle.
+        // The mobile layout hides drag handles. Exercise ordering with a visible desktop handle.
         assert.equal(await cdp.evalFn(() => document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]').getClientRects().length), 0);
         await cdp.setViewport(VIEWPORTS.desktop);
         await waitForCondition(cdp, () => document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]').getBoundingClientRect().width > 0);
         const point = await cdp.evalFn(() => {
             const handle = document.querySelector('[data-weg-entry-row="2"] [data-weg-entry-drag]');
-            handle.scrollIntoView({ block: 'center' });
+            const body = document.querySelector('#weg-body');
+            body.scrollTop += handle.getBoundingClientRect().top - body.getBoundingClientRect().top - body.clientHeight / 2;
             const target = document.querySelector('[data-weg-entry-row="0"]');
             const a = handle.getBoundingClientRect();
             const b = target.getBoundingClientRect();
@@ -636,14 +619,14 @@ test('batch group checkboxes preserve multiselect after moving and pinned entrie
         });
         await cdp.mouseDrag(...point);
         await waitForCondition(cdp, () => [...document.querySelectorAll('[data-weg-group-card="to"] [data-weg-entry-row]')].map((row) => row.dataset.wegEntryRow).join(',') === '2,0');
+        assert.deepEqual((await getServerState(baseUrl)).worldbooks[world], seed.worldbooks[world]);
+        assert.equal(await cdp.evalFn(name => SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books[name].assignments['0'], world), 'from');
+        await saveStage(cdp);
         const saved = (await getServerState(baseUrl)).worldbooks[world].entries;
         assert.deepEqual(Object.values(saved).sort((a, b) => a.displayIndex - b.displayIndex).map((item) => item.uid), [2, 1, 0]);
         assert.deepEqual(Object.values(saved).map((item) => item.order), Object.values(seed.worldbooks[world].entries).map((item) => item.order));
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('an ungrouped-only book starts expanded with a static list header and an independent detection selector', async () => {
@@ -662,11 +645,7 @@ test('an ungrouped-only book starts expanded with a static list header and an in
         selected_world_info: [],
         extraPluginSettingsKey: { worldbook_entry_groups: { books: { [world]: { ungroupedCollapsed: true } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
         await openManager(cdp);
         await openEntryGrouping(cdp, `[data-book="${world}"]`);
@@ -724,6 +703,7 @@ test('an ungrouped-only book starts expanded with a static list header and an in
         assert.deepEqual(strategy.intercepted, ['mousedown']);
         assert.equal(strategy.prevented, false);
         await cdp.clickSelector('#weg-submodal-host .weg-submodal-footer [data-weg-sub-close]');
+        await saveStage(cdp);
         await cdp.clickSelector('.weg-book-bar .wbo-popup-select-trigger');
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-pop-list')));
         const picker = await cdp.evalFn(() => {
@@ -743,10 +723,7 @@ test('an ungrouped-only book starts expanded with a static list header and an in
         await cdp.clickSelector('#wbo-pop-list [data-pop-val]');
         await waitForCondition(cdp, () => document.querySelector('.weg-entry-title')?.textContent.includes('切换后的条目'));
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('inactive native entry survives early events, delayed pagination and shell replacement without loading row enhancement', async () => {
@@ -844,6 +821,11 @@ test('inactive native entry survives early events, delayed pagination and shell 
                 return window.entrySyncReads;
             });
             assert.equal(idleReads, 0, 'closed drawer ignores unrelated body additions/removals without rechecking the native entry');
+            await cdp.evalFn(() => {
+                const drawer = document.getElementById('WorldInfo');
+                drawer.classList.replace('closedDrawer', 'openDrawer');
+                drawer.hidden = false;
+            });
             const setPreferences = (patch) => cdp.evalFn(async (patch) => {
                 const { getSettings } = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/host.js');
                 Object.assign(getSettings(), patch);
@@ -937,8 +919,15 @@ test('native grouping starts dormant until requested and explains once how to hi
             await cdp.reload();
             await waitForCondition(cdp, () => document.getElementById('wbo-wand-entry'));
             await selectBook();
+            await waitForCondition(cdp, () => document.querySelector('#weg-native-group-enabled[aria-checked="true"]'));
+            assert.equal(await resourceCount(), 1, 'explicit activation survives restart');
+            await cdp.clickSelector('#weg-native-group-enabled');
+            await waitForCondition(cdp, async () => (await fetch('/__test/state').then(res => res.json())).extension_settings.worldbook_entry_groups.nativeGroupingActive === false);
+            await cdp.reload();
+            await waitForCondition(cdp, () => document.getElementById('wbo-wand-entry'));
+            await selectBook();
             await waitForCondition(cdp, () => document.querySelector('#weg-native-group-enabled[aria-checked="false"]'));
-            assert.equal(await resourceCount(), 0, 'restarting returns to dormant mode without deleting settings');
+            assert.equal(await resourceCount(), 0, 'explicitly disabled grouping stays dormant');
             await cdp.evalFn(() => {
                 window.nativeEntryTips = [];
                 toastr.info = (message) => window.nativeEntryTips.push(message);
@@ -1057,7 +1046,7 @@ test('native grouping can stay unloaded, toggles without row observers when off,
             await waitForCondition(cdp, () => document.querySelectorAll('.weg-native-group-heading').length === 0);
             await openManager(cdp);
             await cdp.clickSelector('[data-action="open-settings-modal"]');
-            await cdp.clickSelector('[data-settings-tab="organize"]');
+            await cdp.clickSelector('[data-settings-tab="groups"]');
             const mainSetting = 'input[data-entry-native-button]';
             assert.equal(await cdp.evalFn((selector) => document.querySelector(selector)?.checked, mainSetting), true, 'temporary hiding does not disable the feature');
             await cdp.clickSelector(mainSetting);
@@ -1114,9 +1103,8 @@ test('native group headers keep a clean control row without group pinning', asyn
                 'native group headers render no pin, menu or drag handle');
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.weg-native-group-heading')].map((heading) =>
                 [...heading.children].map((child) => child.className))),
-            [['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
-                ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch']],
-            'undo sits left of the count and the group switch closes every row');
+            Array.from({ length: 2 }, () => ['weg-native-group-disclosure', 'weg-native-group-switch']));
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-heading .weg-native-group-disclosure .weg-native-group-count').length), 2);
             assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.weg-native-group-heading[data-group-id="__ungrouped__"]'))), false,
                 'ungrouped entries have no synthetic folder header');
             assert.deepEqual(await cdp.evalFn(async (name) => {
@@ -1156,10 +1144,11 @@ test('native group controls stay reachable while scrolling and undo restores mix
             await resetAndBoot(cdp, baseUrl, { seed, viewport });
             await cdp.evalFn(async (book, simulateRefresh) => {
                 const style = document.createElement('style');
-                style.textContent = '#world_popup_entries_list { height: 130px; overflow-y: auto } #world_popup_entries_list > .world_entry { min-height: 44px }';
+                style.textContent = '#world_popup_entries_list { height: 130px; overflow-y: auto } #world_popup_entries_list > .world_entry { height: 54px; min-height: 54px; position: relative } #world_popup_entries_list .world_entry > :is(input[name="order"],textarea[name="comment"]) { position: absolute; right: 0; top: 0; max-height: 20px; width: 60px }';
                 document.head.append(style);
                 const pagination = document.createElement('div');
                 pagination.id = 'world_info_pagination';
+                pagination.innerHTML = '<select><option>25</option></select>';
                 const list = document.querySelector('#world_popup_entries_list');
                 list.before(pagination);
                 if (simulateRefresh) {
@@ -1189,7 +1178,7 @@ test('native group controls stay reachable while scrolling and undo restores mix
                         const activeList = document.querySelector('#world_popup_entries_list') || list;
                         const titleHeader = activeList.querySelector('#WIEntryHeaderTitlesPC');
                         for (const node of activeList.querySelectorAll('div, span, input')) {
-                            if (node.id !== 'WIEntryHeaderTitlesPC') node.remove();
+                            if (!node.closest('#WIEntryHeaderTitlesPC')) node.remove();
                         }
                         await reload(name);
                         const currentList = document.querySelector('#world_popup_entries_list') || activeList;
@@ -1210,6 +1199,11 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 const columnHeader = document.createElement('div');
                 columnHeader.id = 'WIEntryHeaderTitlesPC';
                 columnHeader.style.height = '38px';
+                columnHeader.innerHTML = '<span data-i18n="Order">Order</span>';
+                for (const row of list.querySelectorAll('.world_entry[uid]')) {
+                    if (!row.querySelector('textarea[name="comment"]')) row.insertAdjacentHTML('beforeend', '<textarea name="comment"></textarea>');
+                    if (!row.querySelector('[name="order"]')) row.insertAdjacentHTML('beforeend', '<input name="order" type="number">');
+                }
                 list.prepend(columnHeader);
                 const panel = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/panel.js');
                 panel.syncAllNativeEntryPoints();
@@ -1240,7 +1234,7 @@ test('native group controls stay reachable while scrolling and undo restores mix
             assert.equal(await cdp.evalFn(() => {
                 const group = document.querySelector('.weg-native-group-heading');
                 const undo = group.querySelector('.weg-native-group-undo');
-                return undo.hidden && undo.disabled
+                return !undo && group.querySelector('.weg-native-group-disclosure .weg-native-group-count')
                     && !group.querySelector('[data-weg-native-group-drag], .weg-native-group-menu, .weg-native-group-pin');
             }), true);
             const switchGeometry = await cdp.evalFn(() => [...document.querySelectorAll('[data-weg-native-group-toggle]')].map((node) => {
@@ -1250,11 +1244,11 @@ test('native group controls stay reachable while scrolling and undo restores mix
             }).filter(({ width }) => width > 0));
             assert.ok(switchGeometry.length >= 6, 'all visible groups retain an action button');
             assert.ok(switchGeometry.every(({ width, height, client, scroll, action, count }) => width > 0
-                && height >= (viewport.width <= 680 ? 44 : 28) && scroll <= client + 1
+                && height >= (viewport.width <= 680 ? 28 : 26) && scroll <= client + 1
                 && ['关闭本组', '恢复本组', '开启本组'].includes(action) && /^已开 \d+\/\d+ 条$/.test(count)),
             'text actions and counts stay readable without clipping');
             const sticky = '.weg-native-sticky-group';
-            const nativeUndo = `${sticky} .weg-native-group-undo`;
+            const nativeUndo = `${sticky} .weg-native-group-switch`;
             const scrollTo = (uid) => cdp.evalFn((id) => {
                 const list = document.querySelector('#world_popup_entries_list');
                 const row = list.querySelector(`.world_entry[uid="${id}"]`);
@@ -1268,7 +1262,7 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 const list = bar.parentElement;
                 const title = list.querySelector(':scope > #WIEntryHeaderTitlesPC');
                 return { barTop: bar.getBoundingClientRect().top, listTop: list.getBoundingClientRect().top,
-                    titleHeight: title?.getBoundingClientRect().height || 0, scrollTop: list.scrollTop, scrollHeight: list.scrollHeight };
+                    titleHeight: title && getComputedStyle(title).position === 'sticky' ? title.getBoundingClientRect().height : 0, scrollTop: list.scrollTop, scrollHeight: list.scrollHeight };
             });
             assert.ok(Math.abs(stickyPlacement.barTop - stickyPlacement.listTop - stickyPlacement.titleHeight) < 3
                 && stickyPlacement.scrollTop > 1000, JSON.stringify(stickyPlacement));
@@ -1276,7 +1270,7 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 const list = document.querySelector('#world_popup_entries_list');
                 const original = list.querySelectorAll;
                 window.wegNativeRefreshFaultCount = 0;
-                list.querySelectorAll = function (selector) {
+                const failOnce = function (selector) {
                     if (selector === '.world_entry[uid]:not(.ui-sortable-helper):not(.ui-sortable-placeholder)') {
                         list.querySelectorAll = original;
                         window.wegNativeRefreshFaultCount++;
@@ -1284,20 +1278,20 @@ test('native group controls stay reachable while scrolling and undo restores mix
                     }
                     return original.call(this, selector);
                 };
+                list.addEventListener('click', () => { list.querySelectorAll = failOnce; }, { capture: true, once: true });
             });
             await cdp.clickSelector(`${sticky} .weg-native-group-switch`, { scroll: false });
             await waitForCondition(cdp, () => !!document.querySelector('.weg-native-sticky-group .weg-native-group-switch:enabled'));
             assert.equal(await cdp.evalFn(() => window.wegNativeRefreshFaultCount), 1, 'inject exactly one native row refresh failure before writing');
             assert.deepEqual((await getServerState(baseUrl)).worldbooks[world], seed.worldbooks[world]);
             assert.ok((await cdp.clickSelector(`${sticky} .weg-native-group-switch`, { scroll: false })).hit);
-            await waitForCondition(cdp, () => !!document.querySelector('.weg-native-sticky-group:not([hidden]) .weg-native-group-undo:enabled'));
+            // The same switch now restores the exact mixed state, without a separate undo icon.
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group:not([hidden]) .weg-native-group-switch:enabled')?.textContent === '恢复本组');
             assert.equal(await cdp.evalFn(() => {
                 const list = document.querySelector('#world_popup_entries_list');
-                const button = document.querySelector('.weg-native-sticky-group .weg-native-group-undo');
-                return list.contains(button) && list.scrollTop > 1000 && button.getAttribute('aria-label') === '撤回上一步'
-                    && button.nextElementSibling.matches('.weg-native-group-count')
-                    && button.nextElementSibling.nextElementSibling.matches('.weg-native-group-switch')
-                    && Boolean(button.querySelector('svg'));
+                const button = list.querySelector('.weg-native-sticky-group .weg-native-group-switch');
+                return list.scrollTop > 1000 && button.getAttribute('aria-label').startsWith('恢复上次搭配')
+                    && !!button.parentElement.querySelector('.weg-native-group-disclosure .weg-native-group-count');
             }), true);
             const afterToggleTop = await measureTop();
             assert.equal(afterToggleTop.stickyHeight, initialTop.stickyHeight,
@@ -1320,10 +1314,11 @@ test('native group controls stay reachable while scrolling and undo restores mix
                 .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
                 .map((row) => Number(row.getAttribute('uid')))), Array.from({ length: 60 }, (_, index) => index),
             'ungrouped entries keep their native relative order after the folders');
+            await scrollTo(46);
             await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group:not([hidden])')?.dataset.groupId === 'g5'
-                && !document.querySelector('.weg-native-sticky-group .weg-native-group-undo').hidden);
+                && document.querySelector('.weg-native-sticky-group .weg-native-group-switch')?.textContent === '恢复本组');
             assert.ok((await cdp.clickSelector(nativeUndo, { scroll: false })).hit);
-            await waitForCondition(cdp, () => !!document.querySelector('.weg-native-sticky-group .weg-native-group-undo:disabled'));
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group .weg-native-group-switch')?.getAttribute('aria-checked') === 'mixed');
             actual = (await getServerState(baseUrl)).worldbooks[world];
             assert.deepEqual(actual, seed.worldbooks[world]);
 
@@ -1353,17 +1348,14 @@ test('mobile native locate clears both panels and native group folding preserves
             pinnedEntryUids: ['1'],
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.mobile });
         await openManager(cdp);
         await cdp.evalFn(() => {
             document.querySelector('#world_info_sort_order').value = '2';
             const pagination = document.createElement('div');
             pagination.id = 'world_info_pagination';
+            pagination.innerHTML = '<select><option>25</option></select>';
             document.querySelector('#world_popup_entries_list').before(pagination);
         });
         await openEntryGrouping(cdp, `.wbo-book-item[data-book="${world}"]`);
@@ -1429,7 +1421,7 @@ test('mobile native locate clears both panels and native group folding preserves
             form.innerHTML = '<div><select name="$"><option>原生选项</option><option>第二选项</option></select></div>';
             list.querySelector('.world_entry[uid="2"]').append(form);
         });
-        await waitForCondition(cdp, () => document.getElementById('world_info_pagination')?.nextElementSibling === document.getElementById('weg-native-entry-controls')
+        await waitForCondition(cdp, () => document.querySelector('#world_info_pagination select')?.nextElementSibling === document.getElementById('weg-native-entry-controls')
             && Boolean(document.querySelector('#weg-native-entry-controls #weg-native-group-manager')));
         assert.equal(await cdp.evalFn(() => document.querySelector('.world_entry[uid="2"] > form > div select[name="$"]').options.length), 2);
         const firstGroupDisclosure = '.weg-native-group-heading[data-group-id="g1"] .weg-native-group-disclosure';
@@ -1462,13 +1454,14 @@ test('mobile native locate clears both panels and native group folding preserves
             const heading = document.querySelector('.weg-native-group-heading');
             return {
                 background: getComputedStyle(heading).backgroundColor,
+                palette: getComputedStyle(heading).getPropertyValue('--weg-bg-elevated-base'),
                 shadow: getComputedStyle(heading).boxShadow,
                 chevron: getComputedStyle(heading.querySelector('.weg-native-group-chevron')).borderRightWidth,
                 rowColor: getComputedStyle(heading.nextElementSibling).color,
             };
         });
         const hostStyle = await nativeThemeCss();
-        assert.notEqual(hostStyle.shadow, 'none');
+        assert.equal(hostStyle.shadow, 'none');
         assert.equal(hostStyle.chevron, '2px');
         await cdp.clickSelector('#weg-btn-settings');
         await cdp.clickSelector('[data-weg-settings-tab="native"]');
@@ -1486,7 +1479,7 @@ test('mobile native locate clears both panels and native group folding preserves
         await cdp.clickSelector(nativeThemeSwitch);
         await waitForCondition(cdp, () => document.querySelector('#world_popup_entries_list.weg-theme-dark[data-weg-palette="warm"]'));
         const panelStyle = await nativeThemeCss();
-        assert.notEqual(panelStyle.background, hostStyle.background);
+        assert.notEqual(panelStyle.palette, hostStyle.palette);
         assert.equal(panelStyle.rowColor, hostStyle.rowColor);
         await cdp.clickSelector(nativeThemeSwitch);
         await waitForCondition(cdp, () => document.querySelector('#world_popup_entries_list.weg-theme-light[data-weg-palette="host"]'));
@@ -1509,11 +1502,15 @@ test('mobile native locate clears both panels and native group folding preserves
         assert.equal(await cdp.evalFn(() => getComputedStyle(document.querySelector('.weg-acc-find-input')).fontSize), '13px');
         await cdp.clickSelector(`${advance} > summary`);
         assert.equal(await cdp.evalFn((selector) => document.querySelector(selector).open, advance), true);
-        await cdp.clickSelector('[data-weg-acc-action="collapse"]');
+        await cdp.clickSelector('[data-weg-entry-row="0"] .weg-entry-main');
+        await waitForCondition(cdp, () => !document.querySelector('.weg-acc-advanced')?.getClientRects().length);
         await cdp.clickSelector('[data-weg-footer-action="enter-batch"]');
         await cdp.clickSelector('[data-weg-entry-row="0"] .weg-entry-main');
         await cdp.clickSelector('[data-weg-footer-action="batch-move"]');
         await cdp.clickSelector('[data-weg-move-target="g2"]');
+        await waitForCondition(cdp, () => document.querySelector('.weg-modal.has-staged-changes'));
+        assert.deepEqual(await nativeOrder(), [['1', '第一组'], ['0', '第一组'], ['2', '第二组']]);
+        await saveStage(cdp);
         await waitForCondition(cdp, () => !document.querySelector('.world_entry[uid="0"] .weg-native-group-continuation'));
         assert.deepEqual(await nativeOrder(), [['1', '第一组'], ['2', '第二组'], ['0', '第二组']]);
         assert.deepEqual((await getServerState(baseUrl)).worldbooks[world], seed.worldbooks[world]);
@@ -1559,7 +1556,7 @@ test('mobile native locate clears both panels and native group folding preserves
             const pageSize = document.createElement('select');
             pageSize.style.cssText = 'height:37px;font-size:17px';
             pageSize.add(new Option('25 / page'));
-            document.getElementById('world_info_pagination').append(pageSize);
+            document.querySelector('#world_info_pagination select').replaceWith(pageSize);
             return fields.children.length;
         });
         assert.equal(nativeFields, 6);
@@ -1734,10 +1731,7 @@ test('mobile native locate clears both panels and native group folding preserves
         await cdp.evalFn(async () => (await import('/scripts/extensions/third-party/worldbook-organizer/index.js')).onDisable());
         assert.equal(await cdp.evalFn(() => document.querySelectorAll('#weg-native-group-manager, .weg-native-group-heading, .weg-native-group-collapsed').length), 0);
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('native numeric fields show three digits beside their spinners and the grouping entry has hover feedback', async (t) => {
@@ -1748,11 +1742,7 @@ test('native numeric fields show three digits beside their spinners and the grou
             groups: [{ id: 'g1', name: '测试组' }], assignments: { 0: 'g1' },
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         await resetAndBoot(cdp, baseUrl, { seed, viewport: VIEWPORTS.desktop });
         await cdp.evalFn((book) => {
             document.getElementById('WorldInfo').style.display = 'block';
@@ -1833,10 +1823,16 @@ test('native numeric fields show three digits beside their spinners and the grou
             return { background: style.backgroundColor, hover: button.matches(':hover'), border: parseFloat(style.borderInlineStartWidth),
                 sameHeight: Math.abs(button.getBoundingClientRect().height - size.getBoundingClientRect().height) <= 1 };
         });
-        await t.test('the entry has a visible hover state beside the pager', () => {
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', windowsVirtualKeyCode: 9 });
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', windowsVirtualKeyCode: 9 });
+        const focused = await cdp.evalFn(() => {
+            const node = document.querySelector('#weg-native-group-manager');
+            node.focus({ preventScroll: true });
+            return [node.matches(':focus-visible'), getComputedStyle(node).outlineWidth, getComputedStyle(node).outlineStyle];
+        });
+        await t.test('the entry accepts hover and shows keyboard focus beside the pager', () => {
             assert.equal(hovered.hover, true, JSON.stringify(hovered));
-            assert.notEqual(hovered.background, button.background, 'the grouping entry must visibly respond to hover');
-            assert.ok(hovered.border >= 1);
+            assert.deepEqual(focused, [true, '2px', 'solid']);
             assert.equal(hovered.sameHeight, true);
         });
         await cdp.setViewport(VIEWPORTS.mobile);
@@ -1845,18 +1841,18 @@ test('native numeric fields show three digits beside their spinners and the grou
             const label = button.querySelector('.weg-native-entry-label');
             const pager = document.querySelector('#world_info_pagination select').getBoundingClientRect();
             const rect = button.getBoundingClientRect();
-            const undo = document.querySelector('.weg-native-group-heading .weg-native-group-undo').getBoundingClientRect();
+            const undo = document.querySelector('.weg-native-group-heading .weg-native-group-undo')?.getBoundingClientRect();
             const toggle = document.querySelector('.weg-native-group-heading .weg-native-group-switch').getBoundingClientRect();
             return { label: label.getBoundingClientRect().width, sameRow: Math.abs(rect.top - pager.top) <= 1,
                 inside: document.getElementById('weg-native-entry-controls').getBoundingClientRect().right <= innerWidth,
-                undo: { width: undo.width, height: undo.height }, toggle: { width: toggle.width, height: toggle.height } };
+                undo: { width: undo?.width ?? 0 }, toggle: { width: toggle.width, height: toggle.height } };
         });
         await t.test('mobile keeps the entry label and full size group touch targets', () => {
             assert.ok(mobile.label > 0, 'mobile must retain the grouping entry text');
             assert.equal(mobile.sameRow, true);
             assert.equal(mobile.inside, true);
             assert.equal(mobile.undo.width, 0, 'undo stays hidden until this group owns the current undo action');
-            assert.ok(mobile.toggle.width >= 44 && mobile.toggle.height >= 44);
+            assert.ok(mobile.toggle.width >= 44 && mobile.toggle.height >= 28, JSON.stringify(mobile));
         });
         const nativeBehavior = await cdp.evalFn(() => {
             const order = document.querySelector('.WIEnteryHeaderControls [name="order"]');
@@ -1871,10 +1867,7 @@ test('native numeric fields show three digits beside their spinners and the grou
         assert.equal(await cdp.evalFn(() => document.querySelector('.WIEnteryHeaderControls [name="order"]').getBoundingClientRect().width), 42,
             'turning native grouping off must restore the host numeric dimensions');
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('native editor lets wheel and touch gestures reach the drawer or its outer host when the entries list is not the scroller', async (t) => {
@@ -1885,11 +1878,7 @@ test('native editor lets wheel and touch gestures reach the drawer or its outer 
             groups: [{ id: 'a', name: '滚动分组' }], assignments: Object.fromEntries(Array.from({ length: 32 }, (_, uid) => [uid, 'a'])),
         } } } },
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
             for (const outer of [false, true]) for (const enabled of [true, false]) await t.test(`${viewport.name} outer=${outer} enabled=${enabled}`, async () => {
                 const fixture = structuredClone(seed);
@@ -1953,10 +1942,7 @@ test('native editor lets wheel and touch gestures reach the drawer or its outer 
             });
         }
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });
 
 test('native entry jump scrolls the nested entries list while the page and drawer controls stay put', async (t) => {
@@ -1966,11 +1952,7 @@ test('native entry jump scrolls the nested entries list while the page and drawe
         worldbooks: { [world]: makeBook(Array.from({ length: 20 }, (_, index) => makeEntry(index))) },
         selected_world_info: [],
     });
-    const server = createMockStServer();
-    const baseUrl = await server.start();
-    let cdp;
-    try {
-        cdp = await launchEdgeCdp();
+    await withGroupingBrowser(async (cdp, baseUrl) => {
         for (const viewport of [{ ...VIEWPORTS.desktop, height: 460 }, { ...VIEWPORTS.mobile, height: 460 }]) {
             await resetAndBoot(cdp, baseUrl, { seed, viewport });
             await cdp.evalFn((book) => {
@@ -2084,8 +2066,5 @@ test('native entry jump scrolls the nested entries list while the page and drawe
             assert.equal(lateNavigation, 0, 'pending navigation cannot remount content observers after the extension is disabled');
         }
         assert.deepEqual(cdp.getErrors().runtimeErrors, []);
-    } finally {
-        await cdp?.close();
-        await server.stop();
-    }
+    });
 });

@@ -76,123 +76,72 @@ function unsupportedFileReason(filename) {
         : '仅支持 .json 或 .zip 文件';
 }
 
-export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
-    const items = Array.from(files || []).map((file, index) => ({ file, index, status: 'ready', reason: '' }));
-    let totalBytes = 0;
-    for (const item of items) {
-        const file = item.file;
-        const zip = isZipFile(file);
-        if (item.index >= limits.maxFiles) {
-            item.status = 'skipped';
-            item.reason = `超过文件数上限 ${limits.maxFiles}`;
-        } else if (!zip && !/\.json$/i.test(String(file?.name || ''))) {
-            item.status = 'skipped';
-            item.reason = unsupportedFileReason(file?.name);
-        } else if (!Number.isFinite(Number(file?.size)) || Number(file.size) < 0) {
-            item.status = 'skipped';
-            item.reason = '文件大小不可用';
-        } else if (!zip && Number(file.size) > limits.maxFileBytes) {
-            item.status = 'skipped';
-            item.reason = `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`;
-        } else if (!zip && totalBytes + Number(file.size) > limits.maxTotalBytes) {
-            item.status = 'skipped';
-            item.reason = `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
-        } else if (!zip) {
-            totalBytes += Number(file.size);
-        }
+function importLimit(size, count, total, limits) {
+    if (count > limits.maxFiles) return 'fileCount';
+    if (size > limits.maxFileBytes) return 'fileBytes';
+    if (total > limits.maxTotalBytes) return 'totalBytes';
+    return null;
+}
+
+function checkImportItem(item, limits, count, total, segmented) {
+    if (item.status !== 'ready') return total;
+    const size = item.size;
+    if (!Number.isSafeInteger(size) || size < 0) {
+        item.status = 'skipped';
+        item.reason = '文件大小不可用';
+        return total;
     }
+    const code = importLimit(size, segmented ? 0 : count, segmented ? 0 : total + size, limits);
+    if (!code) return total + size;
+    item.status = 'skipped';
+    item.limitCode = code;
+    item.reason = code === 'fileCount' ? `超过文件数上限 ${limits.maxFiles}`
+        : code === 'fileBytes' ? `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`
+            : `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
+    return total;
+}
+
+function looseImportItem(file) {
+    const filename = String(file?.name || '');
+    const supported = /\.json$/i.test(filename);
+    return {
+        kind: 'json', file, filename, displayName: filename, size: Number(file?.size),
+        status: supported ? 'ready' : 'skipped', reason: supported ? '' : unsupportedFileReason(filename),
+        manifest: null, manifestGroup: null,
+    };
+}
+
+export function validateBatchImportFiles(files, limits = getBatchIoLimits()) {
+    let totalBytes = 0;
+    const items = Array.from(files || [], (file, index) => {
+        const size = Number(file?.size);
+        const item = isZipFile(file)
+            ? { status: 'ready', reason: '', size: Number.isSafeInteger(size) && size >= 0 ? 0 : NaN }
+            : looseImportItem(file);
+        totalBytes = checkImportItem(item, limits, index + 1, totalBytes, false);
+        const { status, reason, limitCode } = item;
+        return { file, index, status, reason, limitCode };
+    });
     return { items, totalBytes };
 }
 
-/**
- * Inspect loose JSON files and ZIP archives without decompressing worldbook entries.
- * Only ZIP EOCD/Central Directory and lightweight `_wbo-groups-manifest.json` are read here.
- */
+/** Inspect directory metadata and group manifests without inflating any worldbook. */
 export async function inspectBatchImportSources(files, limits = getBatchIoLimits(), { autoBatch = false } = {}) {
     const rawFiles = Array.from(files || []);
-    const hasZip = rawFiles.some((file) => isZipFile(file));
-    const segmented = Boolean(autoBatch) || hasZip;
-    if (!hasZip && !segmented) {
-        const preflight = validateBatchImportFiles(rawFiles, limits);
-        return {
-            items: preflight.items.map((item) => ({
-                kind: 'json',
-                file: item.file,
-                filename: String(item.file?.name || ''),
-                displayName: String(item.file?.name || ''),
-                size: Number(item.file?.size) || 0,
-                status: item.status,
-                reason: item.reason,
-                manifest: null,
-                manifestGroup: null,
-            })),
-            totalBytes: preflight.totalBytes,
-            hasGroupManifest: false,
-            manifestGroupCount: 0,
-            zipCount: 0,
-            autoBatch: false,
-        };
-    }
-
+    const segmented = Boolean(autoBatch) || rawFiles.some(isZipFile);
     const items = [];
     let totalBytes = 0;
-    let bookCount = 0;
     let zipCount = 0;
     const discoveredGroupNames = new Set();
-
-    const pushBookCandidate = (candidate) => {
-        const index = bookCount;
-        bookCount += 1;
-        if (candidate.status !== 'ready') {
-            items.push(candidate);
-            return;
-        }
-        if (!segmented && index >= limits.maxFiles) {
-            candidate.status = 'skipped';
-            candidate.reason = `超过文件数上限 ${limits.maxFiles}`;
-        } else if (!Number.isFinite(Number(candidate.size)) || Number(candidate.size) < 0) {
-            candidate.status = 'skipped';
-            candidate.reason = '文件大小不可用';
-        } else if (Number(candidate.size) > limits.maxFileBytes) {
-            candidate.status = 'skipped';
-            candidate.reason = `超过单文件上限 ${formatBytes(limits.maxFileBytes)}`;
-        } else if (!segmented && totalBytes + Number(candidate.size) > limits.maxTotalBytes) {
-            candidate.status = 'skipped';
-            candidate.reason = `超过批次总体积上限 ${formatBytes(limits.maxTotalBytes)}`;
-        } else {
-            totalBytes += Number(candidate.size);
-        }
-        items.push(candidate);
+    const pushBookCandidate = (item) => {
+        items.push(item);
+        totalBytes = checkImportItem(item, limits, items.length, totalBytes, segmented);
     };
 
     for (const file of rawFiles) {
         const filename = String(file?.name || '');
         if (!isZipFile(file)) {
-            if (!/\.json$/i.test(filename)) {
-                pushBookCandidate({
-                    kind: 'json',
-                    file,
-                    filename,
-                    displayName: filename,
-                    size: Number(file?.size) || 0,
-                    status: 'skipped',
-                    reason: unsupportedFileReason(filename),
-                    manifest: null,
-                    manifestGroup: null,
-                });
-            } else {
-                pushBookCandidate({
-                    kind: 'json',
-                    file,
-                    filename,
-                    displayName: filename,
-                    size: Number(file?.size) || 0,
-                    status: 'ready',
-                    reason: '',
-                    manifest: null,
-                    manifestGroup: null,
-                });
-            }
+            pushBookCandidate(looseImportItem(file));
             continue;
         }
 
@@ -262,55 +211,27 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
         for (const entry of dir.entries) {
             const entryDisplay = `${filename}/${entry.basename}`;
             const manifestHit = manifest?.booksByFilename.get(lowerName(entry.basename)) || null;
-            if (entry.encrypted) {
-                pushBookCandidate({
-                    kind: 'zip-entry',
-                    archiveFile: file,
-                    archiveName: filename,
-                    entry,
-                    filename: entry.basename,
-                    displayName: entryDisplay,
-                    size: entry.uncompressedSize,
-                    status: 'skipped',
-                    reason: 'ZIP 条目已加密，暂不支持读取',
-                    manifest,
-                    manifestGroup: manifestHit?.group || null,
-                });
-            } else if (entry.method !== 0 && entry.method !== 8) {
-                pushBookCandidate({
-                    kind: 'zip-entry',
-                    archiveFile: file,
-                    archiveName: filename,
-                    entry,
-                    filename: entry.basename,
-                    displayName: entryDisplay,
-                    size: entry.uncompressedSize,
-                    status: 'skipped',
-                    reason: `不支持的 ZIP 压缩算法（method ${entry.method}）`,
-                    manifest,
-                    manifestGroup: manifestHit?.group || null,
-                });
-            } else {
-                pushBookCandidate({
-                    kind: 'zip-entry',
-                    archiveFile: file,
-                    archiveName: filename,
-                    entry,
-                    filename: entry.basename,
-                    displayName: entryDisplay,
-                    size: entry.uncompressedSize,
-                    status: 'ready',
-                    reason: '',
-                    manifest,
-                    manifestGroup: manifestHit?.group || null,
-                });
-            }
+            const reason = entry.encrypted ? 'ZIP 条目已加密，暂不支持读取'
+                : entry.method !== 0 && entry.method !== 8 ? `不支持的 ZIP 压缩算法（method ${entry.method}）` : '';
+            pushBookCandidate({
+                kind: 'zip-entry', archiveFile: file, archiveName: filename, entry,
+                filename: entry.basename, displayName: entryDisplay, size: entry.uncompressedSize,
+                status: reason ? 'skipped' : 'ready', reason, manifest, manifestGroup: manifestHit?.group || null,
+            });
         }
     }
 
+    // WHY: autoBatch keeps count/total candidates ready and skips oversized entries. Both need confirmation.
+    let candidateCount = 0, candidateBytes = 0, largestFileBytes = 0;
+    for (const item of items) {
+        if (item.status !== 'ready' && !item.limitCode) continue;
+        candidateCount++;
+        candidateBytes += item.size;
+        largestFileBytes = Math.max(largestFileBytes, item.size);
+    }
     return {
-        items,
-        totalBytes,
+        items, totalBytes, candidateCount, candidateBytes, largestFileBytes,
+        limitCode: importLimit(largestFileBytes, candidateCount, candidateBytes, limits),
         hasGroupManifest: discoveredGroupNames.size > 0,
         manifestGroupCount: discoveredGroupNames.size,
         zipCount,
@@ -320,7 +241,7 @@ export async function inspectBatchImportSources(files, limits = getBatchIoLimits
 
 async function readImportItemPayload(item, { readPayload, maxBytes }) {
     if (item.kind === 'zip-entry') {
-        const bytes = await readZipEntryBytes(item.archiveFile, item.entry, { maxBytes });
+        const bytes = await readZipEntryBytes(item.archiveFile, item.entry, { maxBytes: Math.min(item.size, maxBytes) });
         const byteLength = bytes.byteLength;
         const text = UTF8_DECODER.decode(bytes);
         return { payload: JSON.parse(text), byteLength };
@@ -453,12 +374,29 @@ function utf8ByteLength(value) {
 }
 
 /** Count JSON UTF-8 bytes without building a full string or byte buffer. */
-function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = '', compact = false) {
+// WHY: only our soft budgets permit a retry. ZIP format, CRC and allocation errors stay terminal.
+class BatchLimitError extends Error {
+    constructor(limitCode, limitBytes, message = `ZIP 总体积超过上限 ${formatBytes(limitBytes)}`) {
+        super(message);
+        this.limitCode = limitCode;
+        this.limitBytes = limitBytes;
+    }
+}
+
+function exportFailure(error, failed = [], estimatedBytes = 0) {
+    const result = { blob: null, filename: '', volumes: [], exported: [], failed, error: String(error?.message || error) };
+    if (error instanceof BatchLimitError) {
+        Object.assign(result, { exceededLimit: true, limitCode: error.limitCode, limitBytes: error.limitBytes, estimatedBytes });
+    }
+    return result;
+}
+
+function estimatePrettyJsonBytes(payload, maxBytes, overflow, compact) {
     let bytes = 0;
     const ancestors = new WeakSet();
     const add = (count) => {
         bytes += count;
-        if (bytes > maxBytes) throw new Error(limitMessage || `JSON 超过安全序列化上限 ${formatBytes(maxBytes)}`);
+        if (bytes > maxBytes) throw overflow();
     };
     const indentation = (depth) => { if (!compact) add(depth * 2); };
     const objectChildren = function* (value) {
@@ -541,12 +479,15 @@ function estimatePrettyJsonBytes(payload, maxBytes = Infinity, limitMessage = ''
     return bytes;
 }
 
-export function serializeWorldbookJson(payload, { maxBytes = Infinity, limitMessage = '', compact = false } = {}) {
+export function serializeWorldbookJson(payload, {
+    maxBytes = Infinity, limitMessage = '', compact = false, limitCode = 'fileBytes', limitBytes = maxBytes,
+} = {}) {
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)
         || !payload.entries || typeof payload.entries !== 'object' || Array.isArray(payload.entries)) {
         throw new Error('世界书内容缺少有效的 entries 字段');
     }
-    estimatePrettyJsonBytes(payload, maxBytes, limitMessage, compact);
+    estimatePrettyJsonBytes(payload, maxBytes, () => new BatchLimitError(limitCode, limitBytes,
+        limitMessage || `JSON 超过安全序列化上限 ${formatBytes(maxBytes)}`), compact);
     return JSON.stringify(payload, null, compact ? undefined : 2);
 }
 
@@ -646,7 +587,8 @@ export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
         centralParts.push(central);
         centralSize += central.byteLength;
         entryCount += 1;
-        if (localSize + centralSize + 22 > maxBytes) throw new Error(`ZIP 总体积超过上限 ${formatBytes(maxBytes)}`);
+        if (localSize + centralSize + 22 > 0xffffffff) throw new Error('ZIP 总体积超过格式上限');
+        if (localSize + centralSize + 22 > maxBytes) throw new BatchLimitError('zipBytes', maxBytes);
     }
 
     const end = new Uint8Array(22);
@@ -904,6 +846,7 @@ export async function exportWorldbooksSequentially(bookNames, {
     includeGroupManifest = false,
     groupMetadata = null,
     allowExceedLimit = false,
+    allowLargeFiles = allowExceedLimit,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], (name) => String(name ?? '').trim()).filter(Boolean))];
     if (names.length === 0) return { blob: null, filename: '', exported: [], failed: [], error: '请先选择世界书' };
@@ -923,7 +866,12 @@ export async function exportWorldbooksSequentially(bookNames, {
     let currentBucketOverhead = 22;
     let totalBytes = 0;
     let zipOverhead = names.length === 1 ? 0 : 22;
-    let zipLimitFailure = '';
+    const singleBook = names.length === 1;
+    const zipLimit = allowExceedLimit ? Infinity : limits.maxZipBytes;
+    const fileLimit = allowLargeFiles ? Infinity : Number(limits.maxFileBytes ?? (singleBook ? limits.maxTotalBytes : zipLimit));
+    if (!splitVolumes && !allowExceedLimit && names.length > limits.maxFiles) {
+        return exportFailure(new BatchLimitError('fileCount', limits.maxFiles, `超过文件数上限 ${limits.maxFiles}`));
+    }
 
     const estimateManifestBudget = (bucketRecords) => {
         if (!wantManifest) return 0;
@@ -953,7 +901,7 @@ export async function exportWorldbooksSequentially(bookNames, {
         if (currentBucket.length === 0) return;
         const manifestEntry = await packManifestEntry(currentBucket);
         const zipEntries = manifestEntry ? [...currentBucket, manifestEntry] : currentBucket;
-        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: allowExceedLimit ? Number.MAX_SAFE_INTEGER : limits.maxZipBytes });
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: zipLimit });
         const blob = new Blob(parts, { type: 'application/zip' });
         volumeBuckets.push({
             kind: 'zip',
@@ -974,32 +922,31 @@ export async function exportWorldbooksSequentially(bookNames, {
                 throw new Error('世界书文件标识已变化、不唯一或不在当前目录');
             }
             const payload = await loadWorldbook(name);
-            const _rawLimit = names.length === 1 ? limits.maxTotalBytes : limits.maxZipBytes;
-            const limit = allowExceedLimit ? Number.MAX_SAFE_INTEGER : _rawLimit;
-            const _rawPerFileLimit = Number.isFinite(Number(limits.maxFileBytes)) ? Number(limits.maxFileBytes) : limit;
-            const perFileLimit = allowExceedLimit ? Number.MAX_SAFE_INTEGER : _rawPerFileLimit;
             reservedFilename = allocateSafeExportFilename(name, used, '.json');
             const entryOverhead = 76 + (utf8ByteLength(reservedFilename) * 2);
-
-            if (splitVolumes && names.length > 1) {
-                const text = serializeWorldbookJson(payload, {
-                    compact,
-                    maxBytes: perFileLimit,
-                    limitMessage: `单本世界书超过上限 ${formatBytes(perFileLimit)}`,
-                });
-                const rawBytes = new TextEncoder().encode(text);
-                if (rawBytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
-                const rawCrc = crc32(rawBytes);
-                const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
-                const entryBytes = packed.data;
-                const nextEntryRecord = {
-                    bookName: name,
-                    filename: reservedFilename,
-                    data: entryBytes,
-                    method: packed.method,
-                    uncompressedSize: rawBytes.byteLength,
-                    crc: rawCrc,
-                };
+            const archiveBudget = splitVolumes || compress ? Infinity : zipLimit - totalBytes - zipOverhead - entryOverhead;
+            const totalLimit = singleBook && !allowLargeFiles ? limits.maxTotalBytes : Infinity;
+            const maxBytes = Math.min(fileLimit, singleBook ? totalLimit : archiveBudget);
+            const limitCode = maxBytes === fileLimit ? 'fileBytes' : singleBook ? 'totalBytes' : 'zipBytes';
+            const limitBytes = limitCode === 'zipBytes' ? zipLimit : maxBytes;
+            const label = singleBook ? '导出文件' : limitCode === 'zipBytes' ? 'ZIP 总体积' : '单本世界书';
+            const text = serializeWorldbookJson(payload, {
+                compact, maxBytes, limitBytes, limitCode, limitMessage: `${label}超过上限 ${formatBytes(limitBytes)}`,
+            });
+            const rawBytes = new TextEncoder().encode(text);
+            if (rawBytes.byteLength > maxBytes) throw new BatchLimitError(limitCode, limitBytes, `${label}超过上限 ${formatBytes(limitBytes)}`);
+            if (singleBook) {
+                exported.push({ filename: reservedFilename, data: rawBytes });
+                continue;
+            }
+            const rawCrc = crc32(rawBytes);
+            const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
+            const entryBytes = packed.data;
+            const nextEntryRecord = {
+                bookName: name, filename: reservedFilename, data: entryBytes, method: packed.method,
+                uncompressedSize: rawBytes.byteLength, crc: rawCrc,
+            };
+            if (splitVolumes) {
                 const singleManifestBudget = estimateManifestBudget([nextEntryRecord]);
                 const singleEntryZipSize = 22 + entryOverhead + entryBytes.byteLength + singleManifestBudget;
                 if (singleEntryZipSize > limits.maxZipBytes) {
@@ -1023,51 +970,16 @@ export async function exportWorldbooksSequentially(bookNames, {
                     currentBucketOverhead += entryOverhead;
                 }
                 exported.push({ filename: reservedFilename, bookName: name });
-                reservedFilename = '';
             } else {
-                const nextZipOverhead = names.length === 1 ? 0 : zipOverhead + entryOverhead;
-                const archiveBudget = limit - totalBytes - nextZipOverhead;
-                const serializationLimit = names.length === 1 || !compress ? Math.min(perFileLimit, archiveBudget) : perFileLimit;
-                const limitMessage = names.length === 1
-                    ? `导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`
-                    : archiveBudget < perFileLimit && !compress
-                        ? `ZIP 总体积超过上限 ${formatBytes(limit)}`
-                        : `单本世界书超过上限 ${formatBytes(perFileLimit)}`;
-                if (serializationLimit < 0) throw new Error(limitMessage);
-                const text = serializeWorldbookJson(payload, { maxBytes: serializationLimit, limitMessage, compact });
-                const rawBytes = new TextEncoder().encode(text);
-                if (rawBytes.byteLength > perFileLimit) throw new Error(`单本世界书超过上限 ${formatBytes(perFileLimit)}`);
-                if (names.length === 1) {
-                    if (totalBytes + rawBytes.byteLength > limit) throw new Error(`导出文件超过上限 ${formatBytes(Math.min(perFileLimit, limit))}`);
-                    totalBytes += rawBytes.byteLength;
-                    exported.push({ filename: reservedFilename, data: rawBytes });
-                } else {
-                    const rawCrc = crc32(rawBytes);
-                    const packed = compress ? await compressZipEntryBytes(rawBytes) : { data: rawBytes, method: 0 };
-                    const entryBytes = packed.data;
-                    const nextTotalBytes = totalBytes + entryBytes.byteLength;
-                    if (nextTotalBytes + nextZipOverhead > limit) throw new Error(`ZIP 总体积超过上限 ${formatBytes(limit)}`);
-                    totalBytes = nextTotalBytes;
-                    zipOverhead = nextZipOverhead;
-                    exported.push({
-                        bookName: name,
-                        filename: reservedFilename,
-                        data: entryBytes,
-                        method: packed.method,
-                        uncompressedSize: rawBytes.byteLength,
-                        crc: rawCrc,
-                    });
-                }
-                reservedFilename = '';
+                totalBytes += entryBytes.byteLength;
+                zipOverhead += entryOverhead;
+                if (totalBytes + zipOverhead > zipLimit) throw new BatchLimitError('zipBytes', zipLimit);
+                exported.push(nextEntryRecord);
             }
         } catch (error) {
             if (reservedFilename) releaseExportFilename(used, reservedFilename);
-            const message = String(error?.message || error || '读取失败');
-            failed.push({ name, error: message });
-            if (!splitVolumes && names.length > 1 && message.includes('ZIP 总体积超过上限')) {
-                zipLimitFailure = message;
-                break;
-            }
+            failed.push({ name, error: String(error?.message || error || '读取失败') });
+            if (error instanceof BatchLimitError) return exportFailure(error, failed, totalBytes);
         } finally {
             onProgress({ done: index + 1, total: names.length, currentName: name });
             if (yieldBetween) {
@@ -1077,7 +989,6 @@ export async function exportWorldbooksSequentially(bookNames, {
         }
     }
     const exportManifest = exported.map(({ filename }) => ({ filename }));
-    if (zipLimitFailure) return { blob: null, filename: '', exported: [], failed, error: zipLimitFailure, exceededLimit: true, estimatedBytes: totalBytes, limitBytes: Number(limits.maxZipBytes) || Number(limits.maxTotalBytes) || 24 * 1024 * 1024 };
     if (exported.length === 0) return { blob: null, filename: '', exported: exportManifest, failed, error: failed[0]?.error || '没有可导出的世界书' };
     if (names.length === 1) {
         const blob = new Blob([exported[0].data], { type: 'application/json' });
@@ -1108,17 +1019,17 @@ export async function exportWorldbooksSequentially(bookNames, {
                 failed,
             };
         } catch (error) {
-            return { blob: null, filename: '', volumes: [], exported: exportManifest, failed, error: String(error?.message || error) };
+            return exportFailure(error, failed, totalBytes);
         }
     }
     try {
         const manifestEntry = await packManifestEntry(exported);
         const zipEntries = manifestEntry ? [...exported, manifestEntry] : exported;
-        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: allowExceedLimit ? Number.MAX_SAFE_INTEGER : limits.maxZipBytes });
+        const { parts } = buildStoredZipParts(zipEntries, { maxBytes: zipLimit });
         const blob = new Blob(parts, { type: 'application/zip' });
         return { blob, filename: 'worldbooks.zip', volumes: [{ blob, filename: 'worldbooks.zip', count: exported.length, bytes: blob.size }], exported: exportManifest, failed };
     } catch (error) {
-        return { blob: null, filename: '', exported: exportManifest, failed, error: String(error?.message || error) };
+        return exportFailure(error, failed, totalBytes);
     }
 }
 
@@ -1277,12 +1188,12 @@ export async function openBatchWorldbookImportDialog(files, {
         '<option value="">不自动归组</option>',
         ...groups.map((group) => `<option value="${esc(group.id)}">${esc(group.name)}</option>`),
     ].join('');
-    const readyCount = inspection.items.filter((item) => item.status === 'ready').length;
+    const readyCount = inspection.candidateCount;
     const conflictCount = (() => {
         const names = new Set(Array.from(getWorldNames(), lowerName));
         let conflicts = 0;
         for (const item of inspection.items) {
-            if (item.status !== 'ready') continue;
+            if (item.status !== 'ready' && !item.limitCode) continue;
             const base = extractWorldbookJsonBaseName(item.filename);
             if (base && names.has(lowerName(base))) conflicts += 1;
             if (base) names.add(lowerName(base));
@@ -1501,34 +1412,24 @@ export async function openBatchWorldbookImportDialog(files, {
             progress.hidden = false;
             if (details) details.hidden = true;
             progress.textContent = policy === 'overwrite' ? '正在检查重名项目…' : '准备导入…';
-            const fetchedExistingNames = await fetchExistingNames();
-            const hasOverLimitFile = Boolean(inspection?.items?.some((it) => it?.status === 'failed' && /超过上限|体积|数量/.test(String(it?.reason || ''))));
             let effectiveImportLimits = limits;
             let effectivePreflight = inspection;
-            if (hasOverLimitFile) {
-                const continueLargeImport = await confirmDialog({
+            if (inspection.limitCode) {
+                const proceed = await confirmDialog({
                     title: '导入体积或数量超过安全建议阈值',
-                    message: `所选文件超过当前设备的建议安全阈值（单文件 ${formatBytes(limits.maxFileBytes)} / 总计 ${formatBytes(limits.maxTotalBytes)}），在低内存设备上可能造成卡顿。\n\n是否仍要忽略阈值限制并分批继续导入？`,
-                    confirmText: '继续分批导入',
-                    cancelText: '取消',
+                    message: `已选 ${readyCount} 本，共 ${formatBytes(inspection.candidateBytes)}，最大单本 ${formatBytes(inspection.largestFileBytes)}。建议每批不超过 ${limits.maxFiles} 本、${formatBytes(limits.maxTotalBytes)}，单本不超过 ${formatBytes(limits.maxFileBytes)}。继续分批导入仍可能因内存不足而卡顿或闪退。`,
+                    confirmText: '继续分批导入', cancelText: '取消', danger: true,
                 });
-                if (!continueLargeImport) {
-                    running = false;
-                    start.disabled = false;
-                    close.disabled = false;
+                if (proceed !== true || !overlay.isConnected) {
                     if (formCard) formCard.hidden = false;
                     progress.hidden = true;
                     return;
                 }
-                effectiveImportLimits = {
-                    ...limits,
-                    maxFiles: Number.MAX_SAFE_INTEGER,
-                    maxFileBytes: Number.MAX_SAFE_INTEGER,
-                    maxTotalBytes: Number.MAX_SAFE_INTEGER,
-                    maxZipBytes: Number.MAX_SAFE_INTEGER,
-                };
-                effectivePreflight = await inspectBatchImportSources(selected, effectiveImportLimits);
+                effectiveImportLimits = { ...limits, maxFileBytes: Math.max(limits.maxFileBytes, inspection.largestFileBytes) };
+                effectivePreflight = await inspectBatchImportSources(selected, effectiveImportLimits, { autoBatch: true });
             }
+            const fetchedExistingNames = await fetchExistingNames();
+            if (!overlay.isConnected) return;
             const importResult = await importWorldbooksSequentially(selected, {
                 policy,
                 limits: effectiveImportLimits,
@@ -1538,12 +1439,12 @@ export async function openBatchWorldbookImportDialog(files, {
                 existingNames: fetchedExistingNames || getWorldNames(),
                 saveWorldbook,
                 groupId,
-                confirmBatchOverwrite: async (conflicts) => confirmDialog({
+                confirmBatchOverwrite: async (conflicts) => (await confirmDialog({
                     title: '确认批量覆盖世界书',
                     message: `以下文件将覆盖同名世界书：\n${conflicts.slice(0, 8).map(item => `• ${item.filename} → ${item.targetName}`).join('\n')}${conflicts.length > 8 ? `\n等共 ${conflicts.length} 本` : ''}\n此操作无法撤销，确认覆盖并开始导入吗？`,
                     confirmText: '确认覆盖',
                     danger: true,
-                }),
+                })) === true && overlay.isConnected,
                 ensureManifestGroup: (manifestGroup) => {
                     const current = _callbacks.getState()?.settings;
                     if (!current) return '';
@@ -1718,18 +1619,18 @@ export function createWorldbookExportSession(bookNames, {
         get batchIndex() { return index; },
         get busy() { return busy; },
         get hasNext() { return !disposed && index + 1 < batches.length; },
-        async next({ onProgress = () => {} } = {}) {
-            if (disposed || busy || index + 1 >= batches.length) return null;
+        async next({ onProgress = () => {}, retry = false, allowLargeFiles = exportOptions.allowLargeFiles } = {}) {
+            if (disposed || busy || (retry ? !current?.exceededLimit : index + 1 >= batches.length)) return null;
             busy = true;
             release(); // Revoke URLs and drop Blob references BEFORE reading another book.
-            index += 1;
+            if (!retry) index += 1;
             try {
                 const result = await exportBatch(batches[index], {
                     ...exportOptions,
                     limits: resolveLimits(),
                     compact,
                     splitVolumes: shouldSplitVolumes,
-                    allowExceedLimit: Boolean(exportOptions.allowExceedLimit),
+                    allowExceedLimit: Boolean(exportOptions.allowExceedLimit), allowLargeFiles,
                     onProgress,
                 });
                 if (disposed) { releaseExportResult(result); return null; }
@@ -1748,7 +1649,7 @@ export function createWorldbookExportSession(bookNames, {
                 return result;
             } catch (error) {
                 if (disposed) return null;
-                current = { blob: null, volumes: [], exported: [], failed: [], error: String(error?.message || error) };
+                current = exportFailure(error);
                 return current;
             } finally { busy = false; }
         },
@@ -1780,14 +1681,23 @@ export function summarizeExportResultRows(result) {
     };
 }
 
-export async function chooseOversizeExport(confirmDialog, limit, closed) {
+export async function chooseOversizeExport(confirmDialog, limit, closed, code = 'zipBytes') {
+    if (code === 'fileBytes' || code === 'totalBytes') {
+        const proceed = await confirmDialog({
+            title: '确认导出超大世界书',
+            message: `单本 JSON 超过建议上限 ${limit}，无法拆开。多本建议分批导出。继续处理本批超大文件可能因内存不足而卡顿或闪退。`,
+            confirmText: '继续导出', cancelText: '取消', danger: true, dismissValue: 'dismiss',
+        });
+        return !closed() && proceed === true ? 'retry' : null;
+    }
+    const byCount = code === 'fileCount';
     const split = await confirmDialog({
-        title: '导出体积超过安全建议阈值',
-        message: `已超过 ${limit}，是否自动拆分为多分卷 ZIP？`,
-        confirmText: '自动拆分', cancelText: '不拆分', dismissValue: 'dismiss',
+        title: byCount ? '导出数量超过安全建议阈值' : '导出体积超过安全建议阈值',
+        message: byCount ? `已超过 ${limit}，建议按本数分批导出。` : `已超过 ${limit}，是否自动拆分为多分卷 ZIP？`,
+        confirmText: byCount ? '分批导出' : '自动拆分', cancelText: '不拆分', dismissValue: 'dismiss',
     });
     if (closed()) return null;
-    if (split === true) return 'volume';
+    if (split === true) return byCount ? 'safe' : 'volume';
     if (split !== false) return null;
     const single = await confirmDialog({
         title: '确认导出大文件',
@@ -2055,10 +1965,9 @@ export async function exportBatchWorldbooks(bookNames, {
         const selectedMode = isMultiExport ? mode() : 'single';
         const includeGroupManifest = isMultiExport && Boolean(find('[data-export-include-groups]')?.checked);
         const groupMetadata = includeGroupManifest ? (_callbacks?.getState?.()?.settings || null) : null;
-        const createSession = (mode, allowExceedLimit = false) => createWorldbookExportSession(activeNames, {
-            mode, allowExceedLimit,
-            batchSize: readBatchSize(),
-            volumeLimitMb: readVolumeLimitMb(),
+        const batchSize = readBatchSize(), volumeLimitMb = readVolumeLimitMb();
+        const createSession = (mode, allowExceedLimit = false, size = batchSize) => createWorldbookExportSession(activeNames, {
+            mode, allowExceedLimit, batchSize: size, volumeLimitMb,
             compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
             includeGroupManifest,
             groupMetadata,
@@ -2072,28 +1981,34 @@ export async function exportBatchWorldbooks(bookNames, {
         session ||= createSession(selectedMode);
         let result;
         try {
-            result = await session.next({ onProgress: ({ done, total, currentName }) => {
+            const onProgress = ({ done, total, currentName }) => {
                 if (closed) return;
                 const prefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '正在导出 · ';
                 progress.textContent = `${prefix}${done}/${total} · ${currentName}`;
-            } });
-            if (closed || !result) return null;
+            };
+            const stopped = () => closed || !overlay.isConnected;
+            let allowLargeFiles = false;
+            result = await session.next({ onProgress });
+            while (!stopped() && result?.exceededLimit) {
+                const label = result.limitCode === 'fileCount' ? `${result.limitBytes} 本` : formatBytes(result.limitBytes);
+                const choice = await chooseOversizeExport(confirmDialog, label, stopped, result.limitCode);
+                if (!choice || stopped()) {
+                    session?.dispose();
+                    session = null;
+                    return null;
+                }
+                // WHY: retry only the current safe batch, re-reading its directory and payloads.
+                const retry = choice === 'retry';
+                if (retry) allowLargeFiles = true;
+                else {
+                    session.dispose();
+                    session = createSession(choice, choice === 'single', choice === 'safe' ? result.limitBytes : batchSize);
+                }
+                result = await session.next({ onProgress, retry, allowLargeFiles });
+            }
+            if (stopped() || !result) return null;
             activeVolumes = result.volumes || [];
             const batchPrefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '';
-            if (result.exceededLimit) {
-                const limitLabel = formatBytes(result.limitBytes || (lowMemory ? 24 : 128) * 1024 * 1024);
-                session.dispose();
-                session = null;
-                activeVolumes = [];
-                const choice = await chooseOversizeExport(confirmDialog, limitLabel, () => closed || !overlay.isConnected);
-                if (!choice || closed || !overlay.isConnected) return null;
-                session = createSession(choice, choice === 'single');
-                result = await session.next({ onProgress: ({ done, total, currentName }) => {
-                    if (!closed) progress.textContent = `正在导出 · ${done}/${total} · ${currentName}`;
-                } });
-                if (closed || !result) return null;
-                activeVolumes = result.volumes || [];
-            }
             const totalVolBytesFinal = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
             const resultSummary = summarizeExportResultRows(result);
             if (resultSummary.failedCount === 0 && !result.error) {
@@ -2138,7 +2053,7 @@ export async function exportBatchWorldbooks(bookNames, {
                 close.disabled = false;
                 start.disabled = false;
                 if (!session) {
-                    config.hidden = false;
+                    config.hidden = !multiple;
                     progress.hidden = true;
                     start.hidden = false;
                     updateConfig();

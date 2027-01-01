@@ -10,6 +10,7 @@ export function createStitchDiffMobileEditor(root, state, {
     setEditorSurface = () => {},
     refreshInlineDiffBackdrops = () => {},
     saveDraft = async () => false,
+    requestBack = action => action(),
 } = {}) {
     const visualViewportTarget = globalThis.visualViewport;
 
@@ -48,7 +49,17 @@ export function createStitchDiffMobileEditor(root, state, {
             modal?.style.removeProperty('--wbo-mobile-editor-vvh');
             modal?.style.removeProperty('--wbo-mobile-editor-vvtop');
         }
+        const toolbar = root.querySelector('.wbo-diffview-topbar');
+        const footer = root.querySelector('[data-diff-mobile-focusbar]');
+        if (toolbar) toolbar.hidden = active;
+        if (footer) footer.hidden = !active;
         const title = root.querySelector('[data-diff-mobile-focus-title]');
+        // Keep the live counter mounted when its normal column footer is hidden by focus mode.
+        for (const key of ['left', 'right']) {
+            const counter = root.querySelector(`[data-diff-stats="${key}"]`);
+            const host = key === side ? root.querySelector('[data-diff-focus-stats]') : root.querySelector(`[data-diff-col="${key}"]`);
+            if (counter && host && counter.parentNode !== host) host.appendChild(counter);
+        }
         if (title && active) {
             const currentTitle = side === 'right' ? state.rightDraft?.title : state.leftDraft?.title;
             title.textContent = `${side === 'right' ? rightLabel : leftLabel} · ${currentTitle || '(无标题)'}`;
@@ -205,14 +216,16 @@ export function createStitchDiffMobileEditor(root, state, {
             });
         });
 
-        root.querySelector('[data-diff-mobile-done]')?.addEventListener('click', () => {
-            exit({ finishEditing: true, blur: true });
-            // WHY: iOS occasionally keeps the keyboard up when the hidden textarea already lost focus.
-            const active = globalThis.document?.activeElement;
-            if (active && active !== globalThis.document?.body && root.contains(active)) active.blur?.();
-            state.mobileFocusSelection = null;
+        const footer = root.querySelector('[data-wbo-editor-footer]');
+        footer?.querySelector('[data-editor-back]')?.addEventListener('click', () => {
+            cancelPendingBlur();
+            requestBack(() => {
+                exit({ finishEditing: true, blur: true });
+                state.mobileFocusSelection = null;
+                cancelPendingBlur();
+            });
         });
-        root.querySelector('[data-diff-mobile-save]')?.addEventListener('click', async () => {
+        footer?.querySelector('[data-editor-save]')?.addEventListener('click', async () => {
             const side = state.editingSide;
             const textarea = side ? root.querySelector(`[data-diff-field="${side}:content"]`) : null;
             if (!textarea) return;
@@ -220,8 +233,8 @@ export function createStitchDiffMobileEditor(root, state, {
             state.mobileFocusSelection = {
                 side, start: textarea.selectionStart, end: textarea.selectionEnd,
             };
-            const saved = await saveDraft();
-            if (!saved || !root.isConnected || !state.mobileFocusActive) return;
+            await saveDraft();
+            if (!root.isConnected || !state.mobileFocusActive || side !== state.editingSide) return;
             const next = root.querySelector(`[data-diff-field="${side}:content"]`);
             if (!next) return;
             state.mobileFocusRestoring = true;

@@ -46,24 +46,32 @@ function enqueue(list, flush) {
 // WHY: a warm picker must have enough real rows to restore scrollTop before the first paint.
 export function pickerRestoreBudget(restore, globals, bare, sections) {
     if (!restore || (!restore.anchor && !(restore.saved > 0))) return 24;
-    const estRowH = 36;
-    const estClientH = 480;
-    let neededRows = Math.ceil((restore.saved + estClientH) / estRowH);
-    if (restore.anchor) {
-        let index = 0;
-        // Follow rows.html order, skipping collapsed sections and stopping at the synchronous cap.
-        const blocks = [globals, bare, ...sections.filter(s => !s.collapsed).map(s => s.books)];
-        outer: for (const books of blocks) {
-            for (const book of books) {
-                index++;
-                if (book.realName === restore.anchor.name || index >= 180) {
-                    neededRows = index;
-                    break outer;
-                }
+    // WHY: reserve the target across the whole render order before an earlier group can spend the budget.
+    const target = restore.priority;
+    if (target) {
+        let count = 0, index = -1;
+        for (const { books, collapsed, sec } of [{ books: globals }, { books: bare }, ...sections]) {
+            if (target.header && target.header === sec?.id) index = count;
+            if (collapsed) continue;
+            if (index < 0 && target.name) {
+                const at = books.findIndex(book => book.realName === target.name);
+                if (at >= 0) index = count + at;
             }
+            count += books.length;
         }
+        if (index >= 0) {
+            const needed = index + 18;
+            if (needed > 120 && count > 120) {
+                const start = Math.min(index - 16, count - 36);
+                target.range = { head: 24, start, end: start + 36 };
+                target.cursor = target.gaps = 0;
+                return 60;
+            }
+            return Math.max(24, needed);
+        }
+        restore.priority = null;
     }
-    return Math.min(Math.max(24, neededRows + 12), 180);
+    return Math.min(180, Math.max(24, Math.ceil((restore.saved + 480) / 28)));
 }
 
 // One budget across all sections, including bare rows, favorites and search results.
@@ -75,14 +83,16 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
     let release;
 
     function html(books, render) {
-        const count = Math.min(budget, books.length);
+        const split = priority?.range && splitPriority(books, budget, priority);
+        const count = split ? split.head + split.end - split.start : Math.min(budget, books.length);
         budget -= count;
-        const split = splitPriority(books, count, priority);
         let result = books.slice(0, split?.head ?? count).map(book => render(book)).join('');
         if (split) {
-            const index = pending.push({ books, render, offset: split.head, end: split.start }) - 1;
-            priority.gap = true;
-            result += '<template data-wbo-tail="' + index + '"></template>';
+            if (split.start > split.head) {
+                const index = pending.push({ books, render, offset: split.head, end: split.start }) - 1;
+                priority.gaps++;
+                result += '<template data-wbo-tail="' + index + '"></template>';
+            }
             result += books.slice(split.start, split.end).map(book => render(book)).join('');
             if (split.end < books.length) {
                 const tail = pending.push({ books, render, offset: split.end }) - 1;
@@ -112,6 +122,8 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
         let firstBatch = true;
         function appendBatch(lastQueue) {
             if (!list.isConnected) return cancel();
+            // User takeover cancels the target. Do not let automatic browser anchoring follow the old row either.
+            const userTop = priority?.gaps && priority.takenOver ? scrollList.scrollTop : null;
             let remaining = frameLimit;
             const added = [];
             const owned = new Set();
@@ -136,7 +148,7 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
                 remaining -= batch.length;
                 item.offset += batch.length;
                 if (item.offset === end) {
-                    if (item.end) priority.gap = false;
+                    if (item.end) priority.gaps--;
                     owned.add(marker);
                     marker.remove();
                     pending.shift();
@@ -147,6 +159,7 @@ export function createPickerRows(list, initial, syncRows, onComplete, { batchSiz
             if (added.length) {
                 syncRows?.(list, added);
             }
+            if (userTop !== null && scrollList.scrollTop !== userTop) scrollList.scrollTop = userTop;
             if (!pending.length) {
                 cancel();
                 onComplete?.();

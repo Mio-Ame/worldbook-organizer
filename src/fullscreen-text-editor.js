@@ -1,11 +1,6 @@
-/**
- * Shared fullscreen text editor submodal for comfortable long-entry editing (A.7).
- * - Clean headerless native-preset-style canvas: optional collapsible entry properties
- *   (title/enabled/mode/position/depth/order/keywords, collapsed by default),
- *   token stats + Undo/Redo/Find&Replace/Copy toolbar with a soft inset divider,
- *   direct Save action (when onSave is provided), and unsaved leave protection.
- * - Supports both modal (accordion / entry-groups) and non-modal floating (stitch workbench) modes.
- */
+// Shared fullscreen editor for entries and the floating stitch workbench.
+import { bindEditorStats, formatEditorStats } from './core/editor-tokenizer.js';
+import { createEditorDirty } from './core/editor-dirty.js';
 
 import { createSubModal, closeSubModal, openConfirmDialog } from './panel-window.js';
 import { showToast } from './host.js';
@@ -30,12 +25,6 @@ const NEXT_SVG = '<svg class="wbo-i" width="13" height="13" viewBox="0 0 24 24" 
 const CLOSE_SVG = '<svg class="wbo-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 const CHEVRON_SVG = '<svg class="wbo-i wbo-fse-meta-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
-function defaultFormatStats(text) {
-    const s = String(text ?? '');
-    const chars = s.length;
-    const estTokens = Math.ceil(chars / 2);
-    return `${chars} 字 · ≈ ${estTokens} tokens`;
-}
 
 async function copyTextFallback(text) {
     const str = String(text ?? '');
@@ -90,7 +79,7 @@ export function openFullscreenTextEditor({
     title = '全屏编辑',
     value = '',
     mono = false,
-    formatStats = defaultFormatStats,
+    leaveGuard = null,
     entryMeta = null,
     onApply = () => {},
     onSave = null,
@@ -115,11 +104,12 @@ export function openFullscreenTextEditor({
     let saving = false;
 
     let requestCloseRef = null;
-    let ta = null;
+    let ta = null, stats, baseline, confirming = false;
 
     const cleanup = () => {
         if (closed) return;
         closed = true;
+        stats?.dispose();
         globalThis.visualViewport?.removeEventListener('resize', syncViewportHeight);
         onClose?.(ta ? ta.value : initialValue);
     };
@@ -181,27 +171,13 @@ export function openFullscreenTextEditor({
     ` : '';
 
     let readMetaSnapshot = () => null;
-    const isDirtyNow = () => {
-        if (ta && ta.value !== initialValue) return true;
-        if (initialMeta) {
-            const cur = readMetaSnapshot();
-            if (!cur) return false;
-            return cur.comment !== initialMeta.comment
-                || cur.enabled !== initialMeta.enabled
-                || cur.mode !== initialMeta.mode
-                || cur.position !== initialMeta.position
-                || cur.depth !== initialMeta.depth
-                || cur.order !== initialMeta.order
-                || cur.key !== initialMeta.key;
-        }
-        return false;
-    };
+    const isDirtyNow = () => leaveGuard ? leaveGuard.isDirty() : baseline?.isDirty(ta?.value, readMetaSnapshot());
 
     const { overlay, modal } = createSubModal(String(title ?? '').trim() || '全屏编辑', `
             <div class="wbo-fse-body">
                 ${metaSectionHtml}
                 <div class="wbo-fse-toolbar" data-fse-toolbar role="toolbar" aria-label="编辑器工具栏">
-                    <span class="wbo-acc-stats wbo-fse-stats" data-fse-stats>${esc(formatStats(initialValue))}</span>
+                    <span class="wbo-acc-stats wbo-fse-stats" data-fse-stats>${esc(formatEditorStats(initialValue))}</span>
                     <div class="wbo-fse-tool-group">
                         <button type="button" class="wbo-fse-tool-btn" data-fse-undo title="撤销 (Ctrl+Z)" aria-label="撤销" disabled>${UNDO_SVG}</button>
                         <button type="button" class="wbo-fse-tool-btn" data-fse-redo title="重做 (Ctrl+Y)" aria-label="重做" disabled>${REDO_SVG}</button>
@@ -228,10 +204,10 @@ export function openFullscreenTextEditor({
                 </div>
                 <textarea class="wbo-textarea wbo-fse-textarea${isMono ? ' is-mono' : ''}" data-fse-textarea spellcheck="false" placeholder="输入世界书条目正文..."${isReadOnly ? ' readonly disabled' : ''}></textarea>
             </div>
-            <div class="wbo-modal-footer wbo-fse-footer">
-                ${showCancel ? '<button type="button" class="wbo-btn" data-fse-cancel>取消</button>' : ''}
-                <button type="button" class="${applyBtnClass}" data-fse-apply${disabledAttr}>${esc(applyText)}</button>
-                ${hasDirectSave ? `<button type="button" class="wbo-btn wbo-btn-primary" data-fse-save${disabledAttr}>${esc(saveText)}</button>` : ''}
+            <div class="wbo-modal-footer wbo-fse-footer" data-wbo-editor-footer>
+                ${showCancel ? '<button type="button" class="wbo-btn" data-fse-cancel data-editor-back>返回</button>' : ''}
+                <button type="button" class="${applyBtnClass}" data-fse-apply${hasDirectSave ? '' : ' data-editor-save'}${disabledAttr}>${esc(applyText)}</button>
+                ${hasDirectSave ? `<button type="button" class="wbo-btn wbo-btn-primary" data-fse-save data-editor-save${disabledAttr}>${esc(saveText)}</button>` : ''}
             </div>
         `, {
         stack: true,
@@ -241,7 +217,7 @@ export function openFullscreenTextEditor({
         windowClass: windowClasses,
         onCleanup: cleanup,
         closeProtection: confirmUnsaved ? {
-            isProtected: () => isDirtyNow(),
+            isProtected: () => !closed && (saving || confirming || isDirtyNow()),
             requestClose: () => { void requestCloseRef?.(); },
         } : undefined,
     });
@@ -372,9 +348,9 @@ export function openFullscreenTextEditor({
         syncHistoryButtons();
     };
 
-    const notifyContentMutated = () => {
+    const notifyContentMutated = (fromInput = false) => {
         if (!ta) return;
-        if (statsEl) statsEl.textContent = formatStats(ta.value);
+        if (!fromInput) stats.refresh();
         if (!isReadOnly) onInput?.(ta.value);
         if (findBar && !findBar.hidden) syncFindMatches({ selectActive: false });
     };
@@ -483,7 +459,7 @@ export function openFullscreenTextEditor({
         if (open) {
             syncFindMatches({ selectActive: false });
             try {
-                findInput?.focus?.();
+                findInput?.focus?.({ preventScroll: true });
                 findInput?.select?.();
             } catch {
                 // Ignore focus errors
@@ -537,11 +513,13 @@ export function openFullscreenTextEditor({
 
     if (ta) {
         ta.value = initialValue;
+        baseline = createEditorDirty(ta.value, readMetaSnapshot());
+        stats = bindEditorStats(ta, statsEl);
         ta.readOnly = isReadOnly;
         ta.disabled = isReadOnly;
         ta.addEventListener('input', () => {
             pushHistoryState({ coalesce: true });
-            notifyContentMutated();
+            notifyContentMutated(true);
         });
         ta.addEventListener('keydown', (ev) => {
             const mod = Boolean(ev.ctrlKey || ev.metaKey);
@@ -632,47 +610,50 @@ export function openFullscreenTextEditor({
         syncHistoryButtons();
     };
 
-    const handleDirectSave = async () => {
-        if (!hasDirectSave || isReadOnly || saving) return;
+    const submit = async (callback) => {
+        if (!callback || closed || isReadOnly || saving || confirming) return;
         setBusy(true);
         try {
-            const nextVal = ta ? ta.value : initialValue;
+            const nextVal = ta?.value ?? initialValue;
             const meta = readMetaSnapshot();
-            const result = await onSave(nextVal, { mono: isMono, meta, close: closeNow });
-            if (result !== false) closeNow();
+            const result = await callback(nextVal, { mono: isMono, meta, close: closeNow });
+            if (closed || result === false || result?.ok === false) return;
+            // WHY: A slow save must never mark edits typed during the request as submitted.
+            baseline.reset(nextVal, meta);
+            if (!baseline.isDirty(ta?.value, readMetaSnapshot())) closeNow();
+        } catch {
+            if (!closed) showToast('error', '提交失败，已保留编辑内容，请重试。');
         } finally {
             if (!closed) setBusy(false);
         }
     };
+    const handleDirectSave = () => submit(onSave);
 
     const requestClose = async () => {
-        if (saving) return;
+        if (closed || saving || confirming) return false;
         if (confirmUnsaved && isDirtyNow()) {
-            const ok = await openConfirmDialog({
+            confirming = true;
+            const ok = await openConfirmDialog(leaveGuard?.dialog ?? {
                 title: '放弃未保存的修改？',
                 message: '全屏编辑区有尚未保存的修改，确定关闭并放弃吗？',
                 confirmText: '放弃修改',
                 cancelText: '继续编辑',
                 danger: true,
             });
-            if (!ok) return;
+            confirming = false;
+            if (!ok || closed) return false;
         }
         closeNow();
+        return true;
     };
 
     requestCloseRef = requestClose;
     closeBtn?.addEventListener('click', () => { void requestClose(); });
     cancelBtn?.addEventListener('click', () => { void requestClose(); });
-    applyBtn?.addEventListener('click', async () => {
-        if (isReadOnly || saving) return;
-        const nextVal = ta ? ta.value : initialValue;
-        const meta = readMetaSnapshot();
-        const result = await onApply(nextVal, { mono: isMono, meta, close: closeNow });
-        if (result !== false) closeNow();
-    });
+    applyBtn?.addEventListener('click', () => { void submit(onApply); });
     saveBtn?.addEventListener('click', () => { void handleDirectSave(); });
 
     syncHistoryButtons();
     // Keep read-first state on open; let the user tap/click the textarea when ready to edit.
-    return { overlay, modal, close: closeNow };
+    return { overlay, modal, close: closeNow, requestClose };
 }

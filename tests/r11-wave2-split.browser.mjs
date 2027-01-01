@@ -126,7 +126,7 @@ test('mobile split editor keeps two books independent and only explicit successf
             return count;
         }, plugin);
         assert.equal(themes, 28);
-        const edited = await cdp.evalFn(() => {
+        const edited = await cdp.evalFn(async () => {
             const q = s => document.querySelector(s);
             const a = q('[data-fse-textarea]'), b = q('[data-split-textarea]');
             const change = (el, val, type = 'input') => {
@@ -141,6 +141,12 @@ test('mobile split editor keeps two books independent and only explicit successf
             change(b, '对照');
             const select = q('.wbo-split-head select');
             change(select, '1', 'change');
+            q('[data-wbo-confirm-cancel]').click();
+            await Promise.resolve();
+            if (select.value !== '0' || b.value !== '对照') throw Error('cancel lost current peer');
+            change(select, '1', 'change');
+            q('[data-wbo-confirm-ok]').click();
+            await Promise.resolve();
             const other = b.value.slice(0, 2);
             change(select, '0', 'change');
             const toggles = [];
@@ -152,12 +158,16 @@ test('mobile split editor keeps two books independent and only explicit successf
             return [a === q('[data-fse-textarea]'), b === q('[data-split-textarea]'), a.value, b.value, other, toggles];
         });
         assert.deepEqual(edited, [true, true, '合成完毕', '对照', 'B1', [1, 1]]);
+        await click('[data-wbo-editor-footer] [data-editor-back]');
+        await click('[data-wbo-confirm-cancel]');
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-split-textarea]').value), '对照');
         await click('[data-fse-close]');
+        await click('[data-wbo-confirm-ok]');
         await wait(() => !document.querySelector('.wbo-split-editor'));
         await open();
         assert.deepEqual(await cdp.evalFn(() => [...document.querySelectorAll('.wbo-split-editor textarea')].map(el => el.value)),
             ['合成完毕', '对照']);
-        await click('[data-fse-apply]');
+        await click('[data-wbo-editor-footer] [data-editor-save]');
         await wait(() => !document.querySelector('.wbo-split-editor') && !!document.querySelector('[data-save-draft="right"]'));
         const writes = () => server.getStateSnapshot().metrics.worldEditCalls.length;
         assert.equal(writes(), 0);
@@ -208,7 +218,7 @@ test('same book mirrors identical UID, edits a distinct UID and retains both aft
         await wait(() => document.querySelector('[data-toggle-expand="left"]') && !!document.querySelector('[data-toggle-expand="right"]'));
         await click('[data-toggle-expand="right"][data-uid="0"]');
         await click('[data-ie-fullscreen="right"][data-uid="0"]');
-        const result = await cdp.evalFn(() => {
+        const result = await cdp.evalFn(async () => {
             const a = document.querySelector('[data-fse-textarea]');
             const b = document.querySelector('[data-split-textarea]');
             const sel = document.querySelector('.wbo-split-head select');
@@ -223,6 +233,8 @@ test('same book mirrors identical UID, edits a distinct UID and retains both aft
             const independent = [b.readOnly, b.value];
             send(b, 'second edit');
             send(sel, '0', 'change');
+            document.querySelector('[data-wbo-confirm-ok]').click();
+            await Promise.resolve();
             return [mirror, independent, b.readOnly, b.value, a.value];
         });
         assert.deepEqual(result, [[true, 'first edit'], [false, 'b'], true, 'first edit', 'first edit']);
@@ -301,6 +313,7 @@ test('worldbook + preset: close to memory, keep and save only the preset with it
             return before;
         }), ['book body', 'preset body', false]);
         await click('[data-fse-close]');
+        await click('[data-wbo-confirm-ok]');
         await wait(() => !document.querySelector('.wbo-split-editor'));
         await click('[data-stitch-close]');
         await wait(() => !!document.querySelector('[data-wbo-close-keep]'));
@@ -376,6 +389,8 @@ test('single pane fills the viewport and compares, clears and restores without r
             toggle.click();
             const restored = !second.hidden && b.value === 'edited';
             send('');
+            document.querySelector('[data-wbo-confirm-ok]').click();
+            await Promise.resolve();
             const cleared = full() && second.hidden && a.offsetHeight > splitHeight;
             const same = q('[data-fse-textarea]') === a && document.activeElement === a
                 && a.selectionStart === 1 && a.selectionEnd === 3;
@@ -385,6 +400,8 @@ test('single pane fills the viewport and compares, clears and restores without r
             send('');
             const fromPeerOnly = !first.hidden && full();
             q('[data-fse-close]').click();
+            document.querySelector('[data-wbo-confirm-ok]').click();
+            await Promise.resolve();
             return { initial, ready, blocked, collapsed, restored, cleared, same, draft, fromPeerOnly };
         });
         assert.deepEqual(result, { initial: width === 440 ? [false, '1', 'body1'] : [true, '', ''],
@@ -428,7 +445,7 @@ test('read-only origin confirms only remembered peer drafts, rejects conflicts a
                 createEditor(opts) {
                     options = opts;
                     modal.innerHTML = '<div class="wbo-fse-body"><textarea data-fse-textarea readonly>readonly</textarea></div>'
-                        + '<button data-fse-apply disabled></button>';
+                        + '<button data-editor-save disabled></button>';
                     return { overlay, modal, close };
                 },
                 apply(buffer) {
@@ -450,7 +467,7 @@ test('read-only origin confirms only remembered peer drafts, rejects conflicts a
             choose('1');
             choose('0');
             const confirm = async () => {
-                modal.querySelector('[data-fse-apply]').click();
+                modal.querySelector('[data-editor-save]').click();
                 await new Promise(r => setTimeout(r, 0));
             };
             b.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));

@@ -47,7 +47,7 @@ import { bindControlTaps, createListScrollGuard, createPillRenderer, groupedPick
 import {
     DRILLDOWN_ENABLED_GROUP_ID,
     createPickerDrilldown,
-    isDrilldownDropdownGroupMode,
+    isDrilldownDropdownGroupMode, markDropdownMode,
     selectableOption,
 } from './drilldown-controller.js';
 import { bindDropdownPillsExpansion, fitBookLabels, installCharacterFitQueue, isDiagnosticSnapshotEnabled, syncMobileEditorCharacterRows } from './dropdown-bar.js';
@@ -239,10 +239,8 @@ export function attachGroupedSelectControl(
                 try { flushPopoverPillScroll(); } catch { /* ignore */ }
                 flushPopoverPillScroll = null;
             }
-            if (removeGlobalDismiss) {
-                removeGlobalDismiss();
-                removeGlobalDismiss = null;
-            }
+            removeGlobalDismiss?.();
+            removeGlobalDismiss = null;
             try { disposePopoverSurface?.(); } catch { /* ignore */ }
             disposePopoverSurface = null;
             try { disposePopoverAffordance?.disconnect?.(); } catch { /* ignore */ }
@@ -250,6 +248,7 @@ export function attachGroupedSelectControl(
             try { disposePopoverPills?.dispose?.(); } catch { /* ignore */ }
             disposePopoverPills = null;
         } finally {
+            overlayToRemove.querySelector?.('.wbo-mp-popover')?.removeAttribute('data-wbo-dropdown-mode');
             overlayToRemove.remove();
             try {
                 trigger.classList.remove('is-open');
@@ -323,6 +322,7 @@ export function attachGroupedSelectControl(
         overlay._wboCancelRows = () => { rowQueue?.cancel(); drilldown?.cancel(); };
 
         const popover = document.createElement('div');
+        markDropdownMode(popover, drilldownMode ? 'drilldown' : 'pills');
         const theme = isPluginInternal ? getPanelTheme() : null;
         popover.className = 'wbo-modal wbo-mp-popover ' + (theme ? 'wbo-theme-' + theme.mode : detectMobilePickerThemeClass());
         if (theme?.uiStyle === 'liquid') {

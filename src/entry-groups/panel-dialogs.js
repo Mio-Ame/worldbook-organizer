@@ -1,6 +1,6 @@
 /** Entry and group menus, confirmations and batch operations. */
 import { wboIcon } from '../icons.js';
-import { closeSubModal, createSubModal, isDesktopAutoFocusAllowed } from '../panel-window.js';
+import { closeSubModal, createSubModal, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
 import {
     GROUP_MODES,
     SPECIAL_GROUP_UNGROUPED,
@@ -50,12 +50,11 @@ export function createPanelDialogs(panel, {
     isNarrowViewport,
     loadBookIntoModal,
     notifySettingsChanged,
-    pushUndoSnapshot,
     refreshDatabaseAutoGroupingForPreference,
     renderBodyAndFooterOnly,
     renderModalContents,
     requestLocateFromAccordion,
-    saveBookConfigWithCleanEmpty,
+    stageBook,
     setNativeEntryButtonVisible,
     stopStDrawerCollapsePropagation,
     toggleAccordionEditor,
@@ -67,12 +66,10 @@ export function createPanelDialogs(panel, {
         closeSubmodal,
         esc,
         notifySettingsChanged,
-        pushUndoSnapshot,
         refreshDatabaseAutoGroupingForPreference,
         renderBodyAndFooterOnly,
         renderModalContents,
         renderSubmodalHost,
-        saveBookConfigWithCleanEmpty,
         setNativeEntryButtonVisible,
         wireCommonSubmodalClose,
     });
@@ -273,7 +270,7 @@ export function createPanelDialogs(panel, {
                 onClick: () => {
                     if (grp.mode === GROUP_MODES.NORMAL) {
                         grp.mode = GROUP_MODES.IF_LINE;
-                        saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                        stageBook(settings, panel.currentBook, bookCfg);
                     }
                     void handleGroupToggle(groupId, true, { forceBindChat: true });
                 },
@@ -292,9 +289,8 @@ export function createPanelDialogs(panel, {
                 label: grp.mode === GROUP_MODES.IF_LINE ? '改回普通组' : '设为 IF 线互斥组',
                 icon: 'fa-code-branch',
                 onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
                     grp.mode = grp.mode === GROUP_MODES.IF_LINE ? GROUP_MODES.NORMAL : GROUP_MODES.IF_LINE;
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                    stageBook(settings, panel.currentBook, bookCfg);
                     renderModalContents();
                 },
             },
@@ -302,9 +298,8 @@ export function createPanelDialogs(panel, {
                 label: grp.mode === GROUP_MODES.SCENE ? '取消情境按需（改为普通组）' : '设为情境按需组（如 NSFW）',
                 icon: 'fa-bolt',
                 onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
                     grp.mode = grp.mode === GROUP_MODES.SCENE ? GROUP_MODES.NORMAL : GROUP_MODES.SCENE;
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                    stageBook(settings, panel.currentBook, bookCfg);
                     renderModalContents();
                 },
             },
@@ -330,38 +325,24 @@ export function createPanelDialogs(panel, {
                         : `请手动复制：${tag}`);
                 },
             },
-            {
-                label: '上移分组',
-                icon: 'fa-arrow-up',
-                disabled: idx <= 0,
+            ...[-1, 1].map(step => ({
+                label: step < 0 ? '上移分组' : '下移分组',
+                icon: step < 0 ? 'fa-arrow-up' : 'fa-arrow-down',
+                disabled: !bookCfg.groups[idx + step],
                 onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
                     const [item] = bookCfg.groups.splice(idx, 1);
-                    bookCfg.groups.splice(idx - 1, 0, item);
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                    bookCfg.groups.splice(idx + step, 0, item);
+                    stageBook(settings, panel.currentBook, bookCfg);
                     renderBodyAndFooterOnly();
                 },
-            },
-            {
-                label: '下移分组',
-                icon: 'fa-arrow-down',
-                disabled: idx >= bookCfg.groups.length - 1,
-                onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
-                    const [item] = bookCfg.groups.splice(idx, 1);
-                    bookCfg.groups.splice(idx + 1, 0, item);
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
-                    renderBodyAndFooterOnly();
-                },
-            },
+            })),
             {
                 label: '解散分组（条目退回未分组）',
                 icon: 'fa-folder-minus',
                 danger: true,
                 onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
                     removeGroupFromBookConfig(bookCfg, groupId);
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                    stageBook(settings, panel.currentBook, bookCfg);
                     renderModalContents();
                     showToast('info', `已解散分组「${grp.name}」，可随时点底部撤销恢复`);
                 },
@@ -411,9 +392,8 @@ export function createPanelDialogs(panel, {
                 label: '移回未分组',
                 icon: 'fa-rotate-left',
                 onClick: () => {
-                    pushUndoSnapshot(panel.currentBook, bookCfg);
                     delete bookCfg.assignments[uid];
-                    saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                    stageBook(settings, panel.currentBook, bookCfg);
                     renderBodyAndFooterOnly();
                 },
             }] : []),
@@ -430,9 +410,6 @@ export function createPanelDialogs(panel, {
         ]);
     }
 
-    // ============================================================================
-    // Submodals
-    // ============================================================================
     function closeSubmodal() {
         panel.submodal?.bulk?.controller.abort();
         panel.submodal = null;
@@ -568,7 +545,7 @@ export function createPanelDialogs(panel, {
         let groupsApplied = 0;
         const finishInterruptedApply = () => {
             if (!booksChanged) return;
-            showToast('info', `全库应用已中止，已提交 ${booksChanged} 本，可在各书撤销`);
+            showToast('info', `全库应用已中止，已暂存 ${booksChanged} 本，可在各书撤销`);
             if (panel.isOpen) renderModalContents();
         };
         try {
@@ -601,7 +578,7 @@ export function createPanelDialogs(panel, {
 
                 // WHY: Re-read settings after the last await so a closed window or changed readonly set cannot apply stale proposals.
                 const settings = getSettings();
-                const oldCfg = normalizeBookConfig(settings.books?.[worldName]);
+                const oldCfg = getBookConfigMutable(settings, worldName);
                 const dbEnabled = isDatabaseAutoGroupingEnabled(settings, worldName, oldCfg);
                 const dbModule = dbEnabled ? prepared.module || peekDatabaseAutoGroupModule() : null;
                 if (dbEnabled && !dbModule) {
@@ -625,8 +602,7 @@ export function createPanelDialogs(panel, {
                     finishInterruptedApply();
                     return;
                 }
-                pushUndoSnapshot(worldName, oldCfg);
-                saveBookConfigWithCleanEmpty(settings, worldName, nextCfg);
+                stageBook(settings, worldName, nextCfg, fresh.summaries);
                 booksChanged++;
                 groupsApplied += chosen.length;
             }
@@ -634,11 +610,11 @@ export function createPanelDialogs(panel, {
             renderModalContents();
             const skippedLabel = skippedBooks ? `；${skippedBooks} 本无法复核，已跳过` : '';
             showToast(booksChanged ? 'success' : 'info', booksChanged
-                ? `已为 ${booksChanged} 本世界书应用 ${groupsApplied} 个分组${skippedLabel}，可在各书撤销分组操作。如需全部还原，可在条目分组设置中点击「解散全部」，将所有世界书的条目恢复为未分组。`
+                ? `已为 ${booksChanged} 本世界书暂存 ${groupsApplied} 个分组${skippedLabel}，点击保存后生效。设置中可用「解散全部」将所有世界书的条目恢复为未分组。`
                 : skippedBooks ? `有 ${skippedBooks} 本世界书无法复核，未应用这些书的分组建议。` : '所选条目分组没有变化。');
         } catch {
             showToast('error', booksChanged
-                ? `全库复核中断，已提交 ${booksChanged} 本，可在各书撤销。`
+                ? `全库复核中断，已暂存 ${booksChanged} 本，可在各书撤销。`
                 : '复核全库分组建议失败，未应用未复核的书目。');
         } finally {
             state.applying = false;
@@ -661,14 +637,14 @@ export function createPanelDialogs(panel, {
     function refreshAutoGroupPreview(state) {
         const settings = getSettings();
         const rules = getAutoGroupRules(settings, state.strategy);
-        const actionable = getDatabaseActionableSummaries(panel.loadedSummaries,
-            normalizeBookConfig(settings.books?.[panel.currentBook]));
+        const config = getBookConfigMutable(settings, panel.currentBook);
+        const actionable = getDatabaseActionableSummaries(panel.loadedSummaries, config);
         const agentMetaUids = new Set(actionable.filter((entry) => hasAgentWorldbookMeta(entry))
             .map((entry) => String(entry?.uid ?? '')));
         const proposals = detectAutoGroups(actionable, {
             strategy: state.strategy,
             onlyUngrouped: state.onlyUngrouped,
-            existingAssignments: settings.books[panel.currentBook]?.assignments,
+            existingAssignments: config.assignments,
             greetingIndex: panel.greetingIndex,
             customRules: rules,
         }).map((item) => ({ ...item, uids: item.uids.filter((uid) => !agentMetaUids.has(String(uid))) }))
@@ -791,7 +767,8 @@ export function createPanelDialogs(panel, {
             const scope = panel.submodal.scope || 'accordion';
             const nextAction = panel.submodal.nextAction || 'collapse';
             if (scope === 'modal') {
-                const dirtyCount = panel.submodal.dirtyCount || getDirtyEditorUids().length;
+                const dirtyCount = panel.submodal.dirtyCount ?? getDirtyEditorUids().length;
+                const changes = [panel.stageCount && `${panel.stageCount} 项分组或顺序改动`, dirtyCount && `${dirtyCount} 条正文草稿`].filter(Boolean);
                 const targetBook = panel.submodal.targetBook || '';
                 const { uid, hint } = panel.submodal;
                 host.innerHTML = `
@@ -801,7 +778,7 @@ export function createPanelDialogs(panel, {
                         <button type="button" class="weg-icon-btn" data-weg-sub-close="1" aria-label="返回"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                     <div class="weg-submodal-body">
-                        <p class="weg-empty-desc">当前有 ${dirtyCount} 个展开的条目存在未保存修改，离开后这些改动将会丢失。</p>
+                        <p class="weg-empty-desc">${changes.join('、')}尚未保存。确定放弃这些改动吗？</p>
                     </div>
                     <div class="weg-submodal-footer weg-discard-footer">
                         <button type="button" class="weg-btn weg-btn-danger" id="weg-discard-drop-btn">放弃全部修改</button>
@@ -813,6 +790,8 @@ export function createPanelDialogs(panel, {
                 host.querySelector('#weg-discard-stay-btn')?.addEventListener('click', () => closeSubmodal());
                 host.querySelector('#weg-discard-drop-btn')?.addEventListener('click', () => {
                     closeSubmodal();
+                    if (panel.stageCount) panel.restoreStage();
+                    if (nextAction === 'cancel') return;
                     clearAllEditors();
                     if (nextAction === 'switch-book') {
                         panel.batchMode = false;
@@ -1110,7 +1089,39 @@ export function createPanelDialogs(panel, {
             return;
         }
 
-        if (panel.submodal.type === 'settings') renderSettingsView(host);
+        if (panel.submodal.type !== 'settings') return;
+        renderSettingsView(host);
+        // WHY: These legacy settings actions otherwise write through to all books before Save.
+        for (const id of ['weg-set-clear-book', 'weg-dissolve-all-books']) {
+            const button = host.querySelector('#' + id);
+            if (!button) continue;
+            const all = id === 'weg-dissolve-all-books';
+            const settings = getSettings();
+            const books = (all ? getWorldNames() : [panel.currentBook]).filter(name => {
+                const cfg = getBookConfigMutable(settings, name);
+                return cfg.groups.length || (!all && (cfg.pinnedEntryUids.length || cfg.pinnedGroupIds.length));
+            });
+            button.disabled = !books.length;
+            button.addEventListener('click', async event => {
+                event.stopImmediatePropagation();
+                const state = panel.submodal;
+                if (all && !await openConfirmDialog({
+                    title: '解散条目分组', message: `解散 ${books.length} 本世界书的条目分组？保存前可撤回。`,
+                    confirmText: '确认解散', danger: true,
+                })) return;
+                for (const book of books) {
+                    if (panel.submodal !== state) return;
+                    const fresh = all ? await loadWorldbookSummariesUncached(book) : null;
+                    if (panel.submodal !== state) return;
+                    if (all && !fresh?.ok) { showToast('error', '有世界书无法读取，已跳过'); continue; }
+                    const cfg = getBookConfigMutable(settings, book);
+                    stageBook(settings, book, all ? { ...cfg, groups: [], pinnedGroupIds: cfg.pinnedGroupIds.filter(x => x === SPECIAL_GROUP_UNGROUPED),
+                        ungroupedCollapsed: false } : {}, fresh?.summaries);
+                }
+                closeSubmodal();
+                renderModalContents();
+            }, true);
+        }
     }
 
     function renderModeOptionHtml(modeValue, selectedMode, title, desc) {
@@ -1195,43 +1206,14 @@ export function createPanelDialogs(panel, {
                 return;
             }
 
-            pushUndoSnapshot(panel.currentBook, bookCfg);
-            const chosenMode = (
-                panel.submodal.mode === GROUP_MODES.IF_LINE ||
-                panel.submodal.mode === GROUP_MODES.RADIO ||
-                panel.submodal.mode === GROUP_MODES.SCENE
-            )
-                ? panel.submodal.mode
-                : GROUP_MODES.NORMAL;
-
-            const kwList = sceneKwInput instanceof HTMLInputElement
-                ? normalizeKeywordList(sceneKwInput.value)
-                : [];
-            const rawCd = cooldownInput instanceof HTMLInputElement
-                ? Number.parseInt(cooldownInput.value, 10)
-                : 2;
-            const cooldownTurns = Number.isInteger(rawCd) ? Math.max(1, Math.min(10, rawCd)) : 2;
-
+            const fields = { name: rawName, mode: Object.values(GROUP_MODES).includes(panel.submodal.mode) ? panel.submodal.mode : GROUP_MODES.NORMAL,
+                sceneKeywords: normalizeKeywordList(sceneKwInput?.value || ''), cooldownTurns: cooldownInput?.value ?? 2 };
             if (panel.submodal.groupId) {
-                const target = bookCfg.groups.find((g) => g.id === panel.submodal.groupId);
-                if (target) {
-                    target.name = rawName;
-                    target.mode = chosenMode;
-                    target.sceneKeywords = kwList;
-                    target.cooldownTurns = cooldownTurns;
-                }
-            } else {
-                bookCfg.groups.push({
-                    id: createGroupId('grp'),
-                    name: rawName,
-                    mode: chosenMode,
-                    collapsed: false,
-                    sceneKeywords: kwList,
-                    cooldownTurns,
-                });
-            }
-
-            saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+                const target = bookCfg.groups.find(g => g.id === panel.submodal.groupId);
+                if (!target) return;
+                Object.assign(target, fields);
+            } else bookCfg.groups.push({ id: createGroupId('grp'), ...fields });
+            stageBook(settings, panel.currentBook, bookCfg);
             closeSubmodal();
             renderModalContents();
         };
@@ -1320,28 +1302,13 @@ export function createPanelDialogs(panel, {
                     : `所选条目已在「${targetLabel}」`);
                 return;
             }
-            pushUndoSnapshot(worldName, bookCfg);
-
-            if (newGroupName) {
-                bookCfg.groups.push({
-                    id: targetGroupId,
-                    name: newGroupName,
-                    mode: GROUP_MODES.NORMAL,
-                    collapsed: false,
-                    sceneKeywords: [],
-                    cooldownTurns: 2,
-                });
-            }
-
+            if (newGroupName) bookCfg.groups.push({ id: targetGroupId, name: newGroupName });
             for (const uid of changed) {
-                if (targetGroupId === SPECIAL_GROUP_UNGROUPED) {
-                    delete bookCfg.assignments[uid];
-                } else {
-                    bookCfg.assignments[uid] = targetGroupId;
-                }
+                if (targetGroupId === SPECIAL_GROUP_UNGROUPED) delete bookCfg.assignments[uid];
+                else bookCfg.assignments[uid] = targetGroupId;
             }
 
-            saveBookConfigWithCleanEmpty(settings, worldName, bookCfg);
+            stageBook(settings, worldName, bookCfg);
             for (const uid of uids) _selectedUids.delete(uid);
             closeSubmodal();
             renderModalContents();
@@ -1491,13 +1458,12 @@ export function createPanelDialogs(panel, {
                 showToast('info', '所选条目已有分组。');
                 return;
             }
-            pushUndoSnapshot(panel.currentBook, bookCfg);
 
             const nextCfg = applyAutoGroupProposals(bookCfg, chosen);
-            saveBookConfigWithCleanEmpty(settings, panel.currentBook, nextCfg);
+            stageBook(settings, panel.currentBook, nextCfg);
             closeSubmodal();
             renderModalContents();
-                showToast('success', `已生成 ${chosen.length} 个条目分组，可在底部撤销。`);
+                showToast('success', `已暂存 ${chosen.length} 个分组。设置中可用「解散全部」将所有世界书的条目恢复为未分组。`);
         });
     }
 

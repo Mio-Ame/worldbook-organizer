@@ -89,7 +89,6 @@ import {
     captureMobilePickerSnapshot,
     isDiagnosticSnapshotEnabled,
     rememberEditorListAnchor,
-    restoreEditorListPosition,
     installCharacterFitQueue,
     syncMobileEditorCharacterRows,
 } from './dropdown-bar.js';
@@ -106,7 +105,7 @@ import {
 } from './external-group-filter.js';
 import {
     createPickerDrilldown,
-    isDrilldownDropdownGroupMode,
+    isDrilldownDropdownGroupMode, markDropdownMode,
     selectableOption,
 } from './drilldown-controller.js';
 
@@ -295,6 +294,7 @@ export function openMobileEditorPickerSheet() {
         <div class="wbo-mp-list" id="wbo-mp-list"></div>
     `;
 
+    markDropdownMode(popover, _latestSettings.dropdownGroupFilterMode);
     overlay.appendChild(popover);
     const hostDialog = triggerEl.closest('dialog[open]') || selectEl.closest('dialog[open]');
     if (hostDialog instanceof HTMLElement) {
@@ -450,58 +450,33 @@ export function openMobileEditorPickerSheet() {
         if (!shouldRememberScroll() || !listEl || searchQuery.trim() || pendingScroll) return;
         const key = viewScrollKey();
         _dropdownMemory.scrollTopByGroup[key] = listEl.scrollTop;
+        if (!drilldownMode) rememberDeepRow(selectEl, listEl, key);
         const anchor = _dropdownMemory.editorAnchor;
         if (anchor?.groupId === key && Math.abs(anchor.outerTop - listEl.scrollTop) > 1) {
             _dropdownMemory.editorAnchor = null;
         }
     }
-    // Restore once the requested position fits. A long tail may still be rendering.
-    // A user's gesture takes precedence over every subsequent batch.
-    function restoreViewScroll(added) {
+    // WHY: cap, position and clip in the same task before paint. Only prefix inserts can move this row.
+    function restoreViewScroll() {
         if (!pendingScroll || !listEl?.isConnected || pickerClosed) return;
-        const { key, saved, anchor, priority } = pendingScroll;
-        if (priority?.gap) {
-            if (!added) return;
-            const target = priority.target ||= listEl.querySelector('[data-mp-world="' + CSS.escape(priority.name) + '"]')?.closest('.wbo-mp-row');
-            if (!target) return;
-            if (anchor) pendingScroll.row = target;
-            const before = listEl.scrollTop;
-            listEl.scrollTop += target.getBoundingClientRect().top - listEl.getBoundingClientRect().top - priority.offset;
-            scroll.record(listEl, before);
-            return;
-        }
-        if (anchor && !pendingScroll.row) {
-            const selector = `[data-mp-world="${CSS.escape(anchor.name)}"]`;
-            pendingScroll.row = added
-                ? added.find(row => row.querySelector(selector))
-                : listEl.querySelector(selector)?.closest('.wbo-mp-row');
-            if (!pendingScroll.row && rows.pending) return;
-        }
+        const { key, saved, priority } = pendingScroll;
+        const row = priority && (pendingScroll.row ||= priority.header
+            ? listEl.querySelector(`[data-mp-toggle="${CSS.escape(priority.header)}"]`)
+            : listEl.querySelector(`[data-mp-world="${CSS.escape(priority.name)}"]`)?.closest('.wbo-mp-row'));
         const max = Math.max(0, listEl.scrollHeight - listEl.clientHeight);
-        const row = pendingScroll.row;
-        if (rows.pending) {
-            const target = row
-                ? row.getBoundingClientRect().top - listEl.getBoundingClientRect().top + listEl.scrollTop - anchor.offset
-                : saved;
-            if (target > max + 1) return;
-        }
-        pendingScroll = null;
-        const applied = Math.max(0, Math.min(saved, max));
-        if (row) {
-            restoreEditorListPosition(listEl, key, () => row, scroll.write);
-            listEl._wboSyncStickyHeadOcclusionNow?.();
-        } else {
-            const before = listEl.scrollTop;
-            listEl.scrollTop = applied;
-            listEl._wboSyncStickyHeadOcclusionNow?.();
-            scroll.record(listEl, before);
-        }
-        _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: saved > max };
+        const target = row ? listEl.scrollTop + row.getBoundingClientRect().top
+            - listEl.getBoundingClientRect().top - priority.offset : saved;
+        const before = listEl.scrollTop;
+        const applied = Math.max(0, Math.min(target, max));
+        listEl.scrollTop = applied;
+        listEl._wboSyncStickyHeadOcclusionNow?.();
+        scroll.record(listEl, before);
+        _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: target > max };
+        if (!row || !priority.gaps) pendingScroll = null;
     }
 
     const runPickerCloseCleanup = () => {
         saveViewScrollNow();
-        if (!pendingScroll && !searchQuery.trim() && shouldRememberScroll()) rememberDeepRow(selectEl, listEl, viewScrollKey());
         if (viewScrollTimer) {
             clearTimeout(viewScrollTimer);
             viewScrollTimer = null;
@@ -562,6 +537,7 @@ export function openMobileEditorPickerSheet() {
             hostDialogLifecycle.abort();
             runPickerCloseCleanup();
         } finally {
+            delete popover.dataset.wboDropdownMode;
             overlay.remove();
             if (hostDialog instanceof HTMLElement) clearSubModalHostMarker(hostDialog);
             try {
@@ -630,7 +606,10 @@ export function openMobileEditorPickerSheet() {
     const searchInput = popover.querySelector('#wbo-mp-search');
     const ddBackbarEl = popover.querySelector('#wbo-mp-dd-backbar');
     const listEl = popover.querySelector('#wbo-mp-list');
-    const scroll = editorScroll(listEl, hostDialogLifecycle.signal, () => { pendingScroll = null; });
+    const scroll = editorScroll(listEl, hostDialogLifecycle.signal, () => {
+        if (pendingScroll?.priority) pendingScroll.priority.takenOver = true;
+        pendingScroll = null;
+    });
     const capList = options => applyPickerListCap(listEl, scroll.cap(options));
     listEl.dataset.wboInstanceRole = 'editor';
     let fittedEpoch = listEl._wboTypographyEpoch;
@@ -901,22 +880,22 @@ export function openMobileEditorPickerSheet() {
         scroll.reset();
         mountedForList = mountedGlobalsForRender();
         editingForList = leading?.name || editingWorldForRender();
-        if (restore && !searchQuery.trim() && shouldRememberScroll()) {
+        if (restore && !drilldownMode && !searchQuery.trim() && shouldRememberScroll()) {
             const key = viewScrollKey();
             const saved = Number(_dropdownMemory.scrollTopByGroup[key]) || 0;
             const last = _dropdownMemory.editorAnchor;
             const anchor = opening && last?.groupId === key && last.name === editingForList ? last : null;
             pendingScroll = { key, saved, anchor };
-            const target = opening && priorityRow(selectEl, pendingScroll);
-            if (target) pendingScroll.priority = { name: target.name, offset: target.offset };
+            const target = priorityRow(selectEl, pendingScroll);
+            if (target) pendingScroll.priority = { ...target };
         } else if (!shouldRememberScroll()) {
             pendingScroll = null;
             listEl.scrollTop = 0;
         }
         const pickerBatchSize = isLowMemMobile() ? 20 : 24;
         const startRows = initial => createPickerRows(listEl, initial, (list, added) => {
-            if (pendingScroll) restoreViewScroll(added);
             syncMobileEditorCharacterRows(list, added);
+            if (pendingScroll) restoreViewScroll();
         }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize, priority: pendingScroll?.priority });
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
@@ -1002,7 +981,7 @@ export function openMobileEditorPickerSheet() {
             matchingBare.sort((a,b) => (rank.get(a.realName) ?? Infinity) - (rank.get(b.realName) ?? Infinity));
         }
         const renderLeadingSections = expanded => {
-            const initial = drilldown ? 24 : pickerRestoreBudget(opening && pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
+            const initial = drilldown ? 24 : pickerRestoreBudget(pendingScroll, globalsCollapsed ? [] : mobileGlobalBooks, matchingBare, expanded);
             rows = startRows(initial);
             if (drilldown) {
                 const bare = books => books.length

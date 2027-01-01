@@ -54,7 +54,7 @@ import {
     applyDrilldownHostClasses,
     clearDrilldownHostClasses,
     createDrilldownController,
-    isDrilldownDropdownGroupMode,
+    isDrilldownDropdownGroupMode, markDropdownMode,
     renderDrilldownBackbar,
     renderDrilldownDirectory,
 } from './drilldown-controller.js';
@@ -354,7 +354,6 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     if (!searching) offState.drilldownCtrl.resetSearchScope();
     const dirGroups = buildForeignDrilldownGroups(offState, sections);
     const ddState = offState.drilldownCtrl.syncGroups(dirGroups);
-
     // Never mount .wbo-foreign-bar-slot in drilldown mode (Rule 6)
     cancelForeignDrilldownChunkMount(offState);
     if (!offState.dirEl) {
@@ -656,10 +655,10 @@ function detachForeignSearch(state) {
 
 function disposeForeignState(state) {
     if (!state) return;
-    // R11: the vendor removes its list on close; keep one valid open-frame reading first.
     if (isDiagnosticSnapshotEnabled() && state.bar && state.list) captureOpenVisualSnapshot('foreignGlobal', { root: state.root, bar: state.bar, list: state.list, entry: 'foreign-dropdown' });
     cancelScheduledOpenSnapshot(state.bar);
     delete state.root._wboRefreshSurface;
+    delete state.root.dataset.wboDropdownMode;
     if (state.actionHydrateRaf) {
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(state.actionHydrateRaf);
         else clearTimeout(state.actionHydrateRaf);
@@ -1386,6 +1385,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
     state.candidate = candidate;
     state.lookup = lookup;
     const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
+    markDropdownMode(root, drilldownMode ? 'drilldown' : 'pills');
     if (drilldownMode) {
         const resolveMeta = makeResolver(lookup);
         const pinned = new Set(_latestSettings?.pinnedBooks || []);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { installMockNativeFilterDom, normalizeSettings, classifyWorldbooks } from './core-prelude.mjs';
-import { chooseOversizeExport, cleanupBatchWorldbookExportUrls, exportBatchWorldbooks } from '../src/batch-worldbook-io.js';
+import { getBatchIoLimits, inspectBatchImportSources, openBatchWorldbookImportDialog,
+    exportWorldbooksSequentially, createWorldbookExportSession, chooseOversizeExport, cleanupBatchWorldbookExportUrls, exportBatchWorldbooks } from '../src/batch-worldbook-io.js';
 import { openConfirmDialog, bindPanelCallbacks, closeSubModal } from '../src/panel-window.js';
 import { openManagerModal, closeManagerModal } from '../src/panel-manager.js';
 import { createManagerRowQueue } from '../src/manager-row-queue.js';
@@ -158,4 +159,66 @@ test('rapid group replacement has independent budget, drops stale work and prese
     assert.equal(next.innerHTML, 'A');
     while (tasks.length) tasks.shift()();
     assert.deepEqual([a.innerHTML, b.innerHTML, next.innerHTML], ['x', '12', 'ABC']);
+});
+
+test('oversize JSON stays eligible, cancellation writes nothing and confirmation reinspects the same files', async t => {
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    bindPanelCallbacks({ getState: () => ({ settings: normalizeSettings({}) }), onMutation: async () => {} });
+    t.after(() => { closeSubModal({ all: true, force: true }); dom.restore(); });
+    const reads = [], writes = [], prompts = [];
+    const files = [9, 25, 26].map(mb => {
+        const file = new File([JSON.stringify({ entries: { 0: { uid: 0, content: 'body' } } })], 'Book' + mb + '.json');
+        Object.defineProperty(file, 'size', { get() { reads.push(mb); return mb * 1024 ** 2; } });
+        return file;
+    });
+    const limits = getBatchIoLimits(true);
+    const plan = await inspectBatchImportSources(files, limits, { autoBatch: true });
+    assert.deepEqual(plan.items.map(item => item.limitCode), Array(3).fill('fileBytes'));
+    const broken = await inspectBatchImportSources([new File(['broken'], 'bad.zip')], limits);
+    assert.equal(broken.items[0].status, 'failed');
+    assert.ok(!broken.limitCode);
+    const dialog = await openBatchWorldbookImportDialog(files, {
+        lowMemory: true, yieldBetween: false, fetchExistingNames: async () => [],
+        saveWorldbook: async name => { writes.push(name); return { ok: true, name }; },
+        confirmDialog: async options => { prompts.push(options); reads.length = 0; return prompts.length > 1; },
+    });
+    const start = dialog.modal.querySelector('[data-batch-import-start]');
+    start.click();
+    await wait(15);
+    assert.equal(prompts.length, 1);
+    assert.deepEqual(writes, []);
+    start.click();
+    for (let i = 0; i < 50 && writes.length < 3; i++) await wait(10);
+    assert.equal(prompts.length, 2);
+    assert.deepEqual([...new Set(reads)], [9, 25, 26]);
+    assert.deepEqual(writes, ['Book9', 'Book25', 'Book26']);
+    assert.equal(getBatchIoLimits(true).maxFileBytes, 8 * 1024 ** 2);
+});
+
+test('single book retry rereads the same batch and never bypasses real resource failures', async () => {
+    const reads = [];
+    const options = {
+        limits: { maxFileBytes: 60, maxTotalBytes: 128, maxZipBytes: 120, maxFiles: 2 },
+        loadWorldbook: async name => { reads.push(name); return { entries: { 0: { content: name.repeat(150) } } }; },
+        yieldBetween: false, compress: false,
+    };
+    const session = createWorldbookExportSession(['a', 'b'], { ...options, batchSize: 1 });
+    const result = await session.next();
+    assert.equal(result.exceededLimit, true);
+    assert.equal(result.limitCode, 'fileBytes');
+    assert.equal(await chooseOversizeExport(async () => false, '60 B', () => false, result.limitCode), null);
+    assert.equal(await chooseOversizeExport(async () => true, '60 B', () => false, result.limitCode), 'retry');
+    assert.ok((await session.next({ retry: true, allowLargeFiles: true })).blob);
+    assert.deepEqual(reads, ['a', 'a']);
+    assert.equal((await session.next()).limitCode, 'fileBytes');
+    session.dispose();
+    const zip = await exportWorldbooksSequentially(['a', 'b'], { ...options, allowLargeFiles: true });
+    assert.equal(zip.limitCode, 'zipBytes');
+    const count = await exportWorldbooksSequentially(['a', 'b', 'c'], options);
+    assert.equal(count.limitCode, 'fileCount');
+    const failure = await exportWorldbooksSequentially(['a'], {
+        ...options, loadWorldbook: async () => { throw new RangeError('超过单文件上限'); },
+    });
+    assert.ok(!failure.exceededLimit);
+    assert.equal(failure.failed.length, 1);
 });

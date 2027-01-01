@@ -1,5 +1,6 @@
 import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSegmented } from '../interaction-primitives.js';
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-text-editor.js';
+import { bindEditorStats, formatEditorStats } from '../core/editor-tokenizer.js';
 import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
@@ -21,7 +22,6 @@ import {
     countPinnedEntries,
     createGroupId,
     createTextareaHistory,
-    estimateEntryTokens,
     findNextMatchInText,
     matchEntries,
     normalizeBookConfig,
@@ -45,6 +45,24 @@ import { renderTogglePresetResult, renderTogglePresetsPage } from './toggle-pres
 import { getDatabaseRuntimeApi, peekDatabaseAutoGroupModule, setDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
 import { hasAgentWorldbookMeta, stripAgentWorldbookMeta } from '../database-entry-detect.js';
+
+export function validateStage({ base, config, uids, order = uids }, rows, readonly) {
+    const ids = new Set(uids);
+    if (ids.size !== rows.length || uids.length !== rows.length || rows.some(({ uid }, i) => uid !== uids[i])
+        || new Set(order).size !== ids.size || order.some(uid => !ids.has(uid))) {
+        throw Error('条目或顺序已变化，请刷新核对');
+    }
+    const oldPins = new Set(base.pinnedEntryUids), pins = new Set(config.pinnedEntryUids);
+    for (const [index, uid] of uids.entries()) {
+        if (readonly.has(uid) && (order[index] !== uid || base.assignments[uid] !== config.assignments[uid]
+            || oldPins.has(uid) !== pins.has(uid))) throw Error('所选条目已变为只读，未保存');
+    }
+    for (const uid of [...Object.keys(config.assignments), ...pins]) {
+        if (!ids.has(uid) && (config.assignments[uid] !== base.assignments[uid] || !oldPins.has(uid) && pins.has(uid))) {
+            throw Error('条目已不存在，未保存');
+        }
+    }
+}
 
 export function createEntryView(panel, {
     INCREMENTAL_RENDER_STEP,
@@ -74,7 +92,8 @@ export function createEntryView(panel, {
     openFloatingMenu,
     pushUndoAction,
     renderSubmodalHost,
-    saveBookConfigWithCleanEmpty,
+    persistBookConfig,
+    rememberCollapse,
     setGroupToggleBusy,
     syncAllNativeEntryPoints,
     syncDatabaseTableUpdateBinding,
@@ -138,7 +157,7 @@ export function createEntryView(panel, {
                 if (!group) return;
                 group.collapsed = false;
             }
-            if (target.effectiveCollapsed) saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+            if (target.effectiveCollapsed) rememberCollapse(settings, panel.currentBook, bookCfg);
         }
         // Include only the destination's first batch, not every preceding group.
         panel.navigationGroupId = groupId;
@@ -188,6 +207,7 @@ export function createEntryView(panel, {
             } else if (!partial) {
                 const detachedPanel = _mountedEditorEls.get(uid);
                 if (detachedPanel) {
+                    state.stats?.dispose();
                     detachedPanel.remove();
                     _mountedEditorEls.delete(uid);
                 }
@@ -240,10 +260,13 @@ export function createEntryView(panel, {
             grp.collapsed = !grp.collapsed;
             collapsed = grp.collapsed;
         }
-        if (!filtering) saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+        if (!filtering) rememberCollapse(settings, panel.currentBook, bookCfg);
         const card = heading?.closest('.weg-group-card');
         if (card instanceof HTMLElement) {
             const section = panel.navigationSections.find(sec => sec.id === groupId);
+            const scroller = card.closest('#weg-body');
+            const foldScroll = scroller?.scrollTop;
+            const foldTop = heading.getBoundingClientRect().top;
             if (section) section.effectiveCollapsed = collapsed;
             heading.setAttribute('aria-expanded', String(!collapsed));
             const backdrop = document.getElementById(MODAL_BACKDROP_ID);
@@ -283,6 +306,13 @@ export function createEntryView(panel, {
             bodies.forEach((list) => {
                 if (list instanceof HTMLElement) list.hidden = collapsed;
             });
+            // WHY: shrinking the card releases its sticky heading. Keep the tapped title at the same viewport offset.
+            if (scroller) {
+                if (collapsed) {
+                    const displacement = heading.getBoundingClientRect().top - foldTop;
+                    if (displacement) scroller.scrollTop += displacement;
+                } else scroller.scrollTop = foldScroll;
+            }
             const chev = card.querySelector('[data-weg-group-header] .weg-chevron');
             if (chev instanceof HTMLElement) chev.className = `fa-solid fa-chevron-${collapsed ? 'right' : 'down'} weg-chevron`;
             recordFoldTraceBranch('entry-groups', {
@@ -315,7 +345,7 @@ export function createEntryView(panel, {
         const targets = new Set(groupIds);
         for (const group of bookCfg.groups) if (targets.has(group.id)) group.collapsed = collapsed;
         if (targets.has(SPECIAL_GROUP_UNGROUPED)) bookCfg.ungroupedCollapsed = collapsed;
-        saveBookConfigWithCleanEmpty(settings, panel.currentBook, bookCfg);
+        rememberCollapse(settings, panel.currentBook, bookCfg);
         renderBodyAndFooterOnly();
     }
 
@@ -406,7 +436,7 @@ export function createEntryView(panel, {
             }
         });
         // WHY: Batch updates must reach the live footer just like single-row selection.
-        const footerEl = backdrop.querySelector('#weg-footer');
+        const footerEl = backdrop.querySelector('[data-weg-stage-bar]');
         const countEl = footerEl?.querySelector('.weg-footer-status strong');
         if (countEl) countEl.textContent = String(_selectedUids.size);
         const moveBtn = footerEl?.querySelector('[data-weg-footer-action="batch-move"]');
@@ -443,13 +473,10 @@ export function createEntryView(panel, {
     }
 
     function updateUndoButtonInPlace(backdrop) {
-        const undoBtn = backdrop?.querySelector('[data-weg-footer-action="undo"]');
-        if (!(undoBtn instanceof HTMLButtonElement)) return;
-        const undoCount = getUndoCount(panel.currentBook);
-        undoBtn.hidden = undoCount === 0;
-        undoBtn.dataset.undoCount = String(undoCount);
-        undoBtn.disabled = panel.writingToggle || panel.loadingBook;
-        undoBtn.querySelector('span').textContent = getUndoLabel(panel.currentBook);
+        const footer = backdrop?.querySelector('[data-weg-stage-bar]');
+        if (footer) renderBatchFooter(backdrop, backdrop.querySelector('#weg-body'), footer,
+            panel.batchMode ? getFilteredVisibleEntryUidSet(getBookConfigMutable(getSettings(), panel.currentBook)).size : 0,
+            Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all');
     }
 
     function updatePinButtonElement(btn, isPinned, itemKind) {
@@ -477,13 +504,15 @@ export function createEntryView(panel, {
             button.classList.toggle('is-active', active);
             button.setAttribute('aria-selected', String(active));
         });
-        for (const selector of ['.weg-filter-bar', '.weg-list-tools', '#weg-body', '#weg-footer']) {
+        for (const selector of ['.weg-filter-bar', '.weg-list-tools', '#weg-body']) {
             const element = modal.querySelector(selector);
             if (element) element.hidden = presets;
         }
         const nav = modal.querySelector('#weg-group-navigation');
         if (nav) nav.hidden = presets || panel.navigationSections.length < 2;
         modal.querySelector('#weg-save-bar').hidden = !presets;
+        const footer = modal.querySelector('[data-weg-stage-bar]');
+        if (footer) footer.hidden = presets || !(panel.stageCount || panel.batchMode);
         if (!presets) measureGroupNavigation();
     }
 
@@ -532,14 +561,14 @@ export function createEntryView(panel, {
     function ensureOperationBackup(worldName, result) {
         if (!result.changedCount) return;
         const settings = getSettings();
-        const config = getBookConfigMutable(settings, worldName);
+        const config = normalizeBookConfig(settings.books?.[worldName]);
         if (config.toggleBackup) return;
         const changes = new Map(result.appliedChanges.map(({ uid, disabled }) => [uid, !disabled]));
         const snapshot = captureTogglePreset('backup', '操作前', getDatabaseActionableSummaries(result.summaries,
             normalizeBookConfig(getSettings().books?.[worldName]), worldName).map((entry) =>
             changes.has(entry.uid) ? { ...entry, disabled: changes.get(entry.uid) } : entry));
         config.toggleBackup = { createdAt: Date.now(), states: snapshot.states };
-        saveBookConfigWithCleanEmpty(settings, worldName, config);
+        persistBookConfig(settings, worldName, config);
     }
 
     async function handlePresetAction(button) {
@@ -547,7 +576,7 @@ export function createEntryView(panel, {
         const action = button.dataset.wegPresetAction;
         const worldName = panel.currentBook;
         const settings = getSettings();
-        const config = getBookConfigMutable(settings, worldName);
+        const config = normalizeBookConfig(settings.books?.[worldName]);
         const preset = config.togglePresets.find((item) => item.id === button.dataset.presetId);
         const input = document.getElementById('weg-preset-name');
         const refresh = () => renderSaveBindingBar(document.getElementById('weg-save-bar'));
@@ -562,7 +591,7 @@ export function createEntryView(panel, {
             const saved = existing ? { ...existing, name }
                 : captureTogglePreset(createGroupId('preset'), name, getDatabaseActionableSummaries(panel.loadedSummaries, config, worldName));
             config.togglePresets = upsertTogglePreset(config.togglePresets, saved);
-            saveBookConfigWithCleanEmpty(settings, worldName, config);
+            persistBookConfig(settings, worldName, config);
             panel.editingPresetId = '';
             if (input) input.value = '';
             refresh();
@@ -582,7 +611,7 @@ export function createEntryView(panel, {
             }))) return;
             config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前',
                 getDatabaseActionableSummaries(panel.loadedSummaries, config, worldName)).states };
-            saveBookConfigWithCleanEmpty(settings, worldName, config); refresh(); return;
+            persistBookConfig(settings, worldName, config); refresh(); return;
         }
         if (!preset) return;
         if (action === 'menu') {
@@ -593,10 +622,10 @@ export function createEntryView(panel, {
                         message: `用当前条目开关更新「${preset.name}」？`,
                         confirmText: '更新',
                     }))) return;
-                    const current = getBookConfigMutable(getSettings(), worldName);
+                    const current = normalizeBookConfig(getSettings().books?.[worldName]);
                     current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name,
                         getDatabaseActionableSummaries(panel.loadedSummaries, current, worldName)));
-                    saveBookConfigWithCleanEmpty(getSettings(), worldName, current); refresh();
+                    persistBookConfig(getSettings(), worldName, current); refresh();
                     showToast('success', '已更新方案');
                 } },
                 { label: '重命名', icon: 'fa-pen', onClick: () => {
@@ -613,9 +642,9 @@ export function createEntryView(panel, {
                         confirmText: '删除',
                         danger: true,
                     }))) return;
-                    const current = getBookConfigMutable(getSettings(), worldName);
+                    const current = normalizeBookConfig(getSettings().books?.[worldName]);
                     current.togglePresets = current.togglePresets.filter((item) => item.id !== preset.id);
-                    saveBookConfigWithCleanEmpty(getSettings(), worldName, current); refresh();
+                    persistBookConfig(getSettings(), worldName, current); refresh();
                 } },
             ]);
             return;
@@ -665,7 +694,7 @@ export function createEntryView(panel, {
         const statsEl = backdrop.querySelector('#weg-header-stats');
         const saveBarEl = backdrop.querySelector('#weg-save-bar');
         const bodyEl = backdrop.querySelector('#weg-body');
-        const footerEl = backdrop.querySelector('#weg-footer');
+        const footerEl = backdrop.querySelector('[data-weg-stage-bar]') || backdrop.querySelector('#weg-footer');
         if (!(bodyEl instanceof HTMLElement) || !(footerEl instanceof HTMLElement)) return;
 
         const prevScrollTop = bodyEl.scrollTop;
@@ -1019,13 +1048,13 @@ export function createEntryView(panel, {
         bodyEl.scrollTop = prevScrollTop;
 
         syncCollapseAll(backdrop, collapseTargets);
-        renderBatchFooter(backdrop, bodyEl, footerEl, bookCfg, visibleSelectableCount, hasActiveFilter);
+        renderBatchFooter(backdrop, bodyEl, footerEl, visibleSelectableCount, hasActiveFilter);
         syncEntryPage(backdrop.querySelector('.weg-modal'));
     }
 
     function syncBatchMode(backdrop) {
         const bodyEl = backdrop.querySelector('#weg-body');
-        const footerEl = backdrop.querySelector('#weg-footer');
+        const footerEl = backdrop.querySelector('[data-weg-stage-bar]');
         if (!bodyEl || !footerEl) return;
         // WHY: Switching mode must preserve mounted editors, drafts and scroll position.
         if (!panel.batchMode) {
@@ -1038,40 +1067,49 @@ export function createEntryView(panel, {
             if (!panel.batchMode) check.setAttribute('aria-label', check.getAttribute('aria-label').replace(/^取消全选/, '全选'));
         }
         const cfg = panel.currentBook ? getBookConfigMutable(getSettings(), panel.currentBook) : normalizeBookConfig(null);
-        renderBatchFooter(backdrop, bodyEl, footerEl, cfg, panel.batchMode ? getFilteredVisibleEntryUidSet(cfg).size : 0,
+        renderBatchFooter(backdrop, bodyEl, footerEl, panel.batchMode ? getFilteredVisibleEntryUidSet(cfg).size : 0,
             Boolean(panel.searchQuery.trim()) || panel.statusFilter !== 'all');
     }
 
-    function renderBatchFooter(backdrop, bodyEl, footerEl, bookCfg, visibleSelectableCount, hasActiveFilter) {
+    function renderBatchFooter(backdrop, bodyEl, footerEl, visibleSelectableCount, hasActiveFilter) {
         bodyEl.classList.toggle('is-batch-mode', panel.batchMode);
-        const undoCount = getUndoCount(panel.currentBook);
-        const undoHtml = `<button type="button" class="weg-btn weg-undo-btn" data-weg-footer-action="undo" data-undo-count="${undoCount}" ${undoCount === 0 ? 'hidden' : ''} ${panel.writingToggle || panel.loadingBook ? 'disabled' : ''}>${UNDO_SVG}<span>${getUndoLabel(panel.currentBook)}</span></button>`;
+        const modal = footerEl.closest('.weg-modal');
+        const count = panel.stageCount || 0;
+        const busy = panel.writingToggle || panel.loadingBook;
+        modal.classList.toggle('has-staged-changes', count > 0);
+        modal.dataset.wegStageCount = String(count);
+        modal.dataset.wegSaving = String(Boolean(panel.stageSaving));
+        modal.dataset.wegStageError = panel.stageError || '';
+        modal.classList.toggle('is-batch-mode', panel.batchMode);
+        footerEl.dataset.wegSaving = modal.dataset.wegSaving;
+        footerEl.hidden = panel.activePage === 'presets' || !(count || panel.batchMode);
+        const button = (action, label, disabled = false, primary = false) =>
+            `<button type="button" class="weg-btn ${primary ? 'weg-btn-primary' : 'weg-btn-subtle'}" data-weg-footer-action="${action}" ${busy || disabled ? 'disabled' : ''}>${label}</button>`;
+        const undoCount = count || getUndoCount(panel.currentBook);
+        const label = count ? '撤回分组改动' : getUndoLabel(panel.currentBook);
+        const inline = !count && !panel.batchMode;
+        const undo = undoCount ? `<button type="button" class="${inline ? 'weg-icon-btn wbo-icon-btn' : 'weg-btn weg-undo-btn'}" data-weg-footer-action="undo" data-undo-count="${undoCount}" title="${label}" aria-label="${label}" ${busy ? 'disabled' : ''}>${UNDO_SVG}${inline ? '' : `<span>${label}</span>`}</button>` : '';
+        const tools = modal.querySelector('[data-weg-immediate-undo]');
+        if (tools) {
+            tools.hidden = !inline || !undo || panel.activePage === 'presets';
+            tools.innerHTML = inline ? undo : '';
+        }
+        modal.inert = Boolean(panel.stageSaving);
         const batchToggle = backdrop.querySelector('.weg-batch-toggle');
         if (batchToggle) {
             batchToggle.disabled = panel.loadedSummaries.length === 0 || panel.loadingBook;
             batchToggle.setAttribute('aria-pressed', String(panel.batchMode));
         }
-        if (panel.batchMode) {
-            footerEl.innerHTML = `
-            <div class="weg-footer-status-wrap"><div class="weg-footer-status">已选 <strong>${_selectedUids.size}</strong> 条</div>${undoHtml}</div>
-            <div class="weg-footer-buttons">
-                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="select-visible">${hasActiveFilter ? '全选筛选' : '全选列表'} (${visibleSelectableCount})</button>
-                <button type="button" class="weg-btn weg-btn-primary" data-weg-footer-action="batch-move" ${_selectedUids.size === 0 ? 'disabled' : ''}>移入分组…</button>
-                <button type="button" class="weg-btn weg-btn-subtle" data-weg-footer-action="exit-batch">退出多选</button>
-            </div>
-        `;
-        } else {
-            const customGroupCount = bookCfg.groups.length;
-            const openCount = _openEditors.size;
-            const statusText = panel.writingToggle
-                ? '正在单次合并保存世界书…'
-                : (panel.currentBook
-                    ? (openCount > 0 ? `共 ${customGroupCount} 个自定义分组 · 已展开 ${openCount} 条编辑` : `共 ${customGroupCount} 个自定义分组`)
-                    : '未选择世界书');
-            footerEl.innerHTML = `
-            <div class="weg-footer-status-wrap"><div class="weg-footer-status">${esc(statusText)}</div>${undoHtml}</div>
-        `;
-        }
+        const status = panel.batchMode ? `已选 <strong>${_selectedUids.size}</strong> 条` : `待保存 ${count} 项`;
+        const multi = panel.batchMode ? [
+            button('select-visible', `${hasActiveFilter ? '全选筛选' : '全选列表'} (${visibleSelectableCount})`),
+            button('batch-move', '移入分组…', !_selectedUids.size, !count),
+            button('exit-batch', '退出多选'),
+        ].join('') : '';
+        footerEl.innerHTML = count || panel.batchMode ? `
+            <div class="weg-footer-status-wrap"><div class="weg-footer-status" data-weg-stage-count="${count}">${status}</div>${undo}</div>
+            ${panel.stageError ? `<span role="alert" data-weg-stage-error>${esc(panel.stageError)}</span>` : ''}
+            <div class="weg-footer-buttons">${multi}${count ? button('cancel', '取消') + button('save', panel.stageSaving ? '保存中…' : '保存', false, true) : ''}</div>` : button('save', '保存', true);
     }
 
     function buildEntryRowInnerHtml(entry, isPinned = false) {
@@ -1313,7 +1351,6 @@ export function createEntryView(panel, {
         const keysInput = panelEl.querySelector('[data-weg-acc-field="key"]');
         const keys2Input = panelEl.querySelector('[data-weg-acc-field="keysecondary"]');
         const contentArea = panelEl.querySelector('[data-weg-acc-field="content"]');
-        const counterEl = panelEl.querySelector('[data-weg-acc-field="counter"]');
 
         if (commentInput instanceof HTMLInputElement) commentInput.value = String(data.comment ?? '');
         if (enabledSwitch instanceof HTMLElement) {
@@ -1343,13 +1380,11 @@ export function createEntryView(panel, {
         if (state.history && !state.dirty) {
             state.history.reset(String(data.content ?? ''), 0, 0);
         }
-        if (counterEl instanceof HTMLElement) {
-            const text = String(data.content ?? '');
-            counterEl.textContent = `${text.length} 字 · ≈ ${estimateEntryTokens(text)} tokens`;
-        }
+        state.stats?.refresh();
     }
 
     function mountAccordionFormIntoPanel(panelEl, state, { hydrateFromDraft = false } = {}) {
+        state.stats?.dispose();
         const uid = state.uid;
         const entry = hydrateFromDraft && state.draft ? state.draft : state.initialSnapshot;
         if (!entry) return;
@@ -1377,7 +1412,7 @@ export function createEntryView(panel, {
                 <div class="weg-acc-title-col">
                     <div class="weg-acc-title-head">
                         <label class="weg-field-label" for="weg-acc-comment-${safeId}">条目标题</label>
-                        <span class="weg-acc-counter" data-weg-acc-field="counter">${contentText.length} 字 · ≈ ${estimateEntryTokens(contentText)} tokens</span>
+                        <span class="weg-acc-counter" data-weg-acc-field="counter">${formatEditorStats(contentText)}</span>
                     </div>
                     <div class="weg-input-with-clear">
                         <input type="text" class="weg-input" id="weg-acc-comment-${safeId}" data-weg-acc-field="comment" placeholder="填写条目标题或备注…" autocomplete="off" spellcheck="false" />
@@ -1463,44 +1498,14 @@ export function createEntryView(panel, {
             <div class="weg-acc-content-wrap">
                 <div class="weg-acc-content-head">
                     <div class="weg-acc-editor-tools">
-                        <button
-                            type="button"
-                            class="weg-editor-tool-btn"
-                            data-weg-acc-action="undo"
-                            title="撤回正文改动 (Ctrl+Z)"
-                            disabled
-                        >${UNDO_SVG}<span>撤回</span></button>
-                        <button
-                            type="button"
-                            class="weg-editor-tool-btn"
-                            data-weg-acc-action="redo"
-                            title="重做 / 取消撤回 (Ctrl+Y / Ctrl+Shift+Z)"
-                            disabled
-                        >${REDO_SVG}<span>重做</span></button>
-                        <button
-                            type="button"
-                            class="weg-editor-tool-btn"
-                            data-weg-acc-action="copy-content"
-                            title="复制完整条目正文"
-                        >${wboIcon('copy', 12)}<span>复制正文</span></button>
-                        <button
-                            type="button"
-                            class="weg-editor-tool-btn"
-                            data-weg-acc-action="toggle-find"
-                            aria-pressed="false"
-                            title="在正文中查找关键词"
-                        >${wboIcon('search', 12)}<span>查找</span></button>
-                        <button
-                            type="button"
-                            class="weg-editor-tool-btn${isMono ? ' is-active' : ''}"
-                            data-weg-acc-action="toggle-monospace"
-                            aria-pressed="${isMono ? 'true' : 'false'}"
-                            title="切换等宽代码字体 / 常规字体"
-                        >${wboIcon('code', 12)}<span>等宽</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="undo" title="撤回正文改动 (Ctrl+Z)" disabled>${UNDO_SVG}<span>撤回</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="redo" title="重做 / 取消撤回 (Ctrl+Y / Ctrl+Shift+Z)" disabled>${REDO_SVG}<span>重做</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="copy-content" title="复制完整条目正文">${wboIcon('copy', 12)}<span>复制正文</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="toggle-find" aria-pressed="false" title="在正文中查找关键词">${wboIcon('search', 12)}<span>查找</span></button>
+                        <button type="button" class="weg-editor-tool-btn${isMono ? ' is-active' : ''}" data-weg-acc-action="toggle-monospace" aria-pressed="${isMono}" title="切换等宽代码字体 / 常规字体">${wboIcon('code', 12)}<span>等宽</span></button>
                         <div class="weg-size-seg" role="group" aria-label="编辑框高度">
-                            <button type="button" class="weg-size-seg-btn${heightSize === 'S' ? ' is-active' : ''}" data-weg-acc-height="S" aria-pressed="${heightSize === 'S' ? 'true' : 'false'}" title="紧凑高度">S</button>
-                            <button type="button" class="weg-size-seg-btn${heightSize === 'M' ? ' is-active' : ''}" data-weg-acc-height="M" aria-pressed="${heightSize === 'M' ? 'true' : 'false'}" title="标准高度">M</button>
-                            <button type="button" class="weg-size-seg-btn${heightSize === 'L' ? ' is-active' : ''}" data-weg-acc-height="L" aria-pressed="${heightSize === 'L' ? 'true' : 'false'}" title="加高视图">L</button>
+                            ${Object.entries({ S: '紧凑高度', M: '标准高度', L: '加高视图' }).map(([size, title]) =>
+                                `<button type="button" class="weg-size-seg-btn${heightSize === size ? ' is-active' : ''}" data-weg-acc-height="${size}" aria-pressed="${heightSize === size}" title="${title}">${size}</button>`).join('')}
                         </div>
                         <button type="button" class="weg-editor-tool-btn weg-acc-expand-btn" data-weg-acc-action="fullscreen" title="全屏编辑" aria-label="全屏编辑">${FULLSCREEN_EXPAND_SVG}</button>
                     </div>
@@ -1555,6 +1560,7 @@ export function createEntryView(panel, {
         const findInput = panelEl.querySelector('[data-weg-acc-field="find-query"]');
         const findCountEl = panelEl.querySelector('[data-weg-acc-field="find-count"]');
 
+        state.stats = bindEditorStats(contentArea, counterEl);
         const syncDraftFromDom = () => {
             if (!_openEditors.has(uid) || !state.initialSnapshot) return;
             const init = state.initialSnapshot;
@@ -1584,9 +1590,6 @@ export function createEntryView(panel, {
             if (depthInput instanceof HTMLInputElement) {
                 depthInput.disabled = !nextAtDepth;
             }
-            if (counterEl instanceof HTMLElement) {
-                counterEl.textContent = `${nextContent.length} 字 · ≈ ${estimateEntryTokens(nextContent)} tokens`;
-            }
 
             state.draft = {
                 uid: init.uid,
@@ -1613,6 +1616,7 @@ export function createEntryView(panel, {
             contentArea.value = snap.value;
             if (isDesktopAutoFocusAllowed()) contentArea.focus({ preventScroll: true });
             contentArea.setSelectionRange(snap.selectionStart, snap.selectionEnd);
+            state.stats?.refresh();
             syncDraftFromDom();
         };
 
@@ -1765,7 +1769,6 @@ export function createEntryView(panel, {
                 title: (commentInput?.value || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-monospace')),
-                formatStats: (txt) => `${String(txt ?? '').length} 字 · ≈ ${estimateEntryTokens(String(txt ?? ''))} tokens`,
                 applyText: '仅应用',
                 entryMeta: {
                     comment: commentInput?.value ?? '',
@@ -1955,7 +1958,6 @@ export function createEntryView(panel, {
             targetEl: row instanceof HTMLElement ? row : null,
             stateBefore: 'collapsed',
         });
-        updateFooterOpenEditorCount(backdrop);
 
         let res;
         try {
@@ -2028,24 +2030,13 @@ export function createEntryView(panel, {
         }
     }
 
-    function updateFooterOpenEditorCount(backdrop) {
-        if (!backdrop || panel.batchMode || panel.writingToggle || !panel.currentBook) return;
-        const footerStatus = backdrop.querySelector('.weg-footer-status');
-        if (!(footerStatus instanceof HTMLElement)) return;
-        const settings = getSettings();
-        const customGroupCount = getBookConfigMutable(settings, panel.currentBook).groups.length;
-        const openCount = _openEditors.size;
-        footerStatus.textContent = openCount > 0
-            ? `共 ${customGroupCount} 个自定义分组 · 已展开 ${openCount} 条编辑`
-            : `共 ${customGroupCount} 个自定义分组`;
-    }
-
-    function collapseAccordionEditorImmediate(uid, { skipRender = false } = {}) {
+    function collapseAccordionEditorImmediate(uid) {
         const targetUid = String(uid ?? '').trim();
         if (!targetUid) return;
         const state = _openEditors.get(targetUid);
         if (state) {
             state.loadSeq = -1;
+            state.stats?.dispose();
         }
         _openEditors.delete(targetUid);
 
@@ -2063,12 +2054,7 @@ export function createEntryView(panel, {
             if (deletedCard instanceof HTMLElement) {
                 const wrap = deletedCard.parentElement;
                 deletedCard.remove();
-                if (wrap instanceof HTMLElement && wrap.children.length === 0) {
-                    wrap.remove();
-                }
-            }
-            if (!skipRender) {
-                updateFooterOpenEditorCount(backdrop);
+                if (wrap instanceof HTMLElement && !wrap.children.length) wrap.remove();
             }
         }
     }
@@ -2154,7 +2140,7 @@ export function createEntryView(panel, {
         const shouldClose = narrow || getSettings().closeOnLocate !== false;
         if (shouldClose) {
             const dirtyCount = getDirtyEditorUids().length;
-            if (dirtyCount > 0) {
+            if (dirtyCount > 0 || panel.stageCount) {
                 panel.submodal = { type: 'confirm-discard', scope: 'modal', nextAction: 'locate', targetBook: worldName, uid, hint, dirtyCount };
                 renderSubmodalHost();
                 return;

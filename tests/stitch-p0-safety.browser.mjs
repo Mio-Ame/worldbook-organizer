@@ -173,8 +173,10 @@ test('P0-1/P0-4/toast restraint: stitch preserves untitled >6 keywords + selecti
             fsTa.value = '来自全屏编辑器的甲书新正文';
             fsTa.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await cdp.clickSelector('[data-fse-apply]');
+        const writesBeforeApply = server.getStateSnapshot().metrics.worldEditCalls.length;
+        await cdp.clickSelector('[data-wbo-editor-footer] [data-editor-save]');
         await waitForCondition(cdp, () => !document.querySelector('[data-fse-textarea]'));
+        assert.equal(server.getStateSnapshot().metrics.worldEditCalls.length, writesBeforeApply, 'fullscreen apply stays in draft');
         assert.equal(await cdp.evalFn(() => !!document.querySelector('[data-save-draft="left"]')), false, 'newly shown book 乙书 must remain clean');
 
         // Switch back to 甲书 and save draft to disk -> 乙书 uid 0 must stay untouched, 甲书 uid 0 must get the fullscreen edit.
@@ -316,7 +318,8 @@ test('third-party global selector close tap does not spuriously reopen after pre
                 dd.querySelector('.wbo-foreign-dd-bar')
                 && dd.querySelector('[data-wbo-foreign-head="1"]')
                 && dd.querySelector('.wbo-s2-pin-btn')
-                && dd.querySelector('.wbo-s2-badge'),
+                // Ordinary rows are intentionally label-free. Check the mounted surface instead.
+                && dd.dataset.wboDropdownMode === 'pills',
             );
         });
 

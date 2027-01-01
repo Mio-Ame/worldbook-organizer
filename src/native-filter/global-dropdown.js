@@ -80,7 +80,7 @@ import {
     createSelect2Drilldown,
     setOriginBadgeText,
     indexDrilldownGroups,
-    isDrilldownDropdownGroupMode,
+    isDrilldownDropdownGroupMode, markDropdownMode,
     matchesDrilldownGroup,
     selectableOption,
     readDrilldownView,
@@ -275,10 +275,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (isPrimaryGlobal) _dropdownMemory.globalPillBarScrollLeft = next;
         else _dropdownMemory.globalPillBarScrollByInstance[instanceKey] = next;
     };
-    /**
-     * Mounted books for **this** select. The clone must use its own selected options, not the
-     * primary host select's state, or filtering would remove the wrong rows.
-     */
+    // Each clone reads its own selection, not the primary host's.
     const readMountedNames = () => {
         if (isPrimaryGlobal) return getActiveGlobalWorldSet();
         const names = new Set();
@@ -318,6 +315,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const sessionActiveGlobals = readMountedNames();
     activeAtOpen.set(globalSel, sessionActiveGlobals);
     const drilldownMode = isDrilldownDropdownGroupMode(_latestSettings);
+    markDropdownMode(dropdownEl, _latestSettings.dropdownGroupFilterMode);
     if (!drilldownMode && globalSel.dataset.wboS2Ready === '1' && _activeGlobalPillId === SPECIAL_GROUPS.ALL
         && !(dropdownEl.querySelector('.select2-search__field')
             || globalSel.parentElement?.querySelector('.select2-search__field'))?.value?.trim()
@@ -1097,6 +1095,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         visualRows = rows.length > GLOBAL_SYNC_DECOR_LIMIT && rows.some(row => !isRowHiddenForLazyDecor(row))
             ? readRows().filter(row => !isRowHiddenForLazyDecor(row))
             : rows.length > GLOBAL_SYNC_DECOR_LIMIT ? [] : rows.filter(row => !isRowHiddenForLazyDecor(row));
+        if (!selection) dropdownEl._wboScheduleUnchecked?.();
         const visible = decorateVisibleRows(visualRows, true);
         // Host-rendered search rows already expose their actions. Give them
         // usable pins immediately, leaving deferred templates in the queue.
@@ -1526,6 +1525,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         dropdownEl.querySelectorAll('.wbo-fold-shadowed').forEach((head) => head.classList.remove('wbo-fold-shadowed'));
         resultsList.querySelectorAll('li.wbo-global-group-head').forEach((head) => head.remove());
         drilldown?.dispose();
+        delete dropdownEl.dataset.wboDropdownMode;
         groupHeading.remove();
         resultsList.classList.remove('wbo-global-results-collapsed');
         barEl?.remove();

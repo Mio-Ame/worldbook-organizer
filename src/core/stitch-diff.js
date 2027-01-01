@@ -6,99 +6,29 @@ export function computeLineDiff(textA = '', textB = '', { maxCells = 160000 } = 
     const linesA = String(textA ?? '').replace(/\r\n?/g, '\n').split('\n');
     const linesB = String(textB ?? '').replace(/\r\n?/g, '\n').split('\n');
 
-    // Trim common prefix & suffix first to drastically shrink DP table
-    let start = 0;
-    const minLen = Math.min(linesA.length, linesB.length);
-    while (start < minLen && linesA[start] === linesB[start]) start += 1;
-
-    let endA = linesA.length - 1;
-    let endB = linesB.length - 1;
-    while (endA >= start && endB >= start && linesA[endA] === linesB[endB]) {
-        endA -= 1;
-        endB -= 1;
+    let lineA = 0;
+    let lineB = 0;
+    const lines = diffUnitSequences(linesA, linesB, null, false, maxCells);
+    for (const line of lines) {
+        line.lineA = line.type === 'add' ? null : ++lineA;
+        line.lineB = line.type === 'del' ? null : ++lineB;
     }
-
-    const result = [];
-    for (let i = 0; i < start; i += 1) {
-        result.push({ type: 'same', text: linesA[i], lineA: i + 1, lineB: i + 1 });
-    }
-
-    const midA = linesA.slice(start, endA + 1);
-    const midB = linesB.slice(start, endB + 1);
-    const m = midA.length;
-    const n = midB.length;
-
-    if (m === 0 && n === 0) {
-        // identical
-    } else if (m === 0) {
-        for (let j = 0; j < n; j += 1) {
-            result.push({ type: 'add', text: midB[j], lineA: null, lineB: start + j + 1 });
-        }
-    } else if (n === 0) {
-        for (let i = 0; i < m; i += 1) {
-            result.push({ type: 'del', text: midA[i], lineA: start + i + 1, lineB: null });
-        }
-    } else if (m * n > maxCells) {
-        // Safe linear fallback when diff region is huge
-        for (let i = 0; i < m; i += 1) {
-            result.push({ type: 'del', text: midA[i], lineA: start + i + 1, lineB: null });
-        }
-        for (let j = 0; j < n; j += 1) {
-            result.push({ type: 'add', text: midB[j], lineA: null, lineB: start + j + 1 });
-        }
-    } else {
-        const dp = new Uint32Array((m + 1) * (n + 1));
-        const stride = n + 1;
-        for (let i = m - 1; i >= 0; i -= 1) {
-            for (let j = n - 1; j >= 0; j -= 1) {
-                if (midA[i] === midB[j]) {
-                    dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + 1;
-                } else {
-                    const down = dp[(i + 1) * stride + j];
-                    const right = dp[i * stride + (j + 1)];
-                    dp[i * stride + j] = down >= right ? down : right;
-                }
-            }
-        }
-        let i = 0;
-        let j = 0;
-        while (i < m && j < n) {
-            if (midA[i] === midB[j]) {
-                result.push({ type: 'same', text: midA[i], lineA: start + i + 1, lineB: start + j + 1 });
-                i += 1;
-                j += 1;
-            } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
-                result.push({ type: 'del', text: midA[i], lineA: start + i + 1, lineB: null });
-                i += 1;
-            } else {
-                result.push({ type: 'add', text: midB[j], lineA: null, lineB: start + j + 1 });
-                j += 1;
-            }
-        }
-        while (i < m) {
-            result.push({ type: 'del', text: midA[i], lineA: start + i + 1, lineB: null });
-            i += 1;
-        }
-        while (j < n) {
-            result.push({ type: 'add', text: midB[j], lineA: null, lineB: start + j + 1 });
-            j += 1;
-        }
-    }
-
-    for (let i = endA + 1, j = endB + 1; i < linesA.length; i += 1, j += 1) {
-        result.push({ type: 'same', text: linesA[i], lineA: i + 1, lineB: j + 1 });
-    }
-
-    return result;
+    return lines;
 }
 
 // WHY: Splitting a surrogate pair across highlight elements breaks the rendered character.
-const INLINE_DIFF_TOKEN_RE = /[A-Za-z0-9_]+|[ \t]+|[\s\S]/gu;
+// WHY: Identifiers like HP120 need the stable label separated from the changed numeric value.
+const INLINE_DIFF_TOKEN_RE = /[A-Za-z_]+|[0-9]+|[ \t]+|[\s\S]/gu;
 
 function tokenizeDiffLine(line) {
     const s = String(line ?? '');
     if (!s) return [];
-    return s.match(INLINE_DIFF_TOKEN_RE) || [];
+    const tokens = [];
+    for (const token of s.match(INLINE_DIFF_TOKEN_RE) || []) {
+        if (token.length <= 32) tokens.push(token);
+        else for (const character of token) tokens.push(character);
+    }
+    return tokens;
 }
 
 function pushMergedSegment(list, type, text) {
@@ -194,7 +124,34 @@ function inlineUnitSimilarity(a, b) {
     return (common * 2) / (ca.length + cb.length);
 }
 
-function diffUnitSequences(aUnits, bUnits, budget) {
+// A bounded edit frontier preserves sparse edits even when an insertion shifts every fixed-size chunk.
+function sparseMatches(a, b) {
+    const limit = 64;
+    if (Math.abs(a.length - b.length) > limit) return null;
+    const paths = new Map([[1, { x: 0, run: null }]]);
+    for (let edits = 0; edits <= limit; edits++) {
+        for (let k = -edits; k <= edits; k += 2) {
+            const del = paths.get(k - 1);
+            const add = paths.get(k + 1);
+            const down = k === -edits || (k !== edits && del.x < add.x);
+            const previous = down ? add : del;
+            let x = previous.x + (down ? 0 : 1);
+            let y = x - k;
+            const start = x;
+            while (x < a.length && y < b.length && a[x] === b[y]) { x++; y++; }
+            const run = x > start ? { x: start, y: start - k, end: x, previous: previous.run } : previous.run;
+            paths.set(k, { x, run });
+            if (x >= a.length && y >= b.length) {
+                const matches = [];
+                for (let cur = run; cur; cur = cur.previous) matches.push(cur);
+                return matches.reverse();
+            }
+        }
+    }
+    return null;
+}
+
+function diffUnitSequences(aUnits, bUnits, budget, weighted = false, maxCells = 120000) {
     let start = 0;
     const minLen = Math.min(aUnits.length, bUnits.length);
     while (start < minLen && aUnits[start] === bUnits[start]) start += 1;
@@ -216,7 +173,7 @@ function diffUnitSequences(aUnits, bUnits, budget) {
         for (const text of midA) ops.push({ type: 'del', text });
     } else {
         const cells = (m + 1) * (n + 1);
-        if (m * n > 120000 || (budget && cells > budget.remaining)) {
+        if (m * n > maxCells || (budget && cells > budget.remaining)) {
             for (const text of midA) ops.push({ type: 'del', text });
             for (const text of midB) ops.push({ type: 'add', text });
         } else {
@@ -224,9 +181,11 @@ function diffUnitSequences(aUnits, bUnits, budget) {
             const dp = new Uint32Array(cells);
             const stride = n + 1;
             for (let i = m - 1; i >= 0; i -= 1) {
+                // WHY: Matching a separator must not displace a repeated word or number.
+                const weight = weighted && /[\p{N}\p{L}]/u.test(midA[i]) ? 3 : 1;
                 for (let j = n - 1; j >= 0; j -= 1) {
                     if (midA[i] === midB[j]) {
-                        dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + 1;
+                        dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + weight;
                     } else {
                         const down = dp[(i + 1) * stride + j];
                         const right = dp[i * stride + (j + 1)];
@@ -324,7 +283,7 @@ function finalizeInlineSegments(aStr, bStr, leftSegments, rightSegments) {
     };
     const left = compact(leftSegments, 'del');
     const right = compact(rightSegments, 'add');
-    const meaningfulLength = (text) => (text.match(/[\p{L}\p{N}\p{S}]/gu) || []).length;
+    const meaningfulLength = (text) => (text.match(/[0-9]+|[\p{L}\p{N}\p{S}]/gu) || []).length;
     const length = meaningfulLength(aStr) + meaningfulLength(bStr);
     const shared = [...left, ...right].reduce((sum, seg) => sum + (seg.type === 'same' ? meaningfulLength(seg.text) : 0), 0);
     if (aStr && bStr && length > 0 && shared / length < 0.35) {
@@ -411,51 +370,31 @@ function diffInlineTokens(aStr, bStr, maxCells, budget, { allowSentenceStage = t
         pushMergedSegment(leftSegments, 'del', midA.join(''));
     } else if (m > 0 && n > 0) {
         const cells = (m + 1) * (n + 1);
-        if (m * n > maxCells && allowSentenceStage) {
-            const staged = diffInlineByUnits(aStr, bStr, maxCells, budget);
+        const exceedsBudget = m * n > Math.min(maxCells, 120000) || cells > (budget?.remaining ?? Infinity);
+        const runs = exceedsBudget ? sparseMatches(midA, midB) : null;
+        if (runs) {
+            let i = 0;
+            let j = 0;
+            for (const { x, y, end } of runs) {
+                pushMergedSegment(leftSegments, 'del', midA.slice(i, x).join(''));
+                pushMergedSegment(rightSegments, 'add', midB.slice(j, y).join(''));
+                const same = midA.slice(x, end).join('');
+                pushMergedSegment(leftSegments, 'same', same);
+                pushMergedSegment(rightSegments, 'same', same);
+                i = end;
+                j = y + end - x;
+            }
+            pushMergedSegment(leftSegments, 'del', midA.slice(i).join(''));
+            pushMergedSegment(rightSegments, 'add', midB.slice(j).join(''));
+        } else if (exceedsBudget) {
+            const staged = allowSentenceStage && diffInlineByUnits(aStr, bStr, maxCells, budget);
             if (staged) return staged;
-        }
-        if (m * n > maxCells || cells > (budget?.remaining ?? Infinity)) {
             pushMergedSegment(leftSegments, 'del', midA.join(''));
             pushMergedSegment(rightSegments, 'add', midB.join(''));
         } else {
-            if (budget) budget.remaining -= cells;
-            const dp = new Uint32Array(cells);
-            const stride = n + 1;
-            for (let i = m - 1; i >= 0; i -= 1) {
-                for (let j = n - 1; j >= 0; j -= 1) {
-                    if (midA[i] === midB[j]) {
-                        dp[i * stride + j] = dp[(i + 1) * stride + (j + 1)] + 1;
-                    } else {
-                        const down = dp[(i + 1) * stride + j];
-                        const right = dp[i * stride + (j + 1)];
-                        dp[i * stride + j] = down >= right ? down : right;
-                    }
-                }
-            }
-            let i = 0;
-            let j = 0;
-            while (i < m && j < n) {
-                if (midA[i] === midB[j]) {
-                    pushMergedSegment(leftSegments, 'same', midA[i]);
-                    pushMergedSegment(rightSegments, 'same', midB[j]);
-                    i += 1;
-                    j += 1;
-                } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
-                    pushMergedSegment(leftSegments, 'del', midA[i]);
-                    i += 1;
-                } else {
-                    pushMergedSegment(rightSegments, 'add', midB[j]);
-                    j += 1;
-                }
-            }
-            while (i < m) {
-                pushMergedSegment(leftSegments, 'del', midA[i]);
-                i += 1;
-            }
-            while (j < n) {
-                pushMergedSegment(rightSegments, 'add', midB[j]);
-                j += 1;
+            for (const { text, type } of diffUnitSequences(midA, midB, budget, true)) {
+                if (type !== 'add') pushMergedSegment(leftSegments, type, text);
+                if (type !== 'del') pushMergedSegment(rightSegments, type, text);
             }
         }
     }
@@ -542,8 +481,8 @@ export function computeDetailedLineDiff(textA = '', textB = '', options = {}) {
                 const add = adds[k];
                 // WHY: The per-line cap alone allows a long entry to allocate thousands of LCS tables.
                 const size = del.text.length + add.text.length;
-                if (size > budget.remaining) continue;
-                budget.remaining -= size;
+                if (size > budget.remaining && options.maxInlineCells != null) continue;
+                budget.remaining = Math.max(0, budget.remaining - size);
                 const { leftSegments, rightSegments } = diffInlineTokens(del.text, add.text, options.maxInlineCellsPerLine ?? 60000, budget);
                 if (!leftSegments.some((segment) => segment.type === 'same')) continue;
                 del.pairedModified = true;
@@ -558,8 +497,8 @@ export function computeDetailedLineDiff(textA = '', textB = '', options = {}) {
         const blockLeft = dels.map((line) => line.text).join('\n');
         const blockRight = adds.map((line) => line.text).join('\n');
         const blockSize = blockLeft.length + blockRight.length;
-        if (blockSize > budget.remaining) continue;
-        budget.remaining -= blockSize;
+        if (blockSize > budget.remaining && options.maxInlineCells != null) continue;
+        budget.remaining = Math.max(0, budget.remaining - blockSize);
         const { leftSegments, rightSegments } = diffInlineTokens(blockLeft, blockRight, options.maxInlineCellsPerLine ?? 60000, budget);
         const leftLines = splitSegmentsByLines(leftSegments, dels.length);
         const rightLines = splitSegmentsByLines(rightSegments, adds.length);

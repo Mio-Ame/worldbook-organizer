@@ -176,7 +176,7 @@ import {
     disposeGestureTailRecorders,
 } from './native-filter/diagnostics.js';
 import {
-    hasPaintedDropdownBox,
+    hasPaintedDropdownBox, clearMirroredAppearance,
     mirrorNativeSelectAppearance,
     cancelPendingSurfaceRefresh,
     scheduleSurfaceRefresh,
@@ -1928,13 +1928,9 @@ function syncMobileEditorTrigger(selectEl, enabled) {
             flushDeferredThemeSyncIfDirty();
             openMobileEditorPickerSheet();
         });
-        mirrorNativeSelectAppearance(selectEl, trigger);
         _mobileEditorTrigger = trigger;
-    } else {
-        // T3: even when the cache exists, re-check the theme signature so a closed trigger
-        // follows a theme/stylesheet change without reopening.
-        mirrorNativeSelectAppearance(selectEl, trigger);
     }
+    mirrorNativeSelectAppearance(selectEl, trigger);
     trigger._wboSourceSelect = selectEl;
     syncMobileEditorAnchorRow(selectEl);
     if (_mobileEditorAnchorSelect !== selectEl) {
@@ -1968,6 +1964,7 @@ function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
         _mobileEditorTriggerHost = bound;
         bound.classList.add('wbo-mobile-trigger-host');
         trigger.classList.add('wbo-mobile-trigger-overlay');
+        clearMirroredAppearance(selectEl, trigger);
         for (const prop of ['left', 'top', 'width', 'height', 'minHeight', 'maxHeight', 'visibility']) {
             trigger.style[prop] = '';
         }
@@ -1981,7 +1978,10 @@ function placeMobileEditorTrigger(selectEl, trigger, boundDisplay = null) {
         _mobileEditorTriggerHost.classList.remove('wbo-mobile-trigger-host');
         _mobileEditorTriggerHost = null;
     }
-    trigger.classList.remove('wbo-mobile-trigger-overlay');
+    if (trigger.classList.contains('wbo-mobile-trigger-overlay')) {
+        trigger.classList.remove('wbo-mobile-trigger-overlay');
+        mirrorNativeSelectAppearance(selectEl, trigger);
+    }
     for (const child of trigger.children) child.hidden = false;
     syncMobileEditorAnchorRow(selectEl);
     if (selectEl.nextElementSibling !== trigger) selectEl.insertAdjacentElement('afterend', trigger);

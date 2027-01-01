@@ -1,4 +1,6 @@
 import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from './fullscreen-text-editor.js';
+import { bindEditorStats, formatEditorStats } from './core/editor-tokenizer.js';
+import { changedEditorFields } from './core/editor-dirty.js';
 import { renderTriggerModeSegmented, syncTriggerModeSegmented, wireTriggerModeSegmented } from './interaction-primitives.js';
 /**
  * Worldbook Organizer — Shared Multi-Open Accordion Entry List & Inline Editor.
@@ -25,7 +27,6 @@ import { openFavoriteLibraryModal } from './panel-favorite-library.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
     WORLD_ENTRY_POSITIONS,
-    estimateEntryTokens,
     normalizeEntryKeywordsInput,
     reorderEntryUids,
     resolveEntryDisplayIndex,
@@ -71,11 +72,6 @@ function getPosLabel(pos) {
 
 function formatEntryMetaText(item) {
     return `${getPosLabel(item.position)}${item.position === 4 ? ` @D${item.depth}` : ''} · 顺序 ${item.order}`;
-}
-
-function formatContentStats(text) {
-    const s = String(text ?? '');
-    return `${s.length} 字 · 约 ${estimateEntryTokens(s)} tokens`;
 }
 
 function normalizeSortMode(mode) {
@@ -507,7 +503,7 @@ export function mountEntryAccordion(
                 <div class="wbo-field wbo-acc-title-field">
                     <div class="wbo-acc-title-head">
                         <label class="wbo-label">条目标题（注释）</label>
-                        <span class="wbo-acc-stats" data-acc-stats>${esc(formatContentStats(entry.content))}</span>
+                        <span class="wbo-acc-stats" data-acc-stats>${esc(formatEditorStats(entry.content))}</span>
                     </div>
                     <input type="text" class="wbo-input" data-acc-field="comment" value="${esc(entry.comment)}" placeholder="用于列表识别的条目标题" spellcheck="false">
                 </div>
@@ -632,7 +628,7 @@ export function mountEntryAccordion(
         const taWrapEl = slotEl.querySelector('[data-acc-ta-wrap]');
         const taBackdropEl = slotEl.querySelector('[data-acc-ta-backdrop]');
         const contentArea = slotEl.querySelector('[data-acc-field="content"]');
-        const statsEl = slotEl.querySelector('[data-acc-stats]');
+        let stats;
         const undoBtn = slotEl.querySelector('[data-acc-undo]');
         const redoBtn = slotEl.querySelector('[data-acc-redo]');
         const copyBtn = slotEl.querySelector('[data-acc-copy]');
@@ -706,7 +702,7 @@ export function mountEntryAccordion(
             try {
                 contentArea.setSelectionRange(frame.selectionStart ?? 0, frame.selectionEnd ?? 0);
             } catch { /* ignore */ }
-            if (statsEl) statsEl.textContent = formatContentStats(contentArea.value);
+            stats?.refresh();
             updateFindMatchCount();
             syncHistoryButtons();
             syncSaveState();
@@ -879,9 +875,8 @@ export function mountEntryAccordion(
 
         if (contentArea instanceof HTMLTextAreaElement) {
             contentArea.value = String(entry.content ?? '');
-            if (statsEl) statsEl.textContent = formatContentStats(contentArea.value);
+            stats = bindEditorStats(contentArea, slotEl.querySelector('[data-acc-stats]'));
             contentArea.addEventListener('input', () => {
-                if (statsEl) statsEl.textContent = formatContentStats(contentArea.value);
                 pushHistoryState({ coalesce: true });
                 updateFindMatchCount();
             });
@@ -900,7 +895,7 @@ export function mountEntryAccordion(
                     ev.preventDefault();
                     pushHistoryState({ coalesce: false });
                     applyTabIndent(contentArea, ev.shiftKey);
-                    if (statsEl) statsEl.textContent = formatContentStats(contentArea.value);
+                    stats.refresh();
                     pushHistoryState({ coalesce: false });
                     updateFindMatchCount();
                     return;
@@ -963,7 +958,6 @@ export function mountEntryAccordion(
                 title: (commentInput?.value || entry.comment || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-mono')),
-                formatStats: formatContentStats,
                 applyText: '仅应用',
                 entryMeta: {
                     comment: commentInput?.value ?? '',
@@ -1059,10 +1053,7 @@ export function mountEntryAccordion(
 
         let baseline = readFormSnapshot();
 
-        const isDirty = () => {
-            const cur = readFormSnapshot();
-            return Object.keys(baseline).some((k) => cur[k] !== baseline[k]);
-        };
+        const isDirty = () => changedEditorFields(baseline, readFormSnapshot());
         const footerEl = slotEl.querySelector('.wbo-acc-editor-footer');
         const savePrimaryWrap = slotEl.querySelector('.wbo-acc-footer-primary');
         const syncSaveState = () => {
@@ -1431,6 +1422,7 @@ export function mountEntryAccordion(
                 refreshMetaBrief();
             },
             dispose: () => {
+                stats?.dispose();
                 taResizeObserver?.disconnect();
                 taResizeObserver = null;
             },

@@ -196,7 +196,7 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                         topHit: topProbe === heading || heading.contains(topProbe),
                         marker: markerRect ? { ...markerRect, overlap: markerOverlap, color: getComputedStyle(marker).backgroundColor } : null,
                         backgroundColor: backgrounds.backgroundColor,
-                        backgroundImage: backgrounds.backgroundImage,
+                        backgroundImage: backgrounds.backgroundImage, opacity: backgrounds.opacity,
                         hasTitle: Boolean(title?.textContent.trim()),
                         row: (() => {
                             const row = [...card.querySelectorAll('.weg-entry-row, .weg-db-derived-row')]
@@ -230,8 +230,16 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                 assert.equal(report.topHit, true, `${viewport.name}: ${report.label} top-edge hit must belong to its own painted header`);
                 assert.ok(report.marker && report.marker.overlap >= 1 && report.marker.color === 'rgb(255, 0, 255)',
                     `${viewport.name}: ${report.label} high-contrast row must actually pass behind the sticky head: ${JSON.stringify(report)}`);
-                assert.notEqual(report.backgroundColor, 'rgba(0, 0, 0, 0)', `${viewport.name}: ${report.label} background color is transparent`);
-                assert.equal(report.backgroundImage, 'none', `${viewport.name}: ${report.label} uses a flat translucent tint instead of an opaque gradient`);
+                // WHY: a flat two-stop opaque gradient also completely covers the marker.
+                const assertOpaque = (color, image, opacity) => {
+                    assert.equal(opacity, '1');
+                    // A translucent tint above an opaque base still paints an opaque pixel.
+                    const solidBase = /^rgb\(\d+, \d+, \d+\)$/.test(color);
+                    const solidLayer = image.split(/, (?=linear-gradient)/).some(layer =>
+                        /^linear-gradient\((rgb\(\d+, \d+, \d+\)), \1\)$/.test(layer));
+                    assert.ok(solidBase || solidLayer, JSON.stringify({ color, image, label: report.label }));
+                };
+                assertOpaque(report.backgroundColor, report.backgroundImage, report.opacity);
                 const hoverPoint = await cdp.evalFn(async (selector) => {
                     const body = document.querySelector('#weg-body');
                     const heading = document.querySelector(selector);
@@ -244,10 +252,10 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
                 const hover = await cdp.evalFn((selector) => {
                     const heading = document.querySelector(selector);
                     const style = getComputedStyle(heading);
-                    return { active: heading.matches(':hover'), image: style.backgroundImage, color: style.backgroundColor };
+                    return { active: heading.matches(':hover'), image: style.backgroundImage, color: style.backgroundColor, opacity: style.opacity };
                 }, report.selector);
                 assert.equal(hover.active, true, `${viewport.name}: ${report.label} hover did not reach its own heading`);
-                assert.equal(hover.image, 'none', `${viewport.name}: ${report.label} hover keeps the translucent tint without an opaque gradient`);
+                assertOpaque(hover.color, hover.image, hover.opacity);
                 if (report.row?.visible) {
                     assert.ok(report.row.title.top >= report.bodyTop - 1 && report.row.title.bottom <= report.bodyBottom + 1,
                         `${viewport.name}: ${report.label} row title clips at viewport edge: ${JSON.stringify(report)}`);

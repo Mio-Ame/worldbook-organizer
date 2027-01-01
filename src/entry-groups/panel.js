@@ -19,7 +19,6 @@ import {
     formatOrphanedDraftText,
     isBookConfigEmpty,
     normalizeBookConfig,
-    pruneOrphanAssignments,
     reconcileAccordionDraftOnExternalRefresh,
     setEntryPinned,
     setGroupPinned,
@@ -55,7 +54,6 @@ import { saveWorldbookEntriesOrderDirect } from '../host.js';
 import {
     bindEntryGroupReordering,
     nativeMixUidOrder,
-    planEntryGroupOrder,
     planNativeGroupMove,
     planNativeMixMove,
 } from './entry-reorder.js';
@@ -70,7 +68,7 @@ import {
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { applyModalThemeAttributes, getEntryGroupsTheme } from './panel-theme.js';
 import { createPanelDialogs } from './panel-dialogs.js';
-import { createEntryView } from './panel-entries.js';
+import { createEntryView, validateStage } from './panel-entries.js';
 
 const MODAL_BACKDROP_ID = 'weg-modal-backdrop';
 
@@ -141,6 +139,10 @@ const _databaseTableUpdateBinding = createDatabaseTableUpdateBinding({ onUpdate:
 
 // Read live values when an event fires, including after an asynchronous book switch.
 const panel = {
+    get stageCount() { return [...stages.values()].reduce((sum, s) => sum + s.history.length, 0); },
+    get stageSaving() { return _savingEntryOrder; },
+    get stageError() { return stageError; },
+    restoreStage,
     get activePage() { return _activePage; },
     get batchMode() { return _batchMode; },
     set batchMode(value) { _batchMode = value; },
@@ -244,7 +246,8 @@ const {
     openFloatingMenu: (...args) => openFloatingMenu(...args),
     pushUndoAction,
     renderSubmodalHost: (...args) => renderSubmodalHost(...args),
-    saveBookConfigWithCleanEmpty,
+    persistBookConfig,
+    rememberCollapse,
     setGroupToggleBusy,
     syncAllNativeEntryPoints,
     syncDatabaseTableUpdateBinding,
@@ -285,12 +288,11 @@ const {
     isNarrowViewport,
     loadBookIntoModal,
     notifySettingsChanged,
-    pushUndoSnapshot,
     refreshDatabaseAutoGroupingForPreference,
     renderBodyAndFooterOnly,
     renderModalContents,
     requestLocateFromAccordion,
-    saveBookConfigWithCleanEmpty,
+    stageBook,
     setNativeEntryButtonVisible,
     stopStDrawerCollapsePropagation,
     toggleAccordionEditor,
@@ -330,6 +332,7 @@ function getDirtyEditorUids() {
 
 function clearAllEditors({ unmount = true } = {}) {
     ++_editorLoadCounter;
+    for (const state of _openEditors.values()) state.stats?.dispose();
     _openEditors.clear();
     if (unmount) {
         for (const el of _mountedEditorEls.values()) {
@@ -362,17 +365,96 @@ function notifySettingsChanged() {
     _callbacks?.onSettingsChanged?.();
 }
 
-function getBookConfigMutable(settings, worldName) {
-    if (!worldName) return normalizeBookConfig(null);
-    if (!settings.books || typeof settings.books !== 'object') {
-        settings.books = {};
+// WHY: Never lend a settings object to an editor. A later unrelated settings save would publish its changes.
+const stages = new Map();
+let hostOrder = [], stageError = '';
+const uidsOf = rows => rows.map(row => row.uid);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function getBookConfigMutable(settings, name) {
+    const saved = normalizeBookConfig(settings.books?.[name]);
+    const draft = stages.get(name)?.config;
+    return draft ? normalizeBookConfig({ ...draft, databaseAutoGrouping: saved.databaseAutoGrouping,
+        togglePresets: saved.togglePresets, toggleBackup: saved.toggleBackup }) : saved;
+}
+
+function rememberCollapse(settings, name, config) {
+    const stage = stages.get(name);
+    if (stage) stage.config = config;
+    else persistBookConfig(settings, name, config);
+}
+
+function stageBook(settings, name, config, rows, order) {
+    if (!name || !_isOpen || _savingEntryOrder) return;
+    const base = normalizeBookConfig(settings.books?.[name]);
+    const stage = stages.get(name) || { base, config: base, history: [], uids: rows ? uidsOf(rows) : hostOrder };
+    const next = normalizeBookConfig(config);
+    order ??= stage.order;
+    if (same(order, stage.uids)) order = undefined;
+    if (same(stage.config, next) && same(order, stage.order)) return;
+    stage.history.push({ config: stage.config, order: stage.order });
+    if (stage.history.length > MAX_UNDO_STEPS) stage.history.shift();
+    stages.set(name, { ...stage, config: next, order });
+    if (!order && same(next, stage.base)) stages.delete(name);
+    stageError = '';
+}
+
+function restoreStage(undo = false) {
+    if (_savingEntryOrder) return;
+    if (undo) {
+        const name = stages.has(_currentBook) ? _currentBook : [...stages.keys()].at(-1);
+        const stage = stages.get(name);
+        Object.assign(stage, stage.history.pop());
+        if (!stage.history.length || (!stage.order && same(stage.config, stage.base))) stages.delete(name);
+    } else stages.clear();
+    stageError = '';
+    _freezePinnedOrder = false;
+    _loadedSummaries = sortSummariesByNativeMix(_currentBook, _loadedSummaries);
+    renderBodyAndFooterOnly();
+}
+
+async function saveStages() {
+    if (_writingToggle || _loadingBook || !stages.size) return;
+    const callbacks = _callbacks;
+    stageError = '';
+    _savingEntryOrder = true;
+    setGroupToggleBusy(true);
+    try {
+        for (const [name, stage] of stages) {
+            const check = () => {
+                if (_callbacks !== callbacks || stages.get(name) !== stage) throw Error('保存已中止');
+                const live = normalizeBookConfig(getSettings().books?.[name]);
+                if (!same(live, { ...stage.base, databaseAutoGrouping: live.databaseAutoGrouping,
+                    togglePresets: live.togglePresets, toggleBackup: live.toggleBackup })) throw Error('分组已在其他位置修改，请核对后重试');
+                return live;
+            };
+            let readonly;
+            // WHY: The host invokes this planner under the book write lock, after an uncached read.
+            const result = await saveWorldbookEntriesOrderDirect(name, entries => {
+                const live = check();
+                const rows = extractWorldbookEntrySummaries({ entries });
+                readonly = getDatabaseGroupingView(rows, live, name).readOnlyUids;
+                validateStage(stage, rows, readonly);
+                if (!stage.order) persistBookConfig(getSettings(), name, getBookConfigMutable(getSettings(), name));
+                return stage.order || [];
+            }, { excludeUids: () => readonly });
+            if (!result.ok) throw Error(result.error || '保存条目顺序失败');
+            if (stage.order) {
+                check();
+                if (_currentBook === name) hostOrder = result.orderedUids || stage.order;
+                persistBookConfig(getSettings(), name, getBookConfigMutable(getSettings(), name));
+                _nativeView?.applyNativeEntryOrder(name, result.orderedUids || stage.order);
+            }
+            if (stages.get(name) === stage) stages.delete(name);
+        }
+    } catch (error) {
+        if (_callbacks === callbacks) stageError = error.message || '分组未保存，请重试';
+    } finally {
+        if (_callbacks === callbacks) {
+            _savingEntryOrder = false;
+            setGroupToggleBusy(false);
+        }
     }
-    if (!settings.books[worldName]) {
-        settings.books[worldName] = normalizeBookConfig(null);
-    } else {
-        settings.books[worldName] = normalizeBookConfig(settings.books[worldName]);
-    }
-    return settings.books[worldName];
 }
 
 function getDatabaseGroupingView(
@@ -401,12 +483,6 @@ async function loadDatabaseAutoGroupForBook(bookName, bookConfigOverride, { requ
 
 function ensureDatabaseAutoGroupModule(bookName, bookConfigOverride) {
     return loadDatabaseAutoGroupForBook(bookName, bookConfigOverride);
-}
-
-function preserveDatabaseReadonlyOrder(currentUids, proposedUids, readOnlyUids) {
-    const module = peekDatabaseAutoGroupModule();
-    if (module) return module.preserveDatabaseReadonlySlots(currentUids, proposedUids, readOnlyUids);
-    return readOnlyUids?.size ? currentUids : proposedUids;
 }
 
 function filterDatabaseMovableForCurrentRuntime(uids, summaries, assignments, enabled) {
@@ -535,34 +611,23 @@ async function refreshDatabaseAutoGroupingForPreference(bookName) {
     }
 }
 
-function saveBookConfigWithCleanEmpty(settings, worldName, bookConfig) {
-    if (!worldName) return;
-    const norm = normalizeBookConfig(bookConfig);
-    if (!settings.books || typeof settings.books !== 'object') {
-        settings.books = {};
+function persistBookConfig(settings, name, bookConfig) {
+    const config = normalizeBookConfig(bookConfig);
+    const old = settings.books[name];
+    if (isBookConfigEmpty(config)) delete settings.books[name];
+    else settings.books[name] = config;
+    try { notifySettingsChanged(); } catch (error) {
+        if (old) settings.books[name] = old;
+        else delete settings.books[name];
+        throw error;
     }
-    if (isBookConfigEmpty(norm)) {
-        delete settings.books[worldName];
-    } else {
-        settings.books[worldName] = norm;
-    }
-    notifySettingsChanged();
-}
-
-function pushUndoSnapshot(worldName, bookConfig) {
-    pushUndoAction(worldName, { config: cloneBookConfig(bookConfig) });
 }
 
 function pushUndoAction(worldName, action) {
-    if (!worldName) return;
-    if (!_undoStacks.has(worldName)) {
-        _undoStacks.set(worldName, []);
-    }
-    const stack = _undoStacks.get(worldName);
+    const stack = _undoStacks.get(worldName) || [];
+    _undoStacks.set(worldName, stack);
     stack.push(action);
-    if (stack.length > MAX_UNDO_STEPS) {
-        stack.shift();
-    }
+    if (stack.length > MAX_UNDO_STEPS) stack.shift();
 }
 
 function getUndoCount(worldName) {
@@ -654,19 +719,10 @@ export function syncAllNativeEntryPoints() {
         moveEntry: moveNativeEntry,
         getReadOnlyUids: (worldName, rows, view) => {
             if (view?.resolved) return view.readOnlyUids;
-            const settings = getSettings();
-            const config = normalizeBookConfig(settings.books?.[worldName]);
-            if (!isDatabaseAutoGroupingEnabled(settings, worldName, config)) return new Set();
-            if (!peekDatabaseAutoGroupModule()) {
-                void loadDatabaseAutoGroupForBook(worldName, config, { requireCurrent: false }).then((mod) => {
-                    if (mod && _callbacks) syncAllNativeEntryPoints();
-                });
-            }
-            return getDatabaseGroupingView(
-                collectInMemorySummariesForNative(worldName, rows),
-                config,
-                worldName,
-            ).readOnlyUids;
+            // WHY: row mounts only need the current book. The native view already scheduled its lazy classifier.
+            const { themeSettings, config } = getNativeGroupingState(worldName);
+            if (!isDatabaseAutoGroupingEnabled(themeSettings, worldName, config)) return new Set();
+            return new Set(Array.from(rows, row => String(row.getAttribute('uid'))));
         },
         restoreBackup: (worldName) => {
             const backup = normalizeBookConfig(getSettings().books?.[worldName]).toggleBackup;
@@ -681,9 +737,8 @@ export function syncAllNativeEntryPoints() {
 
 function sortSummariesByNativeMix(worldName, summaries) {
     if (!worldName || !Array.isArray(summaries) || summaries.length === 0) return summaries;
-    const config = getSettings().books?.[worldName];
-    if (!config) return summaries;
-    const order = nativeMixUidOrder(config, summaries.map(({ uid }) => uid));
+    const config = getBookConfigMutable(getSettings(), worldName);
+    const order = nativeMixUidOrder(config, stages.get(worldName)?.order || hostOrder);
     const rank = new Map(order.map((uid, index) => [uid, index]));
     return [...summaries].sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
 }
@@ -723,7 +778,7 @@ async function moveNativeEntry(worldName, uid, drop) {
     if (!worldName || _writingToggle) return { ok: false };
     const callbacks = _callbacks;
     const settings = getSettings();
-    const config = getBookConfigMutable(settings, worldName);
+    const config = normalizeBookConfig(settings.books?.[worldName]);
     const uidKey = String(uid);
     if (isDatabaseAutoGroupingEnabled(settings, worldName, config)) {
         await loadDatabaseAutoGroupForBook(worldName, config, { requireCurrent: false });
@@ -744,7 +799,7 @@ async function moveNativeEntry(worldName, uid, drop) {
     if (plan.groupId === SPECIAL_GROUP_UNGROUPED) delete config.assignments[uidKey];
     else config.assignments[uidKey] = plan.groupId;
     pushUndoAction(worldName, { config: beforeConfig, label: '撤回条目移动' });
-    saveBookConfigWithCleanEmpty(settings, worldName, config);
+    persistBookConfig(settings, worldName, config);
     syncAllNativeEntryPoints();
     if (_isOpen && _currentBook === worldName) {
         _loadedSummaries = sortSummariesByNativeMix(worldName, _loadedSummaries);
@@ -756,11 +811,11 @@ async function moveNativeEntry(worldName, uid, drop) {
 function changeNativeGroupDisplay(worldName, change) {
     if (!worldName || _writingToggle) return;
     const settings = getSettings();
-    const config = getBookConfigMutable(settings, worldName);
+    const config = normalizeBookConfig(settings.books?.[worldName]);
     const before = cloneBookConfig(config);
     if (!change(config)) return;
-    pushUndoSnapshot(worldName, before);
-    saveBookConfigWithCleanEmpty(settings, worldName, config);
+    pushUndoAction(worldName, { config: before });
+    persistBookConfig(settings, worldName, config);
     syncAllNativeEntryPoints();
     if (_isOpen && _currentBook === worldName) {
         _freezePinnedOrder = false;
@@ -873,19 +928,11 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     if (isDatabaseAutoGroupingEnabled(getSettings(), clean)) {
         _databaseRefreshState = _databaseRefreshMode === 'manual' ? 'manual' : 'ready';
     }
+    hostOrder = uidsOf(bookRes.summaries);
     _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
     _greetingCharName = greetRes.characterName || '';
     _greetingIndex = greetRes.greetingIndex || null;
     void _greetingCharName;
-
-    const curSettings = getSettings();
-    if (curSettings.books?.[clean]) {
-        const validSet = new Set(_loadedSummaries.map((e) => e.uid));
-        const removed = pruneOrphanAssignments(curSettings.books[clean], validSet);
-        if (removed > 0) {
-            saveBookConfigWithCleanEmpty(curSettings, clean, curSettings.books[clean]);
-        }
-    }
 
     if (_selectedUids.size > 0) {
         const validSet = new Set(_loadedSummaries.map((e) => e.uid));
@@ -998,15 +1045,8 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     }
 
     _loadError = '';
+    hostOrder = uidsOf(bookRes.summaries);
     _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
-    const curSettings = getSettings();
-    if (curSettings.books?.[clean]) {
-        const validSet = new Set(_loadedSummaries.map((e) => e.uid));
-        const removed = pruneOrphanAssignments(curSettings.books[clean], validSet);
-        if (removed > 0) {
-            saveBookConfigWithCleanEmpty(curSettings, clean, curSettings.books[clean]);
-        }
-    }
 
     const openUids = [..._openEditors.keys()];
     for (const uid of openUids) {
@@ -1066,6 +1106,10 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
 }
 
 export function handleExternalWorldbookRenamed(oldName, newName) {
+    if (stages.has(oldName)) {
+        stages.set(newName, stages.get(oldName));
+        stages.delete(oldName);
+    }
     if (_undoStacks.has(oldName)) {
         const actions = _undoStacks.get(oldName);
         for (const action of actions) {
@@ -1093,6 +1137,7 @@ export function handleExternalWorldbookDeleted(deletedNames) {
     const delSet = new Set((deletedNames || []).map((n) => String(n ?? '').trim()).filter(Boolean));
     for (const name of delSet) {
         _undoStacks.delete(name);
+        stages.delete(name);
     }
     for (const [uid, state] of [..._openEditors.entries()]) {
         if (state && delSet.has(state.worldName)) {
@@ -1124,11 +1169,16 @@ function ensureModalShell() {
         return backdrop;
     }
 
+    // WHY: the host can replace the closed shell. Release only the orphan's bindings before mounting.
+    _windowInteractCleanup?.();
+    _windowInteractCleanup = null;
+    _modalKeydownCleanup?.();
+    _modalKeydownCleanup = null;
     backdrop = document.createElement('div');
     backdrop.id = MODAL_BACKDROP_ID;
     backdrop.className = 'weg-modal-backdrop';
     applyTauriSurface(backdrop, 'backdrop');
-    backdrop.addEventListener('wbo:popover-close', closeEntryGroupsModal);
+    backdrop.addEventListener('wbo:popover-close', requestCloseEntryGroupsModal);
 
     backdrop.addEventListener('click', (ev) => {
         if (ev.target === backdrop) {
@@ -1152,6 +1202,7 @@ function ensureModalShell() {
                         <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
                         <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
                     </nav>
+                    <span data-weg-immediate-undo></span>
                     <span class="weg-header-stats" id="weg-header-stats"></span>
                 </div>
                 <div class="weg-header-actions">
@@ -1229,7 +1280,7 @@ function ensureModalShell() {
 
             <main class="weg-body" id="weg-body"></main>
 
-            <footer class="weg-footer" id="weg-footer"></footer>
+            <div class="weg-footer" id="weg-footer" data-weg-stage-bar hidden></div>
         </div>
 
         <div class="weg-submodal-host" id="weg-submodal-host" hidden></div>
@@ -1265,18 +1316,16 @@ function syncDatabaseAutoGroupingControl(backdrop) {
 }
 
 function requestCloseEntryGroupsModal() {
-    const dirtyUids = getDirtyEditorUids();
-    if (dirtyUids.length > 0) {
-        _submodal = {
-            type: 'confirm-discard',
-            scope: 'modal',
-            nextAction: 'close',
-            dirtyCount: dirtyUids.length,
-        };
-        renderSubmodalHost();
-        return;
-    }
-    closeEntryGroupsModal({ force: true });
+    if (!confirmLeaving('close')) closeEntryGroupsModal();
+}
+
+function confirmLeaving(nextAction, targetBook) {
+    if (_savingEntryOrder) return true;
+    const dirtyCount = nextAction === 'cancel' ? 0 : getDirtyEditorUids().length;
+    if (!dirtyCount && !stages.size) return false;
+    _submodal = { type: 'confirm-discard', scope: 'modal', nextAction, targetBook, dirtyCount };
+    renderSubmodalHost();
+    return true;
 }
 
 function wireShellEvents(modal) {
@@ -1301,48 +1350,26 @@ function wireShellEvents(modal) {
     const quickFiltersEl = modal.querySelector('#weg-quick-filters');
     const saveBarEl = modal.querySelector('#weg-save-bar');
     const bodyEl = modal.querySelector('#weg-body');
-    const footerEl = modal.querySelector('#weg-footer');
+    modal.querySelector('[data-weg-immediate-undo]').addEventListener('click', () => void undoWorldbookGroupChange(_currentBook));
     if (bodyEl) bindEntryGroupReordering(bodyEl, {
         isAllowed: () => !_writingToggle && !_savingEntryOrder && !_batchMode && !_searchQuery.trim() && _statusFilter === 'all',
-        onMove: async (draggedUid, targetUid, after) => {
-            const worldName = _currentBook;
-            let readonlyUids = new Set();
-            let previousUids = [];
-            _savingEntryOrder = true;
-            try {
-                const bookConfig = normalizeBookConfig(getSettings().books?.[worldName]);
-                const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
-                    const summaries = extractWorldbookEntrySummaries({ entries });
-                    readonlyUids = getDatabaseGroupingView(summaries, bookConfig, worldName).readOnlyUids;
-                    if (readonlyUids.has(String(draggedUid)) || readonlyUids.has(String(targetUid))) return [];
-                    previousUids = summaries.map(({ uid }) => uid);
-                    const proposed = planEntryGroupOrder(entries, bookConfig, draggedUid, targetUid, after);
-                    return preserveDatabaseReadonlyOrder(previousUids, proposed, readonlyUids);
-                }, { excludeUids: () => readonlyUids });
-                if (!result.ok) { showToast('error', result.error || '保存条目顺序失败'); return; }
-                if (result.updatedCount > 0) {
-                    if (_isOpen && _currentBook === worldName) {
-                        const rank = new Map(result.orderedUids.map((uid, index) => [uid, index]));
-                        _loadedSummaries.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
-                        renderBodyAndFooterOnly();
-                    }
-                    // Keep the native drawer's free-mix order in sync with the manager's row order.
-                    const settings = getSettings();
-                    const config = getBookConfigMutable(settings, worldName);
-                    const targetGroup = config.assignments[String(targetUid)] || SPECIAL_GROUP_UNGROUPED;
-                    const drop = targetGroup === SPECIAL_GROUP_UNGROUPED
-                        ? { kind: 'top', targetUid, after }
-                        : { kind: 'member', targetUid, after };
-                    const plan = planNativeMixMove(config, previousUids, draggedUid, drop);
-                    if (plan?.changed) {
-                        config.nativeMixOrder = plan.tokens;
-                        saveBookConfigWithCleanEmpty(settings, worldName, config);
-                        syncAllNativeEntryPoints();
-                    }
-                }
-            } finally {
-                _savingEntryOrder = false;
-            }
+        onMove: (uid, targetUid, after) => {
+            const settings = getSettings();
+            const config = getBookConfigMutable(settings, _currentBook);
+            const { readOnlyUids } = getDatabaseGroupingView(_loadedSummaries, config);
+            if (readOnlyUids.has(uid) || readOnlyUids.has(targetUid) || config.assignments[uid] !== config.assignments[targetUid]) return;
+            const current = stages.get(_currentBook)?.order || hostOrder;
+            const kind = config.assignments[uid] ? 'member' : 'top';
+            const plan = planNativeMixMove(config, current, uid, { kind, targetUid, after });
+            if (!plan?.changed) return;
+            config.nativeMixOrder = plan.tokens;
+            const members = current.filter(id => !readOnlyUids.has(id) && config.assignments[id] === config.assignments[uid]);
+            const visible = new Set(members);
+            const sorted = nativeMixUidOrder(config, current).filter(id => visible.has(id));
+            let index = 0;
+            stageBook(settings, _currentBook, config, null, current.map(id => visible.has(id) ? sorted[index++] : id));
+            _loadedSummaries = sortSummariesByNativeMix(_currentBook, _loadedSummaries);
+            renderBodyAndFooterOnly();
         },
     });
     const setBatchMode = (active) => {
@@ -1377,23 +1404,8 @@ function wireShellEvents(modal) {
     bookSelect?.addEventListener('change', (ev) => {
         const nextBook = String(ev.target?.value ?? '').trim();
         if (nextBook === _currentBook) return;
-        const dirtyUids = getDirtyEditorUids();
-        if (dirtyUids.length > 0) {
-            if (bookSelect instanceof HTMLSelectElement) {
-                // WHY: dirty confirmation can reject the switch. Keep the old option and discard the tentative one.
-                bookSelect.value = _currentBook;
-                if (bookSelect.dataset.wboGroupedControl === '1') {
-                    for (const option of [...bookSelect.options]) if (!option.selected) option.remove();
-                }
-            }
-            _submodal = {
-                type: 'confirm-discard',
-                scope: 'modal',
-                nextAction: 'switch-book',
-                targetBook: nextBook,
-                dirtyCount: dirtyUids.length,
-            };
-            renderSubmodalHost();
+        if (confirmLeaving('switch-book', nextBook)) {
+            bookSelect.value = _currentBook;
             return;
         }
         _batchMode = false;
@@ -1416,11 +1428,11 @@ function wireShellEvents(modal) {
         if (!(databaseAutoToggle instanceof HTMLInputElement) || databaseAutoToggle.id !== 'weg-auto-database-grouping' || !_currentBook) return;
         const targetBook = _currentBook;
         const settings = getSettings();
-        const bookConfig = getBookConfigMutable(settings, targetBook);
+        const bookConfig = normalizeBookConfig(settings.books?.[targetBook]);
         bookConfig.databaseAutoGrouping = databaseAutoToggle.checked;
         const view = getDatabaseGroupingView(_loadedSummaries, bookConfig, targetBook);
         for (const uid of view.readOnlyUids) _selectedUids.delete(uid);
-        saveBookConfigWithCleanEmpty(settings, targetBook, bookConfig);
+        persistBookConfig(settings, targetBook, bookConfig);
         refreshDatabaseAutoGroupingForPreference(targetBook);
         renderBodyAndFooterOnly();
     });
@@ -1717,7 +1729,7 @@ function wireShellEvents(modal) {
         }
     });
 
-    footerEl?.addEventListener('click', (ev) => {
+    modal.querySelector('[data-weg-stage-bar]').addEventListener('click', (ev) => {
         const target = ev.target instanceof Element ? ev.target : null;
         if (!target) return;
         const actionBtn = target.closest('[data-weg-footer-action]');
@@ -1734,8 +1746,11 @@ function wireShellEvents(modal) {
                 return;
             }
             openBatchMoveSubmodal([..._selectedUids]);
-        } else if (action === 'undo') {
-            void undoWorldbookGroupChange(_currentBook);
+        } else if (action === 'save') void saveStages();
+        else if (action === 'cancel') confirmLeaving('cancel');
+        else if (action === 'undo') {
+            if (stages.size) restoreStage(true);
+            else void undoWorldbookGroupChange(_currentBook);
         }
     });
 
@@ -1787,6 +1802,7 @@ function wireShellEvents(modal) {
 export async function openEntryGroupsModal(opts = {}) {
     if (typeof document === 'undefined') return;
     const requestedBook = String(opts?.worldName ?? '').trim();
+    if (_isOpen && confirmLeaving(requestedBook ? 'switch-book' : 'cancel', requestedBook)) return;
 
     const settings = getSettings();
     _activePage = settings.lastEntryPage === 'presets' ? 'presets' : 'entries';
@@ -1850,6 +1866,7 @@ export async function openEntryGroupsModal(opts = {}) {
     if (modal instanceof HTMLElement && !_windowInteractCleanup) {
         const winCleanup = attachModalWindowControls(modal, modal.querySelector('[data-weg-drag-handle]'), { desktopWindowId: 'entry-groups', ensureVisibleOnMount: true });
         const adaptiveCleanup = applyPanelAdaptiveFlags(modal);
+        modal.querySelector('.wbo-resize-se')?.setAttribute('data-weg-resize-handle', '');
         _windowInteractCleanup = () => {
             try { winCleanup?.(); } catch { /* ignore */ }
             try { adaptiveCleanup?.(); } catch { /* ignore */ }
@@ -1882,6 +1899,9 @@ export async function openEntryGroupsModal(opts = {}) {
 
 function closeEntryGroupsModal() {
     flushHostScrollGuard();
+    stages.clear();
+    stageError = '';
+    hostOrder = [];
     closeFloatingMenu();
     _bookLoadGeneration += 1;
     _databaseRefreshGeneration += 1;
@@ -1978,42 +1998,15 @@ async function undoWorldbookGroupChange(worldName) {
     const action = stack?.at(-1);
     if (!action || _writingToggle || (_loadingBook && _currentBook === worldName)) return;
     if (action.config) {
-        let restoredOrder = action.orderUids;
-        if (action.orderUids) {
-            const callbacks = _callbacks;
-            let readonlyUids = new Set();
-            // WHY: An order undo recorded before enabling database grouping cannot restore derived rows' slots or config.
-            setGroupToggleBusy(true);
-            try {
-                const result = await saveWorldbookEntriesOrderDirect(worldName, (entries) => {
-                    if (_callbacks !== callbacks) return [];
-                    const config = normalizeBookConfig(getSettings().books?.[worldName]);
-                    const summaries = extractWorldbookEntrySummaries({ entries });
-                    readonlyUids = getDatabaseGroupingView(summaries, config, worldName).readOnlyUids;
-                    restoredOrder = preserveDatabaseReadonlyOrder(
-                        summaries.map(({ uid }) => uid), action.orderUids, readonlyUids,
-                    );
-                    return restoredOrder;
-                }, { excludeUids: () => readonlyUids });
-                if (_callbacks !== callbacks) return;
-                if (!result.ok) { showToast('error', result.error || '撤回条目移动失败'); return; }
-                restoredOrder = result.orderedUids || restoredOrder;
-                if (_currentBook === worldName) {
-                    const rank = new Map(restoredOrder.map((uid, index) => [uid, index]));
-                    _loadedSummaries.sort((a, b) => (rank.get(a.uid) ?? Infinity) - (rank.get(b.uid) ?? Infinity));
-                }
-            } finally { if (_callbacks === callbacks) setGroupToggleBusy(false); }
-        }
         stack.pop();
         if (_currentBook === worldName) _freezePinnedOrder = false;
         const current = normalizeBookConfig(getSettings().books?.[worldName]);
-        saveBookConfigWithCleanEmpty(getSettings(), worldName, {
+        persistBookConfig(getSettings(), worldName, {
             ...mergeDatabaseAutoGroupingUndoConfig(action.config, current),
             togglePresets: current.togglePresets,
             toggleBackup: current.toggleBackup,
         });
         syncAllNativeEntryPoints();
-        if (action.orderUids) _nativeView?.applyNativeEntryOrder(worldName, restoredOrder || action.orderUids);
         if (_isOpen && _currentBook === worldName) renderModalContents();
         showToast('info', '已撤销上一步分组操作');
         return;
@@ -2035,7 +2028,7 @@ async function undoWorldbookGroupChange(worldName) {
             const settings = getSettings();
             const config = normalizeBookConfig(settings.books?.[worldName]);
             config.pausedGroupStates = action.pausedGroupStates;
-            saveBookConfigWithCleanEmpty(settings, worldName, config);
+            persistBookConfig(settings, worldName, config);
         }
         adoptGroupToggleSummaries(worldName, result.summaries);
         if (action.chatKey && action.chatKey === getCurrentChatSaveContext()?.chatKey) {
@@ -2101,7 +2094,7 @@ async function toggleWorldbookGroup(worldName, groupId, targetEnabled, { forceBi
             const settings = getSettings();
             const config = normalizeBookConfig(settings.books?.[worldName]);
             config.pausedGroupStates = action.pausedGroupStates;
-            saveBookConfigWithCleanEmpty(settings, worldName, config);
+            persistBookConfig(settings, worldName, config);
         }
         ensureOperationBackup(worldName, result);
         adoptGroupToggleSummaries(worldName, result.summaries);
@@ -2251,7 +2244,8 @@ async function handleEntryToggle(uid, targetEnabled) {
 
 function adoptGroupToggleSummaries(worldName, summaries) {
     if (!_isOpen || _currentBook !== worldName) return;
-    _loadedSummaries = summaries;
+    hostOrder = uidsOf(summaries);
+    _loadedSummaries = sortSummariesByNativeMix(worldName, summaries);
     for (const [openUid, state] of _openEditors.entries()) {
         if (state && !state.dirty && state.initialSnapshot) {
             const matchSum = _loadedSummaries.find((s) => s.uid === openUid);
@@ -2265,56 +2259,25 @@ function adoptGroupToggleSummaries(worldName, summaries) {
     }
 }
 
-function togglePinGroup(groupId) {
-    if (!_currentBook || _loadingBook) return;
+function togglePinGroup(groupId) { togglePin(groupId, true); }
+function togglePinEntry(uid) { togglePin(uid, false); }
+
+function togglePin(id, group) {
+    if (!_currentBook || _loadingBook || _savingEntryOrder) return;
     const settings = getSettings();
-    const bookCfg = getBookConfigMutable(settings, _currentBook);
-    const snapshot = cloneBookConfig(bookCfg);
-    const res = setGroupPinned(bookCfg, groupId);
-    if (!res.changed) return;
-
-    pushUndoSnapshot(_currentBook, snapshot);
-    _freezePinnedOrder = true;
-    saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
-
-    const backdrop = typeof document !== 'undefined' ? document.getElementById(MODAL_BACKDROP_ID) : null;
-    if (backdrop) {
-        const card = backdrop.querySelector(`.weg-group-card[data-weg-group-card="${cssEsc(groupId)}"]`);
-        if (card instanceof HTMLElement) {
-            card.classList.toggle('is-pinned', res.pinned);
-            const pinBtn = card.querySelector(`[data-weg-pin-group="${cssEsc(groupId)}"]`);
-            updatePinButtonElement(pinBtn, res.pinned, 'group');
-        }
-        updateQuickFilterBar(backdrop, bookCfg);
-        updateUndoButtonInPlace(backdrop);
-    }
-}
-
-function togglePinEntry(uid) {
-    if (!_currentBook || _loadingBook) return;
-    const settings = getSettings();
-    const bookCfg = getBookConfigMutable(settings, _currentBook);
-    const snapshot = cloneBookConfig(bookCfg);
-    const res = setEntryPinned(bookCfg, uid);
-    if (!res.changed) return;
-
-    pushUndoSnapshot(_currentBook, snapshot);
-    saveBookConfigWithCleanEmpty(settings, _currentBook, bookCfg);
-
-    const backdrop = typeof document !== 'undefined' ? document.getElementById(MODAL_BACKDROP_ID) : null;
-    syncAllNativeEntryPoints();
-    if (_statusFilter === 'pinned') {
-        renderBodyAndFooterOnly();
-    } else if (backdrop) {
-        const row = backdrop.querySelector(`.weg-entry-row[data-weg-entry-row="${cssEsc(uid)}"]`);
-        if (row instanceof HTMLElement) {
-            row.classList.toggle('is-pinned', res.pinned);
-            const pinBtn = row.querySelector(`[data-weg-pin-entry="${cssEsc(uid)}"]`);
-            updatePinButtonElement(pinBtn, res.pinned, 'entry');
-        }
-        updateQuickFilterBar(backdrop, bookCfg);
-        updateUndoButtonInPlace(backdrop);
-    }
+    const config = getBookConfigMutable(settings, _currentBook);
+    const { changed, pinned } = (group ? setGroupPinned : setEntryPinned)(config, id);
+    if (!changed) return;
+    if (group) _freezePinnedOrder = true;
+    stageBook(settings, _currentBook, config);
+    if (!group && _statusFilter === 'pinned') return renderBodyAndFooterOnly();
+    const backdrop = document.getElementById(MODAL_BACKDROP_ID);
+    const kind = group ? 'group' : 'entry';
+    const card = backdrop.querySelector(`[data-weg-${group ? 'group-card' : 'entry-row'}="${cssEsc(id)}"]`);
+    card?.classList.toggle('is-pinned', pinned);
+    updatePinButtonElement(card?.querySelector(`[data-weg-pin-${kind}]`), pinned, kind);
+    updateQuickFilterBar(backdrop, config);
+    updateUndoButtonInPlace(backdrop);
 }
 
 function renderModalContents() {

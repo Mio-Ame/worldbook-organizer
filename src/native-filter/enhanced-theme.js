@@ -315,19 +315,19 @@ function sanitizeMirroredSelectBackground(selectEl, cs) {
             buf += ch;
         }
     }
-    const tail = buf.trim();
-    keep(tail);
+    keep(buf.trim());
     return layers.length > 0 ? layers.join(', ') : 'none';
 }
 
 function mirrorNativeSelectAppearance(selectEl, triggerEl) {
     if (!selectEl || !triggerEl) return;
+    // WHY: an inline important mirror would obscure the host's own selection beneath the tap target.
+    if (triggerEl.classList?.contains('wbo-mobile-trigger-overlay')) return clearMirroredAppearance(selectEl, triggerEl);
     const vw = globalThis.innerWidth || 0;
     const wasHidden = selectEl.classList.contains('wbo-mobile-select-hidden');
     if (wasHidden) selectEl.classList.remove('wbo-mobile-select-hidden');
     try {
-        // For `<select multiple>`, browsers default to a tall 4-row list box; mirror a clean single-line
-        // height from the sibling primary `<select>` (or cap at 38px) so it never looks bloated!
+        // Use the sibling single-row control for multiple selects.
         const styleSource = (selectEl.multiple && selectEl.closest('.character_world')?.querySelector('.character_world_info_selector'))
             || selectEl;
         const srcWasHidden = styleSource !== selectEl && styleSource.classList.contains('wbo-mobile-select-hidden');

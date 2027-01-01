@@ -13,7 +13,7 @@ const { getServerState, mutateServer, resetAndBoot, waitForCondition } = await l
 const world = '撤回测试书';
 const renamed = '撤回测试书改名';
 const toggle = '[data-weg-group-toggle="a"]';
-const undo = '[data-weg-footer-action="undo"]';
+const undo = '[data-weg-immediate-undo] [data-weg-footer-action="undo"]';
 
 async function openPanel(cdp) {
     await cdp.evalFn((worldName) => window.dispatchEvent(new CustomEvent('weg:open-panel', { detail: { worldName } })), world);
@@ -59,6 +59,7 @@ test('P1: an old undo finally cannot unlock a new switch after stop/start', asyn
             return Object.values(state.worldbooks['撤回测试书'].entries).every((entry) => entry.disable)
                 && document.querySelector('[data-weg-footer-action="undo"]:enabled');
         });
+        assert.equal(await cdp.evalFn(() => document.querySelector('[data-weg-stage-bar]').offsetHeight), 0);
         const before = (await getServerState(baseUrl)).worldbooks;
         await cdp.evalFn(() => {
             window.__undoRace = { arm: 'old', reads: {}, releases: {}, consumed: {}, writes: 0 };

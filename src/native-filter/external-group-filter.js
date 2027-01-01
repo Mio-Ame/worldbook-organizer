@@ -21,7 +21,7 @@ import {
     syncWorldbookPickerFont,
 } from './enhanced-theme.js';
 import { EDITOR_GLOBALS_GROUP_ID, _dropdownMemory, setDropdownGroupCollapsed } from './fold-state.js';
-import { isDrilldownDropdownGroupMode, matchesDrilldownGroup, readDrilldownView } from './drilldown-controller.js';
+import { isDrilldownDropdownGroupMode, markDropdownMode, matchesDrilldownGroup, readDrilldownView } from './drilldown-controller.js';
 import { bindControlTaps, createListScrollGuard } from './picker-controls.js';
 import {
     _latestClassification,
@@ -324,6 +324,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     let { gid: activeGid, groups } = getActiveExternalLabel(role, _latestClassification, _latestSettings);
     const followHost = _latestSettings.outsideDropdownFollowHostTheme !== false;
     const popover = document.createElement('div');
+    markDropdownMode(popover, 'external');
     popover.className = `wbo-modal wbo-mp-popover wbo-ext-group-popover ${detectMobilePickerThemeClass()}`;
     if (!followHost) applyThemeClass(popover);
     else popover.setAttribute('data-wbo-palette', getOutsideDropdownPalette());
@@ -431,6 +432,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
             if (_closeExtPopover === close) _closeExtPopover = null;
             releaseSurface();
         } finally {
+            delete popover.dataset.wboDropdownMode;
             popover.remove();
             if (hostDialog instanceof HTMLElement) clearSubModalHostMarker(hostDialog);
             trigger.classList.remove('is-open');

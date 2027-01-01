@@ -194,7 +194,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             const row = viewportWidth <= 767
                 ? list.querySelector('.wbo-replace-mobile-entry[data-entry-uid="attrs"]')
                 : list.querySelector('[data-replace-pane="left"] [data-entry-uid="attrs"]');
-                    const name = row.querySelector('.wbo-stitch-entry-name');
+                    const name = row.querySelector('.wbo-stitch-entry-name'), style = getComputedStyle(name);
             const badge = row.querySelector('.wbo-replace-pair-diff-badge');
                     const rect = el => el.getBoundingClientRect();
                     const center = el => (rect(el).top + rect(el).bottom) / 2;
@@ -212,7 +212,10 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             const titleBadge = list.querySelector('[data-difference-kind="title"] .wbo-replace-pair-diff-badge');
             themeResults.push({
                         centered: Math.abs(center(name) - center(badge)) < 1,
-                        truncated: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+                // WHY: Two-line titles clamp vertically.
+                        titleBox: [name.scrollHeight, name.clientHeight, parseFloat(style.lineHeight)],
+                        truncated: style.webkitLineClamp === '2' && style.overflow === 'hidden'
+                            && name.scrollWidth <= name.clientWidth + 1 && name.title === '标题很长'.repeat(40) && name.textContent === name.title,
                     gap: rect(second).top - rect(first).bottom,
                     gridColumns,
                     firstUid: first.querySelector('[data-replace-pane="left"] [data-entry-uid]')?.dataset.entryUid,
@@ -236,7 +239,9 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         assert.equal(geometry.themeResults.every(result => result.firstUid === 'body'), true);
         assert.equal(geometry.themeResults.every(result => result.oldName === '旧名：旧名称'), true);
         for (const result of geometry.themeResults) {
-            const { gridColumns, firstUid, oldName, ...visual } = result;
+            const { gridColumns, firstUid, oldName, titleBox, ...visual } = result;
+            const [full, shown, line] = titleBox;
+            assert.ok(full > shown && Math.abs(shown - 2 * line) <= 1, JSON.stringify({ viewport, titleBox }));
             assert.deepEqual(visual,
                 { centered: true, truncated: true, gap: 6, layers: 3, footer: true, badge: true,
                     statusTones: result.statusTones }, viewport.name);
@@ -327,15 +332,8 @@ test('replacement overview and shared entry detail preserve filtered navigation 
             newStripeGap: stripeGap(newRow, newEntry),
         };
     });
-    assert.deepEqual({
-        oldTitle: mobileUniqueLayout.oldTitle,
-        newTitle: mobileUniqueLayout.newTitle,
-        oldAction: mobileUniqueLayout.oldAction,
-        newAction: mobileUniqueLayout.newAction,
-        oldRedundantSide: mobileUniqueLayout.oldRedundantSide,
-        oldRedundantBadge: mobileUniqueLayout.oldRedundantBadge,
-        summaryRows: mobileUniqueLayout.summaryRows,
-    }, {
+    const { oldTitle, newTitle, oldAction, newAction, oldRedundantSide, oldRedundantBadge, summaryRows } = mobileUniqueLayout;
+    assert.deepEqual({ oldTitle, newTitle, oldAction, newAction, oldRedundantSide, oldRedundantBadge, summaryRows }, {
         oldTitle: '原卡附录', newTitle: '新增甲', oldAction: '→ 迁入新卡', newAction: '← 迁入旧卡',
         oldRedundantSide: false, oldRedundantBadge: false, summaryRows: 2,
     });
@@ -433,7 +431,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         const modal = document.querySelector('.wbo-replace-comparison');
         const root = modal.querySelector('[data-wbo-replace-diff]');
         const textarea = root.querySelector('[data-diff-field="left:content"]');
-        const focusbar = root.querySelector('[data-diff-mobile-focusbar]');
+        const focusbar = root.querySelector('[data-wbo-editor-footer]');
         return {
             offset: textarea.selectionStart,
             active: root.classList.contains('is-mobile-editor-focus'),
@@ -452,7 +450,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.ok(focusedEditor.scrollTop >= focus.initialScrollTop - 2
         && focusedEditor.scrollTop <= focus.initialScrollTop + 16, JSON.stringify({ focus, focusedEditor }));
     assert.equal(focusedEditor.active && focusedEditor.modalActive, true);
-    assert.match(focusedEditor.focusbar, /旧卡世界书.*标题.*保存草稿.*完成/);
+    assert.match(focusedEditor.focusbar, /字.*tokens.*旧卡世界书.*标题.*返回.*保存草稿/);
     assert.deepEqual({ toolbarHidden: focusedEditor.toolbarHidden, footerHidden: focusedEditor.footerHidden,
         headerHidden: focusedEditor.headerHidden, oppositeHidden: focusedEditor.oppositeHidden },
     { toolbarHidden: true, footerHidden: true, headerHidden: true, oppositeHidden: true });
@@ -481,12 +479,11 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     await cdp.clickSelector('[data-diff-backdrop="right"]');
     await waitForCondition(cdp, () => document.querySelector('[data-wbo-replace-diff]')?.classList.contains('is-mobile-editor-focus'));
     await cdp.send('Input.insertText', { text: '移动草稿' });
-    const dirtySaveButton = await cdp.evalFn(() => ({
-        enabled: !document.querySelector('[data-diff-mobile-save]').disabled,
-        selection: document.querySelector('[data-diff-field="right:content"]').selectionStart,
-        content: document.querySelector('[data-diff-field="right:content"]').value,
-    }));
-    assert.equal(dirtySaveButton.enabled, true, 'editing in focus mode enables its visible save action');
+    const back = '[data-wbo-replace-diff] [data-editor-back]';
+    assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-mobile-focusbar] [data-editor-save]').disabled), false);
+    await cdp.clickSelector(back);
+    await cdp.clickSelector('[data-diff-confirm-cancel]');
+    assert.equal(await cdp.evalFn(() => document.activeElement.value.includes('移动草稿') && !window.mobileDraftSaves.length), true);
     const latestSelection = await cdp.evalFn(() => {
         const textarea = document.querySelector('[data-diff-field="right:content"]');
         const start = Math.min(textarea.value.length - 2, Math.max(1, textarea.selectionStart + 7));
@@ -506,7 +503,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
         return { start: textarea.selectionStart, end: textarea.selectionEnd };
     }), { start: latestSelection.start, end: latestSelection.end }, 'viewport changes retain the latest manual selection');
     await cdp.evalFn(() => { window.mobileSavedTextareaBefore = document.querySelector('[data-diff-field="right:content"]'); });
-    await cdp.clickSelector('[data-diff-mobile-save]:enabled');
+    await cdp.clickSelector('[data-wbo-replace-diff] [data-editor-save]:enabled');
     await waitForCondition(cdp, () => window.mobileDraftSaves.length === 1);
     await waitForCondition(cdp, () => {
         const textarea = document.querySelector('[data-diff-field="right:content"]');
@@ -537,7 +534,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.ok(afterMobileSave.content.includes('移动草稿'));
     assert.equal((await getServerState(base)).metrics.worldEditCalls.length, 0);
     assert.equal((await cdp.evalFn(() => window.mobileDraftSaves[0].patch.content)).includes('移动草稿'), true);
-    await cdp.clickSelector('[data-diff-mobile-done]');
+    await cdp.clickSelector(back);
     assert.equal(await cdp.evalFn(() => !document.querySelector('.wbo-replace-comparison')?.classList.contains('is-mobile-editor-focus')), true);
     await cdp.clickSelector('[data-diff-close]');
     await waitForCondition(cdp, () => !document.querySelector('[data-wbo-replace-overview]')?.hidden);
@@ -546,13 +543,7 @@ test('replacement overview and shared entry detail preserve filtered navigation 
     assert.equal(await cdp.evalFn(() => document.querySelector('[data-diff-field="right:content"]').value.includes('移动草稿')), true,
         'saved draft remains when leaving and reopening the same comparison');
     await cdp.clickSelector('[data-diff-close]');
-    const afterDetailBack = await cdp.evalFn(() => ({
-        overviewHidden: document.querySelector('.wbo-replace-overview')?.hidden,
-        diffHidden: document.querySelector('[data-wbo-replace-diff]')?.hidden,
-        confirm: Boolean(document.querySelector('[data-diff-confirm]')),
-        closeText: document.querySelector('[data-diff-close]')?.textContent.trim(),
-    }));
-    assert.equal(afterDetailBack.overviewHidden, false, JSON.stringify(afterDetailBack));
+    assert.equal(await cdp.evalFn(() => document.querySelector('.wbo-replace-overview')?.hidden), false);
     await cdp.clickSelector('[data-replace-filter="newOnly"]');
     await cdp.clickSelector('.wbo-replace-mobile-entry[data-entry-uid="new-a"]');
     assert.equal((await readDetail()).page, '1/2');

@@ -475,12 +475,11 @@ function readableControlOutline(foreground, background, minimumContrast = 3) {
     const targets = [[0, 0, 0, 1], [255, 255, 255, 1]]
         .sort((a, b) => contrastRatio(b, background) - contrastRatio(a, background));
     const target = targets[0];
-    let low = 0;
-    let high = 1;
+    let low = 0, high = 1;
     for (let step = 0; step < 18; step++) {
         const amount = (low + high) / 2;
         const candidate = [...start.slice(0, 3).map((value, index) => value * (1 - amount) + target[index] * amount), 1];
-        if (contrastRatio(candidate, background) >= minimumContrast) high = amount;
+        if (contrastRatio(candidate.map(Math.round), background) >= minimumContrast) high = amount;
         else low = amount;
     }
     return cssRgb([...start.slice(0, 3).map((value, index) => value * (1 - high) + target[index] * high), 1]);
@@ -491,17 +490,19 @@ function uncheckedControlMaterial(list, probe, surface) {
     const row = probe !== list ? probe : visiblePaintProbe(list);
     const result = { before: false, after: false, control: false, color: null, detected: false };
     if (!row || row === list || !row.getClientRects().length) return result;
-    result.detected = true;
     const rowStyle = getComputedStyle(row);
-    const background = surface[3] < 1 ? composite(surface, panelColor(rowStyle)) : surface;
+    const base = surface[3] < 1 ? composite(surface, panelColor(rowStyle)) : surface;
+    const background = composite(colorChannels(rowStyle.backgroundColor || ''), base);
     const isSquare = (width, height) => Number.isFinite(width) && Number.isFinite(height)
         && width >= 8 && width <= 28 && height >= 8 && height <= 28
         && Math.abs(width - height) <= Math.max(2, Math.max(width, height) * .25);
-    const weakBorder = (style) => {
-        const width = parseFloat(style.borderTopWidth) || 0;
-        if (width < .5 || style.borderTopStyle === 'none' || style.borderTopStyle === 'hidden') return null;
-        const color = colorChannels(style.borderTopColor);
-        return readableControlOutline(color, background);
+    const weakBorder = (style, backing = background) => {
+        if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return null;
+        result.detected = true;
+        // WHY: borderless themes draw the entire unchecked box with a translucent fill.
+        const borderless = !(parseFloat(style.borderTopWidth) >= .5) || ['none', 'hidden'].includes(style.borderTopStyle);
+        const color = colorChannels((borderless ? style.backgroundColor : style.borderTopColor) || '');
+        return readableControlOutline(color, backing);
     };
     for (const pseudoName of ['::before', '::after']) {
         const style = getComputedStyle(row, pseudoName);
@@ -518,7 +519,9 @@ function uncheckedControlMaterial(list, probe, surface) {
         if (!control.getClientRects().length) continue;
         const rect = control.getBoundingClientRect();
         if (!isSquare(rect.width, rect.height)) continue;
-        const outline = weakBorder(getComputedStyle(control));
+        const owner = control.closest?.('[role="option"]');
+        const backing = owner && owner !== row ? composite(colorChannels(getComputedStyle(owner).backgroundColor), base) : background;
+        const outline = weakBorder(getComputedStyle(control), backing);
         if (!outline) continue;
         result.control = true;
         result.color ||= outline;
@@ -1044,7 +1047,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     let saved = null;
     let lastExternalPaintSignature = '';
     let lastCssomSignature = '';
-    let lastMaterialCacheKey = '';
+    let lastMaterialCacheKey = '', lastRefreshKey = '';
     let lastMaterialExtra = null;
     let lastUncheckedSurface = null;
     const externalFontSignature = () => fontSource?.isConnected
@@ -1082,7 +1085,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     let lastLockViewportHeight = 0;
     const refresh = ({ force = false } = {}) => {
         const cssomSig = cssomSheetSignature({ includeComputedRoot: false });
-        const fastKey = buildSurfaceRefreshCacheKey({
+        const fastKey = lastRefreshKey = buildSurfaceRefreshCacheKey({
             root,
             list,
             fontSource,
@@ -1532,18 +1535,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 setStyleIfChanged(root, '--wbo-dropdown-bg-lock-h', measuredLockHeight);
                 lastLockViewportHeight = measuredViewportHeight;
             }
-            if (uncheckedMaterial.detected) {
-                for (const [name, enabled] of [['before', uncheckedMaterial.before], ['after', uncheckedMaterial.after], ['control', uncheckedMaterial.control]]) {
-                    const attribute = `data-wbo-unchecked-${name}`;
-                    if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-                    else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
-                }
-                if (uncheckedMaterial.color) setStyleIfChanged(root, '--wbo-dropdown-control-outline', uncheckedMaterial.color);
-                else removeStyleIfPresent(root, '--wbo-dropdown-control-outline');
-                root._wboUncheckedDetected = true;
-            } else if (!root._wboUncheckedDetected) {
-                root._wboUncheckedDetected = false;
-            }
+            if (uncheckedMaterial.detected || !root._wboUncheckedDetected) applyUnchecked(uncheckedMaterial);
             root.dataset.wboSampledTone = finalSampledTone;
             setStyleIfChanged(root, '--wbo-dropdown-base', surface[3] < 1 ? cssRgba(surface) : cssRgb(surface));
             setStyleIfChanged(root, '--wbo-dropdown-shell-base', shellPaint[3] < 1 ? cssRgba(shellPaint) : cssRgb(shellPaint));
@@ -1657,19 +1649,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                     uncheckedSurface: lastUncheckedSurface,
                     listBackground,
                 };
-                const previous = getCachedDropdownMaterial(referenceSurface.cacheKey);
-                if (!fullSnapshot.uncheckedDetected && previous?.uncheckedDetected) {
-                    fullSnapshot.uncheckedDetected = true;
-                    for (const attribute of ['data-wbo-unchecked-before', 'data-wbo-unchecked-after', 'data-wbo-unchecked-control']) {
-                        if (Object.prototype.hasOwnProperty.call(previous.attributes || {}, attribute)) {
-                            fullSnapshot.attributes[attribute] = previous.attributes[attribute];
-                        }
-                    }
-                    if (previous.styles?.['--wbo-dropdown-control-outline']) {
-                        fullSnapshot.styles['--wbo-dropdown-control-outline'] = previous.styles['--wbo-dropdown-control-outline'];
-                    }
-                    fullSnapshot.uncheckedSurface = previous.uncheckedSurface || fullSnapshot.uncheckedSurface;
-                }
                 cacheDropdownMaterial(referenceSurface.cacheKey, fullSnapshot);
             }
             cacheSurfaceRefresh(fastKey, fullSnapshot);
@@ -1681,32 +1660,50 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             referenceSurface?.dispose?.();
         }
     };
-    const recheckUncheckedControls = () => {
-        if (!root.isConnected || root._wboUncheckedDetected) return false;
-        const material = uncheckedControlMaterial(list, visiblePaintProbe(list), lastUncheckedSurface || [0, 0, 0, 0]);
-        if (!material.detected) return false;
-        for (const [name, enabled] of [['before', material.before], ['after', material.after], ['control', material.control]]) {
-            const attribute = `data-wbo-unchecked-${name}`;
-            if (enabled && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
-            else if (!enabled && root.hasAttribute(attribute)) root.removeAttribute(attribute);
+    const checked = new Set();
+    const applyUnchecked = material => {
+        for (const name of ['before', 'after', 'control']) {
+            const attribute = 'data-wbo-unchecked-' + name;
+            if (material[name] && !root.hasAttribute(attribute)) root.setAttribute(attribute, '');
+            else if (!material[name] && root.hasAttribute(attribute)) root.removeAttribute(attribute);
         }
-        if (material.color) root.style.setProperty('--wbo-dropdown-control-outline', material.color);
-        else root.style.removeProperty('--wbo-dropdown-control-outline');
-        root._wboUncheckedDetected = true;
-        const surfaceMap = getSurfaceRefreshCacheMap();
-        if (surfaceMap) surfaceMap.clear();
-        if (lastMaterialCacheKey) {
-            cacheDropdownMaterial(lastMaterialCacheKey, captureDropdownMaterialSnapshot(root, {
+        const prop = '--wbo-dropdown-control-outline';
+        if (material.color) setStyleIfChanged(root, prop, material.color);
+        else removeStyleIfPresent(root, prop);
+        // Protected CSS targets both states. Keep its outline transparent on checked rows only.
+        const selected = material.color && root.matches?.('.select2-dropdown')
+            ? new Set(list.querySelectorAll('[aria-selected="true"], input[type="checkbox"]:checked, [role="checkbox"][aria-checked="true"]')) : new Set();
+        for (const el of checked) if (!selected.has(el)) { el.style.removeProperty(prop); checked.delete(el); }
+        for (const el of selected) if (!checked.has(el) && !el.style.getPropertyValue(prop)) {
+            el.style.setProperty(prop, 'transparent');
+            checked.add(el);
+        }
+        root._wboUncheckedDetected = material.detected;
+    };
+    const recheckUncheckedControls = () => {
+        if (!root.isConnected || disposed) return false;
+        const material = uncheckedControlMaterial(list, visiblePaintProbe(list), lastUncheckedSurface || [0, 0, 0, 0]);
+        applyUnchecked(material);
+        getSurfaceRefreshCacheMap()?.delete(lastRefreshKey);
+        if (lastMaterialCacheKey) cacheDropdownMaterial(lastMaterialCacheKey, captureDropdownMaterialSnapshot(root, {
                 materialReference: root._wboDropdownMaterialReference,
                 contrastReference: root._wboDropdownContrastReference,
                 ...(lastMaterialExtra || {}),
-                uncheckedDetected: true,
+                uncheckedDetected: material.detected,
                 uncheckedSurface: lastUncheckedSurface,
-            }));
-        }
-        return true;
+        }));
+        return material.detected;
     };
+    let uncheckedFrame = null, disposed = false;
     root._wboRecheckUncheckedControls = recheckUncheckedControls;
+    const scheduleUnchecked = root._wboScheduleUnchecked = () => {
+        if (disposed || uncheckedFrame !== null) return;
+        root._wboUncheckedDetected = false;
+        getSurfaceRefreshCacheMap()?.delete(lastRefreshKey);
+        if (lastMaterialCacheKey) dropdownMaterialCache.delete(lastMaterialCacheKey);
+        uncheckedFrame = requestAnimationFrame(() => { uncheckedFrame = null; recheckUncheckedControls(); });
+    };
+    list.addEventListener?.('change', scheduleUnchecked);
     if (!deferInitialRefresh) refresh();
     const rootPaintSignature = () => {
         let attributes = [];
@@ -1740,6 +1737,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
                 return;
             }
             refresh({ force: forceNow });
+            if (forceNow && root.matches?.('.select2-dropdown')) recheckUncheckedControls();
             // Theme changes can resize sticky heads without changing list children.
             list?._wboScheduleScrollAffordance?.();
         });
@@ -1782,7 +1780,6 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     }
     observer?.observe(root, { attributes: true });
     if (document.head) observer?.observe(document.head, { childList: true, attributes: true, attributeFilter: ['href', 'disabled', 'media'], subtree: true });
-    let disposed = false;
     const externalPaintTimer = observe && typeof reference === 'function' ? globalThis.setInterval(() => {
         if (disposed || !root.isConnected) {
             dispose();
@@ -1817,10 +1814,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         }
         observer?.disconnect();
         if (externalPaintTimer !== null) globalThis.clearInterval(externalPaintTimer);
-        if (refreshFrame !== null) {
-            globalThis.cancelAnimationFrame(refreshFrame);
-            refreshFrame = null;
-        }
+        if (refreshFrame !== null) globalThis.cancelAnimationFrame(refreshFrame);
         typographyCache.delete(root);
         if (list) typographyCache.delete(list);
         delete root._wboTypographyEpoch;
@@ -1830,6 +1824,11 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         root.style.removeProperty('--wbo-picker-font');
         root.removeAttribute('data-wbo-picker-font-follow');
         root.style.removeProperty('--wbo-dropdown-control-outline');
+        if (uncheckedFrame !== null) globalThis.cancelAnimationFrame?.(uncheckedFrame);
+        list.removeEventListener?.('change', scheduleUnchecked);
+        for (const el of checked) el.style.removeProperty('--wbo-dropdown-control-outline');
+        checked.clear();
+        delete root._wboScheduleUnchecked;
         delete root._wboRecheckUncheckedControls;
         delete root._wboUncheckedDetected;
         root.removeAttribute('data-wbo-unchecked-before');
