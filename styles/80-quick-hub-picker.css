@@ -833,15 +833,20 @@
 .wbo-mp-popover[data-wbo-editor-picker] .wbo-pill {
     height: 26px !important;
     padding: 0 9px !important;
-    border-radius: 999px !important;
+    border-radius: 6px !important;
     font-size: 12px !important;
     box-shadow: none !important;
+}
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pill.is-active,
+.wbo-mp-popover[data-wbo-editor-picker] .wbo-pill[aria-pressed="true"] {
+    border-color: color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 58%, transparent) !important;
+    background: color-mix(in srgb, var(--wbo-dropdown-ink, var(--wbo-fg)) 18%, transparent) !important;
 }
 .wbo-mp-popover[data-wbo-editor-picker] .wbo-pill-expand-btn {
     width: 26px !important;
     height: 26px !important;
     min-width: 26px !important;
-    border-radius: 999px !important;
+    border-radius: 6px !important;
     background: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 8%, transparent) !important;
     border-color: color-mix(in srgb, var(--wbo-dropdown-ink, currentColor) 18%, transparent) !important;
     color: var(--wbo-dropdown-ink, var(--wbo-fg-muted)) !important;

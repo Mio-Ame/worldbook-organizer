@@ -397,6 +397,23 @@ try {
         if (dimBar.scrollWidth > dimBar.clientWidth + 1) report.failures.push('diffview-dimensions-bar overflow: ' + dimBar.scrollWidth + '>' + dimBar.clientWidth);
         if (slotCs.flexShrink !== '0') report.failures.push('data-diff-syntax-slot flexShrink=' + slotCs.flexShrink);
 
+        // 6. Mobile editor picker .wbo-mp-popover neutral dark host surface & 6px pill alignment
+        const mp = document.createElement('div');
+        mp.className = 'wbo-modal wbo-mp-popover';
+        mp.setAttribute('data-wbo-palette', 'host');
+        mp.setAttribute('data-wbo-sampled-tone', 'dark');
+        mp.setAttribute('data-wbo-editor-picker', '1');
+        mp.innerHTML = '<button class="wbo-pill is-active" aria-pressed="true">全部</button><button class="wbo-pill-expand-btn">+</button>';
+        stage.appendChild(mp);
+        const mpBg = parseRgba(getComputedStyle(mp).backgroundColor);
+        if (!mpBg || mpBg[0] !== mpBg[1] || mpBg[1] !== mpBg[2]) {
+            report.failures.push('mp-popover dark host bg not neutral: ' + JSON.stringify(mpBg));
+        }
+        const pillRadius = getComputedStyle(mp.querySelector('.wbo-pill')).borderRadius;
+        const expandRadius = getComputedStyle(mp.querySelector('.wbo-pill-expand-btn')).borderRadius;
+        if (pillRadius !== '6px') report.failures.push('mp-popover .wbo-pill radius=' + pillRadius);
+        if (expandRadius !== '6px') report.failures.push('mp-popover .wbo-pill-expand-btn radius=' + expandRadius);
+
         report.extraChecks.totalSwitchChecks = report.switchChecks.length;
         return report;
     })()`);

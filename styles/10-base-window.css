@@ -1232,10 +1232,10 @@
 .wbo-mp-popover[data-wbo-palette="host"][data-wbo-sampled-tone="dark"] {
     --wbo-fg: var(--wbo-dropdown-shell-ink, #f5f5f7);
     --wbo-fg-muted: color-mix(in srgb, var(--wbo-fg) 68%, transparent);
-    --wbo-bg: var(--wbo-dropdown-shell-base, rgba(20, 22, 28, 0.72));
+    --wbo-bg: var(--wbo-dropdown-shell-base, rgba(18, 18, 18, 0.92));
     --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 8%, var(--wbo-bg));
-    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 10%, rgba(20, 22, 28, 0.45));
-    --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 16%, rgba(20, 22, 28, 0.58));
+    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
+    --wbo-surface-hover: color-mix(in srgb, var(--wbo-fg) 15%, transparent);
     --wbo-border: color-mix(in srgb, var(--wbo-fg) 22%, transparent);
     --wbo-border-strong: color-mix(in srgb, var(--wbo-fg) 38%, transparent);
 }
