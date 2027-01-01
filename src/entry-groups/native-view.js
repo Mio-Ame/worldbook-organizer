@@ -176,7 +176,8 @@ function makeGroupControls(parent, resolveGroup) {
         const groupId = resolveGroup();
         if (visibleBook && groupId && !toggle.disabled) void toggleNativeGroup(groupId);
     });
-    parent.append(button, count, toggle);
+    button.append(count);
+    parent.append(button, toggle);
 }
 
 function appendDisclosureButton(parent, resolveGroup) {
@@ -261,7 +262,8 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
     const toggle = parent.querySelector('.weg-native-group-switch');
     const groupId = parent.dataset.groupId;
     setAttributeIfChanged(parent, 'data-weg-group-state', enabled > 0 ? 'on' : 'off');
-    if (disclosure.lastElementChild.textContent !== name) disclosure.lastElementChild.textContent = name;
+    const title = disclosure.querySelector(':scope > span:not(.weg-native-group-count)');
+    if (title.textContent !== name) title.textContent = name;
     if (disclosure.disabled === canFold) disclosure.disabled = !canFold;
     if (canFold) setAttributeIfChanged(disclosure, 'aria-expanded', String(!collapsed));
     else disclosure.removeAttribute('aria-expanded');
@@ -637,7 +639,7 @@ function updateStickyGroup() {
     stickyFrame = 0;
     if (!stickyBar?.isConnected) return;
     const controls = stickyBar.querySelector('.weg-native-sticky-group');
-    if (!controls?.querySelector('.weg-native-group-disclosure > span')
+    if (!controls?.querySelector('.weg-native-group-disclosure > span:not(.weg-native-group-count)')
         || !controls.querySelector('[data-weg-native-group-toggle]') || !controls.querySelector('.weg-native-group-count')) {
         syncStickyBar(decoratedList);
         return;
@@ -671,8 +673,9 @@ function updateStickyGroup() {
     const sourceToggle = heading.querySelector('.weg-native-group-switch');
     const disclosure = controls.querySelector('.weg-native-group-disclosure');
     const toggle = controls.querySelector('.weg-native-group-switch');
-    const name = sourceDisclosure.lastElementChild.textContent;
-    if (disclosure.lastElementChild.textContent !== name) disclosure.lastElementChild.textContent = name;
+    const name = sourceDisclosure.querySelector(':scope > span:not(.weg-native-group-count)').textContent;
+    const title = disclosure.querySelector(':scope > span:not(.weg-native-group-count)');
+    if (title.textContent !== name) title.textContent = name;
     disclosure.disabled = sourceDisclosure.disabled;
     if (sourceDisclosure.disabled) disclosure.removeAttribute('aria-expanded');
     else setAttributeIfChanged(disclosure, 'aria-expanded', 'true');
@@ -689,9 +692,9 @@ function updateStickyGroup() {
 function syncStickyBar(list) {
     if (!list?.isConnected) return;
     const columns = ensureNativeTitleHeader(list);
-    if (!stickyBar?.isConnected || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > span')
+    if (!stickyBar?.isConnected || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > span:not(.weg-native-group-count)')
         || !stickyBar.querySelector('.weg-native-sticky-group > [data-weg-native-group-toggle]')
-        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-count')) {
+        || !stickyBar.querySelector('.weg-native-sticky-group > .weg-native-group-disclosure > .weg-native-group-count')) {
         stickyBar?.remove();
         stickyBar = document.createElement('div');
         stickyBar.className = 'weg-native-list-sticky';
@@ -904,16 +907,16 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (heading.dataset.groupId !== groupId) heading.dataset.groupId = groupId;
         if (derived) {
             heading.classList.add('weg-native-db-derived');
-            if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
+            if (!heading.querySelector(':scope > .weg-native-group-disclosure > span:not(.weg-native-group-count)')
                 || !heading.querySelector(':scope > .weg-native-db-readonly-badge')
                 || !heading.querySelector('.weg-native-group-disclosure > .weg-native-group-count')
                 || heading.querySelector(':scope > .weg-native-group-switch')) {
                 heading.replaceChildren();
                 makeDerivedGroupControls(heading, () => heading.dataset.groupId);
             }
-        } else if (!heading.querySelector(':scope > .weg-native-group-disclosure > span')
+        } else if (!heading.querySelector(':scope > .weg-native-group-disclosure > span:not(.weg-native-group-count)')
             || !heading.querySelector(':scope > [data-weg-native-group-toggle]')
-            || !heading.querySelector(':scope > .weg-native-group-count')) {
+            || !heading.querySelector('.weg-native-group-disclosure > .weg-native-group-count')) {
             heading.classList.remove('weg-native-db-derived');
             heading.classList.remove('is-readonly');
             delete heading.dataset.wegDerivedDb;

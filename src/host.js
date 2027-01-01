@@ -2076,7 +2076,8 @@ export async function writeWorldInfoDirect(worldName, data) {
     }
 }
 
-export async function fetchWorldInfoUncached(worldName, { signal, bypassInFlight = false } = {}) {
+export async function fetchWorldInfoUncached(worldName, { signal, bypassInFlight = false, strict = false } = {}) {
+    if (strict) bypassInFlight = true;
     const clean = String(worldName ?? '').trim();
     if (!clean) return null;
     if (!bypassInFlight && !signal && _inFlightWorldReads.has(clean)) {
@@ -2091,8 +2092,10 @@ export async function fetchWorldInfoUncached(worldName, { signal, bypassInFlight
                 signal,
             });
             if (res.ok) return await res.json();
+            if (strict && res.status !== 404) throw new Error('无法确认世界书是否存在');
             return null;
-        } catch {
+        } catch (error) {
+            if (strict) throw error;
             return null;
         }
     })();
@@ -2640,7 +2643,19 @@ export async function inspectCharacterWorldbookBinding(avatar) {
     if (!getCharactersInMemory().some((card) => card?.avatar === avatar)) return null;
     const card = await fetchFullCharacterOnDemand(avatar, { fresh: true });
     if (card?.avatar !== avatar || !card.data || card.shallow) return null;
-    return { avatar, name: card.name || card.data.name || charaFileName(avatar), primary: readPrimaryWorldbook(card) };
+    const key = charaFileName(avatar);
+    const lore = getCharLoreEntries().find(item => item?.name === key);
+    const cleanList = values => Array.isArray(values)
+        ? [...new Set(values.filter(value => typeof value === 'string').map(value => value.trim()).filter(Boolean))] : [];
+    const primary = readPrimaryWorldbook(card);
+    return {
+        avatar, name: card.name || card.data.name || key, primary,
+        extraBooks: cleanList(lore?.extraBooks ?? card.data.extensions?.extraBooks ?? card.data.extraBooks ?? card.extraBooks)
+            .filter(book => book !== primary),
+        description: String(card.data.description ?? card.description ?? '').trim(),
+        creatorNotes: String(card.data.creator_notes ?? card.creator_notes ?? card.creatorcomment ?? '').trim(),
+        tags: cleanList(card.data.tags ?? card.tags),
+    };
 }
 
 /**

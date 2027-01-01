@@ -66,7 +66,7 @@ test('classifies external imports and hides the imported section when empty', ()
 
     const rows = [entry('i1', '外部导入-角色A'), entry('s1', '总结条目: 周记')];
     const derived = deriveDatabaseSections(rows);
-    assert.deepEqual(derived.sections.map(({ id, name }) => [id, name]), [['db-summary', '数据库 · 纪要与总结'], ['db-imported', '数据库 · 外部导入']]);
+    assert.deepEqual(derived.sections.map(({ id, name }) => [id, name]), [['db-summary', '【数据库】纪要与总结'], ['db-imported', '【数据库】外部导入']]);
     assert.ok(derived.readOnlyUids.has('i1'));
     assert.equal(derived.classifiedCount, 2);
     assert.equal(deriveDatabaseSections([entry('s1', '总结条目: 周记')]).sections.some((s) => s.id === 'db-imported'), false);

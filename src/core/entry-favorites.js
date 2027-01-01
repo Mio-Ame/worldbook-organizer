@@ -2,8 +2,11 @@ import { normalizePresetRole } from './core-preset-role.js';
 
 export const FAVORITE_GROUP_ALL = '__all__';
 export const FAVORITE_GROUP_UNGROUPED = '__ungrouped__';
-export const FAVORITE_ENTRIES_STORE_WORLD_NAME = '世界书使用优化插件 · 收藏库条目';
-export const LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES = Object.freeze(['__wbo_favorites_store__']);
+export const FAVORITE_ENTRIES_STORE_WORLD_NAME = '【世界书使用优化插件】收藏库条目';
+export const LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES = Object.freeze([
+    '世界书使用优化插件 · 收藏库条目',
+    '__wbo_favorites_store__',
+]);
 
 const FAVORITES_STORE_NAME_SET = new Set([
     FAVORITE_ENTRIES_STORE_WORLD_NAME.toLowerCase(),
@@ -31,6 +34,7 @@ function isNonNegativeIntString(val) {
 
 export function extractFavoriteBodiesFromStorePayload(payload) {
     const byStoreUid = new Map();
+    const ownerByUid = new Map();
     const byFavId = new Map();
     const rawEntries = payload?.entries;
     const list = Array.isArray(rawEntries)
@@ -46,8 +50,9 @@ export function extractFavoriteBodiesFromStorePayload(payload) {
         if (uid) byStoreUid.set(uid, content);
         const favId = String(entry?.extensions?.wboFavoriteId ?? '').trim();
         if (favId) byFavId.set(favId, content);
+        if (favId && uid) ownerByUid.set(uid, favId);
     }
-    return { byStoreUid, byFavId };
+    return { byStoreUid, byFavId, ownerByUid };
 }
 
 export function resolveFavoriteBody(fav, bodyLookup = null) {
@@ -61,11 +66,11 @@ export function resolveFavoriteBody(fav, bodyLookup = null) {
         } else if (typeof bodyLookup === 'object') {
             const byUid = bodyLookup.byStoreUid;
             const byId = bodyLookup.byFavId;
-            if (byUid instanceof Map && storeUid && byUid.has(storeUid)) {
+            // WHY: stable material IDs survive UID reuse across imports and migrations.
+            if (byId instanceof Map && favId && byId.has(favId)) return String(byId.get(favId) ?? '');
+            const owner = bodyLookup.ownerByUid?.get(storeUid);
+            if (byUid instanceof Map && storeUid && byUid.has(storeUid) && (!owner || !favId || owner === favId)) {
                 return String(byUid.get(storeUid) ?? '');
-            }
-            if (byId instanceof Map && favId && byId.has(favId)) {
-                return String(byId.get(favId) ?? '');
             }
         }
     }
@@ -405,7 +410,7 @@ export function extractFavoriteEntriesForStitch(settings, groupFilter = FAVORITE
         .map((f) => ({
             uid: f.id,
             favoriteId: f.id,
-            ...(f.storeUid ? { storeUid: String(f.storeUid) } : {}),
+            ...(f.storeUid != null ? { storeUid: String(f.storeUid) } : {}),
             title: f.title || '(无标题)',
             content: resolveFavoriteBody(f, contentMap),
             disabled: Boolean(f.disabled),
@@ -422,4 +427,23 @@ export function extractFavoriteEntriesForStitch(settings, groupFilter = FAVORITE
             groupId: String(f.groupId ?? ''),
             isFavoriteItem: true,
         }));
+}
+
+// Copy only material fields. Source view pinning and favorites metadata never enter a target book.
+export function favoriteEntryFields(item) {
+    const raw = item?.rawEntry ?? item;
+    if (!raw || typeof raw !== 'object' || typeof (item.content ?? raw.content) !== 'string') return null;
+    return {
+        comment: String(item.title ?? raw.comment ?? raw.title ?? '').trim() || '(无标题)',
+        content: item.content ?? raw.content,
+        key: normalizeSnapshotKeywords(item.keys ?? raw.keys, raw.key),
+        keysecondary: normalizeSnapshotKeywords(raw.secondaryKeys, raw.keysecondary),
+        disable: Boolean(raw.disable ?? raw.disabled),
+        constant: Boolean(raw.constant),
+        selective: raw.selective ?? !raw.constant,
+        position: raw.position,
+        depth: raw.depth,
+        order: raw.order,
+        role: raw.role,
+    };
 }

@@ -274,3 +274,16 @@ test('fresh final binding summaries detect changed, cleared, and missing rebind 
         { avatar: 'first.png', expected: 'Keep A', actual: null, missing: true },
     ]);
 });
+
+test('inspect reads full binding details without mutating the shallow card or writing', async t => {
+    const { avatar, card, writes, character } = setup(t);
+    Object.assign(card.data, { description: ' 描述 ', creator_notes: ' 备注 ', tags: ['甲', '', '甲', '乙'] });
+    card.data.extensions.extraBooks = ['旧书', ' 附加 ', '附加'];
+    assert.deepEqual(await host.inspectCharacterWorldbookBinding(avatar), {
+        avatar, name: card.name, primary: '旧书', extraBooks: ['附加'],
+        description: '描述', creatorNotes: '备注', tags: ['甲', '乙'],
+    });
+    assert.equal(character.data, undefined);
+    assert.equal(await host.inspectCharacterWorldbookBinding('missing.png'), null);
+    assert.equal(writes.length, 0);
+});

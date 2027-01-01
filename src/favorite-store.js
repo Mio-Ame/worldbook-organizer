@@ -10,24 +10,27 @@
  *   NEVER removed until the store write succeeds AND read-back verification passes.
  */
 
-import { deleteWorldbooksFromHost, fetchWorldInfoUncached, saveSettings, writeWorldInfoDirect } from './host.js';
+import {
+    deleteWorldbooksFromHost, emitBridgeEvent, fetchWorldbookDirectoryNames, fetchWorldInfoUncached, getHostContext, saveSettings,
+    syncWorldInfoCacheIfPresent, withWorldbookWriteLock, writeWorldInfoDirect,
+} from './host.js';
 import {
     FAVORITE_ENTRIES_STORE_WORLD_NAME,
     LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES,
     buildFavoriteStorePayload,
     extractFavoriteBodiesFromStorePayload,
+    extractFavoriteEntriesForStitch,
+    favoriteEntryFields,
+    isInternalPluginWorldbook,
     hasInlineFavoriteContent,
     resolveFavoriteBody,
     stripInlineFavoriteContent,
     verifyFavoriteStoreReadback,
 } from './core/entry-favorites.js';
-import { exportConfigData, importConfigData, parseImportConfigPayload } from './core/entries.js';
+import { createNewRawWorldEntry, exportConfigData, importConfigData, parseImportConfigPayload } from './core/entries.js';
 
 let _loaded = false;
-/** @type {Map<string, string>} */
-let _bodiesByStoreUid = new Map();
-/** @type {Map<string, string>} */
-let _bodiesByFavId = new Map();
+let _lookup = extractFavoriteBodiesFromStorePayload(null);
 /** @type {Promise<any>} */
 let _lockChain = Promise.resolve();
 
@@ -38,16 +41,13 @@ function withFavoriteStoreLock(fn) {
 }
 
 function replaceMemoryLookup(payload) {
-    const extracted = extractFavoriteBodiesFromStorePayload(payload);
-    _bodiesByStoreUid = extracted.byStoreUid;
-    _bodiesByFavId = extracted.byFavId;
+    _lookup = extractFavoriteBodiesFromStorePayload(payload);
     _loaded = true;
     return getFavoriteBodyLookup();
 }
 
 export function clearFavoriteStoreMemoryCache() {
-    _bodiesByStoreUid = new Map();
-    _bodiesByFavId = new Map();
+    _lookup = extractFavoriteBodiesFromStorePayload(null);
     _loaded = false;
 }
 
@@ -56,78 +56,64 @@ export function isFavoriteStoreLoaded() {
 }
 
 export function getFavoriteBodyLookup() {
-    return {
-        byStoreUid: _bodiesByStoreUid,
-        byFavId: _bodiesByFavId,
-    };
+    return { ..._lookup };
 }
 
-async function migrateLegacyFavoriteStoreIfNeeded(legacyName, legacyPayload, { signal } = {}) {
-    if (!legacyPayload || typeof legacyPayload !== 'object') return legacyPayload;
-    const migratedPayload = { ...legacyPayload, name: FAVORITE_ENTRIES_STORE_WORLD_NAME };
-    try {
-        const writeRes = await writeWorldInfoDirect(FAVORITE_ENTRIES_STORE_WORLD_NAME, migratedPayload);
-        if (!writeRes?.ok) return legacyPayload;
-        const readback = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
-            bypassInFlight: true,
-            signal,
-        });
-        if (signal?.aborted || !readback || typeof readback !== 'object') return legacyPayload;
-        const legacyExtracted = extractFavoriteBodiesFromStorePayload(legacyPayload);
-        const newExtracted = extractFavoriteBodiesFromStorePayload(readback);
-        if (newExtracted.byStoreUid.size >= legacyExtracted.byStoreUid.size && newExtracted.byFavId.size >= legacyExtracted.byFavId.size) {
-                try { await deleteWorldbooksFromHost([legacyName], { deferRefresh: true }); } catch { /* keep legacy filtered if delete fails */ }
-            return readback;
-        }
-    } catch {
-        // Fall back to serving legacy payload in-memory without data loss.
-    }
-    return legacyPayload;
-}
-
-export async function loadFavoriteStoreOnDemand({ force = false, signal } = {}) {
-    if (_loaded && !force) {
-        return { ok: true, exists: true, lookup: getFavoriteBodyLookup() };
-    }
-    let payload = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
-        bypassInFlight: force,
-        signal,
+async function migrateLegacyFavoriteStoreIfNeeded(legacyName, legacyPayload, signal) {
+    const target = FAVORITE_ENTRIES_STORE_WORLD_NAME;
+    const migrated = { ...legacyPayload, name: target };
+    const result = await writeWorldInfoDirect(target, migrated);
+    if (!result.ok || signal?.aborted) return legacyPayload;
+    const readback = await fetchWorldInfoUncached(target, { bypassInFlight: true, signal });
+    // WHY: equal row counts can conceal changed IDs or bodies. Retain the original on any discrepancy.
+    if (signal?.aborted || JSON.stringify(readback) !== JSON.stringify(migrated)) return legacyPayload;
+    await deleteWorldbooksFromHost([legacyName], {
+        deferRefresh: true,
+        async beforeDelete() {
+            const live = await fetchWorldInfoUncached(legacyName, { bypassInFlight: true, signal });
+            if (signal?.aborted || JSON.stringify(live) !== JSON.stringify(legacyPayload)) {
+                throw new Error('旧收藏库已变更，跳过删除');
+            }
+        },
     });
-    if (signal?.aborted) {
-        return { ok: false, aborted: true, lookup: getFavoriteBodyLookup() };
-    }
-    if (!payload || typeof payload !== 'object') {
-        for (const legacyName of LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES) {
-            const legacyPayload = await fetchWorldInfoUncached(legacyName, {
-                bypassInFlight: force,
-                signal,
-            });
-            if (signal?.aborted) {
-                return { ok: false, aborted: true, lookup: getFavoriteBodyLookup() };
-            }
-            if (legacyPayload && typeof legacyPayload === 'object') {
-                payload = await migrateLegacyFavoriteStoreIfNeeded(legacyName, legacyPayload, { signal });
-                break;
-            }
+    return readback;
+}
+
+async function readFavoriteStore({ force = false, signal, forWrite = false } = {}) {
+    const failure = () => ({ ok: false, aborted: Boolean(signal?.aborted),
+        error: signal?.aborted ? '已取消读取' : '无法读取收藏库，已停止迁移', lookup: getFavoriteBodyLookup() });
+    if (signal?.aborted) return failure();
+    if (_loaded && !force && !forWrite) return { ok: true, exists: true, lookup: getFavoriteBodyLookup() };
+    try {
+        for (const name of [FAVORITE_ENTRIES_STORE_WORLD_NAME, ...LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES]) {
+            // Never treat an unavailable host as proof that the new store is missing.
+            const payload = await fetchWorldInfoUncached(name, { strict: true, signal });
+            if (signal?.aborted) return failure();
+            if (!payload) continue;
+            if (!payload.entries || typeof payload.entries !== 'object') return failure();
+            // Some hosts return a blank placeholder for a missing book.
+            if (!payload.name && !Object.keys(payload.entries).length) continue;
+            const store = name === FAVORITE_ENTRIES_STORE_WORLD_NAME ? payload
+                : await migrateLegacyFavoriteStoreIfNeeded(name, payload, signal);
+            if (signal?.aborted) return failure();
+            if (forWrite && store === payload && name !== FAVORITE_ENTRIES_STORE_WORLD_NAME) return failure();
+            return { ok: true, exists: true, lookup: replaceMemoryLookup(store), ...(forWrite ? { payload: store } : {}) };
         }
-    }
-    if (!payload || typeof payload !== 'object') {
-        _bodiesByStoreUid = new Map();
-        _bodiesByFavId = new Map();
-        _loaded = true;
-        return { ok: true, exists: false, lookup: getFavoriteBodyLookup() };
-    }
-    const lookup = replaceMemoryLookup(payload);
-    return { ok: true, exists: true, lookup };
+        return { ok: true, exists: false, lookup: replaceMemoryLookup({ entries: {} }) };
+    } catch { return failure(); }
+}
+
+export async function loadFavoriteStoreOnDemand(opts = {}) {
+    return withFavoriteStoreLock(() => readFavoriteStore(opts));
 }
 
 function hasLookupBody(fav, lookup) {
     if (!fav || !lookup) return false;
     const storeUid = fav.storeUid !== undefined && fav.storeUid !== null ? String(fav.storeUid).trim() : '';
     const favId = String(fav.id ?? '').trim();
-    if (lookup.byStoreUid instanceof Map && storeUid && lookup.byStoreUid.has(storeUid)) return true;
-    if (lookup.byFavId instanceof Map && favId && lookup.byFavId.has(favId)) return true;
-    return false;
+    if (favId && lookup.byFavId?.has(favId)) return true;
+    const owner = lookup.ownerByUid?.get(storeUid);
+    return Boolean(storeUid && lookup.byStoreUid?.has(storeUid) && (!owner || !favId || owner === favId));
 }
 
 function findUnresolvedExternalizedFavorites(favorites, { extraBodiesByFavId = null, existingPayload = null } = {}) {
@@ -162,7 +148,7 @@ function collectBodiesByFavId(favorites, { extraBodiesByFavId = null, existingPa
             bodiesByFavId.set(favId, String(extraBodiesByFavId[favId] ?? ''));
         } else if (typeof fav.content === 'string') {
             bodiesByFavId.set(favId, fav.content);
-        } else if (existingLookup) {
+        } else if (hasLookupBody(fav, existingLookup)) {
             bodiesByFavId.set(favId, resolveFavoriteBody(fav, existingLookup));
         } else {
             bodiesByFavId.set(favId, resolveFavoriteBody(fav, memLookup));
@@ -206,22 +192,15 @@ export async function ensureFavoriteStoreLoadedAndMigrated(
     { saveSettingsFn = saveSettings, forceReload = false, signal } = {},
 ) {
     return withFavoriteStoreLock(async () => {
-        const loadRes = await loadFavoriteStoreOnDemand({ force: forceReload, signal });
-        if (loadRes.aborted) {
-            return { ok: false, migrated: false, aborted: true, count: 0, lookup: getFavoriteBodyLookup() };
-        }
-        if (!hasInlineFavoriteContent(settings)) {
+        const inline = hasInlineFavoriteContent(settings);
+        const loadRes = await readFavoriteStore({ force: forceReload, signal, forWrite: inline });
+        if (!loadRes.ok) return { ...loadRes, migrated: false, count: 0 };
+        if (!inline) {
             return { ok: true, migrated: false, count: 0, lookup: getFavoriteBodyLookup() };
         }
         const favorites = Array.isArray(settings?.favoriteEntries) ? settings.favoriteEntries : [];
-        const freshPayload = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
-            bypassInFlight: true,
-            signal,
-        });
-        if (signal?.aborted) {
-            return { ok: false, migrated: false, aborted: true, count: 0, lookup: getFavoriteBodyLookup() };
-        }
-        if (!freshPayload && findUnresolvedExternalizedFavorites(favorites, { existingPayload: freshPayload }).length > 0) {
+        const freshPayload = loadRes.payload;
+        if (findUnresolvedExternalizedFavorites(favorites, { existingPayload: freshPayload }).length > 0) {
             return {
                 ok: false,
                 migrated: false,
@@ -263,17 +242,11 @@ export async function syncFavoriteStoreWithSettings(
 ) {
     return withFavoriteStoreLock(async () => {
         const favorites = Array.isArray(settings?.favoriteEntries) ? settings.favoriteEntries : [];
-        const existingPayload = await fetchWorldInfoUncached(FAVORITE_ENTRIES_STORE_WORLD_NAME, {
-            bypassInFlight: true,
-            signal,
-        });
-        if (signal?.aborted) {
-            return { ok: false, aborted: true, error: '已取消同步', lookup: getFavoriteBodyLookup() };
-        }
-        if (existingPayload && !_loaded) {
-            replaceMemoryLookup(existingPayload);
-        }
-        if (!existingPayload && findUnresolvedExternalizedFavorites(favorites, { extraBodiesByFavId, existingPayload }).length > 0) {
+        // WHY: the first action after upgrading may be a star toggle, before any library view loads.
+        const loaded = await readFavoriteStore({ forWrite: true, signal });
+        if (!loaded.ok) return loaded;
+        const existingPayload = loaded.payload;
+        if (findUnresolvedExternalizedFavorites(favorites, { extraBodiesByFavId, existingPayload }).length > 0) {
             return {
                 ok: false,
                 error: '无法读取现有收藏正文存储，已取消写入以防覆盖已有收藏',
@@ -363,5 +336,73 @@ export async function importConfigDataWithFavorites(
             stats: res.stats,
             migratedFavoritesCount: stripped,
         };
+    });
+}
+
+export async function listFavoriteLibraryEntries({ settings, force = false, signal } = {}) {
+    const failed = error => ({ ok: false, items: [], groups: [], error });
+    if (!settings || typeof settings !== 'object') return failed('缺少收藏索引');
+    const result = await ensureFavoriteStoreLoadedAndMigrated(settings, { forceReload: force, signal });
+    if (signal?.aborted || !result.ok) return failed(result.error || '已取消读取');
+    const groups = new Map([['', { id: '', name: '未分组', count: 0 }]]);
+    for (const group of settings.favoriteEntryGroups || []) {
+        if (group?.id) groups.set(group.id, { id: group.id, name: String(group.name || '未命名分组'), count: 0 });
+    }
+    const items = [];
+    for (const entry of extractFavoriteEntriesForStitch(settings, undefined, { contentMap: result.lookup })) {
+        const id = entry.favoriteId;
+        if (!hasLookupBody({ id, storeUid: entry.storeUid }, result.lookup)) return failed('收藏正文缺失，请刷新后重试');
+        const group = groups.get(entry.groupId) || groups.get('');
+        group.count++;
+        items.push({ id, groupId: group.id, title: entry.title, keys: entry.keys,
+            content: entry.content, rawEntry: favoriteEntryFields(entry) });
+    }
+    return { ok: true, groups: [...groups.values()], items };
+}
+
+export async function writeFavoriteEntriesToWorldbook({ entries, targetWorldbook } = {}) {
+    const name = String(targetWorldbook ?? '').trim();
+    const failed = error => ({ ok: false, addedCount: 0, targetWorldbook: name, error });
+    if (!name || isInternalPluginWorldbook(name)) return failed('请选择普通目标世界书');
+    if (!Array.isArray(entries) || !entries.length) return failed('请先选择收藏条目');
+    const fields = entries.map(favoriteEntryFields);
+    if (fields.some(item => !item)) return failed('条目缺少正文，已取消写入');
+    return withWorldbookWriteLock(name, async () => {
+        const book = await fetchWorldInfoUncached(name, { bypassInFlight: true });
+        if (!book?.entries || typeof book.entries !== 'object') return failed('无法读取目标世界书');
+        if (!book.name && !Object.keys(book.entries).length) {
+            // A missing book can also yield HTTP 200 with an empty entries object.
+            const names = await fetchWorldbookDirectoryNames();
+            if (!names?.includes(name)) return failed('目标世界书不存在或无法核实');
+        }
+        // Reserve object keys as well as embedded UIDs, including books imported with mismatched IDs.
+        const used = new Set();
+        let displayIndex = -1;
+        for (const [key, entry] of Object.entries(book.entries)) {
+            used.add(Number(key));
+            used.add(Number(entry?.uid));
+            const index = Number(entry?.displayIndex);
+            if (Number.isFinite(index)) displayIndex = Math.max(displayIndex, index);
+        }
+        let uid = 0;
+        for (const patch of fields) {
+            while (used.has(uid)) ++uid;
+            const entry = createNewRawWorldEntry({}, patch);
+            entry.uid = uid++;
+            entry.displayIndex = ++displayIndex;
+            if (Array.isArray(book.entries)) book.entries.push(entry);
+            else book.entries[entry.uid] = entry;
+        }
+        const result = await writeWorldInfoDirect(name, book);
+        if (!result.ok) return failed(result.error);
+        // A committed append must not be reported as retryable if an optional host listener fails.
+        try {
+            await syncWorldInfoCacheIfPresent(name, book);
+            const ctx = getHostContext();
+            const event = (ctx?.eventTypes || ctx?.event_types)?.WORLDINFO_UPDATED;
+            if (event) await ctx.eventSource?.emit?.(event, name, book);
+        } catch { /* best effort */ }
+        emitBridgeEvent('wbo:entries-updated', { worldName: name });
+        return { ok: true, addedCount: fields.length, targetWorldbook: name };
     });
 }

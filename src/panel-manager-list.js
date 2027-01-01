@@ -1290,7 +1290,8 @@ export function createManagerList(panel, {
         const hasCustomGroups = classification.customGroups.length > 0;
         const includeCharExplicitly = filterId === SPECIAL_GROUPS.CHARACTER || isAllView;
         const currentChatAvatar = getCurrentCharacterAvatar();
-        const currentCharBooks = isOverviewView && currentChatAvatar
+        // WHY: character sorting also applies in the single view, only the extra block belongs to overview.
+        const currentCharBooks = currentChatAvatar
             ? [...(classification.byName?.values?.() || [])].filter((book) =>
                 book?.charOwners?.some((owner) => owner.avatar === currentChatAvatar)
                 && (!q || matchesSearch(book, q, searchOpts)))
@@ -1410,10 +1411,9 @@ export function createManagerList(panel, {
                     id: SPECIAL_GROUPS.PINNED,
                     name: '★ 已收藏',
                     color: '#e09f3e',
-                    // WHY: The favorites pill keeps its fold control and saved state, just like its all-view block (R7).
-                    collapsed: Boolean(q) ? false : Boolean(settings.pinnedGroupCollapsed),
+                    collapsed: false,
                     isCustom: false,
-                    isSingleView: false,
+                    isSingleView: true,
                     isMovable: false,
                     books: pinnedList,
                 });
@@ -1469,7 +1469,7 @@ export function createManagerList(panel, {
                 }
                 if (sec.kind === 'character' && classification.charCount > 0) {
                     if (includeCharExplicitly) {
-                        pushSectionSpec(sec, { isSingleView: false, isMovable: false });
+                        pushSectionSpec(sec, { isSingleView: filterId === SPECIAL_GROUPS.CHARACTER, isMovable: false });
                     } else if (filterId === SPECIAL_GROUPS.DEFAULT && q) {
                         const matchedCharBooks = sec.books.filter((b) => matchesSearch(b, q, searchOpts));
                         if (matchedCharBooks.length > 0) {

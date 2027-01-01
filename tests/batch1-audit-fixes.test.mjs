@@ -23,7 +23,7 @@ test('A.3: panel-manager 原地折叠必须使用 syncChevronIcon 保留 fa-soli
     assert.ok(pm.includes("syncChevronIcon(chev, 'right', 'wbo-chevron')"), '必须调用 syncChevronIcon 保留完整类名');
 
     const pml = fs.readFileSync(path.join(ROOT, 'src/panel-manager-list.js'), 'utf8');
-    assert.ok(!pml.includes('isSingleView: filterId === SPECIAL_GROUPS.CHARACTER'), '角色世界书单组视图应保留折叠箭头');
+    assert.ok(pml.includes('isSingleView: filterId === SPECIAL_GROUPS.CHARACTER'), '角色书单组视图应隐藏折叠箭头');
 });
 
 test('A.4: summarizeExportResultRows 消除单本失败与全局错误重复记账，保证计数 100% 一致', () => {
@@ -73,7 +73,7 @@ test('A.4: exportWorldbooksSequentially 超限时标记 exceededLimit，传入 a
 });
 
 test('A.5: 收藏库世界书更名为中文语义名且向后兼容旧名 __wbo_favorites_store__', () => {
-    assert.equal(FAVORITE_ENTRIES_STORE_WORLD_NAME, '世界书使用优化插件 · 收藏库条目');
+    assert.equal(FAVORITE_ENTRIES_STORE_WORLD_NAME, '【世界书使用优化插件】收藏库条目');
     assert.ok(LEGACY_FAVORITE_ENTRIES_STORE_WORLD_NAMES.includes('__wbo_favorites_store__'));
     assert.equal(isFavoritesStoreBook('世界书使用优化插件 · 收藏库条目'), true);
     assert.equal(isFavoritesStoreBook('  __WBO_FAVORITES_STORE__  '), true);

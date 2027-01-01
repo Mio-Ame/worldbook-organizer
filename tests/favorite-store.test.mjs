@@ -25,6 +25,8 @@ import {
     extractActivatedWorldInfoRefs,
 } from '../src/core/token-inspector.js';
 import {
+    listFavoriteLibraryEntries,
+    writeFavoriteEntriesToWorldbook,
     clearFavoriteStoreMemoryCache,
     ensureFavoriteStoreLoadedAndMigrated,
     exportConfigDataWithFavorites,
@@ -73,6 +75,10 @@ function createMockWorldStoreHost(initialWorlds = {}, { writeFail = false, corru
             }
             worlds[body.name] = structuredClone(body.data);
             return { ok: true, json: async () => ({ ok: true }) };
+        }
+        if (path.includes('/api/worldinfo/delete')) {
+            delete worlds[body.name];
+            return { ok: true };
         }
         if (path.includes('/api/worldinfo/list')) {
             return {
@@ -563,4 +569,125 @@ test('stitchEntriesCrossTypeDirect hydrates externalized favorites on demand fro
     } finally {
         host.restore();
     }
+});
+
+const legacyStoreName = '世界书使用优化插件 · 收藏库条目';
+const legacyStore = {
+    entries: { 7: { uid: 7, disable: true, content: '首行\r\n尾行  ', extensions: { wboFavoriteId: 'id-7', custom: 42 } } },
+    custom: { retained: true },
+};
+function librarySettings() {
+    return {
+        favoriteEntryGroups: [{ id: 'g', name: '分组' }],
+        favoriteEntries: [{ id: 'id-7', storeUid: '7', title: '材料', keys: ['词'], groupId: 'g',
+            constant: false, secondaryKeys: ['次'], isPinned: true }],
+        pinnedBooks: ['source'],
+    };
+}
+
+for (const legacy of [legacyStoreName, '__wbo_favorites_store__']) {
+    test('migrate ' + legacy + ' losslessly and list material without pin state', async t => {
+        const host = createMockWorldStoreHost({ [legacy]: legacyStore });
+        t.after(host.restore);
+        const settings = librarySettings();
+        const before = structuredClone(settings);
+        const result = await listFavoriteLibraryEntries({ settings });
+        assert.equal(result.ok, true);
+        assert.equal(FAVORITE_ENTRIES_STORE_WORLD_NAME, '【世界书使用优化插件】收藏库条目');
+        assert.deepEqual(host.worlds[FAVORITE_ENTRIES_STORE_WORLD_NAME], { ...legacyStore, name: FAVORITE_ENTRIES_STORE_WORLD_NAME });
+        assert.equal(Object.hasOwn(host.worlds, legacy), false);
+        assert.equal(result.items[0].content, legacyStore.entries[7].content);
+        assert.deepEqual(result.groups, [{ id: '', name: '未分组', count: 0 }, { id: 'g', name: '分组', count: 1 }]);
+        assert.equal(Object.hasOwn(result.items[0].rawEntry, 'isPinned'), false);
+        assert.deepEqual(settings, before);
+        const reads = host.fetches.length;
+        await listFavoriteLibraryEntries({ settings });
+        assert.equal(host.fetches.length, reads);
+    });
+}
+
+test('a same-size corrupted readback never deletes the legacy book', async t => {
+    const host = createMockWorldStoreHost({ [legacyStoreName]: legacyStore });
+    t.after(host.restore);
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+        const res = await fetch(url, opts);
+        if (url.endsWith('/edit')) host.worlds[FAVORITE_ENTRIES_STORE_WORLD_NAME].entries[7].content = '损坏';
+        return res;
+    };
+    const result = await listFavoriteLibraryEntries({ settings: librarySettings() });
+    assert.deepEqual(host.worlds[legacyStoreName], legacyStore);
+    assert.equal(result.items[0].content, legacyStore.entries[7].content);
+    assert.equal(host.fetches.some(f => f.path.endsWith('/delete')), false);
+});
+
+test('library append serializes batches, reserves keys and UIDs, and retains existing metadata', async t => {
+    const target = { entries: { 0: { uid: 2, content: '原文', displayIndex: 9 } }, custom: { untouched: 1 } };
+    const host = createMockWorldStoreHost({ target, [FAVORITE_ENTRIES_STORE_WORLD_NAME]: legacyStore });
+    t.after(host.restore);
+    const settings = librarySettings();
+    const { items } = await listFavoriteLibraryEntries({ settings, force: true });
+    const append = entries => writeFavoriteEntriesToWorldbook({ entries, targetWorldbook: 'target' });
+    const results = await Promise.all([append([...items, ...items]), append(items)]);
+    assert.deepEqual(results.map(r => r.addedCount), [2, 1]);
+    const { entries, custom } = host.worlds.target;
+    assert.deepEqual(custom, target.custom);
+    assert.deepEqual(entries[0], target.entries[0]);
+    assert.deepEqual(Object.keys(entries), ['0', '1', '3', '4']);
+    assert.equal(entries[4].displayIndex, 12);
+    assert.equal(entries[1].content, legacyStore.entries[7].content);
+    assert.deepEqual(entries[1].key, ['词']);
+    assert.deepEqual(entries[1].keysecondary, ['次']);
+    assert.equal(entries[1].disable, false);
+    assert.equal(entries[1].comment, '材料');
+    assert.equal(host.fetches.filter(f => f.path.endsWith('/edit')).length, 2);
+});
+
+test('aborted, missing, malformed and internal targets fail without edits', async t => {
+    const host = createMockWorldStoreHost({});
+    t.after(host.restore);
+    const settings = librarySettings();
+    assert.equal((await listFavoriteLibraryEntries({ settings, signal: AbortSignal.abort() })).ok, false);
+    assert.equal((await listFavoriteLibraryEntries({ settings })).ok, false);
+    for (const name of [legacyStoreName, FAVORITE_ENTRIES_STORE_WORLD_NAME, 'missing', '__wbo_favorites_store__']) {
+        assert.equal((await writeFavoriteEntriesToWorldbook({ targetWorldbook: name, entries: [{ content: 'x' }] })).ok, false);
+    }
+    assert.equal((await writeFavoriteEntriesToWorldbook({ targetWorldbook: 'target', entries: [{}] })).ok, false);
+    assert.equal(host.fetches.some(f => f.path.endsWith('/edit')), false);
+});
+
+test('cold sync resolves legacy bodies before writing newly starred material', async t => {
+    const host = createMockWorldStoreHost({ [legacyStoreName]: legacyStore });
+    t.after(host.restore);
+    const settings = librarySettings();
+    settings.favoriteEntries.push({ id: 'next', title: '新材料', content: '新正文' });
+    const result = await syncFavoriteStoreWithSettings(settings, { saveSettingsFn() {} });
+    assert.equal(result.ok, true);
+    const { entries } = host.worlds[FAVORITE_ENTRIES_STORE_WORLD_NAME];
+    assert.equal(entries[7].content, legacyStore.entries[7].content);
+    assert.equal(Object.values(entries).some(e => e.content === '新正文'), true);
+    assert.equal(host.worlds[legacyStoreName], undefined);
+});
+
+test('an unnamed empty response is writable only for an existing directory entry', async t => {
+    const host = createMockWorldStoreHost({ empty: { entries: {} } });
+    t.after(host.restore);
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => url.endsWith('/get')
+        ? { ok: true, json: async () => ({ entries: {} }) } : fetch(url, opts);
+    const append = targetWorldbook => writeFavoriteEntriesToWorldbook({ targetWorldbook, entries: [{ content: 'x' }] });
+    assert.equal((await append('missing')).ok, false);
+    assert.equal((await append('empty')).ok, true);
+    assert.equal(host.worlds.empty.entries[0].content, 'x');
+    assert.equal(Object.hasOwn(host.worlds, 'missing'), false);
+});
+
+test('a stale store UID cannot substitute the body of another favorite', async t => {
+    const host = createMockWorldStoreHost({ [FAVORITE_ENTRIES_STORE_WORLD_NAME]: legacyStore });
+    t.after(host.restore);
+    const settings = librarySettings();
+    settings.favoriteEntries[0].id = 'different';
+    assert.equal((await listFavoriteLibraryEntries({ settings })).ok, false);
+    assert.equal((await syncFavoriteStoreWithSettings(settings)).ok, false);
+    assert.equal(host.fetches.some(f => f.path.endsWith('/edit')), false);
 });
