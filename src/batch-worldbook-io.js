@@ -1,3 +1,4 @@
+import { createWorldbookHTMLListRenderer } from './worldbook-picker-list.js';
 /** Serial batch worldbook import/export helpers for the manager. */
 import {
     _callbacks,
@@ -1213,6 +1214,7 @@ export async function openBatchWorldbookImportDialog(files, {
         ? UNSUPPORTED_ARCHIVE_MESSAGE
         : `共 ${readyCount} 本世界书${sourceSuffix}`;
     let running = false;
+    const importResultRenderer = createWorldbookHTMLListRenderer({ firstBatch: 40, batchSize: 48 });
     const createdBooks = [];
     const createdGroupIds = [];
     let overwrittenCount = 0;
@@ -1264,6 +1266,7 @@ export async function openBatchWorldbookImportDialog(files, {
             requestClose: () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); },
         },
         onCleanup: () => {
+            importResultRenderer.cancel();
             createdBooks.length = 0;
             createdGroupIds.length = 0;
             completedResults.length = 0;
@@ -1286,6 +1289,11 @@ export async function openBatchWorldbookImportDialog(files, {
     const details = modal.querySelector('[data-batch-import-details]');
     const detailsSummary = modal.querySelector('[data-batch-import-details-summary]');
     const resultsEl = modal.querySelector('[data-batch-import-results]');
+    const renderImportResults = rows => {
+        importResultRenderer.reset();
+        resultsEl.innerHTML = importResultRenderer.chunkHtml(rows, resultRowHtml);
+        importResultRenderer.mount(resultsEl, { isActive: () => overlay.isConnected });
+    };
     const syncClose = () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); };
     close?.addEventListener('click', syncClose);
     repickBtn?.addEventListener('click', () => {
@@ -1354,9 +1362,7 @@ export async function openBatchWorldbookImportDialog(files, {
             }
             progress.textContent = `已撤销：${summaryParts.join('，')}`;
             if (undoRes.failed.length > 0) {
-                resultsEl.innerHTML = undoRes.failed
-                    .map((item) => resultRowHtml({ filename: item.name, status: 'failed', reason: item.error }))
-                    .join('');
+                renderImportResults(undoRes.failed.map(item => ({ filename: item.name, status: 'failed', reason: item.error })));
                 if (details) {
                     details.hidden = false;
                     details.open = true;
@@ -1514,7 +1520,7 @@ export async function openBatchWorldbookImportDialog(files, {
                 }
             }
             progress.textContent = `完成：成功 ${summary.success} 本（重命名 ${summary.renamed}），跳过 ${summary.skipped} 本，失败 ${summary.failed} 本`;
-            resultsEl.innerHTML = results.map(resultRowHtml).join('');
+            renderImportResults(results);
             if (details) {
                 details.hidden = !results.length;
                 details.open = Boolean(summary.failed > 0 || summary.skipped > 0);
@@ -1535,7 +1541,7 @@ export async function openBatchWorldbookImportDialog(files, {
                 ? `导入结果：成功 ${completedSummary.success} 本（重命名 ${completedSummary.renamed}），跳过 ${completedSummary.skipped} 本，失败 ${completedSummary.failed} 本；列表刷新或设置保存失败：${String(error?.message || error)}`
                 : `批量导入失败：${String(error?.message || error)}`;
             if (completedResults.length > 0) {
-                resultsEl.innerHTML = completedResults.map(resultRowHtml).join('');
+                renderImportResults(completedResults);
                 if (details) { details.hidden = false; details.open = true; }
                 if (detailsSummary) detailsSummary.textContent = `查看 ${completedResults.length} 条导入明细`;
             }
@@ -1729,6 +1735,7 @@ export async function exportBatchWorldbooks(bookNames, {
     let exporting = false;
     let sharing = false;
     let closed = false;
+    const exportResultRenderer = createWorldbookHTMLListRenderer({ firstBatch: 40, batchSize: 48 });
     let session = null;
     let activeVolumes = [];
     const defaultMode = lowMemory && initialNames.length > 30 ? 'safe' : 'single';
@@ -1836,6 +1843,7 @@ export async function exportBatchWorldbooks(bookNames, {
     `, {
         small: true, autoHeight: true, stack: true, windowClass: 'wbo-batch-io-modal',
         onCleanup: () => {
+            exportResultRenderer.cancel();
             closed = true;
             activeVolumes = [];
             session?.dispose();
@@ -1959,6 +1967,7 @@ export async function exportBatchWorldbooks(bookNames, {
         volumesEl.innerHTML = '';
         volumesEl.hidden = true;
         details.hidden = true;
+        exportResultRenderer.cancel();
         list.innerHTML = '';
         const activeNames = getActiveNames();
         const isMultiExport = activeNames.length >= 2;
@@ -2036,7 +2045,9 @@ export async function exportBatchWorldbooks(bookNames, {
                     </div>`).join('');
                 if (!multiple) triggerBlobDownload(activeVolumes[0].blob, activeVolumes[0].filename);
             }
-            list.innerHTML = resultSummary.rows.map(resultRowHtml).join('');
+            exportResultRenderer.reset();
+            list.innerHTML = exportResultRenderer.chunkHtml(resultSummary.rows, resultRowHtml);
+            exportResultRenderer.mount(list, { isActive: () => !closed && overlay.isConnected });
             details.hidden = !resultSummary.rows.length;
             details.open = Boolean(resultSummary.failedCount > 0 || result.error);
             summary.textContent = resultSummary.summaryText;

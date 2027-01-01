@@ -1,3 +1,4 @@
+import { createWorldbookHTMLListRenderer, createWorldbookListQueue, createListAnchor } from './worldbook-picker-list.js';
 /**
  * On-demand Worldbook Token Inspector modal.
  *
@@ -310,8 +311,15 @@ export function openTokenInspectorModal(opts = {}) {
         </div>
     `;
 
+    const tokenBookRenderer = createWorldbookHTMLListRenderer({ firstBatch: 32, batchSize: 48 });
+    const tokenRowQueue = createWorldbookListQueue({ batchSize: 48 });
+    const visibleEntryRows = new Map();
+    const tokenAnchor = createListAnchor({ rowAttribute: 'data-tok-book-card', headerAttribute: 'data-tok-book-card', escapeId: value => globalThis.CSS?.escape ? globalThis.CSS.escape(String(value)) : String(value).replaceAll('\\','\\\\').replaceAll('"','\\"') });
     const cleanup = () => {
         disposed = true;
+        tokenBookRenderer.cancel();
+        tokenRowQueue.cancelAll();
+        visibleEntryRows.clear();
         state.loadSeq += 1;
         abortInFlight();
         abortAllPreviews();
@@ -851,8 +859,36 @@ export function openTokenInspectorModal(opts = {}) {
         `;
     };
 
+    const mountTokenBookRows = (card, initial = 24) => {
+        const bookName = card?.getAttribute('data-tok-book-card');
+        const data = visibleEntryRows.get(bookName);
+        const body = card?.querySelector('.wbo-tok-book-body');
+        if (!body || !data || !state.expandedBooks.has(bookName) || body.dataset.tokRowsMounted === '1') return;
+        const { book, summary, entries } = data;
+        body.dataset.tokRowsMounted = '1';
+        if (!entries.length) {
+            body.innerHTML = `<div class="wbo-tok-book-empty">${book.error ? esc(book.error) : (state.showDisabled ? '本册暂无符合条件的条目' : '本册暂无已启用条目')}</div>`;
+            return;
+        }
+        const rowHtml = entry => renderEntryRowHtml(book, entry, summary.enabledTokens);
+        const start = Math.min(initial, entries.length);
+        body.innerHTML = entries.slice(0, start).map(rowHtml).join('');
+        tokenRowQueue.enqueue(body, entries.slice(start), {
+            isActive: () => !disposed && body.isConnected && !body.hidden && visibleEntryRows.get(bookName) === data,
+            append(rows) {
+                const anchor = tokenAnchor.capture(scrollEl);
+                body.insertAdjacentHTML('beforeend', rows.map(rowHtml).join(''));
+                tokenAnchor.restore(scrollEl, anchor);
+            },
+        });
+    };
+
     const renderList = ({ preserveScroll = true } = {}) => {
         if (!listEl) return;
+        tokenBookRenderer.reset();
+        tokenRowQueue.cancelAll();
+        visibleEntryRows.clear();
+        const anchor = preserveScroll ? tokenAnchor.capture(scrollEl) : null;
         const savedScroll = preserveScroll && scrollEl ? scrollEl.scrollTop : 0;
 
         if (state.loading && state.books.length === 0) {
@@ -893,14 +929,13 @@ export function openTokenInspectorModal(opts = {}) {
 
         const globalTotal = Math.max(1, summarizeAllBooks(state.books, { mode: state.mode }).totalTokens);
 
-        listEl.innerHTML = filtered.map(({ book, summary, entries }) => {
+        for (const item of filtered) visibleEntryRows.set(item.book.name, item);
+        listEl.innerHTML = tokenBookRenderer.chunkHtml(filtered, ({ book, summary, entries }) => {
             const expanded = state.expandedBooks.has(book.name);
             const inactive = state.mode !== 'last-hit' && book.mountedActive === false;
             const sharePct = inactive ? 0 : pct(summary.enabledTokens, globalTotal);
             const displayTitle = book.displayTitle || book.name;
-            const entriesHtml = entries.length > 0
-                ? entries.map((e) => renderEntryRowHtml(book, e, summary.enabledTokens)).join('')
-                : `<div class="wbo-tok-book-empty">${book.error ? esc(book.error) : (state.showDisabled ? '本册暂无符合条件的条目' : '本册暂无已启用条目')}</div>`;
+
             return `
                 <section class="wbo-tok-book-card${expanded ? ' is-expanded' : ''}${inactive ? ' is-inactive' : ''}" data-tok-book-card="${esc(book.name)}">
                     <div class="wbo-tok-book-head">
@@ -924,15 +959,30 @@ export function openTokenInspectorModal(opts = {}) {
                         <div class="wbo-tok-book-share-fill" data-tok-book-share="${esc(book.name)}" style="width:${sharePct.toFixed(2)}%"></div>
                     </div>
                     <div class="wbo-tok-book-body"${expanded ? '' : ' hidden'}>
-                        ${entriesHtml}
                     </div>
                 </section>
             `;
-        }).join('');
-
+        });
+        let firstBudget = 32;
+        const mountVisible = () => {
+            for (const card of listEl.querySelectorAll('[data-tok-book-card].is-expanded')) {
+                const body = card.querySelector('.wbo-tok-book-body');
+                if (body?.dataset.tokRowsMounted === '1') continue;
+                const initial = Math.min(24, firstBudget);
+                const count = visibleEntryRows.get(card.getAttribute('data-tok-book-card'))?.entries?.length || 0;
+                mountTokenBookRows(card, initial);
+                firstBudget = Math.max(0, firstBudget - count);
+            }
+        };
+        mountVisible();
+        tokenBookRenderer.mount(listEl, {
+            isActive: () => !disposed && listEl.isConnected,
+            onBatch: mountVisible,
+        });
         syncExpandAllBtn();
         if (preserveScroll && scrollEl) {
             scrollEl.scrollTop = savedScroll;
+            tokenAnchor.restore(scrollEl, anchor);
         }
     };
 
@@ -1582,7 +1632,15 @@ export function openTokenInspectorModal(opts = {}) {
             const body = card?.querySelector('.wbo-tok-book-body');
             const chev = expandBtn.querySelector('.wbo-tok-chev');
             if (card) card.classList.toggle('is-expanded', willExpand);
-            if (body instanceof HTMLElement) body.hidden = !willExpand;
+            if (body instanceof HTMLElement) {
+                body.hidden = !willExpand;
+                if (willExpand) mountTokenBookRows(card);
+                else {
+                    tokenRowQueue.cancel(body);
+                    body.replaceChildren();
+                    delete body.dataset.tokRowsMounted;
+                }
+            }
             expandBtn.setAttribute('aria-expanded', String(willExpand));
             if (chev) chev.innerHTML = wboIcon(willExpand ? 'chevron-down' : 'chevron-right', 14);
             syncExpandAllBtn();

@@ -25,7 +25,6 @@ let nativeThemeObserver = null;
 let nativeThemeFrame = 0;
 let wakeAuditFrame = 0;
 let wakeScrollTimer = 0;
-let dormantClassObserver = null;
 let groupMarkers = [];
 const groupHeadings = new Map();
 const groupVisibleRows = new Map();
@@ -773,16 +772,16 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         list.addEventListener('pointermove', moveGroupDrag);
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(type, finishGroupDrag);
         if (typeof MutationObserver === 'function') {
-            nativeThemeObserver = new MutationObserver(scheduleNativeThemeSync);
-            nativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
-            dormantClassObserver = new MutationObserver(handleDormantClassMutations);
+            nativeThemeObserver = new MutationObserver(records => {
+                if (records.some(record => record.target === document.documentElement)) scheduleNativeThemeSync();
+                handleDormantClassMutations(records.filter(record => record.target !== document.documentElement));
+            });
         }
     }
-    if (dormantClassObserver) {
-        dormantClassObserver.disconnect();
-        for (const row of rows) {
-            dormantClassObserver.observe(row, { attributes: true, attributeFilter: ['class'] });
-        }
+    if (nativeThemeObserver) {
+        nativeThemeObserver.disconnect();
+        nativeThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+        for (const row of rows) nativeThemeObserver.observe(row, { attributes: true, attributeFilter: ['class'] });
     }
     // Measure columns after row order and visibility settle, once per sync.
     syncNativeEntryGroupsTheme(themeSettings || {}, { updateLayout: false });
@@ -1005,8 +1004,6 @@ function clearNativeGroupRows() {
         clearTimeout(wakeScrollTimer);
         wakeScrollTimer = 0;
     }
-    dormantClassObserver?.disconnect();
-    dormantClassObserver = null;
     for (const row of decoratedList.querySelectorAll(`.world_entry[${FORCE_AWAKE_ATTR}]`)) {
         row.removeAttribute(FORCE_AWAKE_ATTR);
     }

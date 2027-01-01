@@ -1106,14 +1106,14 @@ test('global dropdown keeps exactly one empty favorites hint after repeated layo
 
         const emptyHints = () => [...resultsList.children]
             .filter((node) => node.textContent.trim() === '暂无其他收藏世界书');
-        const layoutObserver = () => dom.observerInstances.find((observer) => observer.target === resultsList
-            && observer.options?.childList && observer.options?.subtree !== true);
+        const layoutObserver = () => dom.observerInstances.find((observer) => (observer.target === resultsList || observer.target === dropdownEl)
+            && observer.options?.childList);
         assert.ok(layoutObserver(), 'global list observer registered');
         assert.match(resultsList.textContent, /已收藏 \(0\)/);
         assert.equal(emptyHints().length, 1);
 
-        layoutObserver().cb();
-        layoutObserver().cb();
+        layoutObserver().cb([{target:resultsList,type:'childList',addedNodes:[],removedNodes:[]}]);
+        layoutObserver().cb([{target:resultsList,type:'childList',addedNodes:[],removedNodes:[]}]);
         assert.equal(emptyHints().length, 1, 'repeated layouts must not stack stale empty hints');
         const head = [...resultsList.querySelectorAll('li.wbo-global-group-head')]
             .find((node) => node.textContent.includes('已收藏 (0)'));
@@ -1129,7 +1129,7 @@ test('global dropdown keeps exactly one empty favorites hint after repeated layo
         pillButton(SPECIAL_GROUPS.PINNED).click();
         assert.equal(emptyHints().length, 1);
         pillButton(SPECIAL_GROUPS.ALL).click();
-        layoutObserver().cb();
+        layoutObserver().cb([{target:resultsList,type:'childList',addedNodes:[],removedNodes:[]}]);
         const finalHints = emptyHints();
         assert.equal(finalHints.length, 1, 'returning from the favorites pill keeps one empty hint');
         const finalHead = [...resultsList.querySelectorAll('li.wbo-global-group-head')]

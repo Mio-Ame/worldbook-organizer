@@ -1311,7 +1311,11 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         pillRestoreTask(scrollBox, barTapAbort.signal)(restoreBarScroll);
     };
 
-    const observer = new MutationObserver(records => {
+    let checkStructure = null;
+    const observer = new MutationObserver(allRecords => {
+        checkStructure?.();
+        const records = allRecords.filter(record => record.target === resultsList && record.type === 'childList');
+        if (!records.length) return;
         if (ownFoldMutationDepth > 0) {
             observer.takeRecords();
             return;
@@ -1392,15 +1396,15 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     // C1 rebuiltAfterOpen: third-party scripts sometimes replace the dropdown's children right
     // after opening. Re-mount our bar once; never rebuild the host rows.
     let structureRebuilt = false;
-    const structureObserver = (externalGroupMode || drilldownMode) ? null : new MutationObserver(() => {
+    checkStructure = (externalGroupMode || drilldownMode) ? null : () => {
         if (structureRebuilt || !dropdownEl.isConnected) return;
         const currentBar = dropdownEl.querySelector('.wbo-global-dd-bar');
         if (currentBar && currentBar.parentElement?.closest('.select2-dropdown') === dropdownEl) return;
         structureRebuilt = true;
         renderBar();
         recordDropdownSnapshot(globalSel, 'open', { rebuilt: true });
-    });
-    structureObserver?.observe(dropdownEl, { childList: true, subtree: true });
+    };
+    if (checkStructure) observer.observe(dropdownEl, { childList: true, subtree: true });
 
     // While this dropdown is open, a click inside the drawer (创建/删除/其它控件) makes the host's
     // unpinned-drawer closer fire and the whole drawer disappears — the first time only. Put the
@@ -1483,7 +1487,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             else clearTimeout(foldDiagnosticFrame);
             foldDiagnosticFrame = null;
         }
-        structureObserver?.disconnect();
+        checkStructure = null;
         unbindPin();
         dropdownEl.removeEventListener('click', onResultsOptionClick, true);
         unbindFold();

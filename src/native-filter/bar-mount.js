@@ -1768,19 +1768,37 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             && rootPaintSignature() !== lastRootPaintSignature;
         if (rootPaintChanged) lastRootPaintSignature = rootPaintSignature();
         const headPaintChanged = records.some((record) => headContains(record.target) && mutationTouchesStyleOrLink(record));
-        const externalPaintChanged = records.some((record) => record.target !== root && !headContains(record.target));
+        const externalPaintChanged = records.some((record) => record.type === 'attributes' && record.target !== root && !headContains(record.target));
         if (headPaintChanged) {
             markCssomSignatureDirty();
             clearDropdownMaterialCache();
         }
         if (rootPaintChanged || headPaintChanged || externalPaintChanged) scheduleRefresh({ force: true });
+        if (headPaintChanged || externalPaintChanged) armExternalPaintProbe();
     }) : null;
     for (const node of [document.documentElement, document.body]) {
         if (node !== root && node !== list) observer?.observe(node, { attributes: true, attributeFilter: ['class', 'style'] });
     }
+    const surfaceParent = root.parentElement;
+    if (surfaceParent && surfaceParent !== root && surfaceParent !== document.head) {
+        if (surfaceParent === document.body || surfaceParent === document.documentElement) observer?.observe(surfaceParent, { attributes: true, attributeFilter: ['class', 'style'], childList: true });
+        else observer?.observe(surfaceParent, { childList: true });
+    }
     observer?.observe(root, { attributes: true });
     if (document.head) observer?.observe(document.head, { childList: true, attributes: true, attributeFilter: ['href', 'disabled', 'media'], subtree: true });
-    const externalPaintTimer = observe && typeof reference === 'function' ? globalThis.setInterval(() => {
+    const externalProbeEnabled = observe && typeof reference === 'function';
+    let externalProbeTimer = null, externalProbeGeneration = 0;
+    const externalProbeDelays = [0, 350, 1500, 5000];
+    const stopExternalProbe = () => {
+        externalProbeGeneration++;
+        if (externalProbeTimer !== null) globalThis.clearTimeout(externalProbeTimer);
+        externalProbeTimer = null;
+    };
+    const canProbe = () => !disposed && root.isConnected && !document.hidden
+        && (!document.visibilityState || document.visibilityState === 'visible')
+        && !root.hidden && root.style?.display !== 'none'
+        && (!root.dataset?.wboPalette || root.dataset.wboPalette === 'host');
+    const checkExternalPaint = () => {
         if (disposed || !root.isConnected) {
             dispose();
             return;
@@ -1804,7 +1822,38 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             lastExternalPaintSignature = next;
             scheduleRefresh({ force: true });
         }
-    }, 15000) : null;
+    };
+    // CSSOM edits can bypass DOM mutation records. Sample a bounded number
+    // of times after real paint/focus/open events; never poll indefinitely.
+    function armExternalPaintProbe() {
+        if (!externalProbeEnabled) return;
+        stopExternalProbe();
+        if (!root.isConnected) { dispose(); return; }
+        if (!canProbe()) return;
+        const generation = externalProbeGeneration;
+        let index = 0;
+        const next = () => {
+            if (generation !== externalProbeGeneration || !canProbe()) return;
+            if (index >= externalProbeDelays.length) return;
+            externalProbeTimer = globalThis.setTimeout(() => {
+                externalProbeTimer = null;
+                if (generation !== externalProbeGeneration) return;
+                if (!root.isConnected) { dispose(); return; }
+                if (!canProbe()) return;
+                checkExternalPaint();
+                next();
+            }, externalProbeDelays[index++]);
+        };
+        next();
+    }
+    const onProbeVisibility = () => { if (document.hidden) stopExternalProbe(); else armExternalPaintProbe(); };
+    if (externalProbeEnabled) {
+        document.addEventListener?.('visibilitychange', onProbeVisibility);
+        document.addEventListener?.('focusin', armExternalPaintProbe, { passive: true });
+        globalThis.addEventListener?.('focus', armExternalPaintProbe, { passive: true });
+        globalThis.addEventListener?.('pageshow', armExternalPaintProbe, { passive: true });
+        document.head?.addEventListener?.('load', armExternalPaintProbe, true);
+    }
     const dispose = () => {
         if (disposed) return;
         disposed = true;
@@ -1813,7 +1862,14 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             dropdownSurfaceDisposers.delete(root);
         }
         observer?.disconnect();
-        if (externalPaintTimer !== null) globalThis.clearInterval(externalPaintTimer);
+        stopExternalProbe();
+        if (externalProbeEnabled) {
+            document.removeEventListener?.('visibilitychange', onProbeVisibility);
+            document.removeEventListener?.('focusin', armExternalPaintProbe);
+            globalThis.removeEventListener?.('focus', armExternalPaintProbe);
+            globalThis.removeEventListener?.('pageshow', armExternalPaintProbe);
+            document.head?.removeEventListener?.('load', armExternalPaintProbe, true);
+        }
         if (refreshFrame !== null) globalThis.cancelAnimationFrame(refreshFrame);
         typographyCache.delete(root);
         if (list) typographyCache.delete(list);
@@ -1884,7 +1940,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         delete root._wboDropdownShellImage;
         delete root.dataset.wboSampledTone;
     };
-    dispose.refresh = (opts) => refresh(opts);
+    dispose.refresh = (opts) => { refresh(opts); armExternalPaintProbe(); };
+    if (externalProbeEnabled) armExternalPaintProbe();
     // WHY: observe:false surfaces (quick hub, host-backed modals) have no observer/timer to
     // self-clean; tracking their DOM closures here would retain detached trees until teardown.
     if (observe) activeDropdownSurfaces.add(dispose);

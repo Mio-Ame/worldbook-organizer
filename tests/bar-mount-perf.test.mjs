@@ -194,16 +194,18 @@ test('head observer ignores title and metadata mutations but refreshes for style
     dispose();
 });
 
-test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up on detach or global dispose', () => {
+test('finite event-driven paint probe skips reference() when CSSOM is unchanged and cleans up on detach or global dispose', () => {
     const prevDoc = globalThis.document;
     const prevGcs = globalThis.getComputedStyle;
     const prevSetInterval = globalThis.setInterval;
+    const prevSetTimeout = globalThis.setTimeout;
+    const prevClearTimeout = globalThis.clearTimeout;
     const prevClearInterval = globalThis.clearInterval;
     const prevRaf = globalThis.requestAnimationFrame;
     const prevCancelRaf = globalThis.cancelAnimationFrame;
     const prevMO = globalThis.MutationObserver;
 
-    const intervals = new Map();
+    const timers = new Map(), events = new Map();
     let nextId = 1;
     let referenceCalls = 0;
     let cssText = 'body .select2-dropdown { background-color: rgb(255, 255, 255); }';
@@ -222,15 +224,21 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         head: null,
         hidden: false,
         styleSheets: [styleSheet],
+        addEventListener(type, fn) { events.set(type, fn); },
+        removeEventListener(type, fn) { if (events.get(type) === fn) events.delete(type); },
     };
     globalThis.getComputedStyle = (el) => el.style || createMockStyle();
-    globalThis.setInterval = (fn) => {
+    globalThis.setInterval = () => assert.fail('R21 forbids permanent paint interval');
+    globalThis.setTimeout = (fn) => {
         const id = nextId++;
-        intervals.set(id, fn);
+        timers.set(id, fn);
         return id;
     };
-    globalThis.clearInterval = (id) => {
-        intervals.delete(id);
+    globalThis.clearTimeout = id => { timers.delete(id); };
+    const tick = () => {
+        const [id, fn] = timers.entries().next().value;
+        timers.delete(id);
+        fn();
     };
     globalThis.requestAnimationFrame = () => 1;
     globalThis.cancelAnimationFrame = () => {};
@@ -256,15 +264,14 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
 
         const dispose = ensureDropdownSurface(root, list, null, { observe: true, reference: makeRef });
         assert.equal(referenceCalls, 1, 'initial refresh calls reference() once');
-        assert.equal(intervals.size, 1, 'registers one externalPaintTimer');
+        assert.equal(timers.size, 1, 'one bounded probe is scheduled');
 
-        const [tick] = [...intervals.values()];
         // Unchanged CSSOM: 3 ticks should NOT call reference() again or force layout reads.
         tick();
         tick();
         tick();
         assert.equal(referenceCalls, 1, 'unchanged CSSOM ticks skip reference() DOM probe');
-        assert.equal(rectReads, 0, 'PERF-3: externalPaintTimer must never call getClientRects()');
+        assert.equal(rectReads, 0, 'PERF-3: paint probe must never call getClientRects()');
 
         // Hidden root skips CSSOM probe cleanly without touching reference().
         root.hidden = true;
@@ -272,6 +279,8 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         tick();
         assert.equal(referenceCalls, 1, 'hidden root skips reference() probe even after CSSOM change');
         root.hidden = false;
+        assert.equal(timers.size, 0, 'hidden surface stops probing');
+        events.get('focusin')();
 
         // Simulated CSSOM rule edit on visible root: next tick MUST probe reference().
         cssText = 'body .select2-dropdown { background-color: rgb(49, 62, 75); }';
@@ -282,23 +291,23 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         // Detached root self-disposes on next tick.
         root.isConnected = false;
         tick();
-        assert.equal(intervals.size, 0, 'detached root clears its interval automatically');
+        assert.equal(timers.size, 0, 'detached root clears its finite probe automatically');
         dispose();
 
-        // fontSource-only surface WITHOUT reference registers zero polling intervals.
+        // fontSource-only surface WITHOUT reference registers zero polling timers.
         const rootFontOnly = createMockEl('DIV');
         const listFontOnly = createMockEl('UL');
         const disposeFontOnly = ensureDropdownSurface(rootFontOnly, listFontOnly, null, { observe: true, fontSource: bodyEl });
-        assert.equal(intervals.size, 0, 'fontSource-only surface without reference registers zero intervals');
+        assert.equal(timers.size, 0, 'fontSource-only surface without reference registers zero probes');
         disposeFontOnly();
 
-        // disposeAllDropdownSurfaces clears any still-open surface intervals.
+        // disposeAllDropdownSurfaces clears any still-open surface probes.
         const root2 = createMockEl('DIV');
         const list2 = createMockEl('UL');
         ensureDropdownSurface(root2, list2, null, { observe: true, reference: makeRef });
-        assert.equal(intervals.size, 1);
+        assert.equal(timers.size, 1);
         disposeAllDropdownSurfaces();
-        assert.equal(intervals.size, 0, 'disposeAllDropdownSurfaces clears all remaining intervals');
+        assert.equal(timers.size, 0, 'disposeAllDropdownSurfaces clears all remaining probes');
 
         // P0-1: observe:false surfaces have no self-cleaning timer/observer and own lifecycle.
         // The global safety net must not retain their detached DOM through a dispose closure.
@@ -319,6 +328,8 @@ test('externalPaintTimer skips reference() when CSSOM is unchanged and cleans up
         globalThis.getComputedStyle = prevGcs;
         globalThis.setInterval = prevSetInterval;
         globalThis.clearInterval = prevClearInterval;
+        globalThis.setTimeout = prevSetTimeout;
+        globalThis.clearTimeout = prevClearTimeout;
         globalThis.requestAnimationFrame = prevRaf;
         globalThis.cancelAnimationFrame = prevCancelRaf;
         globalThis.MutationObserver = prevMO;

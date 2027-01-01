@@ -42,7 +42,7 @@ export function anchorReplacePopover(popover, anchor) {
     }
     window.addEventListener('resize', schedule);
     viewport?.addEventListener('resize', schedule);
-    viewport?.addEventListener('scroll', schedule);
+    viewport?.addEventListener('scroll', schedule, { passive: true });
     return () => {
         if (frame) cancelAnimationFrame(frame);
         resizeObs?.disconnect();

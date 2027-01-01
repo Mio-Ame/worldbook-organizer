@@ -1,3 +1,4 @@
+import { createWorldbookHTMLListRenderer } from './worldbook-picker-list.js';
 /** Book commands, embedded worldbooks and the row action menu. */
 import { openAnchoredPopover } from './anchored-popover.js';
 import {
@@ -10,6 +11,7 @@ import {
     esc,
     isDesktopAutoFocusAllowed,
     openConfirmDialog,
+    showUndoBanner,
 } from './panel-window.js';
 import {
     getActiveGlobalWorldSet,
@@ -19,6 +21,7 @@ import {
     showToast,
     unbindExtraWorldbookFromChar,
     unbindPrimaryWorldbookFromChar,
+    restoreUnboundCharacterWorldbook,
 } from './host.js';
 import {
     charaFileName,
@@ -177,6 +180,8 @@ export function createBookActions({
     function pickCharactersToUnbind(bookName, owners) {
         return new Promise((resolve) => {
             let settled = false;
+            const renderer = createWorldbookHTMLListRenderer({ firstBatch: 40, batchSize: 48 });
+            const pickedAvatars = new Set();
             const finish = (value) => {
                 if (settled) return;
                 settled = true;
@@ -186,27 +191,30 @@ export function createBookActions({
                 '选择要解除绑定的角色',
                 `
                 <p class="wbo-subtle-tip">「${esc(bookName)}」绑定了 ${owners.length} 个角色，请勾选要解除绑定的角色（仅解除绑定，世界书文件不会被删除）：</p>
-                <div class="wbo-ai-book-list">
-                    ${owners.map((owner) => `
+                <div class="wbo-ai-book-list" data-unbind-owner-list>
+                    ${renderer.chunkHtml(owners, (owner) => `
                         <label class="wbo-ai-pick-row">
                             <input type="checkbox" class="wbo-group-pick-check" data-unbind-avatar="${esc(owner.avatar)}" value="${esc(owner.avatar)}">
                             <span class="wbo-ai-pick-name">${esc(owner.charName)}<small>${owner.source === 'primary' ? '主世界书' : '附加世界书'}</small></span>
                         </label>
-                    `).join('')}
+                    `)}
                 </div>
                 <div class="wbo-modal-footer wbo-footer-pair">
                     <button type="button" class="wbo-btn" data-unbind-picker-cancel>取消</button>
                     <button type="button" class="wbo-btn wbo-btn-primary" data-unbind-picker-confirm disabled>解除所选绑定</button>
                 </div>
             `,
-                { small: true, autoHeight: true, stack: true, onCleanup: () => finish(null) },
+                { small: true, autoHeight: true, stack: true, onCleanup: () => { renderer.cancel(); finish(null); } },
             );
+            renderer.mount(modal.querySelector('[data-unbind-owner-list]'), { isActive: () => modal.isConnected });
             const confirmBtn = modal.querySelector('[data-unbind-picker-confirm]');
-            const syncPicker = () => {
-                const checked = [...modal.querySelectorAll('input[data-unbind-avatar]:checked')];
+            const syncPicker = event => {
+                const input = event.target;
+                if (!input?.matches?.('input[data-unbind-avatar]')) return;
+                if (input.checked) pickedAvatars.add(input.value); else pickedAvatars.delete(input.value);
                 if (confirmBtn instanceof HTMLButtonElement) {
-                    confirmBtn.disabled = checked.length === 0;
-                    confirmBtn.textContent = checked.length > 0 ? `解除所选绑定 (${checked.length})` : '解除所选绑定';
+                    confirmBtn.disabled = pickedAvatars.size === 0;
+                    confirmBtn.textContent = pickedAvatars.size > 0 ? `解除所选绑定 (${pickedAvatars.size})` : '解除所选绑定';
                 }
             };
             modal.addEventListener('change', syncPicker);
@@ -215,8 +223,6 @@ export function createBookActions({
                 closeSubModal({ overlay });
             });
             confirmBtn?.addEventListener('click', () => {
-                const pickedAvatars = new Set([...modal.querySelectorAll('input[data-unbind-avatar]:checked')]
-                    .map((cb) => cb.value));
                 const picked = owners.filter((owner) => pickedAvatars.has(owner.avatar));
                 if (picked.length === 0) return;
                 finish(picked);
@@ -256,21 +262,37 @@ export function createBookActions({
         const settings = _callbacks.getState().settings;
         let unbound = 0;
         const failures = [];
+        const undoRecords = [];
+        const callbacks = _callbacks;
         for (const owner of picked) {
             const res = owner.source === 'primary'
-                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings, { expectedPrimary: bookMeta.realName })
+                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings, { expectedPrimary: bookMeta.realName, captureUndo: true })
                 : await unbindExtraWorldbookFromChar(owner.avatar, bookMeta.realName, {
-                    exactCharLoreName: charaFileName(owner.avatar),
+                    exactCharLoreName: charaFileName(owner.avatar), captureUndo: true,
                 });
-            if (res?.ok) unbound += 1;
+            if (res?.ok) { unbound += 1; if (res.undoBinding) undoRecords.push(res.undoBinding); }
             else failures.push(`${owner.charName}：${res?.error || '未知错误'}`);
         }
         if (unbound > 0) await _callbacks.onMutation({ save: true });
         if (failures.length > 0) {
             showToast(unbound > 0 ? 'warning' : 'error', `已解除 ${unbound} 个角色绑定，${failures.length} 个失败：${failures[0]}`);
-        } else if (unbound > 0) {
+        } else if (unbound > 0 && !undoRecords.length) {
             showToast('success', `已解除 ${unbound} 个角色对「${bookMeta.realName}」的世界书绑定`);
         }
+        if (undoRecords.length) showUndoBanner({
+            message: `已解除 ${unbound} 个角色绑定${undoRecords.length < unbound ? `（${undoRecords.length} 个可撤销）` : ''}`,
+            durationMs: 5000,
+            onUndo: async () => {
+                if (_callbacks !== callbacks) return;
+                let restored = 0;
+                for (const record of undoRecords) {
+                    const res = await restoreUnboundCharacterWorldbook(record, callbacks.getState().settings);
+                    if (res?.ok) restored++;
+                }
+                if (restored) await callbacks.onMutation({ save: true });
+                showToast('info', `已恢复 ${restored} 个绑定${restored < undoRecords.length ? '，已有新改动或失效的绑定未覆盖' : ''}`);
+            },
+        });
     }
 
     async function runBookMoreAction(action, book) {

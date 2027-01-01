@@ -75,7 +75,7 @@ export function positionAnchoredPopover(anchor, pop, backdrop, {
 
     position();
     viewport?.addEventListener('resize', position);
-    viewport?.addEventListener('scroll', position);
+    viewport?.addEventListener('scroll', position, { passive: true });
     globalThis.addEventListener('resize', position);
     return {
         reposition: position,

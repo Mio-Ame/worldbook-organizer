@@ -387,7 +387,9 @@ test('PERF-2: native-filter rawThemeObs short-circuits when drawer & WBO UI are 
     assert.match(src, /const hasVisibleWboThemeTarget = \(\) => \{/);
     assert.match(src, /if \(!hasVisibleWboThemeTarget\(\)\) \{\s*_themeDirty = true;\s*return;\s*\}/);
     assert.match(src, /export function flushDeferredThemeSyncIfDirty\(\) \{/);
-    assert.match(src, /const worldInfoDrawer = document\.getElementById\('WorldInfo'\);\s*if \(worldInfoDrawer\) enhancedHostThemeObserver\.observe\(worldInfoDrawer,/);
+    assert.match(src, /const worldInfoDrawer = document\.getElementById\('WorldInfo'\);/);
+    assert.match(src, /if \(worldInfoDrawer\) enhancedHostThemeObserver\.observe\(worldInfoDrawer,/);
+    assert.match(src, /record\.target === worldInfoDrawer[\s\S]*?drawerMutationActions/);
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*openMobileEditorPickerSheet\(\);/);
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenEditorDropdown\(\);/);
     assert.match(src, /flushDeferredThemeSyncIfDirty\(\);\s*enhanceOpenGlobalDropdown\(globalSelect\);/);

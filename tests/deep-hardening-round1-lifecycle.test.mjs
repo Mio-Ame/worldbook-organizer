@@ -70,6 +70,8 @@ test('Round 1: ensureDropdownSurface is idempotent on repeated calls and self-di
     const prevMO = globalThis.MutationObserver;
     const prevSetInt = globalThis.setInterval;
     const prevClrInt = globalThis.clearInterval;
+    const prevTimeout = globalThis.setTimeout;
+    const prevClearTimeout = globalThis.clearTimeout;
     const prevRAF = globalThis.requestAnimationFrame;
     const prevCAF = globalThis.cancelAnimationFrame;
     const prevGCS = globalThis.getComputedStyle;
@@ -114,6 +116,9 @@ test('Round 1: ensureDropdownSurface is idempotent on repeated calls and self-di
         activeTimers.delete(id);
         liveIntervals = activeTimers.size;
     };
+    const probes = new Map();
+    globalThis.setTimeout = (fn) => { const id = nextTimerId++; probes.set(id, fn); return id; };
+    globalThis.clearTimeout = id => probes.delete(id);
     globalThis.requestAnimationFrame = () => 1;
     globalThis.cancelAnimationFrame = () => {};
     globalThis.getComputedStyle = (node) => node?.style || createFakeStyle();
@@ -146,13 +151,15 @@ test('Round 1: ensureDropdownSurface is idempotent on repeated calls and self-di
         }
         assert.equal(totalObserversCreated, 5);
         assert.equal(liveObservers, 1, 'repeated ensureDropdownSurface must not accumulate MutationObservers');
-        assert.equal(liveIntervals, 1, 'repeated ensureDropdownSurface must not accumulate setInterval timers');
+        assert.equal(liveIntervals, 0, 'no recurring setInterval');
+        assert.equal(probes.size, 1, 'only one finite probe chain');
 
         root.isConnected = false;
         const latestMo = observerCallbacks[observerCallbacks.length - 1];
         latestMo.trigger([{ target: root, type: 'attributes' }]);
         assert.equal(liveObservers, 0, 'detached root must self-dispose MutationObserver on mutation');
-        assert.equal(liveIntervals, 0, 'detached root must self-dispose setInterval on mutation');
+        assert.equal(liveIntervals, 0, 'detached root has no interval');
+        assert.equal(probes.size, 0, 'detached root clears pending finite probe');
 
         lastHandle?.();
     } finally {
@@ -161,6 +168,8 @@ test('Round 1: ensureDropdownSurface is idempotent on repeated calls and self-di
         globalThis.MutationObserver = prevMO;
         globalThis.setInterval = prevSetInt;
         globalThis.clearInterval = prevClrInt;
+        globalThis.setTimeout = prevTimeout;
+        globalThis.clearTimeout = prevClearTimeout;
         globalThis.requestAnimationFrame = prevRAF;
         globalThis.cancelAnimationFrame = prevCAF;
         globalThis.getComputedStyle = prevGCS;

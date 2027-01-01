@@ -31,7 +31,7 @@ export function positionBookMoreMenu(anchor, menu, backdrop) {
     // WHY: on phones the keyboard and browser chrome can shrink or pan the visual viewport alone.
     position();
     viewport?.addEventListener('resize', position);
-    viewport?.addEventListener('scroll', position);
+    viewport?.addEventListener('scroll', position, { passive: true });
     // WHY: v2.35.323 also repositioned on window resize, even without a visualViewport event.
     globalThis.addEventListener('resize', position);
     return () => {

@@ -157,11 +157,11 @@ test('pill expansion does not remeasure expanded rail or rerun resize work durin
     assert.match(fn, /preferExpanded = !expandedEl\.classList\.contains\('is-expanded'\);/);
 });
 
-test('material polling interval, visibility gate and html/body attribute filter are narrowed', () => {
+test('material event-driven finite probes, visibility gate and html/body attribute filter are narrowed', () => {
     const barMount = read('src/native-filter/bar-mount.js');
-    assert.match(barMount, /\}, 15000\) : null;/);
-    assert.doesNotMatch(barMount, /\}, 180\) : null;/);
-    assert.match(barMount, /visibilityState !== 'visible'/);
+    assert.doesNotMatch(barMount, /globalThis\.setInterval\(/);
+    assert.match(barMount, /externalProbeDelays = \[0, 350, 1500, 5000\]/);
+    assert.match(barMount, /visibilityState (?:===|!==) 'visible'/);
     assert.match(barMount, /root\.hidden \|\| root\.style\?\.display === 'none'/);
     assert.match(barMount, /root\.dataset\?\.wboPalette && root\.dataset\.wboPalette !== 'host'\) return;/);
     assert.match(barMount, /observer\?\.observe\(node, \{ attributes: true, attributeFilter: \['class', 'style'\] \}\);/);

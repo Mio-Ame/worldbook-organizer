@@ -49,7 +49,8 @@ import {
     showToast,
 } from './host.js';
 import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
-import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { createWorldbookHTMLListRenderer as createChunkedListRenderer } from './worldbook-picker-list.js';
 
 /** @type {{ prevBooks: string[], label: string } | null} */
 let _lastGlobalSwitchUndo = null;

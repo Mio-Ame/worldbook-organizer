@@ -2,7 +2,8 @@
 import { bookGroupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isPhoneLike } from './core/env.js';
-import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { createWorldbookHTMLListRenderer as createChunkedListRenderer } from './worldbook-picker-list.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -456,7 +457,10 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     && item.assignment
                     && item.assignment !== SPECIAL_GROUPS.UNGROUPED
                     && item.assignment !== SPECIAL_GROUPS.CHARACTER;
-                if (targetIsCustom && !existingGroupIds.has(item.assignment)) {
+                const afterIsCustom = item.afterHasAssignment && item.afterAssignment
+                    && item.afterAssignment !== SPECIAL_GROUPS.UNGROUPED && item.afterAssignment !== SPECIAL_GROUPS.CHARACTER;
+                if ((targetIsCustom && !existingGroupIds.has(item.assignment))
+                    || (afterIsCustom && !existingGroupIds.has(item.afterAssignment))) {
                     result.skipped += 1;
                     continue;
                 }

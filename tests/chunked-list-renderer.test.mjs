@@ -174,7 +174,7 @@ test('all three sibling book-picker modals share common-layer createChunkedListR
     assert.doesNotMatch(chunked, /\bstyle\s*=/i, 'common-layer renderer must not emit inline style attributes');
 
     const organize = readSrc('panel-organize.js');
-    assert.match(organize, /import\s*\{\s*createChunkedDomSync,\s*createChunkedListRenderer\s*\}\s*from\s*'\.\/chunked-dom-sync\.js'/);
+    assert.match(organize, /import\s*\{\s*createWorldbookHTMLListRenderer as createChunkedListRenderer\s*\}\s*from\s*'\.\/worldbook-picker-list\.js'/);
     assert.match(organize, /const aiBookListRenderer = createChunkedListRenderer\(/);
     assert.match(organize, /const previewListRenderer = createChunkedListRenderer\(/);
     assert.match(organize, /aiBookListRenderer\.cancel\(\)/);
@@ -183,14 +183,14 @@ test('all three sibling book-picker modals share common-layer createChunkedListR
     assert.doesNotMatch(organize, /const bookChecksHtml = renderAiBookListHtml\(/);
 
     const dialogs = readSrc('panel-manager-dialogs.js');
-    assert.match(dialogs, /import\s*\{\s*createChunkedDomSync,\s*createChunkedListRenderer\s*\}\s*from\s*'\.\/chunked-dom-sync\.js'/);
+    assert.match(dialogs, /import\s*\{\s*createWorldbookHTMLListRenderer as createChunkedListRenderer\s*\}\s*from\s*'\.\/worldbook-picker-list\.js'/);
     assert.match(dialogs, /const groupPickRenderer = createChunkedListRenderer\(/);
     assert.match(dialogs, /groupPickRenderer\.cancel\(\)/);
     assert.match(dialogs, /const otherBodyHtml = showOtherBody\b/);
     assert.doesNotMatch(dialogs, /const otherGroupsHtml = otherGroups\.length > 0/);
 
     const quick = readSrc('panel-quick-view.js');
-    assert.match(quick, /import\s*\{\s*createChunkedDomSync,\s*createChunkedListRenderer\s*\}\s*from\s*'\.\/chunked-dom-sync\.js'/);
+    assert.match(quick, /import\s*\{\s*createWorldbookHTMLListRenderer as createChunkedListRenderer\s*\}\s*from\s*'\.\/worldbook-picker-list\.js'/);
     assert.match(quick, /const comboPickRenderer = createChunkedListRenderer\(/);
     assert.match(quick, /comboPickRenderer\.cancel\(\)/);
     assert.match(quick, /const rowsHtml = folded \? '' : comboPickRenderer\.chunkHtml\(/);

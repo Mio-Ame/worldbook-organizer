@@ -1,3 +1,4 @@
+import { createListAnchor } from './worldbook-picker-list.js';
 /** Manager list, inline previews, selection and floating toolbar layout. */
 import { createOutsideClickGuard } from './interaction-primitives.js';
 import { ACTIVE_GLOBALS_LABEL, groupLabel } from './worldbook-labels.js';
@@ -630,7 +631,7 @@ export function createManagerList(panel, {
                     window.addEventListener('resize', schedule);
                     window.addEventListener('scroll', schedule, { passive: true });
                     window.visualViewport?.addEventListener('resize', schedule);
-                    window.visualViewport?.addEventListener('scroll', schedule);
+                    window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
                     for (const el of [modal, scrollHost, ...tools]) resizeObserver?.observe(el);
                 } else {
                     scrollHost.removeEventListener('scroll', schedule, scrollOptions);
@@ -1293,6 +1294,8 @@ export function createManagerList(panel, {
         const scrollHost = getManagerScrollHost(listEl);
         // WHY: a new empty list has no scroll anchor; reading scrollTop here forced header layout before row insertion.
         const prevScroll = listEl.childElementCount > 0 ? scrollHost.scrollTop : 0;
+        const managerAnchor = createListAnchor({ rowAttribute: 'data-book', headerAttribute: 'data-group-id', escapeId: value => globalThis.CSS?.escape ? globalThis.CSS.escape(String(value)) : String(value).replaceAll('"', '\\"') });
+        const savedAnchor = prevScroll > 0 ? managerAnchor.capture(scrollHost) : null;
         _renderedGroupBooksMap.clear();
         _renderedEmptyCustomGroupIds.clear();
         // 旧一轮的占位/队列全部作废（H3）：新 DOM 只能由本轮重新登记。
@@ -1565,7 +1568,7 @@ export function createManagerList(panel, {
         scheduleDeferredGroupMaterialization(listEl);
 
         // WHY: Setting even scrollTop=0 forces layout before the remaining UI writes on a cold open.
-        if (prevScroll > 0) scrollHost.scrollTop = prevScroll;
+        if (prevScroll > 0) { scrollHost.scrollTop = prevScroll; managerAnchor.restore(scrollHost, savedAnchor); }
         syncBatchBarUi();
         return true;
     }

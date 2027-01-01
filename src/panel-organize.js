@@ -50,7 +50,8 @@ import {
     upsertAiOrganizePreset,
 } from './core.js';
 import { dismissImportRulesIntro, openImportRulesModal, shouldOfferImportRules } from './panel-import-rules.js';
-import { createChunkedDomSync, createChunkedListRenderer } from './chunked-dom-sync.js';
+import { createChunkedDomSync } from './chunked-dom-sync.js';
+import { createWorldbookHTMLListRenderer as createChunkedListRenderer } from './worldbook-picker-list.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
 
 const sensitiveDefaultWarning = '有疑似敏感世界书，发送可能会触发AI拒绝回答，因此已默认移除选中。';

@@ -265,14 +265,34 @@ export function getWorldbookEntryGroupConfig(worldName) {
  * @param {string} type
  * @param {Record<string, any>} detail
  */
-export function emitBridgeEvent(type, detail) {
+const pendingSettingsReasons = new Map();
+let settingsBroadcastQueued = false;
+
+function dispatchBridgeEvent(type, detail) {
     try {
         if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent(type, { detail }));
         }
-    } catch {
-        // Ignore in non-browser test runtimes
-    }
+    } catch { /* Nonvisual adapters have no bridge. */ }
+}
+
+// Each distinct reason still reaches its existing listeners with the original
+// detail contract. A burst of saves broadcasts once; host memory/write ordering
+// is unchanged. Explicit callers may flush before an immediate external read.
+export function flushSettingsUpdatedBroadcast() {
+    settingsBroadcastQueued = false;
+    const details = [...pendingSettingsReasons.values()];
+    pendingSettingsReasons.clear();
+    for (const detail of details) dispatchBridgeEvent('wbo:settings-updated', detail);
+}
+
+export function emitBridgeEvent(type, detail) {
+    if (type !== 'wbo:settings-updated') return dispatchBridgeEvent(type, detail);
+    const reason = detail?.reason ?? '';
+    pendingSettingsReasons.set(reason, detail);
+    if (settingsBroadcastQueued) return;
+    settingsBroadcastQueued = true;
+    queueMicrotask(() => { if (settingsBroadcastQueued) flushSettingsUpdatedBroadcast(); });
 }
 
 /**
@@ -2587,7 +2607,7 @@ export function isCharLoreEntryOrphan(charLoreName, characters = []) {
 export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
     deferSave = false,
     exactCharLoreName = '',
-    requireOrphan = false,
+    requireOrphan = false, captureUndo = false,
 } = {}) {
     const cleanWorld = String(worldName ?? '').trim();
     const requestedKey = String(charKeyOrAvatar ?? '').trim();
@@ -2604,6 +2624,9 @@ export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
             return { ok: false, stale: true, error: '该角色卡已重新出现，请重新扫描后清理' };
         }
 
+        const undoBinding = captureUndo && !requireOrphan
+            ? makeUnbindUndo(requestedKey, 'extra', cleanWorld, await inspectCharacterWorldbookBinding(requestedKey))
+            : null;
         let removed = false;
         for (let i = charLore.length - 1; i >= 0; i -= 1) {
             const entry = charLore[i];
@@ -2625,7 +2648,7 @@ export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
         if (!deferSave) {
             saveSettings();
         }
-        return { ok: true };
+        return undoBinding ? { ok: true, undoBinding } : { ok: true };
     });
 }
 
@@ -2637,6 +2660,38 @@ function hasWorldbookForBinding(worldName) {
 function readPrimaryWorldbook(card) {
     const world = card?.data?.extensions?.world;
     return typeof world === 'string' ? world.trim() : '';
+}
+
+/** Only the binding fields participate in the undo version check. */
+export function characterBindingSnapshot(binding) {
+    if (!binding) return null;
+    const primary = String(binding.primary ?? '').trim();
+    const extraBooks = [...new Set((Array.isArray(binding.extraBooks) ? binding.extraBooks : [])
+        .filter(value => typeof value === 'string').map(value => value.trim()).filter(value => value && value !== primary))];
+    return { primary, extraBooks };
+}
+
+export function sameCharacterBindingSnapshot(a, b) {
+    const left = characterBindingSnapshot(a), right = characterBindingSnapshot(b);
+    return Boolean(left && right && left.primary === right.primary
+        && left.extraBooks.length === right.extraBooks.length
+        && left.extraBooks.every((book, index) => book === right.extraBooks[index]));
+}
+
+function makeUnbindUndo(avatar, kind, worldName, binding) {
+    const before = characterBindingSnapshot(binding);
+    if (!before || (kind === 'primary' ? before.primary !== worldName : !before.extraBooks.includes(worldName))) return null;
+    const after = kind === 'primary' ? { ...before, primary: '' }
+        : { ...before, extraBooks: before.extraBooks.filter(name => name !== worldName) };
+    return { avatar, kind, worldName, before, after };
+}
+
+export async function restoreUnboundCharacterWorldbook(record, settings) {
+    if (!record?.before || !record?.after) return { ok: false, stale: true, error: '绑定记录缺失' };
+    return bindWorldbookToCharacter(record.avatar, record.worldName, {
+        kind: record.kind, expectedPrimary: record.after.primary, expectedBinding: record.after,
+        restoreExtraOrder: record.kind === 'extra' ? record.before.extraBooks : null, settings,
+    });
 }
 
 export async function inspectCharacterWorldbookBinding(avatar) {
@@ -2662,7 +2717,7 @@ export async function inspectCharacterWorldbookBinding(avatar) {
  * Bind one reviewed character/book pair. A primary write requires the previously
  * displayed name, including the empty string when the character has no primary.
  */
-export async function bindWorldbookToCharacter(avatar, worldName, { kind, expectedPrimary, settings, _bypassPendingLock = false } = {}) {
+export async function bindWorldbookToCharacter(avatar, worldName, { kind, expectedPrimary, expectedBinding, restoreExtraOrder, settings, _bypassPendingLock = false } = {}) {
     if (kind !== 'primary' && kind !== 'extra') return { ok: false, error: '请先选择绑定方式' };
     if (!avatar || !getCharactersInMemory().some((card) => card?.avatar === avatar)) {
         return { ok: false, error: '找不到这张角色卡，请重新选择' };
@@ -2684,7 +2739,7 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
         if (card?.avatar !== avatar || !card.data || card.shallow) {
             return { ok: false, error: '读不到这张角色卡，请重新选择' };
         }
-        const worldInfoModule = kind === 'extra' ? await ensureWorldInfoModule() : _worldInfoModule;
+        const worldInfoModule = kind === 'extra' || expectedBinding ? await ensureWorldInfoModule() : _worldInfoModule;
         if (!getCharactersInMemory().some((current) => current?.avatar === avatar)) {
             return { ok: false, error: '找不到这张角色卡，请重新选择' };
         }
@@ -2692,6 +2747,20 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
             return { ok: false, error: '找不到这本世界书。请回角色的发布处找，导入后再绑定。' };
         }
         const primary = readPrimaryWorldbook(card);
+        if (expectedBinding) {
+            const lore = worldInfoModule?.world_info?.charLore?.find(item => item?.name === charaFileName(avatar));
+            const current = { primary, extraBooks: lore?.extraBooks ?? card.data.extensions?.extraBooks ?? card.data.extraBooks ?? card.extraBooks };
+            if (!sameCharacterBindingSnapshot(current, expectedBinding)) {
+                return { ok: false, stale: true, error: '解除绑定后角色绑定已变化，未覆盖新改动' };
+            }
+            if (kind === 'extra' && restoreExtraOrder) {
+                const proposed = characterBindingSnapshot({ primary, extraBooks: restoreExtraOrder });
+                const removed = proposed?.extraBooks.filter(name => name !== worldName);
+                if (!proposed?.extraBooks.includes(worldName) || !sameCharacterBindingSnapshot({ primary, extraBooks: removed }, expectedBinding)) {
+                    return { ok: false, stale: true, error: '无法核对原附加书顺序' };
+                }
+            }
+        }
 
         if (kind === 'extra') {
             if (primary === worldName) return { ok: true, already: true };
@@ -2707,8 +2776,9 @@ export async function bindWorldbookToCharacter(avatar, worldName, { kind, expect
             const previous = Array.isArray(originalBooks) ? originalBooks : [];
             if (previous.includes(worldName)) return { ok: true, already: true };
             const originalLore = worldInfo.charLore;
-            if (entry) entry.extraBooks = [...previous, worldName];
-            else charLore.push({ name: key, extraBooks: [worldName] });
+            const nextBooks = expectedBinding && restoreExtraOrder ? [...restoreExtraOrder] : [...previous, worldName];
+            if (entry) entry.extraBooks = nextBooks;
+            else charLore.push({ name: key, extraBooks: nextBooks });
             worldInfo.charLore = charLore;
             try {
                 saveSettings();
@@ -3054,12 +3124,14 @@ export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = nu
                 return { ok: false, stale: true, error: '该世界书仍存在，已保留角色主绑定' };
             }
         }
-        if (hasExpectedPrimary) {
+        let undoBinding = null;
+        if (hasExpectedPrimary || options.captureUndo) {
             const live = await inspectCharacterWorldbookBinding(cleanAvatar);
             if (!live) return { ok: false, error: '无法重新读取角色卡主绑定，已保留原设置' };
-            if (live.primary !== expectedPrimary) {
+            if (hasExpectedPrimary && live.primary !== expectedPrimary) {
                 return { ok: false, stale: true, error: '角色卡主绑定已变化，已保留新绑定' };
             }
+            if (options.captureUndo && live.primary) undoBinding = makeUnbindUndo(cleanAvatar, 'primary', live.primary, live);
         }
         const ctx = getHostContext();
         try {
@@ -3096,7 +3168,7 @@ export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = nu
                 }
             }
             saveSettings();
-            return { ok: true };
+            return undoBinding ? { ok: true, undoBinding } : { ok: true };
         } catch (err) {
             return { ok: false, error: String(err?.message || err) };
         }

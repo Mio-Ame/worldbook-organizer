@@ -1,3 +1,4 @@
+import { createWorldbookListQueue } from './worldbook-picker-list.js';
 import { withOptionalStyles } from './core/runtime-handles.js';
 /** Cross-worldbook entry search and entry browser. */
 
@@ -52,6 +53,7 @@ let _searchOptionsDiscardPromise = null;
 
 /** @type {{ cancelled: boolean } | null} */
 let _mgrInlineEntrySignal = null;
+let _mgrInlineCardQueue = null;
 
 function createCancelableSearchSignal() {
     const controller = new AbortController();
@@ -84,6 +86,8 @@ async function loadSearchHitContent(worldName, uid, abortSignal, cache) {
 }
 
 function cancelManagerInlineEntrySearch() {
+    _mgrInlineCardQueue?.cancelAll();
+    _mgrInlineCardQueue = null;
     if (_mgrInlineEntrySignal) {
         _mgrInlineEntrySignal.cancelled = true;
         _mgrInlineEntrySignal = null;
@@ -303,6 +307,9 @@ async function runManagerInlineEntrySearch() {
     const progText = box.querySelector('#wbo-mgr-es-prog-text');
     const progFill = box.querySelector('#wbo-mgr-es-prog-fill');
     const listEl = box.querySelector('#wbo-mgr-es-list');
+    const inlineCardQueue = createWorldbookListQueue({ batchSize: 24 });
+    _mgrInlineCardQueue = inlineCardQueue;
+    let inlineFirstBudget = 12;
 
 
     listEl?.addEventListener('toggle', (ev) => {
@@ -344,43 +351,51 @@ async function runManagerInlineEntrySearch() {
             }),
             onBookResult: ({ worldName, hits, totalMatchesInBook }) => {
                 if (!box.isConnected || !listEl || signal.cancelled) return;
-                const meta = bookMetaByName.get(worldName);
-                const card = document.createElement('div');
-                card.className = 'wbo-es-book-card';
-                const moreTag = '<span class="wbo-tag">命中 ' + totalMatchesInBook + ' 条</span>';
-                const renderHit = (h) => `
-                    <details class="wbo-es-entry" data-es-world="${esc(worldName)}" data-es-uid="${esc(h.uid)}">
-                        <summary class="wbo-es-entry-sum">
-                            <span class="wbo-es-entry-head">
-                                <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
-                                ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
-                                ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
-                                <button type="button" class="wbo-es-icon-act wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="编辑" title="编辑：在插件中编辑此条目">${wboIcon('pencil', 13.5)}</button>
-                                <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="原生定位" title="原生定位：跳去酒馆原生编辑器定位此条目">${wboIcon('external-link', 13.5)}</button>
+                const appendCard = () => {
+                    if (!listEl.isConnected || signal.cancelled) return;
+                    const meta = bookMetaByName.get(worldName);
+                    const card = document.createElement('div');
+                    card.className = 'wbo-es-book-card';
+                    const moreTag = '<span class="wbo-tag">命中 ' + totalMatchesInBook + ' 条</span>';
+                    const renderHit = (h) => `
+                        <details class="wbo-es-entry" data-es-world="${esc(worldName)}" data-es-uid="${esc(h.uid)}">
+                            <summary class="wbo-es-entry-sum">
+                                <span class="wbo-es-entry-head">
+                                    <span class="wbo-es-entry-title">${highlightTokensHtml(h.title, tokens)}</span>
+                                    ${h.disabled ? '<span class="wbo-tag">已禁用</span>' : ''}
+                                    ${h.matchedIn.map((m) => `<span class="wbo-tag">${esc(m)}</span>`).join('')}
+                                    <button type="button" class="wbo-es-icon-act wbo-es-jump-uid" data-es-inplugin="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="编辑" title="编辑：在插件中编辑此条目">${wboIcon('pencil', 13.5)}</button>
+                                    <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" data-es-uid="${esc(h.uid)}" aria-label="原生定位" title="原生定位：跳去酒馆原生编辑器定位此条目">${wboIcon('external-link', 13.5)}</button>
+                                </span>
+                                ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
+                                ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
+                            </summary>
+                            <div class="wbo-es-entry-body" data-es-rendered="0"></div>
+                        </details>
+                    `;
+                    const itemsHtml = hits.slice(0, 6).map(renderHit).join('');
+                    card.innerHTML = `
+                        <div class="wbo-es-book-head">
+                            <div class="wbo-es-book-info">
+                                <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
+                                ${meta?.groupName ? `<span class="wbo-tag">${esc(bookGroupLabel(meta))}</span>` : ''}
+                                ${moreTag}
+                            </div>
+                            <span class="wbo-es-book-actions">
+                                <button type="button" class="wbo-es-icon-act" data-es-inplugin="${esc(worldName)}" aria-label="插件查看" title="插件查看：在插件中浏览这本世界书">${wboIcon('eye', 14.5)}</button>
+                                <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" aria-label="原生打开" title="原生打开：在酒馆原生编辑器打开">${wboIcon('external-link', 14)}</button>
                             </span>
-                            ${h.keys.length > 0 ? `<div class="wbo-es-entry-keys">触发词：${highlightTokensHtml(h.keys.join('、'), tokens)}</div>` : ''}
-                            ${h.snippet ? `<div class="wbo-es-entry-snip">${highlightTokensHtml(h.snippet, tokens)}</div>` : ''}
-                        </summary>
-                        <div class="wbo-es-entry-body" data-es-rendered="0"></div>
-                    </details>
-                `;
-                const itemsHtml = hits.slice(0, 6).map(renderHit).join('');
-                card.innerHTML = `
-                    <div class="wbo-es-book-head">
-                        <div class="wbo-es-book-info">
-                            <span class="wbo-es-book-title">${esc(meta?.primaryTitle || worldName)}</span>
-                            ${meta?.groupName ? `<span class="wbo-tag">${esc(bookGroupLabel(meta))}</span>` : ''}
-                            ${moreTag}
                         </div>
-                        <span class="wbo-es-book-actions">
-                            <button type="button" class="wbo-es-icon-act" data-es-inplugin="${esc(worldName)}" aria-label="插件查看" title="插件查看：在插件中浏览这本世界书">${wboIcon('eye', 14.5)}</button>
-                            <button type="button" class="wbo-es-icon-act" data-es-open="${esc(worldName)}" aria-label="原生打开" title="原生打开：在酒馆原生编辑器打开">${wboIcon('external-link', 14)}</button>
-                        </span>
-                    </div>
-                    <div class="wbo-es-entries">${itemsHtml}</div>
-                `;
-                mountMoreHits(card, hits, 6, renderHit);
-                listEl.appendChild(card);
+                        <div class="wbo-es-entries">${itemsHtml}</div>
+                    `;
+                    mountMoreHits(card, hits, 6, renderHit);
+                    listEl.appendChild(card);
+                };
+                if (inlineFirstBudget > 0) { inlineFirstBudget--; appendCard(); }
+                else inlineCardQueue.enqueue(Symbol(worldName), [worldName], {
+                    signal: signal.abortSignal, isActive: () => listEl.isConnected && !signal.cancelled,
+                    append: appendCard,
+                });
             },
             onProgress: ({ done, total, hitCount, matchedBooks }) => {
                 if (!box.isConnected || signal.cancelled) return;

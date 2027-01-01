@@ -442,7 +442,6 @@ const _globalDetachedIndex = new Map();
 
 const _editorDetachedIndex = new Map();
 
-let enhancedStyleObserver = null;
 
 let enhancedHostThemeObserver = null;
 
@@ -2746,7 +2745,6 @@ let _docDrawerGuardClick = null;
 let _docDrawerGuardCaptureClick = null;
 
 /** @type {MutationObserver | null} */
-let _worldDrawerCloseObserver = null;
 
 /** @type {((ev: MouseEvent) => void) | null} */
 let _docWorldJumpPreAttach = null;
@@ -3610,19 +3608,15 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         document.removeEventListener('pointerdown', rememberPress, true);
         document.removeEventListener('click', recoverClick, true);
     };
-    if (document.head) {
-        enhancedStyleObserver = new MutationObserver((records) => {
-            const detachedStyle = records.some((record) => [...record.removedNodes].some((node) =>
-                node instanceof Element && node.matches(ENHANCED_STYLE_SELECTOR),
-            ));
-            if (detachedStyle && !document.querySelector(ENHANCED_STYLE_SELECTOR)) {
-                clearEnhancedPresetGroups(document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId));
-                if (hasOpenEnhancedGlobalPicker()) document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId)?.remove();
-                restoreGlobalPickerFromStaleDisplay(document.querySelector(ENHANCED_GLOBAL_DISPLAY));
-            }
-        });
-        enhancedStyleObserver.observe(document.head, { childList: true });
-    }
+    const handleEnhancedStyleRemoval = records => {
+        const detachedStyle = records.some(record => record.target === document.head && record.type === 'childList'
+            && [...record.removedNodes].some(node => node instanceof Element && node.matches(ENHANCED_STYLE_SELECTOR)));
+        if (detachedStyle && !document.querySelector(ENHANCED_STYLE_SELECTOR)) {
+            clearEnhancedPresetGroups(document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId));
+            if (hasOpenEnhancedGlobalPicker()) document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId)?.remove();
+            restoreGlobalPickerFromStaleDisplay(document.querySelector(ENHANCED_GLOBAL_DISPLAY));
+        }
+    };
     // G1/R11: record real theme changes when they happen (not only at export time).
     const themeSignature = () => {
         const cs = getComputedStyle(document.documentElement);
@@ -3692,7 +3686,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         _themeDirty = false;
         runThemeSync();
     };
-    const rawThemeObs = new MutationObserver(() => {
+    const worldInfoDrawer = document.getElementById('WorldInfo');
+    const drawerMutationActions = [];
+    const rawThemeObs = new MutationObserver(records => {
+        handleEnhancedStyleRemoval(records);
+        if (records.some(record => record.target === worldInfoDrawer && record.type === 'attributes'
+            && (record.attributeName === 'class' || record.attributeName === 'hidden'))) {
+            for (const dispatch of drawerMutationActions) dispatch(records);
+        }
         // WHY: Skip synchronous getComputedStyle & DOM sweeps while hidden (iOS/TauriTavern app
         // background/resume fires safe-area/style mutations that can stall WKWebView resume).
         if (!_observersActive || document.hidden || themeObsFrame !== null) return;
@@ -3723,8 +3724,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     for (const element of [document.documentElement, document.body]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }
-    const worldInfoDrawer = document.getElementById('WorldInfo');
-    if (worldInfoDrawer) enhancedHostThemeObserver.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (worldInfoDrawer) enhancedHostThemeObserver.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     // A theme can be applied by replacing or editing a <style> block instead of touching :root.
     enhancedHostThemeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
 
@@ -3756,15 +3756,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             onUpstreamWorldListChanged?.();
         }, 180);
     };
-    if (worldInfoDrawer && typeof MutationObserver === 'function') {
-        const drawerOpenObs = new MutationObserver(() => {
-            if (!drawerClosedResyncDirty || isWorldInfoDrawerClosed()) return;
-            drawerClosedResyncDirty = false;
-            scheduleResync();
-        });
-        drawerOpenObs.observe(worldInfoDrawer, { attributes: true, attributeFilter: ['class', 'hidden'] });
-        signal.addEventListener('abort', () => drawerOpenObs.disconnect(), { once: true });
-    }
+    if (worldInfoDrawer) drawerMutationActions.push(() => {
+        if (!drawerClosedResyncDirty || isWorldInfoDrawerClosed()) return;
+        drawerClosedResyncDirty = false;
+        scheduleResync();
+    });
 
     const globalEls = getGlobalSelectEls();
     if (globalEls.length) {
@@ -4162,17 +4158,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // and strictly BEFORE SillyTavern's `$(document).on('click')` unpinned-drawer auto-closer!).
     document.body.addEventListener('click', _docDrawerGuardClick);
 
-    const worldDrawer = document.getElementById('WorldInfo');
-    if (worldDrawer) {
-        _worldDrawerCloseObserver = new MutationObserver(() => {
-            if (!_observersActive || !worldDrawer.classList.contains('closedDrawer')) return;
-            clearTimeout(enhancedGlobalRecoveryTimer);
-            enhancedGlobalRecoveryTimer = null;
-            _drawerOpeningGesture.reset();
-            closeAllOpenWorldDropdowns();
-        });
-        _worldDrawerCloseObserver.observe(worldDrawer, { attributes: true, attributeFilter: ['class'] });
-    }
+    if (worldInfoDrawer) drawerMutationActions.push(records => {
+        if (!records.some(record => record.target === worldInfoDrawer && record.attributeName === 'class')
+            || !_observersActive || !worldInfoDrawer.classList.contains('closedDrawer')) return;
+        clearTimeout(enhancedGlobalRecoveryTimer);
+        enhancedGlobalRecoveryTimer = null;
+        _drawerOpeningGesture.reset();
+        closeAllOpenWorldDropdowns();
+    });
 
     // Lightweight popup observer: inspects only newly added top-level dialog/popup/custom-dropdown nodes
     _charPopupObserver = new MutationObserver((mutations) => {
@@ -4258,8 +4251,6 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
             try { el._wboRemoveSearchPanel?.(); } catch { /* ignore */ }
         });
     }
-    _worldDrawerCloseObserver?.disconnect();
-    _worldDrawerCloseObserver = null;
     for (const timer of _extrasWaitTimers) clearTimeout(timer);
     _extrasWaitTimers.clear();
     for (const cleanup of [..._extrasCleanups.values()]) cleanup();
@@ -4271,8 +4262,6 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
     removePluginSelectIsolation?.();
     removePluginSelectIsolation = null;
     if (typeof document !== 'undefined') clearEnhancedPresetGroups(document.getElementById(ENHANCED_POPOVER_SELECTORS.globalContainerId));
-    enhancedStyleObserver?.disconnect();
-    enhancedStyleObserver = null;
     enhancedHostThemeObserver?.disconnect();
     enhancedHostThemeObserver = null;
     clearTimeout(enhancedGlobalRecoveryTimer);

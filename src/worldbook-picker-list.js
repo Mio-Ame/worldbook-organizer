@@ -36,7 +36,7 @@ export function createWorldbookListQueue({ batchSize = 48, runtime = globalThis,
     function flush() {
         let left = budget;
         // Round-robin sections, with one bounded global frame budget.
-        for (const [key, job] of [...jobs]) {
+        while (left > 0 && jobs.size) for (const [key, job] of [...jobs]) {
             if (jobs.get(key) !== job) continue;
             if (job.signal?.aborted || !job.isActive()) { cancel(key); continue; }
             if (left <= 0) break;
@@ -381,4 +381,63 @@ export function createEntryGroupFoldRenderer({ panel, getSections, getDatabaseDi
     }
 
     return { updateFoldLoadMore, discardFoldBody, expandFoldBody };
+}
+
+/** Compatibility layer for existing grouped pickers with custom section markup.
+ * All tails share the common frame budget; one reset invalidates every section.
+ * Keep HTML generation in the consumer so controls, IDs and selection stay intact.
+ */
+export function createWorldbookHTMLListRenderer({ firstBatch = 40, batchSize = 60, runtime = globalThis } = {}) {
+    const queue = createWorldbookListQueue({ batchSize, runtime });
+    const initial = Math.max(0, Math.floor(Number(firstBatch) || 0));
+    let available = initial, generation = 0, tails = [];
+    function cancel() { generation++; queue.cancelAll(); tails = []; available = initial; }
+    function chunkHtml(items, renderItem) {
+        const rows = Array.isArray(items) ? items : [];
+        const count = Math.min(available, rows.length);
+        available -= count;
+        let html = '';
+        for (let i = 0; i < count; i++) html += renderItem(rows[i], i);
+        if (count < rows.length) {
+            const index = tails.push({ rows: rows.slice(count), offset: count, renderItem }) - 1;
+            html += `<template data-wbo-chunk-tail="${index}"></template>`;
+        }
+        return html;
+    }
+    function mount(container, { isActive = () => true, onBatch, onComplete } = {}) {
+        queue.cancelAll();
+        const gen = generation;
+        const jobs = tails;
+        tails = [];
+        if (!container || !jobs.length) { if (container) onComplete?.(); return; }
+        const markers = [...container.querySelectorAll('template[data-wbo-chunk-tail]')];
+        const valid = markers.map(marker => ({ marker, job: jobs[Number(marker.getAttribute('data-wbo-chunk-tail'))] })).filter(item => item.job);
+        let remaining = valid.length;
+        if (!remaining) { onComplete?.(); return; }
+        const active = () => gen === generation && container.isConnected !== false && isActive();
+        for (const {marker,job} of valid) {
+            let offset = job.offset;
+            queue.enqueue(marker, job.rows, {
+                isActive: () => active() && marker.isConnected !== false,
+                append(rows) {
+                    if (!active()) return;
+                    const html = rows.map(item => job.renderItem(item, offset++)).join('');
+                    if (html) {
+                        if (typeof marker.insertAdjacentHTML === 'function') marker.insertAdjacentHTML('beforebegin', html);
+                        else if (marker.parentElement) {
+                            const holder = (marker.ownerDocument || runtime.document || globalThis.document).createElement('div');
+                            holder.innerHTML = html;
+                            for (const row of [...holder.children]) marker.parentElement.insertBefore(row, marker);
+                        }
+                    }
+                    onBatch?.(rows.length);
+                },
+                onComplete() {
+                    marker.remove();
+                    if (--remaining === 0 && active()) onComplete?.();
+                },
+            });
+        }
+    }
+    return { reset: cancel, cancel, chunkHtml, mount, get pending() { return tails.length > 0 || queue.pending > 0; } };
 }
