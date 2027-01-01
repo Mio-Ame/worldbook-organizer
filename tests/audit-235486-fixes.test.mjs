@@ -72,18 +72,18 @@ test('audit 2.35.486 P1-15/P2-9: card actions use soft/ghost hierarchy and dark 
 
     const quick = read('src/panel-quick-view.js');
     assert.match(quick, /class="wbo-btn wbo-btn-soft-primary" data-cmb-act="apply"/);
-    assert.match(quick, /class="wbo-btn wbo-btn-danger-ghost" data-cmb-act="delete"/);
+    assert.match(quick, /class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="inline-trigger" data-cmb-act="delete"/);
     assert.match(quick, /class="wbo-btn wbo-btn-soft-primary wbo-qhub-mini-btn" data-qhub-apply=/);
     const organize = read('src/panel-organize.js');
     assert.match(organize, /class="wbo-btn wbo-btn-soft-primary" data-pm-act="save"/);
-    assert.match(organize, /class="wbo-btn wbo-btn-danger-ghost" data-pm-act="delete"/);
+    assert.match(organize, /class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="inline-trigger" data-pm-act="delete"/);
     const scan = read('src/panel-scan-view.js');
     assert.match(scan, /class="wbo-btn wbo-btn-soft-primary" data-cov-inplugin-edit=/);
-    assert.match(scan, /class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind=/);
+    assert.match(scan, /class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="inline-trigger" data-cov-strip-unbind=/);
     const manager = read('src/panel-manager.js');
     assert.match(manager, /class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-stitch-pair-btn"/);
     assert.match(manager, /class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-move-btn"/);
-    assert.match(manager, /class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn"/);
+    assert.match(manager, /class="wbo-btn wbo-btn-danger-ghost is-armed" data-wbo-danger-role="batch-primary" id="wbo-batch-del-btn"/);
 
     const responsive = read('styles/60-responsive-media.css');
     assert.match(responsive, /:is\(body\.dark-mode, \.wbo-theme-dark\) \.wbo-enhanced-sticky/);

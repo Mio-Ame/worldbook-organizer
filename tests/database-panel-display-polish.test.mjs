@@ -74,8 +74,9 @@ test('panel database status uses user-facing sync wording and Agent titles hide 
         await egPanel.openEntryGroupsModal({ worldName: 'BookA' });
         const backdrop = dom.doc.getElementById('weg-modal-backdrop');
         assert.ok(backdrop, 'entry-groups modal mounts');
+        backdrop.querySelector('#weg-btn-settings')?.click();
         const statusEl = await waitFor(() => {
-            const node = backdrop.querySelector('#weg-database-auto-status');
+            const node = dom.doc.querySelector('#weg-database-auto-status');
             return node && /自动同步中/.test(node.textContent) ? node : null;
         });
         assert.equal(statusEl.textContent, '已识别 1 条 · 自动同步中');

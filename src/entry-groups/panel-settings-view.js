@@ -4,7 +4,7 @@ import { syncSegmentedTracks } from '../interaction-primitives.js';
 import { LIQUID_PALETTES } from '../liquid-palettes.js';
 import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty, normalizeBookConfig } from './core.js';
 import { getNativeGroupingPreferences, getSettings, showToast } from './host.js';
-import { getDatabaseRuntimeApi, mergeDatabaseAutoGroupingUndoConfig } from './database-auto-group-runtime.js';
+import { getDatabaseRuntimeApi, mergeDatabaseAutoGroupingUndoConfig, readDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingBookPreferenceEnabled, isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 
 export function createSettingsView(panel, {
@@ -259,10 +259,17 @@ export function createSettingsView(panel, {
                         const bookPrefOn = isDatabaseAutoGroupingBookPreferenceEnabled(bookCfg);
                         const bookEnabled = Boolean(panel.currentBook && isDatabaseAutoGroupingEnabled(settings, panel.currentBook, bookCfg));
                         const bookDisabled = !panel.currentBook || panel.loadingBook || settings.databaseAutoGroupingEnabled === false;
+                        const diagnostic = readDatabaseAutoGroupingDiagnostic();
                         const statusText = !panel.currentBook
                             ? '选择世界书后继承默认设置'
                             : bookEnabled
-                                ? '本书已开启自动整理'
+                                ? diagnostic?.refreshState === 'ready'
+                                    ? `已识别 ${diagnostic.recognizedCount} 条 · 自动同步中`
+                                    : diagnostic?.refreshState === 'refreshing'
+                                        ? `已识别 ${diagnostic.recognizedCount} 条 · 正在刷新`
+                                        : diagnostic?.refreshState === 'error'
+                                            ? `已识别 ${diagnostic.recognizedCount} 条 · 刷新失败，请手动重试`
+                                            : `已识别 ${diagnostic?.recognizedCount ?? 0} 条数据库条目`
                                 : settings.databaseAutoGroupingEnabled === false
                                     ? '总开关已关闭；本书设置会保留'
                                     : '本书已关闭';

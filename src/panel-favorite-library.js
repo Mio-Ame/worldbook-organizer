@@ -26,17 +26,6 @@ async function copyFavoriteText(text) {
             await navigator.clipboard.writeText(content);
             return true;
         }
-    } catch { /* fallback below */ }
-    try {
-        const ta = document.createElement('textarea');
-        ta.value = content;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        return Boolean(ok);
     } catch {
         return false;
     }

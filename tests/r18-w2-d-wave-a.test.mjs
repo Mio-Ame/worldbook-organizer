@@ -183,7 +183,7 @@ test('R18W2 C×D Integration: Contracts 1-4 align across C-A1/C-A2 providers and
     // Contract 4: favorite library direct named imports & internal-book filter
     assert.match(favStoreJs, /export async function listFavoriteLibraryEntries/);
     assert.match(favStoreJs, /export async function writeFavoriteEntriesToWorldbook/);
-    assert.match(favLibJs, /import \{ listFavoriteLibraryEntries \} from '\.\/favorite-store\.js';/);
+    assert.match(favLibJs, /import \{\s*listFavoriteLibraryEntries,/);
     assert.doesNotMatch(favLibJs, /wbo-fav-lib-writebar|data-fav-lib-close|data-fav-lib-status/);
 
     // M-20: native group count inside disclosure hit-zone

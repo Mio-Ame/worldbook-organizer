@@ -415,8 +415,8 @@ test('cleanup dialog shows the runtime hint and keeps imported/meta cleanup unch
         assert.match(bookCard?.querySelector('[data-db-cleanup-default-count]')?.textContent || '', /^待删 1 条$/);
         assert.match(bookCard?.textContent || '', /保留导入 1 条/);
         assert.match(bookCard?.querySelector('[data-db-cleanup-meta-count]')?.textContent || '', /^保留注释 1 条$/);
-        assert.equal(bookCard?.querySelectorAll('details.wbo-db-preview').length, 2);
-        assert.equal(bookCard?.querySelectorAll('.wbo-db-preview-tag').length, 2);
+        assert.equal(bookCard?.querySelectorAll('[data-db-preview]').length, 2);
+        assert.equal(bookCard?.querySelectorAll('.wbo-db-cleanup-preview-item').length, 2);
         assert.doesNotMatch(bookCard?.textContent || '', /数据库动态投影 \/ 控制项 \/ 默认纪要条目/);
         assert.equal(modal.querySelector('[data-db-cleanup-book-check]')?.checked, true);
         assert.equal(modal.querySelector('[data-db-cleanup-imported-check]')?.checked, false);
