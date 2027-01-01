@@ -116,8 +116,8 @@ export const hasPendingEditorSelection = select => pendingSelection.has(select);
 
 let selectionGeneration = 0;
 
-function uniqueWorldValue(name) {
-    const names = readAuthoritativeWorldNames() ?? globalThis.SillyTavern?.getContext?.()?.world_names ?? [];
+const liveWorldNames = () => readAuthoritativeWorldNames() ?? globalThis.SillyTavern?.getContext?.()?.world_names;
+function uniqueWorldValue(name, names = liveWorldNames() ?? []) {
     const index = name ? names.indexOf(name) : -1;
     return index >= 0 && names.lastIndexOf(name) === index ? String(index) : null;
 }
@@ -1209,9 +1209,10 @@ export function openMobileEditorPickerSheet() {
             if (record) Object.assign(record, { ticket: pendingSelection.get(selectEl) === ticket ? 'current' : 'stale',
                 connected: selectEl.isConnected, valueMatches: selectEl.value === val });
             if (!current()) return cancel('stale');
-            const resolved = ticket.clear ? '' : uniqueWorldValue(ticket.name);
-            const value = ticket.clear ? '' : (resolved !== null ? resolved
-                : (ticket.lockedVal !== null && ticket.lockedVal !== '' && matchesOption(selectEl, ticket.lockedVal, ticket.name) ? ticket.lockedVal : null));
+            // WHY: a stale option cannot override a deletion or a duplicate in a live host directory.
+            const live = ticket.clear ? null : liveWorldNames();
+            const value = ticket.clear ? '' : Array.isArray(live) ? uniqueWorldValue(ticket.name, live)
+                : (ticket.lockedVal && matchesOption(selectEl, ticket.lockedVal, ticket.name) ? ticket.lockedVal : null);
             if (selectEl.value !== val && selectEl.value !== value) return cancel('superseded');
             if (value === null) return cancel('missing-or-ambiguous');
             const moved = value !== val;
@@ -1230,7 +1231,8 @@ export function openMobileEditorPickerSheet() {
                 selectEl.dispatchEvent(new Event('change', { bubbles: true }));
             }
         };
-        if (typeof globalThis.requestAnimationFrame === 'function') {
+        // WHY: a slow first paint can stall the Select2 overlay's dual notification after close.
+        if (!triggerEl.classList.contains('wbo-mobile-trigger-overlay') && typeof globalThis.requestAnimationFrame === 'function') {
             globalThis.requestAnimationFrame(triggerHostChange);
         } else {
             setTimeout(triggerHostChange, 0);
