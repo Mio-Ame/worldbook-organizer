@@ -826,7 +826,42 @@ try {
     assert.equal(gate7e.longMid.midAlign, 'center', '[Gate 7e] .wbo-middle-name align-items must be center');
     assert.equal(gate7e.longMid.midValign, 'middle', '[Gate 7e] .wbo-middle-name vertical-align must be middle');
 
-    console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid, mobile trigger 34px zero-bounce)');
+    // 7f. .wbo-mobile-trigger-overlay transparent & children hidden under host solid button theme (BaiBai layout)
+    const gate7f = await cdp.evalFn(() => {
+        const poll = document.createElement('style');
+        poll.id = 'host-light-btn-theme';
+        poll.textContent = 'button, .menu_button { background: rgb(255, 240, 245); border: 1px solid rgb(210, 160, 175); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); color: rgb(40, 40, 40); }';
+        document.head.append(poll);
+        document.body.innerHTML = `
+            <div class="wbo-mobile-trigger-host" style="position:relative; width:240px; height:34px;">
+                <span class="select2-selection__rendered">当前世界书名</span>
+                <button type="button" id="ov-btn" class="menu_button wbo-mobile-editor-trigger wbo-mobile-trigger-overlay">
+                    <span id="ov-txt" class="wbo-mobile-trigger-text">覆盖文本</span>
+                    <span id="ov-chev" class="wbo-mobile-trigger-chev">⌄</span>
+                </button>
+            </div>
+        `;
+        const btn = document.getElementById('ov-btn');
+        const cs = getComputedStyle(btn);
+        const out = {
+            bg: cs.backgroundColor,
+            borderColor: cs.borderTopColor,
+            boxShadow: cs.boxShadow,
+            color: cs.color,
+            txtDisplay: getComputedStyle(document.getElementById('ov-txt')).display,
+            chevDisplay: getComputedStyle(document.getElementById('ov-chev')).display,
+        };
+        poll.remove();
+        return out;
+    });
+    assert.equal(gate7f.bg, 'rgba(0, 0, 0, 0)', `[Gate 7f] overlay background must be transparent, got ${gate7f.bg}`);
+    assert.equal(gate7f.borderColor, 'rgba(0, 0, 0, 0)', `[Gate 7f] overlay border-color must be transparent, got ${gate7f.borderColor}`);
+    assert.equal(gate7f.boxShadow, 'none', `[Gate 7f] overlay box-shadow must be none, got ${gate7f.boxShadow}`);
+    assert.equal(gate7f.color, 'rgba(0, 0, 0, 0)', `[Gate 7f] overlay color must be transparent, got ${gate7f.color}`);
+    assert.equal(gate7f.txtDisplay, 'none', `[Gate 7f] overlay child text display must be none, got ${gate7f.txtDisplay}`);
+    assert.equal(gate7f.chevDisplay, 'none', `[Gate 7f] overlay child chevron display must be none, got ${gate7f.chevDisplay}`);
+
+    console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid, mobile trigger 34px zero-bounce, overlay transparent/children hidden)');
     console.log('[R19 Track D Browser Gates] ALL 6 GATES (Gate 1/2/3/4/6/7) PASS');
 } finally {
     await cdp.close();

@@ -1326,7 +1326,14 @@
     margin: 0;
     padding: 0;
     border: 0;
-    background: transparent;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    color: transparent !important;
     cursor: pointer;
     z-index: 2;
+}
+
+.wbo-mobile-trigger-overlay > * {
+    display: none !important;
 }
