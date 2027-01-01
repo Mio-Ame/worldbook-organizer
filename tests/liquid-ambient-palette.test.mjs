@@ -110,7 +110,8 @@ test('applyAmbientLiquidVars and clearAmbientLiquidVars maintain classic zero-po
     assert.equal(map.size, 0, 'all WBO ambient inline vars removed on classic switch');
 
     applyAmbientLiquidVars(fakeEl, tokens, 'weg');
-    assert.ok(map.get('--weg-liq-card-bg') === tokens.tile);
+    assert.equal(map.get('--weg-surface'), tokens.tileSolid);
+    assert.equal(map.has('--weg-liq-card-bg'), false, 'deprecated --weg-liq-* tokens are no longer emitted');
     clearAmbientLiquidVars(fakeEl, 'weg');
     assert.equal(map.size, 0, 'all WEG ambient inline vars removed on classic switch');
 });

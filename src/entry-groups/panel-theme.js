@@ -51,9 +51,6 @@ function resolveEntryGroupsHostQuote(modalEl) {
 
 function clearLegacyWegInlineTokens(modalEl) {
     const legacyProps = [
-        '--weg-liq-shell-alpha',
-        '--weg-liq-blur',
-        '--weg-liq-custom-ink',
         '--weg-host-glass-accent',
         '--weg-host-glass-accent-fg',
         '--weg-custom-glass-accent',

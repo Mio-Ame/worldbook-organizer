@@ -1444,7 +1444,7 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
     border-color: var(--wbo-liquid-btn-border) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-batch-export-option.is-selected,
-.wbo-modal.wbo-ui-liquid .wbo-batch-export-option:has(input[type="radio"]:checked) {
+.wbo-modal.wbo-ui-liquid .wbo-batch-export-option.is-selected {
     background: var(--wbo-liquid-selection) !important;
     border-color: var(--wbo-liquid-selected-edge) !important;
     box-shadow: none !important;
@@ -1564,7 +1564,7 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
     border-color: color-mix(in srgb, var(--wbo-danger, #c53030) 30%, var(--wbo-liquid-card-border)) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt.is-checked,
-.wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt:has(input[type="checkbox"]:checked) {
+.wbo-modal.wbo-ui-liquid .wbo-del-group-books-opt.is-selected {
     background: color-mix(in srgb, var(--wbo-danger, #c53030) 13%, var(--wbo-liquid-card-bg-strong)) !important;
     border-color: color-mix(in srgb, var(--wbo-danger, #c53030) 56%, var(--wbo-liquid-card-border)) !important;
 }

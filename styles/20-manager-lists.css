@@ -2100,7 +2100,7 @@
 }
 
 .wbo-batch-export-option.is-selected,
-.wbo-batch-export-option:has(input[type="radio"]:checked) {
+.wbo-batch-export-option.is-selected {
     border-color: var(--wbo-accent);
     background: color-mix(in srgb, var(--wbo-accent) 9%, var(--wbo-bg-elevated));
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--wbo-accent) 22%, transparent);
@@ -2803,7 +2803,7 @@
 }
 
 .wbo-del-group-books-opt.is-checked,
-.wbo-del-group-books-opt:has(input[type="checkbox"]:checked) {
+.wbo-del-group-books-opt.is-selected {
     border-color: color-mix(in srgb, var(--wbo-danger, #c53030) 58%, var(--wbo-border)) !important;
     background: color-mix(in srgb, var(--wbo-danger, #c53030) 12%, var(--wbo-surface)) !important;
     color: var(--wbo-danger, #c53030) !important;

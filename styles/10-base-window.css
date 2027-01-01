@@ -1820,7 +1820,6 @@
 }
 
 .wbo-tool-btn:hover,
-.wbo-tool-switch:hover,
 .wbo-btn:hover {
     background: var(--wbo-surface-hover) !important;
     border-color: var(--wbo-border-strong) !important;
@@ -2064,6 +2063,32 @@
 .wbo-tool-switch input:checked + .wbo-switch-track::after {
     background: var(--wbo-sw-thumb-on, #ffffff);
     transform: translateX(12px);
+}
+
+.wbo-tool-switch:hover {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.wbo-tool-switch > .wbo-switch-track {
+    box-sizing: border-box;
+    box-shadow: none;
+}
+
+.wbo-tool-switch input:disabled + .wbo-switch-track {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.wbo-tool-switch input:disabled ~ span {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.wbo-tool-switch input:focus-visible + .wbo-switch-track {
+    outline: 2px solid var(--wbo-accent, #2f7d6e);
+    outline-offset: 2px;
 }
 
 /* Defensive neutral form controls insulated from aggressive ST themes */

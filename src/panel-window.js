@@ -570,17 +570,11 @@ function applyLiquidMaterialProps(el, theme, liquid, isWeg = false) {
         else el.removeAttribute('data-wbo-ios-blur');
         el.style.setProperty('--wbo-liquid-shell-alpha', `${alphaPct}%`);
         el.style.setProperty('--wbo-liquid-blur', `${blurPx}px`);
-        if (isWeg) {
-            el.style.removeProperty('--weg-liq-shell-alpha');
-            el.style.removeProperty('--weg-liq-blur');
-        }
     } else {
         el.removeAttribute('data-wbo-liquid-preset');
         el.removeAttribute('data-wbo-ios-blur');
         el.style.removeProperty('--wbo-liquid-shell-alpha');
         el.style.removeProperty('--wbo-liquid-blur');
-        el.style.removeProperty('--weg-liq-shell-alpha');
-        el.style.removeProperty('--weg-liq-blur');
     }
 }
 
@@ -2733,6 +2727,23 @@ function openConfirmDialog({
     });
 }
 
+const SELECTABLE_ROW_SELECTOR = '.wbo-scope-card, .wbo-ai-pick-row, .wbo-stitch-rename-mode, .wbo-batch-export-option, .wbo-del-group-books-opt';
+
+/**
+ * Sync `.is-selected` / `.is-disabled` classes onto selectable radio/checkbox rows
+ * so CSS never relies on `:has(input:checked)` (iOS WebKit perf redline R21-8).
+ */
+function syncSelectableRowStates(root, selector = SELECTABLE_ROW_SELECTOR) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const rows = root.querySelectorAll(selector);
+    for (const row of rows) {
+        const input = row.querySelector('input[type="checkbox"], input[type="radio"]');
+        if (!input) continue;
+        row.classList.toggle('is-selected', Boolean(input.checked));
+        row.classList.toggle('is-disabled', Boolean(input.disabled));
+    }
+}
+
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
@@ -2850,6 +2861,20 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         if (normalizedCloseProtection?.isProtected?.()) normalizedCloseProtection.requestClose();
         else closeSubModal({ overlay });
     });
+
+    syncSelectableRowStates(modal);
+    modal.addEventListener('change', (ev) => {
+        const target = ev.target;
+        if (!target || (target.type !== 'checkbox' && target.type !== 'radio')) return;
+        const row = typeof target.closest === 'function' ? target.closest(SELECTABLE_ROW_SELECTOR) : null;
+        if (!row) return;
+        if (target.type === 'radio') {
+            syncSelectableRowStates(modal);
+        } else {
+            row.classList.toggle('is-selected', Boolean(target.checked));
+            row.classList.toggle('is-disabled', Boolean(target.disabled));
+        }
+    }, { signal: modalLifecycle.signal });
 
     return { overlay, modal };
 }
@@ -3020,9 +3045,11 @@ export {
     CHAR_TOGGLE_BTN_ID,
     cleanupOverlayWindowControls,
     CLOSE_SVG,
+    SELECTABLE_ROW_SELECTOR,
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
+    syncSelectableRowStates,
     detectHostThemeClass,
     disposePopoverGlobalListeners,
     esc,

@@ -996,7 +996,7 @@ async function openPairCompareDiff(bookA, bookB) {
         const targetsRenderer = createChunkedListRenderer({ firstBatch: 30, batchSize: 40 });
         const branchRenderer = createChunkedListRenderer({ firstBatch: 20, batchSize: 25 });
         const renderCandidate = (candidate) => `
-            <label class="wbo-ai-pick-row" data-dedup-card-cleanup-row>
+            <label class="wbo-ai-pick-row${!candidate.isCurrent && choices.selectedCards.has(candidate.avatar) ? ' is-selected' : ''}${candidate.isCurrent ? ' is-disabled' : ''}" data-dedup-card-cleanup-row>
                 <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-card-cleanup value="${esc(candidate.avatar)}" ${candidate.isCurrent ? 'disabled' : choices.selectedCards.has(candidate.avatar) ? 'checked' : ''}>
                 <span><strong>${esc(candidate.charName)}</strong>${candidate.avatarLabel ? ` <span class="wbo-dedup-bind-src">文件：${esc(candidate.avatarLabel)}</span>` : ''}${candidate.isCurrent ? ' <span class="wbo-dedup-bind-src">当前对话中，不能删除</span>' : ''}<br>
                     ${candidate.importTime ? `<span class="wbo-dedup-bind-time">${esc(candidate.importTime)}</span> · ` : ''}主绑定书：${esc(candidate.books.join('、'))}</span>
@@ -1014,7 +1014,7 @@ async function openPairCompareDiff(bookA, bookB) {
         const cardOptionsHtml = candidatesWithWarnings.length > 0 ? `
             <div class="wbo-dedup-delete-plan" data-dedup-delete-plan role="radiogroup" aria-label="角色主绑定处理">
                 <div class="wbo-fieldset-heading">角色主绑定处理（默认仅删除世界书）</div>
-                <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>：保留角色卡，不改动其世界书绑定</span></label>
+                <label class="wbo-ai-pick-row is-selected"><input type="radio" name="wbo-dedup-delete-plan" value="books" checked><span><strong>仅删除世界书</strong>：保留角色卡，不改动其世界书绑定</span></label>
                 ${hasRebindChoices ? '<label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="rebind"><span><strong>改绑到保留书后删除</strong>：把角色卡改绑到同组未勾选的保留书（支持用未绑定新书顶替），确认生效后再删旧书</span></label>' : ''}
                 <label class="wbo-ai-pick-row"><input type="radio" name="wbo-dedup-delete-plan" value="cards"><span><strong>同时清理主绑定角色卡</strong>：一并删除绑定到这些旧书的角色卡（默认保留聊天记录）</span></label>
             </div>
@@ -1090,9 +1090,13 @@ async function openPairCompareDiff(bookA, bookB) {
                     <div data-dedup-card-cleanup-options>
                         <div class="wbo-label">逐张核对将删除的角色卡；取消勾选可保留单张角色卡。</div>
                         <div class="wbo-cov-list" data-dedup-card-cleanup-list>${branchRenderer.chunkHtml(candidatesWithWarnings, renderCandidate)}</div>
-                        <label class="wbo-ai-pick-row"><input type="checkbox" class="wbo-stitch-checkbox" id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）</span></label>
+                        <label class="wbo-ai-pick-row${choices.deleteChats ? ' is-selected' : ''}"><input type="checkbox" class="wbo-stitch-checkbox" id="wbo-dedup-delete-card-chats"><span>同时删除这些角色的聊天记录（默认保留）</span></label>
                     </div>`;
-                branch.querySelector('#wbo-dedup-delete-card-chats').checked = choices.deleteChats;
+                const deleteChatsInput = branch.querySelector('#wbo-dedup-delete-card-chats');
+                if (deleteChatsInput) {
+                    deleteChatsInput.checked = choices.deleteChats;
+                    deleteChatsInput.closest('.wbo-ai-pick-row')?.classList.toggle('is-selected', Boolean(choices.deleteChats));
+                }
             } else if (plan === 'rebind') {
                 branch.innerHTML = `<div class="wbo-cov-list wbo-dedup-rebind-list" data-dedup-rebind-options>${branchRenderer.chunkHtml(candidatesWithWarnings, renderRebind)}</div>`;
             } else branch.innerHTML = '';

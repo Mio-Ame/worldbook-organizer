@@ -75,14 +75,14 @@ function makeMinimalValidRepo({
 
 test('W1a-0: repository baseline passes upgraded redline audit with tightened ceilings', () => {
     assert.equal(MAX_NON_PROTECTED_IMPORTANT, 5505);
-    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 41);
-    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 39);
+    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 33);
+    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 31);
 
     const res = auditWboRedlines({ rootDir: REPO_ROOT, baseRef: 'HEAD' });
     assert.equal(res.ok, true, `Expected PASS, got errors:\n${res.errors.join('\n')}`);
     assert.ok(res.nonProtectedImportantCount <= 5505);
-    assert.ok(res.nonProtectedHasRawCount <= 41);
-    assert.ok(res.nonProtectedHasStrippedCount <= 39);
+    assert.ok(res.nonProtectedHasRawCount <= 33);
+    assert.ok(res.nonProtectedHasStrippedCount <= 31);
     assert.ok(res.protectedHasRawCount >= 1, 'protected CSS :has( count should be tracked separately');
     assert.ok(res.checks.includes('has-dual-count-ratchet'));
 });
@@ -171,14 +171,14 @@ test('W1a-0: !important ratchet blocks >5505 in non-protected CSS while excludin
     assert.equal(resProt.ok, true, `Protected CSS !important should be excluded:\n${resProt.errors.join('\n')}`);
 });
 
-test('W1a-0: :has( dual-count ratchet enforces raw <= 41 and stripped <= 39 while excluding protected CSS', (t) => {
+test('W1a-0: :has( dual-count ratchet enforces raw <= 33 and stripped <= 31 while excluding protected CSS', (t) => {
     assert.deepEqual(
         countCssHasOccurrences('/* .a:has(.b) */ .c:has(.d) { color: red; }'),
         { raw: 2, stripped: 1 },
     );
 
-    // 42 commented :has( -> raw=42 (>41), stripped=0 (<=39) -> must fail raw gate
-    const rawOnlyOver = Array.from({ length: 42 }, (_, i) => `/* .c${i}:has(.x) */`).join('\n');
+    // 42 commented :has( -> raw=34 (>33), stripped=0 (<=31) -> must fail raw gate
+    const rawOnlyOver = Array.from({ length: 34 }, (_, i) => `/* .c${i}:has(.x) */`).join('\n');
     const dirRaw = makeMinimalValidRepo({ extraCss: rawOnlyOver });
     t.after(() => fs.rmSync(dirRaw, { recursive: true, force: true }));
     const resRaw = auditWboRedlines({ rootDir: dirRaw, baseRef: 'HEAD' });
@@ -186,8 +186,8 @@ test('W1a-0: :has( dual-count ratchet enforces raw <= 41 and stripped <= 39 whil
     assert.ok(resRaw.errors.some((e) => e.includes('[has-ratchet-raw]')));
     assert.ok(!resRaw.errors.some((e) => e.includes('[has-ratchet-stripped]')));
 
-    // 40 active :has( -> raw=40 (<=41), stripped=40 (>39) -> must fail stripped gate
-    const strippedOver = Array.from({ length: 40 }, (_, i) => `.a${i}:has(.b) { display: block; }`).join('\n');
+    // 40 active :has( -> raw=32 (<=33), stripped=32 (>31) -> must fail stripped gate
+    const strippedOver = Array.from({ length: 32 }, (_, i) => `.a${i}:has(.b) { display: block; }`).join('\n');
     const dirStripped = makeMinimalValidRepo({ extraCss: strippedOver });
     t.after(() => fs.rmSync(dirStripped, { recursive: true, force: true }));
     const resStripped = auditWboRedlines({ rootDir: dirStripped, baseRef: 'HEAD' });

@@ -195,6 +195,11 @@
         justify-content: flex-start;
         gap: 6px;
     }
+    .wbo-tool-switch {
+        min-height: 32px;
+        min-width: 36px;
+        justify-content: center;
+    }
     .wbo-mgr-list-tools > .wbo-tool-switch {
         margin-right: auto !important;
     }

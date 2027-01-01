@@ -285,7 +285,7 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverla
                 <span data-cleanup-review ${requiresManualReview ? '' : 'hidden'}>需手动核对</span>
             </div>
             ${renderer.chunkHtml(rows, card => `
-                <label class="wbo-ai-pick-row">
+                <label class="wbo-ai-pick-row${card.checked ? ' is-selected' : ''} is-disabled">
                     <input type="checkbox" data-cleanup-avatar="${esc(card.avatar)}" disabled${card.checked ? ' checked' : ''}>
                     <span class="wbo-ai-pick-name">
                         <b>${esc(card.charName)}</b> · ${esc(cleanupBindingSourceLabel(card.source))}${card.primaryWorld && card.source !== 'primary' ? `；主绑定：${esc(card.primaryWorld)}` : ''} · ${card.count == null ? '聊天记录查询失败' : card.count + ' 条聊天'}
@@ -311,6 +311,11 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverla
             for (const input of inputs) {
                 input.checked = card.checked;
                 input.disabled = deleting || confirming || mounting || card.disabled;
+                const row = input.closest('.wbo-ai-pick-row');
+                if (row) {
+                    row.classList.toggle('is-selected', Boolean(input.checked));
+                    row.classList.toggle('is-disabled', Boolean(input.disabled));
+                }
             }
         }
         paintCount();
@@ -334,7 +339,10 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverla
         card.checked = input.checked;
         if (card.checked) selectedAvatars.add(card.avatar);
         else selectedAvatars.delete(card.avatar);
-        for (const peer of inputsByAvatar.get(card.avatar) || []) peer.checked = card.checked;
+        for (const peer of inputsByAvatar.get(card.avatar) || []) {
+            peer.checked = card.checked;
+            peer.closest('.wbo-ai-pick-row')?.classList.toggle('is-selected', Boolean(card.checked));
+        }
         paintCount();
     });
     paintCount();
@@ -948,7 +956,7 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
                     </div>
                     <div class="wbo-ai-book-list">
                         ${unimported.map((item) => `
-                            <label class="wbo-ai-pick-row">
+                            <label class="wbo-ai-pick-row is-selected">
                                 <input type="checkbox" class="wbo-import-book-check" value="${esc(item.avatar)}" checked>
                                 <span class="wbo-ai-pick-name">
                                     <b>${esc(item.charName)}</b>

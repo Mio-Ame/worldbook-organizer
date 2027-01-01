@@ -403,7 +403,7 @@
     background: var(--wbo-surface-hover) !important;
 }
 
-.wbo-ai-pick-row:has(input:checked) {
+.wbo-ai-pick-row.is-selected {
     background: var(--wbo-accent-soft) !important;
 }
 

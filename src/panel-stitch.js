@@ -4473,7 +4473,7 @@ function showFavUndoToast(message, record, index) {
                     <div class="wbo-stitch-rename-origin">原文件名：<code>${esc(realName)}</code></div>
                     ${isPreset ? '' : `
                         <div class="wbo-stitch-rename-modes" role="radiogroup" aria-label="重命名方式">
-                            <label class="wbo-stitch-rename-mode">
+                            <label class="wbo-stitch-rename-mode is-selected">
                                 <input type="radio" name="wbo-rename-mode" value="alias" checked>
                                 <span><strong>仅改显示名</strong><em>推荐 · 不改文件、不影响绑定</em></span>
                             </label>

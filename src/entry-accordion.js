@@ -293,7 +293,7 @@ export function mountEntryAccordion(
                 <button type="button" class="wbo-stitch-star-btn wbo-acc-star-btn${starred ? ' is-starred' : ''}" data-acc-star="${esc(item.uid)}" aria-pressed="${starred ? 'true' : 'false'}" title="${starred ? '取消收藏' : '收藏此条目'}">${wboIcon('star', 14, { filled: starred })}</button>
                 <label class="wbo-tool-switch wbo-eb-switch" title="${item.disable ? '点击启用' : '点击禁用'}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-acc-enable="${esc(item.uid)}"${item.disable ? '' : ' checked'}>
-                    <span class="wbo-switch-track"></span>
+                    <span class="wbo-switch-track" aria-hidden="true"></span>
                 </label>
             </div>
             <div class="wbo-acc-editor-slot" hidden></div>

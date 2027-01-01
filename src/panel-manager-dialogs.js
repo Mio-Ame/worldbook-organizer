@@ -1374,7 +1374,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         const renderPickRow = (b, sectionKind) => {
             const checked = pickedSet.has(b.realName) ? ' checked' : '';
             return `
-            <label class="wbo-ai-pick-row wbo-gp-row" data-gp-row-sec="${esc(sectionKind)}" data-gp-group-id="${esc(b.groupId)}" data-pick-search="${esc(b.searchableText || b.realName.toLowerCase())}">
+            <label class="wbo-ai-pick-row wbo-gp-row${checked ? ' is-selected' : ''}" data-gp-row-sec="${esc(sectionKind)}" data-gp-group-id="${esc(b.groupId)}" data-pick-search="${esc(b.searchableText || b.realName.toLowerCase())}">
                 <input type="checkbox" class="wbo-group-pick-check" value="${esc(b.realName)}"${checked}>
                 <span class="wbo-ai-pick-name" title="${esc(b.realName)}">${esc(b.primaryTitle)}${b.subtitle ? ` <small>${esc(b.subtitle)}</small>` : ''}</span>
                 <span class="wbo-tag">${esc(bookGroupLabel(b))}</span>
@@ -1470,7 +1470,10 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             const rows = Array.from(pickListEl.querySelectorAll('.wbo-gp-row'));
             pickerDomSync.sync(rows, (row) => {
                 const cb = row.querySelector('.wbo-group-pick-check');
-                if (cb instanceof HTMLInputElement && cb.isConnected) cb.checked = pickedSet.has(cb.value);
+                if (cb instanceof HTMLInputElement && cb.isConnected) {
+                    cb.checked = pickedSet.has(cb.value);
+                    row.classList.toggle('is-selected', cb.checked);
+                }
             }, {
                 scrollHost: pickListEl,
                 isActive: () => modal.isConnected,

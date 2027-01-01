@@ -44,8 +44,8 @@ export const VERIFIED_LIQUID_STICKY_HEADERS = Object.freeze([
 
 // Ratchet baselines for non-protected CSS (strictly non-increasing)
 export const MAX_NON_PROTECTED_IMPORTANT = 5505;
-export const MAX_NON_PROTECTED_HAS_RAW = 41;
-export const MAX_NON_PROTECTED_HAS_STRIPPED = 39;
+export const MAX_NON_PROTECTED_HAS_RAW = 33;
+export const MAX_NON_PROTECTED_HAS_STRIPPED = 31;
 export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;
 
 const COLD_BLUE_HEX_RE = /#(?:f8f9fc|1a1c24)\b/gi;

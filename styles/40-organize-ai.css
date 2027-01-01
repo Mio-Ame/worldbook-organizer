@@ -553,7 +553,7 @@ details[open] > summary .wbo-details-chev {
     background: var(--wbo-surface-hover);
 }
 
-.wbo-scope-card:has(input:checked) {
+.wbo-scope-card.is-selected {
     border-color: var(--wbo-accent);
     background: var(--wbo-accent-soft);
 }

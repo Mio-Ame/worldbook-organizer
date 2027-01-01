@@ -719,6 +719,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             const checkbox = row.querySelector('.wbo-cmb-book-check');
             if (checkbox instanceof HTMLInputElement && checkbox.isConnected) {
                 checkbox.checked = pickedSet.has(checkbox.value);
+                row.classList.toggle('is-selected', checkbox.checked);
             }
         };
         const syncRows = checkboxDomDirty && pickListEl
@@ -879,7 +880,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         const checked = pickedSet.has(b.realName) ? ' checked' : '';
         const isLiveGlobal = editActiveGlobals.has(b.realName);
         return `
-            <label class="wbo-ai-pick-row wbo-cmb-pick-row"
+            <label class="wbo-ai-pick-row wbo-cmb-pick-row${checked ? ' is-selected' : ''}"
                 data-cmb-gid="${esc(sec.id)}"
                 data-cmb-char="${sec.kind === 'character' ? '1' : '0'}"
                 data-cmb-global="${isLiveGlobal ? '1' : '0'}"

@@ -747,7 +747,7 @@ function openManagerModal() {
                 <div class="wbo-mgr-list-tools">
                     <label class="wbo-tool-switch" title="开启后显示角色卡世界书，关闭则隐藏">
                         <input type="checkbox" class="wbo-show-char-checkbox" id="wbo-mgr-show-char"${showCharBooks ? ' checked' : ''}>
-                        <span class="wbo-switch-track"></span>
+                        <span class="wbo-switch-track" aria-hidden="true"></span>
                         <span id="wbo-mgr-char-label">角色书 0</span>
                     </label>
                     <button type="button" class="wbo-tool-btn" id="wbo-mgr-batch-btn" data-action="toggle-batch-mode" title="批量勾选世界书移入分组、解除分组或删除" data-wbo-surface="mgr-tool-btn">

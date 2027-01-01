@@ -783,7 +783,7 @@ export function openTokenInspectorModal(opts = {}) {
             return `
                 <label class="wbo-tool-switch wbo-tok-switch" title="${globalTitle}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-book-global="${esc(book.name)}"${book.globalActive ? ' checked' : ''}${pending ? ' disabled' : ''}>
-                    <span class="wbo-switch-track"></span>
+                    <span class="wbo-switch-track" aria-hidden="true"></span>
                 </label>${openEditorBtnHtml}
             `;
         }
@@ -798,7 +798,7 @@ export function openTokenInspectorModal(opts = {}) {
             return `
                 <label class="wbo-tool-switch wbo-tok-switch" title="${switchTitle}">
                     <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-book-primary-toggle="${esc(book.name)}"${isOn ? ' checked' : ''}${switchDisabled ? ' disabled' : ''}>
-                    <span class="wbo-switch-track"></span>
+                    <span class="wbo-switch-track" aria-hidden="true"></span>
                 </label>${openEditorBtnHtml}
             `;
         }
@@ -837,7 +837,7 @@ export function openTokenInspectorModal(opts = {}) {
                     </button>
                     <label class="wbo-tool-switch wbo-tok-switch" title="${entry.disabled ? '启用该条目' : '禁用该条目'}">
                         <input type="checkbox" class="wbo-acc-toggle-enable" data-tok-entry-toggle="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${entry.disabled ? '' : ' checked'}${pending ? ' disabled' : ''}>
-                        <span class="wbo-switch-track"></span>
+                        <span class="wbo-switch-track" aria-hidden="true"></span>
                     </label>
                 </div>
                 <div class="wbo-tok-entry-preview" data-tok-entry-preview="${esc(book.name)}" data-tok-uid="${esc(entry.uid)}"${expanded ? '' : ' hidden'}>${expanded ? renderEntryPreviewInnerHtml(book.name, entry.uid) : ''}</div>

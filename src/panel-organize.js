@@ -190,14 +190,14 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         <span>1. 选择整理范围</span>
                     </div>
                     <div class="wbo-scope-grid">
-                        <label class="wbo-scope-card">
+                        <label class="wbo-scope-card${initialLocalScope === 'ungrouped' ? ' is-selected' : ''}">
                             <input type="radio" name="wbo-local-scope" value="ungrouped"${initialLocalScope === 'ungrouped' ? ' checked' : ''}>
                             <span class="wbo-scope-body">
                                 <span class="wbo-scope-title">仅整理未分组 <span class="wbo-tag" data-local-scope-count="ungrouped">${classification.ungroupedBooks.length} 本</span></span>
                                 <span class="wbo-scope-desc">保持已有分组不变</span>
                             </span>
                         </label>
-                        <label class="wbo-scope-card">
+                        <label class="wbo-scope-card${initialLocalScope === 'nonchar' ? ' is-selected' : ''}">
                             <input type="radio" name="wbo-local-scope" value="nonchar"${initialLocalScope === 'nonchar' ? ' checked' : ''}>
                             <span class="wbo-scope-body">
                                 <span class="wbo-scope-title">全部非角色书 <span class="wbo-tag" data-local-scope-count="nonchar">${classification.nonCharCount} 本</span></span>
@@ -1535,6 +1535,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         aiBookDomSync.sync(boxes, (box) => {
             if (box instanceof HTMLInputElement && box.isConnected) {
                 box.checked = selectedAiBooks.has(box.value);
+                    box.closest?.('.wbo-ai-pick-row')?.classList.toggle('is-selected', box.checked);
             }
         }, {
             scrollHost: modal.querySelector('#wbo-ai-book-list'),

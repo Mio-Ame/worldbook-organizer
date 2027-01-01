@@ -239,7 +239,7 @@ test('8. Round-4 common-layer polish contracts (neutral create/nav, 3-col row, n
     assert.match(accCss, /\.wbo-acc-del-entry-btn\s*\{[^}]*color:\s*var\(--wbo-fg-muted\)\s*!important;/);
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-acc-del-entry-btn:not\(:disabled\)\s*\{[^}]*color:\s*var\(--wbo-fg-muted\)\s*!important;/);
     assert.match(tokCss, /\.wbo-tok-book-btn\.is-danger\s*\{[^}]*color:\s*var\(--wbo-fg-muted\);/);
-    assert.match(stitchCss, /\.wbo-stitch-chip-btn\.is-danger-outline\s*\{[^}]*color:\s*var\(--wbo-st-fg-muted/);
+    assert.match(stitchCss, /\.wbo-stitch-chip-btn\.is-danger-outline\s*\{[^}]*color:\s*var\(--wbo-(?:st-)?fg-muted/);
     assert.match(stitchJs, /class="wbo-stitch-chip-btn is-danger-outline" data-proj-delete=/);
 
     // 4. Settings 2-4 option controls converted to .wbo-seg-track preserving keys
