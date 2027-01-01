@@ -129,6 +129,7 @@ export function mountEntryAccordion(
     let destroyed = false;
     let sortMode = normalizeSortMode(typeof getSortMode === 'function' ? getSortMode() : 'custom');
     let activeDragCleanup = null;
+    let clearDragClickGuard = () => {};
     let isReordering = false;
     let searchQuery = '';
     let searchSeq = 0;
@@ -1548,6 +1549,7 @@ export function mountEntryAccordion(
 
     if (sortSelect instanceof HTMLSelectElement) {
         sortSelect.addEventListener('change', () => {
+            activeDragCleanup?.();
             sortMode = normalizeSortMode(sortSelect.value);
             if (sortSize) sortSize.textContent = SORT_LABELS[sortMode];
             onChangeSortMode?.(sortMode);
@@ -1559,30 +1561,81 @@ export function mountEntryAccordion(
         });
     }
 
-    // Pointer-based entry drag-reorder (works collapsed & expanded, desktop mouse & mobile touch)
+    // The disclosure button is the row's primary text surface (not an independent
+    // action). Keep its normal click/keyboard activation; exclude all other controls
+    // and the expanded editor from row dragging.
+    const resolveRowDragSurface = (target) => {
+        if (!(target instanceof Element)) return null;
+        const row = target.closest('.wbo-acc-row');
+        if (!row || !listEl?.contains(row)) return null;
+        const item = row.closest('.wbo-acc-item[data-acc-uid]');
+        if (item?.parentElement !== listEl || row.parentElement !== item) return null;
+        const handle = target.closest('[data-acc-drag-handle]');
+        const control = target.closest('button, input, select, textarea, a, label, [role="switch"], [contenteditable]:not([contenteditable="false"])');
+        if (!handle && control && control !== row.querySelector('.wbo-acc-row-main')) return null;
+        return { row, item, handle };
+    };
+
+    const blockRowSelection = (ev) => {
+        if (!destroyed && !isReordering && sortMode === 'custom' && resolveRowDragSurface(ev.target)) {
+            ev.preventDefault();
+        }
+    };
+    listEl?.addEventListener('contextmenu', blockRowSelection);
+    listEl?.addEventListener('selectstart', blockRowSelection);
+
+    // A long press on the disclosure surface must not expand/collapse the editor.
+    // Bound the click guard to the dragged item, and disarm on the next physical down.
+    const guardDragClick = (item, pointerId) => {
+        clearDragClickGuard();
+        const doc = listEl.ownerDocument || document;
+        let timer = 0;
+        const clear = () => {
+            doc.removeEventListener('click', swallow, true);
+            doc.removeEventListener('pointerdown', clear, true);
+            clearTimeout(timer);
+            clearDragClickGuard = () => {};
+        };
+        const swallow = (ev) => {
+            if (ev.detail === 0 || (ev.pointerId != null && ev.pointerId !== pointerId)) return;
+            if (ev.target !== listEl && ev.target !== item && !item.contains(ev.target)) return;
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            clear();
+        };
+        clearDragClickGuard = clear;
+        doc.addEventListener('click', swallow, true);
+        doc.addEventListener('pointerdown', clear, true);
+        timer = setTimeout(clear, 600);
+        timer?.unref?.();
+    };
+
+    // Keep the legacy desktop handle gesture while adding scroll-friendly
+    // whole-row touch/pen long press and mouse movement activation.
     listEl?.addEventListener('pointerdown', (ev) => {
-        if (destroyed || isReordering) return;
-        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-        const target = ev.target instanceof Element ? ev.target : null;
-        const handle = target?.closest('[data-acc-drag-handle]');
-        if (!(handle instanceof HTMLElement)) return;
-        const dragItemEl = handle.closest('.wbo-acc-item[data-acc-uid]');
+        if (destroyed || isReordering || activeDragCleanup || ev.isPrimary === false || ev.button !== 0) return;
+        const surface = resolveRowDragSurface(ev.target);
+        if (!surface) return;
+        const { row, item: dragItemEl, handle } = surface;
         const dragUid = dragItemEl?.getAttribute('data-acc-uid') || '';
         if (!(dragItemEl instanceof HTMLElement) || !dragUid) return;
 
         if (sortMode !== 'custom') {
-            ev.preventDefault();
-            ev.stopPropagation();
-            showToast('info', '请先切回「自定义排序」再拖动调整条目顺序');
+            if (handle) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                showToast('info', '请先切回「自定义排序」再拖动调整条目顺序');
+            }
             return;
         }
 
-        ev.preventDefault();
-        ev.stopPropagation();
-        activeDragCleanup?.();
-
         const pointerId = ev.pointerId;
+        const startX = Number(ev.clientX) || 0;
         const startY = Number(ev.clientY) || 0;
+        const touchLike = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+        const needsHold = touchLike && !handle;
+        const captureTarget = handle || row;
+        let holdTimer = 0;
         let dragActive = false;
         let targetUid = '';
         let insertAfter = false;
@@ -1596,9 +1649,16 @@ export function mountEntryAccordion(
         const cancelRaf = (id) => (typeof globalThis.cancelAnimationFrame === 'function'
             ? globalThis.cancelAnimationFrame(id) : clearTimeout(id));
 
-        try {
-            if (typeof pointerId === 'number') handle.setPointerCapture?.(pointerId);
-        } catch { /* ignore */ }
+        const capturePointer = () => {
+            try {
+                if (typeof pointerId === 'number') captureTarget.setPointerCapture?.(pointerId);
+            } catch { /* ignore */ }
+        };
+        if (handle) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            capturePointer();
+        }
 
         const clearDragIndicators = () => {
             dragItemEl.classList.remove('is-dragging');
@@ -1658,6 +1718,8 @@ export function mountEntryAccordion(
         };
 
         const cleanupListeners = () => {
+            clearTimeout(holdTimer);
+            holdTimer = 0;
             if (moveRaf) {
                 cancelRaf(moveRaf);
                 moveRaf = 0;
@@ -1666,8 +1728,11 @@ export function mountEntryAccordion(
             globalThis.removeEventListener?.('pointerup', onPointerUp);
             globalThis.removeEventListener?.('pointercancel', onPointerCancel);
             listEl.removeEventListener?.('scroll', onListScroll);
+            listEl.removeEventListener?.('touchmove', onTouchMove);
+            captureTarget.removeEventListener?.('lostpointercapture', onLostCapture);
+            document.removeEventListener?.('visibilitychange', onVisibility);
             try {
-                if (typeof pointerId === 'number') handle.releasePointerCapture?.(pointerId);
+                if (typeof pointerId === 'number') captureTarget.releasePointerCapture?.(pointerId);
             } catch { /* ignore */ }
             clearDragIndicators();
             if (activeDragCleanup === cleanupListeners) {
@@ -1675,39 +1740,71 @@ export function mountEntryAccordion(
             }
         };
 
-        const processMove = () => {
-            moveRaf = 0;
-            if (destroyed) {
+        const gestureValid = () => !destroyed && !isReordering && sortMode === 'custom'
+            && dragItemEl.isConnected && dragItemEl.parentElement === listEl && !dragItemEl.hidden && !document.hidden;
+
+        const activateDrag = () => {
+            if (dragActive || activeDragCleanup !== cleanupListeners) return;
+            if (!gestureValid()) {
                 cleanupListeners();
                 return;
             }
-            const curY = pendingMoveY;
-            if (!dragActive) {
-                if (Math.abs(curY - startY) < 4) return;
-                dragActive = true;
-                captureDropGeometry();
-                dragItemEl.classList.add('is-dragging');
-                listEl.classList.add('is-entry-dragging');
+            holdTimer = 0;
+            dragActive = true;
+            captureDropGeometry();
+            dragItemEl.classList.add('is-dragging');
+            listEl.classList.add('is-entry-dragging');
+            if (!handle) capturePointer();
+        };
+
+        const processMove = () => {
+            moveRaf = 0;
+            if (!gestureValid()) {
+                cleanupListeners();
+                return;
             }
-            updateDropTarget(curY);
+            if (dragActive) updateDropTarget(pendingMoveY);
         };
 
         const onPointerMove = (moveEv) => {
-            if (destroyed) {
+            if (typeof pointerId === 'number' && typeof moveEv.pointerId === 'number' && moveEv.pointerId !== pointerId) return;
+            if (!gestureValid()) {
                 cleanupListeners();
                 return;
             }
-            if (typeof pointerId === 'number' && typeof moveEv.pointerId === 'number' && moveEv.pointerId !== pointerId) return;
             pendingMoveY = Number(moveEv.clientY) || 0;
+            const dist = Math.hypot((Number(moveEv.clientX) || 0) - startX, pendingMoveY - startY);
+            if (!dragActive) {
+                if (needsHold) {
+                    // Scroll wins until the full 260ms hold; <8px jitter is tolerated.
+                    if (dist >= 8) cleanupListeners();
+                    return;
+                }
+                if (handle ? dist < 4 : dist <= 6) return;
+                activateDrag();
+                if (!dragActive) return;
+            }
+            if (moveEv.cancelable) moveEv.preventDefault();
             if (!moveRaf) moveRaf = raf(processMove);
+        };
+        const onTouchMove = (moveEv) => {
+            if (dragActive && moveEv.cancelable) moveEv.preventDefault();
+        };
+        const onVisibility = () => {
+            if (document.hidden) cleanupListeners();
+        };
+        const onLostCapture = (lostEv) => {
+            if (lostEv.target === captureTarget && lostEv.pointerId === pointerId) cleanupListeners();
         };
 
         const finishDrag = async (cancelled) => {
             const wasActive = dragActive;
             const finalTargetUid = targetUid;
             const finalAfter = insertAfter;
+            const wasValid = gestureValid();
             cleanupListeners();
-            if (cancelled || destroyed || !wasActive || !finalTargetUid || finalTargetUid === dragUid) return;
+            if (wasActive && !destroyed) guardDragClick(dragItemEl, pointerId);
+            if (cancelled || !wasValid || !wasActive || !finalTargetUid || finalTargetUid === dragUid) return;
 
             const syncOrder = Boolean(getSyncOrder?.());
             const prevItems = listState.items.map((x) => ({ ...x }));
@@ -1777,6 +1874,13 @@ export function mountEntryAccordion(
 
         activeDragCleanup = cleanupListeners;
         listEl.addEventListener?.('scroll', onListScroll, { passive: true });
+        listEl.addEventListener?.('touchmove', onTouchMove, { passive: false });
+        captureTarget.addEventListener?.('lostpointercapture', onLostCapture);
+        document.addEventListener?.('visibilitychange', onVisibility);
+        if (needsHold) {
+            holdTimer = setTimeout(activateDrag, 260);
+            holdTimer?.unref?.();
+        }
         globalThis.addEventListener?.('pointermove', onPointerMove);
         globalThis.addEventListener?.('pointerup', onPointerUp);
         globalThis.addEventListener?.('pointercancel', onPointerCancel);
@@ -2178,6 +2282,9 @@ export function mountEntryAccordion(
             window.removeEventListener('wbo:favorites-changed', onFavoritesChanged);
             activeDragCleanup?.();
             activeDragCleanup = null;
+            clearDragClickGuard();
+            listEl?.removeEventListener('contextmenu', blockRowSelection);
+            listEl?.removeEventListener('selectstart', blockRowSelection);
             clearTimeout(searchTimer);
             searchTimer = null;
             contentMatchUids = null;

@@ -223,7 +223,7 @@ export function planNativeEntryMove(entries, config, draggedUid, targetGroupId, 
     return result.changed || groupOf(draggedUid) !== targetGroupId ? result.orderedUids : [];
 }
 
-const ENTRY_DRAG_EXCLUDE_SELECTOR = 'button, input, select, textarea, a, label, .weg-switch, .weg-more-btn, .weg-pin-btn, .weg-acc-panel';
+const ENTRY_DRAG_EXCLUDE_SELECTOR = 'button, input, select, textarea, a, label, [role="switch"], [contenteditable]:not([contenteditable="false"]), .weg-switch, .weg-more-btn, .weg-pin-btn, .weg-acc-panel';
 const TOUCH_LONG_PRESS_MS = 260;
 const TOUCH_SCROLL_CANCEL_PX = 8;
 const MOUSE_DRAG_THRESHOLD_PX = 6;
@@ -468,8 +468,15 @@ export function bindEntryGroupReordering(list, { isAllowed, onMove }) {
         if (event.cancelable) event.preventDefault();
     };
 
-    const blockHandleMenu = (event) => {
-        if (event.target?.closest?.('[data-weg-entry-drag]')) event.preventDefault();
+    // Rows remain draggable even when the dedicated handle is removed. Block
+    // native callouts only on the same eligible surface as pointerdown.
+    const blockRowMenu = (event) => {
+        if (!isAllowed()) return;
+        const target = event.target;
+        const handle = target?.closest?.('[data-weg-entry-drag]');
+        if (!handle && target?.closest?.(ENTRY_DRAG_EXCLUDE_SELECTOR)) return;
+        const row = (handle || target)?.closest?.('[data-weg-entry-row]');
+        if (row && list.contains(row) && row.closest?.('[data-weg-group-card]')) event.preventDefault();
     };
 
     const onVisibility = () => {
@@ -482,8 +489,8 @@ export function bindEntryGroupReordering(list, { isAllowed, onMove }) {
     list.addEventListener('pointercancel', finish);
     list.addEventListener('lostpointercapture', finish);
     list.addEventListener('touchmove', onTouchMove, { passive: false });
-    list.addEventListener('contextmenu', blockHandleMenu);
-    list.addEventListener('selectstart', blockHandleMenu);
+    list.addEventListener('contextmenu', blockRowMenu);
+    list.addEventListener('selectstart', blockRowMenu);
     doc?.addEventListener?.('visibilitychange', onVisibility);
 
     return () => {
@@ -494,8 +501,8 @@ export function bindEntryGroupReordering(list, { isAllowed, onMove }) {
         list.removeEventListener('pointercancel', finish);
         list.removeEventListener('lostpointercapture', finish);
         list.removeEventListener('touchmove', onTouchMove);
-        list.removeEventListener('contextmenu', blockHandleMenu);
-        list.removeEventListener('selectstart', blockHandleMenu);
+        list.removeEventListener('contextmenu', blockRowMenu);
+        list.removeEventListener('selectstart', blockRowMenu);
         doc?.removeEventListener?.('visibilitychange', onVisibility);
     };
 }
