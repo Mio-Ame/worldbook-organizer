@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
  * Read-only static redline guard for Worldbook Organizer (WBO).
- * Verifies liquid-glass @supports isolation, sticky-header opacity,
+ * Verifies liquid-glass @supports isolation, verified sticky-header opacity,
  * overflow:hidden prohibition on group cards, absence of cold-blue row colors,
- * untouched read-only files against the git base ref, plus D-track ratchet guards:
- * - non-protected CSS `!important` count ratchet (never increases)
+ * untouched read-only files against the git base ref (fail-closed), plus ratchet guards:
+ * - non-protected CSS `!important` count ratchet (<= 5505)
+ * - non-protected CSS `:has(` dual-count ratchet (raw <= 41 / stripped <= 39; protected CSS excluded)
  * - no switch outer-glow box-shadow & no deprecated `--weg-liq-*` mirror tokens
  * - light-mode inset pure-white highlight alpha <= 0.55
  */
@@ -19,19 +20,32 @@ const LIQUID_FILES = [
     'styles/96-entry-groups-liquid.css',
 ];
 
-const READONLY_FILES = [
+export const READONLY_FILES = Object.freeze([
+    'manifest.json',
+    'package.json',
     'AGENTS.md',
     'styles/30-dropdown-select2.css',
     'styles/31-editor-dropdown.css',
-];
+    'docs/用户需求-冻结-v1.md',
+]);
 
-const PROTECTED_CSS_FILES = new Set([
+export const PROTECTED_CSS_FILES = new Set([
     'styles/30-dropdown-select2.css',
     'styles/31-editor-dropdown.css',
 ]);
 
-// Ratchet baseline for non-protected CSS `!important` declarations (strictly non-increasing)
-export const MAX_NON_PROTECTED_IMPORTANT = 5517;
+// Verified opaque liquid-glass sticky headers (4 verified selectors; do not fabricate unverified entries)
+export const VERIFIED_LIQUID_STICKY_HEADERS = Object.freeze([
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-group-header' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-stitch-group-head-bar' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-es-book-head' }),
+    Object.freeze({ file: 'styles/96-entry-groups-liquid.css', selector: '.weg-group-header' }),
+]);
+
+// Ratchet baselines for non-protected CSS (strictly non-increasing)
+export const MAX_NON_PROTECTED_IMPORTANT = 5505;
+export const MAX_NON_PROTECTED_HAS_RAW = 41;
+export const MAX_NON_PROTECTED_HAS_STRIPPED = 39;
 export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;
 
 const COLD_BLUE_HEX_RE = /#(?:f8f9fc|1a1c24)\b/gi;
@@ -55,6 +69,19 @@ function walkCssFiles(rootDir) {
     const rootCss = path.join(rootDir, 'style.css');
     if (fs.existsSync(rootCss)) out.push('style.css');
     return out.sort();
+}
+
+/**
+ * Count `:has(` occurrences in both raw CSS text and comment-stripped CSS text.
+ */
+export function countCssHasOccurrences(cssText) {
+    const rawMatches = cssText.match(/:has\(/g);
+    const stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+    const strippedMatches = stripped.match(/:has\(/g);
+    return {
+        raw: rawMatches ? rawMatches.length : 0,
+        stripped: strippedMatches ? strippedMatches.length : 0,
+    };
 }
 
 /**
@@ -225,6 +252,72 @@ export function findExcessiveLightInsetHighlights(cssText, maxAlpha = MAX_LIGHT_
     return violations;
 }
 
+/**
+ * Verify that all 4 verified liquid-glass sticky headers have 100% opaque
+ * solid backing rules (wash + opaque neutral base, never transparent).
+ */
+export function verifyLiquidStickyHeaderOpacity({ uiLiquidCss = '', egLiquidCss = '' } = {}) {
+    const errors = [];
+    const uiStripped = uiLiquidCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const egStripped = egLiquidCss.replace(/\/\*[\s\S]*?\*\//g, '');
+
+    const uiStickySelectors = VERIFIED_LIQUID_STICKY_HEADERS
+        .filter((h) => h.file === 'styles/95-ui-liquid.css')
+        .map((h) => h.selector);
+    const egStickySelectors = VERIFIED_LIQUID_STICKY_HEADERS
+        .filter((h) => h.file === 'styles/96-entry-groups-liquid.css')
+        .map((h) => h.selector);
+
+    const isOpaqueStickyBody = (body) => (
+        /var\(--wbo-liquid-sticky-wash\)/.test(body)
+        && /var\(--wbo-liquid-neutral\)/.test(body)
+        && !/background(?:-color)?\s*:\s*transparent/i.test(body)
+    );
+
+    if (!/--wbo-liquid-sticky-base\s*:/.test(uiStripped)) {
+        errors.push('[sticky-header-opaque] styles/95-ui-liquid.css missing --wbo-liquid-sticky-base token');
+    }
+
+    const uiIsRules = [];
+    const uiIsRuleRe = /\.wbo-modal\.wbo-ui-liquid\s+:is\(\s*([^)]+)\)\s*\{([^}]*)\}/g;
+    let m;
+    while ((m = uiIsRuleRe.exec(uiStripped)) !== null) {
+        const sels = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+        uiIsRules.push({ selectors: sels, body: m[2] });
+    }
+
+    for (const headerSel of uiStickySelectors) {
+        if (!uiStripped.includes(headerSel)) {
+            errors.push(`[sticky-header-opaque] styles/95-ui-liquid.css missing sticky header rule for ${headerSel}`);
+            continue;
+        }
+        const escaped = headerSel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const directRe = new RegExp(`\\.wbo-modal\\.wbo-ui-liquid\\s+${escaped}\\s*\\{([^}]*)\\}`, 'g');
+        const directBodies = [...uiStripped.matchAll(directRe)].map((hit) => hit[1]);
+        const isBodies = uiIsRules
+            .filter((r) => r.selectors.includes(headerSel))
+            .map((r) => r.body);
+        if (![...isBodies, ...directBodies].some(isOpaqueStickyBody)) {
+            errors.push(
+                `[sticky-header-opaque] styles/95-ui-liquid.css missing 100% opaque sticky header rule for ${headerSel}`,
+            );
+        }
+    }
+
+    for (const headerSel of egStickySelectors) {
+        const escaped = headerSel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const egRuleRe = new RegExp(`\\.weg-modal\\.weg-ui-liquid\\s+${escaped}\\s*\\{([^}]*)\\}`, 'g');
+        const bodies = [...egStripped.matchAll(egRuleRe)].map((hit) => hit[1]);
+        if (!bodies.some(isOpaqueStickyBody)) {
+            errors.push(
+                `[sticky-header-opaque] styles/96-entry-groups-liquid.css missing 100% opaque ${headerSel} sticky rule`,
+            );
+        }
+    }
+
+    return errors;
+}
+
 export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = {}) {
     const errors = [];
     const checks = [];
@@ -255,18 +348,29 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     }
     checks.push('liquid-backdrop-supports', 'liquid-ios-guard', 'liquid-no-cold-blue');
 
-    // 2. .wbo-group / .weg-group-card no overflow: hidden
+    // 2. .wbo-group / .weg-group-card no overflow: hidden + CSS ratchets
     const allCssFiles = walkCssFiles(rootDir);
     let nonProtectedImportantCount = 0;
+    let nonProtectedHasRawCount = 0;
+    let nonProtectedHasStrippedCount = 0;
+    let protectedHasRawCount = 0;
+    let protectedHasStrippedCount = 0;
+
     for (const rel of allCssFiles) {
         const css = fs.readFileSync(path.join(rootDir, rel), 'utf8');
         const hits = findForbiddenGroupCardOverflow(css);
         for (const h of hits) {
             errors.push(`[group-card-overflow] ${rel} sets overflow: hidden on "${h.selector}"`);
         }
-        if (!PROTECTED_CSS_FILES.has(rel) && rel !== 'style.css') {
+        const hasCounts = countCssHasOccurrences(css);
+        if (PROTECTED_CSS_FILES.has(rel)) {
+            protectedHasRawCount += hasCounts.raw;
+            protectedHasStrippedCount += hasCounts.stripped;
+        } else if (rel !== 'style.css') {
             const impMatches = css.match(/!important/g);
             nonProtectedImportantCount += impMatches ? impMatches.length : 0;
+            nonProtectedHasRawCount += hasCounts.raw;
+            nonProtectedHasStrippedCount += hasCounts.stripped;
 
             // Ratchet 2a: No deprecated --weg-liq-* mirror tokens or legacy switch aliases
             const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -299,9 +403,20 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     if (nonProtectedImportantCount > MAX_NON_PROTECTED_IMPORTANT) {
         errors.push(`[important-ratchet] non-protected CSS !important count is ${nonProtectedImportantCount}, exceeding ratchet ceiling ${MAX_NON_PROTECTED_IMPORTANT}`);
     }
-    checks.push('important-ratchet', 'no-switch-glow-and-deprecated-weg-liq', 'light-inset-highlight-cap');
+    if (nonProtectedHasRawCount > MAX_NON_PROTECTED_HAS_RAW) {
+        errors.push(`[has-ratchet-raw] non-protected CSS :has( raw count is ${nonProtectedHasRawCount}, exceeding ratchet ceiling ${MAX_NON_PROTECTED_HAS_RAW}`);
+    }
+    if (nonProtectedHasStrippedCount > MAX_NON_PROTECTED_HAS_STRIPPED) {
+        errors.push(`[has-ratchet-stripped] non-protected CSS :has( stripped count is ${nonProtectedHasStrippedCount}, exceeding ratchet ceiling ${MAX_NON_PROTECTED_HAS_STRIPPED}`);
+    }
+    checks.push(
+        'important-ratchet',
+        'has-dual-count-ratchet',
+        'no-switch-glow-and-deprecated-weg-liq',
+        'light-inset-highlight-cap',
+    );
 
-    // 3. Sticky headers opaque solid background
+    // 3. Verified sticky headers opaque solid background
     const uiLiquid = fs.existsSync(path.join(rootDir, 'styles/95-ui-liquid.css'))
         ? fs.readFileSync(path.join(rootDir, 'styles/95-ui-liquid.css'), 'utf8')
         : '';
@@ -309,54 +424,73 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
         ? fs.readFileSync(path.join(rootDir, 'styles/96-entry-groups-liquid.css'), 'utf8')
         : '';
 
-    for (const headerSel of ['.wbo-group-header', '.wbo-stitch-group-head-bar', '.wbo-es-book-head']) {
-        if (!uiLiquid.includes(headerSel)) {
-            errors.push(`[sticky-header-opaque] styles/95-ui-liquid.css missing sticky header rule for ${headerSel}`);
-        }
-    }
-    const uiStickyRule = /\.wbo-modal\.wbo-ui-liquid\s+:is\(\s*\.wbo-group-header\s*,\s*\.wbo-stitch-group-head-bar\s*,\s*\.wbo-es-book-head\s*\)\s*\{([^}]*)\}/.exec(uiLiquid);
-    if (!/--wbo-liquid-sticky-base\s*:/.test(uiLiquid) || !uiStickyRule || !/var\(--wbo-liquid-sticky-wash\)/.test(uiStickyRule[1]) || !/var\(--wbo-liquid-neutral\)/.test(uiStickyRule[1]) || /background(?:-color)?\s*:\s*transparent/i.test(uiStickyRule[1])) {
-        errors.push('[sticky-header-opaque] styles/95-ui-liquid.css missing 100% opaque sticky header rule for .wbo-group-header / .wbo-stitch-group-head-bar / .wbo-es-book-head');
-    }
-    const egStickyRule = /\.weg-modal\.weg-ui-liquid\s+\.weg-group-header\s*\{([^}]*)\}/.exec(egLiquid);
-    if (!egStickyRule || !/var\(--wbo-liquid-sticky-wash\)/.test(egStickyRule[1]) || !/var\(--wbo-liquid-neutral\)/.test(egStickyRule[1]) || /background(?:-color)?\s*:\s*transparent/i.test(egStickyRule[1])) {
-        errors.push('[sticky-header-opaque] styles/96-entry-groups-liquid.css missing 100% opaque .weg-group-header sticky rule');
-    }
+    errors.push(...verifyLiquidStickyHeaderOpacity({ uiLiquidCss: uiLiquid, egLiquidCss: egLiquid }));
     checks.push('sticky-headers-opaque');
 
-    // 5. Read-only files exist & untouched vs baseRef (when git baseRef is available)
+    // 5. Read-only files exist & untouched vs baseRef (fail-closed)
     for (const rel of READONLY_FILES) {
         if (!fs.existsSync(path.join(rootDir, rel))) {
             errors.push(`[readonly-missing] ${rel} does not exist`);
         }
     }
-    if (baseRef) {
+    const trimmedBaseRef = typeof baseRef === 'string' ? baseRef.trim() : '';
+    if (!trimmedBaseRef) {
+        errors.push('[readonly-base-missing] baseRef is required for readonly-files check (fail-closed); pass a valid git ref or set WBO_REDLINE_BASE');
+    } else {
+        let revParseOk = false;
         try {
-            execFileSync('git', ['rev-parse', '--verify', baseRef], { cwd: rootDir, stdio: 'ignore' });
-            const changed = execFileSync(
-                'git',
-                ['diff', '--name-only', baseRef, '--', ...READONLY_FILES],
-                { cwd: rootDir, encoding: 'utf8' },
-            ).trim();
-            if (changed) {
-                for (const file of changed.split(/\r?\n/).filter(Boolean)) {
-                    errors.push(`[readonly-modified] ${file} differs from ${baseRef}`);
+            execFileSync('git', ['rev-parse', '--verify', trimmedBaseRef], { cwd: rootDir, stdio: 'pipe' });
+            revParseOk = true;
+        } catch (err) {
+            const detail = err?.stderr ? String(err.stderr).trim() : (err?.message || 'unknown git error');
+            errors.push(`[readonly-base-unresolvable] git rev-parse --verify "${trimmedBaseRef}" failed (fail-closed): ${detail}`);
+        }
+        if (revParseOk) {
+            try {
+                const changed = execFileSync(
+                    'git',
+                    ['-c', 'core.quotepath=false', 'diff', '--name-only', trimmedBaseRef, '--', ...READONLY_FILES],
+                    { cwd: rootDir, encoding: 'utf8' },
+                ).trim();
+                if (changed) {
+                    for (const file of changed.split(/\r?\n/).filter(Boolean)) {
+                        errors.push(`[readonly-modified] ${file} differs from ${trimmedBaseRef}`);
+                    }
                 }
+            } catch (err) {
+                const detail = err?.stderr ? String(err.stderr).trim() : (err?.message || 'unknown git diff error');
+                errors.push(`[readonly-diff-failed] git diff against "${trimmedBaseRef}" failed (fail-closed): ${detail}`);
             }
-        } catch {
-            // Non-git environment or baseRef absent: skip git diff check gracefully.
         }
     }
     checks.push('readonly-files-untouched');
 
-    return { ok: errors.length === 0, checks, errors, nonProtectedImportantCount };
+    return {
+        ok: errors.length === 0,
+        checks,
+        errors,
+        nonProtectedImportantCount,
+        nonProtectedHasRawCount,
+        nonProtectedHasStrippedCount,
+        protectedHasRawCount,
+        protectedHasStrippedCount,
+        verifiedStickyHeaders: VERIFIED_LIQUID_STICKY_HEADERS,
+    };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isMain) {
-    const result = auditWboRedlines({ rootDir: process.cwd(), baseRef: process.env.WBO_REDLINE_BASE || 'dev' });
+    const baseRef = process.env.WBO_REDLINE_BASE !== undefined ? process.env.WBO_REDLINE_BASE : 'dev';
+    const result = auditWboRedlines({ rootDir: process.cwd(), baseRef });
     if (result.ok) {
-        console.log(`[WBO redline audit] PASS (${result.checks.length} checks: ${result.checks.join(', ')}; !important=${result.nonProtectedImportantCount}/${MAX_NON_PROTECTED_IMPORTANT})`);
+        console.log(
+            `[WBO redline audit] PASS (${result.checks.length} checks: ${result.checks.join(', ')}; `
+            + `!important=${result.nonProtectedImportantCount}/${MAX_NON_PROTECTED_IMPORTANT}; `
+            + `:has( raw=${result.nonProtectedHasRawCount}/${MAX_NON_PROTECTED_HAS_RAW}, `
+            + `stripped=${result.nonProtectedHasStrippedCount}/${MAX_NON_PROTECTED_HAS_STRIPPED}, `
+            + `protected_excl=${result.protectedHasRawCount}/${result.protectedHasStrippedCount}; `
+            + `sticky=${result.verifiedStickyHeaders.map((h) => h.selector).join(',')})`,
+        );
         process.exit(0);
     } else {
         console.error(`[WBO redline audit] FAIL (${result.errors.length} issue(s)):`);
