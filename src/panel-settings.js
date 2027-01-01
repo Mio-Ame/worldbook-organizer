@@ -182,12 +182,119 @@ export async function wipeAllPluginData() {
  * @param {Element} container
  * @param {Record<string, any>} settings
  */
+/**
+ * Sync visibility of child native-dropdown controls (mode selector & pill shape)
+ * against the master `nativeDropdownEnhanceEnabled` switch (R21-38 W1d-D).
+ * @param {Element} container
+ * @param {Record<string, any>} settings
+ */
+export function syncNativeDropdownControlsState(container, settings) {
+    if (!container || !settings) return;
+    const nativeEnhanceOn = settings.nativeDropdownEnhanceEnabled !== false;
+    const filterMode = settings.dropdownGroupFilterMode || 'inline';
+    const subControls = container.querySelector('[data-native-dropdown-subcontrols]');
+    if (subControls) {
+        subControls.hidden = !nativeEnhanceOn;
+    }
+    const offHint = container.querySelector('[data-native-dropdown-off-hint]');
+    if (offHint) {
+        offHint.hidden = nativeEnhanceOn;
+    }
+    const pillShapeRow = container.querySelector('[data-pill-shape-row]');
+    if (pillShapeRow) {
+        pillShapeRow.hidden = !nativeEnhanceOn || filterMode !== 'inline';
+    }
+}
+
+/**
+ * Coalesce rapid material/palette/theme DOM writes into a single animation frame
+ * and defer persistence to a post-paint macrotask (R21-26#2 W1d-D).
+ */
+export function createAppearanceBatchScheduler({
+    scheduleFrame = (cb) => (typeof globalThis.requestAnimationFrame === 'function'
+        ? globalThis.requestAnimationFrame(cb)
+        : globalThis.setTimeout(cb, 0)),
+    cancelFrame = (id) => (typeof globalThis.cancelAnimationFrame === 'function'
+        ? globalThis.cancelAnimationFrame(id)
+        : globalThis.clearTimeout(id)),
+    schedulePersist = (cb) => globalThis.setTimeout(cb, 0),
+    cancelPersist = (id) => globalThis.clearTimeout(id),
+    onFlushVisual = () => {},
+    onPersist = () => {},
+} = {}) {
+    let rafId = null;
+    let persistTimer = null;
+    let pending = null;
+    let disposed = false;
+
+    const flush = () => {
+        rafId = null;
+        if (disposed || !pending) return;
+        const batch = pending;
+        pending = null;
+        onFlushVisual(batch);
+        if (batch.persist) {
+            if (persistTimer !== null) cancelPersist(persistTimer);
+            persistTimer = schedulePersist(() => {
+                persistTimer = null;
+                if (!disposed) onPersist();
+            });
+            persistTimer?.unref?.();
+        }
+    };
+
+    return {
+        schedule(flags = {}) {
+            if (disposed) return;
+            if (!pending) {
+                pending = {
+                    syncUiStyle: false,
+                    syncTheme: false,
+                    syncFont: false,
+                    syncModals: false,
+                    persist: false,
+                    fontValue: undefined,
+                };
+            }
+            if (flags.syncUiStyle) pending.syncUiStyle = true;
+            if (flags.syncTheme) pending.syncTheme = true;
+            if (flags.syncFont) {
+                pending.syncFont = true;
+                if (flags.fontValue !== undefined) pending.fontValue = flags.fontValue;
+            }
+            if (flags.syncModals) pending.syncModals = true;
+            if (flags.persist) pending.persist = true;
+            if (rafId === null) {
+                rafId = scheduleFrame(flush);
+                rafId?.unref?.();
+            }
+        },
+        dispose() {
+            disposed = true;
+            pending = null;
+            if (rafId !== null) {
+                cancelFrame(rafId);
+                rafId = null;
+            }
+            if (persistTimer !== null) {
+                cancelPersist(persistTimer);
+                persistTimer = null;
+            }
+        },
+        hasPending() {
+            return rafId !== null || persistTimer !== null;
+        },
+    };
+}
+
 function syncSettingControlsInPlace(container, settings) {
     container.querySelectorAll('input[data-setting]').forEach((el) => {
         if (!(el instanceof HTMLInputElement)) return;
         const key = el.getAttribute('data-setting');
-        if (key) el.checked = key === 'entryGroupsEnabled'
-            ? isEntryGroupingEnabled(settings) : Boolean(settings[key]);
+        if (!key) return;
+        if (key === 'entryGroupsEnabled') el.checked = isEntryGroupingEnabled(settings);
+        else if (key === 'nativeDropdownEnhanceEnabled') el.checked = settings.nativeDropdownEnhanceEnabled !== false;
+        else el.checked = Boolean(settings[key]);
     });
     container.querySelectorAll('[data-setting-seg]').forEach((group) => {
         const key = group.getAttribute('data-setting-seg');
@@ -218,10 +325,7 @@ function syncSettingControlsInPlace(container, settings) {
             if (custom) { custom.hidden = false; custom.value = asText; }
         }
     });
-    const pillShapeRow = container.querySelector('[data-pill-shape-row]');
-    if (pillShapeRow) {
-        pillShapeRow.hidden = (settings.dropdownGroupFilterMode || 'inline') !== 'inline';
-    }
+    syncNativeDropdownControlsState(container, settings);
     if (typeof document !== 'undefined' && document.documentElement) {
         document.documentElement.dataset.wboPillShape = settings.dropdownPillShape === 'pill' ? 'pill' : 'square';
     }
@@ -303,6 +407,17 @@ function bindSettingControlListeners(container) {
                 if (!writeGroupVisibility(settings, edit).changedScopes.length) return;
                 container.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
             } else settings[key] = el.checked;
+            if (key === 'nativeDropdownEnhanceEnabled') {
+                closeAllOpenWorldDropdowns();
+                clearPendingSearchTimers();
+                syncNativeDropdownControlsState(container, settings);
+                if (settings.nativeDropdownEnhanceEnabled !== false) {
+                    const subControls = container.querySelector('[data-native-dropdown-subcontrols]');
+                    if (subControls) syncSegmentedTracks(subControls);
+                }
+                await _callbacks.onMutation({ save: true, modeOnly: true });
+                return;
+            }
             if (key === 'mainPanelGlass') {
                 syncAllOpenModalsTheme();
                 await _callbacks.onMutation({ save: true, uiOnly: true });
@@ -357,11 +472,9 @@ function bindSettingControlListeners(container) {
                     settings.showNativeCharToggleBtn = val !== 'hidden';
                 }
                 if (key === 'dropdownGroupFilterMode') {
+                    syncNativeDropdownControlsState(container, settings);
                     const pillRow = container.querySelector('[data-pill-shape-row]');
-                    if (pillRow) {
-                        pillRow.hidden = val !== 'inline';
-                        if (!pillRow.hidden) syncSegmentedTracks(pillRow);
-                    }
+                    if (pillRow && !pillRow.hidden) syncSegmentedTracks(pillRow);
                 }
                 if (key === 'dropdownPillShape' && typeof document !== 'undefined' && document.documentElement) {
                     document.documentElement.dataset.wboPillShape = val === 'pill' ? 'pill' : 'square';
@@ -651,19 +764,27 @@ function openSettingsModal() {
             return `
                 <div class="wbo-card" data-settings-section="dropdown-display">
                     <div class="wbo-ai-section-head"><span>下拉显示与行数</span></div>
-                    <div class="wbo-setting-stack-row">
-                        <span>分组筛选方式</span>
-                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="drilldown" aria-pressed="false" title="先选分组目录再进入组内世界书，兼顾清爽与超大书库流畅">${DRILLDOWN_FILTER_MODE_LABEL}</button>
+                    <label class="wbo-check-line wbo-switch-line" data-native-dropdown-master-row>
+                        <input type="checkbox" class="wbo-switch-input" data-setting="nativeDropdownEnhanceEnabled">
+                        <span>原生下拉框增强</span>
+                    </label>
+                    <div class="wbo-subtle-tip" data-native-dropdown-off-hint hidden>已关闭酒馆原生世界书下拉增强，完整保留宿主与第三方布局及下拉；不影响 WBO 主面板与条目分组内选书器。</div>
+                    <div data-native-dropdown-subcontrols>
+                        <div class="wbo-setting-stack-row">
+                            <span>分组筛选方式</span>
+                            <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="分组筛选方式" data-setting-seg="dropdownGroupFilterMode">
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="drilldown" aria-pressed="false" title="先选分组目录再进入组内世界书，兼顾清爽与超大书库流畅">${DRILLDOWN_FILTER_MODE_LABEL}</button>
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="native" aria-pressed="false" title="保留酒馆原生与第三方下拉，不注入 WBO 分组与胶囊">原生下拉</button>
+                            </div>
                         </div>
-                    </div>
-                    <div class="wbo-setting-stack-row" data-pill-shape-row>
-                        <span>胶囊外观</span>
-                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="胶囊外观" data-setting-seg="dropdownPillShape">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="square" aria-pressed="false" title="默认方角胶囊（6px 圆角）">方角</button>
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="pill" aria-pressed="false" title="全圆角胶囊（999px 圆角）">圆角胶囊</button>
+                        <div class="wbo-setting-stack-row" data-pill-shape-row>
+                            <span>胶囊外观</span>
+                            <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="胶囊外观" data-setting-seg="dropdownPillShape">
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="square" aria-pressed="false" title="默认方角胶囊（6px 圆角）">方角</button>
+                                <button type="button" class="wbo-mode-chip" data-setting-seg-val="pill" aria-pressed="false" title="全圆角胶囊（999px 圆角）">圆角胶囊</button>
+                            </div>
                         </div>
                     </div>
                     <div class="wbo-setting-stack-row">
@@ -718,6 +839,7 @@ function openSettingsModal() {
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="inline" aria-pressed="false">框内</button>
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="external" aria-pressed="false">外置</button>
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="drilldown" aria-pressed="false">${DRILLDOWN_FILTER_MODE_LABEL}</button>
+                                <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="native" aria-pressed="false">原生</button>
                             </div>
                         </div>
                         <div class="wbo-rescue-item" data-rescue-action="mobile-width-full">
@@ -1173,9 +1295,10 @@ function openSettingsModal() {
                 </button>
             </div>
         `,
-        { pinnedLayout: true, floating: true, desktopWindowId: 'settings', onCleanup: () => closeDiagMenu() },
+        { pinnedLayout: true, floating: true, desktopWindowId: 'settings', onCleanup: () => { appearanceBatch?.dispose(); closeDiagMenu(); } },
     );
 
+    let appearanceBatch = null;
     modal.classList.add('wbo-settings-font-surface');
     const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'follow') => {
         for (const surface of document.querySelectorAll('.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .weg-modal, .weg-floating-menu')) {
@@ -1376,23 +1499,36 @@ function openSettingsModal() {
         }
     };
 
+    appearanceBatch = createAppearanceBatchScheduler({
+        onFlushVisual(batch) {
+            if (batch.syncUiStyle) syncUiStyleChips();
+            if (batch.syncTheme) syncThemeChips();
+            if (batch.syncFont) {
+                syncMainPanelFontChips();
+                syncMainPanelFont(batch.fontValue);
+            }
+            if (batch.syncModals) syncAllOpenModalsTheme();
+        },
+        onPersist() {
+            void _callbacks?.onMutation({ save: true, uiOnly: true });
+        },
+    });
+
     const bindPaneInteractions = {
         appearance: (pane) => {
             pane.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     const nextFont = btn.getAttribute('data-main-panel-font');
                     if (!nextFont || !['follow', 'system', 'sans', 'serif'].includes(nextFont) || !_callbacks) return;
                     const cur = _callbacks.getState().settings;
                     if (cur.mainPanelFont === nextFont) return;
                     cur.mainPanelFont = nextFont;
-                    syncMainPanelFontChips();
-                    syncMainPanelFont(nextFont);
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    appearanceBatch.schedule({ syncFont: true, fontValue: nextFont, persist: true });
                 });
             });
 
             pane.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     if (!_callbacks) return;
                     const cur = _callbacks.getState().settings;
                     const preset = btn.getAttribute('data-liquid-preset');
@@ -1406,10 +1542,7 @@ function openSettingsModal() {
                         cur.uiStyle = 'liquid';
                         cur.liquidPreset = resolved;
                     }
-                    syncUiStyleChips();
-                    syncThemeChips();
-                    syncAllOpenModalsTheme();
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    appearanceBatch.schedule({ syncUiStyle: true, syncTheme: true, syncModals: true, persist: true });
                 });
             });
 
@@ -1421,13 +1554,13 @@ function openSettingsModal() {
                 cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
                 opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((cur.liquidOpacity - 15) / 75) * 100)}%`);
                 if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
-                syncAllOpenModalsTheme();
+                appearanceBatch.schedule({ syncModals: true, persist: false });
             });
-            opacitySlider?.addEventListener('change', async () => {
+            opacitySlider?.addEventListener('change', () => {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur || !_callbacks) return;
                 cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
-                await _callbacks.onMutation({ save: true, uiOnly: true });
+                appearanceBatch.schedule({ syncModals: true, persist: true });
             });
 
             const blurSlider = pane.querySelector('[data-liquid-blur-slider]');
@@ -1438,28 +1571,26 @@ function openSettingsModal() {
                 cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
                 blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((cur.liquidBlur / 32) * 100)}%`);
                 if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
-                syncAllOpenModalsTheme();
+                appearanceBatch.schedule({ syncModals: true, persist: false });
             });
-            blurSlider?.addEventListener('change', async () => {
+            blurSlider?.addEventListener('change', () => {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur || !_callbacks || iosBlurEnv) return;
                 cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
-                await _callbacks.onMutation({ save: true, uiOnly: true });
+                appearanceBatch.schedule({ syncModals: true, persist: true });
             });
 
             pane.querySelectorAll('[data-corner-style]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     const val = btn.getAttribute('data-corner-style');
                     if (!val || !_callbacks) return;
                     const cur = _callbacks.getState().settings;
                     cur.panelCornerStyle = normalizePanelCornerStyle(val);
-                    syncUiStyleChips();
-                    syncAllOpenModalsTheme();
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    appearanceBatch.schedule({ syncUiStyle: true, syncModals: true, persist: true });
                 });
             });
 
-            pane.querySelector('[data-wbo-appearance-reset]')?.addEventListener('click', async () => {
+            pane.querySelector('[data-wbo-appearance-reset]')?.addEventListener('click', () => {
                 if (!_callbacks) return;
                 const cur = _callbacks.getState().settings;
                 cur.themeMode = 'auto';
@@ -1476,51 +1607,41 @@ function openSettingsModal() {
                     cur.themePalette = 'classic';
                 }
                 syncSettingControlsInPlace(modal, cur);
-                syncUiStyleChips();
-                syncThemeChips();
-                syncMainPanelFontChips();
-                syncMainPanelFont('follow');
-                syncAllOpenModalsTheme();
-                await _callbacks.onMutation({ save: true, uiOnly: true });
+                appearanceBatch.schedule({ syncUiStyle: true, syncTheme: true, syncFont: true, fontValue: 'follow', syncModals: true, persist: true });
                 showToast('success', '已恢复外观默认设置');
             });
 
             pane.querySelectorAll('[data-theme-palette]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     const val = btn.getAttribute('data-theme-palette');
                     if (!val || !_callbacks) return;
                     const cur = _callbacks.getState().settings;
+                    if (cur.themePalette === val) return;
                     cur.themePalette = val;
-                    syncThemeChips();
-                    syncAllOpenModalsTheme();
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    appearanceBatch.schedule({ syncTheme: true, syncModals: true, persist: true });
                 });
             });
 
             pane.querySelectorAll('[data-liquid-palette]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     const cur = _callbacks?.getState?.()?.settings;
                     if (!cur) return;
-                    cur.liquidPalette = resolveLiquidPalette(btn.dataset.liquidPalette);
-                    syncThemeChips();
-                    syncAllOpenModalsTheme();
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    const resolved = resolveLiquidPalette(btn.dataset.liquidPalette);
+                    if (cur.liquidPalette === resolved) return;
+                    cur.liquidPalette = resolved;
+                    appearanceBatch.schedule({ syncTheme: true, syncModals: true, persist: true });
                 });
             });
 
             const liquidCustomColorInput = pane.querySelector('[data-liquid-custom-color]');
             const liquidCustomHexInput = pane.querySelector('[data-liquid-custom-hex]');
-            const applyCustomLiquidAccent = async (rawHex, { persist = false } = {}) => {
+            const applyCustomLiquidAccent = (rawHex, { persist = false } = {}) => {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur) return;
                 const normalized = normalizeLiquidCustomAccent(rawHex);
                 cur.liquidCustomAccent = normalized;
                 if (cur.liquidPalette !== 'custom') cur.liquidPalette = 'custom';
-                syncThemeChips();
-                syncAllOpenModalsTheme();
-                if (persist) {
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
-                }
+                appearanceBatch.schedule({ syncTheme: true, syncModals: true, persist });
             };
             liquidCustomColorInput?.addEventListener('input', () => {
                 if (liquidCustomHexInput) liquidCustomHexInput.value = liquidCustomColorInput.value.toLowerCase();
@@ -1553,14 +1674,13 @@ function openSettingsModal() {
             });
 
             pane.querySelectorAll('[data-theme-mode]').forEach((btn) => {
-                btn.addEventListener('click', async () => {
+                btn.addEventListener('click', () => {
                     const val = btn.getAttribute('data-theme-mode');
                     if (!val || !_callbacks) return;
                     const cur = _callbacks.getState().settings;
+                    if (cur.themeMode === val) return;
                     cur.themeMode = val;
-                    syncThemeChips();
-                    syncAllOpenModalsTheme();
-                    await _callbacks.onMutation({ save: true, uiOnly: true });
+                    appearanceBatch.schedule({ syncTheme: true, syncModals: true, persist: true });
                 });
             });
 
