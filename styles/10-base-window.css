@@ -6834,3 +6834,55 @@ body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
         background-color: var(--wbo-bg);
     }
 }
+
+/* R22-16/28: Chrono Toast singleton styling, mobile shadow convergence & reduced motion */
+.wbo-chrono-toast {
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: var(--wbo-z-toast, 2147483000);
+    display: inline-flex;
+    align-items: center;
+    max-width: min(92vw, 440px);
+    padding: 9px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--wbo-border-strong, rgba(128, 128, 128, 0.35));
+    background: var(--wbo-bg-elevated, var(--wbo-bg, #1f232b));
+    color: var(--wbo-fg, #f0f2f5);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+    font-size: 13px;
+    line-height: 1.4;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.wbo-chrono-toast.wbo-chrono-toast-success {
+    border-color: var(--wbo-success, #22c55e);
+}
+
+.wbo-chrono-toast.wbo-chrono-toast-warning {
+    border-color: var(--wbo-warning, #f59e0b);
+}
+
+.wbo-chrono-toast.wbo-chrono-toast-error {
+    border-color: var(--wbo-danger, #ef4444);
+}
+
+@media (max-width: 768px) {
+    .wbo-window,
+    .wbo-submodal-card,
+    .wbo-chrono-toast,
+    .wbo-undo-banner {
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wbo-chrono-toast,
+    .wbo-undo-banner,
+    .wbo-window {
+        transition: none;
+        animation: none;
+    }
+}

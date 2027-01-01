@@ -136,6 +136,159 @@ export function registerUndoBannerHandler(handler) {
     _registeredUndoBannerHandler = typeof handler === 'function' ? handler : null;
 }
 
+let _registeredChronoToastHandler = null;
+let _activeChronoToast = null;
+let _activeChronoTimer = null;
+let _undoBannerActive = false;
+let _deferredChronoToast = null;
+
+function resolveTopLayerToastHost(explicitHost = null) {
+    if (explicitHost) return explicitHost;
+    const doc = globalThis.document;
+    if (!doc) return null;
+    if (typeof doc.querySelectorAll === 'function') {
+        const openDialogs = [...doc.querySelectorAll('dialog[open]')].filter((dlg) => {
+            try {
+                const st = globalThis.getComputedStyle?.(dlg);
+                if (st?.display === 'none' || st?.visibility === 'hidden') return false;
+                const rect = dlg.getBoundingClientRect?.();
+                return !rect || (rect.width > 0 && rect.height > 0);
+            } catch {
+                return true;
+            }
+        });
+        if (openDialogs.length) return openDialogs.at(-1);
+    }
+    return doc.body || null;
+}
+
+/**
+ * Register a themed Chrono singleton Toast renderer (R22-16) without creating host <-> panel-window cycles.
+ */
+export function registerChronoToastHandler(handler) {
+    _registeredChronoToastHandler = typeof handler === 'function' ? handler : null;
+}
+
+export function getChronoToastHandler() {
+    return _registeredChronoToastHandler;
+}
+
+let _activeChronoDismiss = null;
+
+export function dismissChronoToast() {
+    if (_activeChronoTimer) {
+        clearTimeout(_activeChronoTimer);
+        _activeChronoTimer = null;
+    }
+    if (_activeChronoDismiss) {
+        const fn = _activeChronoDismiss;
+        _activeChronoDismiss = null;
+        try { fn(); } catch { /* ignore */ }
+    }
+    if (_activeChronoToast) {
+        _activeChronoToast.remove();
+        _activeChronoToast = null;
+    }
+}
+
+export function isUndoBannerActive() {
+    return _undoBannerActive;
+}
+
+/**
+ * Track Undo banner priority state. When an Undo banner opens, any active ordinary Chrono Toast
+ * is immediately dismissed; when the Undo banner closes, the latest queued Toast (if any) flushes.
+ */
+export function setUndoBannerActive(active) {
+    const next = Boolean(active);
+    _undoBannerActive = next;
+    if (next) {
+        dismissChronoToast();
+        return;
+    }
+    if (_deferredChronoToast) {
+        const pending = _deferredChronoToast;
+        _deferredChronoToast = null;
+        showChronoToast(pending);
+    }
+}
+
+/**
+ * Chrono singleton self-rendered Toast (R22-16).
+ * - Undo banner strictly preempts ordinary Toasts (queued until undo banner closes).
+ * - Mounts inside the top-most open `<dialog>` (top-layer) when present, else `document.body`.
+ */
+export function showChronoToast({
+    type = 'info',
+    message = '',
+    durationMs = 3200,
+    host = null,
+    decorate = null,
+} = {}) {
+    const text = String(message ?? '').trim();
+    if (!text) return () => {};
+    if (_undoBannerActive) {
+        _deferredChronoToast = { type, message: text, durationMs, host, decorate };
+        return () => {
+            if (_deferredChronoToast?.message === text) _deferredChronoToast = null;
+        };
+    }
+    if (_registeredChronoToastHandler && !decorate) {
+        dismissChronoToast();
+        const dismiss = _registeredChronoToastHandler({ type, message: text, durationMs, host });
+        const wrapped = typeof dismiss === 'function'
+            ? () => {
+                if (_activeChronoDismiss === wrapped) _activeChronoDismiss = null;
+                dismiss();
+            }
+            : () => {};
+        _activeChronoDismiss = wrapped;
+        return wrapped;
+    }
+    const targetHost = resolveTopLayerToastHost(host);
+    if (!targetHost || !globalThis.document) return () => {};
+
+    dismissChronoToast();
+    const safeType = ['success', 'info', 'warning', 'error'].includes(type) ? type : 'info';
+    const toast = globalThis.document.createElement('div');
+    toast.className = `wbo-chrono-toast is-${safeType} wbo-theme-scope`;
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', safeType === 'error' ? 'assertive' : 'polite');
+    toast.dataset.wboToastType = safeType;
+    toast.textContent = text;
+    if (typeof decorate === 'function') {
+        try { decorate(toast, targetHost); } catch { /* ignore */ }
+    }
+
+    let myTimer = null;
+    const dismiss = () => {
+        if (myTimer) {
+            clearTimeout(myTimer);
+            myTimer = null;
+        }
+        if (_activeChronoToast === toast) {
+            _activeChronoToast = null;
+            _activeChronoTimer = null;
+        }
+        toast.remove();
+    };
+
+    targetHost.appendChild(toast);
+    _activeChronoToast = toast;
+    const ms = Math.max(1500, Number(durationMs) || (safeType === 'error' ? 4500 : 3200));
+    myTimer = setTimeout(dismiss, ms);
+    myTimer?.unref?.();
+    _activeChronoTimer = myTimer;
+    return dismiss;
+}
+
+export function __resetChronoToastForTest() {
+    dismissChronoToast();
+    _undoBannerActive = false;
+    _deferredChronoToast = null;
+}
+
+
 /**
  * Singleton Undo notification (delegates to the unified `showUndoBanner` singleton
  * when registered; falls back to an instance-scoped timer toast otherwise).

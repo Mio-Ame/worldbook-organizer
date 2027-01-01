@@ -225,6 +225,15 @@ test('native derived database folders stay at the bottom and never override manu
         const order = (node) => Number(node.style.getPropertyValue('--weg-native-order'));
         assert.ok(order(derivedHeadings[0]) > order(manualHeading));
         assert.ok(order(derivedHeadings[0]) > order(row10), 'derived group comes after ungrouped top-level rows');
+        // R22-18: explicit per-book nativeDisplayGroupOrder reorders headings for display only without mutating DB membership.
+        const derivedId = derivedHeadings[0].getAttribute('data-group-id');
+        bookConfig.nativeDisplayGroupOrder = [derivedId, 'g1'];
+        await syncNativeDrawer(egPanel);
+        assert.ok(order(listEl.querySelector(`.weg-native-group-heading[data-group-id="${derivedId}"]`))
+            < order(listEl.querySelector('.weg-native-group-heading[data-group-id="g1"]')),
+            'explicit nativeDisplayGroupOrder moves derived folder above manual group in display order');
+        assert.equal(row7.getAttribute('data-weg-native-derived-member'), '1', 'DB membership remains untouched');
+        assert.equal(row8.getAttribute('data-weg-native-derived-member'), null, 'manual DB control row remains in g1');
     } finally {
         egHost.setNativeGroupingRequested(false);
         egNativeView.removeNativeEntryGroups();

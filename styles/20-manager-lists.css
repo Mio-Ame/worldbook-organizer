@@ -2880,3 +2880,17 @@
     filter: none !important;
     -webkit-filter: none;
 }
+
+/* R22-28: Manager scrollable list containment (no paint, no overflow:hidden on .wbo-group) */
+.wbo-groups-list.wbo-mgr-list,
+.wbo-mgr-window-scroll {
+    contain: layout style;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wbo-groups-list.wbo-mgr-list *,
+    .wbo-mgr-window-scroll * {
+        transition-duration: 0.01ms;
+        animation-duration: 0.01ms;
+    }
+}

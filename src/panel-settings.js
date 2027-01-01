@@ -45,7 +45,6 @@ import {
 import { getHostContext, saveSettings, showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
 import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter/runtime-state.js';
-import { DIAG_PRIVACY_NOTICE, uploadDiagnostic } from './diag-upload.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 import { BOOK_MORE_ACTIONS, DRILLDOWN_FILTER_MODE_LABEL, DROPDOWN_GROUP_FILTER_MODE_LABELS, MAX_MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
@@ -997,6 +996,13 @@ function openSettingsModal() {
                         </div>
                     </div>
                 </div>
+                <div class="wbo-card" data-settings-section="group-performance">
+                    <div class="wbo-ai-section-head"><span>大书库分组展开策略</span></div>
+                    <label class="wbo-check-line wbo-switch-line">
+                        <input type="checkbox" class="wbo-switch-input" data-setting="autoCollapseLargeGroups">
+                        <span>大书库自动折叠分组（超过 200 本或大分组默认折叠以保持流畅）</span>
+                    </label>
+                </div>
                 <div class="wbo-card" data-settings-section="role-automation">
                     <div class="wbo-ai-section-head"><span>角色识别与自动扫描</span></div>
                     <div class="wbo-settings-subsection">
@@ -1236,6 +1242,10 @@ function openSettingsModal() {
                         <label class="wbo-check-line wbo-switch-line">
                             <input type="checkbox" class="wbo-switch-input" data-setting="foreignDropdownBar">
                             <span>美化框下拉脚本的自建全局下拉：同款分组（关闭 = 原生）</span>
+                        </label>
+                        <label class="wbo-check-line wbo-switch-line">
+                            <input type="checkbox" class="wbo-switch-input" data-setting="cfmCompatMode">
+                            <span>CFM 兼容模式（兼容 Chat File Manager 外置控件并避免误关面板）</span>
                         </label>
                     </div>
                 </details>
@@ -2291,6 +2301,7 @@ function openSettingsModal() {
                     return;
                 }
                 setStatus('上传中…（' + Math.round(payloadBytes / 1024) + ' KB）');
+                const { uploadDiagnostic } = await import('./diag-upload.js');
                 const result = await uploadDiagnostic(payload);
                 if (result.ok) {
                     closeSubModal({ overlay: upOverlay });

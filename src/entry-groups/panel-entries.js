@@ -9,7 +9,7 @@ import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
 import { createModalFoldQueue, createDeferredGroupFoldStore, createListAnchor, createEntryGroupFoldRenderer } from '../worldbook-picker-list.js';
 import { scrollContentToItem } from '../content-scroll.js';
-import { recordFoldTraceBranch } from '../diag-trace.js';
+import { recordFoldTraceBranch } from '../core/diag-proxy.js';
 import {
     ENTRY_ACTIVATION_MODES,
     GROUP_MODES,

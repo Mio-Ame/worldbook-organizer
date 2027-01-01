@@ -1,4 +1,4 @@
-import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED } from './core.js';
+import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED, reorderNativeDisplayGroupOrder } from './core.js';
 import {
     detectHostColorScheme, getCachedWorldInfoEntrySummaries, getCurrentEditorWorldName, getNativeGroupingState,
     locateEntryInNativeEditor, showToast,
@@ -6,7 +6,8 @@ import {
 import { findScrollableContent, restoreContentAnchor } from '../content-scroll.js';
 import { computeNativeMixLayout } from './entry-reorder.js';
 import { clearNativeLayout, ensureNativeTitleHeader, restoreNativeTitleHeader, syncNativeLayout, updateNativeLayout } from './native-view-layout.js';
-import { markBookSwitchSyncEnd, markBookSwitchSyncStart } from '../diag-trace.js';
+import { recordDiagnosticCrumb } from '../core/diag-proxy.js';
+import { onWorldInfoDrawerActiveChange } from '../core/drawer-lifecycle.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 
@@ -32,10 +33,39 @@ const collapsedGroups = new Set();
 /** Explicit user choices for derived database folders; absent means default collapsed. */
 const derivedCollapsedGroups = new Map();
 let groupDrag = null;
+let headingDrag = null;
+let suppressNextHeadingClick = false;
 let dropIndicator = null;
 let rowGroupIds = new WeakMap();
 let rowReadOnly = new WeakSet();
 let nativeSession = 0;
+let drawerActive = true;
+let drawerLifecycleUnsub = null;
+
+function markBookSwitchSyncStart() {
+    recordDiagnosticCrumb(`native-groups.sync.start:${visibleBook ? 'book' : 'none'}`);
+}
+
+function markBookSwitchSyncEnd(rowsCount, groupCount) {
+    recordDiagnosticCrumb(`native-groups.sync.end:${rowsCount}:${groupCount}`);
+}
+
+/**
+ * Unified count formatting for native group headings and sticky bar (R22-22).
+ */
+export function formatNativeGroupCount({ pageCount = 0, totalCount = 0, enabledCount = 0, isDerived = false, paginated = false } = {}) {
+    const safePage = Math.max(0, Number(pageCount) || 0);
+    const safeTotal = Math.max(safePage, Number(totalCount) || 0);
+    const safeEnabled = Math.max(0, Number(enabledCount) || 0);
+    const isCrossPage = Boolean(paginated) || (safeTotal > safePage && safePage > 0);
+    if (isDerived) {
+        return isCrossPage ? `本页 ${safePage} / 共 ${safeTotal}` : `(${safeTotal})`;
+    }
+    if (isCrossPage) {
+        return `本页 ${safePage} / 共 ${safeTotal}（已开 ${safeEnabled}）`;
+    }
+    return `已开 ${safeEnabled}/${safeTotal} 条`;
+}
 
 function collectNativeDatabaseSummaries(worldName, rows = []) {
     const cached = getCachedWorldInfoEntrySummaries(worldName);
@@ -149,6 +179,10 @@ function makeGroupControls(parent, resolveGroup) {
     button.append(icon, document.createElement('span'));
     button.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (suppressNextHeadingClick) {
+            suppressNextHeadingClick = false;
+            return;
+        }
         const groupId = resolveGroup();
         const heading = groupHeadings.get(groupId);
         if (!heading || !visibleBook) return;
@@ -189,6 +223,10 @@ function appendDisclosureButton(parent, resolveGroup) {
     button.append(icon, document.createElement('span'));
     button.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (suppressNextHeadingClick) {
+            suppressNextHeadingClick = false;
+            return;
+        }
         const groupId = resolveGroup();
         const heading = groupHeadings.get(groupId);
         if (!heading || !visibleBook) return;
@@ -220,7 +258,7 @@ function makeDerivedGroupControls(parent, resolveGroup) {
     parent.append(badge);
 }
 
-function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
+function updateDerivedGroupControls(parent, name, collapsed, total, sectionId, pageCount = total, paginated = false) {
     parent.dataset.wegDerivedDb = '1';
     parent.dataset.wegDbSection = sectionId || '';
     parent.dataset.wegReadonly = 'true';
@@ -236,7 +274,8 @@ function updateDerivedGroupControls(parent, name, collapsed, total, sectionId) {
         setAttributeIfChanged(disclosure, 'title', `折叠/展开只读数据库分组「${name}」`);
     }
     const count = parent.querySelector('.weg-native-group-disclosure > .weg-native-group-count');
-    const label = `(${total})`;
+    const label = formatNativeGroupCount({ pageCount, totalCount: total, isDerived: true, paginated });
+    parent.dataset.wegCountText = label;
     if (count && count.textContent !== label) count.textContent = label;
 }
 
@@ -256,7 +295,7 @@ function setAttributeIfChanged(element, name, value) {
     if (element.getAttribute(name) !== value) element.setAttribute(name, value);
 }
 
-function updateGroupControls(parent, name, collapsed, canFold, total, enabled, radio, partial, paused) {
+function updateGroupControls(parent, name, collapsed, canFold, total, enabled, radio, partial, paused, pageCount = total) {
     const disclosure = parent.querySelector('.weg-native-group-disclosure');
     const toggle = parent.querySelector('.weg-native-group-switch');
     const groupId = parent.dataset.groupId;
@@ -276,13 +315,17 @@ function updateGroupControls(parent, name, collapsed, canFold, total, enabled, r
     const text = enabled > 0 ? '关闭本组' : paused ? '恢复本组' : '开启本组';
     if (toggle.textContent !== text) toggle.textContent = text;
     const count = parent.querySelector('.weg-native-group-count');
-    const counts = `已开 ${enabled}/${total} 条`;
+    const counts = formatNativeGroupCount({ pageCount, totalCount: total, enabledCount: enabled, isDerived: false, paginated: partial });
+    parent.dataset.wegCountText = counts;
     if (count.textContent !== counts) count.textContent = counts;
     const disabled = total === 0 || Boolean(nativeActions?.busy);
     if (toggle.disabled !== disabled) toggle.disabled = disabled;
 }
 
 function finishGroupDrag(event) {
+    if (headingDrag && (!event || event.pointerId === headingDrag.pointerId)) {
+        finishHeadingDrag(event);
+    }
     if (!groupDrag || (event && event.pointerId !== groupDrag.pointerId)) return;
     const { source, pointerId, book, entryUid, drop, frame, pendingSync } = groupDrag;
     if (frame) cancelAnimationFrame(frame);
@@ -472,8 +515,104 @@ function processGroupDrag() {
     showDragDrop(drop);
 }
 
+function finishHeadingDrag(event) {
+    if (!headingDrag || (event && event.pointerId !== headingDrag.pointerId)) return;
+    const { sourceHeading, groupId, book, pointerId, active, targetGroupId, placement } = headingDrag;
+    headingDrag = null;
+    sourceHeading?.classList?.remove('weg-native-group-heading-dragging');
+    for (const h of groupHeadings.values()) {
+        h.classList.remove('weg-native-heading-drop-before', 'weg-native-heading-drop-after');
+    }
+    if (sourceHeading?.hasPointerCapture?.(pointerId)) sourceHeading.releasePointerCapture(pointerId);
+    if (active) {
+        suppressNextHeadingClick = true;
+        setTimeout(() => { suppressNextHeadingClick = false; }, 0);
+        if (event?.type === 'pointerup' && targetGroupId && targetGroupId !== groupId && visibleBook === book && !nativeActions?.busy) {
+            const currentIds = groupMarkers.map((h) => h.dataset.groupId).filter(Boolean);
+            const state = getNativeGroupingState(book);
+            const nextOrder = reorderNativeDisplayGroupOrder(
+                state?.config?.nativeDisplayGroupOrder,
+                currentIds,
+                groupId,
+                targetGroupId,
+                placement === 'after',
+            );
+            if (state?.config) state.config.nativeDisplayGroupOrder = nextOrder;
+            if (typeof nativeActions?.reorderNativeDisplayGroups === 'function') {
+                void Promise.resolve(nativeActions.reorderNativeDisplayGroups(book, nextOrder)).finally(() => {
+                    if (visibleBook === book && decoratedList?.isConnected) refreshNativeRows();
+                });
+            } else {
+                refreshNativeRows();
+            }
+        }
+    }
+}
+
+function moveHeadingDrag(event) {
+    if (!headingDrag || headingDrag.pointerId !== event.pointerId) return;
+    headingDrag.lastY = event.clientY;
+    if (!headingDrag.active) {
+        if (Math.abs(event.clientY - headingDrag.startY) < 6) return;
+        headingDrag.active = true;
+        headingDrag.sourceHeading.classList.add('weg-native-group-heading-dragging');
+        headingDrag.sourceHeading.setPointerCapture?.(event.pointerId);
+    }
+    for (const h of groupHeadings.values()) {
+        h.classList.remove('weg-native-heading-drop-before', 'weg-native-heading-drop-after');
+    }
+    let bestTarget = null;
+    let bestPlacement = 'before';
+    let bestDist = Infinity;
+    for (const marker of groupMarkers) {
+        const gid = marker.dataset.groupId;
+        if (!gid || gid === headingDrag.groupId) continue;
+        const rect = marker.getBoundingClientRect?.();
+        if (!rect) continue;
+        const mid = rect.top + rect.height / 2;
+        const dist = Math.abs(event.clientY - mid);
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestTarget = marker;
+            bestPlacement = event.clientY < mid ? 'before' : 'after';
+        }
+    }
+    if (bestTarget) {
+        headingDrag.targetGroupId = bestTarget.dataset.groupId;
+        headingDrag.placement = bestPlacement;
+        bestTarget.classList.add(bestPlacement === 'before' ? 'weg-native-heading-drop-before' : 'weg-native-heading-drop-after');
+    } else {
+        headingDrag.targetGroupId = null;
+    }
+}
+
+function startHeadingDrag(event) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (event.target.closest?.('.weg-native-group-switch, [data-weg-native-group-toggle]')) return;
+    const heading = event.target.closest?.(`.${HEADING_CLASS}[data-group-id]`);
+    if (!heading || !decoratedList?.contains(heading) || nativeActions?.busy || groupMarkers.length < 2) return;
+    const groupId = heading.dataset.groupId;
+    if (!groupId) return;
+    finishHeadingDrag();
+    headingDrag = {
+        sourceHeading: heading,
+        groupId,
+        book: visibleBook,
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        lastY: event.clientY,
+        active: false,
+        targetGroupId: null,
+        placement: 'before',
+    };
+}
+
 function startGroupDrag(event) {
     const handle = event.target.closest?.('.drag-handle');
+    if (!handle) {
+        startHeadingDrag(event);
+        return;
+    }
     if (!handle || handle.disabled || event.button !== 0 || !event.isPrimary) return;
     const source = handle.closest('.world_entry[uid]');
     if (!source || !decoratedList?.contains(source) || nativeActions?.busy || !rowGroupIds.has(source)) return;
@@ -504,6 +643,10 @@ function blockHostDrag(event) {
 }
 
 function moveGroupDrag(event) {
+    if (headingDrag?.pointerId === event.pointerId) {
+        moveHeadingDrag(event);
+        return;
+    }
     if (groupDrag?.pointerId !== event.pointerId) return;
     groupDrag.lastY = event.clientY;
     if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
@@ -582,7 +725,7 @@ function reconcileVisibleDormantRows(session, targetList, isFollowUp = false) {
 }
 
 function scheduleWakeAudit() {
-    if (!decoratedList?.isConnected || groupDrag) return;
+    if (!drawerActive || !decoratedList?.isConnected || groupDrag) return;
     if (wakeAuditFrame) return;
     const session = nativeSession;
     const targetList = decoratedList;
@@ -594,7 +737,7 @@ function scheduleWakeAudit() {
 }
 
 function scheduleWakeAuditAfterScroll() {
-    if (!decoratedList?.isConnected || groupDrag) return;
+    if (!drawerActive || !decoratedList?.isConnected || groupDrag) return;
     if (wakeScrollTimer) clearTimeout(wakeScrollTimer);
     const session = nativeSession;
     const targetList = decoratedList;
@@ -606,6 +749,7 @@ function scheduleWakeAuditAfterScroll() {
 }
 
 function handleNativeScroll(event) {
+    if (!drawerActive) return;
     if (event.target === document || event.target === decoratedList || event.target.contains?.(decoratedList)) {
         scheduleStickyUpdate();
         scheduleWakeAuditAfterScroll();
@@ -631,6 +775,7 @@ function getLastVisibleGroupRowBottom(groupId) {
 }
 
 function scheduleStickyUpdate() {
+    if (!drawerActive) return;
     if (stickyBar && !stickyFrame) stickyFrame = requestAnimationFrame(updateStickyGroup);
 }
 
@@ -684,7 +829,7 @@ function updateStickyGroup() {
     }
     if (toggle.textContent !== sourceToggle.textContent) toggle.textContent = sourceToggle.textContent;
     const count = controls.querySelector('.weg-native-group-count');
-    const sourceCount = heading.querySelector('.weg-native-group-count').textContent;
+    const sourceCount = heading.dataset.wegCountText || heading.querySelector('.weg-native-group-count').textContent;
     if (count.textContent !== sourceCount) count.textContent = sourceCount;
 }
 
@@ -715,8 +860,15 @@ function syncStickyBar(list) {
 
 function refreshNativeRows() {
     if (!decoratedList || !visibleBook || groupDrag) return;
+    const anchorTarget = groupMarkers.find((h) => h.isConnected) || decoratedList.querySelector('.world_entry[uid]');
+    const scroller = anchorTarget ? findScrollableContent(anchorTarget, document.getElementById('WorldInfo')?.parentElement) : null;
+    const scrollerTop = scroller?.getBoundingClientRect?.().top || 0;
+    const anchorOffset = anchorTarget && scroller ? Math.max(0, (anchorTarget.getBoundingClientRect?.().top || 0) - scrollerTop) : null;
     syncGroupRows(decoratedList, getNativeGroupingState(visibleBook));
     updateNativeLayout();
+    if (scroller && anchorTarget?.isConnected && anchorOffset !== null) {
+        restoreContentAnchor(scroller, anchorTarget, anchorOffset);
+    }
 }
 
 function handleNativeEntryToggle(event) {
@@ -724,6 +876,7 @@ function handleNativeEntryToggle(event) {
 }
 
 function scheduleNativeThemeSync() {
+    if (!drawerActive) return;
     if (nativeThemeFrame) return;
     if (typeof requestAnimationFrame === 'function') {
         nativeThemeFrame = requestAnimationFrame(() => {
@@ -741,9 +894,12 @@ export function syncNativeEntryGroupsTheme(settings = null, { updateLayout = tru
     const { palette, mode } = themeSettings?.followNativeTheme === false
         ? nativeActions.getTheme(themeSettings)
         : { palette: 'host', mode: detectHostColorScheme() };
+    const isLiquid = themeSettings?.uiStyle === 'liquid'
+        || Boolean(document?.documentElement?.classList?.contains?.('weg-ui-liquid'));
     decoratedList.classList.toggle('weg-native-themed', true);
     decoratedList.classList.toggle('weg-theme-light', mode === 'light');
     decoratedList.classList.toggle('weg-theme-dark', mode !== 'light');
+    decoratedList.classList.toggle('weg-ui-liquid', isLiquid);
     setAttributeIfChanged(decoratedList, 'data-weg-palette', palette);
     if (updateLayout) updateNativeLayout();
 }
@@ -777,6 +933,22 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
                 handleDormantClassMutations(records.filter(record => record.target !== document.documentElement));
             });
         }
+        drawerLifecycleUnsub?.();
+        drawerLifecycleUnsub = onWorldInfoDrawerActiveChange((active) => {
+            drawerActive = Boolean(active) || !document?.getElementById?.('WorldInfo');
+            if (!drawerActive) {
+                if (stickyFrame) { cancelAnimationFrame(stickyFrame); stickyFrame = 0; }
+                if (nativeThemeFrame) { cancelAnimationFrame(nativeThemeFrame); nativeThemeFrame = 0; }
+                if (wakeAuditFrame) { cancelAnimationFrame(wakeAuditFrame); wakeAuditFrame = 0; }
+                if (wakeScrollTimer) { clearTimeout(wakeScrollTimer); wakeScrollTimer = 0; }
+                return;
+            }
+            if (decoratedList?.isConnected) {
+                scheduleNativeThemeSync();
+                scheduleStickyUpdate();
+                scheduleWakeAudit();
+            }
+        });
     }
     if (nativeThemeObserver) {
         nativeThemeObserver.disconnect();
@@ -807,11 +979,39 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     let derivedOrder = 0;
     for (const value of layout.groupOrder.values()) derivedOrder = Math.max(derivedOrder, value + 1);
     for (const value of layout.rowOrder.values()) derivedOrder = Math.max(derivedOrder, value + 1);
-    // WHY: database-derived folders always sit below custom groups and ordinary top-level entries.
+    // WHY: database-derived folders sit below custom groups and ordinary top-level entries by default.
     for (const [groupId, derived] of derivedGroups) {
         layout.groupOrder.set(groupId, derivedOrder++);
         layout.groupMembers.set(groupId, derived.members);
         for (const uid of derived.members) layout.rowOrder.set(uid, derivedOrder++);
+    }
+    // R22-18: Apply per-book presentation-only display group order when explicitly configured.
+    const displayOrder = Array.isArray(config?.nativeDisplayGroupOrder) ? config.nativeDisplayGroupOrder : [];
+    if (displayOrder.length > 0) {
+        const presentGroupIds = [...layout.groupOrder.keys()];
+        const rankMap = new Map(displayOrder.map((id, idx) => [String(id), idx]));
+        const orderedGroups = [...presentGroupIds].sort((a, b) => {
+            const ra = rankMap.has(a) ? rankMap.get(a) : Number.MAX_SAFE_INTEGER;
+            const rb = rankMap.has(b) ? rankMap.get(b) : Number.MAX_SAFE_INTEGER;
+            if (ra !== rb) return ra - rb;
+            return (layout.groupOrder.get(a) ?? 0) - (layout.groupOrder.get(b) ?? 0);
+        });
+        let cursor = 0;
+        const groupedUids = new Set();
+        for (const gid of orderedGroups) {
+            layout.groupOrder.set(gid, cursor++);
+            const members = layout.groupMembers.get(gid) || [];
+            for (const uid of members) {
+                layout.rowOrder.set(uid, cursor++);
+                groupedUids.add(String(uid));
+            }
+        }
+        for (const row of rows) {
+            const uid = String(row.getAttribute('uid'));
+            if (!groupedUids.has(uid)) {
+                layout.rowOrder.set(uid, cursor++);
+            }
+        }
     }
     const readOnlyUids = new Set(nativeActions?.getReadOnlyUids?.(visibleBook, rows, databaseView) || []);
     for (const uid of databaseView.readOnlyUids || []) readOnlyUids.add(String(uid));
@@ -929,17 +1129,32 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (heading.style.getPropertyValue('--weg-native-order') !== headingOrder) heading.style.setProperty('--weg-native-order', headingOrder);
         if (row.previousElementSibling !== heading) row.before(heading);
         usedHeadings.add(heading);
-        const { total, enabled } = groupCounts.get(groupId) || { total: 0, enabled: 0 };
-        if (derived) updateDerivedGroupControls(heading, name, collapsed, total, derived.section.id);
-        else updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, partial,
-            Boolean(config?.pausedGroupStates?.[groupId]));
+        const pageCount = groupVisibleRows.get(groupId)?.length || 0;
+        const rawCounts = groupCounts.get(groupId) || { total: pageCount, enabled: 0 };
+        const total = derived
+            ? Math.max(pageCount, derived.section?.entries?.length || rawCounts.total || 0)
+            : Math.max(pageCount, rawCounts.total || 0);
+        const enabled = rawCounts.enabled || 0;
+        const isPaginated = partial || total > pageCount;
+        if (derived) updateDerivedGroupControls(heading, name, collapsed, total, derived.section.id, pageCount, isPaginated);
+        else updateGroupControls(heading, name, collapsed, groups.size > 0, total, enabled, group?.mode === GROUP_MODES.RADIO, isPaginated,
+            Boolean(config?.pausedGroupStates?.[groupId]), pageCount);
         groupHeadings.set(groupId, heading);
     }
     for (const heading of list.querySelectorAll(`.${HEADING_CLASS}`)) if (!usedHeadings.has(heading)) heading.remove();
     groupMarkers = [...groupHeadings.entries()]
         .sort((a, b) => (layout.groupOrder.get(a[0]) ?? 0) - (layout.groupOrder.get(b[0]) ?? 0))
         .map(([, heading]) => heading);
-    syncStickyBar(list);
+    // R22-19: When config has groups but current page has zero grouped members, cleanly hide sticky bar without dropping visibleBook.
+    if (groupHeadings.size === 0) {
+        if (stickyBar) {
+            stickyBar.hidden = true;
+            const controls = stickyBar.querySelector('.weg-native-sticky-group');
+            if (controls) controls.hidden = true;
+        }
+    } else {
+        syncStickyBar(list);
+    }
     scheduleWakeAudit();
     markBookSwitchSyncEnd(rows.length, groupHeadings.size);
 }
@@ -989,7 +1204,11 @@ export function revealNativeEntryGroup(worldName, uid) {
 function clearNativeGroupRows() {
     nativeSession++;
     if (!decoratedList) return;
+    finishHeadingDrag();
     finishGroupDrag();
+    drawerLifecycleUnsub?.();
+    drawerLifecycleUnsub = null;
+    drawerActive = true;
     if (nativeThemeFrame) {
         if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(nativeThemeFrame);
         nativeThemeFrame = 0;
@@ -1007,7 +1226,7 @@ function clearNativeGroupRows() {
     for (const row of decoratedList.querySelectorAll(`.world_entry[${FORCE_AWAKE_ATTR}]`)) {
         row.removeAttribute(FORCE_AWAKE_ATTR);
     }
-    decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark');
+    decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark', 'weg-ui-liquid');
     decoratedList.removeAttribute('data-weg-palette');
     decoratedList.removeEventListener('click', handleNativeEntryToggle);
     decoratedList.removeEventListener('pointerdown', startGroupDrag, true);

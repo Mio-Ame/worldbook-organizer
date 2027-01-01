@@ -184,6 +184,10 @@ export function normalizeBookConfig(raw) {
         pinnedEntryUids,
         nativeGroupOrder: [...new Set(Array.isArray(src.nativeGroupOrder) ? src.nativeGroupOrder : [])]
             .filter((id) => seenIds.has(id) || id === SPECIAL_GROUP_UNGROUPED),
+        // R22-18: per-book presentation-only display order for native group headers (never mutates DB raw entries).
+        nativeDisplayGroupOrder: [...new Set(Array.isArray(src.nativeDisplayGroupOrder) ? src.nativeDisplayGroupOrder : [])]
+            .map((id) => String(id ?? '').trim())
+            .filter((id) => id && (seenIds.has(id) || id.startsWith('weg-db-derived:'))),
         // R64: free mixing of top-level entries and group folders, stored as `g:<groupId>` / `e:<uid>`.
         nativeMixOrder: [...new Set(Array.isArray(src.nativeMixOrder) ? src.nativeMixOrder : [])]
             .filter((token) => typeof token === 'string' && (
@@ -2802,4 +2806,37 @@ export function removeDeletedWorldsFromSettings(settings, deletedNames) {
     }
 
     return changed;
+}
+
+/**
+ * Pure presentation-only reordering helper for native group headers (R22-18).
+ * Keeps database raw entries untouched and returns a deduplicated ordered array of group IDs.
+ */
+export function reorderNativeDisplayGroupOrder(currentOrder, availableGroupIds, draggedGroupId, targetGroupId, after = false) {
+    const avail = [...new Set((Array.isArray(availableGroupIds) ? availableGroupIds : []).map((id) => String(id ?? '').trim()).filter(Boolean))];
+    const dragged = String(draggedGroupId ?? '').trim();
+    const target = String(targetGroupId ?? '').trim();
+    if (!avail.length || !dragged || !target || dragged === target || !avail.includes(dragged) || !avail.includes(target)) {
+        return avail;
+    }
+    const base = [];
+    const seen = new Set();
+    for (const raw of (Array.isArray(currentOrder) ? currentOrder : [])) {
+        const id = String(raw ?? '').trim();
+        if (id && avail.includes(id) && !seen.has(id)) {
+            seen.add(id);
+            base.push(id);
+        }
+    }
+    for (const id of avail) {
+        if (!seen.has(id)) {
+            seen.add(id);
+            base.push(id);
+        }
+    }
+    const filtered = base.filter((id) => id !== dragged);
+    const targetIdx = filtered.indexOf(target);
+    if (targetIdx < 0) return base;
+    filtered.splice(after ? targetIdx + 1 : targetIdx, 0, dragged);
+    return filtered;
 }

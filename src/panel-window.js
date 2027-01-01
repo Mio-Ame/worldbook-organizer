@@ -7,7 +7,7 @@ import {
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
 import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
-import { bindSegmentedTracks, registerUndoBannerHandler } from './interaction-primitives.js';
+import { bindSegmentedTracks, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
@@ -3007,8 +3007,10 @@ function dismissUndoBanner(targetBanner = null) {
     const prev = _activeUndoBanner;
     _activeUndoBanner = null;
     prev?.remove?.();
-    if (typeof document === 'undefined') return;
-    document.getElementById(UNDO_BANNER_ID)?.remove();
+    if (typeof document !== 'undefined') {
+        document.getElementById(UNDO_BANNER_ID)?.remove();
+    }
+    setUndoBannerActive(false);
 }
 
 /**
@@ -3061,8 +3063,11 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
     closeBtn.addEventListener('click', dismissSelf);
     banner.appendChild(closeBtn);
 
-    document.body.appendChild(banner);
+    const openDialogs = [...document.querySelectorAll('dialog[open]')];
+    const mountHost = openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : document.body;
+    mountHost.appendChild(banner);
     _activeUndoBanner = banner;
+    setUndoBannerActive(true);
     if (durationMs > 0) {
         const timer = setTimeout(() => {
             if (_activeUndoBanner === banner) {
@@ -3078,6 +3083,54 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
 registerUndoBannerHandler((opts) => {
     const banner = showUndoBanner(opts);
     return () => dismissUndoBanner(banner);
+});
+
+const CHRONO_TOAST_ID = 'wbo-chrono-toast';
+let _activeChronoToast = null;
+let _chronoToastTimer = null;
+
+function dismissPanelChronoToast(target = null) {
+    if (target && _activeChronoToast !== target) {
+        target.remove?.();
+        return;
+    }
+    if (_chronoToastTimer) {
+        clearTimeout(_chronoToastTimer);
+        _chronoToastTimer = null;
+    }
+    const prev = _activeChronoToast;
+    _activeChronoToast = null;
+    prev?.remove?.();
+    if (typeof document !== 'undefined') {
+        document.getElementById(CHRONO_TOAST_ID)?.remove();
+    }
+}
+
+registerChronoToastHandler(({ message, type = 'info', durationMs = 2600 } = {}) => {
+    if (typeof document === 'undefined' || !message) return null;
+    dismissPanelChronoToast();
+    const toast = document.createElement('div');
+    toast.id = CHRONO_TOAST_ID;
+    toast.className = `wbo-chrono-toast wbo-chrono-toast-${String(type || 'info')}`;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+    toast.textContent = String(message);
+    applyThemeClass(toast);
+
+    const openDialogs = [...document.querySelectorAll('dialog[open]')];
+    const mountHost = openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : document.body;
+    mountHost.appendChild(toast);
+    _activeChronoToast = toast;
+
+    const dismissSelf = () => dismissPanelChronoToast(toast);
+    if (durationMs > 0) {
+        const timer = setTimeout(() => {
+            if (_activeChronoToast === toast) dismissPanelChronoToast(toast);
+        }, durationMs);
+        timer?.unref?.();
+        _chronoToastTimer = timer;
+    }
+    return dismissSelf;
 });
 
 export {

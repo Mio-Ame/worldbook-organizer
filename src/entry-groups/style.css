@@ -4072,3 +4072,18 @@
     border-color: transparent;
     background: transparent;
 }
+
+/* R22-28: Independent scrollable list containment & reduced-motion guard */
+.weg-modal .weg-entry-list,
+.weg-modal .weg-group-list {
+    contain: layout style;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .weg-modal .weg-group-card,
+    .weg-modal .weg-entry-row,
+    .weg-modal .weg-chevron {
+        transition: none;
+        animation: none;
+    }
+}

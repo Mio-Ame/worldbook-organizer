@@ -1069,3 +1069,63 @@
         contain-intrinsic-size: auto;
     }
 }
+
+/* R22-18/20/28: Native group heading capsule, drag reorder, opaque sticky & containment */
+#world_popup_entries_list.weg-native-sorted-groups {
+    contain: layout style;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading,
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group {
+    border-radius: 999px;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading {
+    cursor: grab;
+    touch-action: pan-y;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading.weg-native-group-heading-dragging {
+    cursor: grabbing;
+    opacity: 0.78;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading.weg-native-heading-drop-before {
+    box-shadow: inset 0 2px 0 var(--weg-accent, #5a8dee);
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading.weg-native-heading-drop-after {
+    box-shadow: inset 0 -2px 0 var(--weg-accent, #5a8dee);
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-list-sticky {
+    opacity: 1;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group {
+    opacity: 1;
+    background-color: var(--weg-native-sticky-opaque-bg, #1f232b);
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.22);
+}
+
+#world_popup_entries_list.weg-native-sorted-groups.weg-theme-light .weg-native-sticky-group {
+    background-color: var(--weg-native-sticky-opaque-bg, #f6f7fb);
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.14);
+}
+
+@media (max-width: 768px) {
+    #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group {
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.18);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading,
+    #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group,
+    #world_popup_entries_list.weg-native-sorted-groups .weg-native-group-chevron {
+        transition: none;
+        animation: none;
+    }
+}
