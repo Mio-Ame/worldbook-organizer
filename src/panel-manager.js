@@ -2037,7 +2037,7 @@ function openManagerModal() {
                     }
                 }
                 const targetBook =
-                    getCurrentEditorWorldbook()
+                    getCurrentEditorWorldName()
                     || classification?.allBooks?.[0]?.realName
                     || (getWorldNames() || [])[0]
                     || '';
