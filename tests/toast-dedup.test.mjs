@@ -3,6 +3,7 @@ import test from 'node:test';
 import { shouldSuppressDuplicateToast } from '../src/toast-dedup.js';
 import { showToast as showMainToast } from '../src/host.js';
 import { showToast as showEntryGroupsToast } from '../src/entry-groups/host.js';
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 
 test('shouldSuppressDuplicateToast deduplicates within window, allows expired or distinct toasts, and isolates hosts', () => {
     const hostA = { info: () => {}, warning: () => {} };
@@ -42,24 +43,21 @@ test('shouldSuppressDuplicateToast suppresses stacking when an identical visible
     assert.equal(shouldSuppressDuplicateToast(host, 'info', '另一条提示', '世界书分组管理', { now: 5000 }), false);
 });
 
-test('host showToast and entry-groups host showToast deduplicate rapid identical notifications', (t) => {
+test('main and entry-group consumers deduplicate through the same registered Chrono renderer without touching toastr', t => {
+    const prior = getChronoToastHandler();
     const prevToastr = globalThis.toastr;
-    t.after(() => { globalThis.toastr = prevToastr; });
+    t.after(() => { __resetChronoToastForTest(); registerChronoToastHandler(prior); globalThis.toastr = prevToastr; });
+    const calls = [], legacy = [];
+    globalThis.toastr = { info: (...args) => legacy.push(args), warning: (...args) => legacy.push(args) };
+    registerChronoToastHandler(({ type, message }) => { calls.push({ type, message }); return () => {}; });
 
-    const calls = [];
-    globalThis.toastr = {
-        info: (message, title) => calls.push({ type: 'info', message, title }),
-        success: (message, title) => calls.push({ type: 'success', message, title }),
-        warning: (message, title) => calls.push({ type: 'warning', message, title }),
-        error: (message, title) => calls.push({ type: 'error', message, title }),
-    };
-
+    assert.equal(showMainToast, showEntryGroupsToast);
     showMainToast('info', '重复测试主提示');
     showMainToast('info', '重复测试主提示');
+    showEntryGroupsToast('info', '重复测试主提示');
     showEntryGroupsToast('warning', '重复测试条目提示');
     showEntryGroupsToast('warning', '重复测试条目提示');
 
-    assert.equal(calls.length, 2);
-    assert.deepEqual(calls[0], { type: 'info', message: '重复测试主提示', title: '世界书分组管理' });
-    assert.deepEqual(calls[1], { type: 'warning', message: '重复测试条目提示', title: '世界书条目分组' });
+    assert.equal(legacy.length, 0);
+    assert.deepEqual(calls, [{ type: 'info', message: '重复测试主提示' }, { type: 'warning', message: '重复测试条目提示' }]);
 });

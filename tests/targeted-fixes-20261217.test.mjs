@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -454,13 +455,9 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
         const deleteCalls = [];
         const toasts = [];
         let mergeCount = 0;
-        const previousToastr = globalThis.toastr;
-        globalThis.toastr = {
-            warning: (message) => toasts.push(['warning', String(message)]),
-            success: (message) => toasts.push(['success', String(message)]),
-            error: (message) => toasts.push(['error', String(message)]),
-            info: (message) => toasts.push(['info', String(message)]),
-        };
+        const previousToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
+        registerChronoToastHandler(({type, message}) => { toasts.push([type, String(message)]); });
         const fixture = await openDedupFixture(dom, books, {}, characters, {
             context: {
                 getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
@@ -562,8 +559,7 @@ test('dedup rebind deletion rechecks every migrated card target before deleting 
             }
         } finally {
             fixture.close();
-            if (previousToastr === undefined) delete globalThis.toastr;
-            else globalThis.toastr = previousToastr;
+            __resetChronoToastForTest(); registerChronoToastHandler(previousToastr);
             dom.restore();
         }
     }
@@ -590,13 +586,9 @@ test('dedup blocks a replaced exact target after a prior source already committe
     } };
     const deleteCalls = [];
     const toasts = [];
-    const previousToastr = globalThis.toastr;
-    globalThis.toastr = {
-        warning: (message) => toasts.push(['warning', String(message)]),
-        success: (message) => toasts.push(['success', String(message)]),
-        error: (message) => toasts.push(['error', String(message)]),
-        info: (message) => toasts.push(['info', String(message)]),
-    };
+    const previousToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
+    registerChronoToastHandler(({type, message}) => { toasts.push([type, String(message)]); });
     const fixture = await openDedupFixture(dom, books, {}, characters, {
         context: {
             getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
@@ -672,8 +664,7 @@ test('dedup blocks a replaced exact target after a prior source already committe
         'the first source remains successful while only the second source migration is partial');
     } finally {
         fixture.close();
-        if (previousToastr === undefined) delete globalThis.toastr;
-        else globalThis.toastr = previousToastr;
+        __resetChronoToastForTest(); registerChronoToastHandler(previousToastr);
         dom.restore();
     }
 });

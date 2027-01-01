@@ -189,7 +189,7 @@ test('R21-31/36: showUndoToast delegates to single showUndoBanner, stale dismiss
 
     const pw = read('src/panel-window.js');
     assert.match(pw, /registerUndoBannerHandler\(/);
-    assert.match(pw, /function\s+dismissUndoBanner\(targetBanner\s*=\s*null\)/);
+    assert.match(pw, /function\s+dismissUndoBanner\(targetBanner\s*=\s*null,\s*replacing\s*=\s*false\)/);
     assert.match(pw, /if\s*\(targetBanner\s*&&\s*_activeUndoBanner\s*!==\s*targetBanner\)/);
     assert.match(pw, /function\s+normalizeCloseProtection\(config\)/);
 

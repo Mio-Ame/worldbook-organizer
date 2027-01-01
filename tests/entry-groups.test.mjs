@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getNativeGroupOrder, planNativeGroupMove } from '../src/entry-groups/entry-reorder.js';
@@ -729,11 +730,12 @@ function installAutomaticRestoreGuardFixture(t, { interruptAt, floorZero = false
     let writes = 0;
     let payload = { entries: { 1: { uid: 1, comment: '基础资料', content: '保留正文', disable: true } } };
     const previous = globalThis.SillyTavern;
-    const previousToastr = globalThis.toastr;
+    const previousToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
     const toast = t.mock.fn();
     globalThis.SillyTavern = { getContext: () => context };
-    globalThis.toastr = { info: toast };
-    t.after(() => { globalThis.SillyTavern = previous; globalThis.toastr = previousToastr; });
+    registerChronoToastHandler(({message}) => { toast(message); });
+    t.after(() => { globalThis.SillyTavern = previous; __resetChronoToastForTest(); registerChronoToastHandler(previousToastr); });
     t.mock.method(globalThis, 'fetch', async (url, init) => {
         const body = JSON.parse(init.body);
         assert.equal(body.name, '测试主书');
@@ -832,11 +834,12 @@ function installChatActionGuardFixture(t, { action, interruptAt, switchChat = fa
     let writes = 0;
     const payload = { entries: { 1: { uid: 1, comment: '资料', content: '保留正文', disable: initiallyDisabled } } };
     const previous = globalThis.SillyTavern;
-    const previousToastr = globalThis.toastr;
+    const previousToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
     const toast = t.mock.fn();
     globalThis.SillyTavern = { getContext: () => context };
-    globalThis.toastr = { info: toast, success: toast };
-    t.after(() => { globalThis.SillyTavern = previous; globalThis.toastr = previousToastr; });
+    registerChronoToastHandler(({message}) => { toast(message); });
+    t.after(() => { globalThis.SillyTavern = previous; __resetChronoToastForTest(); registerChronoToastHandler(previousToastr); });
     const interrupt = (phase) => {
         if (interruptAt !== phase) return;
         if (switchChat) { chatId = 'B'; context.chatMetadata = metadataB; }

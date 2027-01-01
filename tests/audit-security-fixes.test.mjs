@@ -1,3 +1,6 @@
+import { installMockNativeFilterDom } from './core-prelude.mjs';
+import '../src/panel-window.js';
+import { __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -60,29 +63,19 @@ test('normalizeSettings sanitizes invalid group colors and strips prototype keys
     assert.equal(({}).polluted2, undefined);
 });
 
-test('showToast escapes HTML when toastr.options.escapeHtml is false and avoids double escaping when true', (t) => {
+test('showToast renders untrusted notification content only as text, regardless of toastr settings', t => {
+    const dom = installMockNativeFilterDom();
     const prevToastr = globalThis.toastr;
-    t.after(() => { globalThis.toastr = prevToastr; });
-
-    const calls = [];
-    globalThis.toastr = {
-        options: { escapeHtml: false },
-        info: (message, title, opts) => calls.push({ message, title, opts }),
-    };
-
-    showToast('info', '<img src=x onerror=alert(1)> & "quote"');
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].message, '&lt;img src=x onerror=alert(1)&gt; &amp; &quot;quote&quot;');
-    assert.deepEqual(calls[0].opts, { escapeHtml: false });
-
-    globalThis.toastr = {
-        options: { escapeHtml: true },
-        info: (message, title, opts) => calls.push({ message, title, opts }),
-    };
-    showToast('info', '<b>Raw & Clean</b>');
-    assert.equal(calls.length, 2);
-    assert.equal(calls[1].message, '<b>Raw & Clean</b>');
-    assert.deepEqual(calls[1].opts, { escapeHtml: true });
+    t.after(() => { __resetChronoToastForTest(); globalThis.toastr = prevToastr; dom.restore(); });
+    for (const escapeHtml of [false, true]) {
+        globalThis.toastr = { options: { escapeHtml }, info: () => assert.fail('legacy renderer invoked') };
+        const payload = escapeHtml ? '<b>Raw & Clean</b>' : '<img src=x onerror=alert(1)> & "quote"';
+        showToast('info', payload);
+        const toast = dom.doc.querySelector('.wbo-chrono-toast');
+        assert.ok(toast);
+        assert.equal(toast.textContent, payload);
+        assert.equal(toast.querySelector('img, b'), null);
+    }
 });
 
 test('worldbook naming enforces case-insensitive uniqueness and rejects traversal/invalid chars', () => {

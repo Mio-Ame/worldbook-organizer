@@ -3,7 +3,7 @@ import { FULLSCREEN_EXPAND_SVG, openFullscreenTextEditor } from '../fullscreen-t
 import { bindEditorStats, formatEditorStats } from '../core/editor-tokenizer.js';
 import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
-import { isDesktopAutoFocusAllowed, openConfirmDialog, UNDO_SVG } from '../panel-window.js';
+import { isDesktopAutoFocusAllowed, showUndoBanner, UNDO_SVG } from '../panel-window.js';
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
 import { syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
@@ -35,12 +35,14 @@ import {
     getActiveChatBoundProfile,
     getNativeGroupingPreferences,
     getSettings,
+    getWorldNames,
     loadWorldbookEntryForEditUncached,
     locateEntryInNativeEditor,
     recordStateIntoActiveChatIfMatching,
     saveWorldbookEntryEdit,
     showToast,
 } from './host.js';
+import { restoreVersionedListRecord } from '../host.js';
 import { captureTogglePreset, computeTogglePresetPlan, upsertTogglePreset } from './toggle-presets.js';
 import { renderTogglePresetResult, renderTogglePresetsPage } from './toggle-presets-view.js';
 import { getDatabaseRuntimeApi, peekDatabaseAutoGroupModule, setDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
@@ -558,6 +560,25 @@ export function createEntryView(panel, {
         persistBookConfig(settings, worldName, config);
     }
 
+    function presetVersionRecord(config, preset, after) {
+        const index = config.togglePresets.findIndex(item => item.id === preset.id);
+        if (index < 0 || JSON.stringify(config.togglePresets[index]) !== JSON.stringify(preset)) return null;
+        return { before: JSON.parse(JSON.stringify(preset)), after, index,
+            previousId: config.togglePresets[index - 1]?.id, nextId: config.togglePresets[index + 1]?.id };
+    }
+
+    function showPresetConfigUndo(worldName, message, apply, refresh) {
+        showUndoBanner({ message, durationMs: 5000, onUndo: () => {
+            if (!getWorldNames().includes(worldName)) { showToast('warning', '世界书已失效，未恢复方案'); return; }
+            const settings = getSettings();
+            const current = normalizeBookConfig(settings.books?.[worldName]);
+            if (!apply(current)) { showToast('warning', '方案或备份已变化，未覆盖新改动'); return; }
+            persistBookConfig(settings, worldName, current);
+            if (panel.currentBook === worldName && document.getElementById('weg-save-bar')?.isConnected) refresh();
+            showToast('success', '已恢复方案或备份');
+        } });
+    }
+
     async function handlePresetAction(button) {
         if (!panel.currentBook || panel.writingToggle || panel.loadingBook) return;
         const action = button.dataset.wegPresetAction;
@@ -590,30 +611,41 @@ export function createEntryView(panel, {
             return applyUserTogglePreset(worldName, { id: 'backup', name: '操作前备份', states: config.toggleBackup.states });
         }
         if (action === 'replace-backup') {
-            if (!(await openConfirmDialog({
-                title: '替换操作前备份',
-                message: '用当前条目开关替换操作前备份？旧备份会被覆盖。',
-                confirmText: '替换备份',
-                danger: true,
-            }))) return;
+            const before = config.toggleBackup ? JSON.parse(JSON.stringify(config.toggleBackup)) : null;
             config.toggleBackup = { createdAt: Date.now(), states: captureTogglePreset('backup', '操作前',
                 getDatabaseActionableSummaries(panel.loadedSummaries, config, worldName)).states };
-            persistBookConfig(settings, worldName, config); refresh(); return;
+            persistBookConfig(settings, worldName, config); refresh();
+            const actualBackup = normalizeBookConfig(getSettings().books?.[worldName]).toggleBackup;
+            const after = actualBackup ? JSON.parse(JSON.stringify(actualBackup)) : null;
+            if (JSON.stringify(after) === JSON.stringify(config.toggleBackup) && JSON.stringify(before) !== JSON.stringify(after)) {
+                showPresetConfigUndo(worldName, '已替换操作前备份', current => {
+                    if (JSON.stringify(current.toggleBackup) !== JSON.stringify(after)) return false;
+                    current.toggleBackup = before;
+                    return true;
+                }, refresh);
+            }
+            return;
         }
         if (!preset) return;
         if (action === 'menu') {
             openFloatingMenu(button, [
                 { label: '用当前开关更新方案', icon: 'fa-floppy-disk', onClick: async () => {
-                    if (!(await openConfirmDialog({
-                        title: '更新方案',
-                        message: `用当前条目开关更新「${preset.name}」？`,
-                        confirmText: '更新',
-                    }))) return;
-                    const current = normalizeBookConfig(getSettings().books?.[worldName]);
-                    current.togglePresets = upsertTogglePreset(current.togglePresets, captureTogglePreset(preset.id, preset.name,
-                        getDatabaseActionableSummaries(panel.loadedSummaries, current, worldName)));
-                    persistBookConfig(getSettings(), worldName, current); refresh();
-                    showToast('success', '已更新方案');
+                    if (panel.currentBook !== worldName) return;
+                    const liveSettings = getSettings();
+                    const current = normalizeBookConfig(liveSettings.books?.[worldName]);
+                    const next = captureTogglePreset(preset.id, preset.name,
+                        getDatabaseActionableSummaries(panel.loadedSummaries, current, worldName));
+                    const record = presetVersionRecord(current, preset, next);
+                    if (!record) { showToast('warning', '方案已变化，请重新选择'); return; }
+                    if (JSON.stringify(record.before) === JSON.stringify(record.after)) return;
+                    current.togglePresets = upsertTogglePreset(current.togglePresets, next);
+                    persistBookConfig(liveSettings, worldName, current); refresh();
+                    const after = normalizeBookConfig(getSettings().books?.[worldName]).togglePresets.find(item => item.id === preset.id);
+                    if (JSON.stringify(after) === JSON.stringify(next)) showPresetConfigUndo(worldName, '已更新方案', cfg => {
+                        const restored = restoreVersionedListRecord(cfg.togglePresets, { ...record, maxItems: 50 });
+                        if (!restored) return false;
+                        cfg.togglePresets = restored; return true;
+                    }, refresh);
                 } },
                 { label: '重命名', icon: 'fa-pen', onClick: () => {
                     panel.editingPresetId = preset.id;
@@ -623,15 +655,19 @@ export function createEntryView(panel, {
                     document.getElementById('weg-save-bar').scrollTop = 0;
                 } },
                 { label: '删除方案', icon: 'fa-trash', onClick: async () => {
-                    if (!(await openConfirmDialog({
-                        title: '删除方案',
-                        message: `删除方案「${preset.name}」？当前条目开关不会改变。`,
-                        confirmText: '删除',
-                        danger: true,
-                    }))) return;
-                    const current = normalizeBookConfig(getSettings().books?.[worldName]);
+                    const liveSettings = getSettings();
+                    const current = normalizeBookConfig(liveSettings.books?.[worldName]);
+                    const record = presetVersionRecord(current, preset, null);
+                    if (!record) { showToast('warning', '方案已变化，请重新选择'); return; }
                     current.togglePresets = current.togglePresets.filter((item) => item.id !== preset.id);
-                    persistBookConfig(getSettings(), worldName, current); refresh();
+                    persistBookConfig(liveSettings, worldName, current);
+                    if (panel.currentBook === worldName) refresh();
+                    const after = normalizeBookConfig(getSettings().books?.[worldName]).togglePresets;
+                    if (!after.some(item => item.id === preset.id)) showPresetConfigUndo(worldName, '已删除方案', cfg => {
+                        const restored = restoreVersionedListRecord(cfg.togglePresets, { ...record, maxItems: 50 });
+                        if (!restored) return false;
+                        cfg.togglePresets = restored; return true;
+                    }, refresh);
                 } },
             ]);
             return;

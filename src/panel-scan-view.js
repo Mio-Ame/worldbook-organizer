@@ -13,6 +13,7 @@ import {
     createSubModal,
     esc,
     openConfirmDialog,
+    showUndoBanner,
 } from './panel-window.js';
 import {
     currentChatAvatars,
@@ -33,6 +34,7 @@ import {
     scanShallowCharactersInBatches,
     showToast,
     unbindExtraWorldbookFromChar,
+    restoreUnboundCharacterWorldbook,
     unbindPrimaryWorldbookFromChar,
     unbindWorldbookFromPersona,
 } from './host.js';
@@ -1493,6 +1495,39 @@ const bindHandlers = () => {
             });
         });
 
+        // Only a live, exact avatar/book pair may use direct unbind. Orphan,
+        // missing-book and persona cleanups keep their explicit confirmation.
+        const unbindCoverageExtra = async ({ charKey, worldName, exactCharLoreName, requireOrphan, tabKey }) => {
+            if (covActionBusy || !charKey || !worldName) return;
+            covActionBusy = true;
+            const callbacks = _callbacks;
+            try {
+                const live = !requireOrphan && getWorldNames().includes(worldName)
+                    && getCharactersInMemory().some(card => card?.avatar === charKey && charaFileName(card.avatar) === (exactCharLoreName || charaFileName(charKey)));
+                if (!live && !(await openConfirmDialog({
+                    title: '解除附加世界书绑定',
+                    message: `确认解除附加世界书「${worldName}」的绑定？\n（仅解除绑定，世界书文件不会被删除）`,
+                    confirmText: '解除绑定', danger: true,
+                }))) return;
+                const res = await unbindExtraWorldbookFromChar(charKey, worldName, {
+                    exactCharLoreName, requireOrphan, captureUndo: live, requireUndo: live,
+                });
+                if (!res.ok) { setStatus(`解除失败：${res.error || '未知错误'}`, 'error'); return; }
+                await callbacks.onRescan();
+                const message = `已解除附加世界书「${worldName}」的绑定`;
+                if (modal.isConnected) rerenderScanBody(tabKey, message, 'success');
+                if (res.undoBinding) showUndoBanner({ message, durationMs: 5000, onUndo: async () => {
+                    if (_callbacks !== callbacks) return;
+                    const undone = await restoreUnboundCharacterWorldbook(res.undoBinding, callbacks.getState().settings);
+                    if (!undone?.ok) { showToast('warning', undone?.error || '绑定已变化，未覆盖新改动'); return; }
+                    await callbacks.onRescan();
+                    if (modal.isConnected) rerenderScanBody(tabKey);
+                    showToast('success', '已恢复附加世界书绑定');
+                } });
+                else showToast(live ? 'warning' : 'success', live ? `${message}，未核对到可恢复版本` : message);
+            } finally { covActionBusy = false; }
+        };
+
         // Direct 1-click unbind extra worldbook (works for both Multi-book chars AND Orphan extras!)
         modal.querySelectorAll('[data-cov-unbind-extra]').forEach((btn) => {
             btn.addEventListener('click', async () => {
@@ -1501,21 +1536,7 @@ const bindHandlers = () => {
                 const requireOrphan = btn.getAttribute('data-cov-orphan-extra') === 'true';
                 const worldName = btn.getAttribute('data-cov-world') || '';
                 if (!charKey || !worldName) return;
-                if (!(await openConfirmDialog({
-                    title: '解除附加世界书绑定',
-                    message: `确认解除附加世界书「${worldName}」的绑定？\n（仅解除绑定，世界书文件不会被删除）`,
-                    confirmText: '解除绑定',
-                    danger: true,
-                }))) return;
-                const tabKey = getActiveCovTabKey();
-                const res = await unbindExtraWorldbookFromChar(charKey, worldName, { exactCharLoreName, requireOrphan });
-                if (!res.ok) {
-                    setStatus(`解除失败：${res.error || '未知错误'}`, 'error');
-                    return;
-                }
-                await _callbacks.onRescan();
-                showToast('success', `已解除附加世界书「${worldName}」的绑定`);
-                rerenderScanBody(tabKey, `已解除附加世界书「${worldName}」的绑定`, 'success');
+                await unbindCoverageExtra({ charKey, worldName, exactCharLoreName, requireOrphan, tabKey: getActiveCovTabKey() });
             });
         });
 
@@ -1793,6 +1814,11 @@ const bindHandlers = () => {
                     const exactCharLoreName = stripBtn?.getAttribute?.('data-cov-strip-extra-key') || '';
                     const requireOrphan = stripBtn?.getAttribute?.('data-cov-strip-require-orphan') === 'true';
                     if (!kind || !targetKey) return;
+                    if (kind === 'extra') {
+                        await unbindCoverageExtra({ charKey: targetKey, worldName, exactCharLoreName, requireOrphan, tabKey: getActiveCovTabKey() });
+                        return;
+                    }
+                    if (kind !== 'persona') return;
                     const label = kind === 'persona' ? 'User 人设世界书绑定' : '附加世界书绑定';
                     if (!(await openConfirmDialog({
                         title: `解除${label}`,
@@ -1801,9 +1827,7 @@ const bindHandlers = () => {
                         danger: true,
                     }))) return;
                     const tabKey = getActiveCovTabKey();
-                    const res = kind === 'persona'
-                        ? await unbindWorldbookFromPersona(targetKey, worldName)
-                        : await unbindExtraWorldbookFromChar(targetKey, worldName, { exactCharLoreName, requireOrphan });
+                    const res = await unbindWorldbookFromPersona(targetKey, worldName);
                     if (!res.ok) {
                         setStatus(`解除失败：${res.error || '未知错误'}`, 'error');
                         return;

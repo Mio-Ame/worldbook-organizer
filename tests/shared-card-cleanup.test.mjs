@@ -90,7 +90,10 @@ test('orphan extra cleanup resolves exact charLore keys through inline and drawe
     assert.match(source, /data-cov-unbind-require-orphan="\$\{isOrphanExtra \? 'true' : 'false'\}"/);
     assert.match(source, /data-cov-strip-extra-key="\$\{esc\(btn\.getAttribute\('data-cov-unbind-extra-key'\) \|\| ''\)\}"/);
     assert.match(source, /data-cov-strip-require-orphan="\$\{btn\.getAttribute\('data-cov-unbind-require-orphan'\) === 'true' \? 'true' : 'false'\}"/);
-    assert.match(source, /await unbindExtraWorldbookFromChar\(targetKey, worldName, \{ exactCharLoreName, requireOrphan \}\)/);
+    assert.match(source, /await unbindCoverageExtra\(\{ charKey: targetKey, worldName, exactCharLoreName, requireOrphan,/);
+    assert.match(source, /await unbindCoverageExtra\(\{ charKey, worldName, exactCharLoreName, requireOrphan,/);
+    assert.match(source, /await unbindExtraWorldbookFromChar\(charKey, worldName, \{\s*exactCharLoreName, requireOrphan, captureUndo: live, requireUndo: live,/);
+    assert.match(source, /const live = !requireOrphan/);
 });
 
 test('primary unbind rechecks the reviewed source and only clears a confirmed missing worldbook', async (t) => {

@@ -12,7 +12,8 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
-export { copyTextToClipboard } from '../host.js';
+import { showToast } from '../host.js';
+export { copyTextToClipboard, showToast } from '../host.js';
 import { deepClone } from '../core.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { prepareDatabaseAutoGroupWriteGuard } from './database-auto-group-write-guard.js';
@@ -40,7 +41,6 @@ import {
     upsertStoredChatProfile,
 } from './core.js';
 import { findScrollableContent, scrollNativeWorldEntry } from '../content-scroll.js';
-import { shouldSuppressDuplicateToast } from '../toast-dedup.js';
 
 let _worldInfoModule = null;
 let _worldInfoModuleTried = false;
@@ -1727,25 +1727,4 @@ export function detectHostColorScheme() {
         return 'light';
     }
     return 'dark';
-}
-
-function escapeToastHtml(text) {
-    return String(text ?? '').replace(/[&<>"']/g, (ch) => (
-        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-    ));
-}
-
-export function showToast(type, message) {
-    const toastr = globalThis.toastr;
-    if (toastr && typeof toastr[type] === 'function') {
-        const raw = String(message ?? '');
-        if (shouldSuppressDuplicateToast(toastr, type, raw, '世界书条目分组')) return;
-        if (toastr.options?.escapeHtml === true) {
-            toastr[type](raw, '世界书条目分组', { escapeHtml: true });
-        } else {
-            toastr[type](escapeToastHtml(raw), '世界书条目分组', { escapeHtml: false });
-        }
-    } else {
-        console.log(`[WorldbookEntryGroups][${type}] ${message}`);
-    }
 }

@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -2728,7 +2729,8 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
     const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
     const prevST = globalThis.SillyTavern;
     const prevFetch = globalThis.fetch;
-    const prevToastr = globalThis.toastr;
+    const prevToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
     const pw = await import('../src/panel-window.js');
     const { resetStitchSessionStore } = await import('../src/stitch-draft.js');
     const { __resetPresetCacheForTest } = await import('../src/host-preset.js');
@@ -2738,12 +2740,7 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
     __resetPresetCacheForTest();
 
     const toasts = [];
-    globalThis.toastr = {
-        success: (msg) => toasts.push(['success', String(msg)]),
-        info: (msg) => toasts.push(['info', String(msg)]),
-        warning: (msg) => toasts.push(['warning', String(msg)]),
-        error: (msg) => toasts.push(['error', String(msg)]),
-    };
+    registerChronoToastHandler(({type, message}) => { toasts.push([type, String(message)]); });
 
     const settings = normalizeSettings({
         favoriteEntryGroups: [{ id: 'fg1', name: '常用文风' }, { id: 'fg2', name: '人物补充' }],
@@ -2898,8 +2895,7 @@ test('Phase 1 regressions: zero globalThis.confirm, safe search highlight/locato
         pw.bindPanelCallbacks(prevCallbacks);
         globalThis.SillyTavern = prevST;
         globalThis.fetch = prevFetch;
-        if (prevToastr === undefined) delete globalThis.toastr;
-        else globalThis.toastr = prevToastr;
+        __resetChronoToastForTest(); registerChronoToastHandler(prevToastr);
         dom.restore();
     }
 });

@@ -20,11 +20,13 @@ import {
     closeSubModal,
     createSubModal,
     esc,
-    openConfirmDialog,
+    showUndoBanner,
 } from './panel-window.js';
 import { syncEmbeddedPanelIndicators } from './panel-manager-actions.js';
 import {
     batchSetWorldbookEntriesDisabled,
+    restoreWorldbookEntryToggle,
+    restoreUnboundCharacterWorldbook,
     currentChatAvatars,
     ensureTokenizersModule,
     fetchWorldInfoUncached,
@@ -202,6 +204,7 @@ export function openTokenInspectorModal(opts = {}) {
     let suppressSelfWorldInfoUntil = 0;
     /** @type {{ preview: any | null, 'last-hit': any | null }} */
     const cacheByMode = { preview: null, 'last-hit': null };
+    const suspendRecords = new Map();
 
     const state = {
         mode: 'preview', // 'preview' | 'last-hit'
@@ -1278,13 +1281,7 @@ export function openTokenInspectorModal(opts = {}) {
             return;
         }
 
-        const prevSuspendedByBook = new Map();
-        const prevBookPool = state.books.length > 0 ? state.books : (cacheByMode.preview?.books || []);
-        for (const prevBook of prevBookPool) {
-            if (prevBook?.name && Array.isArray(prevBook.suspendedUids) && prevBook.suspendedUids.length > 0) {
-                prevSuspendedByBook.set(prevBook.name, [...prevBook.suspendedUids]);
-            }
-        }
+        const prevSuspendedByBook = new Map([...suspendRecords].map(([name, item]) => [name, item.record.entries.map(entry => entry.uid)]));
 
         const loadedBooks = [];
         for (let i = 0; i < targets.length; i += 1) {
@@ -1397,6 +1394,11 @@ export function openTokenInspectorModal(opts = {}) {
         } else if (!nextDisabled) {
             state.keptDisabledKeys.delete(key);
         }
+        const pendingRestore = suspendRecords.get(bookName);
+        if (pendingRestore) {
+            pendingRestore.record.entries = pendingRestore.record.entries.filter(item => item.uid !== uid);
+            if (!pendingRestore.record.entries.length) { suspendRecords.delete(bookName); pendingRestore.banner?.dismiss?.(); }
+        }
         if (Array.isArray(book.suspendedUids) && book.suspendedUids.length > 0 && !nextDisabled) {
             book.suspendedUids = book.suspendedUids.filter((id) => id !== uid);
         }
@@ -1427,65 +1429,70 @@ export function openTokenInspectorModal(opts = {}) {
         updateBookCardInPlace(book);
     };
 
+    const refreshAfterTokenUndo = (worldName) => {
+        _previewCache.delete(worldName);
+        invalidateModeCache('all');
+        if (!disposed && modal.isConnected) void loadData({ silent: true, preserveScroll: true });
+    };
+
+    const restoreSuspendedBook = async (item, lockKey) => {
+        if (!item?.record.entries.length || state.pendingKeys.has(lockKey)) return;
+        state.pendingKeys.add(lockKey);
+        try {
+            const res = await restoreWorldbookEntryToggle(item.record);
+            if (!res?.ok) { showToast('warning', res?.error || '无法恢复条目'); return; }
+            if (suspendRecords.get(item.record.worldName) === item) suspendRecords.delete(item.record.worldName);
+            item.banner?.dismiss?.();
+            refreshAfterTokenUndo(item.record.worldName);
+            showToast(res.skipped ? 'warning' : 'success', `已恢复 ${res.updatedUids.length} 条条目${res.skipped ? `，${res.skipped} 条已变化，未覆盖` : ''}`);
+        } finally { state.pendingKeys.delete(lockKey); }
+    };
+
     const handlePrimaryBookToggle = async (bookName, nextChecked) => {
         const book = findBook(bookName);
         if (!book) return;
         const lockKey = `book:${bookName}`;
         if (state.pendingKeys.has(lockKey)) return;
-
-        const restoring = Boolean(nextChecked);
-        const targetUids = restoring
-            ? (Array.isArray(book.suspendedUids) ? [...book.suspendedUids] : [])
-            : book.entries.filter((e) => !e.disabled).map((e) => e.uid);
-
-        if (targetUids.length === 0) {
-            updateBookCardInPlace(book);
+        if (nextChecked) {
+            const item = suspendRecords.get(bookName);
+            if (item) await restoreSuspendedBook(item, lockKey);
+            else updateBookCardInPlace(book);
             return;
         }
-
-        if (!restoring) {
-            const ok = await openConfirmDialog({
-                title: '临时关闭本册已启用条目',
-                message: `「${book.displayTitle || book.name}」是当前角色主绑定书，不会删除绑定。\n是否临时关闭当前已启用的 ${targetUids.length} 条条目？（稍后可再次打开开关一键恢复）`,
-                confirmText: '确认关闭',
-                danger: true,
-            });
-            if (!ok || disposed || !modal.isConnected) {
-                if (!disposed && modal.isConnected) updateBookCardInPlace(book);
-                return;
-            }
-        }
-
+        const targetUids = book.entries.filter(e => !e.disabled).map(e => e.uid);
+        if (!targetUids.length) { updateBookCardInPlace(book); return; }
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
-
-        suppressSelfWorldInfoUntil = Date.now() + 1500;
-        const res = await batchSetWorldbookEntriesDisabled(bookName, targetUids, !restoring);
-        if (disposed || !modal.isConnected) return;
-        state.pendingKeys.delete(lockKey);
-
-        if (!res?.ok) {
-            showToast('error', res?.error || '批量更新条目失败');
-            updateBookCardInPlace(book);
-            return;
+        try {
+            suppressSelfWorldInfoUntil = Date.now() + 1500;
+            const res = await batchSetWorldbookEntriesDisabled(bookName, targetUids, true, { captureUndo: true });
+            if (!res?.ok) { showToast('error', res?.error || '批量更新条目失败'); return; }
+            const updatedSet = new Set(res.updatedUids || []);
+            if (res.undoRecord) {
+                const item = { record: res.undoRecord, banner: null };
+                suspendRecords.set(bookName, item);
+                item.banner = showUndoBanner({ message: `已停用 ${updatedSet.size} 条条目`, durationMs: 5000,
+                    onUndo: () => restoreSuspendedBook(item, lockKey) });
+            }
+            if (res.unverifiedCount) {
+                showToast('warning', `${res.unverifiedCount} 条状态未核实，未纳入撤销，请刷新`);
+            }
+            if (!disposed && modal.isConnected) {
+                for (const entry of book.entries) if (updatedSet.has(entry.uid)) {
+                    entry.disabled = true;
+                    if (!state.showDisabled) state.keptDisabledKeys.add(entryKey(book.name, entry.uid));
+                }
+                book.suspendedUids = [...updatedSet];
+                book.summary = summarizeBookEntries(book.entries);
+                _previewCache.delete(bookName);
+                saveModeCache(state.mode);
+                invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
+                renderSummary();
+            }
+        } finally {
+            state.pendingKeys.delete(lockKey);
+            if (!disposed && modal.isConnected) updateBookCardInPlace(book);
         }
-
-        const updatedSet = new Set(res.updatedUids || targetUids);
-        for (const entry of book.entries) {
-            if (!updatedSet.has(entry.uid)) continue;
-            entry.disabled = !restoring;
-            const key = entryKey(book.name, entry.uid);
-            if (!restoring && !state.showDisabled) state.keptDisabledKeys.add(key);
-            else state.keptDisabledKeys.delete(key);
-        }
-        book.suspendedUids = restoring ? [] : [...updatedSet];
-        book.summary = summarizeBookEntries(book.entries);
-        _previewCache.delete(bookName);
-        saveModeCache(state.mode);
-        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
-        renderSummary();
-        updateBookCardInPlace(book);
-        showToast('info', restoring ? `已恢复 ${updatedSet.size} 条条目` : `已停用 ${updatedSet.size} 条条目`);
     };
 
     const handleUnbindExtraBook = async (bookName) => {
@@ -1493,40 +1500,37 @@ export function openTokenInspectorModal(opts = {}) {
         if (!book || !book.charAvatar) return;
         const lockKey = `book:${bookName}`;
         if (state.pendingKeys.has(lockKey)) return;
-
-        const ok = await openConfirmDialog({
-            title: '解绑附加世界书',
-            message: `确认解除角色「${book.charName || charaFileName(book.charAvatar)}」对附加世界书「${book.name}」的绑定？\n（仅解除绑定，世界书文件不会被删除）`,
-            confirmText: '解除绑定',
-            danger: true,
-        });
-        if (!ok || disposed || !modal.isConnected) return;
-
         state.pendingKeys.add(lockKey);
         updateBookCardInPlace(book);
-
-        suppressSelfWorldInfoUntil = Date.now() + 1500;
-        const res = await unbindExtraWorldbookFromChar(book.charAvatar, book.name, {
-            exactCharLoreName: charaFileName(book.charAvatar),
-        });
-        if (disposed || !modal.isConnected) return;
-        state.pendingKeys.delete(lockKey);
-
-        if (!res?.ok) {
-            showToast('error', res?.error || '解绑附加世界书失败');
-            updateBookCardInPlace(book);
-            return;
+        const callbacks = _callbacks;
+        try {
+            suppressSelfWorldInfoUntil = Date.now() + 1500;
+            const res = await unbindExtraWorldbookFromChar(book.charAvatar, book.name, {
+                exactCharLoreName: charaFileName(book.charAvatar), captureUndo: true, requireUndo: true,
+            });
+            if (!res?.ok) { showToast('error', res?.error || '解绑附加世界书失败'); return; }
+            if (_callbacks === callbacks) await callbacks?.onMutation?.({ save: true });
+            if (res.undoBinding) showUndoBanner({ message: `已解绑附加世界书「${book.name}」`, durationMs: 5000, onUndo: async () => {
+                if (_callbacks !== callbacks) return;
+                const result = await restoreUnboundCharacterWorldbook(res.undoBinding, callbacks?.getState?.()?.settings);
+                if (!result?.ok) { showToast('warning', result?.error || '绑定已变化，未覆盖新改动'); return; }
+                await callbacks?.onMutation?.({ save: true });
+                refreshAfterTokenUndo(bookName);
+                showToast('success', '已恢复附加世界书绑定');
+            } });
+            else showToast('warning', '已解绑，但无法核对恢复版本，请刷新');
+            if (!disposed && modal.isConnected) {
+                book.isCharExtra = false;
+                book.wasCharExtra = true;
+                book.mountedActive = book.globalActive || book.isCharPrimary;
+                saveModeCache(state.mode);
+                invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
+                renderSummary();
+            }
+        } finally {
+            state.pendingKeys.delete(lockKey);
+            if (!disposed && modal.isConnected) updateBookCardInPlace(book);
         }
-
-        book.isCharExtra = false;
-        book.wasCharExtra = true;
-        book.mountedActive = book.globalActive || book.isCharPrimary;
-        await _callbacks?.onMutation?.({ save: true });
-        saveModeCache(state.mode);
-        invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
-        renderSummary();
-        updateBookCardInPlace(book);
-        showToast('success', `已解绑附加世界书「${book.name}」`);
     };
 
     modal.addEventListener('click', (ev) => {

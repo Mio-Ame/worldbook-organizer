@@ -38,6 +38,8 @@ import { migratePrimaryWorldbookBindings } from './host-worldbook-rename.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { validateWorldbookFileName } from './core/worldbook-name.js';
 import { shouldSuppressDuplicateToast } from './toast-dedup.js';
+import { getChronoToastHandler, showChronoToast } from './interaction-primitives.js';
+import { hashText64 } from './core/stitch-text.js';
 import { isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
 
 const CUSTOM_API_STORAGE_KEY = 'wbo_custom_api_v1';
@@ -841,59 +843,125 @@ async function _deleteWorldbookEntryDirectUnlocked(clean, uid) {
  * @param {boolean} disabled
  * @returns {Promise<{ ok: boolean, updatedUids: string[], error?: string }>}
  */
-export async function batchSetWorldbookEntriesDisabled(worldName, uids, disabled) {
-    const clean = String(worldName ?? '').trim();
-    if (!clean) return { ok: false, updatedUids: [], error: '世界书名称为空' };
-    const targetUids = [...new Set(
-        Array.from(uids || [], (u) => String(u ?? '').trim()).filter(Boolean),
-    )];
-    if (targetUids.length === 0) return { ok: true, updatedUids: [] };
-    return withWorldbookWriteLock(clean, () => _batchSetWorldbookEntriesDisabledUnlocked(clean, targetUids, Boolean(disabled)));
+// Compact per-entry version, including UID, storage key (checked separately) and every raw field.
+// No entry body is retained by the five-second undo record.
+function entryUndoVersion(raw) {
+    const text = JSON.stringify(raw);
+    return `${text.length}:${hashText64(text)}`;
 }
 
-async function _batchSetWorldbookEntriesDisabledUnlocked(clean, targetUids, disabled) {
-    let data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
-    if (!data || typeof data !== 'object' || !data.entries || typeof data.entries !== 'object') {
-        return { ok: false, updatedUids: [], error: `无法读取世界书「${clean}」` };
-    }
+function rawEntryForUndo(entries, uid) {
+    if (!entries || typeof entries !== 'object') return null;
+    const lookup = resolveEntryByUid(entries, uid);
+    if (lookup.ambiguous || lookup.key === null) return null;
+    const raw = entries[lookup.key];
+    return raw && typeof raw === 'object' ? { key: String(lookup.key), raw } : null;
+}
 
-    const updatedUids = [];
-    for (const uid of targetUids) {
-        const lookup = resolveEntryByUid(data.entries, uid);
-        if (lookup.ambiguous || lookup.key === null) continue;
-        const raw = data.entries[lookup.key];
-        if (!raw || typeof raw !== 'object') continue;
-        raw.disable = disabled;
-        updatedUids.push(uid);
-    }
-
-    if (updatedUids.length === 0) {
-        data = null;
-        return { ok: true, updatedUids: [] };
-    }
-
+async function writeEntryTogglePayload(name, data) {
     try {
         const res = await fetch('/api/worldinfo/edit', {
-            method: 'POST',
-            headers: buildRequestHeaders(),
-            body: JSON.stringify({ name: clean, data }),
+            method: 'POST', headers: buildRequestHeaders(), body: JSON.stringify({ name, data }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (err) {
-        data = null;
         return { ok: false, updatedUids: [], error: `批量更新条目状态失败：${err?.message || err}` };
     }
-
-    await syncWorldInfoCacheIfPresent(clean, data);
+    await syncWorldInfoCacheIfPresent(name, data);
     const ctx = getHostContext();
     const et = ctx?.eventTypes || ctx?.event_types || {};
     if (ctx?.eventSource?.emit && et.WORLDINFO_UPDATED) {
-        try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, clean, data); } catch { /* ignore */ }
+        try { await ctx.eventSource.emit(et.WORLDINFO_UPDATED, name, data); } catch { /* ignore */ }
     }
-    emitBridgeEvent('wbo:entries-updated', { worldName: clean });
+    emitBridgeEvent('wbo:entries-updated', { worldName: name });
+    return { ok: true };
+}
 
-    data = null;
-    return { ok: true, updatedUids };
+export async function batchSetWorldbookEntriesDisabled(worldName, uids, disabled, { captureUndo = false } = {}) {
+    const clean = String(worldName ?? '').trim();
+    if (!clean) return { ok: false, updatedUids: [], error: '世界书名称为空' };
+    const targetUids = [...new Set(Array.from(uids || [], (u) => String(u ?? '').trim()).filter(Boolean))];
+    if (!targetUids.length) return { ok: true, updatedUids: [] };
+    return withWorldbookWriteLock(clean, async () => {
+        let data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+        if (!data?.entries || typeof data.entries !== 'object') return { ok: false, updatedUids: [], error: `无法读取世界书「${clean}」` };
+        const updatedUids = [], records = [];
+        for (const uid of targetUids) {
+            const entry = rawEntryForUndo(data.entries, uid);
+            if (!entry) continue;
+            const { key, raw } = entry;
+            if (captureUndo && Boolean(raw.disable) === Boolean(disabled)) continue;
+            // Invalid non-scalar flags cannot be safely round-tripped.
+            if (captureUndo && raw.disable != null && !['boolean', 'number', 'string'].includes(typeof raw.disable)) continue;
+            const before = { present: Object.hasOwn(raw, 'disable'), value: raw.disable };
+            raw.disable = Boolean(disabled);
+            updatedUids.push(uid);
+            if (captureUndo) records.push({ uid, key, before, after: entryUndoVersion(raw) });
+        }
+        if (!updatedUids.length) return { ok: true, updatedUids };
+        const saved = await writeEntryTogglePayload(clean, data);
+        if (!saved.ok) return saved;
+        if (!captureUndo) return { ok: true, updatedUids };
+        data = null;
+        // Advertise only versions independently read back after a successful write.
+        const live = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+        const verified = records.filter(record => {
+            const entry = rawEntryForUndo(live?.entries, record.uid);
+            return entry?.key === record.key && entryUndoVersion(entry.raw) === record.after;
+        });
+        return { ok: true, updatedUids: verified.map(r => r.uid), unverifiedCount: records.length - verified.length,
+            undoRecord: verified.length ? { worldName: clean, entries: verified } : null };
+    });
+}
+
+export async function restoreWorldbookEntryToggle(record) {
+    const clean = String(record?.worldName ?? '').trim();
+    const records = Array.isArray(record?.entries) ? record.entries : [];
+    if (!clean || !records.length) return { ok: false, updatedUids: [], error: '没有可撤销条目' };
+    return withWorldbookWriteLock(clean, async () => {
+        let data = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+        if (!data?.entries || typeof data.entries !== 'object') return { ok: false, updatedUids: [], error: '世界书已失效，未进行恢复' };
+        const expected = [];
+        for (const saved of records) {
+            const entry = rawEntryForUndo(data.entries, saved.uid);
+            if (!entry || entry.key !== saved.key || entryUndoVersion(entry.raw) !== saved.after) continue;
+            if (saved.before.present) entry.raw.disable = saved.before.value;
+            else delete entry.raw.disable;
+            expected.push({ uid: saved.uid, key: saved.key, version: entryUndoVersion(entry.raw) });
+        }
+        if (!expected.length) return { ok: true, updatedUids: [], skipped: records.length };
+        const saved = await writeEntryTogglePayload(clean, data);
+        if (!saved.ok) return saved;
+        data = null;
+        const live = await fetchWorldInfoUncached(clean, { bypassInFlight: true });
+        const restored = expected.filter(item => {
+            const entry = rawEntryForUndo(live?.entries, item.uid);
+            return entry?.key === item.key && entryUndoVersion(entry.raw) === item.version;
+        });
+        return { ok: true, updatedUids: restored.map(e => e.uid), skipped: records.length - restored.length };
+    });
+}
+
+/** Restore only a versioned list record; preserve unrelated items and their order.
+ * For deleted items, the absence of that UID is the after-state; never overwrite a new item.
+ */
+export function restoreVersionedListRecord(list, { before, after, index = 0, previousId, nextId, maxItems = Infinity, uniqueName = false } = {}) {
+    if (!Array.isArray(list) || !before?.id) return null;
+    const id = before.id;
+    const matches = list.filter(item => item?.id === id);
+    if (after ? (after.id !== id || matches.length !== 1 || JSON.stringify(matches[0]) !== JSON.stringify(after)) : matches.length !== 0) return null;
+    if (!after && list.length >= maxItems) return null;
+    if (uniqueName && list.some(item => item?.id !== id && String(item?.name || '').trim().toLowerCase() === String(before.name || '').trim().toLowerCase())) return null;
+    const next = [...list];
+    const restored = deepClone(before);
+    if (after) next[next.findIndex(item => item?.id === id)] = restored;
+    else {
+        const nextIndex = next.findIndex(item => item?.id === nextId);
+        const prevIndex = next.findIndex(item => item?.id === previousId);
+        const where = nextIndex >= 0 ? nextIndex : prevIndex >= 0 ? prevIndex + 1 : Math.max(0, Math.min(next.length, index));
+        next.splice(where, 0, restored);
+    }
+    return next;
 }
 
 /**
@@ -2608,7 +2676,7 @@ export function isCharLoreEntryOrphan(charLoreName, characters = []) {
 export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
     deferSave = false,
     exactCharLoreName = '',
-    requireOrphan = false, captureUndo = false,
+    requireOrphan = false, captureUndo = false, requireUndo = false,
 } = {}) {
     const cleanWorld = String(worldName ?? '').trim();
     const requestedKey = String(charKeyOrAvatar ?? '').trim();
@@ -2625,9 +2693,14 @@ export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
             return { ok: false, stale: true, error: '该角色卡已重新出现，请重新扫描后清理' };
         }
 
-        const undoBinding = captureUndo && !requireOrphan
+        if (requireUndo && (requireOrphan || exactKey !== charaFileName(requestedKey)
+            || !(await fetchWorldbookDirectoryNames())?.includes(cleanWorld))) {
+            return { ok: false, stale: true, error: '无法确认有效可恢复的附加绑定，请重新扫描' };
+        }
+        const undoBinding = (captureUndo || requireUndo) && !requireOrphan
             ? makeUnbindUndo(requestedKey, 'extra', cleanWorld, await inspectCharacterWorldbookBinding(requestedKey))
             : null;
+        if (requireUndo && !undoBinding) return { ok: false, stale: true, error: '无法确认当前有效附加绑定，请重新扫描' };
         let removed = false;
         for (let i = charLore.length - 1; i >= 0; i -= 1) {
             const entry = charLore[i];
@@ -2649,7 +2722,8 @@ export async function unbindExtraWorldbookFromChar(charKeyOrAvatar, worldName, {
         if (!deferSave) {
             saveSettings();
         }
-        return undoBinding ? { ok: true, undoBinding } : { ok: true };
+        const verified = await verifyUnboundBinding(undoBinding);
+        return verified ? { ok: true, undoBinding } : { ok: true };
     });
 }
 
@@ -2685,6 +2759,12 @@ function makeUnbindUndo(avatar, kind, worldName, binding) {
     const after = kind === 'primary' ? { ...before, primary: '' }
         : { ...before, extraBooks: before.extraBooks.filter(name => name !== worldName) };
     return { avatar, kind, worldName, before, after };
+}
+
+async function verifyUnboundBinding(record) {
+    if (!record) return false;
+    try { return sameCharacterBindingSnapshot(await inspectCharacterWorldbookBinding(record.avatar), record.after); }
+    catch { return false; }
 }
 
 export async function restoreUnboundCharacterWorldbook(record, settings) {
@@ -3125,14 +3205,21 @@ export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = nu
                 return { ok: false, stale: true, error: '该世界书仍存在，已保留角色主绑定' };
             }
         }
+        const undoDirectory = options.requireUndo ? await fetchWorldbookDirectoryNames() : null;
+        if (options.requireUndo && (requireMissingWorldbook || !Array.isArray(undoDirectory))) {
+            return { ok: false, stale: true, error: '无法确认世界书目录，已保留原绑定' };
+        }
         let undoBinding = null;
-        if (hasExpectedPrimary || options.captureUndo) {
+        if (hasExpectedPrimary || options.captureUndo || options.requireUndo) {
             const live = await inspectCharacterWorldbookBinding(cleanAvatar);
             if (!live) return { ok: false, error: '无法重新读取角色卡主绑定，已保留原设置' };
             if (hasExpectedPrimary && live.primary !== expectedPrimary) {
                 return { ok: false, stale: true, error: '角色卡主绑定已变化，已保留新绑定' };
             }
-            if (options.captureUndo && live.primary) undoBinding = makeUnbindUndo(cleanAvatar, 'primary', live.primary, live);
+            if ((options.captureUndo || options.requireUndo) && !requireMissingWorldbook && live.primary) undoBinding = makeUnbindUndo(cleanAvatar, 'primary', live.primary, live);
+            if (options.requireUndo && (!undoBinding || !undoDirectory.includes(live.primary))) {
+                return { ok: false, stale: true, error: '无法确认有效可恢复的主绑定，请重新扫描' };
+            }
         }
         const ctx = getHostContext();
         try {
@@ -3169,7 +3256,8 @@ export async function unbindPrimaryWorldbookFromChar(avatar, pluginSettings = nu
                 }
             }
             saveSettings();
-            return undoBinding ? { ok: true, undoBinding } : { ok: true };
+            const verified = await verifyUnboundBinding(undoBinding);
+            return verified ? { ok: true, undoBinding } : { ok: true };
         } catch (err) {
             return { ok: false, error: String(err?.message || err) };
         }
@@ -3243,55 +3331,37 @@ export function applyTauriSurface(el, surface) {
  * @param {'success' | 'info' | 'warning' | 'error'} type
  * @param {string} message
  */
-function escapeToastHtml(text) {
-    return String(text ?? '').replace(/[&<>"']/g, (ch) => (
-        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-    ));
-}
-
-function topVisibleOpenDialog() {
-    if (typeof document === 'undefined') return null;
-    const visibleDialogs = [...document.querySelectorAll('dialog[open]')].filter((dialog) => {
-        const style = globalThis.getComputedStyle?.(dialog);
-        if (style?.display === 'none' || style?.visibility === 'hidden') return false;
-        const rect = dialog.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
-    });
-    return visibleDialogs.at(-1) || null;
+export function topVisibleOpenDialog() {
+    const doc = globalThis.document;
+    if (!doc?.querySelectorAll) return null;
+    const visible = dialog => {
+        try {
+            if (dialog.hidden) return false;
+            const style = globalThis.getComputedStyle?.(dialog);
+            const rect = dialog.getBoundingClientRect?.();
+            return style?.display !== 'none' && style?.visibility !== 'hidden'
+                && (!rect || (rect.width > 0 && rect.height > 0));
+        } catch { return false; }
+    };
+    let dialogs = [];
+    try { dialogs = [...doc.querySelectorAll('dialog:modal')].filter(visible); } catch { /* older host */ }
+    if (!dialogs.length) dialogs = [...doc.querySelectorAll('dialog[open]')].filter(visible);
+    const active = doc.activeElement?.closest?.('dialog[open]');
+    return dialogs.includes(active) ? active : dialogs.at(-1) || null;
 }
 
 export function showToast(type, message) {
-    const toastr = globalThis.toastr;
-    const raw = String(message ?? '');
-    const topDialog = topVisibleOpenDialog();
-    if (topDialog) {
-        if (toastr && typeof toastr[type] === 'function' && shouldSuppressDuplicateToast(toastr, type, raw, '世界书分组管理')) return;
-        const toast = document.createElement('div');
-        toast.className = `wbo-top-layer-toast is-${['success', 'info', 'warning', 'error'].includes(type) ? type : 'info'} wbo-theme-scope`;
-        toast.setAttribute('role', 'status');
-        toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
-        toast.textContent = raw;
-        const themeSource = topDialog.querySelector('.wbo-modal[data-wbo-palette], .wbo-theme-scope[data-wbo-palette]');
-        if (themeSource) {
-            const palette = themeSource.getAttribute('data-wbo-palette');
-            if (palette) toast.setAttribute('data-wbo-palette', palette);
-            toast.classList.toggle('wbo-theme-light', themeSource.classList.contains('wbo-theme-light'));
-            toast.classList.toggle('wbo-theme-dark', themeSource.classList.contains('wbo-theme-dark'));
-        }
-        topDialog.appendChild(toast);
-        setTimeout(() => toast.remove(), type === 'error' ? 4800 : 3600);
+    const raw = String(message ?? '').trim();
+    const safeType = ['success', 'info', 'warning', 'error'].includes(type) ? type : 'info';
+    const doc = globalThis.document;
+    // One deduplication domain across both WBO surfaces, independent of host notification libraries.
+    if (shouldSuppressDuplicateToast(doc || getChronoToastHandler() || globalThis, safeType, raw)) return;
+    if (!doc && !getChronoToastHandler()) {
+        console.log(`[WorldbookOrganizer][${safeType}] ${raw}`);
         return;
     }
-    if (toastr && typeof toastr[type] === 'function') {
-        if (shouldSuppressDuplicateToast(toastr, type, raw, '世界书分组管理')) return;
-        if (toastr.options?.escapeHtml === true) {
-            toastr[type](raw, '世界书分组管理', { escapeHtml: true });
-        } else {
-            toastr[type](escapeToastHtml(raw), '世界书分组管理', { escapeHtml: false });
-        }
-    } else {
-        console.log(`[WorldbookOrganizer][${type}] ${message}`);
-    }
+    return showChronoToast({ type: safeType, message: raw,
+        durationMs: safeType === 'error' ? 4800 : 3600, host: topVisibleOpenDialog() });
 }
 
 /** A failed or unrecognized response must never be mistaken for zero chats. */

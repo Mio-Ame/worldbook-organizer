@@ -10,7 +10,6 @@ import {
     createSubModal,
     esc,
     isDesktopAutoFocusAllowed,
-    openConfirmDialog,
     showUndoBanner,
 } from './panel-window.js';
 import {
@@ -248,20 +247,6 @@ export function createBookActions({
             picked = await pickCharactersToUnbind(bookMeta.realName, owners);
             if (!Array.isArray(picked) || picked.length === 0) return;
         }
-        const single = picked.length === 1 ? picked[0] : null;
-        const sourceLabel = (owner) => (owner.source === 'primary' ? '主世界书' : '附加世界书');
-        const confirmed = await openConfirmDialog(single ? {
-            title: '解除角色绑定',
-            message: `确认解除角色「${single.charName}」对世界书「${bookMeta.realName}」的${sourceLabel(single)}绑定？\n（仅解除绑定，世界书文件不会被删除）`,
-            confirmText: '解除绑定',
-            danger: true,
-        } : {
-            title: '解除角色绑定',
-            message: `确认解除以下 ${picked.length} 个角色对世界书「${bookMeta.realName}」的绑定？\n${picked.map((owner) => `· ${owner.charName}（${sourceLabel(owner)}）`).join('\n')}\n（仅解除绑定，世界书文件不会被删除）`,
-            confirmText: '解除绑定',
-            danger: true,
-        });
-        if (!confirmed) return;
         const settings = _callbacks.getState().settings;
         let unbound = 0;
         const failures = [];
@@ -269,9 +254,9 @@ export function createBookActions({
         const callbacks = _callbacks;
         for (const owner of picked) {
             const res = owner.source === 'primary'
-                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings, { expectedPrimary: bookMeta.realName, captureUndo: true })
+                ? await unbindPrimaryWorldbookFromChar(owner.avatar, settings, { expectedPrimary: bookMeta.realName, captureUndo: true, requireUndo: true })
                 : await unbindExtraWorldbookFromChar(owner.avatar, bookMeta.realName, {
-                    exactCharLoreName: charaFileName(owner.avatar), captureUndo: true,
+                    exactCharLoreName: charaFileName(owner.avatar), captureUndo: true, requireUndo: true,
                 });
             if (res?.ok) { unbound += 1; if (res.undoBinding) undoRecords.push(res.undoBinding); }
             else failures.push(`${owner.charName}：${res?.error || '未知错误'}`);
@@ -280,7 +265,7 @@ export function createBookActions({
         if (failures.length > 0) {
             showToast(unbound > 0 ? 'warning' : 'error', `已解除 ${unbound} 个角色绑定，${failures.length} 个失败：${failures[0]}`);
         } else if (unbound > 0 && !undoRecords.length) {
-            showToast('success', `已解除 ${unbound} 个角色对「${bookMeta.realName}」的世界书绑定`);
+            showToast('warning', `已解除 ${unbound} 个绑定，但无法核对恢复版本，请重新扫描`);
         }
         if (undoRecords.length) showUndoBanner({
             message: `已解除 ${unbound} 个角色绑定${undoRecords.length < unbound ? `（${undoRecords.length} 个可撤销）` : ''}`,

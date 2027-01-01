@@ -591,22 +591,12 @@ test('Token Inspector modal shows independent dual badges, previews entry conten
         assert.equal(primaryToggle.checked, true);
         assert.equal(primaryToggle.closest('label')?.getAttribute('title'), '临时关闭本册已启用条目（保留角色绑定）');
 
-        // Cancelling confirm snaps switch back to checked with zero writes
+        // Direct reversible suspend, without a redundant confirmation.
         primaryToggle.checked = false;
         primaryToggle.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 10));
-        dom.doc.querySelector('[data-wbo-confirm-cancel]')?.click();
-        await new Promise((r) => setTimeout(r, 20));
-        assert.equal(editCalls.length, 1, 'cancelled confirm performs zero writes');
-        assert.equal(modal.querySelector('[data-tok-book-primary-toggle="角色主书"]')?.checked, true, 'cancelled confirm snaps switch back ON');
-
-        // Confirming disables entry 10 and flips switch to OFF with restore title
-        const primaryToggle2 = modal.querySelector('[data-tok-book-primary-toggle="角色主书"]');
-        primaryToggle2.checked = false;
-        primaryToggle2.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 10));
-        dom.doc.querySelector('[data-wbo-confirm-ok]')?.click();
         await new Promise((r) => setTimeout(r, 30));
+        assert.equal(dom.doc.querySelector('[data-wbo-confirm-ok]'), null);
+        assert.ok(dom.doc.querySelector('.wbo-undo-banner-btn'), 'verified suspend offers Undo');
         assert.equal(editCalls.length, 2);
         assert.equal(editCalls[1].name, '角色主书');
         assert.equal(editCalls[1].entries['10'].disable, true);
@@ -1630,13 +1620,12 @@ test('P0-2: closing primary bound book preserves suspendedUids across WORLDINFO_
         const primarySwitch = modal.querySelector('[data-tok-book-primary-toggle="主绑书"]');
         assert.ok(primarySwitch && primarySwitch.checked === true);
 
-        // Close primary bound book and confirm
+        // Close primary bound book directly and verify undo
         primarySwitch.checked = false;
         primarySwitch.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => setTimeout(r, 20));
-        const confirmBtn = dom.doc.querySelector('[data-wbo-confirm-ok]');
-        assert.ok(confirmBtn, 'confirm dialog opens for suspending primary book');
-        confirmBtn.click();
+        assert.equal(dom.doc.querySelector('[data-wbo-confirm-ok]'), null);
+        assert.ok(dom.doc.querySelector('.wbo-undo-banner-btn'), 'direct suspend offers Undo after readback');
         await new Promise((r) => setTimeout(r, 50));
         assert.equal(payloads.主绑书.entries[1].disable, true);
         assert.equal(payloads.主绑书.entries[2].disable, true);

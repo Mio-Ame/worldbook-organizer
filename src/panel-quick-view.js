@@ -18,7 +18,7 @@ import {
     esc,
     isDesktopAutoFocusAllowed,
     MANAGER_OVERLAY_ID,
-    openConfirmDialog,
+    showUndoBanner,
     UNDO_SVG,
     WAND_ENTRY_ID,
     WI_QUICK_ACTIONS_ID,
@@ -46,6 +46,7 @@ import {
 } from './core.js';
 import {
     getActiveGlobalWorldSet,
+    restoreVersionedListRecord,
     showToast,
 } from './host.js';
 import { mountQuickExcludeEditor } from './panel-quick-exclusions.js';
@@ -580,6 +581,50 @@ function executeGlobalBooksSwitch(targetBooks, { mode = 'replace', label = '切�
  * - View 2 (`edit`): freely combine ANY worldbooks across collapsible groups (or seed from current active globals),
  *   save, or save & immediately activate!
  */
+/** Snapshot just the affected combo ID and its version, never the settings tree. */
+function comboUndoRecord(list, id, after = null) {
+    const index = list.findIndex(item => item.id === id);
+    if (index < 0) return null;
+    return { before: JSON.parse(JSON.stringify(list[index])), after, index,
+        previousId: list[index - 1]?.id, nextId: list[index + 1]?.id };
+}
+
+function showComboMutationUndo(callbacks, record, message, refresh) {
+    if (!record || _callbacks !== callbacks) return;
+    const actual = callbacks.getState().settings.globalPresets || [];
+    const current = actual.find(item => item.id === record.before.id);
+    if (record.after ? JSON.stringify(current) !== JSON.stringify(record.after) : Boolean(current)) {
+        showToast('warning', '组合已发生其他变化，未生成撤销');
+        return;
+    }
+    showUndoBanner({ message, durationMs: 5000, onUndo: async () => {
+        if (_callbacks !== callbacks) return;
+        const settings = callbacks.getState().settings;
+        const restored = restoreVersionedListRecord(settings.globalPresets, { ...record, uniqueName: true });
+        if (!restored) { showToast('warning', '组合已变化或名称冲突，未覆盖新改动'); return; }
+        settings.globalPresets = restored;
+        await callbacks.onMutation({ save: true, uiOnly: true });
+        syncManagerComboStripUi();
+        syncNativeQuickComboTitles();
+        refresh?.();
+        showToast('success', '已恢复组合');
+    } });
+}
+
+async function deleteComboWithUndo(id, expected, refresh) {
+    const callbacks = _callbacks;
+    if (!callbacks) return;
+    const settings = callbacks.getState().settings;
+    const record = comboUndoRecord(settings.globalPresets || [], id);
+    if (!record || JSON.stringify(record.before) !== JSON.stringify(expected)) { showToast('warning', '组合已变化，请重新选择'); refresh?.(); return; }
+    if (!deleteGlobalPreset(settings, id)) return;
+    await callbacks.onMutation({ save: true, uiOnly: true });
+    syncManagerComboStripUi();
+    syncNativeQuickComboTitles();
+    refresh?.();
+    showComboMutationUndo(callbacks, record, `已删除组合「${record.before.name}」`, refresh);
+}
+
 function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCurrentActive = false, mountRoot } = {}) {
     if (!_callbacks) return;
     let { settings, classification } = _callbacks.getState();
@@ -1144,34 +1189,24 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         } else if (act === 'overwrite-current') {
             const activeGlobals = getActiveGlobalWorldSet();
             if (activeGlobals.size === 0) return;
-            if (!(await openConfirmDialog({
-                title: '更新全局组合',
-                message: `确认将组合「${preset.name}」的内容更新为当前已开的 ${activeGlobals.size} 本全局书？`,
-                confirmText: '更新',
-                mountRoot,
-            }))) return;
-            upsertGlobalPreset(settings, { id: preset.id, name: preset.name, books: activeGlobals });
-            await _callbacks.onMutation({ save: true, uiOnly: true });
+            const callbacks = _callbacks;
+            const liveSettings = callbacks.getState().settings;
+            const record = comboUndoRecord(liveSettings.globalPresets || [], id);
+            if (!record || JSON.stringify(record.before) !== JSON.stringify(preset)) {
+                renderListView(); showToast('warning', '组合已更新，请重新选择'); return;
+            }
+            const result = upsertGlobalPreset(liveSettings, { id: preset.id, name: preset.name, books: activeGlobals });
+            if (!result.ok) { showToast('warning', result.error); return; }
+            record.after = JSON.parse(JSON.stringify(result.preset));
+            await callbacks.onMutation({ save: true, uiOnly: true });
             syncManagerComboStripUi();
-            renderListView();
-            showToast('success', `已将「${preset.name}」更新为当前全局开启的 ${activeGlobals.size} 本`);
+            syncNativeQuickComboTitles();
+            if (modal.isConnected) renderListView();
+            showComboMutationUndo(callbacks, record, `已更新组合「${preset.name}」`, () => { if (modal.isConnected) renderListView(); });
         } else if (act === 'edit') {
             openEditView({ preset });
         } else if (act === 'delete') {
-            if (!(await openConfirmDialog({
-                title: '删除全局组合',
-                message: `确认删除全局组合「${preset.name}」？\n（仅删除保存的组合方案，不会关闭或删除世界书本身）`,
-                confirmText: '删除',
-                danger: true,
-                mountRoot,
-            }))) return;
-            if (deleteGlobalPreset(settings, preset.id)) {
-                await _callbacks.onMutation({ save: true, uiOnly: true });
-                syncManagerComboStripUi();
-                syncNativeQuickComboTitles();
-                renderListView();
-                showToast('info', `已删除组合「${preset.name}」`);
-            }
+            await deleteComboWithUndo(id, preset, () => { if (modal.isConnected) renderListView(); });
         } else if (act === 'up' || act === 'down') {
             if (moveGlobalPreset(settings, preset.id, act === 'up' ? -1 : 1)) {
                 await _callbacks.onMutation({ save: true, uiOnly: true });
@@ -1734,18 +1769,7 @@ async function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
             const id = delBtn.getAttribute('data-qhub-delete') || '';
             const preset = (cur.globalPresets || []).find((p) => p.id === id);
             if (!preset) return;
-            if (!(await openConfirmDialog({
-                title: '删除全局组合',
-                message: `确认删除全局组合「${preset.name}」吗？\n（仅删除组合方案，不会删除世界书）`,
-                confirmText: '删除',
-                danger: true,
-            }))) return;
-            deleteGlobalPreset(cur, id);
-            void _callbacks.onMutation({ save: true, uiOnly: true });
-            syncManagerComboStripUi();
-            syncNativeQuickComboTitles();
-            renderQhubCombos();
-            showToast('success', `已删除组合「${preset.name}」`);
+            await deleteComboWithUndo(id, preset, () => { if (pop.isConnected) renderQhubCombos(); });
         }
     });
 

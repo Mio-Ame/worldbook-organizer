@@ -145,7 +145,7 @@ test('manager batch selection drops books hidden by the current search before ba
     }
 });
 
-test('manager book menu only offers unbind for real character bindings and unbinds one owner after confirmation', async () => {
+test('manager book menu only offers unbind for real character bindings and unbinds one owner directly with verified undo', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 860 });
     const panel = await import('../src/panel-manager.js');
     const { bindPanelCallbacks } = await import('../src/panel-window.js');
@@ -173,8 +173,12 @@ test('manager book menu only offers unbind for real character bindings and unbin
         }),
     };
     globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/list')) return jsonResponse(books.map(file_id => ({file_id})));
         if (String(url).includes('/api/characters/merge-attributes')) {
-            mergeCalls.push(JSON.parse(init.body || '{}'));
+            const body = JSON.parse(init.body || '{}');
+            mergeCalls.push(body);
+            const card = globalThis.SillyTavern.getContext().characters.find(item => item.avatar === body.avatar);
+            card.data.extensions.world = body.data.extensions.world;
             return jsonResponse({ ok: true });
         }
         if (String(url).includes('/api/characters/get')) {
@@ -206,16 +210,19 @@ test('manager book menu only offers unbind for real character bindings and unbin
         moreButton('SoloBook').click();
         dom.doc.querySelector('.wbo-book-more-popover [data-more-act="unbind-book-from-character"]').click();
         await flush(20);
-        const confirmOk = dom.doc.querySelector('.wbo-confirm-modal [data-wbo-confirm-ok]');
-        assert.ok(confirmOk, 'single-owner unbind asks for confirmation first');
-        assert.equal(mergeCalls.length, 0);
-        confirmOk.click();
+        assert.equal(dom.doc.querySelector('.wbo-confirm-modal [data-wbo-confirm-ok]'), null, 'single-owner reversible unbind is direct');
         await flush(40);
         assert.equal(mergeCalls.length, 1);
         assert.equal(mergeCalls[0].avatar, 'alice.png');
         assert.deepEqual(mergeCalls[0].data, { extensions: { world: '' } });
         assert.equal(alice.data.extensions.world, '');
         assert.ok(mutations >= 1, 'view refresh runs after unbinding');
+        const undo = dom.doc.querySelector('.wbo-undo-banner-btn');
+        assert.ok(undo, 'only verified binding changes are reversible');
+        undo.click();
+        await flush(40);
+        assert.equal(mergeCalls.length, 2);
+        assert.equal(alice.data.extensions.world, 'SoloBook');
     } finally {
         panel.closeManagerModal();
         bindPanelCallbacks(prevCallbacks);
@@ -254,8 +261,12 @@ test('manager unbind with multiple bound characters uses a lightweight picker an
         }),
     };
     globalThis.fetch = async (url, init = {}) => {
+        if (String(url).includes('/api/worldinfo/list')) return jsonResponse(books.map(file_id => ({file_id})));
         if (String(url).includes('/api/characters/merge-attributes')) {
-            mergeCalls.push(JSON.parse(init.body || '{}'));
+            const body = JSON.parse(init.body || '{}');
+            mergeCalls.push(body);
+            const card = globalThis.SillyTavern.getContext().characters.find(item => item.avatar === body.avatar);
+            card.data.extensions.world = body.data.extensions.world;
             return jsonResponse({ ok: true });
         }
         if (String(url).includes('/api/characters/get')) {
@@ -289,15 +300,20 @@ test('manager unbind with multiple bound characters uses a lightweight picker an
         assert.equal(pickerConfirm.disabled, false);
         pickerConfirm.click();
         await flush(20);
-        const confirmOk = dom.doc.querySelector('.wbo-confirm-modal [data-wbo-confirm-ok]');
-        assert.ok(confirmOk, 'final confirmation reuses the shared confirm dialog');
-        confirmOk.click();
+        assert.equal(dom.doc.querySelector('.wbo-confirm-modal [data-wbo-confirm-ok]'), null, 'real owner picker is the only selection step');
         await flush(40);
         assert.equal(mergeCalls.length, 1);
         assert.equal(mergeCalls[0].avatar, 'alice.png');
         assert.equal(alice.data.extensions.world, '');
         assert.equal(bob.data.extensions.world, 'SharedBook', 'unchecked Bob stays bound');
         assert.ok(mutations >= 1);
+        const undo = dom.doc.querySelector('.wbo-undo-banner-btn');
+        assert.ok(undo);
+        undo.click();
+        await flush(40);
+        assert.equal(mergeCalls.length, 2);
+        assert.equal(alice.data.extensions.world, 'SharedBook');
+        assert.equal(bob.data.extensions.world, 'SharedBook');
     } finally {
         panel.closeManagerModal();
         bindPanelCallbacks(prevCallbacks);

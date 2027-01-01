@@ -4,6 +4,7 @@ import {
     applyTauriSurface,
     getPowerUserSettings,
     showToast,
+    topVisibleOpenDialog,
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
 import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
@@ -2991,11 +2992,39 @@ function normalizeCloseProtection(config) {
 let _activeUndoBanner = null;
 let _undoBannerTimer = null;
 
+// Only live notices subscribe to the visual viewport; the keyboard/zoom can change
+// its visible bottom without changing the layout viewport height.
+function bindNoticeViewport(notice) {
+    const viewport = globalThis.window?.visualViewport;
+    if (!viewport?.addEventListener) return () => {};
+    const sync = () => {
+        if (!notice.isConnected) return;
+        const height = globalThis.document?.documentElement?.clientHeight || globalThis.innerHeight || 0;
+        const bottom = Math.max(0, height - viewport.height - viewport.offsetTop);
+        notice.style.bottom = bottom ? `calc(max(18px, env(safe-area-inset-bottom, 0px)) + ${bottom}px)` : '';
+        if (Number.isFinite(viewport.width) && viewport.width > 0 && Number.isFinite(viewport.offsetLeft)) {
+            notice.style.left = `${viewport.offsetLeft + viewport.width / 2}px`;
+            notice.style.maxWidth = `min(92vw, 440px, ${Math.max(1, viewport.width - 24)}px)`;
+        }
+    };
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync, { passive: true });
+    globalThis.window?.addEventListener?.('resize', sync);
+    sync();
+    return () => {
+        viewport.removeEventListener('resize', sync);
+        viewport.removeEventListener('scroll', sync);
+        globalThis.window?.removeEventListener?.('resize', sync);
+    };
+}
+let _undoNoticeViewportCleanup = null;
+let _chronoNoticeViewportCleanup = null;
+
 /**
  * Dismiss the active undo banner. When `targetBanner` is passed, a stale banner's
  * timer or dismiss callback never clears a newer banner or its timer (R21-31/36).
  */
-function dismissUndoBanner(targetBanner = null) {
+function dismissUndoBanner(targetBanner = null, replacing = false) {
     if (targetBanner && _activeUndoBanner !== targetBanner) {
         targetBanner.remove?.();
         return;
@@ -3004,13 +3033,15 @@ function dismissUndoBanner(targetBanner = null) {
         clearTimeout(_undoBannerTimer);
         _undoBannerTimer = null;
     }
+    _undoNoticeViewportCleanup?.();
+    _undoNoticeViewportCleanup = null;
     const prev = _activeUndoBanner;
     _activeUndoBanner = null;
     prev?.remove?.();
     if (typeof document !== 'undefined') {
         document.getElementById(UNDO_BANNER_ID)?.remove();
     }
-    setUndoBannerActive(false);
+    if (!replacing) setUndoBannerActive(false);
 }
 
 /**
@@ -3019,7 +3050,7 @@ function dismissUndoBanner(targetBanner = null) {
  */
 function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUndo = null } = {}) {
     if (typeof document === 'undefined' || !message) return null;
-    dismissUndoBanner();
+    dismissUndoBanner(null, true);
     const banner = document.createElement('div');
     banner.id = UNDO_BANNER_ID;
     banner.className = 'wbo-undo-banner';
@@ -3063,9 +3094,9 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUn
     closeBtn.addEventListener('click', dismissSelf);
     banner.appendChild(closeBtn);
 
-    const openDialogs = [...document.querySelectorAll('dialog[open]')];
-    const mountHost = openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : document.body;
+    const mountHost = topVisibleOpenDialog() || document.body;
     mountHost.appendChild(banner);
+    _undoNoticeViewportCleanup = bindNoticeViewport(banner);
     _activeUndoBanner = banner;
     setUndoBannerActive(true);
     if (durationMs > 0) {
@@ -3098,6 +3129,8 @@ function dismissPanelChronoToast(target = null) {
         clearTimeout(_chronoToastTimer);
         _chronoToastTimer = null;
     }
+    _chronoNoticeViewportCleanup?.();
+    _chronoNoticeViewportCleanup = null;
     const prev = _activeChronoToast;
     _activeChronoToast = null;
     prev?.remove?.();
@@ -3106,7 +3139,7 @@ function dismissPanelChronoToast(target = null) {
     }
 }
 
-registerChronoToastHandler(({ message, type = 'info', durationMs = 2600 } = {}) => {
+registerChronoToastHandler(({ message, type = 'info', durationMs = 2600, host = null } = {}) => {
     if (typeof document === 'undefined' || !message) return null;
     dismissPanelChronoToast();
     const toast = document.createElement('div');
@@ -3117,9 +3150,10 @@ registerChronoToastHandler(({ message, type = 'info', durationMs = 2600 } = {}) 
     toast.textContent = String(message);
     applyThemeClass(toast);
 
-    const openDialogs = [...document.querySelectorAll('dialog[open]')];
-    const mountHost = openDialogs.length > 0 ? openDialogs[openDialogs.length - 1] : document.body;
+    // A queued notice can outlive its original dialog; resolve the visible layer again.
+    const mountHost = topVisibleOpenDialog() || (host === document.body ? host : document.body);
     mountHost.appendChild(toast);
+    _chronoNoticeViewportCleanup = bindNoticeViewport(toast);
     _activeChronoToast = toast;
 
     const dismissSelf = () => dismissPanelChronoToast(toast);

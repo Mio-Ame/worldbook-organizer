@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyWorldbooks, installMockNativeFilterDom, normalizeSettings } from './core-prelude.mjs';
@@ -119,17 +120,14 @@ test('quick-view combo failures report missing or invalid targets without a succ
     const native = await import('../src/native-filter.js');
     const quickView = await import('../src/panel-quick-view.js');
     const names = ['当前书'];
-    const previousToastr = globalThis.toastr;
+    const previousToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
     installWorldNames(names);
     try {
         const primary = attachPrimaryGlobal(dom.doc, names);
         primary.options[0].selected = true;
         const notifications = [];
-        globalThis.toastr = {
-            options: { escapeHtml: true },
-            warning: (message) => notifications.push(message),
-            success: (message) => notifications.push(`success:${message}`),
-        };
+        registerChronoToastHandler(({type, message}) => { notifications.push(type === 'success' ? `success:${message}` : message); });
 
         const missing = quickView.executeGlobalBooksSwitch(['已删除书']);
         assert.equal(missing.ok, false);
@@ -143,8 +141,7 @@ test('quick-view combo failures report missing or invalid targets without a succ
         assert.equal(primary.options[0].selected, true);
     } finally {
         native.teardownNativeFilters();
-        if (previousToastr === undefined) delete globalThis.toastr;
-        else globalThis.toastr = previousToastr;
+        __resetChronoToastForTest(); registerChronoToastHandler(previousToastr);
         dom.restore();
     }
 });

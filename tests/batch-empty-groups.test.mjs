@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,13 +16,9 @@ const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8'
 function setupManagerTestEnv({ groups = [], assignments = {}, worldNames = [], activeGlobals = [], activeFilterGroupId } = {}) {
     const dom = installMockNativeFilterDom();
     const toasts = [];
-    const prevToastr = globalThis.toastr;
-    globalThis.toastr = {
-        success: (msg) => toasts.push({ level: 'success', msg: String(msg) }),
-        info: (msg) => toasts.push({ level: 'info', msg: String(msg) }),
-        warning: (msg) => toasts.push({ level: 'warning', msg: String(msg) }),
-        error: (msg) => toasts.push({ level: 'error', msg: String(msg) }),
-    };
+    const prevToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
+    registerChronoToastHandler(({type, message}) => { toasts.push({ level: type, msg: String(message) }); });
     const settings = normalizeSettings({
         groups,
         assignments,
@@ -50,7 +47,7 @@ function setupManagerTestEnv({ groups = [], assignments = {}, worldNames = [], a
         cleanup() {
             try { closeManagerModal(); } catch {}
             disposePopoverGlobalListeners();
-            globalThis.toastr = prevToastr;
+            __resetChronoToastForTest(); registerChronoToastHandler(prevToastr);
             dom.restore();
         },
     };

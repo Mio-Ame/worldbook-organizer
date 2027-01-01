@@ -1,3 +1,4 @@
+import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
 /**
  * accordion editor and group-manager surfaces (M3).
  *
@@ -398,11 +399,13 @@ test('M3 R2, R3 & R5 panel.js: 3-button+gear header, visibility-skipping moves, 
         assert.ok(delComboBtn, 'Quick Hub renders direct combo delete button');
         delComboBtn.click();
         await new Promise((r) => prevSetTimeout(r, 5));
-        const confirmOk = dom.doc.querySelector('[data-wbo-confirm-ok]');
-        assert.ok(confirmOk, 'Quick Hub delete opens themed confirmation dialog');
-        confirmOk.click();
-        await new Promise((r) => prevSetTimeout(r, 5));
+        assert.equal(dom.doc.querySelector('[data-wbo-confirm-ok]'), null, 'reversible Quick Hub delete has no redundant confirmation');
         assert.equal(settings.globalPresets.length, 0, 'direct delete removes global combo');
+        const undo = dom.doc.querySelector('.wbo-undo-banner-btn');
+        assert.ok(undo, 'Quick Hub delete offers a real undo');
+        undo.click();
+        await new Promise((r) => prevSetTimeout(r, 5));
+        assert.equal(settings.globalPresets[0]?.id, 'gp1', 'undo restores the actual deleted combo');
     } finally {
         panelMod.teardownPanels();
         globalThis.confirm = prevConfirm;
@@ -651,7 +654,8 @@ test('M3 R2 regression: 1-click 归入角色世界书 on embedded same-name book
 test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batch-ungroup preserve embedded charBookOverrides without resurrecting scan prompt', async () => {
     const dom = installMockNativeFilterDom({ innerWidth: 1280, innerHeight: 800 });
     const prevConfirm = globalThis.confirm;
-    const prevToastr = globalThis.toastr;
+    const prevToastr = getChronoToastHandler();
+    __resetChronoToastForTest();
     const prevSetTimeout = globalThis.setTimeout;
     const toasts = [];
     const panelMod = await import('../src/panel.js');
@@ -742,12 +746,7 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
 
     try {
         globalThis.confirm = () => true;
-        globalThis.toastr = {
-            success: (msg) => toasts.push(['success', msg]),
-            info: (msg) => toasts.push(['info', msg]),
-            warning: (msg) => toasts.push(['warning', msg]),
-            error: (msg) => toasts.push(['error', msg]),
-        };
+        registerChronoToastHandler(({type, message}) => { toasts.push([type, String(message)]); });
         let state = recomputeState();
         panelMod.bindPanelCallbacks({
             getState: () => state,
@@ -823,12 +822,15 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         assert.equal(settings.charBookOverrides['内嵌孤书G'], 'include_in_char');
         assert.equal(dom.doc.getElementById('wbo-mgr-scan-prompt').hidden, true);
 
+        dom.doc.querySelector('.wbo-undo-banner-close')?.click();
+
         // 4. batch-ungroup preserves exclude_from_char on embedded books in custom groups,
         //    and restores real-bound books from UNGROUPED with accurate toast (not "原本就未分组")
         await moveViaModal('旧内嵌F', 'g1');
         await moveViaModal('主书F', SPECIAL_GROUPS.UNGROUPED);
         assert.equal(settings.charBookOverrides['旧内嵌F'], 'exclude_from_char');
         assert.equal(settings.charBookOverrides['主书F'], 'exclude_from_char');
+        dom.doc.querySelector('.wbo-undo-banner-close')?.click();
 
         dom.doc.getElementById('wbo-mgr-batch-btn').click();
         const embCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="旧内嵌F"] .wbo-book-main');
@@ -839,6 +841,7 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         assert.equal(settings.assignments['旧内嵌F'], undefined, 'embedded book removed from custom group g1');
         assert.equal(settings.charBookOverrides['旧内嵌F'], 'exclude_from_char', 'batch-ungroup must keep exclude_from_char on embedded book');
         assert.equal(dom.doc.getElementById('wbo-mgr-scan-prompt').hidden, true);
+        dom.doc.querySelector('.wbo-undo-banner-close')?.click();
 
         const realCheck = dom.doc.querySelector('#wbo-mgr-groups-list .wbo-book-row[data-book="主书F"] .wbo-book-main');
         assert.ok(realCheck);
@@ -846,6 +849,7 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         dom.doc.querySelector('[data-action="batch-ungroup"]').click();
         await new Promise((r) => prevSetTimeout(r, 20));
         assert.equal(settings.charBookOverrides['主书F'], undefined, 'real primary book restored to CHARACTER');
+        dom.doc.querySelector('.wbo-undo-banner-close')?.click();
         assert.deepEqual(toasts.at(-1), ['success', '已解除 1 本世界书的分组'], 'must not emit false 原本就未分组 toast when exclude_from_char was cleared');
 
         // 5. batch-ungroup on already-ungrouped excluded embedded book preserves exclude_from_char and emits info toast
@@ -855,12 +859,12 @@ test('M3 R3 regression: assignBookToGroup / openMoveGroupModal round-trip & batc
         dom.doc.querySelector('[data-action="batch-ungroup"]').click();
         await new Promise((r) => prevSetTimeout(r, 20));
         assert.equal(settings.charBookOverrides['旧内嵌F'], 'exclude_from_char');
+        dom.doc.querySelector('.wbo-undo-banner-close')?.click();
         assert.deepEqual(toasts.at(-1), ['info', '选中的世界书原本就未分组']);
     } finally {
         panelMod.teardownPanels();
         globalThis.confirm = prevConfirm;
-        if (prevToastr === undefined) delete globalThis.toastr;
-        else globalThis.toastr = prevToastr;
+        __resetChronoToastForTest(); registerChronoToastHandler(prevToastr);
         dom.restore();
     }
 });
