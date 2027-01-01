@@ -265,8 +265,12 @@ export function createAppearanceBatchScheduler({
             if (flags.syncModals) pending.syncModals = true;
             if (flags.persist) pending.persist = true;
             if (rafId === null) {
-                rafId = scheduleFrame(flush);
-                rafId?.unref?.();
+                let fired = false;
+                const id = scheduleFrame(() => { fired = true; flush(); });
+                if (!fired) {
+                    rafId = id;
+                    rafId?.unref?.();
+                }
             }
         },
         dispose() {

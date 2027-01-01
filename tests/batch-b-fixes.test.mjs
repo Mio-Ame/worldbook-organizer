@@ -138,7 +138,7 @@ test('B1/B2/B3/B4/B5/B6 structural CSS & source invariants hold', () => {
 
     // B3 overlay z-index band for prompts, onCleanup for diag menu
     assert.match(panelWindow, /panel\.classList\.contains\('wbo-prompt-overlay'\)[\s\S]*?10300\s*\+/);
-    assert.match(panelSettings, /onCleanup:\s*\(\)\s*=>\s*closeDiagMenu\(\)/);
+    assert.match(panelSettings, /onCleanup:\s*\(\)\s*=>\s*\{\s*appearanceBatch\?\.dispose\(\);\s*closeDiagMenu\(\);\s*\}/);
     assert.doesNotMatch(panelSettings, /modal\.addEventListener\('close',\s*closeDiagMenu\)/);
 
     // B4 SVG selector companions and no classList toggle on fa-chevron-*
