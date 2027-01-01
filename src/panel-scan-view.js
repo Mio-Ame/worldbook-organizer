@@ -198,8 +198,8 @@ function confirmSharedCardCleanup({ targets, deleteChats, withChats, unknown, pa
                 ${deleteChats ? '将同时永久删除所选角色卡关联的聊天记录。' : '将保留所有聊天记录文件。'}共用的世界书不会被删除。</p>
                 <ul class="wbo-cov-list" data-cleanup-reviewed>${rows}</ul>
                 <div class="wbo-modal-footer wbo-footer-pair">
-                    <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-confirm-ok${renderer.pending ? ' disabled' : ''}>${deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡'}</button>
                     <button type="button" class="wbo-btn" data-wbo-confirm-cancel>取消</button>
+                    <button type="button" class="wbo-btn wbo-btn-danger-ghost${renderer.pending ? '' : ' is-armed'}" data-wbo-danger-role="confirm-primary" data-wbo-confirm-ok${renderer.pending ? ' disabled' : ''}>${deleteChats ? '确认删除角色卡和聊天记录' : '确认删除角色卡'}</button>
                 </div>
             </div>
         `, {
@@ -226,7 +226,7 @@ function confirmSharedCardCleanup({ targets, deleteChats, withChats, unknown, pa
         dlgModal.querySelector('[data-wbo-confirm-cancel]').addEventListener('click', () => finish(false));
         renderer.mount(dlgModal.querySelector('[data-cleanup-reviewed]'), {
             isActive: () => dlgModal.isConnected && !signal.aborted,
-            onComplete: () => { if (!settled) ok.disabled = false; },
+            onComplete: () => { if (!settled) { ok.disabled = false; ok.classList.add('is-armed'); } },
         });
     });
 }
@@ -246,15 +246,17 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverla
             <div class="wbo-ai-status" role="status" data-cleanup-status>正在查询聊天记录…</div>
             <div data-cleanup-groups></div>
         </div>
-        <div class="wbo-modal-footer wbo-pinned-footer">
+        <div class="wbo-modal-footer wbo-pinned-footer wbo-card-cleanup-footer">
             <div class="wbo-ai-options">
                 <label class="wbo-check-line"><input type="checkbox" data-delete-chats>
                     <span>同时删除所选旧卡关联的聊天记录</span>
                 </label>
                 <span class="wbo-ai-pick-name">仅删除选中的角色卡，不会删除共用的世界书本体</span>
             </div>
-            <button type="button" class="wbo-btn" data-cleanup-cancel>取消</button>
-            <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cleanup-delete disabled>删除所选（0 张）</button>
+            <div class="wbo-footer-pair wbo-card-cleanup-actions">
+                <button type="button" class="wbo-btn" data-cleanup-cancel>取消</button>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="footer-primary" data-cleanup-delete disabled>删除所选（0 张）</button>
+            </div>
         </div>
     `, {
         stack: true, pinnedLayout: true, windowClass: 'wbo-card-cleanup',
@@ -298,7 +300,9 @@ async function openSharedCardCleanup(sharedBooks, rerenderScanBody, parentOverla
     const selectedAvatars = new Set([...cards.values()].filter(card => card.checked && !card.disabled).map(card => card.avatar));
     const selected = () => [...selectedAvatars].map(avatar => cards.get(avatar)).filter(Boolean);
     const paintCount = () => {
-        remove.disabled = deleting || confirming || mounting || selectedAvatars.size === 0;
+        const disabled = deleting || confirming || mounting || selectedAvatars.size === 0;
+        remove.disabled = disabled;
+        remove.classList.toggle('is-armed', !disabled && selectedAvatars.size > 0);
         remove.textContent = `删除所选（${selectedAvatars.size} 张）`;
     };
     const sync = () => {
@@ -1721,7 +1725,7 @@ const bindHandlers = () => {
                                 <i class="fa-solid fa-arrow-up-right-from-square"></i> 原生编辑器打开
                             </button>
                             ${canUnbind ? `
-                                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-strip-extra-key="${esc(btn.getAttribute('data-cov-unbind-extra-key') || '')}" data-cov-strip-require-orphan="${btn.getAttribute('data-cov-unbind-require-orphan') === 'true' ? 'true' : 'false'}" data-cov-world="${esc(worldName)}">
+                                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="inline-trigger" data-cov-strip-unbind="${esc(unbindKind)}" data-cov-strip-target="${esc(unbindTarget)}" data-cov-strip-extra-key="${esc(btn.getAttribute('data-cov-unbind-extra-key') || '')}" data-cov-strip-require-orphan="${btn.getAttribute('data-cov-unbind-require-orphan') === 'true' ? 'true' : 'false'}" data-cov-world="${esc(worldName)}">
                                     <i class="fa-solid fa-link-slash"></i> 直接解除此绑定
                                 </button>
                             ` : ''}

@@ -996,3 +996,27 @@
 [data-wbo-dropdown-mode="pills"] .wbo-mp-popover .wbo-dd-dir-list {
     display: none !important;
 }
+
+
+/* R21-4: Equal-width footer pair for duplicate card cleanup modal */
+.wbo-modal.wbo-card-cleanup .wbo-modal-footer.wbo-card-cleanup-footer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+}
+
+.wbo-modal.wbo-card-cleanup .wbo-card-cleanup-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.wbo-modal.wbo-card-cleanup .wbo-card-cleanup-actions > .wbo-btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+}

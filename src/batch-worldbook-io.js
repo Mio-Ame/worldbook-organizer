@@ -1248,7 +1248,7 @@ export async function openBatchWorldbookImportDialog(files, {
                 <ol class="wbo-batch-io-results" data-batch-import-results></ol>
             </details>
             <div class="wbo-modal-footer wbo-footer-pair wbo-batch-import-footer" data-batch-import-footer>
-                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-batch-import-undo hidden>撤销导入</button>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="footer-secondary" data-batch-import-undo hidden>撤销导入</button>
                 <button type="button" class="wbo-btn" data-batch-import-repick${repickHiddenAttr}>重新选取</button>
                 <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${startButtonAttrs}>开始导入</button>

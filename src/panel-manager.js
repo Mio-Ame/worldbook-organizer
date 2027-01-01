@@ -774,7 +774,7 @@ function openManagerModal() {
                 <button type="button" class="wbo-btn" id="wbo-batch-compare-pair-btn" data-action="batch-compare-pair" hidden>对比差异</button>
                 <button type="button" class="wbo-btn wbo-btn-soft-primary" id="wbo-batch-stitch-pair-btn" data-action="batch-stitch-pair" hidden>双栏缝合</button>
                 <button type="button" class="wbo-btn" id="wbo-batch-export-btn" data-action="batch-export" disabled>导出选中</button>
-                <button type="button" class="wbo-btn wbo-btn-danger-ghost" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
+                <button type="button" class="wbo-btn wbo-btn-danger-ghost is-armed" data-wbo-danger-role="batch-primary" id="wbo-batch-del-btn" data-action="batch-delete" disabled>删除选中</button>
             </div>
         </div>
         <input type="file" id="wbo-batch-import-input" multiple accept=".json,.zip,application/json,application/zip" hidden>

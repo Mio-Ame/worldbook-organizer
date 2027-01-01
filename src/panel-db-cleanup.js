@@ -5,6 +5,7 @@
  */
 
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
+import { createEntryPreviewController, renderEntryPreviewCardHtml } from './entry-preview-card.js';
 import {
     bindWorldbookToCharacter, ensureWorldInfoModule, fetchWorldbookDirectoryNames, fetchWorldInfoUncached,
     deleteWorldbooksFromHost, getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext,
@@ -524,16 +525,48 @@ export function assignDatabaseBooksToGroup(settings, bookNames, {
     return { ok: true, group, created, assigned, skipped };
 }
 
+export const DB_CLEANUP_PREVIEW_PAGE_SIZE = 30;
+const DB_PREVIEW_RECORD_SEP = '\u0000';
+
+const DB_CATEGORY_LABELS = {
+    summary: '纪要与总结', people: '人物', index: '索引', custom: '自定义表格',
+    control: '控制项', imported: '外部导入', database: '数据库条目',
+};
+
+export function encodeDbPreviewRecordId(bookName, uid) {
+    return `${String(bookName ?? '')}${DB_PREVIEW_RECORD_SEP}${String(uid ?? '')}`;
+}
+
+export function decodeDbPreviewRecordId(recordId) {
+    const raw = String(recordId ?? '');
+    const sepIdx = raw.indexOf(DB_PREVIEW_RECORD_SEP);
+    if (sepIdx < 0) return { bookName: '', uid: '' };
+    return { bookName: raw.slice(0, sepIdx), uid: raw.slice(sepIdx + 1) };
+}
+
+export function renderCleanupPreviewItemsHtml(bookName, entries, { offset = 0, limit = DB_CLEANUP_PREVIEW_PAGE_SIZE } = {}) {
+    const slice = entries.slice(offset, offset + limit);
+    return slice.map((entry) => `<li class="wbo-db-cleanup-preview-item">${renderEntryPreviewCardHtml({
+        recordId: encodeDbPreviewRecordId(bookName, entry.uid),
+        title: entry.title,
+        badges: [DB_CATEGORY_LABELS[entry.category] || entry.category || '数据库条目'],
+        className: 'wbo-db-epc-item',
+        actions: [{ id: 'copy', label: '复制正文' }],
+    })}</li>`).join('');
+}
+
 function renderCleanupBookHtml(book) {
     const def = Array.isArray(book.defaultEntries) ? book.defaultEntries : [];
     const imported = Array.isArray(book.importedEntries) ? book.importedEntries : [];
     const meta = Array.isArray(book.metaEntries) ? book.metaEntries : [];
-    const categoryLabels = {
-        summary: '纪要与总结', people: '人物', index: '索引', custom: '自定义表格',
-        control: '控制项', imported: '外部导入', database: '数据库条目',
+    const preview = (kind, entries) => {
+        const shown = Math.min(entries.length, DB_CLEANUP_PREVIEW_PAGE_SIZE);
+        const remaining = entries.length - shown;
+        const moreHtml = remaining > 0
+            ? `<div class="wbo-epc-more-wrap"><button type="button" class="wbo-btn wbo-btn-sm wbo-db-cleanup-more" data-db-cleanup-more data-db-book="${esc(book.name)}" data-db-kind="${kind}" data-db-offset="${shown}">加载更多（还有 ${remaining} 条）</button></div>`
+            : '';
+        return `<ul class="wbo-db-cleanup-preview" data-db-preview-list="${kind}">${renderCleanupPreviewItemsHtml(book.name, entries, { offset: 0, limit: DB_CLEANUP_PREVIEW_PAGE_SIZE })}</ul>${moreHtml}`;
     };
-    const preview = (entries) => `<ul class="wbo-db-cleanup-preview">${entries.slice(0, 30).map((entry) =>
-        `<li><span class="wbo-db-preview-title">${esc(entry.title)}</span><small class="wbo-db-preview-tag">${esc(categoryLabels[entry.category] || entry.category || '数据库条目')}</small></li>`).join('')}</ul>`;
     const badges = [
         def.length ? `<span class="wbo-db-badge is-clean" data-db-cleanup-default-count="${def.length}">待删 ${def.length} 条</span>` : '',
         imported.length ? `<span class="wbo-db-badge is-imported">保留导入 ${imported.length} 条</span>` : '',
@@ -541,7 +574,7 @@ function renderCleanupBookHtml(book) {
     ].join('');
     const details = (kind, label, entries) => `<details class="wbo-db-preview" data-db-preview="${kind}">
         <summary><span class="wbo-db-preview-label">${esc(label)}</span><span class="wbo-db-preview-count">${entries.length}</span></summary>
-        ${preview(entries)}
+        ${preview(kind, entries)}
     </details>`;
     return `<section class="wbo-card wbo-db-cleanup-book" data-db-cleanup-book="${esc(book.name)}">
         <div class="wbo-db-book-head">
@@ -565,6 +598,7 @@ export async function openDatabaseCleanupModal(options = {}) {
     let busy = false;
     let scanController = null;
     let applyController = null;
+    let previewCtrl = null;
     let results = [];
     const runtimeApiPresent = Boolean(globalThis.AutoCardUpdaterAPI || globalThis.window?.AutoCardUpdaterAPI);
     const runtimeHintHtml = runtimeApiPresent
@@ -596,6 +630,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-cleanup-modal',
         onCleanup: () => {
             closed = true;
+            previewCtrl?.dispose();
             scanController?.abort();
             applyController?.abort();
             results = [];
@@ -637,6 +672,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         if (closed || busy) return;
         busy = true;
         results = [];
+        previewCtrl?.resetCache();
         scanController?.abort();
         scanController = new AbortController();
         if (resultsEl) resultsEl.innerHTML = '';
@@ -724,6 +760,63 @@ export async function openDatabaseCleanupModal(options = {}) {
             if (!closed) syncActionState();
         }
     };
+
+    previewCtrl = createEntryPreviewController({
+        container: resultsEl,
+        loadText: async (recordId, signal) => {
+            const { bookName, uid } = decodeDbPreviewRecordId(recordId);
+            if (!bookName) return '';
+            const payload = await fetchWorldInfoUncached(bookName, { bypassInFlight: true, signal });
+            if (signal?.aborted) return '';
+            const entries = entryValues(payload?.entries);
+            const match = entries.find((item) => String(item?.uid ?? '') === uid);
+            return match ? String(match.content ?? '') : '（未在最新世界书中找到该条目）';
+        },
+        onAction: async ({ actionId, loadText }) => {
+            if (actionId !== 'copy' || closed) return;
+            const loaded = await loadText();
+            if (closed || loaded.aborted) return;
+            try {
+                if (navigator?.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(loaded.text);
+                    showToast('success', '已复制条目正文');
+                    return;
+                }
+            } catch { /* fallback below */ }
+            showToast('warning', '复制失败，请展开后手动复制');
+        },
+    });
+
+    resultsEl?.addEventListener('click', (ev) => {
+        const moreBtn = ev.target?.closest?.('[data-db-cleanup-more]');
+        if (!moreBtn) return;
+        const bookName = moreBtn.getAttribute('data-db-book') || '';
+        const kind = moreBtn.getAttribute('data-db-kind') || 'default';
+        const offset = Number.parseInt(moreBtn.getAttribute('data-db-offset') || '0', 10) || 0;
+        const book = results.find((item) => item.name === bookName);
+        if (!book) return;
+        const entries = kind === 'imported' ? book.importedEntries : book.defaultEntries;
+        if (!Array.isArray(entries) || offset >= entries.length) {
+            moreBtn.closest('.wbo-epc-more-wrap')?.remove();
+            return;
+        }
+        const detailsEl = moreBtn.closest('[data-db-preview]');
+        const listEl = detailsEl?.querySelector(`[data-db-preview-list="${kind}"]`);
+        if (listEl) {
+            listEl.insertAdjacentHTML('beforeend', renderCleanupPreviewItemsHtml(bookName, entries, {
+                offset,
+                limit: DB_CLEANUP_PREVIEW_PAGE_SIZE,
+            }));
+        }
+        const nextOffset = offset + DB_CLEANUP_PREVIEW_PAGE_SIZE;
+        const remaining = entries.length - nextOffset;
+        if (remaining > 0) {
+            moreBtn.setAttribute('data-db-offset', String(nextOffset));
+            moreBtn.textContent = `加载更多（还有 ${remaining} 条）`;
+        } else {
+            moreBtn.closest('.wbo-epc-more-wrap')?.remove();
+        }
+    });
 
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
     rescanBtn?.addEventListener('click', () => {
@@ -961,7 +1054,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
             <p class="wbo-db-note wbo-db-memory-guidance">前往数据库插件，将『写入目标世界书』选为此书即可</p>
         </div>
         <div class="wbo-modal-footer wbo-db-memory-footer">
-            <button type="button" class="wbo-btn wbo-btn-danger-ghost wbo-db-memory-undo" data-db-memory-undo>撤销创建</button>
+            <button type="button" class="wbo-btn wbo-btn-danger-ghost wbo-db-memory-undo" data-wbo-danger-role="footer-secondary" data-db-memory-undo>撤销创建</button>
             <button type="button" class="wbo-btn wbo-db-memory-copy" data-db-memory-copy-name>复制书名</button>
             <button type="button" class="wbo-btn wbo-btn-primary wbo-db-memory-done" data-db-memory-done>关闭</button>
         </div>

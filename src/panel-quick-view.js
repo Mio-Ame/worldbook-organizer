@@ -821,7 +821,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <button type="button" class="wbo-btn" data-cmb-act="edit" data-cmb-id="${esc(p.id)}">
                             ${wboIcon('pencil', 12)} 编辑
                         </button>
-                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-cmb-act="delete" data-cmb-id="${esc(p.id)}">
+                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="inline-trigger" data-cmb-act="delete" data-cmb-id="${esc(p.id)}">
                             ${wboIcon('trash-2', 12)} 删除
                         </button>
                     </div>

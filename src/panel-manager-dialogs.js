@@ -1257,7 +1257,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                     ${deleteBooksOptionHtml}
                     <div class="wbo-modal-footer wbo-footer-pair">
                         <button type="button" class="wbo-btn" data-wbo-confirm-cancel>取消</button>
-                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-confirm-ok>删除分组</button>
+                        <button type="button" class="wbo-btn wbo-btn-danger-ghost is-armed" data-wbo-danger-role="confirm-primary" data-wbo-confirm-ok>删除分组</button>
                     </div>
                 </div>
                 `,
@@ -1292,6 +1292,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 if (okBtn) {
                     okBtn.classList.toggle('wbo-btn-danger', withBooks);
                     okBtn.classList.toggle('wbo-btn-danger-ghost', !withBooks);
+                    okBtn.classList.toggle('is-armed', !withBooks);
                     okBtn.textContent = withBooks
                         ? `删除分组并永久删除 ${bookCount} 本书`
                         : '删除分组';

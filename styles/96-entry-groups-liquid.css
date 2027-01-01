@@ -527,3 +527,16 @@
     background: var(--wbo-liquid-header-bg) !important;
     border-top-color: var(--wbo-liquid-hairline) !important;
 }
+
+
+/* R21-20#5: Keep .weg-checkbox crisp and non-washed-out in Liquid Glass */
+.weg-modal.weg-ui-liquid .weg-checkbox {
+    background: color-mix(in srgb, var(--weg-surface) 78%, transparent);
+    border-color: color-mix(in srgb, var(--weg-fg) 36%, transparent);
+}
+
+.weg-modal.weg-ui-liquid .weg-checkbox.is-checked {
+    background: var(--weg-accent);
+    border-color: var(--weg-accent);
+    color: var(--weg-accent-fg, #ffffff);
+}

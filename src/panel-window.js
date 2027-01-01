@@ -2698,7 +2698,7 @@ function openConfirmDialog({
             <div class="wbo-confirm-body">
                 <p class="wbo-confirm-msg">${esc(message)}</p>
                 <div class="wbo-modal-footer wbo-footer-pair">
-                    <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger-ghost' : 'wbo-btn-primary'}" data-wbo-confirm-ok>${esc(confirmText)}</button>
+                    <button type="button" class="wbo-btn ${danger ? 'wbo-btn-danger-ghost is-armed' : 'wbo-btn-primary'}"${danger ? ' data-wbo-danger-role="confirm-primary"' : ''} data-wbo-confirm-ok>${esc(confirmText)}</button>
                     <button type="button" class="wbo-btn" data-wbo-confirm-cancel>${esc(cancelText)}</button>
                 </div>
             </div>

@@ -205,24 +205,7 @@ export function createPanelDialogs(panel, {
 
             openFloatingMenu(anchorEl, [
                 {
-                    label: '全部开启',
-                    icon: 'fa-toggle-on',
-                    disabled: ungroupedUids.length === 0 || panel.writingToggle,
-                    onClick: () => void handleGroupToggle(groupId, true, { allEnabled: true }),
-                },
-                {
-                    label: pinned ? '取消置顶分组' : '置顶分组',
-                    icon: 'fa-star',
-                    onClick: () => togglePinGroup(groupId),
-                },
-                {
-                    label: selectableUngroupedUids.length && selectableUngroupedUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选未分组条目' : '全选未分组条目',
-                    icon: 'fa-check-double',
-                    disabled: selectableUngroupedUids.length === 0,
-                    onClick: () => toggleSelectedEntries(selectableUngroupedUids),
-                },
-                {
-                    label: '给未分组条目自动分组',
+                    label: '自动分组未分组条目',
                     icon: 'fa-wand-magic-sparkles',
                     disabled: ungroupedUids.length === 0,
                     onClick: () => {
@@ -245,14 +228,8 @@ export function createPanelDialogs(panel, {
         const isCurrentChatBook = Boolean(saveCtx && saveCtx.primaryWorldName === panel.currentBook);
 
         openFloatingMenu(anchorEl, [
-            ...(grp.mode !== GROUP_MODES.RADIO ? [{
-                label: '全部开启',
-                icon: 'fa-toggle-on',
-                disabled: groupUids.length === 0 || panel.writingToggle,
-                onClick: () => void handleGroupToggle(groupId, true, { allEnabled: true }),
-            }] : []),
             ...(isCurrentChatBook && grp.mode !== GROUP_MODES.SCENE ? [{
-                label: '切换到此线并记为本档当前阶段',
+                label: '设为本档当前线',
                 icon: 'fa-bookmark',
                 disabled: groupUids.length === 0,
                 onClick: () => {
@@ -264,12 +241,7 @@ export function createPanelDialogs(panel, {
                 },
             }] : []),
             {
-                label: isGroupPinned ? '取消置顶分组' : '置顶分组',
-                icon: 'fa-star',
-                onClick: () => togglePinGroup(groupId),
-            },
-            {
-                label: '编辑名称、模式与触发词',
+                label: '编辑分组设置',
                 icon: 'fa-pen',
                 onClick: () => openGroupFormSubmodal(grp),
             },
@@ -283,7 +255,7 @@ export function createPanelDialogs(panel, {
                 },
             },
             {
-                label: grp.mode === GROUP_MODES.SCENE ? '取消情境按需（改为普通组）' : '设为情境按需组（如 NSFW）',
+                label: grp.mode === GROUP_MODES.SCENE ? '改回普通组' : '设为情境按需组',
                 icon: 'fa-bolt',
                 onClick: () => {
                     grp.mode = grp.mode === GROUP_MODES.SCENE ? GROUP_MODES.NORMAL : GROUP_MODES.SCENE;
@@ -292,13 +264,7 @@ export function createPanelDialogs(panel, {
                 },
             },
             {
-                label: selectableGroupUids.length && selectableGroupUids.every((uid) => _selectedUids.has(uid)) ? '取消勾选本组条目' : '全选本组条目',
-                icon: 'fa-check-double',
-                disabled: selectableGroupUids.length === 0,
-                onClick: () => toggleSelectedEntries(selectableGroupUids),
-            },
-            {
-                label: '复制开场白条目标记',
+                label: '复制开场白标记',
                 icon: 'fa-copy',
                 disabled: groupUids.length === 0,
                 onClick: async () => {
@@ -325,7 +291,7 @@ export function createPanelDialogs(panel, {
                 },
             })),
             {
-                label: '解散分组（条目退回未分组）',
+                label: '解散分组',
                 icon: 'fa-folder-minus',
                 danger: true,
                 onClick: () => {
@@ -359,12 +325,7 @@ export function createPanelDialogs(panel, {
                 },
             },
             {
-                label: isEntryPinned ? '取消置顶' : '置顶条目',
-                icon: 'fa-star',
-                onClick: () => togglePinEntry(uid),
-            },
-            {
-                label: '在酒馆原生编辑器中定位',
+                label: '在原生编辑器定位',
                 icon: 'fa-location-crosshairs',
                 onClick: () => {
                     if (_openEditors.get(uid)?.dirty) requestLocateFromAccordion(uid);
@@ -386,7 +347,7 @@ export function createPanelDialogs(panel, {
                 },
             }] : []),
             {
-                label: '复制开场白条目标记',
+                label: '复制开场白标记',
                 icon: 'fa-copy',
                 onClick: async () => {
                     const tag = formatGreetingCommentTag([uid], 'lore');

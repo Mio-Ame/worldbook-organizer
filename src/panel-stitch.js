@@ -861,7 +861,7 @@ export function openWorldbookStitchModal({
                 <div class="wbo-confirm-body">
                     <p class="wbo-confirm-msg">${esc(dirtySummary)}</p>
                     <div class="wbo-stitch-close-3choice">
-                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-close-discard>放弃修改</button>
+                        <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="secondary-discard" data-wbo-close-discard>放弃修改</button>
                         <div class="wbo-stitch-close-3choice-right">
                             <button type="button" class="wbo-btn" data-wbo-close-keep>保留草稿先关闭</button>
                             <button type="button" class="wbo-btn wbo-btn-primary" data-wbo-close-save>保存并关闭</button>

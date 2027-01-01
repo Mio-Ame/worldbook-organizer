@@ -52,6 +52,7 @@ import { attachGroupedSelectControl, canVirtualizeGroupedSelect, closeGroupedSel
 import { flushHostScrollGuard } from '../scroll-guard.js';
 import { attachFoldGestureTrace, recordFoldTraceBranch } from '../diag-trace.js';
 import { saveWorldbookEntriesOrderDirect } from '../host.js';
+import { syncSegmentedTracks } from '../interaction-primitives.js';
 import {
     bindEntryGroupReordering,
     nativeMixUidOrder,
@@ -1199,7 +1200,7 @@ function ensureModalShell() {
         <div class="weg-view weg-list-view" id="weg-list-view">
             <header class="weg-header" data-weg-drag-handle="1">
                 <div class="weg-header-title-wrap">
-                    <nav class="weg-page-tabs" role="tablist" aria-label="条目管理页面">
+                    <nav class="weg-page-tabs wbo-seg-track" role="tablist" aria-label="条目管理页面">
                         <button type="button" class="weg-filter-pill is-active" data-weg-page="entries" id="weg-page-entries" role="tab" aria-selected="true" aria-controls="weg-body">条目分组</button>
                         <button type="button" class="weg-filter-pill" data-weg-page="presets" id="weg-page-presets" role="tab" aria-selected="false" aria-controls="weg-save-bar">开关方案</button>
                     </nav>
@@ -1230,18 +1231,10 @@ function ensureModalShell() {
                     <div class="weg-search-wrap">
                         <i class="fa-solid fa-magnifying-glass weg-search-icon" aria-hidden="true"></i>
                         <input type="search" class="weg-input weg-search-input" id="weg-search-input" aria-label="搜索条目" placeholder="搜索条目标题、触发词、正文或 UID..." autocomplete="off" spellcheck="false" />
-                        <button type="button" class="weg-clear-input-btn" id="weg-search-clear" title="清空搜索词" hidden>清空</button>
+                        <button type="button" class="weg-clear-input-btn" id="weg-search-clear" title="清空搜索词" aria-label="清空搜索词" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </div>
-
-            ${databaseRuntimeAvailable ? `<div class="weg-database-auto-control" id="weg-database-auto-control">
-                <label class="weg-database-auto-label">
-                    <input type="checkbox" class="wbo-switch-input" id="weg-auto-database-grouping" />
-                    <span>自动整理数据库条目</span>
-                </label>
-                <span class="weg-database-auto-status" id="weg-database-auto-status" role="status">选择世界书后可开启</span>
-            </div>` : ''}
 
             <div class="weg-list-tools">
                 <div class="weg-group-tools">
@@ -1273,6 +1266,7 @@ function ensureModalShell() {
             </div>
 
             <nav class="weg-group-navigation" id="weg-group-navigation" aria-label="定位到分组" hidden>
+                <span class="weg-group-nav-prefix" aria-hidden="true"><i class="fa-solid fa-layer-group"></i><span>分组</span></span>
                 <div class="weg-group-nav-list" id="weg-group-nav-list"></div>
                 <button type="button" class="weg-icon-btn weg-group-nav-expand" id="weg-group-nav-expand" aria-label="展开所有分组" title="展开所有分组" aria-expanded="false" aria-controls="weg-group-nav-list" hidden><i class="fa-solid fa-angles-down" aria-hidden="true"></i></button>
             </nav>
@@ -1299,21 +1293,9 @@ function ensureModalShell() {
 }
 
 function syncDatabaseAutoGroupingControl(backdrop) {
-    const existing = backdrop?.querySelector('#weg-database-auto-control');
-    if (!getDatabaseRuntimeApi()) {
-        existing?.remove();
-        return;
-    }
-    if (existing) return;
-    const control = document.createElement('div');
-    control.className = 'weg-database-auto-control';
-    control.id = 'weg-database-auto-control';
-    control.innerHTML = `<label class="weg-database-auto-label">
-        <input type="checkbox" class="wbo-switch-input" id="weg-auto-database-grouping" />
-        <span>自动整理数据库条目</span>
-    </label>
-    <span class="weg-database-auto-status" id="weg-database-auto-status" role="status" hidden></span>`;
-    backdrop.querySelector('.weg-toolbar')?.insertAdjacentElement('afterend', control);
+    // R21-16: #weg-database-auto-control migrated into panel-settings-view.js; remove any stale toolbar node.
+    const stale = backdrop?.querySelector('.weg-list-view > #weg-database-auto-control');
+    stale?.remove();
 }
 
 function requestCloseEntryGroupsModal() {
@@ -1338,6 +1320,7 @@ function wireShellEvents(modal) {
         getSettings().lastEntryPage = _activePage;
         notifySettingsChanged();
         syncEntryPage(modal);
+        syncSegmentedTracks(modal);
     });
     const closeBtn = modal.querySelector('#weg-btn-close');
     const newGroupBtn = modal.querySelector('#weg-btn-new-group');
@@ -1821,6 +1804,7 @@ export async function openEntryGroupsModal(opts = {}) {
     _isOpen = true;
     backdrop.hidden = false;
     bringOverlayToFront(backdrop);
+    syncSegmentedTracks(modal);
     if (!_groupNavigationCleanup) {
         const navigation = backdrop.querySelector('#weg-group-navigation');
         let frame = 0;

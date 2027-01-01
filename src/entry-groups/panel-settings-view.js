@@ -2,9 +2,10 @@
 import { getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
 import { syncSegmentedTracks } from '../interaction-primitives.js';
 import { LIQUID_PALETTES } from '../liquid-palettes.js';
-import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty } from './core.js';
+import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty, normalizeBookConfig } from './core.js';
 import { getNativeGroupingPreferences, getSettings, showToast } from './host.js';
 import { getDatabaseRuntimeApi, mergeDatabaseAutoGroupingUndoConfig } from './database-auto-group-runtime.js';
+import { isDatabaseAutoGroupingBookPreferenceEnabled, isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 
 export function createSettingsView(panel, {
     closeSubmodal,
@@ -253,15 +254,35 @@ export function createSettingsView(panel, {
                         </button>
                     </div>
 
-                    ${getDatabaseRuntimeApi() ? `<div class="weg-setting-row">
+                    ${getDatabaseRuntimeApi() ? (() => {
+                        const bookCfg = panel.currentBook ? normalizeBookConfig(settings.books?.[panel.currentBook]) : normalizeBookConfig(null);
+                        const bookPrefOn = isDatabaseAutoGroupingBookPreferenceEnabled(bookCfg);
+                        const bookEnabled = Boolean(panel.currentBook && isDatabaseAutoGroupingEnabled(settings, panel.currentBook, bookCfg));
+                        const bookDisabled = !panel.currentBook || panel.loadingBook || settings.databaseAutoGroupingEnabled === false;
+                        const statusText = !panel.currentBook
+                            ? '选择世界书后继承默认设置'
+                            : bookEnabled
+                                ? '本书已开启自动整理'
+                                : settings.databaseAutoGroupingEnabled === false
+                                    ? '总开关已关闭；本书设置会保留'
+                                    : '本书已关闭';
+                        return `<div class="weg-setting-row">
                         <div class="weg-setting-text">
-                            <div class="weg-setting-name" id="weg-db-auto-global-label">自动整理数据库条目</div>
+                            <div class="weg-setting-name" id="weg-db-auto-global-label">自动整理数据库条目（全局）</div>
                             <div class="weg-setting-desc">默认开启；关闭后暂停所有书的只读派生视图与更新监听，保留每本书的设置。</div>
                         </div>
                         <button type="button" class="weg-switch${settings.databaseAutoGroupingEnabled ? ' is-on' : ''}" id="weg-set-database-auto-global" role="switch" aria-labelledby="weg-db-auto-global-label" aria-checked="${settings.databaseAutoGroupingEnabled}">
                             <span class="weg-switch-thumb"></span>
                         </button>
-                    </div>` : ''}
+                    </div>
+                    <div class="weg-setting-row weg-database-auto-control" id="weg-database-auto-control" data-enabled="${String(bookEnabled)}">
+                        <div class="weg-setting-text">
+                            <label class="weg-setting-name weg-database-auto-label" for="weg-auto-database-grouping">${panel.currentBook ? `当前书「${esc(panel.currentBook)}」自动整理` : '当前书自动整理数据库条目'}</label>
+                            <div class="weg-setting-desc weg-database-auto-status" id="weg-database-auto-status" role="status">${esc(statusText)}</div>
+                        </div>
+                        <input type="checkbox" class="wbo-switch-input" id="weg-auto-database-grouping"${bookPrefOn ? ' checked' : ''}${bookDisabled ? ' disabled' : ''} />
+                    </div>`;
+                    })() : ''}
                     <div class="weg-setting-row">
                         <div class="weg-setting-text">
                             <div class="weg-setting-name" id="weg-native-theme-label">原生分组跟随酒馆主题</div>
