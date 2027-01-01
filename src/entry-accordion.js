@@ -49,6 +49,7 @@ import {
     saveSettings,
     saveWorldbookEntriesOrderDirect,
     saveWorldbookEntryPatch,
+    copyTextToClipboard,
     showToast,
 } from './host.js';
 import { findScrollableContent, scrollContentToItem } from './content-scroll.js';
@@ -919,15 +920,7 @@ export function mountEntryAccordion(
 
         copyBtn?.addEventListener('click', async () => {
             const text = contentArea instanceof HTMLTextAreaElement ? contentArea.value : String(entry.content ?? '');
-            let copied = false;
-            try {
-                if (navigator?.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(text);
-                    copied = true;
-                }
-            } catch {
-                copied = false;
-            }
+            const copied = await copyTextToClipboard(text);
             if (statusEl) {
                 statusEl.textContent = copied ? '已复制正文' : '复制受限，请手动全选复制';
                 statusEl.className = `wbo-acc-save-status${copied ? ' is-success' : ' is-error'}`;

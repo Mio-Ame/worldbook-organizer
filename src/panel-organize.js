@@ -25,6 +25,7 @@ import {
     flushWorldInfoListRefresh,
     getWorldNames,
     realRenameWorldbook,
+    copyTextToClipboard,
     showToast,
 } from './host.js';
 import {
@@ -2439,22 +2440,12 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
     });
 
-    const copyPromptWithFallback = async (text) => {
-        try {
-            if (globalThis.navigator?.clipboard?.writeText) {
-                await globalThis.navigator.clipboard.writeText(text);
-                return true;
-            }
-        } catch { /* clipboard API unavailable or blocked */ }
-        return false;
-    };
-
     redoCopyBtn?.addEventListener('click', async () => {
         const prompts = await prepareRedoPromptPayload();
         if (!prompts) return;
         const fullPrompt = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
         if (redoPasteBox instanceof HTMLElement) redoPasteBox.hidden = false;
-        if (await copyPromptWithFallback(fullPrompt)) {
+        if (await copyTextToClipboard(fullPrompt)) {
             setStatus('已复制重排提示词，请将外部 AI 返回的 JSON 粘贴到下方合并。', false, 'preview');
         } else {
             const ta = modal.querySelector('#wbo-ai-redo-json-input');
@@ -2539,7 +2530,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const prompts = await preparePromptPayload({ statusTarget: 'external' });
         if (!prompts) return;
         const fullPrompt = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
-        if (await copyPromptWithFallback(fullPrompt)) {
+        if (await copyTextToClipboard(fullPrompt)) {
             setStatus('已复制提示词，可将外部 AI 返回的 JSON 粘贴到上方输入框后点「解析并预览」。', 'success', 'external');
         } else {
             const textarea = modal.querySelector('#wbo-ai-json-input');

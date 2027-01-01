@@ -67,10 +67,15 @@ test('dedup 3+ book groups open a pair picker defaulting to recommended keep + f
     assert.match(src, /if \(books\.length >= 3\) \{\s*openDedupBookPairPicker\(books, \{\s*mode: 'stitch'/);
 });
 
-test('no source file under src/ calls deprecated document.execCommand', () => {
+test('only src/host.js#copyTextToClipboard may invoke the exact legacy copy statement', () => {
     const files = walkJsFiles(new URL('../src/', import.meta.url), 'src');
     const hits = files.filter((rel) => /\bexecCommand\b/.test(read(rel)));
-    assert.deepEqual(hits, [], `execCommand must not remain in src/: ${hits.join(', ')}`);
+    assert.deepEqual(hits, ['src/host.js'], `unexpected execCommand paths: ${hits.join(', ')}`);
+    const host = read('src/host.js');
+    const gateway = host.match(/^export async function copyTextToClipboard\(text\) \{\r?\n([\s\S]*?)^\}/m)?.[1];
+    assert.ok(gateway, 'the named gateway must exist');
+    assert.equal((host.match(/\bexecCommand\b/g) || []).length, 1, 'exactly one occurrence in the entire host file');
+    assert.match(gateway, /^[ \t]*return document\.execCommand\('copy'\) === true;[ \t]*\r?$/m);
 });
 
 test('cleaned CSS ranges use semantic variables, isolate native dialogs, wrap mobile footers, and drop wildcard selectors', () => {

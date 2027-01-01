@@ -16,6 +16,7 @@ import {
     flushWorldInfoListRefresh,
     getWorldNames,
     saveWorldbookFromImport,
+    copyTextToClipboard,
     showToast,
 } from './host.js';
 import { SPECIAL_GROUPS, addCustomGroup, cleanupDeletedWorldSettings, extractWorldbookJsonBaseName, resolveUniqueWorldbookName } from './core.js';
@@ -2119,8 +2120,7 @@ export async function exportBatchWorldbooks(bookNames, {
                     button.classList.add('is-done');
                 }
             } else if (copyingIndex !== null) {
-                if (!globalThis.navigator?.clipboard?.writeText) throw new Error(`无法访问剪贴板，请手动复制：${volume.filename}`);
-                await navigator.clipboard.writeText(volume.filename);
+                if (!await copyTextToClipboard(volume.filename)) throw new Error(`无法访问剪贴板，请手动复制：${volume.filename}`);
                 if (!closed) {
                     button.textContent = '已复制';
                     button.classList.add('is-done');

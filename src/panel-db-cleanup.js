@@ -7,7 +7,7 @@
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import { createEntryPreviewController, renderEntryPreviewCardHtml } from './entry-preview-card.js';
 import {
-    bindWorldbookToCharacter, ensureWorldInfoModule, fetchWorldbookDirectoryNames, fetchWorldInfoUncached,
+    copyTextToClipboard, bindWorldbookToCharacter, ensureWorldInfoModule, fetchWorldbookDirectoryNames, fetchWorldInfoUncached,
     deleteWorldbooksFromHost, getCharLoreEntries, getCharactersInMemory, getCurrentCharacterAvatar, getHostContext,
     getWorldNames, saveSettings, showToast, unbindExtraWorldbookFromChar, withWorldbookWriteLock,
 } from './host.js';
@@ -776,13 +776,10 @@ export async function openDatabaseCleanupModal(options = {}) {
             if (actionId !== 'copy' || closed) return;
             const loaded = await loadText();
             if (closed || loaded.aborted) return;
-            try {
-                if (navigator?.clipboard?.writeText) {
-                    await navigator.clipboard.writeText(loaded.text);
-                    showToast('success', '已复制条目正文');
-                    return;
-                }
-            } catch { /* fallback below */ }
+            if (await copyTextToClipboard(loaded.text)) {
+                showToast('success', '已复制条目正文');
+                return;
+            }
             showToast('warning', '复制失败，请展开后手动复制');
         },
     });
@@ -989,18 +986,6 @@ export async function openDatabaseGroupingModal() {
     await runScan();
 }
 
-async function copyDatabaseBookName(bookName) {
-    const text = String(bookName ?? '');
-    if (!text) return false;
-    try {
-        if (globalThis.navigator?.clipboard?.writeText) {
-            await globalThis.navigator.clipboard.writeText(text);
-            return true;
-        }
-    } catch { /* clipboard API unavailable or blocked */ }
-    return false;
-}
-
 /** Remove only this book's WBO assignment records; optionally drop the freshly created empty database group. */
 function cleanupDatabaseMemoryBookGroupRecord(settings, bookName, { groupId = '', removeEmptyGroup = false } = {}) {
     if (!settings || typeof settings !== 'object') return false;
@@ -1083,7 +1068,7 @@ export function openDatabaseMemoryCreatedDialog(bookName, {
         if (actionInFlight || copyBtn.disabled) return;
         copyBtn.disabled = true;
         let copied = false;
-        try { copied = await copyDatabaseBookName(name); } finally { copyBtn.disabled = false; }
+        try { copied = await copyTextToClipboard(name); } finally { copyBtn.disabled = false; }
         toast(copied ? 'success' : 'warning', copied ? '已复制书名' : '复制失败，请手动复制书名');
         if (!copied) return;
         copyBtn.textContent = '已复制';
@@ -1250,7 +1235,7 @@ export function openDatabaseMemoryDuplicateDialog(existingBooks, { toast = showT
             if (settled || copyBtn.disabled || books.length === 0) return;
             copyBtn.disabled = true;
             let copied = false;
-            try { copied = await copyDatabaseBookName(books[0]); } finally { if (copyBtn.isConnected) copyBtn.disabled = false; }
+            try { copied = await copyTextToClipboard(books[0]); } finally { if (copyBtn.isConnected) copyBtn.disabled = false; }
             if (settled) return;
             if (!copied) {
                 toast('warning', '复制失败，请手动复制书名');

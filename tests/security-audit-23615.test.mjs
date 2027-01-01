@@ -343,14 +343,19 @@ test('P1-6: openDatabaseMemoryCreatedDialog blocks close while actionInFlight is
     }
 });
 
-test('P1-7: zero execCommand calls remain in index.js or src/**/*.js', () => {
+test('P1-7: index.js and src/**/*.js allow only the named copy gateway exception', () => {
     const files = [path.join(ROOT, 'index.js'), ...walkJsFiles(path.join(ROOT, 'src'))];
     const hits = [];
     for (const file of files) {
         const content = fs.readFileSync(file, 'utf8');
-        if (/\bexecCommand\b/.test(content)) hits.push(path.relative(ROOT, file));
+        if (/\bexecCommand\b/.test(content)) hits.push(path.relative(ROOT, file).split(path.sep).join('/'));
     }
-    assert.deepEqual(hits, []);
+    assert.deepEqual(hits, ['src/host.js']);
+    const host = read('src/host.js');
+    const gateway = host.match(/^export async function copyTextToClipboard\(text\) \{\r?\n([\s\S]*?)^\}/m)?.[1];
+    assert.ok(gateway);
+    assert.equal((host.match(/\bexecCommand\b/g) || []).length, 1);
+    assert.match(gateway, /^[ \t]*return document\.execCommand\('copy'\) === true;[ \t]*\r?$/m);
 });
 
 test('P1-8 & P1-9: single-layer dropdown sticky headers, decoupled enhanced selectors, and zero hardcoded colors', () => {

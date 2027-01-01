@@ -8,7 +8,7 @@ import {
     moveFavoriteEntryToGroup,
     removeFavoriteEntryById,
 } from './core/entry-favorites.js';
-import { getWorldNames, saveSettings, showToast } from './host.js';
+import { copyTextToClipboard, getWorldNames, saveSettings, showToast } from './host.js';
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
@@ -18,18 +18,6 @@ import {
 } from './entry-preview-card.js';
 
 export const FAVORITE_LIBRARY_PAGE_SIZE = 30;
-
-async function copyFavoriteText(text) {
-    const content = String(text ?? '');
-    try {
-        if (navigator?.clipboard?.writeText) {
-            await navigator.clipboard.writeText(content);
-            return true;
-        }
-    } catch {
-        return false;
-    }
-}
 
 export async function openFavoriteLibraryModal({ stack = true } = {}) {
     if (!_callbacks) return;
@@ -178,7 +166,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
             if (actionId === 'copy') {
                 const loaded = await loadText(abortCtrl?.signal);
                 if (!overlay.isConnected || loaded.aborted) return;
-                const ok = await copyFavoriteText(loaded.text);
+                const ok = await copyTextToClipboard(loaded.text);
                 showToast(ok ? 'success' : 'warning', ok ? '已复制收藏条目正文' : '复制失败，请展开后手动复制');
                 return;
             }

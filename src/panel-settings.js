@@ -42,7 +42,7 @@ import {
     isCharBooksExcluded,
     SPECIAL_GROUPS,
 } from './core.js';
-import { getHostContext, saveSettings, showToast } from './host.js';
+import { copyTextToClipboard, getHostContext, saveSettings, showToast } from './host.js';
 import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './favorite-store.js';
 import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter/runtime-state.js';
 import { openImportRulesModal } from './panel-import-rules.js';
@@ -2181,12 +2181,11 @@ function openSettingsModal() {
             showToast('warning', '诊断尚未就绪，请稍后再试');
             return;
         }
-        try {
-            await navigator.clipboard.writeText(text);
+        if (await copyTextToClipboard(text)) {
             showToast('success', `已复制精炼诊断（${Math.max(1, Math.round(text.length / 1024))} KB，手机可直接粘贴）`);
-        } catch {
+        } else {
             console.log('[worldbook-organizer] 精炼诊断\n' + text);
-            showToast('warning', '自动复制失败，已打印到控制台');
+            showToast('warning', '自动复制失败，请在控制台手动复制诊断');
         }
     };
     // 内部排查仍用 `compact`（4 KB 结构轨迹版）：不暴露菜单，控制台或测试直接调 `wboBuildDiagnostic('compact')`。
@@ -2377,12 +2376,11 @@ function openSettingsModal() {
             try { return globalThis.window?.wboBuildDiagnostic?.('compact') || ''; } catch { return ''; }
         })();
         void (async () => {
-            try {
-                await navigator.clipboard.writeText(compact || text);
+            if (await copyTextToClipboard(compact || text)) {
                 showToast('success', '下载失败，已改为复制精简诊断');
-            } catch {
+            } else {
                 console.log('[worldbook-organizer] 诊断\n' + text);
-                showToast('warning', '下载与复制都失败，已打印到控制台');
+                showToast('warning', '下载与复制都失败，请在控制台手动复制诊断');
             }
         })();
     };

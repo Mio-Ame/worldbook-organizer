@@ -12,6 +12,7 @@
  */
 
 import { withWorldbookWriteLock } from '../host.js';
+export { copyTextToClipboard } from '../host.js';
 import { deepClone } from '../core.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { prepareDatabaseAutoGroupWriteGuard } from './database-auto-group-write-guard.js';
@@ -1684,20 +1685,6 @@ export async function locateEntryInNativeEditor(worldName, uid, entryTitle = '',
         }
     }
 
-    return false;
-}
-
-export async function copyTextToClipboard(text) {
-    const content = String(text ?? '');
-    if (!content) return false;
-    try {
-        if (globalThis.navigator?.clipboard?.writeText) {
-            await globalThis.navigator.clipboard.writeText(content);
-            return true;
-        }
-    } catch {
-        // Clipboard API unavailable or blocked
-    }
     return false;
 }
 

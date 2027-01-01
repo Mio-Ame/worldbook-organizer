@@ -25,6 +25,7 @@ import {
     parseStitchAiResponse,
 } from './core/stitch-ai.js';
 import {
+    copyTextToClipboard,
     callCustomApiForOrganize,
     callHostAiForOrganize,
     fetchCustomApiModels,
@@ -449,11 +450,10 @@ export function openStitchAiModal({
             const full = `${prompts.systemPrompt}\n\n---\n\n${prompts.userPrompt}`;
             state.showManualBox = true;
             state.manualJsonText = '';
-            try {
-                await navigator.clipboard?.writeText(full);
+            if (await copyTextToClipboard(full)) {
                 state.statusMsg = '已复制提示词，请将外部 AI 返回的 JSON 粘贴到下方后点击「解析预览」';
                 state.statusError = false;
-            } catch {
+            } else {
                 state.manualJsonText = full;
                 state.statusMsg = '剪贴板不可用，已把提示词填入下方文本框供手动复制';
                 state.statusError = false;

@@ -3,7 +3,7 @@ import { bindEditorStats, formatEditorStats } from './core/editor-tokenizer.js';
 import { createEditorDirty } from './core/editor-dirty.js';
 
 import { createSubModal, closeSubModal, openConfirmDialog } from './panel-window.js';
-import { showToast } from './host.js';
+import { copyTextToClipboard, showToast } from './host.js';
 
 function esc(str) {
     return String(str ?? '')
@@ -25,20 +25,6 @@ const NEXT_SVG = '<svg class="wbo-i" width="13" height="13" viewBox="0 0 24 24" 
 const CLOSE_SVG = '<svg class="wbo-i" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 const CHEVRON_SVG = '<svg class="wbo-i wbo-fse-meta-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
-
-async function copyTextFallback(text) {
-    const str = String(text ?? '');
-    if (!str) return false;
-    try {
-        if (globalThis.navigator?.clipboard?.writeText) {
-            await globalThis.navigator.clipboard.writeText(str);
-            return true;
-        }
-    } catch {
-        // Clipboard API unavailable or blocked
-    }
-    return false;
-}
 
 function normalizeEntryMeta(raw) {
     if (!raw || typeof raw !== 'object') return null;
@@ -554,7 +540,7 @@ export function openFullscreenTextEditor({
             showToast('info', '正文为空');
             return;
         }
-        const ok = await copyTextFallback(text);
+        const ok = await copyTextToClipboard(text);
         showToast(ok ? 'success' : 'warning', ok ? '已复制正文' : '复制受限，请手动全选复制');
     });
 

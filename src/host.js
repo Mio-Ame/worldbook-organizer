@@ -3735,12 +3735,92 @@ export async function createEmptyWorldbookDirect(worldName) {
     });
 }
 
-/** Modern clipboard gateway. A rejected or absent API must never report success. */
+/** Clipboard gateway; the synchronous fallback is limited to a user-triggered copy. */
 export async function copyTextToClipboard(text) {
+    let content;
+    try { content = String(text ?? ''); } catch { return false; }
     try {
         const clipboard = globalThis.navigator?.clipboard;
-        if (typeof clipboard?.writeText !== 'function') return false;
-        await clipboard.writeText(String(text ?? ''));
-        return true;
-    } catch { return false; }
+        if (typeof clipboard?.writeText === 'function') {
+            await clipboard.writeText(content);
+            return true;
+        }
+    } catch { /* HTTP, denied or unsupported modern API: try the local fallback. */ }
+    if (!content || typeof document === 'undefined' || !document?.body) return false;
+
+    let field, active, selection, selectionState, inputSelection, view;
+    const ranges = [], scroll = new Map();
+    let viewportX, viewportY;
+    const rememberScroll = element => {
+        for (let node = element; node; node = node.parentElement) {
+            if (!scroll.has(node)) scroll.set(node, [node.scrollLeft, node.scrollTop]);
+        }
+    };
+    try {
+        active = document.activeElement;
+        view = document.defaultView;
+        viewportX = view?.scrollX;
+        viewportY = view?.scrollY;
+        rememberScroll(active);
+        rememberScroll(document.scrollingElement);
+        if (typeof active?.selectionStart === 'number') {
+            inputSelection = [active.selectionStart, active.selectionEnd, active.selectionDirection];
+        }
+        selection = document.getSelection?.();
+        if (selection) {
+            for (let i = 0; i < selection.rangeCount; i++) ranges.push(selection.getRangeAt(i).cloneRange());
+            if (ranges.length === 1) selectionState = [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+        }
+
+        // Native modal dialogs make the rest of body inert. Keep the temporary
+        // control inside the active top-layer dialog rather than fighting focus.
+        let dialog;
+        try {
+            dialog = active?.closest?.('dialog:modal') || [...document.querySelectorAll('dialog:modal')].at(-1);
+        } catch {
+            dialog = active?.closest?.('dialog[open]');
+        }
+        const parent = dialog || document.body;
+        rememberScroll(parent);
+        field = document.createElement('textarea');
+        field.value = content;
+        field.readOnly = true;
+        field.tabIndex = -1;
+        field.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+        parent.appendChild(field);
+        field.focus({ preventScroll: true });
+        field.select();
+        field.setSelectionRange(0, field.value.length);
+        // Never copy an unrelated active selection if focus/selection was refused.
+        if (document.activeElement !== field || field.selectionStart !== 0 || field.selectionEnd !== field.value.length) return false;
+        // R22-10: the sole authorized legacy copy operation.
+        return document.execCommand('copy') === true;
+    } catch {
+        return false;
+    } finally {
+        try { field?.remove(); } catch { /* cleanup must not change the copy result */ }
+        try { if (field && active?.isConnected && document.activeElement !== active) active.focus({ preventScroll: true }); } catch { /* detached or unfocusable */ }
+        try {
+            if (field && selection) {
+                selection.removeAllRanges();
+                if (selectionState?.[0]?.isConnected && selectionState[2]?.isConnected && typeof selection.setBaseAndExtent === 'function') {
+                    selection.setBaseAndExtent(...selectionState);
+                } else {
+                    for (const range of ranges) selection.addRange(range);
+                }
+            }
+        } catch { /* original range was removed by the host */ }
+        try { if (field && inputSelection && active?.isConnected) active.setSelectionRange(...inputSelection); } catch { /* input type changed */ }
+        for (const [node, [left, top]] of scroll) {
+            try {
+                if (Number.isFinite(left) && node.scrollLeft !== left) node.scrollLeft = left;
+                if (Number.isFinite(top) && node.scrollTop !== top) node.scrollTop = top;
+            } catch { /* host removed the scroller */ }
+        }
+        try {
+            if (Number.isFinite(viewportX) && Number.isFinite(viewportY) && (view.scrollX !== viewportX || view.scrollY !== viewportY)) {
+                view.scrollTo(viewportX, viewportY);
+            }
+        } catch { /* no viewport */ }
+    }
 }
