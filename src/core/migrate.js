@@ -171,3 +171,23 @@ export function planEntryMigration({ sourceEntries = [], targetEntries = [], opt
         warnings,
     };
 }
+
+/**
+ * Staged manager layout migration. While version 1/classic is the release
+ * default, distinguish its generated fallback from an actual user choice.
+ * The integration release raises the target to 2 and default to flat together.
+ * Only that generated fallback (or a missing/invalid mode) migrates to flat.
+ */
+export function migrateManagerLayout(source, { version: targetVersion, managerLayoutMode: defaultMode }) {
+    const previousVersion = Number.isInteger(source.version) && source.version > 0 ? source.version : 1;
+    const version = Math.max(previousVersion, targetVersion);
+    const mode = Object.hasOwn(source, 'managerLayoutMode') ? source.managerLayoutMode : undefined;
+    const valid = mode === 'flat' || mode === 'classic';
+    const stagedDefault = previousVersion < 2 && mode === 'classic' && source.managerLayoutModePendingDefault === true;
+    const explicit = valid && !stagedDefault;
+    return {
+        version,
+        managerLayoutMode: explicit ? mode : defaultMode,
+        managerLayoutModePendingDefault: version < 2 && !explicit,
+    };
+}

@@ -5,6 +5,7 @@
  * identical; the surroundings are import/export wiring only.
  */
 
+import { migrateManagerLayout } from './migrate.js';
 import { createGroupId } from './bindings.js';
 import { SPECIAL_GROUPS, charaFileName, compareZhCn, isPotentiallySensitiveTitle } from './primitives.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
@@ -162,8 +163,11 @@ export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
     native: '原生下拉（不注入分组）',
 });
 
+// W2b-D: promote this single release gate to 2 only after both shells pass Chromium.
+const MANAGER_LAYOUT_RELEASE_VERSION = 1;
+
 export const DEFAULT_SETTINGS = Object.freeze({
-    version: 1,
+    version: MANAGER_LAYOUT_RELEASE_VERSION,
     sectionOrderVersion: SECTION_ORDER_VERSION,
     hasDoneInitialAutoScan: false,
     hideCharBooksByDefault: true,
@@ -182,6 +186,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'system',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
+    managerLayoutMode: MANAGER_LAYOUT_RELEASE_VERSION >= 2 ? 'flat' : 'classic',
+    managerLayoutModePendingDefault: MANAGER_LAYOUT_RELEASE_VERSION < 2,
     managerBookShortcut: '',
     managerBookShortcuts: [],
     hiddenBookMoreActions: [],
@@ -332,6 +338,16 @@ function sanitizePlainDict(raw) {
     return out;
 }
 
+/** Settings UI must use this for either selection, including selecting classic
+ * while the staged default already displays classic. No implicit persistence. */
+export function setManagerLayoutMode(settings, mode) {
+    if (mode !== 'flat' && mode !== 'classic') return false;
+    const changed = settings.managerLayoutMode !== mode || settings.managerLayoutModePendingDefault === true;
+    settings.managerLayoutMode = mode;
+    settings.managerLayoutModePendingDefault = false;
+    return changed;
+}
+
 export function normalizeSettings(raw) {
     const base = deepClone(DEFAULT_SETTINGS);
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -340,6 +356,8 @@ export function normalizeSettings(raw) {
         if (DANGEROUS_PROP_KEYS.has(key)) continue;
         merged[key] = source[key];
     }
+
+    Object.assign(merged, migrateManagerLayout(source, DEFAULT_SETTINGS));
 
     // X4：一次性迁移旧存储的 `foreignDropdownBar:false`（新默认是 true）。
     // 迁移后写标记；用户之后再关就按用户的选择，不再翻回 true。

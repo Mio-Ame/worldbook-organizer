@@ -1,3 +1,4 @@
+import { renderManagerBookShell, renderManagerGroupShell, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
 import { getManagerRenderRevision, getManagerSelectionRevision } from './core/runtime-handles.js';
 import { createListAnchor } from './worldbook-picker-list.js';
 /** Manager list, inline previews, selection and floating toolbar layout. */
@@ -258,9 +259,9 @@ export function createManagerList(panel, {
             return `<button type="button" class="${cls} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${act}" title="${esc(lbl)}" aria-label="${esc(lbl)}"${pressed}>${content}</button>`;
         }).join('');
 
-        return `
-        <div class="wbo-book-item" data-book="${esc(book.realName)}">
-            <div class="wbo-book-row${isActive && !book.isInCharGroup ? ' is-active' : ''}${isEditing ? ' is-editing' : ''}${panel.batchMode && batchChecked ? ' is-batch-selected' : ''}" data-book="${esc(book.realName)}">
+        return renderManagerBookShell({ book: esc(book.realName),
+            rowClasses: `${isActive && !book.isInCharGroup ? ' is-active' : ''}${isEditing ? ' is-editing' : ''}${panel.batchMode && batchChecked ? ' is-batch-selected' : ''}`,
+            content: `
                 <span class="wbo-drag-handle" title="拖动调序或移动已勾选项"><i class="fa-solid fa-grip-vertical"></i></span>
                 <div role="button" tabindex="0" class="wbo-book-main" data-action="toggle-book-preview" title="点击展开条目列表，多选时勾选或取消勾选">
                     <i class="fa-solid fa-chevron-right wbo-book-chev"></i>
@@ -289,10 +290,7 @@ export function createManagerList(panel, {
                         aria-pressed="${book.isPinned ? 'true' : 'false'}">
                         <i class="${book.isPinned ? 'fa-solid' : 'fa-regular'} fa-star"></i>
                     </button>
-                </div>
-            </div>
-        </div>
-    `;
+                </div>` });
     }
 
     /**
@@ -530,20 +528,9 @@ export function createManagerList(panel, {
         `;
 
         _renderedGroupBooksMap.set(id, books.map((b) => b.realName));
-        return `
-        <div class="wbo-group${collapsed ? ' is-collapsed' : ''}" data-group-id="${esc(id)}" data-book-count="${books.length}" style="--wbo-group-accent:${esc(color)}">
-            <div class="wbo-group-header"${disableReorder ? '' : ` data-drag-group-id="${esc(id)}"`}>
-                ${titleNode}
-                <div class="wbo-group-actions">
-                    ${charTitlePill}
-                    ${visActionBtn}
-                    ${orderActions}
-                    ${customActions}
-                </div>
-            </div>
-            ${rowsHtml}
-        </div>
-    `;
+        return renderManagerGroupShell({ id: esc(id), color: esc(color), count: books.length,
+            collapsed, disableReorder, title: titleNode, rows: rowsHtml,
+            actions: `${charTitlePill}${visActionBtn}${orderActions}${customActions}` });
     }
 
     function bindFloatingManagerTools(modal) {
@@ -1062,7 +1049,10 @@ export function createManagerList(panel, {
         if (lbl) lbl.textContent = `角色书 ${classification.charCount}`;
 
         const modalEl = overlay.querySelector('.wbo-modal');
-        if (modalEl instanceof HTMLElement) applyThemeClass(modalEl);
+        if (modalEl instanceof HTMLElement) {
+            applyThemeClass(modalEl);
+            syncManagerLayoutMode(modalEl, settings);
+        }
 
         const characters = getCharactersInMemory();
         const scanPrompt = computeScanPromptState({
@@ -1323,14 +1313,13 @@ export function createManagerList(panel, {
      */
     let cachedEmbeddedMatches = null;
     function renderManagerGroupsListOnly({ skipIndicatorSync = false } = {}) {
-        cancelBatchSelectionDomSync();
-        panel.hasPendingDeferredListRender = false;
         if (!_callbacks) return false;
         const listEl = document.getElementById('wbo-mgr-groups-list');
         if (!listEl) return false;
         if (minimizedGroups.size && listEl.closest('#' + MANAGER_OVERLAY_ID)?.hidden) { panel.hasPendingDeferredListRender = true; return false; }
 
         const { settings, classification, bindingMap, managerRenderRevision } = _callbacks.getState();
+        syncManagerLayoutMode(listEl.closest('.wbo-manager-modal'), settings);
         const cachedMatch = managerRenderRevision != null && cachedEmbeddedMatches?.revision === managerRenderRevision && cachedEmbeddedMatches.map === bindingMap;
         const embeddedMatchSet = cachedMatch ? cachedEmbeddedMatches.names : new Set();
         if (!cachedMatch && bindingMap instanceof Map) {
@@ -1403,6 +1392,8 @@ export function createManagerList(panel, {
             }
             return false;
         }
+        cancelBatchSelectionDomSync();
+        panel.hasPendingDeferredListRender = false;
         foldSignature = folds;
         groupRows.clear();
         panel.lastModalListSig = structSig;

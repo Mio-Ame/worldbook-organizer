@@ -2,6 +2,7 @@
 import { beginBookDrag, endBookDrag } from './book-drag-session.js';
 import { writeGroupVisibility } from './core/group-visibility.js';
 import { createManagerPillsResizeSync } from './manager-pills-resize.js';
+import { getManagerScrollHost, mountManagerFlatShell } from './panel-manager-flat-shell.js';
 import { createManagerRowQueue } from './manager-row-queue.js';
 import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 import { scrollContentToItem } from './content-scroll.js';
@@ -443,10 +444,6 @@ function restoreManagerModal() {
     });
 }
 
-function getManagerScrollHost(listEl) {
-    return listEl?.closest('.wbo-touch-window.is-resized')?.querySelector('.wbo-mgr-window-scroll') || listEl;
-}
-
 function minimizeManagerModal() {
     const overlay = document.getElementById(MANAGER_OVERLAY_ID);
     if (!(overlay instanceof HTMLElement)) return;
@@ -639,7 +636,7 @@ function openManagerModal() {
     modal.style.setProperty('--wbo-stable-h', `${desktopHeight}px`);
     // WHY: Seed the checked state before geometry reads; opening must not animate a false off state.
     const showCharBooks = Boolean(_callbacks.getState()?.settings?.showCharBooks);
-    modal.innerHTML = `<div class="wbo-mgr-window-scroll">
+    mountManagerFlatShell(modal, `
         <div class="wbo-modal-header wbo-draggable-header">
             <div class="wbo-modal-header-top">
                 <span class="wbo-modal-title"><span class="wbo-manager-title-mark" aria-hidden="true"><i class="fa-solid fa-book-open"></i></span>世界书分组管理</span>
@@ -785,7 +782,7 @@ function openManagerModal() {
         </div>
         <input type="file" id="wbo-batch-import-input" multiple accept=".json,.zip,application/json,application/zip" hidden>
         <div class="wbo-groups-list wbo-mgr-list" id="wbo-mgr-groups-list" title="拖动分组或世界书可调整顺序与归组"></div>
-    </div><div class="wbo-mgr-floating-tools" id="wbo-mgr-floating-tools" role="region" aria-label="世界书工具" hidden></div>`;
+    `, _callbacks.getState()?.settings);
 
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
