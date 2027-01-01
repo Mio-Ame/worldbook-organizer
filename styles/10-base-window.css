@@ -23,10 +23,16 @@
     --wbo-z-base: 1;
     --wbo-z-sticky: 10;
     --wbo-z-floating: 40;
+    --wbo-z-overlay: 9990;
     --wbo-z-modal: 10010;
+    --wbo-z-menu: 10100;
+    --wbo-z-portal: 10200;
+    --wbo-z-drag: 20000;
+    --wbo-z-eg-modal: 31000;
     --wbo-z-popover: 100100;
     --wbo-z-confirm: 100200;
     --wbo-z-toast: 100300;
+    --wbo-z-top-toast: 2147483000;
     --wbo-fs-md: 13px;
     --wbo-fs-sm: 12px;
     --wbo-fs-xs: 11.5px;
@@ -2419,7 +2425,7 @@
 .wbo-modal-overlay {
     position: fixed;
     inset: 0;
-    z-index: 9990;
+    z-index: var(--wbo-z-overlay, 9990);
     background: transparent;
     display: flex;
     align-items: center;
@@ -2472,7 +2478,7 @@ dialog.wbo-submodal-host {
 
 .wbo-top-layer-toast {
     position: fixed;
-    z-index: 2147483000;
+    z-index: var(--wbo-z-top-toast, 2147483000);
     inset-block-start: max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)));
     inset-inline: 12px;
     width: fit-content;
@@ -2545,7 +2551,7 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
 }
 
 .wbo-modal-overlay.wbo-gm-floating-overlay {
-    z-index: 10005;
+    z-index: calc(var(--wbo-z-modal, 10010) - 5);
 }
 
 .wbo-gm-floating-panel {
@@ -5411,6 +5417,7 @@ body.no-blur :is(
 /* R12 D1: Stabilize #WIMultiSelector height on 0 -> 1 and collapse inline search beside chips (zero :has()). */
 #WIMultiSelector .select2-selection--multiple {
     min-height: 41px;
+    box-sizing: border-box;
 }
 
 #WIMultiSelector .select2-selection--multiple .select2-selection__choice ~ .select2-search--inline,
@@ -6053,7 +6060,26 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 }
 
 .wbo-topbar-char-slot:not(:empty) + .wbo-wi-quick-actions {
-    margin-left: 5px;
+    position: relative;
+    margin-left: 7px;
+}
+.wbo-topbar-char-slot:not(:empty) + .wbo-wi-quick-actions::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background: currentColor;
+    opacity: 0.2;
+    pointer-events: none;
+}
+.wbo-topbar-char-slot[hidden] + .wbo-wi-quick-actions {
+    margin-left: 0;
+}
+.wbo-topbar-char-slot[hidden] + .wbo-wi-quick-actions::before {
+    display: none;
 }
 
 .wbo-topbar-char-slot > .wbo-native-char-btn,
@@ -6098,6 +6124,24 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 
 .wbo-settings-collapse > summary.wbo-settings-collapse-summary::-webkit-details-marker {
     display: none;
+}
+
+/* R21-13: Unified native <details><summary> marker removal & chevron rotation across WBO */
+:is(.wbo-modal, .wbo-theme-scope) details > summary {
+    list-style: none;
+}
+:is(.wbo-modal, .wbo-theme-scope) details > summary::-webkit-details-marker {
+    display: none;
+}
+:is(.wbo-modal, .wbo-theme-scope) details > summary::marker {
+    content: "";
+    display: none;
+}
+:is(.wbo-modal, .wbo-theme-scope) details > summary > i.fa-chevron-down {
+    transition: transform 0.16s ease;
+}
+:is(.wbo-modal, .wbo-theme-scope) details[open] > summary > i.fa-chevron-down {
+    transform: rotate(180deg);
 }
 
 .wbo-settings-collapse > summary.wbo-settings-collapse-summary::after {
@@ -6430,10 +6474,16 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     user-select: none;
 }
 
-.wbo-more-pin-btn:hover,
 .wbo-more-pin-btn:focus-visible {
     border-color: var(--wbo-border-strong);
     color: var(--wbo-fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .wbo-more-pin-btn:hover {
+        border-color: var(--wbo-border-strong);
+        color: var(--wbo-fg);
+    }
 }
 
 .wbo-more-pin-btn.is-pinned,

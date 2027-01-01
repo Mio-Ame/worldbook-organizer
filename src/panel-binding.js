@@ -84,8 +84,8 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
             <p role="status" data-bind-status hidden></p>
         </div>
         <div class="wbo-modal-footer wbo-pinned-footer wbo-footer-pair">
-            <button type="button" class="wbo-btn wbo-btn-primary" data-bind-confirm disabled>确认绑定</button>
             <button type="button" class="wbo-btn" data-bind-cancel>取消</button>
+            <button type="button" class="wbo-btn wbo-btn-primary" data-bind-confirm disabled>确认绑定</button>
         </div>
     `, { pinnedLayout: true, stack });
 

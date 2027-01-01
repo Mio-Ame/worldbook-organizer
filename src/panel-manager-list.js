@@ -680,14 +680,37 @@ export function createManagerList(panel, {
             scrollHost.scrollTop = top;
         };
 
+        const swallowTrailingClick = () => {
+            let cleared = false;
+            const blockClick = (ev) => {
+                if (cleared) return;
+                cleared = true;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation?.();
+                document.removeEventListener('click', blockClick, true);
+            };
+            document.addEventListener('click', blockClick, true);
+            globalThis.setTimeout(() => {
+                if (cleared) return;
+                cleared = true;
+                document.removeEventListener('click', blockClick, true);
+            }, 350);
+        };
         const onPointerDown = (event) => {
             if (flyout.hidden) return;
             const target = event.target instanceof Element ? event.target : null;
             if (!target || flyout.contains(target) || toggle.contains(target)) return;
+            // R21-11: Treat portalled toolbox submenus as belonging to the open flyout so clicking a menu
+            // item never closes the flyout on pointerdown and leaks click to underlying rows.
+            if (target.closest('#wbo-mgr-tools-menu, .wbo-mgr-tools-menu.is-floating-portal')) return;
             // WHY: Allow users to grab a book row / drag handle and drag it straight into a group pill
             // inside the open toolbox flyout instead of closing the toolbox on pointerdown.
             if (target.closest('.wbo-drag-handle, .wbo-book-row[data-book]')) return;
             close();
+            if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+                swallowTrailingClick();
+            }
         };
         const onKeyDown = (event) => {
             if (event.key === 'Escape' && !event.isComposing && !panel.isComposing && !flyout.hidden) {

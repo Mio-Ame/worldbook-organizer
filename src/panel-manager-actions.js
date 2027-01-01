@@ -195,8 +195,8 @@ export function createBookActions({
                     `).join('')}
                 </div>
                 <div class="wbo-modal-footer wbo-footer-pair">
-                    <button type="button" class="wbo-btn wbo-btn-primary" data-unbind-picker-confirm disabled>解除所选绑定</button>
                     <button type="button" class="wbo-btn" data-unbind-picker-cancel>取消</button>
+                    <button type="button" class="wbo-btn wbo-btn-primary" data-unbind-picker-confirm disabled>解除所选绑定</button>
                 </div>
             `,
                 { small: true, autoHeight: true, stack: true, onCleanup: () => finish(null) },

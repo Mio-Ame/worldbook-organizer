@@ -586,10 +586,12 @@
     transition: color 0.12s ease, opacity 0.12s ease;
 }
 
-.wbo-s2-pin-btn:hover {
-    opacity: 1 !important;
-    background: transparent !important;
-    border: none !important;
+@media (hover: hover) and (pointer: fine) {
+    .wbo-s2-pin-btn:hover {
+        opacity: 1 !important;
+        background: transparent !important;
+        border: none !important;
+    }
 }
 
 .wbo-s2-pin-btn.is-pinned {
@@ -641,8 +643,18 @@
 
 .wbo-preset-group-hidden { display: none !important; }
 
+/* R21-2: Dropdown pill shape linkage via root data-wbo-pill-shape (no edits to protected 30/31 CSS) */
+:root {
+    --wbo-dd-pill-radius: 6px;
+}
+:root[data-wbo-pill-shape="pill"] {
+    --wbo-dd-pill-radius: 999px;
+}
+:root[data-wbo-pill-shape] :is(.wbo-dd-pill, .wbo-global-pill),
 :is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill {
-    border-radius: 6px !important;
+    border-radius: var(--wbo-dd-pill-radius, 6px) !important;
+}
+:is([data-wbo-enhanced-style], .wbo-enhanced-sticky) .wbo-dd-pill {
     background: color-mix(in srgb, currentColor 8%, transparent) !important;
     border-color: color-mix(in srgb, currentColor 24%, transparent) !important;
 }
@@ -1104,11 +1116,19 @@
     color: var(--wbo-dropdown-text, inherit);
     font: inherit;
     font-size: 13px;
-    line-height: 1.3;
+    line-height: 1.35;
     text-align: left;
     cursor: pointer;
     box-sizing: border-box;
     transition: background-color 0.14s ease;
+}
+
+/* R21-25: Align L1 directory rows and L2 book rows to identical 13px / 1.35 typography */
+.wbo-dd-dir-row .wbo-dd-dir-name,
+.select2-dropdown[data-wbo-instance-role] .select2-results__option:not(.select2-results__option--group) .wbo-s2-title,
+.wbo-mp-popover .wbo-mp-row-title {
+    font-size: 13px;
+    line-height: 1.35;
 }
 
 .wbo-dd-dir-row:last-child {
@@ -1275,6 +1295,29 @@
     .wbo-dd-filter-bar.wbo-global-dd-bar .wbo-dd-pill {
         padding-inline: 7px !important;
         margin: 0 !important;
+    }
+
+    /* R21-26 #6: Tighten WBO-injected native toolbar controls at <= 440px */
+    #WorldInfo .wbo-wi-topbar-controls,
+    #WorldInfo .wbo-wi-quick-actions {
+        min-width: 0;
+        max-width: 100%;
+        flex-wrap: nowrap;
+        gap: 3px;
+    }
+}
+
+/* R21-26 #5: Prevent iOS Safari auto-zoom on focusable text inputs/textareas on touch devices (never blanket <select>) */
+@media (max-width: 720px) and (pointer: coarse) {
+    :is(.wbo-modal, .weg-modal) :is(
+        input[type="text"],
+        input[type="search"],
+        input[type="url"],
+        input[type="password"],
+        input:not([type]),
+        textarea
+    ):not(.wbo-num-input-sm):focus {
+        font-size: max(16px, 1em);
     }
 }
 

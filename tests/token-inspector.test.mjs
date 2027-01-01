@@ -1729,7 +1729,7 @@ test('static red-line guardrails for Token Inspector CSS and JS', () => {
     assert.match(css, /\.wbo-tok-stack-seg\.is-cat-persona,\s*\.wbo-tok-dot\.is-cat-persona/, 'persona category has independent theme-derived color');
     assert.match(css, /@media\s*\(min-width:\s*681px\)/, 'desktop typography uplift media query declared');
     assert.match(css, /\.wbo-modal\.wbo-tok-modal:not\(\.is-resized\)/, 'desktop width rule exempts resized modal');
-    assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*100200;/, 'elevated overlay z-index declared');
+    assert.match(css, /\.wbo-modal-overlay\.wbo-tok-overlay\s*\{[^}]*z-index:\s*(?:var\(--wbo-z-confirm,\s*100200\)|100200);/, 'elevated overlay z-index declared');
     assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*gap:\s*6px;[^}]*line-height:\s*1;/, 'disabled toggle vertically centers checkbox');
     assert.match(css, /\.wbo-tok-modal \.wbo-tok-disabled-toggle input\[type="checkbox"\]\s*\{[^}]*margin:\s*0;[^}]*flex:\s*0 0 auto;[^}]*vertical-align:\s*middle;/, 'disabled checkbox resets margin and centers vertically');
     assert.match(css, /\.wbo-tok-bar-track\s*\{[^}]*height:\s*2px;/, 'entry bar track is thin 2px');

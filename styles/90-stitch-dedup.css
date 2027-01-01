@@ -38,7 +38,6 @@
     --wbo-st-pill-active-bg: var(--wbo-surface, #fcfcfb);
     --wbo-st-pill-active-border: var(--wbo-border-strong, #c8c8c0);
     --wbo-st-pill-active-fg: var(--wbo-fg, #222224);
-    --wbo-st-pill-count: var(--wbo-fg-muted, #6c6c70);
     --wbo-st-card-on: var(--wbo-surface, #fcfcfb);
     --wbo-st-card-on-border: var(--wbo-border, #e2e2dc);
     --wbo-st-card-off: var(--wbo-bg-elevated, #eeeeea);
@@ -55,7 +54,6 @@
     --wbo-st-group-guide: color-mix(in srgb, var(--wbo-st-accent-tone, var(--wbo-accent, #4A6578)) 26%, var(--wbo-border, #e2e2dc));
     --wbo-st-active: var(--wbo-accent, #2c2c2e);
     --wbo-st-active-fg: var(--wbo-accent-fg, #fcfcfb);
-    --wbo-st-switch-on: var(--wbo-track-on, var(--wbo-sw-track-on, #5E6470));
     --wbo-st-amber: #C27803;
     --wbo-st-amber-bg: rgba(194, 120, 3, 0.12);
     --wbo-st-amber-fg: #8A5200;
@@ -78,10 +76,6 @@
     --wbo-st-danger-fg: #ffffff;
     --wbo-st-danger-bg: rgba(197, 48, 48, 0.13);
     --wbo-st-border: var(--wbo-border, #e2e2dc);
-    --wbo-st-check-border: var(--wbo-check-border, #AEB4BC);
-    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #5E6470));
-    --wbo-st-check-tick: #FFFFFF;
-    --wbo-st-hover: var(--wbo-surface-hover, #f1f1ed);
     --wbo-st-shadow: 0 1px 2px rgba(24, 26, 31, 0.05);
 }
 
@@ -123,7 +117,6 @@
     --wbo-st-pill-active-bg: var(--wbo-surface-active, #35373f);
     --wbo-st-pill-active-border: var(--wbo-border-strong, #484a52);
     --wbo-st-pill-active-fg: var(--wbo-fg, #e7e7e4);
-    --wbo-st-pill-count: var(--wbo-fg-muted, #9a9b9f);
     --wbo-st-card-on: var(--wbo-surface, #232429);
     --wbo-st-card-on-border: var(--wbo-border-strong, #484a52);
     --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated, #212226) 82%, var(--wbo-bg, #191a1d));
@@ -162,10 +155,6 @@
     --wbo-st-danger-fg: #211313;
     --wbo-st-danger-bg: rgba(248, 113, 113, 0.18);
     --wbo-st-border: var(--wbo-border, #313238);
-    --wbo-st-check-border: var(--wbo-check-border, #5A6478);
-    --wbo-st-check-on: var(--wbo-check-on, var(--wbo-accent, #7B8598));
-    --wbo-st-check-tick: #FFFFFF;
-    --wbo-st-hover: var(--wbo-surface-hover, #2c2e34);
     --wbo-st-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
 }
 
@@ -173,7 +162,6 @@
 :is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-projects-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="warm"],
 :is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-projects-modal, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .wbo-stitch-drag-ghost)[data-wbo-palette="sakura"] {
     --wbo-st-pill-active-border: var(--wbo-accent);
-    --wbo-st-check-tick: var(--wbo-accent-fg, #FFFFFF);
 }
 
 :is(.wbo-stitch-modal, .wbo-diffview-modal, .wbo-dedup-modal, .wbo-stitch-fs-modal, .wbo-stitch-rename-modal, .wbo-stitch-ai-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-conflict-modal, .wbo-stitch-projects-modal)[data-wbo-palette="host"] {
@@ -186,8 +174,6 @@
     --wbo-st-card-off: color-mix(in srgb, var(--wbo-bg-elevated) 74%, transparent);
     --wbo-st-active: var(--wbo-on-bg);
     --wbo-st-active-fg: var(--wbo-on-fg);
-    --wbo-st-check-on: var(--wbo-on-bg);
-    --wbo-st-check-tick: var(--wbo-on-fg);
     --wbo-st-pill-active-bg: var(--wbo-on-bg);
     --wbo-st-pill-active-fg: var(--wbo-on-fg);
     --wbo-st-pill-active-border: var(--wbo-border-strong);
@@ -202,8 +188,6 @@
     --wbo-st-accent-tone: var(--wbo-ctl-active-bar, var(--wbo-accent, var(--wbo-fg)));
     --wbo-st-active: var(--wbo-st-accent-tone);
     --wbo-st-active-fg: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
-    --wbo-st-check-on: var(--wbo-st-accent-tone);
-    --wbo-st-check-tick: var(--wbo-accent-fg, var(--wbo-surface, #ffffff));
     --wbo-st-accent-tint: color-mix(in srgb, var(--wbo-st-accent-tone) 14%, var(--wbo-surface, #fcfcfb));
     --wbo-st-accent-border: color-mix(in srgb, var(--wbo-st-accent-tone) 34%, var(--wbo-border-strong));
     --wbo-st-accent-ink: color-mix(in srgb, var(--wbo-st-accent-tone) 60%, var(--wbo-fg));
@@ -742,7 +726,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-chrome-btn:hover {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
 }
 
@@ -767,7 +751,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-chrome-btn.is-tools.is-tools-open,
 .wbo-stitch-chrome-btn.is-tools.is-active-soft {
-    background: var(--wbo-st-pill-active-bg, var(--wbo-st-hover)) !important;
+    background: var(--wbo-st-pill-active-bg, var(--wbo-surface-hover)) !important;
     border-color: var(--wbo-st-pill-active-border, var(--wbo-st-border)) !important;
     color: var(--wbo-st-pill-active-fg, var(--wbo-st-fg)) !important;
 }
@@ -974,7 +958,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-multi-btn:hover {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: color-mix(in srgb, var(--wbo-st-active, #4A6578) 44%, var(--wbo-st-border)) !important;
 }
 
@@ -1036,7 +1020,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     border-radius: 50% !important;
     border: 0 !important;
-    background: var(--wbo-st-hover, rgba(0, 0, 0, 0.06)) !important;
+    background: var(--wbo-surface-hover)) !important;
     color: var(--wbo-st-fg-muted, #3A3F47) !important;
     font-size: 11px !important;
     line-height: 1 !important;
@@ -1053,7 +1037,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-modal:not(.wbo-dedup-modal) .wbo-stitch-win-chrome .wbo-stitch-win-max:hover {
-    background: var(--wbo-st-accent-tint, var(--wbo-st-hover)) !important;
+    background: var(--wbo-st-accent-tint, var(--wbo-surface-hover)) !important;
     color: var(--wbo-st-fg) !important;
 }
 
@@ -1073,7 +1057,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     border-radius: 50% !important;
     border: 0 !important;
-    background: var(--wbo-st-hover, rgba(0, 0, 0, 0.06)) !important;
+    background: var(--wbo-surface-hover)) !important;
     color: var(--wbo-st-fg-muted, #3A3F47) !important;
     line-height: 1 !important;
     box-sizing: border-box !important;
@@ -1135,7 +1119,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 4px !important;
-    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    border: 1.5px solid var(--wbo-check-border) !important;
     background: transparent !important;
     filter: none !important;
     -webkit-filter: none !important;
@@ -1155,7 +1139,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
 .wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked) {
-    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    border: 1.5px solid var(--wbo-check-border) !important;
     background: transparent !important;
     filter: none !important;
     -webkit-filter: none !important;
@@ -1166,8 +1150,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
 .wbo-modal .wbo-stai-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked {
-    background: var(--wbo-st-check-on, #5E6470) !important;
-    border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
+    background: var(--wbo-check-on, var(--wbo-accent)) !important;
+    border: 1.5px solid var(--wbo-check-on, var(--wbo-accent)) !important;
 }
 
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked::after,
@@ -1177,7 +1161,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border: none !important;
     width: 11px !important;
     height: 11px !important;
-    background-color: var(--wbo-st-check-tick, #FFFFFF) !important;
+    background-color: var(--wbo-check-ink, #ffffff) !important;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
     transform: translate(-50%, -50%) scale(1) !important;
@@ -1185,15 +1169,15 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 /* Body-portal popovers (batch replace / tools) use the same visible checkbox contract. */
 .wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):not(:checked) {
-    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC) !important;
+    border: 1.5px solid var(--wbo-check-border) !important;
     background: transparent !important;
     filter: none !important;
     -webkit-filter: none !important;
 }
 
 .wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):checked {
-    background: var(--wbo-st-check-on, #5E6470) !important;
-    border: 1.5px solid var(--wbo-st-check-on, #5E6470) !important;
+    background: var(--wbo-check-on, var(--wbo-accent)) !important;
+    border: 1.5px solid var(--wbo-check-on, var(--wbo-accent)) !important;
 }
 
 .wbo-stitch-portal-popover .wbo-stitch-checkbox:not([hidden]):checked::after {
@@ -1204,7 +1188,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border: none !important;
     width: 11px !important;
     height: 11px !important;
-    background-color: var(--wbo-st-check-tick, #FFFFFF) !important;
+    background-color: var(--wbo-check-ink, #ffffff) !important;
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.4 6.6 11.5 12.6 4.7' stroke='%23000' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat !important;
     transform: translate(-50%, -50%) scale(1) !important;
@@ -1456,7 +1440,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     position: fixed !important;
     left: 0;
     top: 0;
-    z-index: 10210;
+    z-index: calc(var(--wbo-z-portal, 10200) + 10);
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
@@ -1745,7 +1729,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 /* R: an undoable overwrite/edit turns the toolbar undo into a clearly highlighted action. */
 .wbo-stitch-status-pill.is-accent {
-    background: var(--wbo-st-accent-tint, var(--wbo-st-hover)) !important;
+    background: var(--wbo-st-accent-tint, var(--wbo-surface-hover)) !important;
     border-color: var(--wbo-st-accent-border, var(--wbo-st-border)) !important;
     color: var(--wbo-st-fg) !important;
     font-weight: 600 !important;
@@ -1849,7 +1833,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     width: 13px;
     height: 13px;
     border-radius: 3.5px;
-    border: 1.5px solid var(--wbo-st-check-border, #AEB4BC);
+    border: 1.5px solid var(--wbo-check-border);
     background: transparent;
     color: var(--wbo-sw-thumb-on, #ffffff);
     flex: 0 0 auto;
@@ -1918,7 +1902,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     font-size: 11px;
     font-weight: 400;
     line-height: 1;
-    color: var(--wbo-st-pill-count, #8C9199);
+    color: var(--wbo-fg-muted);
 }
 
 /* Layer 3: Entry Cards (Two-tier: full-width title on top, preview + aligned controls on bottom) */
@@ -2035,7 +2019,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-src-jump-btn:hover,
 .wbo-stitch-src-jump-btn:focus-visible {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
     color: var(--wbo-st-fg) !important;
     opacity: 1;
 }
@@ -2074,7 +2058,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-fav-group-tag:hover,
 .wbo-stitch-fav-group-tag:focus-visible {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
     border-color: color-mix(in srgb, var(--wbo-st-active, var(--wbo-st-border)) 42%, var(--wbo-st-border)) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -2148,7 +2132,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-replace-popover {
     position: fixed;
-    z-index: 10200;
+    z-index: var(--wbo-z-portal, 10200);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -2244,7 +2228,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-replace-hit:hover {
-    background: var(--wbo-st-hover, rgba(94, 100, 112, 0.08));
+    background: var(--wbo-surface-hover));
 }
 
 .wbo-stitch-replace-hit > span {
@@ -2337,7 +2321,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-group-more-menu button:hover {
-    background: var(--wbo-st-hover, rgba(94, 100, 112, 0.08)) !important;
+    background: var(--wbo-surface-hover)) !important;
 }
 
 .wbo-stitch-group-more-menu button.is-danger-item {
@@ -3028,7 +3012,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-act:hover {
-    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.06)) !important;
+    background: var(--wbo-surface-hover)) !important;
     border-color: var(--wbo-st-border) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -3036,7 +3020,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-row-act.is-compare:hover {
     color: var(--wbo-st-teal-fg, var(--wbo-st-teal)) !important;
     border-color: var(--wbo-st-teal-border, var(--wbo-st-border)) !important;
-    background: var(--wbo-st-teal-bg, var(--wbo-st-hover)) !important;
+    background: var(--wbo-st-teal-bg, var(--wbo-surface-hover)) !important;
 }
 
 .wbo-stitch-row-act.is-danger:hover,
@@ -3045,7 +3029,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-stitch-row-act.is-danger.is-armed {
     color: var(--wbo-st-danger) !important;
     border-color: color-mix(in srgb, var(--wbo-st-danger) 38%, var(--wbo-st-border)) !important;
-    background: var(--wbo-st-danger-bg, var(--wbo-st-hover)) !important;
+    background: var(--wbo-st-danger-bg, var(--wbo-surface-hover)) !important;
 }
 
 .wbo-stitch-entry-row.is-off .wbo-stitch-row-act {
@@ -3053,7 +3037,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-diff-btn:hover {
-    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.07)) !important;
+    background: var(--wbo-surface-hover)) !important;
     border-color: var(--wbo-st-edge, var(--wbo-st-border)) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -3066,7 +3050,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-row-diff-btn.is-status-same:hover {
-    background: var(--wbo-st-hover, rgba(24, 26, 31, 0.05)) !important;
+    background: var(--wbo-surface-hover)) !important;
     border-color: var(--wbo-st-border) !important;
     color: var(--wbo-st-fg) !important;
 }
@@ -3602,7 +3586,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-sel-btn:hover {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
     color: var(--wbo-st-fg) !important;
 }
 
@@ -3613,7 +3597,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-sel-bar .wbo-stitch-sel-links.is-right .wbo-stitch-sel-btn:not(.is-primary-soft):not(.is-danger-soft):hover {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
 }
 
 .wbo-stitch-sel-btn.is-fav-soft svg {
@@ -3713,7 +3697,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-drag-ghost {
     position: fixed;
-    z-index: 20000;
+    z-index: var(--wbo-z-drag, 20000);
     pointer-events: none;
     padding: 6px 11px;
     border-radius: 999px;
@@ -4537,7 +4521,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
    ========================================================================== */
 .wbo-stitch-portal-popover {
     position: fixed !important;
-    z-index: 10200 !important;
+    z-index: var(--wbo-z-portal, 10200) !important;
     right: auto !important;
     background: var(--wbo-st-card-on, #FCFCFB) !important;
     color: var(--wbo-st-fg, #181A1F) !important;
@@ -4545,7 +4529,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-acc-fav-popover {
     position: fixed !important;
-    z-index: 10205 !important;
+    z-index: calc(var(--wbo-z-portal, 10200) + 5) !important;
     box-sizing: border-box !important;
     overflow: hidden !important;
     background: var(--wbo-st-card-on, #FCFCFB) !important;
@@ -5269,7 +5253,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-syntax-pop-item:hover {
-    background: var(--wbo-st-hover);
+    background: var(--wbo-surface-hover);
     border-color: var(--wbo-st-amber);
 }
 
@@ -6175,7 +6159,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-compact-fav-popover {
     position: fixed;
-    z-index: 10220;
+    z-index: calc(var(--wbo-z-portal, 10200) + 20);
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -6214,7 +6198,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-stitch-compact-fav-opt:hover {
-    background: var(--wbo-st-hover) !important;
+    background: var(--wbo-surface-hover) !important;
 }
 
 .wbo-stitch-compact-fav-opt.is-selected {

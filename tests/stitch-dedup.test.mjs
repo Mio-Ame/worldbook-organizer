@@ -1002,7 +1002,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
             assert.match(stitchCss, /--wbo-st-tray:\s*var\(--wbo-bg-elevated,/i);
             assert.match(stitchCss, /--wbo-st-card-on:\s*var\(--wbo-surface,/i);
             assert.match(stitchCss, /--wbo-st-card-off:\s*var\(--wbo-bg-elevated,/i);
-            assert.match(stitchCss, /--wbo-st-switch-on:\s*var\(--wbo-track-on,/i);
+            assert.doesNotMatch(stitchCss, /--wbo-st-switch-on|--wbo-track-on/i);
             assert.match(stitchCss, /--wbo-st-active:\s*var\(--wbo-accent,/i);
             assert.match(stitchCss, /:not\(\[data-wbo-palette="host"\]\)\s*\{\s*background:\s*var\(--wbo-st-canvas\)/i);
             assert.match(stitchCss, /\.wbo-stitch-entry-row\s*\{[^}]*padding:\s*4px 8px;/);
@@ -1018,7 +1018,7 @@ test('disabled state sync, non-destructive kind switch, 冲突设置, and preset
 
             // Verify popover z-index (45 rules / 10210 fav-picker) and unified 30px / 22px button specs
             assert.match(stitchCss, /\.wbo-stitch-rules-popover\s*\{[^}]*z-index:\s*45;/);
-            assert.match(stitchCss, /\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*10210;/);
+            assert.match(stitchCss, /\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*(?:10210|calc\(var\(--wbo-z-portal,\s*10200\)\s*\+\s*10\));/);
             assert.match(stitchCss, /\.wbo-stitch-chip-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-save-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);
             assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*height:\s*var\(--wbo-h-md,\s*30px\)\s*!important;/);

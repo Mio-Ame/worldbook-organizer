@@ -1039,6 +1039,9 @@ async function init() {
         }),
         onMutation: async ({ save = true, modeOnly = false, titleModeOnly = false, uiOnly = false, charToggleOnly = false, pinInPlaceOnly = false, catchupScan = false, quickActionsOnly = false } = {}) => {
             invalidatePrimaryGlobalChange();
+            if (typeof document !== 'undefined' && document.documentElement) {
+                document.documentElement.dataset.wboPillShape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+            }
             if (modeOnly) {
                 if (_toggleFrame !== null) cancelAnimationFrame(_toggleFrame);
                 clearTimeout(_toggleTimer);
@@ -1206,6 +1209,9 @@ async function init() {
     });
 
     // Always rescan once APP_READY fires (in SillyTavern, `getCharacters()` finishes right before APP_READY!)
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.dataset.wboPillShape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
+    }
     trackHostEvent(eventSource, et.APP_READY, () => scheduleRefresh(120));
     trackHostEvent(eventSource, et.EXTENSION_SETTINGS_LOADED, () => scheduleRefresh(200));
 

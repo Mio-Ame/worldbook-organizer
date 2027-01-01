@@ -289,7 +289,7 @@
 .weg-modal-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 31000;
+    z-index: var(--wbo-z-eg-modal, 31000);
     background: transparent;
     display: flex;
     align-items: center;
@@ -1617,7 +1617,7 @@
 .weg-group-header {
     position: sticky;
     top: var(--weg-sticky-header-inset, -10px);
-    z-index: 4;
+    z-index: var(--wbo-z-sticky, 10);
     min-height: 40px;
     padding: 0 10px 0 12px;
     background-color: var(--weg-bg-elevated-base, var(--weg-bg-elevated));
@@ -1995,19 +1995,31 @@
 .weg-more-btn {
     width: 28px;
     height: 26px;
+    min-width: 28px;
+    box-sizing: border-box;
     border-radius: 5px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--weg-fg-muted);
-    font-size: 14px;
+    font-size: 12px;
     font-weight: 700;
+    letter-spacing: -0.06em;
     line-height: 1;
     padding: 0;
     margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     cursor: pointer;
+}
+
+.weg-more-btn > i {
+    font-size: 13px;
+    letter-spacing: 0;
+    line-height: 1;
 }
 
 .weg-more-btn:hover,
@@ -3988,4 +4000,22 @@
 
 .weg-modal.wbo-touch-window [data-weg-stage-bar] {
     padding-inline-end: 44px;
+}
+
+/* R21-13: Unified native <details><summary> marker removal & chevron rotation in entry-groups */
+.weg-modal details > summary {
+    list-style: none;
+}
+.weg-modal details > summary::-webkit-details-marker {
+    display: none;
+}
+.weg-modal details > summary::marker {
+    content: "";
+    display: none;
+}
+.weg-modal details > summary > i.fa-chevron-down {
+    transition: transform 0.16s ease;
+}
+.weg-modal details[open] > summary > i.fa-chevron-down {
+    transform: rotate(180deg);
 }

@@ -627,13 +627,13 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                     <div class="wbo-ai-book-list wbo-cmb-pick-list" id="wbo-cmb-pick-list"></div>
                     <div class="wbo-ai-status" id="wbo-cmb-edit-status"></div>
                 </div>
-                <div class="wbo-modal-footer wbo-pinned-footer wbo-ai-footer wbo-ai-footer-single wbo-footer-confirm-first">
-                    <div class="wbo-ai-footer-right">
-                        <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-cmb-save-apply-btn">保存并立即启用</button>
-                        <button type="button" class="wbo-btn" id="wbo-cmb-save-only-btn">仅保存</button>
-                    </div>
+                <div class="wbo-modal-footer wbo-pinned-footer wbo-ai-footer wbo-ai-footer-single">
                     <div class="wbo-ai-footer-left">
                         <button type="button" class="wbo-btn" id="wbo-cmb-cancel-edit-btn">取消</button>
+                    </div>
+                    <div class="wbo-ai-footer-right">
+                        <button type="button" class="wbo-btn" id="wbo-cmb-save-only-btn">仅保存</button>
+                        <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-cmb-save-apply-btn">保存并立即启用</button>
                     </div>
                 </div>
             </div>

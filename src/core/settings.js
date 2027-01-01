@@ -211,6 +211,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     pinCurrentChatCharBookInEditor: true,
     rememberDropdownScroll: true,
     dropdownGroupFilterMode: 'inline', // 'inline' | 'external' | 'drilldown'
+    dropdownPillShape: 'square', // 'square' | 'pill'
     externalGlobalGroupId: '',
     externalEditorGroupId: '',
     showNativeCharToggleBtn: true,
@@ -504,6 +505,9 @@ export function normalizeSettings(raw) {
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     if (!['inline', 'external', 'drilldown'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
+    }
+    if (!['square', 'pill'].includes(merged.dropdownPillShape)) {
+        merged.dropdownPillShape = DEFAULT_SETTINGS.dropdownPillShape;
     }
     if (!['full', 'right', 'center'].includes(merged.mobileDropdownWidthMode)) {
         merged.mobileDropdownWidthMode = DEFAULT_SETTINGS.mobileDropdownWidthMode;

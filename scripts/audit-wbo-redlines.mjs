@@ -37,6 +37,7 @@ export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;
 const COLD_BLUE_HEX_RE = /#(?:f8f9fc|1a1c24)\b/gi;
 const BACKDROP_TOKEN_RE = /backdrop-filter|blur\(/gi;
 const DEPRECATED_WEG_LIQ_RE = /--weg-liq-[a-z0-9-]+/gi;
+const DEPRECATED_SWITCH_ALIAS_RE = /(?<![a-z0-9-])(?:--wbo-track-on|--wbo-switch-on-bg|--wbo-switch-off-bg|--wbo-liquid-track-on|--wbo-st-switch-on|--weg-track-on|--wbo-switch-thumb)(?![a-z0-9-])/gi;
 const INSET_PURE_WHITE_RE = /inset\s+[^;{}]*?rgba\(\s*255\s*,\s*255\s*,\s*255\s*,\s*(0?\.\d+|1(?:\.0+)?)\s*\)/gi;
 
 function walkCssFiles(rootDir) {
@@ -191,7 +192,15 @@ export function findSwitchOuterGlowViolations(cssText) {
         const shadowMatch = /box-shadow\s*:\s*([^;]+);/i.exec(body);
         if (!shadowMatch) continue;
         const shadowVal = shadowMatch[1];
-        if (/\bcolor-mix\s*\(/i.test(shadowVal)) {
+        // Detect outer glow shadows (non-inset spread/blur with color-mix/rgb/rgba on switch tracks)
+        const parts = shadowVal.split(/,(?![^(]*\))/).map((p) => p.trim());
+        const hasOuterGlow = parts.some((part) => {
+            if (/^inset\b/i.test(part)) return false;
+            if (!/\b(?:color-mix|rgba?)\s*\(/i.test(part)) return false;
+            if (/\bcolor-mix\s*\(/i.test(part)) return true;
+            return /^0(?:px)?\s+0(?:px)?\s+[1-9]/i.test(part);
+        });
+        if (hasOuterGlow) {
             violations.push({ selector, shadow: shadowVal.trim() });
         }
     }
@@ -259,13 +268,19 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
             const impMatches = css.match(/!important/g);
             nonProtectedImportantCount += impMatches ? impMatches.length : 0;
 
-            // Ratchet 2a: No deprecated --weg-liq-* mirror tokens
+            // Ratchet 2a: No deprecated --weg-liq-* mirror tokens or legacy switch aliases
             const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
             DEPRECATED_WEG_LIQ_RE.lastIndex = 0;
             const dep = DEPRECATED_WEG_LIQ_RE.exec(stripped);
             if (dep) {
                 const line = stripped.slice(0, dep.index).split('\n').length;
                 errors.push(`[no-deprecated-weg-liq] ${rel}:${line} reintroduces deprecated mirror token ${dep[0]}`);
+            }
+            DEPRECATED_SWITCH_ALIAS_RE.lastIndex = 0;
+            const swDep = DEPRECATED_SWITCH_ALIAS_RE.exec(stripped);
+            if (swDep) {
+                const line = stripped.slice(0, swDep.index).split('\n').length;
+                errors.push(`[no-deprecated-switch-alias] ${rel}:${line} reintroduces deprecated switch alias ${swDep[0]}`);
             }
 
             // Ratchet 2b: No colored outer-glow box-shadow on switches

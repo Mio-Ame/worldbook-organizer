@@ -33,7 +33,7 @@ export function renderTogglePresetsPage({ presets, greetings, chatHint, profile,
                 const states = Object.values(preset.states);
                 return `<div class="weg-preset-row"><div class="weg-preset-row-name"><strong>${esc(preset.name)}</strong><span>开启 ${states.filter((disabled) => !disabled).length} 条 · 关闭 ${states.filter(Boolean).length} 条</span></div>
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-preset-action="apply" data-preset-id="${esc(preset.id)}" ${!ready || busy ? 'disabled' : ''}>切换</button>
-                    <button type="button" class="weg-more-btn" data-weg-preset-action="menu" data-preset-id="${esc(preset.id)}" aria-label="${esc(preset.name)}的操作" aria-expanded="false" ${busy ? 'disabled' : ''}>···</button></div>`;
+                    <button type="button" class="weg-more-btn" data-weg-preset-action="menu" data-preset-id="${esc(preset.id)}" aria-label="${esc(preset.name)}的操作" aria-expanded="false" ${busy ? 'disabled' : ''}><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button></div>`;
             }).join('') || '<p class="weg-preset-empty">尚未保存方案</p>'}</div>
         </section>
         ${backup ? `<section class="weg-preset-card" aria-label="操作前备份"><h3>操作前备份</h3><p>保存于 ${esc(new Date(backup.createdAt).toLocaleString())}，反复开关不会覆盖。</p>

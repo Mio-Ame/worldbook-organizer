@@ -218,6 +218,13 @@ function syncSettingControlsInPlace(container, settings) {
             if (custom) { custom.hidden = false; custom.value = asText; }
         }
     });
+    const pillShapeRow = container.querySelector('[data-pill-shape-row]');
+    if (pillShapeRow) {
+        pillShapeRow.hidden = (settings.dropdownGroupFilterMode || 'inline') !== 'inline';
+    }
+    if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.dataset.wboPillShape = settings.dropdownPillShape === 'pill' ? 'pill' : 'square';
+    }
     const nativeOptions = container.querySelector('[data-entry-native-options]');
     if (nativeOptions) nativeOptions.hidden = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
     const nativeButton = container.querySelector('input[data-entry-native-button]');
@@ -348,6 +355,16 @@ function bindSettingControlListeners(container) {
                 settings[key] = val;
                 if (key === 'nativeCharTogglePosition') {
                     settings.showNativeCharToggleBtn = val !== 'hidden';
+                }
+                if (key === 'dropdownGroupFilterMode') {
+                    const pillRow = container.querySelector('[data-pill-shape-row]');
+                    if (pillRow) {
+                        pillRow.hidden = val !== 'inline';
+                        if (!pillRow.hidden) syncSegmentedTracks(pillRow);
+                    }
+                }
+                if (key === 'dropdownPillShape' && typeof document !== 'undefined' && document.documentElement) {
+                    document.documentElement.dataset.wboPillShape = val === 'pill' ? 'pill' : 'square';
                 }
                 group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
                     const active = item === btn;
@@ -640,6 +657,13 @@ function openSettingsModal() {
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="inline" aria-pressed="false" title="在打开的下拉框内顶部显示分组胶囊栏">框内胶囊栏</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="external" aria-pressed="false" title="在下拉框外侧先选定分组，大幅降低超大书库打开耗时">外置前置分组</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="drilldown" aria-pressed="false" title="先选分组目录再进入组内世界书，兼顾清爽与超大书库流畅">${DRILLDOWN_FILTER_MODE_LABEL}</button>
+                        </div>
+                    </div>
+                    <div class="wbo-setting-stack-row" data-pill-shape-row>
+                        <span>胶囊外观</span>
+                        <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="胶囊外观" data-setting-seg="dropdownPillShape">
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="square" aria-pressed="false" title="默认方角胶囊（6px 圆角）">方角</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="pill" aria-pressed="false" title="全圆角胶囊（999px 圆角）">圆角胶囊</button>
                         </div>
                     </div>
                     <div class="wbo-setting-stack-row">

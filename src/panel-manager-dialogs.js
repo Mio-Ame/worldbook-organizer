@@ -825,8 +825,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             `
             <div class="wbo-move-list">${listHtml}</div>
             <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" id="wbo-batch-new-group">新建分组并移入</button>
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+                <button type="button" class="wbo-btn" id="wbo-batch-new-group">新建分组并移入</button>
             </div>
         `,
             { small: true, autoHeight: true },
@@ -1271,8 +1271,8 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 ${pickSectionHtml}
             </div>
             <div class="wbo-modal-footer wbo-pinned-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-group-btn">${isEdit ? '保存' : '创建'}</button>
                 <button type="button" class="wbo-btn" id="wbo-cancel-btn">取消</button>
+                <button type="button" class="wbo-btn wbo-btn-primary" id="wbo-save-group-btn">${isEdit ? '保存' : '创建'}</button>
             </div>
         `,
             {

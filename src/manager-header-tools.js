@@ -170,6 +170,24 @@ export function bindManagerHeaderMenu(modal) {
         const target = event.target;
         if (trigger === target || trigger.contains(target) || menu === target || menu.contains(target)) return;
         close();
+        // R21-11: Prevent outside pointerdown dismiss from clicking through to underlying manager rows.
+        if (event.pointerType === 'touch' || event.pointerType === 'pen' || portalled) {
+            let cleared = false;
+            const blockClick = (ev) => {
+                if (cleared) return;
+                cleared = true;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation?.();
+                document.removeEventListener('click', blockClick, true);
+            };
+            document.addEventListener('click', blockClick, true);
+            globalThis.setTimeout(() => {
+                if (cleared) return;
+                cleared = true;
+                document.removeEventListener('click', blockClick, true);
+            }, 350);
+        }
     };
     const onEscape = (event) => {
         if (event.key !== 'Escape' || event.isComposing || menu.hidden) return;

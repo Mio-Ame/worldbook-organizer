@@ -107,7 +107,7 @@
 .wbo-es-overlay .wbo-es-book-head {
     position: sticky;
     top: 0;
-    z-index: 3;
+    z-index: var(--wbo-z-sticky, 10);
     isolation: isolate;
     flex-wrap: nowrap;
     align-items: center;

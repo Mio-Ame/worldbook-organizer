@@ -440,7 +440,7 @@ test('C1/C2/C3/C4 structural invariants & 4-file version parity hold across all 
     assert.match(stitchCss, /\.wbo-diff-tok-del\s*\{[^}]*padding:\s*0;/);
     assert.match(stitchCss, /\.wbo-diff-tok-add\s*\{[^}]*padding:\s*0;/);
     assert.match(stitchCss, /\.wbo-stitch-rules-popover\s*\{[^}]*z-index:\s*45;/);
-    assert.match(stitchCss, /\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*10210;/);
+    assert.match(stitchCss, /\.wbo-stitch-fav-picker\s*\{[^}]*z-index:\s*(?:10210|calc\(var\(--wbo-z-portal,\s*10200\)\s*\+\s*10\));/);
     assert.match(stitchCss, /\.wbo-diffview-lines\s*\{/);
     assert.match(stitchCss, /\.wbo-stitch-ie-content-label\s*\{/);
     for (const dead of [
