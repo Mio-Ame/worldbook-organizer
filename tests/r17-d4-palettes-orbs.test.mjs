@@ -9,8 +9,8 @@ import { renderGroupColorPickerHtml } from '../src/panel-manager-dialogs.js';
 const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
 test('R17 D-4: 3 new 4-char palettes exist in both liquid & classic modes with light/dark CSS tokens', () => {
-    const newIds = ['warm-ink', 'warm-blue', 'porcelain-blue'];
-    const newLabels = ['暖纸墨韵', '暖纸雾蓝', '瓷白雾蓝'];
+    const newIds = ['warm-ink', 'honey', 'sunset'];
+    const newLabels = ['暖纸墨韵', '蜜柚暖黄', '暖杏落日'];
 
     assert.equal(LIQUID_PALETTES.length, 10);
     assert.ok(LIQUID_PALETTES.every((p) => [...p.label].length === 4));
@@ -33,6 +33,13 @@ test('R17 D-4: 3 new 4-char palettes exist in both liquid & classic modes with l
         assert.match(egLiquidCss, new RegExp(`\\.weg-theme-light\\[data-wbo-liquid-palette="${id}"\\]`));
         assert.match(egLiquidCss, new RegExp(`:not\\(\\.weg-theme-light\\)\\[data-wbo-liquid-palette="${id}"\\]`));
     }
+    // R19-P1: legacy mist-blue IDs silently migrate to glacier (liquid) / mist-blue (classic)
+    assert.equal(resolveLiquidPalette('warm-blue'), 'glacier');
+    assert.equal(resolveLiquidPalette('porcelain-blue'), 'glacier');
+    assert.equal(normalizeSettings({ liquidPalette: 'warm-blue' }).liquidPalette, 'glacier');
+    assert.equal(normalizeSettings({ liquidPalette: 'porcelain-blue' }).liquidPalette, 'glacier');
+    assert.equal(normalizeSettings({ themePalette: 'warm-blue' }).themePalette, 'mist-blue');
+    assert.equal(normalizeSettings({ themePalette: 'porcelain-blue' }).themePalette, 'mist-blue');
 });
 
 test('R17 D-4: custom orb, host orb, and group color picker are unified as circular orbs without bare hex input', () => {

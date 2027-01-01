@@ -47,7 +47,7 @@ try {
             await page.waitForFunction(()=>[...document.querySelectorAll('[data-wbo-liquid-sheet]')].length===2 && [...document.querySelectorAll('[data-wbo-liquid-sheet]')].every(l=>l.sheet));
             const palettes = await page.locator('[data-liquid-palette]:visible').evaluateAll(nodes =>
                 nodes.map(node => node.dataset.liquidPalette).sort());
-            assert.deepEqual(palettes, ['custom', 'frost', 'glacier', 'host', 'paper', 'porcelain-blue', 'sage', 'sakura', 'warm-blue', 'warm-ink']);
+            assert.deepEqual(palettes, ['custom', 'frost', 'glacier', 'honey', 'host', 'paper', 'sage', 'sakura', 'sunset', 'warm-ink']);
             assert.equal(await page.locator('[data-theme-palette]:visible').count(),0);
             await page.locator('[data-liquid-palette="frost"]').click();
             await page.evaluate(async()=>{await(await import('/src/workbench-styles.js')).loadWorkbenchStyles();});

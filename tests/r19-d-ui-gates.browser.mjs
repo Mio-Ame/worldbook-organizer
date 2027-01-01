@@ -96,7 +96,16 @@ async function launchChromiumCdp() {
         try { proc.kill('SIGTERM'); } catch {}
     }
 
-    return { setContent, evalFn, close };
+    async function setViewport(width, height = 900) {
+        await send('Emulation.setDeviceMetricsOverride', {
+            width,
+            height,
+            deviceScaleFactor: 1,
+            mobile: width <= 640,
+        });
+    }
+
+    return { setContent, evalFn, setViewport, close };
 }
 
 function stripComments(css) {
@@ -151,7 +160,7 @@ const allStyleTags = sheets
 const cdp = await launchChromiumCdp();
 
 try {
-    await cdp.setContent(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">${allStyleTags}</head><body></body></html>`);
+    await cdp.setContent(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${allStyleTags}</head><body></body></html>`);
 
     // =========================================================================
     // GATE 1: All 6 pages/modals .wbo-switch-input (Classic + Liquid, Light + Dark)
@@ -589,7 +598,193 @@ try {
         }
     }
     console.log('[Gate 6] PASS (badges inline-flex centered <= 1px, .wbo-badge-text ellipsis active, 6 CSS :hover AST verified)');
-    console.log('[R19 Track D Browser Gates] ALL 5 GATES (Gate 1/2/3/4/6) PASS');
+    // =========================================================================
+    // GATE 7 (R19-P1): Lightweight context divider, rescue 390px layout & zero-toast,
+    //                  12-row 3-col Grid switch alignment, symmetrical 5+5 / 10 palette grid
+    // =========================================================================
+    // 7a. Lightweight drilldown context section (gap <= 4px, transparent bg, 1px hairline)
+    await cdp.setViewport(390, 844);
+    const gate7a = await cdp.evalFn(() => {
+        document.body.innerHTML = `
+            <div class="wbo-mp-popover" style="display:flex; width:360px; position:static;">
+                <div class="wbo-mp-list" style="max-height:400px;">
+                    <div class="wbo-dd-context-section" id="ctx-sec">
+                        <div class="wbo-mp-sec">
+                            <div class="wbo-mp-sec-head"><span>当前角色</span></div>
+                            <div class="wbo-mp-sec-body">
+                                <button type="button" class="wbo-mp-row" id="ctx-row">
+                                    <span class="wbo-mp-row-main"><span class="wbo-mp-row-name">当前角色世界书</span></span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="wbo-dd-dir-list" id="dir-list">
+                        <button type="button" class="wbo-dd-dir-row" id="dir-row">
+                            <span class="wbo-dd-dir-label">默认分组</span>
+                            <span class="wbo-dd-dir-count">12</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+        const ctxSec = document.getElementById('ctx-sec');
+        const ctxRow = document.getElementById('ctx-row');
+        const dirRow = document.getElementById('dir-row');
+        const cs = getComputedStyle(ctxSec);
+        const ctxRect = ctxRow.getBoundingClientRect();
+        const dirRect = dirRow.getBoundingClientRect();
+        return {
+            bg: cs.backgroundColor,
+            borderBottomWidth: cs.borderBottomWidth,
+            gap: dirRect.top - ctxRect.bottom,
+        };
+    });
+    assert.equal(gate7a.bg, 'rgba(0, 0, 0, 0)', `[Gate 7a] context section bg must be transparent, got ${gate7a.bg}`);
+    assert.equal(gate7a.borderBottomWidth, '1px', `[Gate 7a] context section must have 1px hairline divider, got ${gate7a.borderBottomWidth}`);
+    assert.ok(gate7a.gap >= 0 && gate7a.gap <= 4.5, `[Gate 7a] context-to-dir gap must be <= 4px, got ${gate7a.gap.toFixed(2)}px`);
+
+    // 7b. Rescue cards at 390px: single column, single-line titles, right-aligned pills, zero button truncation, no bottom hole, zero Toast
+    const gate7b = await cdp.evalFn(({ rescueHtml }) => {
+        document.body.innerHTML = `
+            <div class="wbo-modal wbo-ui-liquid wbo-theme-dark" style="width:374px; max-width:374px; padding:0;">
+                <div class="wbo-settings-tab-pane" style="padding:10px;">
+                    ${rescueHtml}
+                </div>
+            </div>
+        `;
+        const items = [...document.querySelectorAll('.wbo-rescue-item')];
+        const lefts = items.map((el) => Math.round(el.getBoundingClientRect().left));
+        const titles = [...document.querySelectorAll('.wbo-rescue-title')].map((el) => ({
+            text: el.textContent.trim(),
+            height: el.getBoundingClientRect().height,
+        }));
+        const recs = [...document.querySelectorAll('.wbo-rescue-state')].map((el) => el.getBoundingClientRect().right);
+        const segBtns = [...document.querySelectorAll('.wbo-rescue-seg-btn')].map((el) => ({
+            text: el.textContent.trim(),
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+        }));
+        const segHeights = items.filter((el) => el.querySelector('.wbo-rescue-seg')).map((el) => el.getBoundingClientRect().height);
+        const swHeights = items.filter((el) => !el.querySelector('.wbo-rescue-seg')).map((el) => el.getBoundingClientRect().height);
+        return {
+            itemCount: items.length,
+            uniqueLefts: [...new Set(lefts)],
+            titles,
+            recRightSpread: Math.max(...recs) - Math.min(...recs),
+            segBtns,
+            maxSwH: Math.max(...swHeights),
+            minSegH: Math.min(...segHeights),
+        };
+    }, { rescueHtml });
+    assert.equal(gate7b.itemCount, 6, '[Gate 7b] 6 rescue items');
+    assert.equal(gate7b.uniqueLefts.length, 1, `[Gate 7b] 390px rescue grid must be single-column, lefts=${JSON.stringify(gate7b.uniqueLefts)}`);
+    for (const t of gate7b.titles) {
+        assert.ok(t.height <= 24, `[Gate 7b] title "${t.text}" must stay single-line, got height=${t.height}px`);
+    }
+    assert.ok(gate7b.recRightSpread <= 1.0, `[Gate 7b] 推荐 pills right alignment spread=${gate7b.recRightSpread.toFixed(2)}px > 1px`);
+    assert.equal(gate7b.segBtns.length, 9, '[Gate 7b] 3x3 segmented buttons');
+    for (const b of gate7b.segBtns) {
+        assert.ok(b.scrollWidth <= b.clientWidth + 1, `[Gate 7b] button "${b.text}" truncated: scrollWidth=${b.scrollWidth} > clientWidth=${b.clientWidth}`);
+    }
+    assert.ok(gate7b.maxSwH < gate7b.minSegH, `[Gate 7b] switch cards (${gate7b.maxSwH}px) must not stretch to seg card height (${gate7b.minSegH}px)`);
+    // Verify rescue handlers emit zero Toast
+    const rescueHandlerSection = settingsSrc.slice(settingsSrc.indexOf("pane.querySelectorAll('[data-rescue-toggle]')"), settingsSrc.indexOf("pane.querySelectorAll('[data-rescue-seg]')") + 1800);
+    assert.ok(!rescueHandlerSection.includes('showToast('), '[Gate 7b] rescue toggle/seg handlers must not call showToast');
+
+    // 7c. Worldbook row actions fixed 3-col Grid: 12 switches X-aligned <= 1px, click 外露 -> 已外露 keeps switch X unchanged
+    const gate7c = await cdp.evalFn(() => {
+        const rows = [
+            ['全局开关', true], ['打开编辑器', true], ['绑定到角色', true], ['移到分组', true],
+            ['重命名', true], ['备注', true], ['条目分组', true], ['导出为 JSON', true],
+            ['复制世界书', true], ['查重', true], ['缝合', true], ['删除世界书', false],
+        ];
+        document.body.innerHTML = `
+            <div class="wbo-modal wbo-ui-liquid wbo-theme-dark" style="width:374px; max-width:374px;">
+                <div class="wbo-more-actions-cfg">
+                    <div class="wbo-more-action-head">
+                        <span>操作项</span><span>「…」菜单</span><span>行内直出</span>
+                    </div>
+                    ${rows.map(([label, pinnable], idx) => `
+                        <div class="wbo-more-action-row" data-row-idx="${idx}">
+                            <span class="wbo-more-action-label">${label}</span>
+                            <label class="wbo-more-action-switch"><input type="checkbox" class="wbo-switch-input" checked></label>
+                            ${pinnable
+                                ? `<button type="button" class="wbo-more-action-pin-btn" data-pin-idx="${idx}">外露</button>`
+                                : `<span class="wbo-more-action-pin-empty">—</span>`
+                            }
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+        const getSwitchCenters = () => [...document.querySelectorAll('.wbo-more-action-row .wbo-switch-input')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return r.left + r.width / 2;
+        });
+        const centersBefore = getSwitchCenters();
+        const pin0 = document.querySelector('[data-pin-idx="0"]');
+        const pinWBefore = pin0.getBoundingClientRect().width;
+        pin0.classList.add('is-pinned');
+        pin0.textContent = '已外露';
+        const pinWAfter = pin0.getBoundingClientRect().width;
+        const centersAfter = getSwitchCenters();
+        return {
+            count: centersBefore.length,
+            spreadBefore: Math.max(...centersBefore) - Math.min(...centersBefore),
+            spreadAfter: Math.max(...centersAfter) - Math.min(...centersAfter),
+            row0DeltaX: Math.abs(centersAfter[0] - centersBefore[0]),
+            pinWBefore,
+            pinWAfter,
+        };
+    });
+    assert.equal(gate7c.count, 12, '[Gate 7c] 12 worldbook row action switches');
+    assert.ok(gate7c.spreadBefore <= 1.0, `[Gate 7c] 12-row switch center X spread before click=${gate7c.spreadBefore.toFixed(2)}px > 1px`);
+    assert.ok(gate7c.spreadAfter <= 1.0, `[Gate 7c] 12-row switch center X spread after click=${gate7c.spreadAfter.toFixed(2)}px > 1px`);
+    assert.ok(gate7c.row0DeltaX <= 0.5, `[Gate 7c] clicking 外露->已外露 shifted switch X by ${gate7c.row0DeltaX.toFixed(2)}px`);
+    assert.ok(Math.abs(gate7c.pinWBefore - gate7c.pinWAfter) <= 0.5, `[Gate 7c] pin button width jitter: ${gate7c.pinWBefore} -> ${gate7c.pinWAfter}`);
+
+    // 7d. Symmetrical palette grids: 5+5 at 390px and 10 single-row at 720px (Liquid), 2x5 / 5x2 (Classic)
+    const measureOrbRows = async (vw) => {
+        await cdp.setViewport(vw, 900);
+        return cdp.evalFn(() => {
+            document.body.innerHTML = `
+                <div class="wbo-modal wbo-ui-liquid wbo-theme-dark" style="width:100%;">
+                    <div class="wbo-palette-grid is-liquid-orbs" id="liq-grid">
+                        ${Array.from({ length: 10 }, (_, i) => `<button type="button" class="wbo-liquid-orb-btn"><span class="wbo-palette-orb-circle"></span><span class="wbo-palette-orb-name">色${i}</span></button>`).join('')}
+                    </div>
+                </div>
+                <div class="wbo-modal wbo-theme-dark" style="width:100%;">
+                    <div class="wbo-palette-grid" id="cls-grid">
+                        ${Array.from({ length: 10 }, (_, i) => `<button type="button" class="wbo-palette-chip">色${i}</button>`).join('')}
+                    </div>
+                </div>
+            `;
+            const groupByRow = (sel) => {
+                const counts = new Map();
+                for (const el of document.querySelectorAll(sel)) {
+                    const top = Math.round(el.getBoundingClientRect().top / 4) * 4;
+                    counts.set(top, (counts.get(top) || 0) + 1);
+                }
+                return [...counts.values()];
+            };
+            return {
+                liqDisplay: getComputedStyle(document.getElementById('liq-grid')).display,
+                liqRows: groupByRow('#liq-grid .wbo-liquid-orb-btn'),
+                clsRows: groupByRow('#cls-grid .wbo-palette-chip'),
+            };
+        });
+    };
+    const pal390 = await measureOrbRows(390);
+    assert.equal(pal390.liqDisplay, 'grid', '[Gate 7d] liquid orb grid must use display:grid');
+    assert.deepEqual(pal390.liqRows, [5, 5], `[Gate 7d] 390px liquid orbs must be 5+5, got ${JSON.stringify(pal390.liqRows)}`);
+    assert.deepEqual(pal390.clsRows, [2, 2, 2, 2, 2], `[Gate 7d] 390px classic chips must be 2x5, got ${JSON.stringify(pal390.clsRows)}`);
+
+    const pal720 = await measureOrbRows(720);
+    assert.deepEqual(pal720.liqRows, [10], `[Gate 7d] 720px liquid orbs must be single row of 10, got ${JSON.stringify(pal720.liqRows)}`);
+    assert.deepEqual(pal720.clsRows, [5, 5], `[Gate 7d] 720px classic chips must be 5+5, got ${JSON.stringify(pal720.clsRows)}`);
+
+    console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid)');
+    console.log('[R19 Track D Browser Gates] ALL 6 GATES (Gate 1/2/3/4/6/7) PASS');
 } finally {
     await cdp.close();
 }

@@ -9,7 +9,7 @@ import { createGroupId } from './bindings.js';
 import { SPECIAL_GROUPS, charaFileName, compareZhCn, isPotentiallySensitiveTitle } from './primitives.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS, normalizeManagerHeaderTools } from '../manager-header-tools.js';
 import { normalizeSuffixOptionsFromSettings } from './worldbook-name.js';
-import { DEFAULT_LIQUID_BLUR, DEFAULT_LIQUID_CUSTOM_ACCENT, DEFAULT_LIQUID_OPACITY, DEFAULT_LIQUID_PRESET, DEFAULT_PANEL_CORNER_STYLE, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPreset } from '../liquid-palettes.js';
+import { DEFAULT_LIQUID_BLUR, DEFAULT_LIQUID_CUSTOM_ACCENT, DEFAULT_LIQUID_OPACITY, DEFAULT_LIQUID_PRESET, DEFAULT_PANEL_CORNER_STYLE, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, LEGACY_CLASSIC_PALETTE_MAP, LEGACY_LIQUID_PALETTE_MAP, resolveLiquidPreset } from '../liquid-palettes.js';
 
 export const MODULE_NAME = 'worldbook_organizer';
 
@@ -169,7 +169,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showCharBooks: false,
     charBookTitleMode: 'char_with_sub', // 'char_with_sub' | 'char_only' | 'original'
     aliasTitleMode: 'alias_with_sub',   // 'alias_with_sub' | 'alias_only'
-    themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'warm-ink' | 'warm-blue' | 'porcelain-blue' | 'host'
+    themePalette: 'classic',            // 'classic' | 'ink' | 'warm' | 'sakura' | 'mist-blue' | 'sage-green' | 'warm-ink' | 'honey' | 'sunset' | 'host'
     liquidPalette: 'paper',           // Independent glass material palette
     liquidCustomAccent: DEFAULT_LIQUID_CUSTOM_ACCENT,
     liquidPreset: DEFAULT_LIQUID_PRESET, // 'liquid' | 'frosted' | 'minimal'
@@ -404,10 +404,16 @@ export function normalizeSettings(raw) {
     if (!['alias_with_sub', 'alias_only'].includes(merged.aliasTitleMode)) {
         merged.aliasTitleMode = DEFAULT_SETTINGS.aliasTitleMode;
     }
-    if (!['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host'].includes(merged.themePalette)) {
+    if (LEGACY_CLASSIC_PALETTE_MAP[merged.themePalette]) {
+        merged.themePalette = LEGACY_CLASSIC_PALETTE_MAP[merged.themePalette];
+    }
+    if (!['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'warm-ink', 'honey', 'sunset', 'host'].includes(merged.themePalette)) {
         merged.themePalette = DEFAULT_SETTINGS.themePalette;
     }
-    if (!['paper', 'frost', 'glacier', 'sage', 'sakura', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host', 'custom'].includes(merged.liquidPalette)) {
+    if (LEGACY_LIQUID_PALETTE_MAP[merged.liquidPalette]) {
+        merged.liquidPalette = LEGACY_LIQUID_PALETTE_MAP[merged.liquidPalette];
+    }
+    if (!['paper', 'frost', 'glacier', 'sage', 'sakura', 'warm-ink', 'honey', 'sunset', 'host', 'custom'].includes(merged.liquidPalette)) {
         merged.liquidPalette = DEFAULT_SETTINGS.liquidPalette;
     }
     merged.liquidCustomAccent = normalizeLiquidCustomAccent(merged.liquidCustomAccent);

@@ -1219,9 +1219,14 @@
 
 /* Settings modal palettes & mode selectors */
 .wbo-palette-grid {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
+}
+@media (min-width: 640px) {
+    .wbo-palette-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
 }
 
 .wbo-palette-chip {

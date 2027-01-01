@@ -769,8 +769,8 @@ test('Task 5 (#8): liquid custom/host orbs are equal-size circles and R17 D-4 ex
     assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\.is-active/);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.id),
-        ['paper', 'glacier', 'frost', 'sage', 'sakura', 'warm-ink', 'warm-blue', 'porcelain-blue', 'custom', 'host']
+        ['paper', 'glacier', 'frost', 'sage', 'honey', 'sunset', 'sakura', 'warm-ink', 'custom', 'host']
     );
-    assert.match(coreSettingsJs, /\['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host'\]\.includes\(merged\.themePalette\)/);
-    assert.match(coreSettingsJs, /\['paper', 'frost', 'glacier', 'sage', 'sakura', 'warm-ink', 'warm-blue', 'porcelain-blue', 'host', 'custom'\]\.includes\(merged\.liquidPalette\)/);
+    assert.match(coreSettingsJs, /\['classic', 'ink', 'warm', 'sakura', 'mist-blue', 'sage-green', 'warm-ink', 'honey', 'sunset', 'host'\]\.includes\(merged\.themePalette\)/);
+    assert.match(coreSettingsJs, /\['paper', 'frost', 'glacier', 'sage', 'sakura', 'warm-ink', 'honey', 'sunset', 'host', 'custom'\]\.includes\(merged\.liquidPalette\)/);
 });

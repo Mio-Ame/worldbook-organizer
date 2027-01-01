@@ -42,10 +42,20 @@ export const LIQUID_CUSTOM_ACCENT_PRESETS = Object.freeze([
     '#5c6b7e',
 ]);
 
+export const LEGACY_CLASSIC_PALETTE_MAP = Object.freeze({
+    'warm-blue': 'mist-blue',
+    'porcelain-blue': 'mist-blue',
+});
+
+export const LEGACY_LIQUID_PALETTE_MAP = Object.freeze({
+    'warm-blue': 'glacier',
+    'porcelain-blue': 'glacier',
+});
+
 export const EXTRA_CLASSIC_PALETTES = Object.freeze([
     { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', darkBg: '#171614', accent: '#1f1e1c' },
-    { id: 'warm-blue', label: '暖纸雾蓝', lightBg: '#f6f4ef', darkBg: '#171614', accent: '#4a78a8' },
-    { id: 'porcelain-blue', label: '瓷白雾蓝', lightBg: '#f4f5f7', darkBg: '#14171c', accent: '#4a78a8' },
+    { id: 'honey', label: '蜜柚暖黄', lightBg: '#faf7ef', darkBg: '#181611', accent: '#9a6d16' },
+    { id: 'sunset', label: '暖杏落日', lightBg: '#fbf5ef', darkBg: '#191412', accent: '#b85628' },
 ]);
 
 export const LIQUID_PALETTES = Object.freeze([
@@ -53,16 +63,17 @@ export const LIQUID_PALETTES = Object.freeze([
     { id: 'glacier', label: '冰川雾蓝', lightBg: '#eff3f6', accent: '#39759b', darkBg: '#1c4057' },
     { id: 'frost', label: '霜银曜石', lightBg: '#f5f5f5', accent: '#525e6f', darkBg: '#2e3540' },
     { id: 'sage', label: '鼠尾草绿', lightBg: '#eff5f2', accent: '#39775f', darkBg: '#1d4536' },
+    { id: 'honey', label: '蜜柚暖黄', lightBg: '#f9f2dc', accent: '#c9932c', darkBg: '#6e4c0e' },
+    { id: 'sunset', label: '暖杏落日', lightBg: '#fae9dc', accent: '#d16a38', darkBg: '#7a3314' },
     { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#cc6b90', darkBg: '#7a3150' },
     { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', accent: '#1f1e1c', darkBg: '#23211e' },
-    { id: 'warm-blue', label: '暖纸雾蓝', lightBg: '#f6f4ef', accent: '#4a78a8', darkBg: '#23211e' },
-    { id: 'porcelain-blue', label: '瓷白雾蓝', lightBg: '#f4f5f7', accent: '#4a78a8', darkBg: '#20252e' },
     { id: 'custom', label: '自定义色', lightBg: '#eff2f6', accent: DEFAULT_LIQUID_CUSTOM_ACCENT, darkBg: '#2b4766' },
     { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', accent: '#65778a', darkBg: '#394654' },
 ]);
 
 export function resolveLiquidPalette(value) {
-    return LIQUID_PALETTES.some((p) => p.id === value) ? value : 'paper';
+    const mapped = LEGACY_LIQUID_PALETTE_MAP[value] || value;
+    return LIQUID_PALETTES.some((p) => p.id === mapped) ? mapped : 'paper';
 }
 
 /**

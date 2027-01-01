@@ -689,7 +689,7 @@ function openSettingsModal() {
                                 <span class="wbo-rescue-title">分组筛选方式</span>
                                 <span class="wbo-rescue-state">推荐：${DRILLDOWN_FILTER_MODE_LABEL}</span>
                             </span>
-                            <span class="wbo-rescue-desc">书库大、展开卡顿时先选分组再进列表</span>
+                            <span class="wbo-rescue-desc">书库太大、下拉展开卡顿</span>
                             <div class="wbo-rescue-seg" role="group" aria-label="分组筛选方式" data-rescue-seg="dropdownGroupFilterMode">
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="inline" aria-pressed="false">框内</button>
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="external" aria-pressed="false">外置</button>
@@ -701,7 +701,7 @@ function openSettingsModal() {
                                 <span class="wbo-rescue-title">手机端下拉宽度</span>
                                 <span class="wbo-rescue-state">推荐：铺满</span>
                             </span>
-                            <span class="wbo-rescue-desc">手机下拉框太窄或文字裁切时使用</span>
+                            <span class="wbo-rescue-desc">手机下拉太窄、书名被裁切</span>
                             <div class="wbo-rescue-seg" role="group" aria-label="手机端下拉宽度" data-rescue-seg="mobileDropdownWidthMode">
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="full" aria-pressed="false">铺满</button>
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="right" aria-pressed="false">靠右</button>
@@ -713,14 +713,14 @@ function openSettingsModal() {
                                 <span class="wbo-rescue-title">默认隐藏角色卡世界书</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="hide-char-books">
                             </label>
-                            <span class="wbo-rescue-desc">角色书太多、找不到全局书时开启</span>
+                            <span class="wbo-rescue-desc">角色书太多、淹没全局书</span>
                         </div>
                         <div class="wbo-rescue-item" data-rescue-action="char-toggle-topbar">
                             <span class="wbo-rescue-head">
                                 <span class="wbo-rescue-title">角色书显隐按钮位置</span>
                                 <span class="wbo-rescue-state">推荐：顶栏</span>
                             </span>
-                            <span class="wbo-rescue-desc">编辑栏按钮太挤时移到顶栏「快捷」旁</span>
+                            <span class="wbo-rescue-desc">编辑栏按钮拥挤</span>
                             <div class="wbo-rescue-seg" role="group" aria-label="角色书显隐按钮位置" data-rescue-seg="nativeCharTogglePosition">
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="topbar" aria-pressed="false">顶栏</button>
                                 <button type="button" class="wbo-rescue-seg-btn" data-rescue-val="editor" aria-pressed="false">编辑栏</button>
@@ -732,14 +732,14 @@ function openSettingsModal() {
                                 <span class="wbo-rescue-title">记忆下拉框滚动位置</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="remember-scroll">
                             </label>
-                            <span class="wbo-rescue-desc">每次重新打开都滚回顶部时开启</span>
+                            <span class="wbo-rescue-desc">每次重开下拉都跳回顶部</span>
                         </div>
                         <div class="wbo-rescue-item" data-rescue-action="foreign-bar">
                             <label class="wbo-rescue-head wbo-rescue-switch-head">
                                 <span class="wbo-rescue-title">美化框下拉同款分组</span>
                                 <input type="checkbox" class="wbo-switch-input" data-rescue-toggle="foreign-bar">
                             </label>
-                            <span class="wbo-rescue-desc">第三方下拉或美化框不显示分组时开启</span>
+                            <span class="wbo-rescue-desc">美化主题或第三方下拉不显示分组</span>
                         </div>
                     </div>
                 </div>
@@ -875,8 +875,13 @@ function openSettingsModal() {
                 <div class="wbo-card">
                     <div class="wbo-ai-section-head"><span>世界书行操作</span></div>
                     <div class="wbo-settings-subsection">
-                        <div class="wbo-settings-subsection-title">「…」更多菜单项显隐与行内固定（行内最多固定 ${MAX_MANAGER_BOOK_SHORTCUTS} 项，至少保留 1 项可见）</div>
+                        <div class="wbo-settings-subsection-title">开启开关在「…」菜单中显示；点亮「外露」直接显示在世界书行右侧，不收进「…」（最多 ${MAX_MANAGER_BOOK_SHORTCUTS} 项）。</div>
                         <div class="wbo-more-action-list">
+                            <div class="wbo-more-action-head" aria-hidden="true">
+                                <span>操作项</span>
+                                <span>「…」菜单</span>
+                                <span>行内直出</span>
+                            </div>
                             ${BOOK_MORE_ACTIONS.map((act) => {
                                 const hiddenArr = Array.isArray(cur.hiddenBookMoreActions) ? cur.hiddenBookMoreActions : [];
                                 const isHidden = hiddenArr.includes(act.id);
@@ -884,12 +889,15 @@ function openSettingsModal() {
                                     ? cur.managerBookShortcuts
                                     : (cur.managerBookShortcut ? [cur.managerBookShortcut] : []);
                                 const isPinned = pinnedArr.includes(act.id);
+                                const inputId = `wbo-more-vis-${esc(act.id)}`;
                                 return `<div class="wbo-more-action-row${isHidden ? ' is-hidden-action' : ''}" data-more-action-row="${esc(act.id)}">
-                                    <label class="wbo-check-line wbo-switch-line">
-                                        <input type="checkbox" class="wbo-switch-input" data-book-more-visible="${esc(act.id)}"${isHidden ? '' : ' checked'}>
-                                        <span>${esc(act.label)}</span>
-                                    </label>
-                                    ${act.pinnable ? `<button type="button" class="wbo-more-pin-btn${isPinned ? ' is-pinned' : ''}" data-book-row-pin="${esc(act.id)}" aria-pressed="${isPinned ? 'true' : 'false'}" title="固定到世界书行内快捷按钮">${wboIcon('pin', 12)}<span>${isPinned ? '已固定' : '固定到行'}</span></button>` : ''}
+                                    <label class="wbo-more-action-label" for="${inputId}">${esc(act.label)}</label>
+                                    <span class="wbo-more-action-switch-cell">
+                                        <input id="${inputId}" type="checkbox" class="wbo-switch-input" data-book-more-visible="${esc(act.id)}"${isHidden ? '' : ' checked'} aria-label="${esc(act.label)} 在「…」菜单中显示">
+                                    </span>
+                                    ${act.pinnable
+                                        ? `<button type="button" class="wbo-more-pin-btn${isPinned ? ' is-pinned' : ''}" data-book-row-pin="${esc(act.id)}" aria-pressed="${isPinned ? 'true' : 'false'}" title="直接显示在世界书行右侧">${wboIcon('pin', 12)}<span>${isPinned ? '已外露' : '外露'}</span></button>`
+                                        : '<span class="wbo-more-pin-placeholder" aria-hidden="true">—</span>'}
                                 </div>`;
                             }).join('')}
                         </div>
@@ -1591,21 +1599,16 @@ function openSettingsModal() {
                     if (!(input instanceof HTMLInputElement) || !_callbacks) return;
                     const act = input.getAttribute('data-rescue-toggle');
                     const cur = _callbacks.getState().settings;
-                    let toastMsg = '';
                     if (act === 'hide-char-books') {
                         writeGroupVisibility(cur, { type: 'shared-character', scope: 'global', excluded: input.checked });
                         modal.dispatchEvent(new CustomEvent('wbo:sync-exclude-chips', { bubbles: true }));
-                        toastMsg = `${input.checked ? '已开启' : '已关闭'}「默认隐藏角色卡世界书」`;
                     } else if (act === 'remember-scroll') {
                         cur.rememberDropdownScroll = input.checked;
-                        toastMsg = `${input.checked ? '已开启' : '已关闭'}「记忆下拉框滚动位置」`;
                     } else if (act === 'foreign-bar') {
                         cur.foreignDropdownBar = input.checked;
-                        toastMsg = `${input.checked ? '已开启' : '已关闭'}「美化框下拉同款分组」`;
                     }
                     syncSettingControlsInPlace(modal, cur);
                     syncRescueCard();
-                    if (toastMsg) showToast('success', toastMsg);
                     await _callbacks.onMutation({ save: true, uiOnly: act === 'remember-scroll' });
                 });
             });
@@ -1618,29 +1621,24 @@ function openSettingsModal() {
                         if (!key || !val) return;
                         const cur = _callbacks.getState().settings;
                         let modeOnly = false;
-                        let toastMsg = '';
                         if (key === 'dropdownGroupFilterMode') {
                             if ((cur.dropdownGroupFilterMode || 'inline') === val) return;
                             cur.dropdownGroupFilterMode = val;
                             closeAllOpenWorldDropdowns();
                             clearPendingSearchTimers();
                             modeOnly = true;
-                            toastMsg = `分组筛选方式已切换为「${FILTER_LABELS[val] || val}」`;
                         } else if (key === 'mobileDropdownWidthMode') {
                             if ((cur.mobileDropdownWidthMode || 'full') === val) return;
                             cur.mobileDropdownWidthMode = val;
-                            toastMsg = `手机端下拉宽度已设为「${WIDTH_LABELS[val] || val}」`;
                         } else if (key === 'nativeCharTogglePosition') {
                             const curPos = cur.nativeCharTogglePosition || (cur.showNativeCharToggleBtn === false ? 'hidden' : 'topbar');
                             if (curPos === val) return;
                             cur.nativeCharTogglePosition = val;
                             cur.showNativeCharToggleBtn = val !== 'hidden';
-                            toastMsg = `角色书显隐按钮位置已切换为「${CHAR_POS_LABELS[val] || val}」`;
                         }
                         syncSettingControlsInPlace(modal, cur);
                         syncSegmentedTracks(modal);
                         syncRescueCard();
-                        if (toastMsg) showToast('success', toastMsg);
                         await _callbacks.onMutation({ save: true, modeOnly });
                     });
                 });
@@ -1778,7 +1776,7 @@ function openSettingsModal() {
                     btn.classList.toggle('is-pinned', nextPinned);
                     btn.setAttribute('aria-pressed', nextPinned ? 'true' : 'false');
                     const lbl = btn.querySelector('span');
-                    if (lbl) lbl.textContent = nextPinned ? '已固定' : '固定到行';
+                    if (lbl) lbl.textContent = nextPinned ? '已外露' : '外露';
                     await _callbacks.onMutation({ save: true });
                 });
             });

@@ -177,26 +177,27 @@
     --wbo-fg: #1f1e1c; --wbo-fg-muted: #55524c;
     --wbo-accent: #1f1e1c; --wbo-accent-fg: #f6f4ef;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="warm-blue"] {
-    --wbo-bg: #171614; --wbo-surface: #23211e;
-    --wbo-fg: #f1efea; --wbo-fg-muted: #aba69d;
-    --wbo-accent: #82acd6; --wbo-accent-fg: #10151b;
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="honey"] {
+    --wbo-bg: #181611; --wbo-surface: #252119;
+    --wbo-fg: #f3efe4; --wbo-fg-muted: #b5ab96;
+    --wbo-accent: #dfb456; --wbo-accent-fg: #1b1508;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="warm-blue"] {
-    --wbo-bg: #e8e6e0; --wbo-surface: #f6f4ef;
-    --wbo-fg: #1f1e1c; --wbo-fg-muted: #55524c;
-    --wbo-accent: #4a78a8; --wbo-accent-fg: #faf9f6;
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="honey"] {
+    --wbo-bg: #f1ecdf; --wbo-surface: #faf7ef;
+    --wbo-fg: #262015; --wbo-fg-muted: #645843;
+    --wbo-accent: #9a6d16; --wbo-accent-fg: #fffdf8;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="porcelain-blue"] {
-    --wbo-bg: #14171c; --wbo-surface: #20252e;
-    --wbo-fg: #eef1f6; --wbo-fg-muted: #a1aab8;
-    --wbo-accent: #80acd8; --wbo-accent-fg: #10151b;
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="sunset"] {
+    --wbo-bg: #191412; --wbo-surface: #27201c;
+    --wbo-fg: #f4ece6; --wbo-fg-muted: #b9a79b;
+    --wbo-accent: #e58d5e; --wbo-accent-fg: #1d110a;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="porcelain-blue"] {
-    --wbo-bg: #e6e8ec; --wbo-surface: #f4f5f7;
-    --wbo-fg: #1c2026; --wbo-fg-muted: #5a6270;
-    --wbo-accent: #4a78a8; --wbo-accent-fg: #fafbfd;
+:is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="sunset"] {
+    --wbo-bg: #f2e8df; --wbo-surface: #fbf5ef;
+    --wbo-fg: #281e17; --wbo-fg-muted: #685547;
+    --wbo-accent: #b85628; --wbo-accent-fg: #fffaf6;
 }
+
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="host"] {
     --wbo-bg: #141517; --wbo-surface: #232528;
     --wbo-fg: #eff0f2; --wbo-fg-muted: #acb0b7;
@@ -897,14 +898,14 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     :is(.wbo-stitch-multi-glyph, .wbo-stitch-multi-label) {
     color: inherit !important;
 }
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid {
+.wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid:not(.is-liquid-orbs) {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
 }
-@media (max-width: 319px) {
-    .wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (min-width: 640px) {
+    .wbo-settings-font-surface.wbo-ui-liquid .wbo-palette-grid:not(.is-liquid-orbs) {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
     }
 }
 .wbo-settings-font-surface.wbo-ui-liquid button.wbo-palette-chip {

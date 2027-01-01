@@ -54,7 +54,7 @@ test('R18 polish #5 & #6: 6 settings tabs, mobile flex 1 0 auto, full-width 3-se
     assert.ok(settingsJs.includes('wbo-setting-stack-row'));
     assert.ok(settingsJs.includes('wbo-mode-group wbo-seg-track wbo-seg-full'));
     assert.equal((settingsJs.match(/class="wbo-rescue-item"/g) || []).length, 6);
-    assert.ok(settingsJs.includes("showToast('success', toastMsg)"));
+    assert.ok(!settingsJs.includes("showToast('success', toastMsg)"));
     assert.ok(baseCss.includes('.wbo-rescue-title'));
     assert.ok(baseCss.includes('.wbo-rescue-desc'));
     assert.ok(baseCss.includes('.wbo-rescue-state'));
