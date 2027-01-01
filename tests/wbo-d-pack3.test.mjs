@@ -99,7 +99,7 @@ test('Part 2 (#7 R21-3 & #8 R21-5): topbar hairline divider, emphasis pill exclu
     const listsCss = read('styles/20-manager-lists.css');
 
     // R21-3
-    assert.match(baseCss, /\.wbo-topbar-char-slot:not\(:empty\)\s*\+\s*\.wbo-wi-quick-actions::before\s*\{[^}]*width:\s*1px;[^}]*height:\s*14px;[^}]*background:\s*currentColor;[^}]*opacity:\s*0\.2;/s);
+    assert.match(baseCss, /\.wbo-topbar-char-slot\.has-visible-char-btn\s*\+\s*\.wbo-wi-quick-actions::before\s*\{[^}]*width:\s*1px;[^}]*height:\s*14px;[^}]*background:\s*currentColor;[^}]*opacity:\s*0\.2;/s);
     assert.match(baseCss, /\.wbo-topbar-char-slot\[hidden\]\s*\+\s*\.wbo-wi-quick-actions::before\s*\{[^}]*display:\s*none;/s);
 
     // R21-5

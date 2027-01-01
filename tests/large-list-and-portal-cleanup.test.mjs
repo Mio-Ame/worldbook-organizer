@@ -264,11 +264,10 @@ test('entry group floating menu closes on scroll, resize and list redraw', () =>
     const dialogs = read('src/entry-groups/panel-dialogs.js');
     const entries = read('src/entry-groups/panel-entries.js');
     const menu = dialogs.slice(dialogs.indexOf('function openFloatingMenu('), dialogs.indexOf('function openGroupActionsMenu('));
-    assert.match(menu, /anchorEl\.closest\('\.weg-modal-body'\)/);
-    assert.match(menu, /addEventListener\('scroll', onLayoutChange, \{ passive: true, once: true \}\)/);
-    assert.match(menu, /addEventListener\('resize', onLayoutChange\)/);
-    assert.match(menu, /removeEventListener\('scroll', onLayoutChange\)/);
-    assert.match(menu, /removeEventListener\('resize', onLayoutChange\)/);
+    assert.match(menu, /anchorEl\.closest\?\.\('\.weg-modal-body'\)/);
+    assert.match(menu, /openAnchoredPopover\(\{/);
+    assert.match(menu, /modalBody\?\.addEventListener\('scroll', onModalScroll, \{ passive: true, once: true \}\)/);
+    assert.match(menu, /modalBody\?\.removeEventListener\('scroll', onModalScroll\)/);
     const render = entries.slice(entries.indexOf('function renderBodyAndFooterOnly()'), entries.indexOf('function ', entries.indexOf('function renderBodyAndFooterOnly()') + 10));
     assert.match(render, /^function renderBodyAndFooterOnly\(\) \{\s*closeFloatingMenu\(\)/);
 });

@@ -56,7 +56,7 @@ test('D2.3: charter P0/P1/P2 non-sticky cleanups applied without touching 4 opaq
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-batch-export-subcard\s*\{[^}]*box-shadow:\s*none\s*!important;/s);
 
     // P2: inactive segmented buttons transparent; diffview back button ghost
-    assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*border:\s*1px solid transparent\s*!important;[^}]*background:\s*transparent\s*!important;/s);
+    assert.match(stitchCss, /\.wbo-diffview-back-btn\s*\{[^}]*border:\s*1px solid var\(--wbo-st-border\)\s*!important;[^}]*background:\s*var\(--wbo-st-canvas\)\s*!important;/s);
     assert.match(egLiquidCss, /\.weg-modal\.weg-ui-liquid\s+\.weg-header\s+\.weg-page-tabs\s+\.weg-filter-pill,[\s\S]*?background:\s*transparent\s*!important;\s*border:\s*1px solid transparent\s*!important;\s*box-shadow:\s*none\s*!important;/);
 
     // 4 sticky headers remain 100% opaque

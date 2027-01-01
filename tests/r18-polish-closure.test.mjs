@@ -41,7 +41,7 @@ test('R18 polish #4: topbar char/ext slot sits right-aligned next to quick-actio
     const baseCss = fs.readFileSync('styles/10-base-window.css', 'utf8');
     const quickJs = fs.readFileSync('src/panel-quick-view.js', 'utf8');
     assert.match(baseCss, /\.wbo-topbar-char-slot\s*\{[\s\S]*?margin-left:\s*auto;/);
-    assert.ok(baseCss.includes('.wbo-topbar-char-slot:not(:empty) + .wbo-wi-quick-actions'));
+    assert.ok(baseCss.includes('.wbo-topbar-char-slot.has-visible-char-btn + .wbo-wi-quick-actions'));
     assert.ok(baseCss.includes('.wbo-topbar-char-slot > .wbo-native-char-btn'));
     assert.ok(baseCss.includes('.wbo-topbar-char-slot > .wbo-ext-group-trigger'));
     assert.ok(quickJs.includes("const inTopbar = targetHost.classList?.contains('wbo-topbar-char-slot');"));
