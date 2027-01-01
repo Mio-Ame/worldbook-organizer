@@ -2020,7 +2020,7 @@ function openManagerModal() {
                 break;
             }
             case 'open-favorite-library': {
-                openFavoriteLibraryModal({ stack: true });
+                void openFavoriteLibraryModal({ stack: true });
                 break;
             }
             case 'cycle-char-title-mode': {

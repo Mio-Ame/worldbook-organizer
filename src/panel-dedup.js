@@ -416,7 +416,6 @@ export function openWorldbookDedupModal({
     }).join('');
     const { overlay, modal } = createSubModal(title, `
         <div class="wbo-dedup-pair-picker">
-            <p class="wbo-subtle-tip">该分组包含 ${list.length} 本世界书，请选择要${mode === 'stitch' ? '缝合' : '对比'}的两本：</p>
             <label class="wbo-label">左侧世界书
                 <select class="wbo-select" data-dedup-pick-left>${optionHtml(defaultA)}</select>
             </label>

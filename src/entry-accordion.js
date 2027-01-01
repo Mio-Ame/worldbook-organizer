@@ -2007,7 +2007,7 @@ export function mountEntryAccordion(
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
             pop.querySelector('[data-acc-fav-open-library]')?.addEventListener('click', () => {
                 closeAccFavPopover();
-                openFavoriteLibraryModal({ stack: true });
+                void openFavoriteLibraryModal({ stack: true });
             });
             const accFilterInput = pop.querySelector('[data-acc-fav-new-input]');
             if (accFilterInput) {

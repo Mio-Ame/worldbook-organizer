@@ -389,7 +389,7 @@
 .wbo-dedup-book-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 0;
 }
 
 .wbo-dedup-book-row {
@@ -397,13 +397,24 @@
     align-items: flex-start;
     gap: 8px;
     min-height: 30px;
-    padding: 5px 7px;
-    border-radius: 7px;
-    background: var(--wbo-st-canvas);
-    border: 1px solid var(--wbo-st-border);
+    padding: 6px 4px;
+    border-radius: 0;
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--wbo-liquid-hairline, var(--wbo-st-border, var(--wbo-border)));
     cursor: default;
     margin: 0 !important;
     font-size: 12.5px;
+    transition: background-color 0.14s ease;
+}
+
+.wbo-dedup-book-list > .wbo-dedup-book-row:first-child,
+.wbo-dedup-book-list > .wbo-dedup-book-item:first-child > .wbo-dedup-book-row {
+    border-top: 0;
+}
+
+.wbo-dedup-book-row:hover {
+    background: var(--wbo-surface-hover, color-mix(in srgb, var(--wbo-fg, currentColor) 5%, transparent));
 }
 
 .wbo-dedup-del-hit {

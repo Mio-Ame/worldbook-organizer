@@ -43,7 +43,6 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
 
     const { overlay, modal } = createSubModal('导入归类', `
         <div class="wbo-step-scroll wbo-import-rules">
-            <p class="wbo-subtle-tip">导入时只看世界书文件标题。角色书和已有分组的书会跳过。</p>
             <section class="wbo-card">
                 <div class="wbo-ai-section-head"><span>疑似敏感世界书</span></div>
                 ${intro ? '<p>检测到有疑似敏感的世界书。要按标题把这类书自动归到一个分组吗？</p>' : ''}
@@ -64,13 +63,12 @@ export function openImportRulesModal({ intro = false, stack = false, onResolved 
                     </label>
                     ${scanPending ? '<p class="wbo-subtle-tip">先扫描角色卡，再处理已有世界书。<button type="button" class="wbo-link-btn wbo-import-open-scan-btn" data-import-open-scan>立即扫描</button></p>' : ''}` : ''}
             </section>
-            ${intro ? '<p class="wbo-subtle-tip">之后可在「世界书管理器 → 设置 → 角色与导入」修改。</p>' : `
+            ${intro ? '' : `
                 <section class="wbo-card">
                     <div class="wbo-ai-section-head">
                         <span>自定义标题规则</span>
                         <button type="button" class="wbo-btn" data-import-add-rule>添加规则</button>
                     </div>
-                    <p class="wbo-subtle-tip">按列表顺序匹配，自定义规则优先。</p>
                     <div class="wbo-import-rule-list" data-import-rule-list></div>
                 </section>`}
             <div class="wbo-ai-status" data-import-rule-status role="status" hidden></div>

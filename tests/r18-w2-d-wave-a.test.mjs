@@ -131,14 +131,14 @@ test('R18W2 D-A2: Contracts 1-4, dark custom group tint, binding modal, favorite
     // M-17 favorite picker liquid unlock + Favorite Library modal (Contract 4)
     assert.doesNotMatch(liquidCss, /\.wbo-stitch-fav-picker \*/);
     assert.match(favLibJs, /listFavoriteLibraryEntries/);
-    assert.match(favLibJs, /writeFavoriteEntriesToWorldbook/);
+    assert.match(favLibJs, /openWorldbookStitchModal\(\{\s*leftKind:\s*'favorites',\s*stack:\s*true\s*\}\)/);
     assert.match(accJs, /openFavoriteLibraryModal/);
     assert.match(stitchJs, /openFavoriteLibraryModal/);
     assert.doesNotMatch(stitchJs, /工具 ▾/);
     assert.match(mgrJs, /data-action="open-favorite-library"/);
 
-    // M-19 dark custom group header tint (100% opaque) + hide dark dot
-    assert.match(liquidCss, /:not\(\.wbo-theme-light\) \.wbo-group:not\(\[data-group-id\^="__"\]\) \.wbo-group-header\s*\{[\s\S]*?--wbo-liquid-sticky-tint:\s*12%;/);
+    // M-19 -> Apple Scheme B dark custom group header (100% opaque neutral charcoal, 0% tint) + left 3x14px accent bar + hide dark dot
+    assert.match(liquidCss, /:not\(\.wbo-theme-light\) \.wbo-group:not\(\[data-group-id\^="__"\]\) \.wbo-group-header\s*\{[\s\S]*?--wbo-liquid-sticky-tint:\s*0%;/);
     assert.doesNotMatch(liquidCss, /:not\(\.wbo-theme-light\) \.wbo-group:not\(\[data-group-id\^="__"\]\) \.wbo-group-header \.wbo-group-title-dot/);
     assert.match(baseCss, /\.wbo-modal\[data-wbo-palette="host"\]\.wbo-theme-dark \.wbo-group:not\(\[data-group-id\^="__"\]\) \.wbo-group-header/);
 
@@ -183,8 +183,8 @@ test('R18W2 C×D Integration: Contracts 1-4 align across C-A1/C-A2 providers and
     // Contract 4: favorite library direct named imports & internal-book filter
     assert.match(favStoreJs, /export async function listFavoriteLibraryEntries/);
     assert.match(favStoreJs, /export async function writeFavoriteEntriesToWorldbook/);
-    assert.match(favLibJs, /import \{ listFavoriteLibraryEntries, writeFavoriteEntriesToWorldbook \} from '\.\/favorite-store\.js';/);
-    assert.match(favLibJs, /isInternalPluginWorldbook/);
+    assert.match(favLibJs, /import \{ listFavoriteLibraryEntries \} from '\.\/favorite-store\.js';/);
+    assert.doesNotMatch(favLibJs, /wbo-fav-lib-writebar|data-fav-lib-close|data-fav-lib-status/);
 
     // M-20: native group count inside disclosure hit-zone
     assert.match(nativeJs, /button\.append\(count\);/);

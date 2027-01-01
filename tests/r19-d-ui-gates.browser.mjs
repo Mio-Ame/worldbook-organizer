@@ -147,6 +147,7 @@ const isHoverMedia = (mediaChain) =>
 const sheets = [...new Set([
     ...STYLE_SHEETS,
     'styles/90-stitch-dedup.css',
+    'styles/90b-dedup-workbench.css',
     'styles/91-workbench-contrast.css',
     'styles/95-ui-liquid.css',
     'src/entry-groups/style.css',
@@ -866,7 +867,180 @@ try {
     assert.equal(gate7f.chevDisplay, 'none', `[Gate 7f] overlay child chevron display must be none, got ${gate7f.chevDisplay}`);
 
     console.log('[Gate 7] PASS (R19-P1: context gap <= 4px, rescue 390px single-col/zero-trunc/zero-toast, 12-row 3-col switch delta <= 1px, palette 5+5/10 symmetric grid, mobile trigger 34px zero-bounce, overlay transparent/children hidden)');
-    console.log('[R19 Track D Browser Gates] ALL 6 GATES (Gate 1/2/3/4/6/7) PASS');
+
+    // =========================================================================
+    // GATE 8: Touch/iOS 98% opaque shell + Dark Liquid Apple Scheme B group header + Inset Grouped List
+    // =========================================================================
+    const gate8 = await cdp.evalFn(() => {
+        const parseAlpha = (colorStr) => {
+            const rgba = String(colorStr || '').match(/rgba\([^,]+,[^,]+,[^,]+,\s*([0-9.]+)\)/);
+            if (rgba) return parseFloat(rgba[1]);
+            const srgb = String(colorStr || '').match(/color\(srgb\s+[^/]+\/\s*([0-9.]+)\)/);
+            if (srgb) return parseFloat(srgb[1]);
+            if (/^rgb\(/.test(String(colorStr || ''))) return 1;
+            if (/^color\(srgb\s+[^/]+\)$/.test(String(colorStr || ''))) return 1;
+            return NaN;
+        };
+
+        document.body.innerHTML = `
+            <div id="g8-wbo" class="wbo-modal wbo-ui-liquid wbo-theme-dark wbo-touch-window" style="--wbo-liquid-shell-alpha: 82%;">
+                <div class="wbo-group" id="g8-custom-group" data-group-id="custom-1" style="--wbo-group-accent: #e06c75;">
+                    <div class="wbo-group-header" id="g8-custom-head">
+                        <button type="button" class="wbo-group-toggle">
+                            <span class="wbo-group-name">自定义分组</span>
+                            <span class="wbo-group-count" id="g8-count">3</span>
+                        </button>
+                        <div class="wbo-group-actions">
+                            <button type="button" class="wbo-icon-btn" id="g8-act-btn">x</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="wbo-group" id="g8-pinned-group" data-group-id="__pinned__">
+                    <div class="wbo-group-header" id="g8-pinned-head">
+                        <button type="button" class="wbo-group-toggle"><span class="wbo-group-name">置顶</span></button>
+                    </div>
+                </div>
+                <div class="wbo-dedup-card">
+                    <div class="wbo-dedup-book-list" id="g8-dedup-list">
+                        <div class="wbo-dedup-book-item"><div class="wbo-dedup-book-row" id="g8-dedup-r1">书1</div></div>
+                        <div class="wbo-dedup-book-item"><div class="wbo-dedup-book-row" id="g8-dedup-r2">书2</div></div>
+                    </div>
+                </div>
+                <div class="wbo-tok-book-card">
+                    <div class="wbo-tok-book-body" id="g8-tok-body">
+                        <div class="wbo-tok-entry-row" id="g8-tok-r1">条目1</div>
+                        <div class="wbo-tok-entry-row" id="g8-tok-r2">条目2</div>
+                    </div>
+                </div>
+                <div class="wbo-fav-lib-list" id="g8-fav-list">
+                    <div class="wbo-fav-lib-item" id="g8-fav-r1"><span>收藏1</span></div>
+                    <div class="wbo-fav-lib-item" id="g8-fav-r2"><span>收藏2</span></div>
+                </div>
+                <div class="wbo-batch-io-volumes" id="g8-vol-list">
+                    <div class="wbo-batch-io-volume-row" id="g8-vol-r1">卷1</div>
+                    <div class="wbo-batch-io-volume-row" id="g8-vol-r2">卷2</div>
+                </div>
+            </div>
+            <div id="g8-weg" class="weg-modal weg-ui-liquid weg-theme-dark wbo-touch-window" style="--weg-liq-shell-alpha: 86%;"></div>
+            <div id="g8-submodal" class="wbo-modal wbo-ui-liquid wbo-theme-dark is-pinned-layout" style="height:480px; width:420px; display:flex; flex-direction:column;">
+                <div class="wbo-modal-body wbo-pinned-body" id="g8-pinned-body">
+                    <div class="wbo-fav-lib-body" id="g8-pinned-content">
+                        <div class="wbo-fav-lib-toolbar">
+                            <input type="search" class="wbo-input" id="g8-sub-input" placeholder="搜索">
+                            <select class="wbo-select" id="g8-sub-select"><option>A</option></select>
+                            <button type="button" class="wbo-btn" id="g8-sub-btn">刷新</button>
+                        </div>
+                        <div class="wbo-fav-lib-groups">
+                            <button type="button" class="wbo-pill wbo-stitch-status-pill is-active" id="g8-sub-pill-on" data-fav-lib-group="__all__">全部</button>
+                            <button type="button" class="wbo-pill wbo-stitch-status-pill" id="g8-sub-pill-off" data-fav-lib-group="g1">分组1</button>
+                        </div>
+                    </div>
+                    <div class="wbo-modal-footer wbo-pinned-footer" id="g8-pinned-footer">
+                        <button type="button" class="wbo-btn wbo-btn-primary">在缝合中打开</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const wboShellCs = getComputedStyle(document.getElementById('g8-wbo'));
+        const wegShellCs = getComputedStyle(document.getElementById('g8-weg'));
+        const customGroupCs = getComputedStyle(document.getElementById('g8-custom-group'));
+        const customHeadBefore = getComputedStyle(document.getElementById('g8-custom-head'), '::before');
+        const pinnedHeadBefore = getComputedStyle(document.getElementById('g8-pinned-head'), '::before');
+        const countCs = getComputedStyle(document.getElementById('g8-count'));
+        const actBtnCs = getComputedStyle(document.getElementById('g8-act-btn'));
+
+        const readRow = (id) => {
+            const cs = getComputedStyle(document.getElementById(id));
+            return {
+                bg: cs.backgroundColor,
+                radius: cs.borderTopLeftRadius,
+                topW: cs.borderTopWidth,
+                leftW: cs.borderLeftWidth,
+                rightW: cs.borderRightWidth,
+                bottomW: cs.borderBottomWidth,
+            };
+        };
+
+        return {
+            wboTouchAlpha: parseAlpha(wboShellCs.backgroundColor),
+            wboTouchBlur: wboShellCs.backdropFilter,
+            wegTouchAlpha: parseAlpha(wegShellCs.backgroundColor),
+            wegTouchBlur: wegShellCs.backdropFilter,
+            customBorderColor: customGroupCs.borderTopColor,
+            customStickyTint: getComputedStyle(document.getElementById('g8-custom-head')).getPropertyValue('--wbo-liquid-sticky-tint').trim(),
+            pinnedStickyTint: getComputedStyle(document.getElementById('g8-pinned-head')).getPropertyValue('--wbo-liquid-sticky-tint').trim(),
+            customBarW: customHeadBefore.width,
+            customBarH: customHeadBefore.height,
+            pinnedBarW: pinnedHeadBefore.width,
+            pinnedBarH: pinnedHeadBefore.height,
+            countOpacity: parseFloat(countCs.opacity),
+            actBtnOpacity: parseFloat(actBtnCs.opacity),
+            dedupGap: getComputedStyle(document.getElementById('g8-dedup-list')).rowGap,
+            favGap: getComputedStyle(document.getElementById('g8-fav-list')).rowGap,
+            volGap: getComputedStyle(document.getElementById('g8-vol-list')).rowGap,
+            dedupR1: readRow('g8-dedup-r1'),
+            dedupR2: readRow('g8-dedup-r2'),
+            tokR1: readRow('g8-tok-r1'),
+            tokR2: readRow('g8-tok-r2'),
+            favR1: readRow('g8-fav-r1'),
+            favR2: readRow('g8-fav-r2'),
+            volR1: readRow('g8-vol-r1'),
+            volR2: readRow('g8-vol-r2'),
+            pinnedContentFlexGrow: getComputedStyle(document.getElementById('g8-pinned-content')).flexGrow,
+            pinnedContentOverflowY: getComputedStyle(document.getElementById('g8-pinned-content')).overflowY,
+            pinnedBodyBottom: Math.round(document.getElementById('g8-pinned-body').getBoundingClientRect().bottom),
+            pinnedFooterBottom: Math.round(document.getElementById('g8-pinned-footer').getBoundingClientRect().bottom),
+            subBtnRadius: parseFloat(getComputedStyle(document.getElementById('g8-sub-btn')).borderRadius),
+            subInputRadius: parseFloat(getComputedStyle(document.getElementById('g8-sub-input')).borderRadius),
+            subSelectRadius: parseFloat(getComputedStyle(document.getElementById('g8-sub-select')).borderRadius),
+            subPillOnBg: getComputedStyle(document.getElementById('g8-sub-pill-on')).backgroundColor,
+            subPillOffBg: getComputedStyle(document.getElementById('g8-sub-pill-off')).backgroundColor,
+        };
+    });
+
+    assert.ok(gate8.wboTouchAlpha >= 0.97, `[Gate 8] touch WBO dark shell must be >=98% opaque, got alpha=${gate8.wboTouchAlpha}`);
+    assert.equal(gate8.wboTouchBlur, 'none', `[Gate 8] touch WBO backdropFilter must be none, got ${gate8.wboTouchBlur}`);
+    assert.ok(gate8.wegTouchAlpha >= 0.97, `[Gate 8] touch WEG dark shell must be >=98% opaque, got alpha=${gate8.wegTouchAlpha}`);
+    assert.equal(gate8.wegTouchBlur, 'none', `[Gate 8] touch WEG backdropFilter must be none, got ${gate8.wegTouchBlur}`);
+    assert.equal(gate8.customBorderColor, 'rgba(255, 255, 255, 0.08)', `[Gate 8] dark group border must be rgba(255,255,255,0.08), got ${gate8.customBorderColor}`);
+    assert.equal(gate8.customStickyTint, '0%', `[Gate 8] dark custom group sticky tint must be 0%, got ${gate8.customStickyTint}`);
+    assert.equal(gate8.pinnedStickyTint, '0%', `[Gate 8] dark pinned group sticky tint must be 0%, got ${gate8.pinnedStickyTint}`);
+    assert.equal(gate8.customBarW, '3px', `[Gate 8] custom group ::before bar width must be 3px, got ${gate8.customBarW}`);
+    assert.equal(gate8.customBarH, '14px', `[Gate 8] custom group ::before bar height must be 14px, got ${gate8.customBarH}`);
+    assert.equal(gate8.pinnedBarW, '3px', `[Gate 8] pinned group ::before bar width must be 3px, got ${gate8.pinnedBarW}`);
+    assert.equal(gate8.pinnedBarH, '14px', `[Gate 8] pinned group ::before bar height must be 14px, got ${gate8.pinnedBarH}`);
+    assert.ok(Math.abs(gate8.countOpacity - 0.55) < 0.02, `[Gate 8] dark group count default opacity must be 0.55, got ${gate8.countOpacity}`);
+    assert.ok(Math.abs(gate8.actBtnOpacity - 0.55) < 0.02, `[Gate 8] dark group action icon default opacity must be 0.55, got ${gate8.actBtnOpacity}`);
+    assert.equal(gate8.dedupGap, '0px', `[Gate 8] dedup list gap must be 0px, got ${gate8.dedupGap}`);
+    assert.equal(gate8.favGap, '0px', `[Gate 8] fav list gap must be 0px, got ${gate8.favGap}`);
+    assert.equal(gate8.volGap, '0px', `[Gate 8] batch volume list gap must be 0px, got ${gate8.volGap}`);
+    for (const [name, r1, r2] of [
+        ['dedup', gate8.dedupR1, gate8.dedupR2],
+        ['tok', gate8.tokR1, gate8.tokR2],
+        ['fav', gate8.favR1, gate8.favR2],
+        ['vol', gate8.volR1, gate8.volR2],
+    ]) {
+        assert.equal(r1.bg, 'rgba(0, 0, 0, 0)', `[Gate 8 ${name}] row1 bg must be transparent, got ${r1.bg}`);
+        assert.equal(r1.radius, '0px', `[Gate 8 ${name}] row1 radius must be 0px, got ${r1.radius}`);
+        assert.equal(r1.topW, '0px', `[Gate 8 ${name}] row1 top border must be 0px, got ${r1.topW}`);
+        assert.equal(r1.leftW, '0px', `[Gate 8 ${name}] row1 left border must be 0px, got ${r1.leftW}`);
+        assert.equal(r1.rightW, '0px', `[Gate 8 ${name}] row1 right border must be 0px, got ${r1.rightW}`);
+        assert.equal(r1.bottomW, '0px', `[Gate 8 ${name}] row1 bottom border must be 0px, got ${r1.bottomW}`);
+        assert.equal(r2.bg, 'rgba(0, 0, 0, 0)', `[Gate 8 ${name}] row2 bg must be transparent, got ${r2.bg}`);
+        assert.equal(r2.radius, '0px', `[Gate 8 ${name}] row2 radius must be 0px, got ${r2.radius}`);
+        assert.equal(r2.topW, '1px', `[Gate 8 ${name}] row2 top hairline must be 1px, got ${r2.topW}`);
+        assert.equal(r2.leftW, '0px', `[Gate 8 ${name}] row2 left border must be 0px, got ${r2.leftW}`);
+    }
+    assert.equal(gate8.pinnedContentFlexGrow, '1', `[Gate 8] pinned-body main content flexGrow must be 1, got ${gate8.pinnedContentFlexGrow}`);
+    assert.equal(gate8.pinnedContentOverflowY, 'auto', `[Gate 8] pinned-body main content overflowY must be auto, got ${gate8.pinnedContentOverflowY}`);
+    assert.ok(Math.abs(gate8.pinnedBodyBottom - gate8.pinnedFooterBottom) <= 2, `[Gate 8] pinned footer must stick to modal bottom (bodyBottom=${gate8.pinnedBodyBottom}, footerBottom=${gate8.pinnedFooterBottom})`);
+    assert.ok(gate8.subBtnRadius >= 10, `[Gate 8] liquid submodal .wbo-btn must be pill-rounded, got ${gate8.subBtnRadius}`);
+    assert.ok(gate8.subInputRadius >= 10, `[Gate 8] liquid submodal .wbo-input must use liquid radius, got ${gate8.subInputRadius}`);
+    assert.ok(gate8.subSelectRadius >= 10, `[Gate 8] liquid submodal .wbo-select must use liquid radius, got ${gate8.subSelectRadius}`);
+    assert.notEqual(gate8.subPillOnBg, gate8.subPillOffBg, `[Gate 8] liquid submodal active vs inactive pill bg must differ`);
+    console.log('[Gate 8] PASS (pinned-body flex contract, submodal liquid controls, touch 98% opaque shell, dark liquid Apple Scheme B group bar, inset grouped list rows)');
+    console.log('[R19 Track D Browser Gates] ALL 7 GATES (Gate 1/2/3/4/6/7/8) PASS');
 } finally {
     await cdp.close();
 }

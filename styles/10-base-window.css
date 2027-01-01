@@ -2658,6 +2658,26 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
     max-height: calc(100vh - 32px);
 }
 
+.wbo-modal-body.wbo-pinned-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.wbo-modal-body.wbo-pinned-body > :not(.wbo-pinned-footer):not(.wbo-modal-footer):not(.wbo-pinned-top):not(.wbo-pinned-tabs-bar):not(.wbo-mgr-subbar):not(.wbo-batch-bar):not([hidden]) {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.wbo-modal-body.wbo-pinned-body > .wbo-modal-footer.wbo-pinned-footer,
+.wbo-modal-body.wbo-pinned-body > .wbo-pinned-footer {
+    flex: 0 0 auto !important;
+    margin-top: auto !important;
+}
+
 .wbo-modal.is-auto-height > .wbo-pinned-body {
     flex: 1 1 auto !important;
     min-height: 0 !important;

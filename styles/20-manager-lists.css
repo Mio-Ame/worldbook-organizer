@@ -1094,7 +1094,7 @@
 
 .wbo-modal-footer.wbo-pinned-footer {
     flex: 0 0 auto !important;
-    margin: 0 !important;
+    margin: auto 0 0 !important;
     padding: 10px 16px 12px !important;
     border-top: 1px solid var(--wbo-border) !important;
     background: var(--wbo-bg) !important;
@@ -2477,9 +2477,11 @@
 .wbo-batch-io-volumes {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 0;
     max-height: 30vh;
-    padding-bottom: 16px;
+    border: 1px solid var(--wbo-border);
+    border-radius: 10px;
+    background: var(--wbo-surface);
     overflow-y: auto;
     overflow-x: hidden;
     box-sizing: border-box;
@@ -2491,10 +2493,20 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--wbo-border);
-    background: var(--wbo-surface);
+    border-radius: 0;
+    border: 0;
+    border-top: 1px solid var(--wbo-liquid-hairline, var(--wbo-border));
+    background: transparent;
     min-width: 0;
+    transition: background-color 0.14s ease;
+}
+
+.wbo-batch-io-volume-row:first-child {
+    border-top: 0;
+}
+
+.wbo-batch-io-volume-row:hover {
+    background: var(--wbo-surface-hover, color-mix(in srgb, var(--wbo-fg, currentColor) 5%, transparent));
 }
 
 .wbo-batch-io-volume-actions {

@@ -1201,7 +1201,6 @@ const bindHandlers = () => {
             }).join('');
             const created = createSubModal('选择要对比的两本世界书', `
                 <div class="wbo-cov-picker-body">
-                    <p class="wbo-subtle-tip">${charName ? `「${esc(charName)}」关联了 ${booksWithEntries.length} 本世界书，请选择其中两本进行对比：` : '请选择要对比的两本世界书：'}</p>
                     <label class="wbo-field">
                         <span class="wbo-label">左侧世界书</span>
                         <select class="wbo-select" data-cov-pick-left>${optionHtml(defaultA)}</select>

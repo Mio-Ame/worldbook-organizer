@@ -167,9 +167,7 @@ test('Polish: sakura light rose pink accent, Token filter segmented pill track, 
     assert.match(css95, /\.wbo-theme-light \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\]\)\s*\{[^}]*border-color:\s*rgba\(15, 23, 42, 0\.20\) !important;[^}]*0 1px 4px rgba\(15, 23, 42, 0\.07\) !important;/s);
     assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__active_globals__"\]\s*\{[^}]*border-color:\s*rgba\(45, 98, 88, 0\.32\) !important;/s);
     assert.match(css95, /\.wbo-theme-light \.wbo-group\[data-group-id="__current_char_book__"\]\s*\{[^}]*border-color:\s*rgba\(132, 82, 168, 0\.32\) !important;/s);
-    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\]\)\s*\{[^}]*border-color:\s*rgba\(255, 255, 255, 0\.16\) !important;/s);
-    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group\[data-group-id="__active_globals__"\]\s*\{[^}]*border-color:\s*rgba\(110, 190, 172, 0\.28\) !important;/s);
-    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group\[data-group-id="__current_char_book__"\]\s*\{[^}]*border-color:\s*rgba\(198, 156, 232, 0\.30\) !important;/s);
+    assert.match(css95, /:not\(\.wbo-theme-light\) \.wbo-group:is\(\[data-group-id="__ungrouped__"\], \[data-group-id="__char__"\], \[data-group-id="__active_globals__"\], \[data-group-id="__current_char_book__"\]\)\s*\{[^}]*border-color:\s*rgba\(255, 255, 255, 0\.08\) !important;/s);
 
     // 3. 四合一 UI copy updated while preserving 'merged' enum value
     assert.match(settingsJs, /\{\s*id:\s*'merged',\s*label:\s*'四合一按钮'\s*\}/);

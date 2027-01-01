@@ -658,6 +658,7 @@
 .wbo-tok-book-body {
     display: flex;
     flex-direction: column;
+    gap: 0;
     border-top: 1px solid var(--wbo-border);
 }
 
@@ -675,12 +676,20 @@
     display: flex;
     flex-direction: column;
     padding: 6px 10px 6px 10px;
-    border-bottom: 1px solid color-mix(in srgb, var(--wbo-border) 38%, transparent);
+    border: 0;
+    border-top: 1px solid var(--wbo-liquid-hairline, var(--wbo-border));
+    border-radius: 0;
+    background: transparent;
     min-width: 0;
+    transition: background-color 0.14s ease;
 }
 
-.wbo-tok-entry-row:last-child {
-    border-bottom: 0;
+.wbo-tok-entry-row:first-child {
+    border-top: 0;
+}
+
+.wbo-tok-entry-row:hover {
+    background: var(--wbo-surface-hover, color-mix(in srgb, var(--wbo-fg, currentColor) 5%, transparent));
 }
 
 .wbo-tok-entry-head {

@@ -1794,7 +1794,6 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             <div class="wbo-move-list">${listHtml}</div>
             <div class="wbo-modal-footer wbo-footer-pair">
                 <button type="button" class="wbo-btn" id="wbo-move-new-group">新建分组</button>
-                <button type="button" class="wbo-btn" id="wbo-cancel-btn">关闭</button>
             </div>
         `,
             { small: true, autoHeight: true },
@@ -1815,7 +1814,6 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         modal.querySelector('#wbo-move-new-group')?.addEventListener('click', () => {
             openCreateOrRenameGroupModal(null, { initialBookName: bookMeta.realName });
         });
-        modal.querySelector('#wbo-cancel-btn')?.addEventListener('click', () => closeSubModal({ overlay: moveOverlay }));
     }
 
     return {

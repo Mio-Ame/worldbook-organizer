@@ -32,6 +32,7 @@ import {
 } from './host.js';
 import { wboIcon } from './icons.js';
 import { closeSubModal, createSubModal, esc } from './panel-window.js';
+import { loadWorkbenchStyles } from './workbench-styles.js';
 
 const ENTRY_CATEGORIES = [
     { id: 'rule', label: '核心规则' },
@@ -79,6 +80,7 @@ export function openStitchAiModal({
     onJumpToEntry,
     onClose,
 } = {}) {
+    void loadWorkbenchStyles();
     const sides0 = getSidesState?.() || {};
     const isWritableTarget = (s) => Boolean(s && s.name && (s.kind === 'worldbook' || s.kind === 'preset') && !s.isVirtual);
     const defaultTargetSide = isWritableTarget(sides0.right)

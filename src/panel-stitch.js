@@ -7706,7 +7706,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         pickerEl.querySelector('[data-fav-picker-done]')?.addEventListener('click', closeFavPickerDom);
         pickerEl.querySelector('[data-fav-picker-open-library]')?.addEventListener('click', () => {
             closeFavPickerDom();
-            openFavoriteLibraryModal({ stack: true });
+            void openFavoriteLibraryModal({ stack: true });
         });
         pickerEl.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
             if (!state.favPicker) return;

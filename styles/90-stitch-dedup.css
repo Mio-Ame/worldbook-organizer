@@ -6661,7 +6661,9 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    flex: 1 1 auto;
     min-height: 0;
+    padding: 12px 16px;
 }
 
 .wbo-fav-lib-toolbar {
@@ -6685,21 +6687,32 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 .wbo-fav-lib-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
     max-height: min(44vh, 360px);
     overflow-y: auto;
-    padding-right: 2px;
-}
-
-.wbo-fav-lib-item {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px;
-    align-items: start;
-    padding: 9px 11px;
     border: 1px solid var(--wbo-border);
     border-radius: 10px;
     background: var(--wbo-surface);
+}
+
+.wbo-fav-lib-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 0;
+    border-top: 1px solid var(--wbo-liquid-hairline, var(--wbo-border));
+    border-radius: 0;
+    background: transparent;
+    transition: background-color 0.14s ease;
+}
+
+.wbo-fav-lib-item:first-child {
+    border-top: 0;
+}
+
+.wbo-fav-lib-item:hover {
+    background: var(--wbo-surface-hover, color-mix(in srgb, var(--wbo-fg, currentColor) 5%, transparent));
 }
 
 .wbo-fav-lib-item-main {
