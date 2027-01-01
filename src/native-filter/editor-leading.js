@@ -1,3 +1,4 @@
+import { setOriginBadgeText } from './drilldown-controller.js';
 import { SPECIAL_GROUPS } from '../core/primitives.js';
 import { getEffectiveHiddenGroupIds } from '../core/settings.js';
 import { GLOBALS_LABEL, bookGroupLabel } from '../worldbook-labels.js';
@@ -58,7 +59,7 @@ export function markDesktopEditing(row, plan) {
     if (plan.cross && !right.querySelector('.wbo-origin-badge')) {
         const origin = document.createElement('span');
         origin.className = 'wbo-origin-badge';
-        origin.textContent = plan.origin;
+        setOriginBadgeText(origin, plan.origin);
         right.prepend(origin);
     }
 }
@@ -66,7 +67,7 @@ export function markDesktopEditing(row, plan) {
 // The Select2 matcher returns no rows in the directory. Keep context outside its disposable results.
 export function mountEditorLeading({ list, options, plan, mounted, byName, render, select }) {
     const root = document.createElement('div');
-    root.className = 'wbo-dd-leading';
+    root.className = 'wbo-dd-leading wbo-dd-context-section';
     const names = new Set();
     const globals = [];
     const append = (name, parent = root, current = false) => {
@@ -112,6 +113,7 @@ export function mountEditorLeading({ list, options, plan, mounted, byName, rende
     }
     for (const name of globals) append(name, block);
     append(plan.name);
-    if (names.size) list.before(root);
+    root.hidden = !names.size;
+    list.before(root);
     return { root, names, globals: new Set(globals), block: block === root ? null : block };
 }

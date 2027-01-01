@@ -88,6 +88,7 @@ import {
 } from './external-group-filter.js';
 import {
     createSelect2Drilldown,
+    setOriginBadgeText,
     indexDrilldownGroups,
     isDrilldownDropdownGroupMode,
     selectableOption,
@@ -480,7 +481,7 @@ export function enhanceOpenEditorDropdown() {
         cancelRows() {
             rowBatches.cancel();
             rowByName.clear();
-            context.root.hidden = false;
+            context.root.hidden = !context.names.size;
             if (context.block) context.block.hidden = false;
         },
         clearRows() {
@@ -883,12 +884,12 @@ export function enhanceOpenEditorDropdown() {
             }
             const name = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
             if (existing) {
-                if (existing.textContent !== name) existing.textContent = name;
+                setOriginBadgeText(existing, name);
                 return;
             }
             const badge = document.createElement('span');
             badge.className = 'wbo-origin-badge';
-            badge.textContent = name;
+            setOriginBadgeText(badge, name);
             right.prepend(badge);
         });
     };
@@ -939,8 +940,9 @@ export function enhanceOpenEditorDropdown() {
         }
         if (drilldown) {
             // WHY: old pill folds and mirrored headings must never filter a drilldown result.
-            context.root.hidden = isSearching();
             if (context.block) context.block.hidden = view.groupId === EDITOR_GLOBALS_GROUP_ID;
+            context.root.hidden = isSearching() || !context.names.size
+                || (context.block?.hidden && context.root.childElementCount === 1);
             for (const head of resultsList.querySelectorAll('.select2-results__group')) head.hidden = true;
             for (const row of realRows) {
                 row.classList.toggle('wbo-dd-pin-hidden', Boolean(view.names && !view.names.has(row._wboWorldName)));
@@ -1061,7 +1063,7 @@ export function enhanceOpenEditorDropdown() {
                 if (!right.querySelector('.is-search-origin')) {
                     const originBadge = document.createElement("span");
                     originBadge.className = "wbo-s2-badge is-search-origin";
-                    originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
+                    setOriginBadgeText(originBadge, bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row))));
                     right.prepend(originBadge);
                 }
                 if (matchRows.length === 1 && !right.querySelector('.is-search-match')) {
@@ -1227,7 +1229,7 @@ export function enhanceOpenEditorDropdown() {
                 if (!right.querySelector('.is-search-origin')) {
                     const originBadge = document.createElement('span');
                     originBadge.className = 'wbo-s2-badge is-search-origin';
-                    originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
+                    setOriginBadgeText(originBadge, bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row))));
                     right.prepend(originBadge);
                 }
             }
@@ -1248,7 +1250,7 @@ export function enhanceOpenEditorDropdown() {
             if (right && !right.querySelector('.is-search-origin')) {
                 const originBadge = document.createElement('span');
                 originBadge.className = 'wbo-s2-badge is-search-origin';
-                originBadge.textContent = bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row)));
+                setOriginBadgeText(originBadge, bookGroupLabel(_latestClassification?.byName?.get(getDropdownOptionWorldName(row))));
                 right.prepend(originBadge);
             }
             nested.appendChild(row);

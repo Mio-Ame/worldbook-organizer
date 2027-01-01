@@ -787,7 +787,7 @@ export function openMobileEditorPickerSheet() {
                 </button>
                 <div class="wbo-mp-row-actions">
                     ${showMatch ? '<span class="wbo-s2-badge is-search-match">搜索匹配到的世界书</span>' : ''}
-                    ${showOrigin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : ''}
+                    ${showOrigin ? `<span class="wbo-s2-badge is-search-origin"><span class="wbo-badge-text">${escHtml(b.__origin)}</span></span>` : ''}
                     ${showChar ? '<span class="wbo-s2-badge is-current-char">当前角色</span>' : ''}
                     ${isCurrent ? '<span class="wbo-s2-badge is-editing" data-wbo-ui="1" data-wbo-editing-badge="1">当前编辑</span>' : ''}
                     ${isGlobal && !inGlobalSection ? '<span class="wbo-s2-badge is-global" data-wbo-global-badge="1">已全局</span>' : ''}
@@ -884,7 +884,10 @@ export function openMobileEditorPickerSheet() {
             cancelSectionRowQueues();
             characterFits?.cancel();
         },
-        cap: capList,
+        cap(opts) {
+            listEl.dataset.wboCapSig = '';
+            capList(opts);
+        },
     }) : null;
 
     const renderList = ({ restore = true, opening = false } = {}) => {

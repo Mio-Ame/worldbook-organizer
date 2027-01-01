@@ -78,6 +78,7 @@ import {
 import {
     DRILLDOWN_ENABLED_GROUP_ID,
     createSelect2Drilldown,
+    setOriginBadgeText,
     indexDrilldownGroups,
     isDrilldownDropdownGroupMode,
     matchesDrilldownGroup,
@@ -128,6 +129,8 @@ const showGroupPill = (name, mounted) => isDrilldownDropdownGroupMode(_latestSet
 // while it is live. Keep the primary and any cloned selects independent.
 const activeAtOpen = new WeakMap();
 function inGlobalBlock(select, state, name) {
+    // WHY: drilldown queries run before the enhancer redraws. The live option belongs to this select, even on clones.
+    if (isDrilldownDropdownGroupMode(_latestSettings) && state?.element) return Boolean(state.element.selected);
     const sessionSet = activeAtOpen.get(select);
     if (sessionSet) return sessionSet.has(name);
     if (state?.element) return Boolean(state.element.selected);
@@ -558,14 +561,14 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         groupHeading.setAttribute('data-wbo-dd-group', _activeGlobalPillId);
         resultsList.parentElement.insertBefore(groupHeading, resultsList);
     }
-    const buildIndex = () => {
+    const buildIndex = (mounted = readMountedNames()) => {
         const options = new Map();
         for (const opt of globalSel.options) {
             const name = (opt.dataset.wboRealName || opt.textContent).trim();
             if (!hideExcludedGroups || !globalHiddenSet.has(_latestClassification.byName.get(name)?.groupId)
-                || sessionActiveGlobals.has(name)) options.set(name, opt);
+                || mounted.has(name)) options.set(name, opt);
         }
-        return indexDrilldownGroups(options, groupSections, _latestClassification.byName, { mounted: sessionActiveGlobals });
+        return indexDrilldownGroups(options, groupSections, _latestClassification.byName, { mounted });
     };
     const drilldown = drilldownMode ? createSelect2Drilldown({
         scope: 'global', list: resultsList, index: buildIndex(),
@@ -852,7 +855,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             if (!shown.includes(groupName) && !right.querySelector('.is-search-origin')) {
                 const origin = document.createElement('span');
                 origin.className = 'wbo-s2-badge is-search-origin';
-                origin.textContent = groupName;
+                setOriginBadgeText(origin, groupName);
                 right.prepend(origin);
             }
         }
@@ -942,7 +945,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             if (view) {
                 const rows = readRows();
                 const names = readMountedNames();
-                const index = indexGlobalRows(rows, sessionActiveGlobals, rowWorldName, searching);
+                const index = indexGlobalRows(rows, names, rowWorldName, searching);
                 previousLayout = { rows, index, names };
                 visualRows = rows.filter(row => {
                     const name = rowWorldName(row);
@@ -1349,13 +1352,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         syncResults();
     });
     observer.observe(resultsList, { childList: true });
-    // Selection is live, but only a new open may change the globals bucket.
+    // Outside drilldown the open session keeps its original buckets.
     // Even during search/IME, leave the rendered rows and scroll position alone.
-    const syncSelection = () => {
+    const syncSelection = (mounted) => {
         const prev = previousLayout;
         if (!prev || dropdownEl.querySelector('.select2-results__options') !== resultsList
             || !sameGlobalRows(prev, readRows(), resultsList)) return false;
-        const names = readMountedNames();
+        const names = mounted ?? readMountedNames();
         const { byName } = prev.index;
         for (const name of names) if (!prev.names.has(name)) syncRowSelected(byName.get(name), true);
         for (const name of prev.names) if (!names.has(name)) syncRowSelected(byName.get(name), false);
@@ -1372,7 +1375,17 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (mountSyncFrame !== null) globalThis.cancelAnimationFrame?.(mountSyncFrame);
         mountSyncFrame = requestAnimationFrame(() => {
             mountSyncFrame = null;
-            if (activeAtOpen.get(globalSel) !== sessionActiveGlobals || syncSelection()) return;
+            if (activeAtOpen.get(globalSel) !== sessionActiveGlobals) return;
+            if (drilldown) {
+                // Reuse one live read for row selection and the directory in the same frame.
+                const mounted = readMountedNames();
+                ownFoldMutationDepth++;
+                try {
+                    const synced = syncSelection(mounted);
+                    const changed = drilldown.update(buildIndex(mounted), isGlobalSearching());
+                    if (!changed && (synced || resultsList.parentElement?.classList.contains('is-drilldown-dir'))) return;
+                } finally { ownFoldMutationDepth--; }
+            } else if (syncSelection()) return;
             try { refreshResults(); } catch { syncResults(); }
         });
     };

@@ -365,6 +365,18 @@ export function matchesDrilldownGroup(meta, realName, groupId, { mountedSet = nu
     return gid === groupId;
 }
 
+// The outer flex item aligns the badge. Only the inner text should truncate.
+export function setOriginBadgeText(badge, label) {
+    let text = badge.querySelector(':scope > .wbo-badge-text');
+    if (!text) {
+        text = document.createElement('span');
+        text.className = 'wbo-badge-text';
+        badge.textContent = '';
+        badge.appendChild(text);
+    }
+    if (text.textContent !== label) text.textContent = label;
+}
+
 export function selectableOption(option) {
     const parent = option?.parentElement;
     return option && option.value !== '' && !option.disabled && !option.hidden
@@ -436,17 +448,6 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     const dir = document.createElement('div');
     host.insertBefore(bar, list);
     host.insertBefore(dir, list);
-    const shortcut = scope === 'global' ? document.createElement('button') : null;
-    if (shortcut) {
-        shortcut.type = 'button';
-        shortcut.className = 'select2-results__group wbo-dd-group-head';
-        host.insertBefore(shortcut, bar);
-        shortcut.addEventListener('click', () => {
-            cleanup.cancel();
-            controller.enterGroup(DRILLDOWN_ENABLED_GROUP_ID);
-            query();
-        });
-    }
     const draw = () => renderDrilldownDirectory(index.groups, { container: dir, onSelectGroup(id) {
         cleanup.cancel();
         controller.enterGroup(id);
@@ -456,7 +457,6 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     function directory() {
         cancelRows();
         applyDrilldownHostClasses(host, 'directory');
-        if (shortcut) shortcut.hidden = true;
         bar.hidden = true;
         if (list.firstChild) cleanup.defer(clearRows);
     }
@@ -470,11 +470,6 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
         }
         applyDrilldownHostClasses(host, state.view, searching);
         const group = controller.getGroup();
-        if (shortcut) {
-            const globals = controller.getGroup(DRILLDOWN_ENABLED_GROUP_ID);
-            shortcut.hidden = !globals || searching || group === globals;
-            if (!shortcut.hidden) shortcut.textContent = `${ACTIVE_GLOBALS_LABEL} (${globals.count})`;
-        }
         bar.hidden = !group;
         if (group) renderDrilldownBackbar({
             bar, title: group.name, count: group.count, showSearchAll: searching, searchAllActive: state.searchAll,
@@ -496,14 +491,31 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     }
     return {
         sync,
-        update(next) {
+        update(next, searching = false) {
+            const previous = controller.getState();
+            const old = index.buckets.get(previous.groupId);
             index = next;
-            controller.syncGroups(index.groups);
+            const state = controller.syncGroups(index.groups);
             draw();
+            // WHY: invalidating the last enabled book must also switch the visible DOM and cancel queued rows.
+            if (previous.groupId && !state.groupId) {
+                if (searching) clearSearch();
+                sync(false);
+                return false;
+            }
+            const group = controller.getGroup();
+            if (!group) return false;
+            const count = bar.querySelector('.wbo-dd-group-count');
+            if (count && count.textContent !== String(group.count)) count.textContent = String(group.count);
+            // Only aggregate results can change membership when a book is checked.
+            if (group.isEnabledRow || group.id === SPECIAL_GROUPS.PINNED) {
+                const names = index.buckets.get(group.id);
+                return !old || old.size !== names.size || [...old].some(name => !names.has(name));
+            }
+            return false;
         },
         dispose() {
             cleanup.cancel();
-            shortcut?.remove();
             bar.remove();
             dir.remove();
             clearDrilldownHostClasses(host);
@@ -521,6 +533,7 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
     directorySection.append(dir);
     const body = document.createElement('div');
     const context = document.createElement('div');
+    context.className = 'wbo-dd-context-section';
     list.append(context, directorySection, body);
     const draw = next => {
         renderDrilldownDirectory(next, { container: dir, onSelectGroup(id) {
@@ -534,10 +547,11 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
         cancel();
         clearSearch();
         ctrl.backToDirectory();
+        list.dataset.wboCapSig = '';
         applyDrilldownHostClasses(host, 'directory');
         bar.hidden = body.hidden = true;
         directorySection.hidden = false;
-        context.hidden = false;
+        context.hidden = !context.childElementCount;
         list.scrollTop = 0;
         cleanup.defer(() => {
             if (!list.isConnected) return;
@@ -555,8 +569,8 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
             const directory = !query && !id;
             draw(next);
             applyDrilldownHostClasses(host, state.view, Boolean(query));
-            context.hidden = Boolean(query);
             if (!query) context.innerHTML = renderLeadingSections(id);
+            context.hidden = Boolean(query) || !context.childElementCount;
             directorySection.hidden = !directory;
             body.hidden = directory;
             bar.hidden = !state.groupId;

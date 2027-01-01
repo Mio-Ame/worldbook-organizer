@@ -168,7 +168,7 @@ function cleanupForeignOffscreen(state, { restoreIfConnected = true } = {}) {
     if (!offState) return;
     cancelForeignDrilldownChunkMount(offState);
     offState.events.abort();
-    offState.shortcut?.remove();
+    delete list._wboDesktopFit;
     offState.backbarEl?.remove();
     offState.dirEl?.remove();
     if (restoreIfConnected && list.isConnected) {
@@ -313,7 +313,21 @@ function indexForeignRows(state, offState, mounted, pinned) {
         let row = event.target;
         while (row && row !== state.list && !elements.has(row)) row = row.parentElement;
         const item = elements.get(row);
-        if (item) update(item, event.target.checked);
+        if (!item) return;
+        update(item, event.target.checked);
+        const id = offState.drilldownCtrl.getState().groupId;
+        if (id !== DRILLDOWN_ENABLED_GROUP_ID && id !== SPECIAL_GROUPS.PINNED) return;
+        // WHY: finish the host change dispatch before parking the row that fired it.
+        if (offState.changeQueued) return;
+        offState.changeQueued = true;
+        queueMicrotask(() => {
+            offState.changeQueued = false;
+            if (offState.events.signal.aborted || !state.list.isConnected
+                || offState.drilldownCtrl.getState().groupId !== id) return;
+            const { search } = offState.current;
+            if (search && !(id === DRILLDOWN_ENABLED_GROUP_ID ? mountedSet : pinnedItems).size) search.value = '';
+            renderForeignDrilldown(state, offState, offState.current);
+        });
     }, { capture: true, signal: offState.events.signal });
 }
 
@@ -351,20 +365,12 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         list.querySelectorAll(`[${HEAD_ATTR}="1"], [${EMPTY_ATTR}="1"], [${SLOT_ATTR}]`).forEach(el => el.remove());
         offState.dirEl = document.createElement('div');
         list.prepend(offState.dirEl);
-        offState.shortcut = document.createElement('button');
-        offState.shortcut.type = 'button';
-        offState.shortcut.className = 'wbo-dd-group-head';
-        offState.shortcut.addEventListener('click', () => enter(DRILLDOWN_ENABLED_GROUP_ID));
-        list.before(offState.shortcut);
     }
     function enter(id) {
         offState.drilldownCtrl.enterGroup(id);
         renderForeignDrilldown(state, offState, offState.current);
     }
     renderDrilldownDirectory(dirGroups, { container: offState.dirEl, onSelectGroup: enter });
-    offState.shortcut.hidden = !mountedSet.size || searching || ddState.view === 'directory'
-        || ddState.groupId === DRILLDOWN_ENABLED_GROUP_ID;
-    if (!offState.shortcut.hidden) offState.shortcut.textContent = `${ACTIVE_GLOBALS_LABEL} (${mountedSet.size})`;
     offState.empty?.remove();
     applyDrilldownHostClasses(state.root, ddState.view, searching);
     applyDrilldownHostClasses(list, ddState.view, searching);
@@ -1033,8 +1039,11 @@ function fitForeignList(state, action) {
     const extra = Math.ceil(leading + padding + Math.max(0, occupied - heights.slice(0, N).reduce((sum, value) => sum + value, 0)));
     const contentH = heights.reduce((sum, height) => sum + height, 0);
     const rowH = Math.max(18, Math.round(heights[0] || 32));
+    const isDrilldownGroup = root.classList.contains('is-drilldown-group') || list.classList.contains('is-drilldown-group');
+    const view = isDrilldownGroup ? 'single'
+        : list.classList.contains('is-drilldown-dir') || state.active === ALL_PILL ? 'all' : 'single';
     const height = computeDropdownHeight({
-        view: state.active === ALL_PILL ? 'all' : 'single',
+        view,
         rowH, N, contentH, capPx: Math.max(1, capPx - extra),
         hostSpaceH: Math.max(1, state.hostSpaceH - extra), rowHeights: heights, collapsed,
     });
@@ -1047,9 +1056,9 @@ function fitForeignList(state, action) {
     const minTotal = rowWindow + stickyH + Math.ceil(padding);
     // H1: never exceed the R16 ceiling (height.maxPx + extra); only lift a too-small frame.
     // H2: only the full "all" view must show N rows; short groups/search fit their content.
-    if (!collapsed && state.active === ALL_PILL && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
+    if (!collapsed && view === 'all' && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
     if (bar) syncForeignHeadTop(state);
-    const preserveCeiling = state.active === ALL_PILL && (isFold || action === 'sync');
+    const preserveCeiling = view === 'all' && (isFold || action === 'sync');
     if (preserveCeiling && state.px) target = Math.min(state.px, target);
     const before = state.px;
     if (target !== before || !list.style.getPropertyValue('--wbo-foreign-list-height')) {
@@ -1064,9 +1073,10 @@ function fitForeignList(state, action) {
     state.heightCollapsed = collapsed;
     // WHY: Keep a usable cap without forcing layout after writing the new list height.
     const pxEffective = target;
-    state.cap = { ...height, N, px: target, pxEffective, maxPx: height.maxPx + extra,
+    state.cap = { ...height, view, rowH, N, px: target, pxEffective, maxPx: height.maxPx + extra,
         contentH: Math.round(contentH + extra), hostSpaceH: state.hostSpaceH, capPx, leading, extra,
         rowHeights: heights.slice(0, N), rowHExact: heights[0] ?? null };
+    if (list.classList.contains('wbo-dd-drilldown')) list._wboDesktopFit = state.cap;
     Object.assign(_foreignGroupingStats, { barH, cap: state.cap });
     if (action !== 'sync' || target !== before) {
         _diag.heightTrail = [...(_diag.heightTrail || []), {

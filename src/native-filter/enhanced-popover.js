@@ -1,3 +1,4 @@
+import { setOriginBadgeText } from './drilldown-controller.js';
 import { ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 /**
@@ -879,7 +880,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
                 if (right && !right.querySelector('.is-origin')) {
                     const origin = document.createElement('span');
                     origin.className = 'wbo-s2-badge is-search-origin is-origin';
-                    origin.textContent = bookGroupLabel(_latestClassification?.byName?.get(getOptionText(optEl)));
+                    setOriginBadgeText(origin, bookGroupLabel(_latestClassification?.byName?.get(getOptionText(optEl))));
                     right.prepend(origin);
                 }
             }

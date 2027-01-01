@@ -713,7 +713,7 @@ export function attachGroupedSelectControl(
             const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
             const isPinned = Boolean(_latestClassification?.byName?.get(b.realName)?.isPinned ?? b.isPinned);
     const pinHtml = `<button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-pop-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
-            const origin = b.__origin ? `<span class="wbo-s2-badge is-search-origin">${escHtml(b.__origin)}</span>` : '';
+            const origin = b.__origin ? `<span class="wbo-s2-badge is-search-origin"><span class="wbo-badge-text">${escHtml(b.__origin)}</span></span>` : '';
             const isCharRow = Boolean(owner && rowSub);
             if (multiple) {
                 return `
@@ -774,7 +774,10 @@ export function attachGroupedSelectControl(
                 searchQuery = searchInput.value = '';
             },
             cancel() { characterFits?.cancel(); rowQueue?.cancel(); },
-            cap: opts => applyPickerListCap(listEl, opts),
+            cap(opts) {
+                listEl.dataset.wboCapSig = '';
+                applyPickerListCap(listEl, opts);
+            },
         }) : null;
 
         const renderList = (onComplete) => {

@@ -431,7 +431,10 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
         const activePillEl = resultsList.closest('.select2-dropdown')?.querySelector('.wbo-dd-pill.is-active[data-wbo-pill]');
         const activePillId = activePillEl?.getAttribute('data-wbo-pill') || SPECIAL_GROUPS.ALL;
         const searching = Boolean(resultsList.querySelector('.wbo-search-matches-head, [data-wbo-dd-group="__search_matches__"]'));
-        const viewKind = searching ? 'search' : (activePillId !== SPECIAL_GROUPS.ALL ? 'single' : 'all');
+        // WHY: drilldown groups have no active pill. Do not force a short group to the full N-row height.
+        const isDrilldownGroup = Boolean(resultsList.closest('.is-drilldown-group') || dropdown?.classList.contains('is-drilldown-group'));
+        const isIsolatedHead = Boolean(resultsList.querySelector('.wbo-dd-group-head.is-isolated'));
+        const viewKind = searching ? 'search' : (activePillId !== SPECIAL_GROUPS.ALL || isDrilldownGroup || isIsolatedHead ? 'single' : 'all');
         // W1/W7：可视空间在本次打开时量一次（dropdown 顶边 → 视口底），点击路径一律复用。
         const openSeq = Number(resultsList._wboHostSeq) || 0;
         if (Number(resultsList._wboHostSpaceSeq) !== openSeq) {
@@ -771,7 +774,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             ].join('|');
             const info = {
                 state: search ? 'search' : (mode === 'collapsed' ? 'collapsed' : (isolated && expandedSection && bookCount >= 1 ? 'expanded' : (mode === 'n-bars' ? 'n-bars' : (isolated ? 'single' : 'fit')))),
-                isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
+                view: viewKind, isolated, collapsed: Boolean(collapsed || anyCollapsed), capped, mode, measured, search,
                 groups: groupCount, capGroups, rowH, capPx, px, minPx, maxPx: decided.maxPx, rowSum: decided.rowSum,
                 pxFloorApplied,
                 contentH, barsAbove, bookCount, bookRowH, expandedRaw, expandedBlock,
@@ -897,6 +900,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
+            if (listEl.closest('.wbo-dd-drilldown')) listEl._wboDesktopFit = info;
             if (!collapsed && isolated && _latestSettings?.dropdownGroupFilterMode === 'inline' && position()) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {
