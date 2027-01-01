@@ -507,16 +507,13 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
         applyThemeClass(modal);
         applyTauriSurface(modal, 'fullscreen-window');
 
-        const vw = Math.max(globalThis.innerWidth || document.documentElement?.clientWidth || 1200, 280);
-        const vh = Math.max(globalThis.innerHeight || document.documentElement?.clientHeight || 800, 320);
-        const isMobile = (vw <= 680 && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
+        const vv = globalThis.visualViewport;
+        const vw = Math.max(Math.floor((Number.isFinite(vv?.width) && vv.width > 0) ? vv.width : (globalThis.innerWidth || document.documentElement?.clientWidth || 1200)), 280);
+        const vh = Math.max(Math.round((Number.isFinite(vv?.height) && vv.height > 0) ? vv.height : (globalThis.innerHeight || document.documentElement?.clientHeight || 800)), 1);
+        const isMobile = (vw < 768 && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
             || globalThis.__TAURITAVERN_HOST__?.kind === 'mobile';
         let initialBox = null;
-        if (isMobile) {
-            // Measure the first list at its floating width, before the browser paints.
-            modal.classList.add('is-resized');
-            modal.style.width = `${Math.max(Math.min(310, vw - 16), Math.round((vw - 16) * 0.9))}px`;
-        } else if (vw > 680) {
+        if (!isMobile && vw > 680) {
             const mgrModal = document.querySelector(`#${MANAGER_OVERLAY_ID} .wbo-modal`);
             const mgrRect = mgrModal instanceof HTMLElement ? mgrModal.getBoundingClientRect() : null;
             const panelW = Math.min(400, Math.max(340, Math.round(vw * 0.28)));
@@ -810,27 +807,51 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         renderList();
 
-        // Fit only this opening's initial content; later list updates keep a stable box.
-        // Shared controls give saved manual geometry priority over this default.
+        // Measure natural content height first without pre-setting `is-resized`, then hand
+        // initialMobileBox to attachModalWindowControls so it owns floating geometry & safe-area clamping.
         let initialMobileBox = null;
         if (isMobile) {
             const scroll = modal.querySelector('.wbo-step-scroll');
-            const style = getComputedStyle(scroll);
-            const children = [...scroll.children].filter((el) => el.getClientRects().length);
-            const contentHeight = children.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0)
-                + Math.max(0, children.length - 1) * (parseFloat(style.rowGap) || 0)
-                + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-            const rect = modal.getBoundingClientRect();
-            const shellHeight = rect.height - scroll.getBoundingClientRect().height;
-            initialMobileBox = { width: rect.width, height: Math.min(vh * 0.75, Math.ceil(shellHeight + contentHeight)) };
+            const header = modal.querySelector('.wbo-modal-header');
+            const pinnedTop = modal.querySelector('.wbo-pinned-top');
+            const footer = modal.querySelector('.wbo-pinned-footer');
+            const targetW = Math.max(Math.min(310, vw - 16), Math.round((vw - 16) * 0.92));
+            modal.style.width = `${targetW}px`;
+            let contentHeight = 0;
+            if (scroll instanceof HTMLElement) {
+                const style = getComputedStyle(scroll);
+                const children = [...scroll.children].filter((el) => el.getClientRects().length);
+                contentHeight = children.reduce((sum, el) => sum + el.getBoundingClientRect().height, 0)
+                    + Math.max(0, children.length - 1) * (parseFloat(style.rowGap) || 0)
+                    + (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+            }
+            const chromeHeight = (header?.getBoundingClientRect().height || 0)
+                + (pinnedTop?.getBoundingClientRect().height || 0)
+                + (footer?.getBoundingClientRect().height || 0);
+            const naturalHeight = Math.ceil(chromeHeight + contentHeight + 4);
+            modal.style.removeProperty('width');
+            initialMobileBox = (area) => {
+                const availW = Math.max(1, area.right - area.left);
+                const availH = Math.max(1, area.bottom - area.top);
+                return {
+                    width: Math.max(Math.min(310, availW), Math.round(availW * 0.92)),
+                    height: Math.min(Math.round(availH * 0.78), naturalHeight),
+                };
+            };
         }
         const gmWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), {
             initialBox,
             initialMobileBox,
+            mobileFloatingGeometry: true,
+            persistKey: null,
             ensureVisibleOnMount: true,
         });
         const cleanupAdaptive = applyPanelAdaptiveFlags(modal);
         _modalWindowCleanupMap.set(modal, () => {
+            if (panel.syncFloatingGroupManager === renderList) {
+                panel.syncFloatingGroupManager = null;
+            }
+            selectedGroupIds.clear();
             try { gmWinCleanup?.(); } catch { /* ignore */ }
             try { cleanupAdaptive?.(); } catch { /* ignore */ }
         });

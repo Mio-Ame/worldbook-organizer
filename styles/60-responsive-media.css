@@ -13,9 +13,6 @@
         background: transparent !important;
     }
     .wbo-modal-overlay.wbo-floating-overlay:has(> .wbo-modal.is-resized) {
-        padding: 8px;
-    }
-    .wbo-modal-overlay.wbo-floating-overlay:has(> .wbo-manager-modal.is-resized) {
         padding:
             max(8px, var(--tt-inset-top, env(safe-area-inset-top, 0px)))
             max(8px, var(--tt-inset-right, env(safe-area-inset-right, 0px)))
@@ -46,7 +43,7 @@
     }
     .wbo-modal.is-resized {
         min-width: min(310px, calc(100vw - 16px));
-        min-height: 250px;
+        min-height: min(250px, calc(100dvh - 16px));
         max-width: 96vw;
         max-height: 92dvh;
         border-radius: 14px;

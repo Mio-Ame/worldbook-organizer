@@ -869,27 +869,35 @@ export function measureModalGeometry(modal) {
 
 const VIEWPORT_PIN_PROPS = ['left', 'top', 'width', 'height', 'min-height', 'max-height'];
 
-function isBoxVisibleInViewport(rect, vw, vh) {
+function isBoxVisibleInViewport(rect, vw, vh, vvLeft = 0, vvTop = 0) {
     return rect.width >= 1 && rect.height >= 1
-        && rect.right > 1 && rect.bottom > 1
-        && rect.left < vw - 1 && rect.top < vh - 1;
+        && rect.right > vvLeft + 1 && rect.bottom > vvTop + 1
+        && rect.left < vvLeft + vw - 1 && rect.top < vvTop + vh - 1;
 }
 
-function getModalViewportBounds(mobileWindowKey, desktopWindowId = null) {
+function getModalViewportBounds(mobileFloatingOrKey, desktopWindowId = null) {
     const vv = globalThis.visualViewport;
     const layoutWidth = globalThis.innerWidth || document.documentElement?.clientWidth || 1200;
-    const vw = Math.max(Math.floor(vv?.width || layoutWidth), 280);
+    const rawVvW = Number(vv?.width);
+    const vw = Math.max(Math.floor((Number.isFinite(rawVvW) && rawVvW > 0) ? rawVvW : layoutWidth), 280);
+    const vvLeft = Number.isFinite(vv?.offsetLeft) ? Math.round(vv.offsetLeft) : 0;
+    const vvTop = Number.isFinite(vv?.offsetTop) ? Math.round(vv.offsetTop) : 0;
     // WHY: a vertical host scrollbar reduces visualViewport.width without changing the desktop breakpoint.
     const isNarrow = (desktopWindowId ? layoutWidth : vw) < 768;
     const isMobile = (isNarrow && (Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches) || isPhoneLike()))
-        || Boolean(mobileWindowKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
+        || Boolean(mobileFloatingOrKey && globalThis.__TAURITAVERN_HOST__?.kind === 'mobile');
     const desktopFrame = desktopWindowId && !isNarrow && !isMobile;
-    const vh = Math.max(Math.round(vv?.height || globalThis.innerHeight || document.documentElement?.clientHeight || 800), desktopFrame ? 1 : 320);
+    const rawVvH = Number(vv?.height);
+    const rawVh = (Number.isFinite(rawVvH) && rawVvH > 0)
+        ? rawVvH
+        : (globalThis.innerHeight || document.documentElement?.clientHeight || 800);
+    // Mobile virtual keyboard viewports can legitimately be < 320px; never inflate vh above real visualViewport.
+    const vh = Math.max(Math.round(rawVh), (desktopFrame || isMobile) ? 1 : 320);
     const minW = isMobile ? Math.min(310, Math.max(240, vw - 16)) : 340;
-    const minH = isMobile ? 250 : 280;
+    const minH = isMobile ? Math.min(250, Math.max(1, vh - 16)) : 280;
     const maxW = isMobile ? Math.max(minW, Math.round(vw - 16)) : Math.max(minW, vw - 32);
     const maxH = isMobile ? Math.max(minH, Math.round(vh - 16)) : Math.max(minH, vh - 32);
-    return { vw, vh, isMobile, isNarrow, minW, minH, maxW, maxH };
+    return { vw, vh, vvLeft, vvTop, isMobile, isNarrow, minW, minH, maxW, maxH };
 }
 
 /**
@@ -936,13 +944,36 @@ export function applyPanelAdaptiveFlags(modal, { measured = null } = {}) {
     };
 }
 
-function attachModalWindowControls(modal, handleEl, { initialBox = null, initialMobileBox = null, measured = null, desktopWindowId = null, ensureVisibleOnMount = false } = {}) {
+function attachModalWindowControls(modal, handleEl, {
+    initialBox = null,
+    initialMobileBox = null,
+    measured = null,
+    desktopWindowId = null,
+    ensureVisibleOnMount = false,
+    mobileFloatingGeometry = undefined,
+    persistKey: explicitPersistKey = undefined,
+} = {}) {
     if (!modal || !handleEl) return () => {};
 
     const isManager = modal.classList.contains('wbo-manager-modal');
+    const isPromptModal = modal.classList.contains('wbo-prompt-modal');
+    const isAutoHeightModal = modal.classList.contains('is-auto-height');
+    const isEntrySearchModal = modal.classList.contains('wbo-es-window');
     const fullScreen = modal.querySelector('[data-wbo-fullscreen-btn]');
-    const mobileWindowKey = fullScreen?.dataset.wboFullscreenBtn;
-    const storageKey = `wbo-window-size:${mobileWindowKey}`;
+    const hasFullscreenBtn = Boolean(fullScreen);
+    const rawPersistKey = explicitPersistKey !== undefined ? explicitPersistKey : fullScreen?.dataset.wboFullscreenBtn;
+    const persistKey = (typeof rawPersistKey === 'string' && rawPersistKey.trim() && rawPersistKey.trim() !== 'undefined')
+        ? rawPersistKey.trim()
+        : null;
+    const storageKey = persistKey ? `wbo-window-size:${persistKey}` : null;
+    const hasMobileFloatingGeometry = typeof mobileFloatingGeometry === 'boolean'
+        ? mobileFloatingGeometry
+        : Boolean(
+            !isPromptModal
+            && !isAutoHeightModal
+            && !isEntrySearchModal
+            && (hasFullscreenBtn || initialMobileBox || modal.classList.contains('wbo-gm-floating-panel') || modal.parentElement?.classList?.contains('wbo-floating-overlay'))
+        );
     const stableHeight = modal.style.getPropertyValue('--wbo-stable-h');
     let posLeft = 0;
     let posTop = 0;
@@ -960,10 +991,23 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     let startRect = null;
     let mobileResizeArea = null;
     let appliedDesktopBox = null;
+    let instanceMobileBox = null;
+    let keyboardActive = false;
+    let keyboardSavedBox = null;
+    let imeComposing = false;
+    let keyboardAdjustedScrollEl = null;
+    let keyboardSavedScrollMaxH = '';
 
-    const getBounds = () => getModalViewportBounds(mobileWindowKey, desktopWindowId);
+    const getBounds = () => getModalViewportBounds(hasMobileFloatingGeometry, desktopWindowId);
 
-    const isMobileFloating = () => Boolean(mobileWindowKey && modal.classList.contains('is-resized'));
+    const isMobileFloating = () => Boolean(hasMobileFloatingGeometry && modal.classList.contains('is-resized'));
+
+    const getSessionMobileBox = () => (persistKey ? _sessionMobileBoxes.get(persistKey) : instanceMobileBox);
+    const setSessionMobileBox = (box) => {
+        if (!box) return;
+        instanceMobileBox = { ...box };
+        if (persistKey) _sessionMobileBoxes.set(persistKey, { ...box });
+    };
 
     const getFullscreenButton = () => (
         fullScreen && fullScreen.isConnected !== false
@@ -972,6 +1016,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     );
 
     const updateFullscreenButton = () => {
+        if (!hasFullscreenBtn) return;
         const btn = getFullscreenButton();
         if (!btn) return;
         const floating = isMobileFloating();
@@ -982,17 +1027,32 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (isManager && modal.classList.contains('wbo-touch-window')) modal.toggleAttribute('data-wbo-full', !floating);
     };
 
-    const getMobileArea = ({ vw, vh }) => {
-        const surface = isMobileFloating() ? modal.parentElement : modal;
-        const css = globalThis.getComputedStyle(surface);
-        const inset = (edge) => Math.max(8, Math.ceil(parseFloat(css?.[edge]) || 0));
+    const getMobileArea = ({ vw, vh, vvLeft = 0, vvTop = 0 }) => {
+        const overlayCss = modal.parentElement ? globalThis.getComputedStyle(modal.parentElement) : null;
+        const modalCss = globalThis.getComputedStyle(modal);
+        // Single-counted safe area: take max of overlay/modal computed padding instead of summing both.
+        const inset = (edge) => Math.max(
+            8,
+            Math.ceil(parseFloat(overlayCss?.[edge]) || 0),
+            Math.ceil(parseFloat(modalCss?.[edge]) || 0),
+        );
+        const leftInset = inset('paddingLeft');
+        const topInset = inset('paddingTop');
+        const rightInset = inset('paddingRight');
+        const bottomInset = inset('paddingBottom');
+        const left = vvLeft + leftInset;
+        const top = vvTop + topInset;
+        const right = Math.max(left + 1, vvLeft + vw - rightInset);
+        const bottom = Math.max(top + 1, vvTop + vh - bottomInset);
         return {
             viewportWidth: vw,
             viewportHeight: vh,
-            left: inset('paddingLeft'),
-            top: inset('paddingTop'),
-            right: vw - inset('paddingRight'),
-            bottom: vh - inset('paddingBottom'),
+            vvLeft,
+            vvTop,
+            left,
+            top,
+            right,
+            bottom,
         };
     };
 
@@ -1012,14 +1072,21 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         const vv = globalThis.visualViewport;
         const vw = vv?.width || globalThis.innerWidth || 0;
         const vh = vv?.height || globalThis.innerHeight || 0;
+        const vvLeft = Number.isFinite(vv?.offsetLeft) ? Math.round(vv.offsetLeft) : 0;
+        const vvTop = Number.isFinite(vv?.offsetTop) ? Math.round(vv.offsetTop) : 0;
         if (vw <= 0 || vh <= 0) return true;
         const rect = modal.getBoundingClientRect();
-        if (isBoxVisibleInViewport(rect, vw, vh)) return true;
-        const pinnedWidth = Math.round(vw - inset * 2);
-        const pinnedHeight = Math.round(vh - inset * 2);
+        if (isBoxVisibleInViewport(rect, vw, vh, vvLeft, vvTop)) return true;
+        const overlayCss = globalThis.getComputedStyle?.(hostOverlay);
+        const topInset = Math.max(inset, Math.ceil(parseFloat(overlayCss?.paddingTop) || 0));
+        const rightInset = Math.max(inset, Math.ceil(parseFloat(overlayCss?.paddingRight) || 0));
+        const bottomInset = Math.max(inset, Math.ceil(parseFloat(overlayCss?.paddingBottom) || 0));
+        const leftInset = Math.max(inset, Math.ceil(parseFloat(overlayCss?.paddingLeft) || 0));
+        const pinnedWidth = Math.round(vw - leftInset - rightInset);
+        const pinnedHeight = Math.round(vh - topInset - bottomInset);
         if (pinnedWidth > minBox && pinnedHeight > minBox) {
-            posLeft = Math.round((vv?.offsetLeft || 0) + inset);
-            posTop = Math.round((vv?.offsetTop || 0) + inset);
+            posLeft = Math.round(vvLeft + leftInset);
+            posTop = Math.round(vvTop + topInset);
             hasFixedPos = true;
             viewportPinActive = true;
             for (const [property, value] of [
@@ -1028,7 +1095,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             ]) modal.style.setProperty(property, `${value}px`, 'important');
             modal.classList.add('is-positioned');
             const pinned = modal.getBoundingClientRect();
-            if (isBoxVisibleInViewport(pinned, vw, vh)) return true;
+            if (isBoxVisibleInViewport(pinned, vw, vh, vvLeft, vvTop)) return true;
             clearViewportPin();
         }
         return false;
@@ -1085,11 +1152,15 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         applyFixedPosition(useLeft, useTop);
     };
 
-    const fitMobileBox = (box, area = getMobileArea(getBounds())) => {
+    const fitMobileBox = (box, area = getMobileArea(getBounds()), { recordInstance = true } = {}) => {
         const maxW = Math.max(1, area.right - area.left);
         const maxH = Math.max(1, area.bottom - area.top);
-        const width = Math.round(Math.max(Math.min(isManager ? 280 : 310, maxW), Math.min(maxW, box.width)));
-        const height = Math.round(Math.max(Math.min(250, maxH), Math.min(maxH, box.height)));
+        const minW = Math.min(isManager ? 280 : 310, maxW);
+        const minH = maxH < 250 ? Math.min(80, maxH) : Math.min(250, maxH);
+        const rawW = Number.isFinite(box?.width) && box.width > 0 ? box.width : maxW * 0.9;
+        const rawH = Number.isFinite(box?.height) && box.height > 0 ? box.height : maxH * 0.68;
+        const width = Math.round(Math.max(minW, Math.min(maxW, rawW)));
+        const height = Math.round(Math.max(minH, Math.min(maxH, rawH)));
         viewportPinActive = false;
         modal.classList.add('is-resized');
         applyTauriSurface(modal, 'free-window');
@@ -1098,16 +1169,21 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         modal.style.width = `${width}px`;
         modal.style.height = `${height}px`;
         modal.style.maxHeight = `${height}px`;
+        // Tiny keyboard viewports (< 250px) must unlock CSS min-height: 250px so the modal fits.
+        modal.style.minHeight = (height < 250 || maxH < 250) ? '0px' : '';
         modal.style.setProperty('--wbo-stable-h', `${height}px`);
         applyFixedPosition(
-            Math.max(area.left, Math.min(area.right - width, box.left ?? area.left + (maxW - width) / 2)),
-            Math.max(area.top, Math.min(area.bottom - height, box.top ?? area.top + (maxH - height) / 2)),
+            Math.max(area.left, Math.min(area.right - width, box?.left ?? area.left + (maxW - width) / 2)),
+            Math.max(area.top, Math.min(area.bottom - height, box?.top ?? area.top + (maxH - height) / 2)),
         );
+        if (recordInstance) {
+            instanceMobileBox = { left: posLeft, top: posTop, width, height };
+        }
         updateFullscreenButton();
     };
 
     const readStoredMobileWindowState = () => {
-        if (!mobileWindowKey) return null;
+        if (!storageKey) return null;
         try {
             const parsed = JSON.parse(globalThis.localStorage?.getItem(storageKey) || 'null');
             return parsed && typeof parsed === 'object' ? parsed : null;
@@ -1117,7 +1193,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
 
     const writeStoredMobileWindowState = (mode, sizeOverride = null) => {
-        if (!mobileWindowKey) return;
+        if (!storageKey) return;
         try {
             const prev = readStoredMobileWindowState();
             const width = Number.isFinite(sizeOverride?.width) && sizeOverride.width > 0
@@ -1138,7 +1214,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
 
     const saveWindowBox = ({ rememberSize = false } = {}) => {
         const { isMobile } = getBounds();
-        if (!isMobile || !isMobileFloating()) return;
+        if (!isMobile || !isMobileFloating() || keyboardActive) return;
         const r = modal.getBoundingClientRect();
         const box = {
             left: hasFixedPos ? posLeft : Math.round(r.left),
@@ -1146,15 +1222,15 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             width: Math.round(r.width),
             height: Math.round(r.height),
         };
-        _sessionMobileBoxes.set(mobileWindowKey, box);
-        if (rememberSize) {
+        setSessionMobileBox(box);
+        if (rememberSize && persistKey) {
             writeStoredMobileWindowState('floating', box);
         }
     };
 
     const restoreMobileWindow = ({ persistMode = false } = {}) => {
         const area = getMobileArea(getBounds());
-        let box = _sessionMobileBoxes.get(mobileWindowKey);
+        let box = getSessionMobileBox();
         if (!box) {
             const saved = readStoredMobileWindowState();
             if (Number.isFinite(saved?.width) && saved.width > 0 && Number.isFinite(saved?.height) && saved.height > 0) {
@@ -1166,7 +1242,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             box = initial || { width: (area.right - area.left) * 0.9, height: (area.bottom - area.top) * 0.68 };
         }
         fitMobileBox(box, area);
-        if (persistMode) {
+        if (persistMode && persistKey) {
             writeStoredMobileWindowState('floating', box);
         }
     };
@@ -1243,10 +1319,16 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     // 这里只做写；拿不到就用老办法自己量（子弹窗 / 设置面板等旧调用点）。
     const initBounds = desktopWindowId ? getBounds() : (measured?.bounds || getBounds());
     const initRect = measured?.rect || null;
-    modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && initBounds.isMobile));
+    let lastStableVw = initBounds.vw;
+    let lastStableVh = initBounds.vh;
+    modal.classList.toggle('wbo-touch-window', Boolean(hasFullscreenBtn && initBounds.isMobile));
     updateFullscreenButton();
-    const savedMobileState = initBounds.isMobile && mobileWindowKey ? readStoredMobileWindowState() : null;
-    if (initBounds.isMobile && mobileWindowKey && (savedMobileState?.mode === 'floating' || (initialMobileBox && savedMobileState?.mode !== 'fullscreen'))) {
+    const savedMobileState = initBounds.isMobile && persistKey ? readStoredMobileWindowState() : null;
+    if (initBounds.isMobile && hasMobileFloatingGeometry && (
+        savedMobileState?.mode === 'floating'
+        || (initialMobileBox && savedMobileState?.mode !== 'fullscreen')
+        || (!hasFullscreenBtn && modal.classList.contains('wbo-gm-floating-panel'))
+    )) {
         restoreMobileWindow();
     }
     if (!initBounds.isMobile && !initBounds.isNarrow) {
@@ -1271,14 +1353,14 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             pinToFixedPosition(initRect);
         }
     }
-    if (ensureVisibleOnMount && !modal.classList.contains('wbo-es-window')) {
-        if (!pinVisibleViewportBox() && initBounds.isMobile && mobileWindowKey) {
+    if (ensureVisibleOnMount && !isEntrySearchModal) {
+        if (!pinVisibleViewportBox() && initBounds.isMobile && hasMobileFloatingGeometry) {
             restoreMobileWindow();
         }
     }
 
     const maximizeMobileWindow = ({ persistMode = false } = {}) => {
-        if (!getBounds().isMobile || !mobileWindowKey) return;
+        if (!getBounds().isMobile || !hasFullscreenBtn) return;
         if (persistMode) writeStoredMobileWindowState('fullscreen');
         viewportPinActive = false;
         hasFixedPos = false;
@@ -1341,8 +1423,8 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     const onWindowRecovery = () => {
         const bounds = getBounds();
         recoverWindowOnReopen(modal, bounds, () => {
-            if (bounds.isMobile && mobileWindowKey) {
-                if (isMobileFloating()) restoreMobileWindow();
+            if (bounds.isMobile && hasMobileFloatingGeometry) {
+                if (isMobileFloating() || !hasFullscreenBtn) restoreMobileWindow();
                 else maximizeMobileWindow();
             } else if (desktopWindowId && !bounds.isNarrow) restoreDesktopWindow(bounds);
             else clampIntoViewport();
@@ -1350,9 +1432,9 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
     const onWindowReopened = () => {
         const bounds = getBounds();
-        if (!bounds.isMobile || !mobileWindowKey) return;
+        if (!bounds.isMobile || !hasMobileFloatingGeometry) return;
         const saved = readStoredMobileWindowState();
-        if (saved?.mode === 'floating' || (initialMobileBox && saved?.mode !== 'fullscreen') || isMobileFloating()) {
+        if (!hasFullscreenBtn || saved?.mode === 'floating' || (initialMobileBox && saved?.mode !== 'fullscreen') || isMobileFloating()) {
             restoreMobileWindow();
         } else {
             maximizeMobileWindow();
@@ -1476,15 +1558,15 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
             const edge = document.createElement('div');
             edge.className = `wbo-resize-edge wbo-resize-${dir}`;
             edge.setAttribute('data-resize-dir', dir);
-            if (mobileWindowKey && dir === 'se') edge.title = '拖动调整窗口大小';
+            if (hasFullscreenBtn && dir === 'se') edge.title = '拖动调整窗口大小';
             modal.appendChild(edge);
 
             edge.addEventListener('pointerdown', (ev) => {
                 if (desktopMaximize?.active) return;
                 if (ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
                 const bounds = getBounds();
-                if (bounds.isMobile && (!mobileWindowKey || dir !== 'se')) return;
-                if (bounds.isMobile && mobileWindowKey) {
+                if (bounds.isMobile && (!hasFullscreenBtn || dir !== 'se')) return;
+                if (bounds.isMobile && hasFullscreenBtn) {
                     const fsBtn = getFullscreenButton();
                     const hiddenHeader = Boolean(fsBtn?.closest?.('.wbo-stitch-hidden-header'));
                     if (hiddenHeader || !fsBtn || !isLivePopup(fsBtn)) return;
@@ -1618,13 +1700,126 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     };
     handleEl.addEventListener('touchmove', blockHandleTouchMove, { passive: false });
 
+    const isEditableElement = (el) => (
+        el instanceof HTMLElement
+        && el.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="range"]):not([type="color"]), textarea, [contenteditable="true"], [contenteditable=""]')
+    );
+    const hasActiveEditableFocus = () => {
+        const active = document.activeElement;
+        return Boolean(active instanceof HTMLElement && modal.contains(active) && isEditableElement(active));
+    };
+    const captureCurrentFloatingBox = () => {
+        if (instanceMobileBox) return { ...instanceMobileBox };
+        const rect = modal.getBoundingClientRect();
+        return {
+            left: hasFixedPos ? posLeft : Math.round(rect.left),
+            top: hasFixedPos ? posTop : Math.round(rect.top),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+        };
+    };
+    const clearKeyboardScrollCap = () => {
+        if (keyboardAdjustedScrollEl) {
+            if (keyboardSavedScrollMaxH) keyboardAdjustedScrollEl.style.maxHeight = keyboardSavedScrollMaxH;
+            else keyboardAdjustedScrollEl.style.removeProperty('max-height');
+            keyboardAdjustedScrollEl = null;
+            keyboardSavedScrollMaxH = '';
+        }
+    };
+    const applyKeyboardScrollFit = (bounds) => {
+        if (!keyboardSavedBox) {
+            keyboardSavedBox = captureCurrentFloatingBox();
+        }
+        const area = getMobileArea(bounds);
+        const availH = Math.max(80, area.bottom - area.top);
+        const targetBox = {
+            left: keyboardSavedBox.left,
+            top: Math.max(area.top, Math.min(keyboardSavedBox.top, area.bottom - Math.min(keyboardSavedBox.height, availH))),
+            width: keyboardSavedBox.width,
+            height: Math.min(keyboardSavedBox.height, availH),
+        };
+        // Temporarily fit within live visualViewport without overwriting saved/session geometry.
+        fitMobileBox(targetBox, area, { recordInstance: false });
+        const scrollHost = modal.querySelector('.wbo-step-scroll')
+            || modal.querySelector('.wbo-groups-list')
+            || modal.querySelector('.wbo-mgr-window-scroll')
+            || modal.querySelector('.wbo-modal-body');
+        if (scrollHost instanceof HTMLElement) {
+            if (keyboardAdjustedScrollEl !== scrollHost) {
+                clearKeyboardScrollCap();
+                keyboardAdjustedScrollEl = scrollHost;
+                keyboardSavedScrollMaxH = scrollHost.style.maxHeight || '';
+            }
+            const headerH = modal.querySelector('.wbo-modal-header')?.getBoundingClientRect?.().height || 0;
+            const pinnedTopH = modal.querySelector('.wbo-pinned-top')?.getBoundingClientRect?.().height || 0;
+            const footerH = modal.querySelector('.wbo-pinned-footer, .wbo-modal-footer')?.getBoundingClientRect?.().height || 0;
+            const innerAvail = Math.max(48, Math.floor(Math.min(keyboardSavedBox.height, availH) - headerH - pinnedTopH - footerH - 8));
+            scrollHost.style.maxHeight = `${innerAvail}px`;
+        }
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && modal.contains(active)) {
+            try { active.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch { /* ignore */ }
+        }
+    };
+    const restoreAfterKeyboard = (bounds) => {
+        const saved = keyboardSavedBox;
+        keyboardActive = false;
+        keyboardSavedBox = null;
+        clearKeyboardScrollCap();
+        if (saved && bounds.isMobile && isMobileFloating()) {
+            fitMobileBox(saved, getMobileArea(bounds));
+        }
+    };
+
+    const onModalFocusIn = (ev) => {
+        if (!hasMobileFloatingGeometry || !isEditableElement(ev.target)) return;
+        const bounds = getBounds();
+        if (!bounds.isMobile || !isMobileFloating()) return;
+        if (!keyboardSavedBox) {
+            keyboardSavedBox = captureCurrentFloatingBox();
+        }
+    };
+    const onModalCompositionStart = () => {
+        imeComposing = true;
+        if (!hasMobileFloatingGeometry) return;
+        const bounds = getBounds();
+        if (!bounds.isMobile || !isMobileFloating()) return;
+        if (!keyboardSavedBox) {
+            keyboardSavedBox = captureCurrentFloatingBox();
+        }
+    };
+    const onModalCompositionEnd = () => {
+        imeComposing = false;
+    };
+    const onModalFocusOut = () => {
+        if (!keyboardActive && !keyboardSavedBox) return;
+        globalThis.requestAnimationFrame?.(() => {
+            if (!modal.isConnected || hasActiveEditableFocus() || imeComposing) return;
+            const bounds = getBounds();
+            if (keyboardActive && bounds.vh >= lastStableVh - 40) {
+                restoreAfterKeyboard(bounds);
+            } else if (!keyboardActive) {
+                keyboardSavedBox = null;
+            }
+        });
+    };
+    if (hasMobileFloatingGeometry) {
+        modal.addEventListener('focusin', onModalFocusIn);
+        modal.addEventListener('focusout', onModalFocusOut);
+        modal.addEventListener('compositionstart', onModalCompositionStart);
+        modal.addEventListener('compositionend', onModalCompositionEnd);
+    }
+
     const onViewportChange = () => {
         if (!modal.isConnected) return;
         const bounds = getBounds();
         const { isMobile, isNarrow } = bounds;
-        modal.classList.toggle('wbo-touch-window', Boolean(mobileWindowKey && isMobile));
+        modal.classList.toggle('wbo-touch-window', Boolean(hasFullscreenBtn && isMobile));
         if (!isMobile && !isNarrow) clearViewportPin({ clearTransform: true });
         if (desktopWindowId && !isMobile && !isNarrow) {
+            clearKeyboardScrollCap();
+            keyboardActive = false;
+            keyboardSavedBox = null;
             if (!dragging && !resizing) restoreDesktopWindow(bounds);
             return;
         }
@@ -1633,7 +1828,7 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
         if (appliedDesktopBox) {
             appliedDesktopBox = null;
             delete modal.dataset.wboDesktopWindow;
-            if (isMobile && mobileWindowKey && (initialMobileBox || isMobileFloating())) {
+            if (isMobile && hasMobileFloatingGeometry && (initialMobileBox || isMobileFloating())) {
                 restoreMobileWindow();
                 return;
             }
@@ -1647,20 +1842,65 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
                 modal.style.removeProperty(property);
             }
             if (wasPinned || ensureVisibleOnMount) {
-                if (isMobile && mobileWindowKey) maximizeMobileWindow();
-                else if (ensureVisibleOnMount && !modal.classList.contains('wbo-es-window')) pinVisibleViewportBox();
+                if (isMobile && hasFullscreenBtn) maximizeMobileWindow();
+                else if (isMobile && hasMobileFloatingGeometry) restoreMobileWindow();
+                else if (ensureVisibleOnMount && !isEntrySearchModal) pinVisibleViewportBox();
             }
             return;
         }
-        if (isMobile && initialMobileBox && !dragging && !resizing) {
+        if (isMobile && hasMobileFloatingGeometry && isMobileFloating() && !dragging && !resizing) {
+            const widthChanged = Math.abs(bounds.vw - lastStableVw) > 24;
+            if (widthChanged) {
+                // Orientation change or layout width change: exit keyboard mode and clamp cleanly.
+                clearKeyboardScrollCap();
+                keyboardActive = false;
+                keyboardSavedBox = null;
+                lastStableVw = bounds.vw;
+                lastStableVh = bounds.vh;
+                clampIntoViewport(getSessionMobileBox());
+                return;
+            }
+            const editingNow = hasActiveEditableFocus() || imeComposing;
+            const keyboardShrunk = bounds.vh < lastStableVh - 60;
+            if ((editingNow || keyboardActive) && keyboardShrunk) {
+                keyboardActive = true;
+                applyKeyboardScrollFit(bounds);
+                return;
+            }
+            if (keyboardActive && bounds.vh >= lastStableVh - 40) {
+                lastStableVh = Math.max(lastStableVh, bounds.vh);
+                restoreAfterKeyboard(bounds);
+                return;
+            }
+            if (editingNow) {
+                // Focus/IME active without shrink: keep box stable without re-clamping.
+                return;
+            }
+            lastStableVw = bounds.vw;
+            lastStableVh = bounds.vh;
+            if (initialMobileBox && !getSessionMobileBox()) {
+                restoreMobileWindow();
+                return;
+            }
+            clampIntoViewport(getSessionMobileBox());
+            return;
+        }
+        if (isMobile && hasMobileFloatingGeometry && initialMobileBox && !dragging && !resizing) {
+            lastStableVw = bounds.vw;
+            lastStableVh = bounds.vh;
             restoreMobileWindow();
             return;
         }
         pinToFixedPosition();
-        clampIntoViewport(isMobile && !dragging && !resizing ? _sessionMobileBoxes.get(mobileWindowKey) : null);
+        clampIntoViewport(isMobile && !dragging && !resizing ? getSessionMobileBox() : null);
     };
     globalThis.addEventListener('resize', onViewportChange);
     globalThis.addEventListener('orientationchange', onViewportChange);
+    const visualVp = globalThis.visualViewport;
+    if (hasMobileFloatingGeometry && visualVp) {
+        visualVp.addEventListener?.('resize', onViewportChange, { passive: true });
+        visualVp.addEventListener?.('scroll', onViewportChange, { passive: true });
+    }
 
     let boxResizeObserver = null;
     let resizeClampRaf = 0;
@@ -1685,13 +1925,31 @@ function attachModalWindowControls(modal, handleEl, { initialBox = null, initial
     }
 
     return () => {
+        clearKeyboardScrollCap();
+        keyboardActive = false;
+        keyboardSavedBox = null;
         globalThis.removeEventListener('resize', onViewportChange);
         globalThis.removeEventListener('orientationchange', onViewportChange);
+        if (hasMobileFloatingGeometry && visualVp) {
+            visualVp.removeEventListener?.('resize', onViewportChange);
+            visualVp.removeEventListener?.('scroll', onViewportChange);
+        }
+        if (hasMobileFloatingGeometry) {
+            modal.removeEventListener('focusin', onModalFocusIn);
+            modal.removeEventListener('focusout', onModalFocusOut);
+            modal.removeEventListener('compositionstart', onModalCompositionStart);
+            modal.removeEventListener('compositionend', onModalCompositionEnd);
+        }
         globalThis.removeEventListener('touchmove', blockDragTouchScroll, { capture: true });
         handleEl.removeEventListener('touchmove', blockHandleTouchMove);
         modal.removeEventListener('wbo:window-reopened', onWindowReopened);
         modal.removeEventListener('wbo:window-recover', onWindowRecovery);
-        if (fullScreen) modal.removeEventListener('click', onFullscreenDelegatedClick);
+        if (fullScreen) {
+            modal.removeEventListener('pointerdown', onFullscreenTouchDown, { capture: true });
+            modal.removeEventListener('pointerup', onFullscreenTouchUp, { capture: true });
+            modal.removeEventListener('pointercancel', onFullscreenTouchCancel, { capture: true });
+            modal.removeEventListener('click', onFullscreenDelegatedClick);
+        }
         if (resizeClampRaf && typeof globalThis.cancelAnimationFrame === 'function') {
             globalThis.cancelAnimationFrame(resizeClampRaf);
             resizeClampRaf = 0;
@@ -1852,6 +2110,9 @@ function removeSubModalOverlay(overlay) {
             try {
                 overlay.remove();
             } finally {
+                _parentSuspendSavedState.delete(overlay);
+                _heavyLayerSavedStyles.delete(overlay);
+                releaseParentOverlaySuspension(overlay);
                 clearSubModalHostMarker(hostDialog);
                 if (!document.getElementById(MANAGER_OVERLAY_ID) && _subModalStack.length === 0) {
                     wakeHostChatAfterLastOverlayClose(overlay);
@@ -1938,6 +2199,22 @@ function cleanupOverlayWindowControls(overlayEl) {
 }
 
 const _heavyLayerSavedStyles = new Map();
+const _suspendedParentOfChild = new WeakMap();
+const _parentSuspendSavedState = new WeakMap();
+const PARENT_SUSPEND_SCROLL_SELECTOR = [
+    '.wbo-step-scroll',
+    '.wbo-modal-body',
+    '.wbo-groups-list',
+    '.wbo-gm-list',
+    '.wbo-dedup-list',
+    '.wbo-dedup-body',
+    '.wbo-scan-list',
+    '.wbo-mgr-window-scroll',
+    '.wbo-move-list',
+    '.wbo-es-results',
+    '.wbo-picker-list',
+    '[data-wbo-scroll-host]',
+].join(', ');
 
 function setHeavyLayerHidden(el, hidden) {
     if (!(el instanceof HTMLElement)) return;
@@ -1953,6 +2230,104 @@ function setHeavyLayerHidden(el, hidden) {
     }
 }
 
+function resolveOverlayRef(ref) {
+    if (!ref) return null;
+    if (ref instanceof HTMLElement) return ref.isConnected ? ref : null;
+    if (typeof ref === 'string' && ref.trim()) {
+        const el = document.getElementById(ref.trim());
+        return el instanceof HTMLElement && el.isConnected ? el : null;
+    }
+    return null;
+}
+
+function pruneSuspendedByOverlays(parentOverlay) {
+    const set = parentOverlay?._suspendedByOverlays;
+    if (!(set instanceof Set)) return 0;
+    for (const child of [...set]) {
+        if (!child?.isConnected) set.delete(child);
+    }
+    return set.size;
+}
+
+function isOverlaySuspendedByChildren(overlay) {
+    return pruneSuspendedByOverlays(overlay) > 0;
+}
+
+function snapshotOverlayScrollPositions(parentOverlay) {
+    const snaps = [];
+    const seen = new Set();
+    const record = (el) => {
+        if (!(el instanceof HTMLElement) || seen.has(el)) return;
+        seen.add(el);
+        if (el.scrollTop > 0 || el.scrollLeft > 0) {
+            snaps.push({ el, top: el.scrollTop, left: el.scrollLeft });
+        }
+    };
+    record(parentOverlay);
+    parentOverlay.querySelectorAll(PARENT_SUSPEND_SCROLL_SELECTOR).forEach(record);
+    return snaps;
+}
+
+function restoreParentOverlayIfIdle(parentOverlay) {
+    if (!(parentOverlay instanceof HTMLElement)) return;
+    const remaining = pruneSuspendedByOverlays(parentOverlay);
+    if (remaining > 0) return;
+    const saved = _parentSuspendSavedState.get(parentOverlay);
+    _parentSuspendSavedState.delete(parentOverlay);
+    if (!parentOverlay.isConnected) {
+        _heavyLayerSavedStyles.delete(parentOverlay);
+        return;
+    }
+    if (saved) {
+        if (saved.prevAriaHidden === null || saved.prevAriaHidden === undefined) {
+            parentOverlay.removeAttribute('aria-hidden');
+        } else {
+            parentOverlay.setAttribute('aria-hidden', saved.prevAriaHidden);
+        }
+    }
+    setHeavyLayerHidden(parentOverlay, false);
+    if (saved?.scrollSnapshots?.length) {
+        for (const snap of saved.scrollSnapshots) {
+            if (!snap.el?.isConnected) continue;
+            if (snap.el.scrollTop !== snap.top) snap.el.scrollTop = snap.top;
+            if (snap.el.scrollLeft !== snap.left) snap.el.scrollLeft = snap.left;
+        }
+    }
+}
+
+function suspendParentOverlayForChild(parentOverlay, childOverlay) {
+    if (!(parentOverlay instanceof HTMLElement) || !(childOverlay instanceof HTMLElement)) return;
+    if (!parentOverlay.isConnected || parentOverlay === childOverlay) return;
+    if (!(parentOverlay._suspendedByOverlays instanceof Set)) {
+        parentOverlay._suspendedByOverlays = new Set();
+    }
+    const set = parentOverlay._suspendedByOverlays;
+    pruneSuspendedByOverlays(parentOverlay);
+    const wasEmpty = set.size === 0;
+    set.add(childOverlay);
+    _suspendedParentOfChild.set(childOverlay, parentOverlay);
+    if (wasEmpty) {
+        _parentSuspendSavedState.set(parentOverlay, {
+            prevAriaHidden: parentOverlay.getAttribute('aria-hidden'),
+            scrollSnapshots: snapshotOverlayScrollPositions(parentOverlay),
+        });
+        setHeavyLayerHidden(parentOverlay, true);
+        parentOverlay.setAttribute('aria-hidden', 'true');
+    }
+}
+
+function releaseParentOverlaySuspension(childOverlay) {
+    if (!(childOverlay instanceof HTMLElement)) return;
+    const parentOverlay = _suspendedParentOfChild.get(childOverlay);
+    if (!parentOverlay) return;
+    _suspendedParentOfChild.delete(childOverlay);
+    const set = parentOverlay._suspendedByOverlays;
+    if (set instanceof Set) {
+        set.delete(childOverlay);
+    }
+    restoreParentOverlayIfIdle(parentOverlay);
+}
+
 function isHeavyWorkbenchOverlay(overlay) {
     const modal = overlay?.querySelector?.('.wbo-modal');
     if (!(modal instanceof HTMLElement)) return false;
@@ -1965,11 +2340,18 @@ function isHeavyWorkbenchOverlay(overlay) {
 
 function syncHeavyModalLayers() {
     for (const el of [..._heavyLayerSavedStyles.keys()]) {
-        if (!el.isConnected) _heavyLayerSavedStyles.delete(el);
+        if (!el.isConnected) {
+            _heavyLayerSavedStyles.delete(el);
+            _parentSuspendSavedState.delete(el);
+        } else if (el._suspendedByOverlays instanceof Set && pruneSuspendedByOverlays(el) === 0 && _parentSuspendSavedState.has(el)) {
+            restoreParentOverlayIfIdle(el);
+        }
     }
     const heavyOverlays = _subModalStack.filter((el) => el?.isConnected && isHeavyWorkbenchOverlay(el));
     const topHeavy = heavyOverlays.at(-1) || null;
-    for (const overlay of heavyOverlays) setHeavyLayerHidden(overlay, overlay !== topHeavy);
+    for (const overlay of heavyOverlays) {
+        setHeavyLayerHidden(overlay, overlay !== topHeavy || isOverlaySuspendedByChildren(overlay));
+    }
     // Mobile WebViews: while a full-screen workbench submodal is open, keep the manager's
     // list body out of layout/paint (but preserve its DOM and scroll position for restore).
     const lowMem = typeof isLowMemMobile === 'function' ? isLowMemMobile() : false;
@@ -2021,7 +2403,7 @@ function collectSubModalDescendants(overlay, result = [], seen = new Set()) {
 
 function closeSubModal(opts = null) {
     flushHostScrollGuard();
-    const closeAll = Boolean(opts && opts.all === true);
+    const closeAll = opts === 'all' || Boolean(opts && opts.all === true);
     if (closeAll) {
         const candidates = new Set([..._subModalStack, ...document.querySelectorAll('.wbo-submodal-overlay')]);
         // WHY: Replacing tools or closing the manager must never destroy an unanswered draft decision.
@@ -2347,7 +2729,7 @@ function openConfirmDialog({
 /**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
-function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, initialMobileBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null } = {}) {
+function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, initialMobileBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null, suspendParentOverlay = null } = {}) {
     if (typeof document === 'undefined') return { overlay: null, modal: null };
     const resolvedMountRoot = resolveModalMountRoot(mountRoot);
     if (!resolvedMountRoot) return { overlay: null, modal: null };
@@ -2430,6 +2812,10 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (floating) {
         modal.addEventListener('pointerdown', () => bringOverlayToFront(overlay), true);
     }
+    const suspendTarget = resolveOverlayRef(suspendParentOverlay);
+    if (suspendTarget) {
+        suspendParentOverlayForChild(suspendTarget, overlay);
+    }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox, desktopWindowId, ensureVisibleOnMount: true });
     const cleanupSegmentedTracks = bindSegmentedTracks(modal);
     const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
@@ -2445,6 +2831,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         cleanupPromptViewport?.();
         try { cleanupSegmentedTracks?.destroy?.(); } catch { /* ignore */ }
         try { subWinCleanup?.(); } catch { /* ignore */ }
+        releaseParentOverlaySuspension(overlay);
         if (typeof onCleanup === 'function') {
             try { onCleanup(); } catch { /* ignore */ }
         }
