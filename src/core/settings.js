@@ -219,7 +219,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeCharToggleBtn: true,
     mobileDropdownWidthMode: 'full', // 'full' | 'right' | 'center'
     nativeCharTogglePosition: 'topbar', // 'topbar' | 'editor' | 'hidden'
-    nativeQuickActionsMode: 'merged', // 'merged' | 'split' | 'off'
+    nativeQuickActionsMode: 'split', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,

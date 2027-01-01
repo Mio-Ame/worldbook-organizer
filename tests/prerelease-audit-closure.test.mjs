@@ -138,7 +138,8 @@ test('P1-3, P1-4, P1-5, P2-1..P2-4, Liquid Glass hierarchy & 4-file version pari
     assert.match(egDlg, /\{\s*stack:\s*true,\s*prompt:\s*true,\s*small:\s*true,\s*autoHeight:\s*true\s*\}/);
     assert.doesNotMatch(mgrDlgJs, /\bopenConfirmDialog\b/);
     assert.doesNotMatch(mgrJs, /\bopenConfirmDialog\b/);
-    assert.match(batchIoJs, /<div class="wbo-modal-footer wbo-footer-pair">\s*<button[^>]*data-batch-export-close/);
+    assert.doesNotMatch(batchIoJs, /data-batch-export-close/);
+    assert.match(batchIoJs, /<div class="wbo-modal-footer wbo-footer-pair" data-batch-export-footer/);
 
     // 4-file version parity
     const manifestVer = JSON.parse(read('manifest.json')).version;

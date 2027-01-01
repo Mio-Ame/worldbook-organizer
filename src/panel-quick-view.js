@@ -160,7 +160,7 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     if (!headerRow) return null;
 
     const defs = {
-        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="切换全局组合、设置排除分组、搜条目或查看 Token 占用" aria-label="快捷"><i class="fa-solid fa-sliders"></i><span>快捷</span></div>',
+        merged: '<div id="wbo-wi-merged-btn" class="menu_button wbo-wi-quick-btn wbo-wi-quick-btn-icon" role="button" tabindex="0" title="快捷工具：切换全局组合、设置排除分组、搜条目或查看 Token 占用" aria-label="快捷"><i class="fa-solid fa-sliders" aria-hidden="true"></i></div>',
         combo: '<div id="wbo-wi-combo-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速切换或保存全局组合" aria-label="组合"><i class="fa-solid fa-bookmark"></i><span>组合</span></div>',
         exclude: '<div id="wbo-wi-exclude-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="快速设置全局框与编辑框默认排除的分组" aria-label="排除"><i class="fa-solid fa-filter"></i><span>排除</span></div>',
         entry: '<div id="wbo-wi-entry-search-btn" class="menu_button wbo-wi-quick-btn" role="button" tabindex="0" title="跨世界书按需搜索条目内容" aria-label="搜条目"><i class="fa-solid fa-magnifying-glass"></i><span>搜条目</span></div>',
@@ -441,7 +441,7 @@ function syncNativeQuickActionsUi() {
     ensureWandMenuEntry();
 
     // Sync native WorldInfo title-bar shortcut buttons (`快捷`四合一 or `组合` / `排除` / `搜条目`分开显示)
-    const mode = settings.nativeQuickActionsMode || 'merged';
+    const mode = settings.nativeQuickActionsMode || 'split';
     const showMerged = mode === 'merged';
     const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
     const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;

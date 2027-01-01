@@ -526,7 +526,16 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
     if (!(el instanceof HTMLElement)) return;
     const mode = modeOverride || sourceEl?.closest?.('[data-wbo-main-panel-font]')?.dataset.wboMainPanelFont
         || _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
-    if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover') || el.classList.contains('wbo-theme-scope')) {
+    if (
+        el.classList.contains('wbo-modal')
+        || el.classList.contains('wbo-stitch-portal-popover')
+        || el.classList.contains('wbo-theme-scope')
+        || el.classList.contains('weg-modal')
+        || el.classList.contains('weg-floating-menu')
+        || el.classList.contains('wbo-acc-fav-popover')
+        || el.classList.contains('wbo-anchored-popover')
+        || el.classList.contains('wbo-portal-popover')
+    ) {
         el.dataset.wboMainPanelFont = mode;
     }
     let actual = '';
@@ -2745,6 +2754,54 @@ function syncSelectableRowStates(root, selector = SELECTABLE_ROW_SELECTOR) {
 }
 
 /**
+ * Keep `.wbo-footer-pair` single-action full-width state in sync without `:has()`.
+ * Automatically invoked on mount and button visibility mutations for every `createSubModal` consumer
+ * (including out-of-lock modals such as `panel-import-rules.js`, `panel-db-cleanup.js`, and `character-replace-dialog.js`).
+ */
+function syncFooterPairSingleAction(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const footers = [];
+    if (typeof root.matches === 'function' && root.matches('.wbo-footer-pair')) {
+        footers.push(root);
+    }
+    for (const el of root.querySelectorAll('.wbo-footer-pair')) {
+        footers.push(el);
+    }
+    for (const footer of footers) {
+        const children = Array.from(footer.children || []);
+        const visibleButtons = children.filter((child) => {
+            if (!child || !child.classList?.contains?.('wbo-btn')) return false;
+            if (child.hidden) return false;
+            if (typeof child.hasAttribute === 'function' && child.hasAttribute('hidden')) return false;
+            if (child.style?.display === 'none') return false;
+            return true;
+        });
+        footer.classList.toggle('is-single-action', visibleButtons.length === 1);
+    }
+}
+
+function bindFooterPairSingleActionObserver(modal) {
+    syncFooterPairSingleAction(modal);
+    if (typeof MutationObserver !== 'function' || !modal) return null;
+    const observer = new MutationObserver(() => {
+        syncFooterPairSingleAction(modal);
+    });
+    try {
+        observer.observe(modal, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ['hidden', 'class', 'style'],
+        });
+    } catch {
+        return null;
+    }
+    return () => {
+        try { observer.disconnect(); } catch { /* ignore */ }
+    };
+}
+
+/**
  * Create a sub-modal stacked above the Group Manager modal without closing `#WorldInfo`.
  */
 function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, stack = false, floating = false, prompt = false, initialBox = null, initialMobileBox = null, small = false, autoHeight = false, windowClass = '', overlayClass = '', minZIndex = 0, onCleanup = null, desktopWindowId = null, closeProtection = null, mountRoot, parentOverlay = null, suspendParentOverlay = null } = {}) {
@@ -2837,6 +2894,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     }
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox, desktopWindowId, ensureVisibleOnMount: true });
     const cleanupSegmentedTracks = bindSegmentedTracks(modal);
+    const cleanupFooterPairObserver = bindFooterPairSingleActionObserver(modal);
     const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
     syncHeavyModalLayers();
     const modalLifecycle = new AbortController();
@@ -2848,6 +2906,7 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
         cleaned = true;
         modalLifecycle.abort();
         cleanupPromptViewport?.();
+        try { cleanupFooterPairObserver?.(); } catch { /* ignore */ }
         try { cleanupSegmentedTracks?.destroy?.(); } catch { /* ignore */ }
         try { subWinCleanup?.(); } catch { /* ignore */ }
         releaseParentOverlaySuspension(overlay);
@@ -3049,6 +3108,7 @@ export {
     closeGroupVisibilityPopover,
     closeSubModal,
     createSubModal,
+    syncFooterPairSingleAction,
     syncSelectableRowStates,
     detectHostThemeClass,
     disposePopoverGlobalListeners,

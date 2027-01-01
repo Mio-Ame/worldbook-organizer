@@ -5,7 +5,7 @@
  * overflow:hidden prohibition on group cards, absence of cold-blue row colors,
  * untouched read-only files against the git base ref (fail-closed), plus ratchet & static guards:
  * - non-protected CSS `!important` count ratchet (<= 5505)
- * - non-protected CSS `:has(` dual-count ratchet (raw <= 33 / stripped <= 31; protected CSS excluded)
+ * - non-protected CSS `:has(` dual-count ratchet (raw <= 31 / stripped <= 29; protected CSS excluded)
  * - no switch outer-glow box-shadow & no deprecated `--weg-liq-*` mirror tokens
  * - light-mode inset pure-white highlight alpha <= 0.55
  * - whole-repo CSS parenthesis balance state-machine guard (comments/strings/url/data URI safe)
@@ -45,6 +45,17 @@ export const VERIFIED_LIQUID_STICKY_HEADERS = Object.freeze([
     Object.freeze({ file: 'styles/96-entry-groups-liquid.css', selector: '.weg-group-header' }),
 ]);
 
+// R22-15 extended opaque sticky/dirty bars (7 newly hardened surfaces in addition to the 4 above = 11 total)
+export const EXTENDED_OPAQUE_STICKY_AND_DIRTY_BARS = Object.freeze([
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-cov-table-head' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-preview-group-head' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-cmb-pick-list .wbo-cmb-sec-toggle' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-settings-filter-row' }),
+    Object.freeze({ file: 'styles/95-ui-liquid.css', selector: '.wbo-acc-editor-footer.is-dirty' }),
+    Object.freeze({ file: 'styles/96-entry-groups-liquid.css', selector: '.weg-acc-actions.is-dirty' }),
+    Object.freeze({ file: 'styles/81-character-replace.css', selector: '.wbo-replace-compare-tools' }),
+]);
+
 // iOS WKWebView content-visibility guardrails
 export const IOS_CONTENT_VISIBILITY_VISIBLE_FILES = Object.freeze([
     'styles/10-base-window.css',
@@ -58,8 +69,8 @@ export const IOS_NO_CONTENT_VISIBILITY_AUTO_FILES = Object.freeze([
 
 // Ratchet baselines for non-protected CSS (strictly non-increasing)
 export const MAX_NON_PROTECTED_IMPORTANT = 5505;
-export const MAX_NON_PROTECTED_HAS_RAW = 33;
-export const MAX_NON_PROTECTED_HAS_STRIPPED = 31;
+export const MAX_NON_PROTECTED_HAS_RAW = 31;
+export const MAX_NON_PROTECTED_HAS_STRIPPED = 29;
 export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;
 
 const COLD_BLUE_HEX_RE = /#(?:f8f9fc|1a1c24)\b/gi;
@@ -832,6 +843,43 @@ export function auditWboRedlines({ rootDir = process.cwd(), baseRef = 'dev' } = 
     // 7. iOS WKWebView content-visibility: visible guardrails
     errors.push(...verifyIosContentVisibilityGuards(rootDir, allCssFiles));
     checks.push('ios-content-visibility-guard');
+
+    // 8. R22-25 main modal glass blur(18px) iOS dual-property guard in styles/10-base-window.css
+    const baseWinPath = path.join(rootDir, 'styles/10-base-window.css');
+    if (fs.existsSync(baseWinPath)) {
+        const baseCss = fs.readFileSync(baseWinPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/\.wbo-manager-modal\[data-wbo-manager-glass\][^{]*::before[\s\S]*?blur\(18px\)/.test(baseCss)) {
+            const hasIosBlurGuard = /@supports\s*\(\s*-webkit-touch-callout\s*:\s*none\s*\)[\s\S]*?\.wbo-manager-modal\[data-wbo-manager-glass\][^{]*::before\s*\{[^}]*-webkit-backdrop-filter\s*:\s*none\s*!important[^}]*backdrop-filter\s*:\s*none\s*!important/i.test(baseCss);
+            if (!hasIosBlurGuard) {
+                errors.push('[base-window-ios-blur-guard] styles/10-base-window.css main modal blur(18px) missing @supports (-webkit-touch-callout: none) dual-property backdrop-filter: none !important guard');
+            }
+        }
+    }
+    checks.push('base-window-ios-blur-guard');
+
+    // 9. R22-15 extended sticky/dirty bars must remain 100% opaque
+    const css95Path = path.join(rootDir, 'styles/95-ui-liquid.css');
+    const css96Path = path.join(rootDir, 'styles/96-entry-groups-liquid.css');
+    const css81Path = path.join(rootDir, 'styles/81-character-replace.css');
+    if (fs.existsSync(css95Path)) {
+        const css95 = fs.readFileSync(css95Path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/\.wbo-acc-editor-footer\.is-dirty\s*\{[^}]*color-mix\([^}]*transparent/i.test(css95)) {
+            errors.push('[extended-sticky-opaque] styles/95-ui-liquid.css .wbo-acc-editor-footer.is-dirty must be 100% opaque');
+        }
+    }
+    if (fs.existsSync(css96Path)) {
+        const css96 = fs.readFileSync(css96Path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/\.weg-acc-actions\.is-dirty\s*\{[^}]*color-mix\([^}]*transparent/i.test(css96)) {
+            errors.push('[extended-sticky-opaque] styles/96-entry-groups-liquid.css .weg-acc-actions.is-dirty must be 100% opaque');
+        }
+    }
+    if (fs.existsSync(css81Path)) {
+        const css81 = fs.readFileSync(css81Path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (/\.wbo-replace-compare-tools\s*\{[^}]*--wbo-st-card-on/i.test(css81)) {
+            errors.push('[extended-sticky-opaque] styles/81-character-replace.css .wbo-replace-compare-tools must not use translucent --wbo-st-card-on');
+        }
+    }
+    checks.push('extended-sticky-opaque');
 
     // 5. Read-only files exist & untouched vs baseRef (fail-closed)
     for (const rel of READONLY_FILES) {

@@ -6,6 +6,7 @@ import {
     createSubModal,
     esc,
     openConfirmDialog,
+    syncFooterPairSingleAction,
 } from './panel-window.js';
 import {
     deleteWorldbooksFromHost,
@@ -1252,7 +1253,6 @@ export async function openBatchWorldbookImportDialog(files, {
             <div class="wbo-modal-footer wbo-footer-pair wbo-batch-import-footer" data-batch-import-footer>
                 <button type="button" class="wbo-btn wbo-btn-danger-ghost" data-wbo-danger-role="footer-secondary" data-batch-import-undo hidden>撤销导入</button>
                 <button type="button" class="wbo-btn" data-batch-import-repick${repickHiddenAttr}>重新选取</button>
-                <button type="button" class="wbo-btn" data-batch-import-close>关闭</button>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-import-start${startButtonAttrs}>开始导入</button>
             </div>
         </div>
@@ -1275,13 +1275,15 @@ export async function openBatchWorldbookImportDialog(files, {
     });
     const footer = modal.querySelector('[data-batch-import-footer]');
     const start = modal.querySelector('[data-batch-import-start]');
-    const close = modal.querySelector('[data-batch-import-close]');
+    const headerClose = modal.querySelector('.wbo-modal-close');
     const repickBtn = modal.querySelector('[data-batch-import-repick]');
     const undoBtn = modal.querySelector('[data-batch-import-undo]');
     const syncFooterLayout = () => {
         if (!footer) return;
-        const visibleCount = [undoBtn, repickBtn, close, start].filter((btn) => btn && !btn.hidden).length;
+        const visibleCount = [undoBtn, repickBtn, start].filter((btn) => btn && !btn.hidden).length;
+        footer.hidden = visibleCount === 0;
         footer.classList.toggle('is-triple', visibleCount >= 3);
+        syncFooterPairSingleAction(footer);
     };
     syncFooterLayout();
     const formCard = modal.querySelector('[data-batch-import-form]');
@@ -1294,8 +1296,6 @@ export async function openBatchWorldbookImportDialog(files, {
         resultsEl.innerHTML = importResultRenderer.chunkHtml(rows, resultRowHtml);
         importResultRenderer.mount(resultsEl, { isActive: () => overlay.isConnected });
     };
-    const syncClose = () => { if (!running && overlay.isConnected) closeSubModal({ overlay }); };
-    close?.addEventListener('click', syncClose);
     repickBtn?.addEventListener('click', () => {
         if (running) return;
         if (overlay.isConnected) closeSubModal({ overlay, force: true });
@@ -1331,7 +1331,7 @@ export async function openBatchWorldbookImportDialog(files, {
         if (!confirmed || !overlay.isConnected) return;
         running = true;
         undoBtn.disabled = true;
-        close.disabled = true;
+        if (headerClose) headerClose.disabled = true;
         if (repickBtn) repickBtn.disabled = true;
         progress.hidden = false;
         progress.textContent = `正在撤销 0 / ${createdBooks.length}…`;
@@ -1383,7 +1383,7 @@ export async function openBatchWorldbookImportDialog(files, {
             showToast('error', progress.textContent);
         } finally {
             running = false;
-            close.disabled = false;
+            if (headerClose) headerClose.disabled = false;
             if (repickBtn) {
                 repickBtn.disabled = false;
                 repickBtn.hidden = false;
@@ -1407,7 +1407,7 @@ export async function openBatchWorldbookImportDialog(files, {
             const policy = modal.querySelector('[data-batch-import-policy]')?.value || 'rename';
             const groupId = modal.querySelector('[data-batch-import-group]')?.value || '';
             start.disabled = true;
-            close.disabled = true;
+            if (headerClose) headerClose.disabled = true;
             if (undoBtn) undoBtn.hidden = true;
             if (repickBtn) {
                 repickBtn.hidden = true;
@@ -1489,7 +1489,7 @@ export async function openBatchWorldbookImportDialog(files, {
                 overwrittenCount = 0;
                 running = false;
                 start.disabled = false;
-                close.disabled = false;
+                if (headerClose) headerClose.disabled = false;
                 if (formCard) formCard.hidden = false;
                 progress.hidden = true;
                 if (details) details.hidden = true;
@@ -1548,7 +1548,7 @@ export async function openBatchWorldbookImportDialog(files, {
             showToast('warning', progress.textContent);
         } finally {
             running = false;
-            close.disabled = false;
+            if (headerClose) headerClose.disabled = false;
             start.disabled = false;
             const finished = !progress.hidden;
             if (finished) {
@@ -1835,8 +1835,7 @@ export async function exportBatchWorldbooks(bookNames, {
                 <ol class="wbo-batch-io-results" data-batch-export-results></ol>
             </details>
             <p data-export-next-note hidden>请先保存本批文件；继续下一批会释放本批文件。</p>
-            <div class="wbo-modal-footer wbo-footer-pair">
-                <button type="button" class="wbo-btn" data-batch-export-close>关闭</button>
+            <div class="wbo-modal-footer wbo-footer-pair" data-batch-export-footer${multiple ? '' : ' hidden'}>
                 <button type="button" class="wbo-btn wbo-btn-primary" data-batch-export-start${multiple ? '' : ' hidden'}>开始导出</button>
             </div>
         </div>
@@ -1857,8 +1856,14 @@ export async function exportBatchWorldbooks(bookNames, {
     });
     const find = selector => modal.querySelector(selector);
     const config = find('[data-batch-export-config]');
+    const footer = find('[data-batch-export-footer]');
     const start = find('[data-batch-export-start]');
-    const close = find('[data-batch-export-close]');
+    const headerClose = find('.wbo-modal-close');
+    const syncExportFooter = () => {
+        if (!footer) return;
+        footer.hidden = Boolean(start?.hidden);
+        syncFooterPairSingleAction(footer);
+    };
     const progress = find('[data-batch-export-progress]');
     const saveStatus = find('[data-export-save-status]');
     const volumesEl = find('[data-batch-export-volumes]');
@@ -1951,13 +1956,13 @@ export async function exportBatchWorldbooks(bookNames, {
     config.addEventListener('change', updateConfig);
     config.addEventListener('input', updateConfig);
     updateConfig();
-    close.addEventListener('click', () => { if (!exporting && !sharing) closeSubModal({ overlay }); });
+    syncExportFooter();
 
     const runNext = async () => {
         if (closed || exporting || sharing || (session && !session.hasNext)) return null;
         exporting = true;
         start.disabled = true;
-        close.disabled = true;
+        if (headerClose) headerClose.disabled = true;
         config.hidden = true;
         progress.hidden = false;
         saveStatus.hidden = true;
@@ -2061,7 +2066,7 @@ export async function exportBatchWorldbooks(bookNames, {
         } finally {
             exporting = false;
             if (!closed) {
-                close.disabled = false;
+                if (headerClose) headerClose.disabled = false;
                 start.disabled = false;
                 if (!session) {
                     config.hidden = !multiple;
@@ -2075,6 +2080,7 @@ export async function exportBatchWorldbooks(bookNames, {
                         start.textContent = `继续导出下一批（第 ${session.batchIndex + 2} / ${session.batchCount} 批）`;
                     }
                 }
+                syncExportFooter();
             }
         }
     };
@@ -2089,7 +2095,8 @@ export async function exportBatchWorldbooks(bookNames, {
         const volume = activeVolumes[index];
         if (!volume?.blob) return;
         sharing = true;
-        start.disabled = close.disabled = true;
+        start.disabled = true;
+        if (headerClose) headerClose.disabled = true;
         button.disabled = true;
         try {
             if (savingIndex !== null) {
@@ -2127,7 +2134,7 @@ export async function exportBatchWorldbooks(bookNames, {
             if (!closed) { saveStatus.hidden = false; saveStatus.textContent = String(error?.message || error); }
         } finally {
             sharing = false;
-            if (!closed) { start.disabled = close.disabled = button.disabled = false; }
+            if (!closed) { start.disabled = button.disabled = false; if (headerClose) headerClose.disabled = false; }
         }
     });
     if (!multiple) return runNext(); // Preserve direct single-book JSON export.

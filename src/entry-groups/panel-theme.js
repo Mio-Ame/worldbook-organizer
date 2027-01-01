@@ -170,7 +170,7 @@ function applyModalThemeAttributes(modalEl) {
         modalEl.style.removeProperty('--wbo-liquid-host-accent');
         modalEl.style.removeProperty('--wbo-liquid-host-accent-fg');
     }
-    applyPanelFontToElement(modalEl, null, settings.mainPanelFont || 'follow');
+    applyPanelFontToElement(modalEl);
 }
 
 export { applyModalThemeAttributes, getEntryGroupsTheme };

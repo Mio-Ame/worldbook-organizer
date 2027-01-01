@@ -754,7 +754,7 @@
     position: absolute;
     inset: 100% 0 auto;
     z-index: 5;
-    max-height: min(240px, 35dvh);
+    max-height: min(300px, 42dvh);
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -2341,7 +2341,8 @@
 .wbo-batch-io-results {
     display: grid;
     gap: 5px;
-    max-height: 28vh;
+    max-height: min(42vh, 320px);
+    max-height: min(42dvh, 320px);
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior-x: none;
@@ -2512,7 +2513,8 @@
     display: flex;
     flex-direction: column;
     gap: 0;
-    max-height: 30vh;
+    max-height: min(44vh, 340px);
+    max-height: min(44dvh, 340px);
     border: 1px solid var(--wbo-border);
     border-radius: 10px;
     background: var(--wbo-surface);
@@ -2736,7 +2738,8 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    max-height: min(36vh, 240px);
+    max-height: min(46vh, 340px);
+    max-height: min(46dvh, 340px);
     overflow-y: auto;
     overscroll-behavior: contain;
     counter-reset: wbo-del-idx;
@@ -2868,7 +2871,7 @@
         font-size: 12.5px;
     }
 }
-.wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) {
+.wbo-modal-footer.wbo-footer-pair.is-single-action > .wbo-btn:not([hidden]) {
     grid-column: 1 / -1;
 }
 .wbo-modal input[type="checkbox"].wbo-batch-check:disabled {

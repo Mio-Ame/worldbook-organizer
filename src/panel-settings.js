@@ -331,7 +331,10 @@ function syncSettingControlsInPlace(container, settings) {
     });
     syncNativeDropdownControlsState(container, settings);
     if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.dataset.wboPillShape = settings.dropdownPillShape === 'pill' ? 'pill' : 'square';
+        const nextPillShape = settings.dropdownPillShape === 'pill' ? 'pill' : 'square';
+        if (document.documentElement.dataset.wboPillShape !== nextPillShape) {
+            document.documentElement.dataset.wboPillShape = nextPillShape;
+        }
     }
     const nativeOptions = container.querySelector('[data-entry-native-options]');
     if (nativeOptions) nativeOptions.hidden = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
@@ -481,7 +484,10 @@ function bindSettingControlListeners(container) {
                     if (pillRow && !pillRow.hidden) syncSegmentedTracks(pillRow);
                 }
                 if (key === 'dropdownPillShape' && typeof document !== 'undefined' && document.documentElement) {
-                    document.documentElement.dataset.wboPillShape = val === 'pill' ? 'pill' : 'square';
+                    const nextPillShape = val === 'pill' ? 'pill' : 'square';
+                    if (document.documentElement.dataset.wboPillShape !== nextPillShape) {
+                        document.documentElement.dataset.wboPillShape = nextPillShape;
+                    }
                 }
                 group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
                     const active = item === btn;
@@ -695,7 +701,7 @@ function openSettingsModal() {
         { id: 'off', label: '隐藏顶栏按钮' },
     ].map((m) => `
         <button type="button"
-            class="wbo-mode-chip${(settings.nativeQuickActionsMode || 'merged') === m.id ? ' is-active' : ''}"
+            class="wbo-mode-chip${(settings.nativeQuickActionsMode || 'split') === m.id ? ' is-active' : ''}"
             data-quick-actions-mode="${esc(m.id)}">${esc(m.label)}</button>
     `).join('');
 
@@ -963,7 +969,7 @@ function openSettingsModal() {
                         <div class="wbo-mode-group wbo-seg-track wbo-seg-full">${quickModeButtonsHtml}</div>
                     </div>
                     <div class="wbo-subtle-tip">四合一包含组合、排除分组、搜条目和 Token 占用。</div>
-                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(cur.nativeQuickActionsMode || 'merged') === 'split' ? '' : ' hidden'}>
+                    <div class="wbo-split-quick-checks" id="wbo-split-quick-checks"${(cur.nativeQuickActionsMode || 'split') === 'split' ? '' : ' hidden'}>
                         <label class="wbo-check-line wbo-switch-line">
                             <input type="checkbox" class="wbo-switch-input" data-setting="showNativeComboBtn">
                             <span>显示顶栏右侧「组合」快捷按钮</span>
@@ -1313,7 +1319,7 @@ function openSettingsModal() {
 
     const syncQuickActionsModeUi = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        const curMode = cur.nativeQuickActionsMode || 'merged';
+        const curMode = cur.nativeQuickActionsMode || 'split';
         modal.querySelectorAll('[data-quick-actions-mode]').forEach((btn) => {
             btn.classList.toggle('is-active', btn.getAttribute('data-quick-actions-mode') === curMode);
         });

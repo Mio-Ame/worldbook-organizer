@@ -497,6 +497,13 @@
     font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 680px) {
+    #world_popup_entries_list.weg-native-themed .world_entry .WIEnteryHeaderControls input[type="number"]:is([name="order"], [name="probability"]) {
+        min-inline-size: 3.1rem;
+        max-width: 100%;
+    }
+}
+
 #weg-native-pinned-entries {
     padding: 4px 0;
 }

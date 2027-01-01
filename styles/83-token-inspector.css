@@ -991,10 +991,13 @@
         padding: 0 6px;
     }
     .wbo-tok-book-head {
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        align-items: center;
         padding: 8px 9px;
     }
     .wbo-tok-book-actions {
+        flex: 0 0 auto;
+        white-space: nowrap;
         margin-left: auto;
     }
     .wbo-tok-entry-row {

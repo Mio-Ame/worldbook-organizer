@@ -384,17 +384,16 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-pinned-tabs-bar, .wbo-mgr-es-box, .wbo-entry-search-hint-bar,
     .wbo-qe-head, .wbo-db-status, .wbo-db-empty, .wbo-db-runtime-hint,
     .wbo-db-cleanup-preview, .wbo-inline-group-create,
-    .wbo-cov-tab-bar, .wbo-cov-panes, .wbo-cov-table-head, .wbo-cov-multi-tip,
+    .wbo-cov-tab-bar, .wbo-cov-panes, .wbo-cov-multi-tip,
     .wbo-cov-pane-note, .wbo-cov-orphan-bar, .wbo-cov-shared-note, .wbo-cov-drawer,
     .wbo-cov-action-strip, .wbo-cov-shared-book-head, .wbo-external-ai-drawer,
-    .wbo-collapse-box, .wbo-preview-group-sec, .wbo-preview-group-head,
+    .wbo-collapse-box, .wbo-preview-group-sec,
     .wbo-ai-pick-sec-head, .wbo-scan-summary, .wbo-real-hint,
     .wbo-cmb-live-row, .wbo-cmb-name-bar, .wbo-ai-save-preset-bar,
     .wbo-diff-table thead, .wbo-cov-unbound-table thead,
     .wbo-sens-confirm-bar, .wbo-sens-result-bar, .wbo-acc-find-row,
     .wbo-acc-find-bar, .wbo-acc-meta-details, .wbo-acc-more-bar,
-    .wbo-cmb-pick-list .wbo-cmb-sec-toggle,
-    .wbo-settings-filter-row, .wbo-replace-section-diff, .wbo-replace-section-group,
+    .wbo-replace-section-diff, .wbo-replace-section-group,
     .wbo-replace-stitch-filters, .wbo-replace-pair-list, .wbo-replace-script-secondary-list,
     .wbo-replace-db-skip-note, .wbo-replace-confirm-choices,
     .wbo-es-results, .wbo-es-book-meta, .wbo-es-entry-body, .wbo-es-meta-label,
@@ -411,7 +410,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-eb-row, .wbo-import-conflict-row
 ),
 .wbo-modal.wbo-ui-liquid[data-wbo-palette="host"]:is(.wbo-theme-light, .wbo-theme-dark) :is(
-    .wbo-mgr-subbar, .wbo-pinned-tabs-bar, .wbo-preview-group-head
+    .wbo-mgr-subbar, .wbo-pinned-tabs-bar
 ),
 .wbo-es-overlay .wbo-modal.wbo-ui-liquid :is(.wbo-es-results, .wbo-es-book-meta, .wbo-es-entry-body-scroll),
 .wbo-modal.wbo-ui-liquid.wbo-replace-confirm-modal .wbo-replace-confirm-choices {
@@ -625,6 +624,13 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 .wbo-modal.wbo-ui-liquid :is(.wbo-empty, .wbo-empty-state, .wbo-stitch-empty, .wbo-stitch-empty-drop-hint) {
     background: var(--wbo-liquid-tile-soft) !important;
     border-color: var(--wbo-liquid-hairline) !important;
+}
+.wbo-modal.wbo-ui-liquid :is(.wbo-cov-table-head, .wbo-preview-group-head, .wbo-cmb-pick-list .wbo-cmb-sec-toggle, .wbo-settings-filter-row) {
+    --wbo-liquid-sticky-wash: color-mix(
+        in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) var(--wbo-liquid-sticky-tint), var(--wbo-liquid-sticky-base)
+    );
+    background: linear-gradient(var(--wbo-liquid-sticky-wash), var(--wbo-liquid-sticky-wash)) var(--wbo-liquid-neutral);
+    border-bottom-color: color-mix(in srgb, var(--wbo-group-accent, var(--wbo-liquid-accent)) 18%, var(--wbo-liquid-hairline));
 }
 .wbo-modal.wbo-ui-liquid :is(.wbo-group-header, .wbo-stitch-group-head-bar, .wbo-es-book-head) {
     --wbo-liquid-sticky-wash: color-mix(
@@ -840,9 +846,9 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 /* Unified liquid filter pills & chips in Scan, Organize, Exclude Groups, and Create/Edit Group modals */
 .wbo-modal.wbo-ui-liquid .wbo-cov-tab-bar {
-    border: none !important;
-    padding: 0 !important;
-    gap: 6px !important;
+    border: none;
+    padding: 0;
+    gap: 6px;
 }
 .wbo-modal.wbo-ui-liquid .wbo-cov-tab-bar .wbo-pill:not(.is-active),
 .wbo-modal.wbo-ui-liquid .wbo-preset-chip:not(.is-active),
@@ -1334,7 +1340,7 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-inner) !important;
 }
 .wbo-modal.wbo-ui-liquid .wbo-acc-editor-footer.is-dirty {
-    background: color-mix(in srgb, var(--wbo-liquid-sticky-base) 88%, transparent) !important;
+    background: var(--wbo-liquid-sticky-base) !important;
     border-top: 1px solid var(--wbo-liquid-hairline) !important;
     box-shadow: 0 -6px 16px rgba(15, 23, 42, 0.08) !important;
 }

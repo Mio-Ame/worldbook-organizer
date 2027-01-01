@@ -927,16 +927,17 @@ function openScanAndImportModal({ initialTab = '' } = {}) {
             ? `
                 <div class="wbo-card wbo-cov-panel">
                     <div class="wbo-ai-section-head">
-                        <span>对应明细 · 共 ${totalDiffItems} 项记录</span>
+                        <span>${covTabs.length === 1 ? `${esc(covTabs[0].label)} · 共 ${covTabs[0].count} 项记录` : `对应明细 · 共 ${totalDiffItems} 项记录`}</span>
                         <span class="wbo-subtle-tip">点击世界书查看操作选项</span>
                     </div>
+                    ${covTabs.length > 1 ? `
                     <div class="wbo-cov-tab-bar">
                         ${covTabs.map((t) => `
                             <button type="button" class="wbo-pill${t.key === firstTabKey ? ' is-active' : ''}" data-cov-tab="${esc(t.key)}">
                                 <span>${esc(t.label)}</span><span class="wbo-pill-count">${t.count}</span>
                             </button>
                         `).join('')}
-                    </div>
+                    </div>` : ''}
                     <div class="wbo-cov-panes">
                         ${covTabs.map((t) => `
                             <div class="wbo-cov-pane" data-cov-pane="${esc(t.key)}"${t.key === firstTabKey ? '' : ' hidden'}>

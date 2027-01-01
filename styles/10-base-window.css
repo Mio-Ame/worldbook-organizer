@@ -1011,6 +1011,9 @@
 
 #world_popup_entries_list {
     scrollbar-gutter: stable;
+    overflow-x: hidden;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 
 .wbo-native-scroll-boundary {
@@ -1031,6 +1034,14 @@
     #WorldInfo #world_popup {
         min-width: 0;
         max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    #WorldInfo #world_popup_entries_list,
+    #WorldInfo #world_popup_entries_list .world_entry {
+        min-width: 0;
+        max-width: 100%;
+        overflow-x: hidden;
         box-sizing: border-box;
     }
 
@@ -1085,15 +1096,20 @@
     transition: opacity 0.14s ease;
 }
 
-.wbo-native-toolbar-btn:hover > i,
-.wbo-native-toolbar-btn:hover > svg,
 .wbo-native-toolbar-btn.is-active > i,
 .wbo-native-toolbar-btn.is-active > svg,
-.wbo-native-char-btn:hover > i,
-.wbo-native-char-btn:hover > svg,
 .wbo-native-char-btn.is-active > i,
 .wbo-native-char-btn.is-active > svg {
     opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .wbo-native-toolbar-btn:hover > i,
+    .wbo-native-toolbar-btn:hover > svg,
+    .wbo-native-char-btn:hover > i,
+    .wbo-native-char-btn:hover > svg {
+        opacity: 1;
+    }
 }
 
 /* iOS / Android native `<select>` grouped picker trigger & sheet */
@@ -2708,6 +2724,7 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
     height: var(--wbo-stable-h, min(82vh, 720px));
     max-width: calc(100vw - 32px);
     max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
 }
 
 /* WHY: Disable full-screen glass frosting on TauriTavern mobile WebViews ([data-tt-mobile-surface])
@@ -2802,6 +2819,12 @@ body.no-blur :is(
 .wbo-stitch-regex-modal {
     font-family: var(--wbo-panel-font, inherit) !important;
 }
+.weg-modal,
+.weg-floating-menu,
+.wbo-anchored-popover,
+.wbo-portal-popover {
+    font-family: var(--wbo-panel-font, inherit);
+}
 .wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) button,
 .wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) input,
 .wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover) select,
@@ -2836,17 +2859,29 @@ body.no-blur :is(
 }
 .wbo-modal[data-wbo-main-panel-font="system"],
 .wbo-theme-scope[data-wbo-main-panel-font="system"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="system"] {
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="system"],
+.weg-modal[data-wbo-main-panel-font="system"],
+.weg-floating-menu[data-wbo-main-panel-font="system"],
+.wbo-anchored-popover[data-wbo-main-panel-font="system"],
+.wbo-portal-popover[data-wbo-main-panel-font="system"] {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
 }
 .wbo-modal[data-wbo-main-panel-font="sans"],
 .wbo-theme-scope[data-wbo-main-panel-font="sans"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="sans"] {
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="sans"],
+.weg-modal[data-wbo-main-panel-font="sans"],
+.weg-floating-menu[data-wbo-main-panel-font="sans"],
+.wbo-anchored-popover[data-wbo-main-panel-font="sans"],
+.wbo-portal-popover[data-wbo-main-panel-font="sans"] {
     font-family: sans-serif !important;
 }
 .wbo-modal[data-wbo-main-panel-font="serif"],
 .wbo-theme-scope[data-wbo-main-panel-font="serif"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="serif"] {
+.wbo-stitch-portal-popover[data-wbo-main-panel-font="serif"],
+.weg-modal[data-wbo-main-panel-font="serif"],
+.weg-floating-menu[data-wbo-main-panel-font="serif"],
+.wbo-anchored-popover[data-wbo-main-panel-font="serif"],
+.wbo-portal-popover[data-wbo-main-panel-font="serif"] {
     font-family: serif !important;
 }
 
@@ -5179,6 +5214,34 @@ body.no-blur :is(
     }
 }
 
+.wbo-range-slider::-webkit-slider-runnable-track {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+}
+
+.wbo-range-slider::-moz-range-track {
+    height: 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+}
+
+.wbo-range-slider::-moz-range-thumb {
+    width: var(--wbo-range-thumb-size, 18px);
+    height: var(--wbo-range-thumb-size, 18px);
+    border-radius: 50%;
+    background: #fdfcfa;
+    border: 2px solid var(--wbo-accent);
+    box-shadow: 0 1px 4px rgba(28, 25, 23, 0.24);
+    box-sizing: border-box;
+}
+
 .wbo-range-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
@@ -5279,7 +5342,6 @@ body.no-blur :is(
                 width 260ms cubic-bezier(0.22, 1, 0.36, 1),
                 height 260ms cubic-bezier(0.22, 1, 0.36, 1),
                 opacity 160ms ease;
-    will-change: transform, width;
 }
 
 .wbo-theme-light .wbo-seg-track > .wbo-seg-indicator {
@@ -6098,19 +6160,19 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 
 .wbo-topbar-char-slot.has-visible-char-btn + .wbo-wi-quick-actions {
     position: relative;
-    margin-left: 7px;
+    margin-left: 0;
 }
 .wbo-topbar-char-slot.has-visible-char-btn + .wbo-wi-quick-actions::before {
-    content: "";
-    position: absolute;
-    left: -4px;
-    top: 50%;
-    width: 1px;
-    height: 14px;
-    transform: translateY(-50%);
-    background: currentColor;
-    opacity: 0.2;
-    pointer-events: none;
+    display: none;
+}
+#wbo-wi-merged-btn.wbo-wi-quick-btn-icon {
+    width: 26px;
+    min-width: 26px;
+    max-width: 26px;
+    height: 26px;
+    min-height: 26px;
+    padding: 0;
+    justify-content: center;
 }
 .wbo-topbar-char-slot[hidden] + .wbo-wi-quick-actions {
     margin-left: 0;
@@ -6363,9 +6425,25 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     cursor: pointer;
 }
 
+.wbo-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 0;
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--wbo-fg-muted);
+    font-size: 13px;
+    line-height: 1.5;
+    box-sizing: border-box;
+}
+
 .wbo-rescue-seg {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     align-items: stretch;
     gap: 2px;
     width: 100%;
@@ -6755,4 +6833,13 @@ body.no-blur .wbo-mp-popover[data-wbo-palette="host"] {
 .wbo-db-cleanup-preview-item {
     list-style: none;
     margin: 0 0 6px;
+}
+
+/* R22-25: Disable full-screen main modal blur(18px) on iOS WKWebView/Safari to prevent 3x DPR IOSurface VRAM purge */
+@supports (-webkit-touch-callout: none) {
+    .wbo-modal.wbo-manager-modal[data-wbo-manager-glass]:not([data-tt-mobile-surface]):not(.wbo-touch-window)::before {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background-color: var(--wbo-bg);
+    }
 }

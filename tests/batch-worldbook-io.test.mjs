@@ -478,7 +478,7 @@ test('batch export exception releases exporting lock and re-enables close', asyn
         const pending = exportBatchWorldbooks(['Book'], { lowMemory: true });
         const overlay = dom.doc.querySelector('.wbo-batch-io-modal')?.closest('.wbo-submodal-overlay');
         const progress = overlay?.querySelector('[data-batch-export-progress]');
-        const close = overlay?.querySelector('[data-batch-export-close]');
+        const close = overlay?.querySelector('.wbo-modal-close');
         assert.ok(overlay && progress && close);
         let progressText = progress.textContent;
         let injectOnce = true;
@@ -600,7 +600,7 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
         assert.equal(details1.hidden, false);
         assert.equal(details1.open, false, 'details should be collapsed by default when all succeed');
         assert.match(summary1.textContent, /查看 2 条导出明细/);
-        modal1?.querySelector('[data-batch-export-close]')?.click();
+        modal1?.querySelector('.wbo-modal-close')?.click();
 
         // Case 2: partial failure -> details expanded
         globalThis.fetch = async (url, opts) => {
@@ -623,7 +623,7 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
         assert.equal(details2.hidden, false);
         assert.equal(details2.open, true, 'details should be expanded by default when any item fails');
         assert.match(summary2.textContent, /含 1 条失败/);
-        modal2?.querySelector('[data-batch-export-close]')?.click();
+        modal2?.querySelector('.wbo-modal-close')?.click();
     } finally {
         globalThis.fetch = previousFetch;
         globalThis.SillyTavern = previousTavern;
@@ -702,7 +702,7 @@ test('mobile export uses native File share sheet with real filenames instead of 
         shareBtn.click();
         await new Promise(resolve => setTimeout(resolve, 20));
         assert.deepEqual(sharedBatches, [['worldbooks.zip']], 'shares real File.name rather than blob UUID');
-        modal?.querySelector('[data-batch-export-close]')?.click();
+        modal?.querySelector('.wbo-modal-close')?.click();
     } finally {
         globalThis.fetch = previousFetch;
         globalThis.SillyTavern = previousTavern;
@@ -842,7 +842,7 @@ test('mobile export config defers reads, warns on all mode and retains only the 
         assert.equal(first.blob, null);
         assert.equal(first.volumes.length, 0);
         assert.equal(reads.length, 60);
-        modal.querySelector('[data-batch-export-close]').click();
+        modal.querySelector('.wbo-modal-close').click();
         assert.equal(second.blob, null);
         assert.equal(second.volumes.length, 0);
     } finally {
@@ -901,8 +901,9 @@ test('desktop export defaults to single ZIP with no iOS warning, left Close / ri
         assert.equal(modal.querySelector('[data-export-risk]').hidden, true, 'desktop never shows mobile iOS warning');
         assert.equal(modal.querySelector('[data-batch-export-progress]').hidden, true);
         const footerBtns = [...modal.querySelectorAll('.wbo-modal-footer button')];
-        assert.equal(footerBtns[0].hasAttribute('data-batch-export-close'), true, 'Close button is on the left');
-        assert.equal(footerBtns[1].hasAttribute('data-batch-export-start'), true, 'Start button is on the right');
+        assert.equal(footerBtns.length, 1, 'Redundant bottom close button is removed; top-right close handles dismissal');
+        assert.equal(footerBtns[0].hasAttribute('data-batch-export-start'), true, 'Start button is the sole footer action');
+        assert.equal(modal.querySelector('.wbo-modal-footer').classList.contains('is-single-action'), true, 'Single-action footer class is synced');
         await dialog.runNext();
         const progressText = modal.querySelector('[data-batch-export-progress]').textContent;
         assert.doesNotMatch(progressText, /第\s*1\s*\/\s*1\s*批/);
@@ -910,7 +911,7 @@ test('desktop export defaults to single ZIP with no iOS warning, left Close / ri
         const volBtns = [...modal.querySelectorAll('.wbo-batch-io-volume-row button')];
         assert.equal(volBtns.length, 1, 'desktop volume card renders single compact download button');
         assert.equal(volBtns[0].textContent.trim(), '下载');
-        modal.querySelector('[data-batch-export-close]').click();
+        modal.querySelector('.wbo-modal-close').click();
     } finally {
         cleanupBatchWorldbookExportUrls();
         globalThis.SillyTavern = previousTavern;
@@ -1510,7 +1511,7 @@ test('batch import skips per-book directory fetch when existingNames are prefetc
         });
 
         const repickBtn = dlg.modal.querySelector('[data-batch-import-repick]');
-        const closeBtn = dlg.modal.querySelector('[data-batch-import-close]');
+        const closeBtn = dlg.modal.querySelector('.wbo-modal-close');
         const startBtn = dlg.modal.querySelector('[data-batch-import-start]');
         assert.equal(repickBtn.hidden, true, 'repick button stays hidden before import completes');
 
@@ -1527,9 +1528,10 @@ test('batch import skips per-book directory fetch when existingNames are prefetc
 
         assert.equal(dlg.modal.querySelector('[data-batch-import-undo-row]'), null, 'no floating undo row above footer divider');
         const footerEl = dlg.modal.querySelector('[data-batch-import-footer]');
-        assert.equal(footerEl.classList.contains('is-triple'), true, 'footer switches to 3-column layout when undoable items exist');
+        assert.equal(footerEl.classList.contains('is-triple'), false, 'without redundant bottom close, undo + repick uses symmetric 2-column layout');
+        assert.equal(footerEl.classList.contains('is-single-action'), false);
         const footerButtons = [...dlg.modal.querySelectorAll('.wbo-modal-footer.wbo-footer-pair > .wbo-btn:not([hidden])')];
-        assert.deepEqual(footerButtons.map((b) => b.textContent.trim()), ['撤销导入', '重新选取', '关闭']);
+        assert.deepEqual(footerButtons.map((b) => b.textContent.trim()), ['撤销导入', '重新选取']);
 
         repickBtn.click();
         assert.equal(repickCount, 1, 'clicking repick triggers file picker callback');
@@ -1634,9 +1636,10 @@ test('batch import footer uses 2-column symmetric layout when no undoable items 
         await new Promise((r) => setTimeout(r, 30));
 
         const skipFooter = dlgSkip.modal.querySelector('[data-batch-import-footer]');
-        assert.equal(skipFooter.classList.contains('is-triple'), false, 'footer stays 2-column when nothing to undo');
+        assert.equal(skipFooter.classList.contains('is-triple'), false, 'footer never uses 3-column when nothing to undo');
+        assert.equal(skipFooter.classList.contains('is-single-action'), true, 'single remaining repick action spans full width');
         const skipBtns = [...skipFooter.querySelectorAll('> .wbo-btn:not([hidden])')];
-        assert.deepEqual(skipBtns.map((b) => b.textContent.trim()), ['重新选取', '关闭']);
+        assert.deepEqual(skipBtns.map((b) => b.textContent.trim()), ['重新选取']);
         panel.closeSubModal({ all: true, force: true });
 
         // Case 2: created books -> 3 columns, then after undo -> collapses cleanly to 2 columns
@@ -1654,19 +1657,21 @@ test('batch import footer uses 2-column symmetric layout when no undoable items 
         await new Promise((r) => setTimeout(r, 30));
 
         const undoFooter = dlgUndo.modal.querySelector('[data-batch-import-footer]');
-        assert.equal(undoFooter.classList.contains('is-triple'), true);
+        assert.equal(undoFooter.classList.contains('is-triple'), false);
+        assert.equal(undoFooter.classList.contains('is-single-action'), false);
         assert.deepEqual(
             [...undoFooter.querySelectorAll('> .wbo-btn:not([hidden])')].map((b) => b.textContent.trim()),
-            ['撤销导入', '重新选取', '关闭'],
+            ['撤销导入', '重新选取'],
         );
 
         dlgUndo.modal.querySelector('[data-batch-import-undo]').click();
         await new Promise((r) => setTimeout(r, 30));
 
-        assert.equal(undoFooter.classList.contains('is-triple'), false, 'footer returns to 2-column after undo');
+        assert.equal(undoFooter.classList.contains('is-triple'), false);
+        assert.equal(undoFooter.classList.contains('is-single-action'), true, 'footer collapses to full-width single-action after undo');
         assert.deepEqual(
             [...undoFooter.querySelectorAll('> .wbo-btn:not([hidden])')].map((b) => b.textContent.trim()),
-            ['重新选取', '关闭'],
+            ['重新选取'],
         );
     } finally {
         const panel = await import('../src/panel-window.js');

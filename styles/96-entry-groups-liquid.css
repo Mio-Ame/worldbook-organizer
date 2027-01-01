@@ -505,7 +505,7 @@
 }
 
 .weg-modal.weg-ui-liquid .weg-acc-actions.is-dirty {
-    background: color-mix(in srgb, var(--wbo-liquid-sticky-base) 88%, transparent) !important;
+    background: var(--wbo-liquid-sticky-base) !important;
     border-top-color: var(--wbo-liquid-hairline) !important;
     box-shadow: 0 -6px 16px rgba(15, 23, 42, 0.08) !important;
 }

@@ -149,7 +149,7 @@ export function openCharacterBindingModal(worldName, { suggestedAvatar, onBound,
             <button type="button" role="option" tabindex="-1" id="${listId}-${index}" data-bind-avatar-choice="${esc(card.avatar)}" aria-selected="${card.avatar === select.value}">
                 <img class="wbo-bind-choice-avatar" src="/thumbnail?type=avatar&file=${encodeURIComponent(card.avatar)}" alt="" loading="lazy">
                 <span class="wbo-bind-choice-text"><span>${esc(card.name)}</span><small>${esc(card.avatar)}</small></span>
-            </button>`).join('') : '<p class="wbo-subtle-tip">没有匹配的角色卡</p>';
+            </button>`).join('') : '<p class="wbo-empty-state">没有匹配的角色卡</p>';
     }
 
     function chooseCard(avatar) {

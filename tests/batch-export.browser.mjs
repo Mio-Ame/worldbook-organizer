@@ -74,7 +74,7 @@ try {
         }
         await page.locator('[data-export-batch-size]').selectOption('30');
         await page.locator('[data-batch-export-start]').click();
-        await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+        await page.waitForFunction(()=>document.querySelector('.wbo-batch-io-modal .wbo-modal-close').disabled===false);
         assert.equal(await page.evaluate(()=>exportAudit.reads),30);
         if(width===390){
             await page.locator('[data-save-volume]').first().click();
@@ -95,17 +95,17 @@ try {
         await page.locator(lowMemory ? '[data-save-volume]' : '[data-volume-idx]').first().click();
         assert.equal(await page.evaluate(()=>exportAudit.urls.length),1);
         await page.locator('[data-batch-export-start]').click();
-        await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+        await page.waitForFunction(()=>document.querySelector('.wbo-batch-io-modal .wbo-modal-close').disabled===false);
         assert.equal(await page.evaluate(()=>exportAudit.reads),60);
         assert.equal(await page.evaluate(()=>exportAudit.releasedBeforeRead),true);
         assert.equal(await page.locator('[data-batch-export-details]').evaluate(el=>el.open),true,'partial failures expand details');
         for(let batch=3;batch<=8;batch++){
             await page.locator('[data-batch-export-start]').click();
-            await page.waitForFunction(()=>document.querySelector('[data-batch-export-close]').disabled===false);
+            await page.waitForFunction(()=>document.querySelector('.wbo-batch-io-modal .wbo-modal-close').disabled===false);
         }
         assert.equal(await page.evaluate(()=>exportAudit.reads),215);
         assert.equal(await page.locator('[data-batch-export-start]').isVisible(),false);
-        await page.locator('[data-batch-export-close]').click();
+        await page.locator('.wbo-batch-io-modal .wbo-modal-close').click();
         assert.equal(await page.locator('.wbo-batch-io-modal').count(),0);
         console.log(`PASS: ${width}px; 215 books in 8 user-started batches; no prefetch; URL release before next read; copy/share failure and layout`);
     }

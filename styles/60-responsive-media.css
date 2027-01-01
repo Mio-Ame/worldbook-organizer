@@ -1010,7 +1010,7 @@
     }
 
     .wbo-modal.is-auto-height.wbo-prompt-modal.wbo-import-conflict-modal > .wbo-modal-body { padding: 12px 14px; }
-    .wbo-modal-footer.wbo-footer-pair:not(:has(> .wbo-btn:not([hidden]) ~ .wbo-btn:not([hidden]))) > .wbo-btn:not([hidden]) { grid-column: 1 / -1; }
+    .wbo-modal-footer.wbo-footer-pair.is-single-action > .wbo-btn:not([hidden]) { grid-column: 1 / -1; }
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {

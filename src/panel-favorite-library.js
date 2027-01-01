@@ -60,7 +60,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
             </div>
             <div class="wbo-fav-lib-groups" data-fav-lib-groups></div>
             <div class="wbo-fav-lib-list" data-fav-lib-list>
-                <p class="wbo-subtle-tip">正在读取条目收藏库…</p>
+                <p class="wbo-empty-state">正在读取条目收藏库…</p>
             </div>
         </div>
         <div class="wbo-modal-footer wbo-pinned-footer">
@@ -153,7 +153,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
     const renderList = () => {
         const visible = getVisibleItems();
         if (!visible.length) {
-            listEl.innerHTML = `<p class="wbo-subtle-tip">${allItems.length ? '当前筛选条件下没有匹配的收藏条目。' : '还没有收藏条目，可在条目列表点击星标收藏。'}</p>`;
+            listEl.innerHTML = `<p class="wbo-empty-state">${allItems.length ? '当前筛选条件下没有匹配的收藏条目。' : '还没有收藏条目，可在条目列表点击星标收藏。'}</p>`;
             return;
         }
         const slice = visible.slice(0, visibleLimit);
