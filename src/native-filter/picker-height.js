@@ -654,9 +654,12 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 const toggle = section.querySelector('[data-mp-toggle]');
                 return toggle?.getAttribute('data-mp-toggle') || '';
             };
+            const drilldown = listEl.closest('.wbo-dd-drilldown');
             const sectionExpanded = (section) => {
                 const gid = sectionGid(section);
                 if (!gid) return true;
+                // 钻取的前置区始终沿用目录的折叠键，单组只切换高度预算。
+                if (drilldown && gid === EDITOR_GLOBALS_GROUP_ID) return readDropdownGroupFold(gid) === false;
                 // 248 / ②: 合成块（全局 / 已收藏）没有保存键时必须默认折叠（AGENTS §0 R7）。
                 // 有显式保存键才按用户的选择；expandedBlock 因此不会在无键时变成 __globals__。
                 const view = String(listEl.dataset.wboActivePill || '');
@@ -678,45 +681,42 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
             let contentH = 0;
             const unitHeights = [];
             const unitIsBook = [];
+            // WHY: 钻取行之间还有前置区分隔、目录内边距和 gap，按滚动内容坐标量到每行底边。
+            const origin = drilldown && !search ? listEl.getBoundingClientRect().top + listEl.clientTop - listEl.scrollTop : null;
+            const addUnit = (unit, isBook) => {
+                const rect = unit.getBoundingClientRect();
+                const end = origin !== null && !unit.nextElementSibling && unit.parentElement.classList.contains('wbo-dd-dir-list')
+                    ? unit.parentElement.getBoundingClientRect().bottom : rect.bottom;
+                const h = origin === null ? rect.height : Math.max(rect.height, end - origin - contentH);
+                contentH += h;
+                unitHeights.push(h);
+                unitIsBook.push(isBook);
+            };
             // Beyond this point neither the first N rows nor the capped height can change.
             const enough = () => contentH >= capPx + rowH && unitHeights.length >= capGroups;
             for (const section of allSections) {
                 if (enough()) break;
                 if (!(section instanceof HTMLElement) || !section.getClientRects().length) continue;
-                const head = section.querySelector(':scope > .wbo-mp-sec-head');
-                if (head instanceof HTMLElement) {
-                    const h = head.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                    unitIsBook.push(false);
-                }
+                const head = section.querySelector(drilldown ? '.wbo-mp-sec-head' : ':scope > .wbo-mp-sec-head');
+                if (head instanceof HTMLElement) addUnit(head, false);
                 if (!sectionExpanded(section)) continue;
                 const body = section.querySelector(':scope > .wbo-mp-sec-body');
                 if (!(body instanceof HTMLElement)) continue;
                 for (const child of body.children) {
                     if (enough()) break;
                     if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
-                    const h = child.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                    unitIsBook.push(true);
+                    addUnit(child, true);
                 }
             }
             if (allSections.length === 0) {
                 const backbar = listEl.querySelector('.wbo-dd-group-backbar');
                 if (backbar instanceof HTMLElement && backbar.getClientRects().length) {
-                    const h = backbar.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                    unitIsBook.push(false);
+                    addUnit(backbar, false);
                 }
                 for (const dirRow of listEl.querySelectorAll('.wbo-dd-dir-row')) {
                     if (enough()) break;
                     if (!(dirRow instanceof HTMLElement) || !dirRow.getClientRects().length) continue;
-                    const h = dirRow.getBoundingClientRect().height;
-                    contentH += h;
-                    unitHeights.push(h);
-                    unitIsBook.push(false);
+                    addUnit(dirRow, false);
                 }
             }
             contentH = Math.max(0, Math.ceil(contentH));
@@ -900,7 +900,7 @@ function applyPickerListCap(listEl, { isolated = false, collapsed = false, searc
                 } catch { /* ignore */ }
             }
             listEl._wboCapInfo = info;
-            if (listEl.closest('.wbo-dd-drilldown')) listEl._wboDesktopFit = info;
+            if (drilldown) listEl._wboDesktopFit = info;
             if (!collapsed && isolated && _latestSettings?.dropdownGroupFilterMode === 'inline' && position()) ensureActiveMobileHeadVisible(listEl);
             noteDropdownLimitCap(info);
             if (diagEnabled && listEl.dataset.wboInstanceRole && info.measured && info.rowHeights.length && info.pxEffective > 0) {

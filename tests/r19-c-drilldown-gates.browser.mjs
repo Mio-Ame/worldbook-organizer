@@ -14,7 +14,7 @@ const small = '[data-wbo-dir-group="short"]';
 const back = '.wbo-dd-back-btn';
 const foreignList = '.fixture-wi-global-selector-options';
 
-async function fixture(kind, theme) {
+async function fixture(kind, theme, leading = false) {
     const mobile = kind === 'mobile';
     const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 },
         isMobile: mobile, hasTouch: mobile });
@@ -41,20 +41,28 @@ async function fixture(kind, theme) {
         await page.addScriptTag({ path: require.resolve('select2/dist/js/select2.js') });
         await page.addStyleTag({ path: require.resolve('select2/dist/css/select2.css') });
     }
-    await page.evaluate(async ({ kind, theme, foreignList }) => {
+    await page.evaluate(async ({ kind, theme, foreignList, leading }) => {
         const { normalizeSettings, classifyWorldbooks } = await import('/src/core.js');
         const native = await import('/src/native-filter.js');
         const runtime = await import('/src/native-filter/runtime-state.js');
         const groups = [{ id: 'short', name: '短组' }, { id: 'other', name: '另一组' }, { id: 'one', name: '单本组' }];
         const extra = Array.from({ length: 12 }, (_, i) => 'Extra' + i);
-        const names = ['First', 'Second', 'Third', 'Fourth', 'Only', ...extra];
+        const more = kind === 'mobile' ? extra.slice(0, 8).map(name => 'Group' + name) : [];
+        groups.push(...more.map(name => ({ id: name, name })));
+        const names = ['First', 'Second', 'Third', 'Fourth', 'Only', ...extra, ...more];
         const settings = normalizeSettings({ dropdownGroupFilterMode: 'drilldown', uiStyle: theme,
             foreignDropdownBar: true, groups, assignments: { First: 'short', Second: 'short', Third: 'other', Fourth: 'other', Only: 'one',
-                ...Object.fromEntries(extra.map(name => [name, 'other'])) } });
+                ...Object.fromEntries(extra.map(name => [name, 'other'])), ...Object.fromEntries(more.map(name => [name, name])) } });
         const ctx = { world_names: names, getWorldInfoNames: () => names, characters: [], powerUserSettings: {},
             extensionSettings: { worldbook_organizer: settings }, saveSettingsDebounced() {} };
         window.SillyTavern = { getContext: () => ctx };
-        const cls = classifyWorldbooks({ worldNames: names, settings, bindingMap: new Map() });
+        const bindingMap = new Map();
+        if (leading) {
+            ctx.characterId = 0;
+            ctx.characters.push({ avatar: 'fixture.png', name: 'Fixture' });
+            bindingMap.set(extra[0], [{ avatar: 'fixture.png', charName: 'Fixture', source: 'primary' }]);
+        }
+        const cls = classifyWorldbooks({ worldNames: names, settings, bindingMap });
         runtime.setLatestSettings(settings);
         runtime.setLatestClassification(cls);
         for (const select of document.querySelectorAll('select')) {
@@ -74,6 +82,9 @@ async function fixture(kind, theme) {
             }
             (await import('/src/native-filter/foreign-grouper.js')).refreshForeignGrouping();
         } else if (kind === 'mobile') {
+            if (leading) for (const opt of document.querySelector('#world_info').options) {
+                opt.selected = extra.slice(1, 4).includes(opt.textContent);
+            }
             native.applyAllNativeWorldFilters(cls, settings, { force: true });
             document.getElementById('wbo-mobile-editor-trigger').click();
         } else if (kind === 'shared') {
@@ -95,7 +106,7 @@ async function fixture(kind, theme) {
             if (multi) global.enhanceOpenGlobalDropdown(select);
             else editor.enhanceOpenEditorDropdown();
         }
-    }, { kind, theme, foreignList });
+    }, { kind, theme, foreignList, leading });
     return { page, errors };
 }
 
@@ -148,6 +159,75 @@ async function measure(page, listSelector, rowSelector, expected) {
     return sample.height + '/' + sample.contentH;
 }
 
+async function mobileDirectory(page) {
+    const dir = await page.locator('.wbo-mp-list').evaluate(list => {
+        const top = list.getBoundingClientRect().top + list.clientTop;
+        const bottom = top + list.clientHeight;
+        const rows = [...list.querySelectorAll('.wbo-mp-row,.wbo-mp-sec-head,.wbo-dd-dir-row')]
+            .filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect());
+        return { target: list._wboCapInfo.capGroups, count: rows.length, clearance: bottom - rows[6].bottom,
+            visible: rows.filter(r => r.top >= top && r.bottom <= bottom).length };
+    });
+    assert.ok(dir.target === 7 && dir.count > 7 && dir.visible === 7 && dir.clearance >= 0, JSON.stringify(dir));
+    return dir.clearance;
+}
+
+async function mobileContext(theme) {
+    const { page, errors } = await fixture('mobile', theme, true);
+    try {
+        await checkDirectory(page);
+        const clearance = await mobileDirectory(page);
+        await page.locator('[data-wbo-dir-group="other"]').click();
+        const context = page.locator('.wbo-dd-context-section');
+        await context.locator('.wbo-mp-row').first().waitFor();
+        await context.locator('[data-mp-toggle]').click();
+        await settle(page);
+        const scroll = await context.evaluate(async el => {
+            const list = el.parentElement;
+            const bar = document.querySelector('.wbo-dd-group-backbar');
+            const head = el.querySelector('[data-mp-toggle]');
+            const top = node => node.getBoundingClientRect().top;
+            const before = [el, head, bar].map(top);
+            const start = list.scrollTop;
+            list.scrollTop += Math.ceil(el.getBoundingClientRect().height) + 10;
+            await new Promise(requestAnimationFrame);
+            return { rows: el.querySelectorAll('.wbo-mp-row').length, dy: list.scrollTop - start,
+                context: before[0] - top(el), head: before[1] - top(head), bar: before[2] - top(bar),
+                gone: el.getBoundingClientRect().bottom <= top(list) };
+        });
+        await page.locator(back).click();
+        await checkDirectory(page);
+        await mobileDirectory(page);
+        await page.locator(small).click();
+        await settle(page);
+        const compact = () => page.locator('.wbo-mp-list').evaluate(list => ({
+            view: list._wboCapInfo.view, height: list.clientHeight, overflow: list.scrollHeight - list.clientHeight,
+            rows: list.querySelectorAll('.wbo-mp-row').length,
+            slack: list.getBoundingClientRect().bottom - [...list.querySelectorAll('.wbo-mp-row')].at(-1).getBoundingClientRect().bottom,
+        }));
+        const expanded = await compact();
+        await context.locator('[data-mp-toggle]').click();
+        await settle(page);
+        const folded = await compact();
+        assert.deepEqual(errors, []);
+        assert.equal(scroll.rows, 4);
+        assert.ok(scroll.dy > 0 && scroll.gone);
+        assert.equal(scroll.context, scroll.dy);
+        assert.equal(scroll.head, scroll.dy);
+        assert.equal(scroll.bar, 0);
+        assert.equal(expanded.rows, 6);
+        assert.equal(folded.rows, 3);
+        assert.ok(folded.height < expanded.height);
+        for (const sample of [expanded, folded]) {
+            assert.equal(sample.view, 'single');
+            assert.equal(sample.overflow, 0);
+            assert.ok(sample.slack >= 0 && sample.slack <= 3, JSON.stringify(sample));
+        }
+        console.log('R19-P1 PASS', theme, 'rows=7 clearance=' + clearance, 'scroll/context/head/bar',
+            [scroll.dy, scroll.context, scroll.head, scroll.bar].join('/'), 'compact', expanded.height, folded.height);
+    } finally { await page.close(); }
+}
+
 async function gate(kind, theme) {
     const { page, errors } = await fixture(kind, theme);
     const foreign = kind === 'foreign';
@@ -161,6 +241,7 @@ async function gate(kind, theme) {
     };
     try {
         const before = await checkDirectory(page);
+        if (kind === 'mobile') await mobileDirectory(page);
         const optionCount = await page.locator('#world_info option').count();
         if (kind === 'global') {
             await page.locator('[data-wbo-dir-group="other"]').click();
@@ -228,6 +309,7 @@ async function gate(kind, theme) {
         await page.locator(back).click();
         const after = await checkDirectory(page);
         assert.ok(after >= before - 1);
+        if (kind === 'mobile') await mobileDirectory(page);
         assert.deepEqual(errors, []);
         console.log('Gate 7 PASS', theme, kind, 'view=single clientHeight/contentH', one, two, 'dir', before, after);
     } catch (error) {
@@ -240,6 +322,8 @@ async function gate(kind, theme) {
 
 try {
     for (const theme of ['classic', 'liquid']) {
+        try { await mobileContext(theme); }
+        catch (error) { console.error(error.message); process.exitCode = 1; }
         for (const kind of ['global', 'foreign', 'editor', 'mobile', 'shared']) {
             try { await gate(kind, theme); }
             catch (error) { console.error(error.message); process.exitCode = 1; }

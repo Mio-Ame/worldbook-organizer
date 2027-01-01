@@ -982,16 +982,16 @@ export function openMobileEditorPickerSheet() {
         })();
         const renderGlobalsSectionHtml = (collapsed) => {
             if (!hasMobileGlobalSection) return '';
-            return `
-                <div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
-                    <button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
-                        ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
-                        <span class="wbo-group-name">${GLOBALS_LABEL}</span>
-                        <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
-                    </button>
+            // WHY: 钻取时把吸顶标题限制在自身等高的容器内，随前置区滚走，只留返回栏。
+            const head = `<button type="button" class="wbo-mp-sec-head${q ? ' is-static' : ''}" data-mp-toggle="${EDITOR_GLOBALS_GROUP_ID}" aria-expanded="${!collapsed}">
+                    ${q ? '<span class="wbo-mp-dot-ind">•</span>' : `<i class="fa-solid ${collapsed ? 'fa-chevron-right' : 'fa-chevron-down'} wbo-chevron"></i>`}
+                    <span class="wbo-group-name">${GLOBALS_LABEL}</span>
+                    <span class="wbo-group-count">${mobileGlobalBooks.length}</span>
+                </button>`;
+            return `<div class="wbo-mp-sec${collapsed ? ' is-collapsed' : ''}" data-mp-globals-sec="1">
+                    ${drilldown ? `<div>${head}</div>` : head}
                     ${collapsed ? '' : `<div class="wbo-mp-sec-body">${rows.html(mobileGlobalBooks, b => renderMpRowHtml(b, { inlineSub: true, inGlobalSection: true }))}</div>`}
-                </div>
-            `;
+                </div>`;
         };
 
         const matchingBare = bareBooks.filter((book) =>
@@ -1404,10 +1404,8 @@ export function openMobileEditorPickerSheet() {
             toggleBtn.setAttribute('aria-expanded', String(!willCollapse));
             syncChevronIcon(toggleBtn.querySelector('.wbo-chevron'), willCollapse ? 'right' : 'down');
             listEl.dataset.wboCapSig = '';
-            capInfo = capList({
-                isolated: activePillId !== SPECIAL_GROUPS.ALL,
-                collapsed: willCollapse,
-            });
+            // WHY: 钻取进组后 activePillId 仍是全部，折叠前置区时要保留单组高度预算。
+            capInfo = capList({ isolated: drilldown ? !ddBackbarEl.hidden : foldIsolated, collapsed: willCollapse });
             syncCharacterFitPause();
             updateLocalLimitStats();
             scrollAfterToggle(toggleBtn);
