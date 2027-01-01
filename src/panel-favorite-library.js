@@ -1,57 +1,14 @@
-import * as favoriteStore from './favorite-store.js';
+import { listFavoriteLibraryEntries, writeFavoriteEntriesToWorldbook } from './favorite-store.js';
+import { isInternalPluginWorldbook } from './core/entry-favorites.js';
 import { getWorldNames, showToast } from './host.js';
 import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
 import { wboIcon } from './icons.js';
 
-function normalizeFallbackItems(settings, lookup) {
-    const rawFavs = Array.isArray(settings?.favoriteEntries) ? settings.favoriteEntries : [];
-    const rawGroups = Array.isArray(settings?.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
-    const items = rawFavs.map((fav) => {
-        const id = String(fav?.id ?? '').trim();
-        const storeUid = fav?.storeUid !== undefined && fav?.storeUid !== null ? String(fav.storeUid).trim() : '';
-        const body = (storeUid && lookup?.byStoreUid?.get(storeUid))
-            || (id && lookup?.byFavId?.get(id))
-            || String(fav?.content ?? '');
-        const keys = Array.isArray(fav?.keys)
-            ? fav.keys.map((k) => String(k ?? '').trim()).filter(Boolean)
-            : (Array.isArray(fav?.key) ? fav.key.map((k) => String(k ?? '').trim()).filter(Boolean) : []);
-        return {
-            id,
-            groupId: String(fav?.groupId ?? ''),
-            title: String(fav?.title || fav?.comment || '未命名条目'),
-            keys,
-            content: body,
-            rawEntry: fav,
-        };
-    }).filter((item) => item.id);
-
-    const countByGroup = new Map();
-    for (const item of items) {
-        countByGroup.set(item.groupId, (countByGroup.get(item.groupId) || 0) + 1);
-    }
-    const groups = [
-        { id: '', name: '未分组', count: countByGroup.get('') || 0 },
-        ...rawGroups.map((g) => ({
-            id: String(g?.id ?? ''),
-            name: String(g?.name || '未命名分组'),
-            count: countByGroup.get(String(g?.id ?? '')) || 0,
-        })).filter((g) => g.id),
-    ];
-    return { ok: true, items, groups };
-}
-
-async function fetchLibrarySnapshot(settings, { force = false, signal } = {}) {
-    if (typeof favoriteStore.listFavoriteLibraryEntries === 'function') {
-        return favoriteStore.listFavoriteLibraryEntries({ settings, force, signal });
-    }
-    const res = await favoriteStore.loadFavoriteStoreOnDemand({ force, signal });
-    if (!res?.ok) return { ok: false, items: [], groups: [], error: '读取条目收藏库失败' };
-    return normalizeFallbackItems(settings, res.lookup);
-}
-
 export function openFavoriteLibraryModal({ stack = true } = {}) {
     if (!_callbacks) return;
-    const worldNames = getWorldNames().slice().sort((a, b) => a.localeCompare(b));
+    const worldNames = getWorldNames()
+        .filter((name) => name && !isInternalPluginWorldbook(name))
+        .sort((a, b) => a.localeCompare(b));
     const { modal, overlay } = createSubModal('条目收藏库', `
         <div class="wbo-fav-lib-body">
             <p class="wbo-subtle-tip">收藏的常用条目可跨世界书复用，勾选条目并选择目标世界书即可直接写入。</p>
@@ -164,7 +121,7 @@ export function openFavoriteLibraryModal({ stack = true } = {}) {
         showStatus('正在读取条目收藏库…');
         try {
             const settings = _callbacks?.getState?.()?.settings || {};
-            const res = await fetchLibrarySnapshot(settings, { force, signal: abortCtrl?.signal });
+            const res = await listFavoriteLibraryEntries({ settings, force, signal: abortCtrl?.signal });
             if (!overlay.isConnected) return;
             if (!res?.ok) {
                 allItems = [];
@@ -234,19 +191,13 @@ export function openFavoriteLibraryModal({ stack = true } = {}) {
         const targetWorldbook = String(targetSelect.value || '').trim();
         const chosen = allItems.filter((item) => selectedIds.has(item.id));
         if (!targetWorldbook || !chosen.length || busy) return;
-        if (typeof favoriteStore.writeFavoriteEntriesToWorldbook !== 'function') {
-            showToast('warning', '当前版本的写入接口尚未就绪，请更新后重试。');
-            return;
-        }
         busy = true;
         syncWriteState();
         showStatus(`正在写入 ${chosen.length} 条到「${targetWorldbook}」…`);
         try {
-            const settings = _callbacks?.getState?.()?.settings || {};
-            const res = await favoriteStore.writeFavoriteEntriesToWorldbook({
+            const res = await writeFavoriteEntriesToWorldbook({
                 entries: chosen,
                 targetWorldbook,
-                settings,
             });
             if (!overlay.isConnected) return;
             if (!res?.ok) {

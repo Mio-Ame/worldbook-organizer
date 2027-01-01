@@ -147,3 +147,47 @@ test('R18W2 D-A2: Contracts 1-4, dark custom group tint, binding modal, favorite
     assert.match(nativeCss, /\.weg-native-group-disclosure > \.weg-native-group-count\s*\{[\s\S]*?margin-inline-start:\s*auto;/);
     assert.match(nativeCss, /var\(--wbo-switch-on-bg, var\(--weg-accent\)\)/);
 });
+
+test('R18W2 C×D Integration: Contracts 1-4 align across C-A1/C-A2 providers and D-A2 consumers', () => {
+    const barMountJs = read('src/native-filter/bar-mount.js');
+    const drilldownJs = read('src/native-filter/drilldown-controller.js');
+    const respCss = read('styles/60-responsive-media.css');
+    const hostJs = read('src/host.js');
+    const bindJs = read('src/panel-binding.js');
+    const favStoreJs = read('src/favorite-store.js');
+    const favLibJs = read('src/panel-favorite-library.js');
+    const nativeJs = read('src/entry-groups/native-view.js');
+    const nativeCss = read('src/entry-groups/native-view.css');
+
+    // Contract 1: opaque shell base + sampled light tone
+    assert.match(barMountJs, /--wbo-dropdown-shell-opaque-base/);
+    assert.match(barMountJs, /data-wbo-sampled-tone/);
+    assert.match(respCss, /--wbo-dropdown-shell-opaque-base/);
+    assert.match(respCss, /\[data-wbo-sampled-tone="light"\] \.wbo-dd-group-backbar/);
+
+    // Contract 2: drilldown host state classes
+    assert.match(drilldownJs, /classList\.toggle\('is-drilldown-dir'/);
+    assert.match(drilldownJs, /classList\.toggle\('is-drilldown-group'/);
+    assert.match(respCss, /\.is-drilldown-dir \.select2-results__options/);
+    assert.match(respCss, /\.is-drilldown-group \.wbo-dd-dir-list/);
+
+    // Contract 3: character binding extended details & jump
+    assert.match(hostJs, /export async function inspectCharacterWorldbookBinding[\s\S]*?extraBooks:[\s\S]*?description:[\s\S]*?creatorNotes:[\s\S]*?tags:/);
+    assert.match(hostJs, /export async function openCharacterByAvatar/);
+    assert.match(bindJs, /openCharacterByAvatar/);
+    assert.match(bindJs, /card\.extraBooks/);
+    assert.match(bindJs, /card\.creatorNotes/);
+    assert.match(bindJs, /card\.description/);
+    assert.match(bindJs, /card\.tags/);
+
+    // Contract 4: favorite library direct named imports & internal-book filter
+    assert.match(favStoreJs, /export async function listFavoriteLibraryEntries/);
+    assert.match(favStoreJs, /export async function writeFavoriteEntriesToWorldbook/);
+    assert.match(favLibJs, /import \{ listFavoriteLibraryEntries, writeFavoriteEntriesToWorldbook \} from '\.\/favorite-store\.js';/);
+    assert.match(favLibJs, /isInternalPluginWorldbook/);
+
+    // M-20: native group count inside disclosure hit-zone
+    assert.match(nativeJs, /button\.append\(count\);/);
+    assert.match(nativeCss, /\.weg-native-group-disclosure > span:not\(\.weg-native-group-count\)/);
+    assert.match(nativeCss, /\.weg-native-group-disclosure > \.weg-native-group-count/);
+});
