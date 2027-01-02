@@ -8,7 +8,7 @@ import {
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
 import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
-import { bindSegmentedTracks, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
+import { bindNoticeBottomClearance, bindSegmentedTracks, CHRONO_TOAST_ID, createChronoToastElement, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic, prepareDiagnosticMenu } from './core/diag-proxy.js';
@@ -559,7 +559,7 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
 // Picker roots and their descendants keep their own styling, even when they are WBO modals.
 const PANEL_UI_STYLE_ROOTS = [
     '.wbo-modal:not(.wbo-mp-popover, .wbo-qhub-popover)',
-    '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-acc-fav-popover)',
+    '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-chrono-toast, .wbo-undo-banner, .wbo-acc-fav-popover)',
     '.weg-modal',
     '.weg-floating-menu',
 ].join(', ');
@@ -2995,30 +2995,9 @@ function normalizeCloseProtection(config) {
 let _activeUndoBanner = null;
 let _undoBannerTimer = null;
 
-// Only live notices subscribe to the visual viewport; the keyboard/zoom can change
-// its visible bottom without changing the layout viewport height.
+// Only live notices subscribe to the visual viewport; delegate to shared on-demand clearance helper (R24-2).
 function bindNoticeViewport(notice) {
-    const viewport = globalThis.window?.visualViewport;
-    if (!viewport?.addEventListener) return () => {};
-    const sync = () => {
-        if (!notice.isConnected) return;
-        const height = globalThis.document?.documentElement?.clientHeight || globalThis.innerHeight || 0;
-        const bottom = Math.max(0, height - viewport.height - viewport.offsetTop);
-        notice.style.bottom = bottom ? `calc(max(18px, env(safe-area-inset-bottom, 0px)) + ${bottom}px)` : '';
-        if (Number.isFinite(viewport.width) && viewport.width > 0 && Number.isFinite(viewport.offsetLeft)) {
-            notice.style.left = `${viewport.offsetLeft + viewport.width / 2}px`;
-            notice.style.maxWidth = `min(92vw, 440px, ${Math.max(1, viewport.width - 24)}px)`;
-        }
-    };
-    viewport.addEventListener('resize', sync);
-    viewport.addEventListener('scroll', sync, { passive: true });
-    globalThis.window?.addEventListener?.('resize', sync);
-    sync();
-    return () => {
-        viewport.removeEventListener('resize', sync);
-        viewport.removeEventListener('scroll', sync);
-        globalThis.window?.removeEventListener?.('resize', sync);
-    };
+    return bindNoticeBottomClearance(notice);
 }
 let _undoNoticeViewportCleanup = null;
 let _chronoNoticeViewportCleanup = null;
@@ -3056,7 +3035,7 @@ function showUndoBanner({ message, undoLabel = '撤销', durationMs = 5000, onUn
     dismissUndoBanner(null, true);
     const banner = document.createElement('div');
     banner.id = UNDO_BANNER_ID;
-    banner.className = 'wbo-undo-banner';
+    banner.className = 'wbo-undo-banner wbo-theme-scope';
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
     applyThemeClass(banner);
@@ -3119,7 +3098,6 @@ registerUndoBannerHandler((opts) => {
     return () => dismissUndoBanner(banner);
 });
 
-const CHRONO_TOAST_ID = 'wbo-chrono-toast';
 let _activeChronoToast = null;
 let _chronoToastTimer = null;
 
@@ -3145,12 +3123,7 @@ function dismissPanelChronoToast(target = null) {
 registerChronoToastHandler(({ message, type = 'info', durationMs = 2600, host = null } = {}) => {
     if (typeof document === 'undefined' || !message) return null;
     dismissPanelChronoToast();
-    const toast = document.createElement('div');
-    toast.id = CHRONO_TOAST_ID;
-    toast.className = `wbo-chrono-toast wbo-chrono-toast-${String(type || 'info')}`;
-    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
-    toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
-    toast.textContent = String(message);
+    const toast = createChronoToastElement(document, { type, message });
     applyThemeClass(toast);
 
     // A queued notice can outlive its original dialog; resolve the visible layer again.

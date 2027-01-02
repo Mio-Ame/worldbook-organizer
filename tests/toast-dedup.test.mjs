@@ -3,7 +3,13 @@ import test from 'node:test';
 import { shouldSuppressDuplicateToast } from '../src/toast-dedup.js';
 import { showToast as showMainToast } from '../src/host.js';
 import { showToast as showEntryGroupsToast } from '../src/entry-groups/host.js';
-import { getChronoToastHandler, registerChronoToastHandler, __resetChronoToastForTest } from '../src/interaction-primitives.js';
+import {
+    CHRONO_TOAST_ID,
+    createChronoToastElement,
+    getChronoToastHandler,
+    registerChronoToastHandler,
+    __resetChronoToastForTest,
+} from '../src/interaction-primitives.js';
 
 test('shouldSuppressDuplicateToast deduplicates within window, allows expired or distinct toasts, and isolates hosts', () => {
     const hostA = { info: () => {}, warning: () => {} };
@@ -60,4 +66,6 @@ test('main and entry-group consumers deduplicate through the same registered Chr
 
     assert.equal(legacy.length, 0);
     assert.deepEqual(calls, [{ type: 'info', message: '重复测试主提示' }, { type: 'warning', message: '重复测试条目提示' }]);
+    assert.equal(CHRONO_TOAST_ID, 'wbo-chrono-toast');
+    assert.equal(typeof createChronoToastElement, 'function');
 });

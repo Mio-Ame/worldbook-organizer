@@ -139,8 +139,124 @@ export function registerUndoBannerHandler(handler) {
 let _registeredChronoToastHandler = null;
 let _activeChronoToast = null;
 let _activeChronoTimer = null;
+let _activeChronoViewportCleanup = null;
 let _undoBannerActive = false;
 let _deferredChronoToast = null;
+
+export const CHRONO_TOAST_ID = 'wbo-chrono-toast';
+
+const TOAST_AVOID_BAR_SELECTOR = [
+    '.wbo-batch-bar:not([hidden])',
+    '.wbo-modal-footer.wbo-fse-footer',
+    '.wbo-modal-footer.wbo-pinned-footer',
+    '.weg-footer',
+    '.wbo-stitch-footer',
+    '.wbo-dedup-footer',
+].join(', ');
+
+/**
+ * Measure visible bottom toolbars/footers on demand (zero ResizeObserver / setInterval)
+ * so floating toasts & undo banners clear active bottom bars without occlusion (R24-2).
+ */
+export function measureVisibleBottomBarClearance(doc = globalThis.document, noticeEl = null) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return 0;
+    const viewport = globalThis.window?.visualViewport;
+    const vh = viewport?.height || doc.documentElement?.clientHeight || globalThis.innerHeight || 0;
+    const vBottom = (viewport?.offsetTop || 0) + vh;
+    if (!vh) return 0;
+    let maxBar = 0;
+    for (const el of doc.querySelectorAll(TOAST_AVOID_BAR_SELECTOR)) {
+        if (!el || el === noticeEl || el.hidden) continue;
+        try {
+            const st = globalThis.getComputedStyle?.(el);
+            if (st && (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0)) continue;
+            const rect = el.getBoundingClientRect?.();
+            if (!rect || rect.height <= 0 || rect.width <= 0) continue;
+            if (rect.bottom >= vBottom - 96 && rect.top < vBottom) {
+                const intrusion = Math.min(Math.round(rect.height), Math.round(vBottom - rect.top));
+                if (intrusion > maxBar) maxBar = intrusion;
+            }
+        } catch { /* mock DOM */ }
+    }
+    return maxBar > 0 ? Math.min(maxBar + 10, Math.round(vh * 0.45)) : 0;
+}
+
+/**
+ * Classify single-line pill vs multi-line card radius from actual rendered height (R24-2),
+ * never guessing from string length.
+ */
+export function syncChronoToastShape(toastEl) {
+    if (!toastEl || typeof toastEl.getBoundingClientRect !== 'function') return false;
+    try {
+        const rect = toastEl.getBoundingClientRect();
+        if (!rect || rect.height <= 0) return false;
+        const st = globalThis.getComputedStyle?.(toastEl);
+        const lineHeight = parseFloat(st?.lineHeight) || (parseFloat(st?.fontSize) || 13) * 1.4;
+        const padY = (parseFloat(st?.paddingTop) || 0) + (parseFloat(st?.paddingBottom) || 0);
+        const borderY = (parseFloat(st?.borderTopWidth) || 0) + (parseFloat(st?.borderBottomWidth) || 0);
+        const contentHeight = rect.height - padY - borderY;
+        const multiline = contentHeight > lineHeight * 1.45;
+        toastEl.classList.toggle('is-multiline', multiline);
+        if (multiline) toastEl.dataset.wboToastMultiline = '1';
+        else delete toastEl.dataset.wboToastMultiline;
+        return multiline;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Shared element factory for both interaction-primitives fallback and panel-window themed Toast (R24-2).
+ */
+export function createChronoToastElement(doc, { type = 'info', message = '' } = {}) {
+    const safeType = ['success', 'info', 'warning', 'error'].includes(type) ? type : 'info';
+    const toast = doc.createElement('div');
+    toast.id = CHRONO_TOAST_ID;
+    toast.className = `wbo-chrono-toast wbo-chrono-toast-${safeType} is-${safeType} wbo-theme-scope`;
+    toast.setAttribute('role', safeType === 'error' ? 'alert' : 'status');
+    toast.setAttribute('aria-live', safeType === 'error' ? 'assertive' : 'polite');
+    toast.dataset.wboToastType = safeType;
+    toast.textContent = String(message ?? '');
+    return toast;
+}
+
+/**
+ * On-demand bottom clearance + visualViewport sync for active floating notices (R24-2).
+ * Zero ResizeObserver, zero setInterval; tears down all listeners immediately on dismiss.
+ */
+export function bindNoticeBottomClearance(notice) {
+    if (!notice) return () => {};
+    const doc = notice.ownerDocument || globalThis.document;
+    const viewport = globalThis.window?.visualViewport;
+    const sync = () => {
+        if (!notice.isConnected) return;
+        const layoutH = doc?.documentElement?.clientHeight || globalThis.window?.innerHeight || globalThis.innerHeight || 0;
+        const keyboardBottom = viewport && Number.isFinite(viewport.height) && Number.isFinite(viewport.offsetTop)
+            ? Math.max(0, Math.round(layoutH - viewport.height - viewport.offsetTop))
+            : 0;
+        const barClearance = measureVisibleBottomBarClearance(doc, notice);
+        const totalOffset = keyboardBottom + barClearance;
+        notice.style.bottom = totalOffset > 0
+            ? `calc(max(18px, env(safe-area-inset-bottom, 0px)) + ${totalOffset}px)`
+            : '';
+        if (viewport && Number.isFinite(viewport.width) && viewport.width > 0 && Number.isFinite(viewport.offsetLeft)) {
+            notice.style.left = `${viewport.offsetLeft + viewport.width / 2}px`;
+            notice.style.maxWidth = `min(92vw, 440px, ${Math.max(1, viewport.width - 24)}px)`;
+        }
+        if (notice.classList?.contains('wbo-chrono-toast')) {
+            syncChronoToastShape(notice);
+        }
+    };
+    viewport?.addEventListener?.('resize', sync);
+    viewport?.addEventListener?.('scroll', sync, { passive: true });
+    globalThis.window?.addEventListener?.('resize', sync);
+    sync();
+    return () => {
+        viewport?.removeEventListener?.('resize', sync);
+        viewport?.removeEventListener?.('scroll', sync);
+        globalThis.window?.removeEventListener?.('resize', sync);
+    };
+}
 
 function resolveTopLayerToastHost(explicitHost = null) {
     if (explicitHost) return explicitHost;
@@ -179,6 +295,11 @@ export function dismissChronoToast() {
     if (_activeChronoTimer) {
         clearTimeout(_activeChronoTimer);
         _activeChronoTimer = null;
+    }
+    if (_activeChronoViewportCleanup) {
+        const clean = _activeChronoViewportCleanup;
+        _activeChronoViewportCleanup = null;
+        try { clean(); } catch { /* ignore */ }
     }
     if (_activeChronoDismiss) {
         const fn = _activeChronoDismiss;
@@ -250,21 +371,23 @@ export function showChronoToast({
 
     dismissChronoToast();
     const safeType = ['success', 'info', 'warning', 'error'].includes(type) ? type : 'info';
-    const toast = globalThis.document.createElement('div');
-    toast.className = `wbo-chrono-toast is-${safeType} wbo-theme-scope`;
-    toast.setAttribute('role', 'status');
-    toast.setAttribute('aria-live', safeType === 'error' ? 'assertive' : 'polite');
-    toast.dataset.wboToastType = safeType;
-    toast.textContent = text;
+    const toast = createChronoToastElement(globalThis.document, { type: safeType, message: text });
     if (typeof decorate === 'function') {
         try { decorate(toast, targetHost); } catch { /* ignore */ }
     }
 
     let myTimer = null;
+    let myViewportCleanup = null;
     const dismiss = () => {
         if (myTimer) {
             clearTimeout(myTimer);
             myTimer = null;
+        }
+        if (myViewportCleanup) {
+            const clean = myViewportCleanup;
+            myViewportCleanup = null;
+            if (_activeChronoViewportCleanup === clean) _activeChronoViewportCleanup = null;
+            try { clean(); } catch { /* ignore */ }
         }
         if (_activeChronoToast === toast) {
             _activeChronoToast = null;
@@ -274,6 +397,8 @@ export function showChronoToast({
     };
 
     targetHost.appendChild(toast);
+    myViewportCleanup = bindNoticeBottomClearance(toast);
+    _activeChronoViewportCleanup = myViewportCleanup;
     _activeChronoToast = toast;
     const ms = Math.max(1500, Number(durationMs) || (safeType === 'error' ? 4500 : 3200));
     myTimer = setTimeout(dismiss, ms);

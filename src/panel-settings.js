@@ -760,14 +760,26 @@ function openSettingsModal() {
                                 <span>通透度</span>
                                 <span class="wbo-slider-val" data-liquid-opacity-val>${initialLiquidOpacity}%</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" style="--wbo-slider-pct:${Math.round(((initialLiquidOpacity - 15) / 75) * 100)}%" data-liquid-opacity-slider aria-label="通透度">
+                            <span class="wbo-slider-control" data-wbo-slider-control style="--wbo-slider-pct:${Math.round(((initialLiquidOpacity - 15) / 75) * 100)}%">
+                                <span class="wbo-slider-track" aria-hidden="true">
+                                    <span class="wbo-slider-fill" data-wbo-slider-fill></span>
+                                    <span class="wbo-slider-thumb" data-wbo-slider-thumb></span>
+                                </span>
+                                <input type="range" class="wbo-range-slider" min="15" max="90" step="1" value="${initialLiquidOpacity}" style="--wbo-slider-pct:${Math.round(((initialLiquidOpacity - 15) / 75) * 100)}%" data-liquid-opacity-slider aria-label="通透度">
+                            </span>
                         </label>
-                        <label class="wbo-slider-row" data-liquid-blur-row${iosBlurEnv ? ' hidden' : ''}>
+                        <label class="wbo-slider-row${iosBlurEnv ? ' is-disabled' : ''}" data-liquid-blur-row${iosBlurEnv ? ' hidden' : ''}>
                             <span class="wbo-slider-head">
                                 <span>模糊度</span>
                                 <span class="wbo-slider-val" data-liquid-blur-val>${initialLiquidBlur}px</span>
                             </span>
-                            <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurEnv ? ' disabled' : ''}>
+                            <span class="wbo-slider-control${iosBlurEnv ? ' is-disabled' : ''}" data-wbo-slider-control style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%">
+                                <span class="wbo-slider-track" aria-hidden="true">
+                                    <span class="wbo-slider-fill" data-wbo-slider-fill></span>
+                                    <span class="wbo-slider-thumb" data-wbo-slider-thumb></span>
+                                </span>
+                                <input type="range" class="wbo-range-slider" min="0" max="32" step="1" value="${initialLiquidBlur}" style="--wbo-slider-pct:${Math.round((initialLiquidBlur / 32) * 100)}%" data-liquid-blur-slider aria-label="模糊度"${iosBlurEnv ? ' disabled' : ''}>
+                            </span>
                         </label>
                     </div>
                     <div class="wbo-setting-stack-row">
@@ -1451,6 +1463,28 @@ function openSettingsModal() {
         if (liquidCustomColorInput && liquidCustomColorInput.value !== hex) liquidCustomColorInput.value = hex;
     };
 
+    const syncSliderVisual = (input, value = input?.value) => {
+        if (!(input instanceof HTMLInputElement)) return;
+        const min = Number.isFinite(Number(input.min)) ? Number(input.min) : 0;
+        const max = Number.isFinite(Number(input.max)) ? Number(input.max) : 100;
+        const num = Number(value);
+        const clamped = Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : min;
+        if (input.value !== String(clamped)) input.value = String(clamped);
+        const span = max - min;
+        const pct = span > 0 ? Math.max(0, Math.min(100, Math.round(((clamped - min) / span) * 100))) : 0;
+        const pctCss = `${pct}%`;
+        input.style.setProperty('--wbo-slider-pct', pctCss);
+        const control = input.closest('[data-wbo-slider-control]');
+        if (control instanceof HTMLElement) {
+            control.style.setProperty('--wbo-slider-pct', pctCss);
+            control.classList.toggle('is-disabled', Boolean(input.disabled));
+        }
+        const row = input.closest('.wbo-slider-row');
+        if (row instanceof HTMLElement) {
+            row.classList.toggle('is-disabled', Boolean(input.disabled));
+        }
+    };
+
     const syncUiStyleChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
         const isLiquid = cur.uiStyle === 'liquid';
@@ -1472,15 +1506,13 @@ function openSettingsModal() {
         const blurSlider = modal.querySelector('[data-liquid-blur-slider]');
         const blurValEl = modal.querySelector('[data-liquid-blur-val]');
         if (opacitySlider instanceof HTMLInputElement) {
-            if (opacitySlider.value !== String(opacityVal)) opacitySlider.value = String(opacityVal);
-            opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((opacityVal - 15) / 75) * 100)}%`);
+            syncSliderVisual(opacitySlider, opacityVal);
         }
         if (opacityValEl) opacityValEl.textContent = `${opacityVal}%`;
         if (blurRowEl instanceof HTMLElement) blurRowEl.hidden = iosBlurEnv;
         if (blurSlider instanceof HTMLInputElement) {
-            if (blurSlider.value !== String(blurVal)) blurSlider.value = String(blurVal);
             blurSlider.disabled = iosBlurEnv;
-            blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((blurVal / 32) * 100)}%`);
+            syncSliderVisual(blurSlider, blurVal);
         }
         if (blurValEl) blurValEl.textContent = `${blurVal}px`;
         const cornerVal = normalizePanelCornerStyle(cur.panelCornerStyle);
@@ -1594,7 +1626,7 @@ function openSettingsModal() {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur) return;
                 cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
-                opacitySlider.style.setProperty('--wbo-slider-pct', `${Math.round(((cur.liquidOpacity - 15) / 75) * 100)}%`);
+                syncSliderVisual(opacitySlider, cur.liquidOpacity);
                 if (opacityValEl) opacityValEl.textContent = `${cur.liquidOpacity}%`;
                 appearanceBatch.schedule({ syncModals: true, persist: false });
             });
@@ -1602,6 +1634,7 @@ function openSettingsModal() {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur || !_callbacks) return;
                 cur.liquidOpacity = normalizeLiquidOpacity(opacitySlider.value);
+                syncSliderVisual(opacitySlider, cur.liquidOpacity);
                 appearanceBatch.schedule({ syncModals: true, persist: true });
             });
 
@@ -1611,7 +1644,7 @@ function openSettingsModal() {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur || iosBlurEnv) return;
                 cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
-                blurSlider.style.setProperty('--wbo-slider-pct', `${Math.round((cur.liquidBlur / 32) * 100)}%`);
+                syncSliderVisual(blurSlider, cur.liquidBlur);
                 if (blurValEl) blurValEl.textContent = `${cur.liquidBlur}px`;
                 appearanceBatch.schedule({ syncModals: true, persist: false });
             });
@@ -1619,6 +1652,7 @@ function openSettingsModal() {
                 const cur = _callbacks?.getState?.()?.settings;
                 if (!cur || !_callbacks || iosBlurEnv) return;
                 cur.liquidBlur = normalizeLiquidBlur(blurSlider.value);
+                syncSliderVisual(blurSlider, cur.liquidBlur);
                 appearanceBatch.schedule({ syncModals: true, persist: true });
             });
 

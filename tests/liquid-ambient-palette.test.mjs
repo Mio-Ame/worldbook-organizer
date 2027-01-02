@@ -5,9 +5,12 @@ import {
     applyAmbientLiquidVars,
     clearAmbientLiquidVars,
     deriveAmbientLiquidPalette,
+    EXTRA_CLASSIC_PALETTES,
     getLiquidPaletteSeed,
+    LIQUID_PALETTES,
     rgbToHsl,
 } from '../src/liquid-palettes.js';
+import { DEFAULT_SETTINGS } from '../src/core/settings.js';
 
 const read = (rel) => readFileSync(new URL('../' + rel, import.meta.url), 'utf8');
 
@@ -141,4 +144,37 @@ test('CSS hard constraints: no-blur 98% opacity, pinned dark amber cap, stitch h
     // Zero overflow: hidden on .wbo-group / .weg-group-card
     assert.doesNotMatch(css95, /\.wbo-group\s*\{[^}]*overflow:\s*hidden/);
     assert.doesNotMatch(css96, /\.weg-group-card\s*\{[^}]*overflow:\s*hidden/);
+
+    // R24-2: Unified liquid glass Toast & Undo Banner stay inside @supports with iOS fallback
+    assert.match(css95, /:is\(\.wbo-chrono-toast,\s*\.wbo-undo-banner\)\.wbo-theme-scope\.wbo-ui-liquid/);
+    assert.match(css95, /@supports \(-webkit-touch-callout: none\)[\s\S]*?:is\(\.wbo-chrono-toast,\s*\.wbo-undo-banner\)\.wbo-theme-scope\.wbo-ui-liquid[\s\S]*?backdrop-filter:\s*none !important;/);
+});
+
+test('R24-3: warm-ink palette updates to 朱砂绛红 (#831100 light / #d95341 dark) preserving ID, order, default, and WCAG contrast', () => {
+    const idx = LIQUID_PALETTES.findIndex((p) => p.id === 'warm-ink');
+    assert.equal(idx, 7, 'warm-ink must keep its original list position');
+    assert.equal(DEFAULT_SETTINGS.liquidPalette, 'paper', 'default palette remains paper');
+    assert.equal(LIQUID_PALETTES[idx].label, '朱砂绛红');
+    assert.equal(LIQUID_PALETTES[idx].accent, '#831100');
+    assert.equal(LIQUID_PALETTES[idx].darkAccent, '#d95341');
+
+    const classicWarmInk = EXTRA_CLASSIC_PALETTES.find((p) => p.id === 'warm-ink');
+    assert.ok(classicWarmInk);
+    assert.equal(classicWarmInk.label, '朱砂绛红');
+    assert.equal(classicWarmInk.accent, '#831100');
+
+    const seed = getLiquidPaletteSeed('warm-ink');
+    assert.equal(seed.seed, '#831100');
+    assert.equal(seed.darkSeed, '#d95341');
+    assert.equal(seed.neutral, false);
+
+    const light = deriveAmbientLiquidPalette(seed.seed, 'light', { neutral: seed.neutral, darkSeed: seed.darkSeed });
+    assert.equal(light.cta, '#831100');
+    assert.ok(contrastRatio(light.accentInk, light.tile) >= 4.5, `light accentInk ${light.accentInk} on ${light.tile}`);
+    assert.ok(contrastRatio(light.cta, light.ctaFg) >= 4.5, `light CTA ${light.cta}/${light.ctaFg}`);
+
+    const dark = deriveAmbientLiquidPalette(seed.seed, 'dark', { neutral: seed.neutral, darkSeed: seed.darkSeed });
+    assert.equal(dark.cta, '#d95341');
+    assert.ok(contrastRatio(dark.accentInk, dark.tileSolid) >= 4.5, `dark accentInk ${dark.accentInk} on ${dark.tileSolid}`);
+    assert.ok(contrastRatio(dark.cta, dark.ctaFg) >= 4.5, `dark CTA ${dark.cta}/${dark.ctaFg}`);
 });

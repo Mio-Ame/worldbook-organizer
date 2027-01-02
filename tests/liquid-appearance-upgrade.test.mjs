@@ -198,6 +198,20 @@ test('7. Round-3 common-layer polish contracts (single-shell header, 4-step warm
 
     // 6. Classic/liquid style boundary: no --wbo-liquid-* tokens leaked into 10-base-window.css
     assert.doesNotMatch(baseCss, /--wbo-liquid-/);
+
+    // 7. R24-9 custom visual liquid slider track/fill/thumb wrapped around native range inputs with zero new !important
+    const mediaCss = fs.readFileSync(path.join(ROOT, 'styles/60-responsive-media.css'), 'utf8');
+    assert.match(settingsJs, /(?:const|function)\s+syncSliderVisual\b/);
+    assert.match(settingsJs, /class="wbo-slider-control"[\s\S]*?data-liquid-opacity-slider/);
+    assert.match(settingsJs, /class="wbo-slider-control"[\s\S]*?data-liquid-blur-slider/);
+    assert.match(settingsJs, /class="wbo-slider-track"/);
+    assert.match(settingsJs, /class="wbo-slider-fill"/);
+    assert.match(settingsJs, /class="wbo-slider-thumb"/);
+    assert.match(mediaCss, /\.wbo-modal:not\(#wbo-slider-guard\)\s+\.wbo-slider-control/);
+    assert.match(mediaCss, /\.wbo-modal:not\(#wbo-slider-guard\)\s+\.wbo-slider-control:focus-within\s+\.wbo-slider-thumb/);
+    assert.match(mediaCss, /\.wbo-modal:not\(#wbo-slider-guard\)\s+\.wbo-slider-control\.is-disabled/);
+    const sliderSection = mediaCss.slice(mediaCss.indexOf('/* R24-9:')).replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.equal((sliderSection.match(/!important/gi) || []).length, 0, 'R24-9 slider CSS must add zero !important');
 });
 
 

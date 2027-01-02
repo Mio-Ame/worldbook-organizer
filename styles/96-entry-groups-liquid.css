@@ -29,6 +29,12 @@
     border-top: 1px solid var(--wbo-liquid-hairline) !important;
     box-shadow: none !important;
 }
+@media (max-width: 768px) {
+    .weg-modal.weg-ui-liquid .weg-footer,
+    .weg-modal.weg-ui-liquid .weg-submodal-footer {
+        padding-bottom: max(12px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    }
+}
 
 .weg-modal.weg-ui-liquid :is(
     .weg-body, .weg-toolbar, .weg-filter-bar, .weg-submodal-body,

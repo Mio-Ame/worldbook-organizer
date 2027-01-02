@@ -172,14 +172,14 @@
     --wbo-liquid-accent-ink: #9e4367;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu, .weg-modal, .weg-floating-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="warm-ink"] {
-    --wbo-bg: #171614; --wbo-surface: #23211e;
-    --wbo-fg: #f1efea; --wbo-fg-muted: #aba69d;
-    --wbo-accent: #d6d2c9; --wbo-accent-fg: #171614;
+    --wbo-bg: #1b1312; --wbo-surface: #2a1e1c;
+    --wbo-fg: #f6edea; --wbo-fg-muted: #bfa39d;
+    --wbo-accent: #d95341; --wbo-accent-fg: #ffffff;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu, .weg-modal, .weg-floating-menu).wbo-ui-liquid.wbo-theme-light[data-wbo-liquid-palette="warm-ink"] {
-    --wbo-bg: #e8e6e0; --wbo-surface: #f6f4ef;
-    --wbo-fg: #1f1e1c; --wbo-fg-muted: #55524c;
-    --wbo-accent: #1f1e1c; --wbo-accent-fg: #f6f4ef;
+    --wbo-bg: #efe7e5; --wbo-surface: #faf5f3;
+    --wbo-fg: #261614; --wbo-fg-muted: #6b4b46;
+    --wbo-accent: #831100; --wbo-accent-fg: #fff9f7;
 }
 :is(.wbo-modal, .wbo-theme-scope, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-mgr-tools-menu, .weg-modal, .weg-floating-menu).wbo-ui-liquid:not(.wbo-theme-light)[data-wbo-liquid-palette="honey"] {
     --wbo-bg: #181611; --wbo-surface: #252119;
@@ -1847,11 +1847,34 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         }
     }
     @supports (-webkit-touch-callout: none) {
-        .wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]) {
+        .wbo-ext-group-popover.wbo-ui-liquid:not([data-wbo-palette="host"]),
+        :is(.wbo-chrono-toast, .wbo-undo-banner).wbo-theme-scope.wbo-ui-liquid {
             --wbo-liquid-shell-bg: var(--wbo-liquid-canvas-base);
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
         }
+    }
+}
+
+/* R24-2: Unified L3 liquid glass Toast & Undo Banner */
+:is(.wbo-chrono-toast, .wbo-undo-banner).wbo-theme-scope.wbo-ui-liquid {
+    background: color-mix(in srgb, var(--wbo-liquid-sticky-base, var(--wbo-bg-elevated, #1e2028)) 88%, transparent);
+    border-color: var(--wbo-liquid-card-border, rgba(255, 255, 255, 0.16));
+    color: var(--wbo-liquid-title-ink, var(--wbo-fg));
+    box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top, rgba(255, 255, 255, 0.14)), 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+:is(.wbo-chrono-toast, .wbo-undo-banner).wbo-theme-scope.wbo-ui-liquid.wbo-theme-light {
+    background: color-mix(in srgb, var(--wbo-liquid-sticky-base, #f6f6f3) 86%, transparent);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    body:not(.no-blur) :is(.wbo-chrono-toast, .wbo-undo-banner).wbo-theme-scope.wbo-ui-liquid {
+        backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(135%);
+        -webkit-backdrop-filter: blur(var(--wbo-liquid-blur, 18px)) saturate(135%);
+    }
+}
+@supports (-webkit-touch-callout: none) {
+    :is(.wbo-chrono-toast, .wbo-undo-banner).wbo-theme-scope.wbo-ui-liquid {
+        background: color-mix(in srgb, var(--wbo-liquid-sticky-base, var(--wbo-bg-elevated, #1e2028)) 96%, transparent);
     }
 }
 /* R14 D1: Liquid glass alignment for external three-part popover & active capsule */

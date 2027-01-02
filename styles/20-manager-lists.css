@@ -1127,7 +1127,7 @@
 .wbo-modal-footer.wbo-pinned-footer {
     flex: 0 0 auto;
     margin: auto 0 0 !important;
-    padding: 10px 16px 12px !important;
+    padding: 10px 16px 12px;
     border-top: 1px solid var(--wbo-border) !important;
     background: var(--wbo-bg) !important;
     /* Narrow phones: let the label wrap inside the button instead of spilling out of it. */
@@ -1166,23 +1166,10 @@
 }
 
 @media (max-width: 480px) {
-    .wbo-modal-footer.wbo-pinned-footer {
-        padding: 8px 10px 10px !important;
-    }
-
-    .wbo-modal-footer.wbo-pinned-footer .wbo-btn {
-        font-size: 0.86em;
-        padding-inline: 8px;
-    }
-
-    /* 「完成」 always keeps its own row and stays tappable. */
-    .wbo-modal-footer.wbo-pinned-footer .wbo-spacer {
-        display: none;
-    }
-
-    .wbo-modal-footer.wbo-pinned-footer .wbo-btn-primary {
-        flex: 1 1 100%;
-    }
+    .wbo-modal-footer.wbo-pinned-footer { padding: 8px 10px max(12px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px))); }
+    .wbo-modal-footer.wbo-pinned-footer .wbo-btn { font-size: 0.86em; padding-inline: 8px; }
+    .wbo-modal-footer.wbo-pinned-footer .wbo-spacer { display: none; }
+    .wbo-modal-footer.wbo-pinned-footer:not(.wbo-footer-pair) .wbo-btn-primary { flex: 1 1 100%; }
 }
 
 .wbo-pinned-top {

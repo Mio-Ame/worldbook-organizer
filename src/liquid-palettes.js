@@ -53,7 +53,7 @@ export const LEGACY_LIQUID_PALETTE_MAP = Object.freeze({
 });
 
 export const EXTRA_CLASSIC_PALETTES = Object.freeze([
-    { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', darkBg: '#171614', accent: '#1f1e1c' },
+    { id: 'warm-ink', label: '朱砂绛红', lightBg: '#f8f2f0', darkBg: '#1b1312', accent: '#831100' },
     { id: 'honey', label: '蜜柚暖黄', lightBg: '#faf7ef', darkBg: '#181611', accent: '#9a6d16' },
     { id: 'sunset', label: '暖杏落日', lightBg: '#fbf5ef', darkBg: '#191412', accent: '#b85628' },
 ]);
@@ -66,7 +66,7 @@ export const LIQUID_PALETTES = Object.freeze([
     { id: 'honey', label: '蜜柚暖黄', lightBg: '#f9f2dc', accent: '#c9932c', darkBg: '#6e4c0e' },
     { id: 'sunset', label: '暖杏落日', lightBg: '#fae9dc', accent: '#d16a38', darkBg: '#7a3314' },
     { id: 'sakura', label: '雾粉紫烟', lightBg: '#f5eef2', accent: '#cc6b90', darkBg: '#7a3150' },
-    { id: 'warm-ink', label: '暖纸墨韵', lightBg: '#f6f4ef', accent: '#1f1e1c', darkBg: '#23211e' },
+    { id: 'warm-ink', label: '朱砂绛红', lightBg: '#f8f2f0', accent: '#831100', darkBg: '#2b1512', darkAccent: '#d95341' },
     { id: 'custom', label: '自定义色', lightBg: '#eff2f6', accent: DEFAULT_LIQUID_CUSTOM_ACCENT, darkBg: '#2b4766' },
     { id: 'host', label: '跟随酒馆', lightBg: '#eff2f6', accent: '#65778a', darkBg: '#394654' },
 ]);
@@ -296,6 +296,9 @@ export function getLiquidPaletteSeed(paletteId, customHex = DEFAULT_LIQUID_CUSTO
         const parsed = parseCssColorToHex(hostHex);
         return { seed: parsed || '#65778a', neutral: !parsed };
     }
+    if (id === 'warm-ink') {
+        return { seed: '#831100', darkSeed: '#d95341', neutral: false };
+    }
     const found = LIQUID_PALETTES.find((p) => p.id === id);
     return { seed: found?.accent || DEFAULT_LIQUID_CUSTOM_ACCENT, neutral: false };
 }
@@ -383,14 +386,20 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
 
         const tileLum = rgbLuminance(hexToRgb(tile));
         const inkHue = (preserveAccent && isYellowZone) ? Math.max(32, hue - 12) : hue;
+        const isVermilionAnchor = normalized === '#831100' && !isNeutral;
         const accentSat = isNeutral ? 0 : (preserveAccent ? clamp(rawS, 52, 86) : clamp(rawS, 28, 66));
-        const accentInk = solveHueContrastHex(inkHue, accentSat, clamp(rawL, 24, 46), tileLum, 'darker', 4.6);
+        const accentInk = isVermilionAnchor
+            ? '#831100'
+            : solveHueContrastHex(inkHue, accentSat, clamp(rawL, 24, 46), tileLum, 'darker', 4.6);
 
         let cta;
         let ctaFg;
         if (preserveAccent) {
             cta = rawL > 92 ? hslToHex(hue, rawS, 86) : normalized;
             ctaFg = computeContrastAccentFg(cta);
+        } else if (isVermilionAnchor) {
+            cta = '#831100';
+            ctaFg = '#ffffff';
         } else {
             const ctaSat = isNeutral ? 0 : clamp(rawS, 24, 64);
             cta = solveHueContrastHex(hue, ctaSat, clamp(rawL, 28, 52), 1.0, 'darker', 4.6);
@@ -464,15 +473,26 @@ export function deriveAmbientLiquidPalette(seedHex, mode = 'dark', options = {})
     const iconInk = hslaCss(hue, textS, 90, 0.76);
 
     const preserveAccent = Boolean(options.preserveAccent) && !isNeutral;
+    const isVermilionDark = !preserveAccent && !isNeutral && (normalized === '#831100' || normalized === '#d95341');
     const tileSolidLum = rgbLuminance(tileSolidRgb);
     const accentSat = isNeutral ? 0 : (preserveAccent ? clamp(rawS, 48, 92) : clamp(rawS * 0.78, 22, 56));
-    const accentInk = solveHueContrastHex(hue, accentSat, preserveAccent ? clamp(rawL, 48, 78) : clamp(Math.max(rawL, 68), 64, 78), tileSolidLum, 'lighter', 4.8);
+    const accentInk = solveHueContrastHex(
+        hue,
+        isVermilionDark ? 68 : accentSat,
+        preserveAccent ? clamp(rawL, 48, 78) : (isVermilionDark ? 64 : clamp(Math.max(rawL, 68), 64, 78)),
+        tileSolidLum,
+        'lighter',
+        4.8,
+    );
 
     let cta;
     let ctaFg;
     if (preserveAccent) {
         cta = rawL < 12 ? hslToHex(hue, rawS, 22) : normalized;
         ctaFg = computeContrastAccentFg(cta);
+    } else if (isVermilionDark) {
+        cta = '#d95341';
+        ctaFg = '#10151b';
     } else {
         const ctaSat = isNeutral ? 0 : clamp(rawS * 0.72, 18, 54);
         const darkInkLum = rgbLuminance([16, 21, 27]);

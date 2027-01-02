@@ -10,7 +10,7 @@ const read = (rel) => fs.readFileSync(path.resolve(rel), 'utf8');
 
 test('R17 D-4: 3 new 4-char palettes exist in both liquid & classic modes with light/dark CSS tokens', () => {
     const newIds = ['warm-ink', 'honey', 'sunset'];
-    const newLabels = ['暖纸墨韵', '蜜柚暖黄', '暖杏落日'];
+    const newLabels = ['朱砂绛红', '蜜柚暖黄', '暖杏落日'];
 
     assert.equal(LIQUID_PALETTES.length, 10);
     assert.ok(LIQUID_PALETTES.every((p) => [...p.label].length === 4));
