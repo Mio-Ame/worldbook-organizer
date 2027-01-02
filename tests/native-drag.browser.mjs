@@ -46,15 +46,20 @@ async function withNative(device, run) {
         await resetAndBoot(cdp, baseUrl, { viewport: VIEWPORTS[device], seed: seed() });
         await cdp.evalFn((name) => {
             document.getElementById('WorldInfo').style.display = 'block';
+            // The fixture scrolls the page by 300px: reserve enough drawer height
+            // for all six rows to be hit-testable instead of clipping a drop target.
+            document.getElementById('WorldInfo').style.minHeight = '780px';
             const pager = document.createElement('div');
             pager.id = 'world_info_pagination';
             pager.style.cssText = 'position:fixed;top:45px;left:12px;z-index:10';
             pager.innerHTML = '<select style="height:28px"><option>25</option></select>';
             document.getElementById('world_popup_entries_list').before(pager);
             const style = document.createElement('style');
-            style.textContent = `body{min-height:1600px} #world_popup_entries_list{position:fixed;inset:100px 12px 12px;height:auto;max-height:none;overflow:auto}
+            // Mock's closed right drawer incorrectly covers underlying rows; it must not
+            // intercept the hit test for the active WorldInfo drawer.
+            style.textContent = `body{min-height:1600px} #right-nav-panel.closedDrawer{pointer-events:none} #world_popup_entries_list{position:fixed;inset:100px 12px 12px;height:auto;max-height:none;overflow:auto}
                 #world_popup_entries_list>.world_entry{min-height:50px;box-sizing:border-box}
-                .drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;cursor:grab;touch-action:none}`;
+                .drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;cursor:grab}`;
             document.head.append(style);
             const select = document.getElementById('world_editor_select');
             select.value = [...select.options].find((option) => option.textContent === name).value;
@@ -101,8 +106,26 @@ async function withNative(device, run) {
 
 async function point(cdp, selector, dy = null) {
     return cdp.evalFn((sel, offset) => {
-        const rect = document.querySelector(sel).getBoundingClientRect();
-        return { x: Math.round(rect.left + rect.width / 2), y: Math.round(offset === null ? rect.top + rect.height / 2 : rect.top + offset) };
+        const element = document.querySelector(sel);
+        const rect = element.getBoundingClientRect();
+        const y = Math.round(offset === null ? rect.top + rect.height / 2 : rect.top + Math.max(1, Math.min(offset, rect.height - 2)));
+        if (element.matches('.world_entry[uid]') && offset !== null) {
+            // The host's row can have transparent gutters. Hit real content within the
+            // requested before/after half, rather than guessing from a fixed 50px row.
+            const after = offset >= rect.height / 2;
+            const ys = [y, ...[0.6, 0.75, 0.9].map(n => Math.round(rect.top + (after ? n : 1 - n) * rect.height))];
+            for (const py of ys) for (const fraction of [0.5, 0.2, 0.8, 0.1, 0.9]) {
+                const x = Math.round(rect.left + rect.width * fraction);
+                if (document.elementFromPoint(x, py)?.closest('.world_entry[uid]') === element) return { x, y: py };
+            }
+            const anc = [];
+            for (let e = element; e; e = e.parentElement) {
+                const c = getComputedStyle(e), r = e.getBoundingClientRect();
+                anc.push({id:e.id,cls:e.className,top:r.top,bottom:r.bottom,overflow:c.overflow,visibility:c.visibility,pointer:c.pointerEvents,display:c.display,contain:c.contain,contentVisibility:c.contentVisibility,scroll:e.scrollTop});
+            }
+            throw new Error(`No visible hit for ${sel}: ${JSON.stringify(anc)}, ${document.elementFromPoint(Math.round(rect.left + rect.width / 2), y)?.outerHTML?.slice(0, 180)}`);
+        }
+        return { x: Math.round(rect.left + rect.width / 2), y };
     }, selector, dy);
 }
 
@@ -215,13 +238,15 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(state.drag, null);
             assert.equal(state.menu, null);
             assert.equal(state.pin, null, 'the native drawer no longer renders a group pin button');
-            assert.deepEqual(state.headerChildren, ['weg-native-group-disclosure', 'weg-native-group-undo', 'weg-native-group-count', 'weg-native-group-switch'],
-                'undo sits left of the count so the switch always closes the row');
+            assert.deepEqual(state.headerChildren, ['weg-native-group-disclosure', 'weg-native-group-switch'],
+                'count belongs to the disclosure; undo is available in the group workbench');
+            assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('.weg-native-group-heading[data-group-id="a"] > .weg-native-group-disclosure > .weg-native-group-count'))), true);
             assert.equal(state.ungroupedHeading, null, 'ungrouped entries stay flat without a synthetic folder header');
+            assert.equal(state.expanded, 'true');
             await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure');
-            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') !== state.expanded);
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') === 'false');
             await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure');
-            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') === state.expanded);
+            await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-disclosure').getAttribute('aria-expanded') === 'true');
             await cdp.evalFn(async () => {
                 const list = document.getElementById('world_popup_entries_list');
                 list.style.height = '180px';
@@ -258,8 +283,16 @@ for (const device of ['desktop', 'mobile']) {
             await settle(cdp);
             assert.deepEqual((await visualOrder(cdp)).filter((uid) => [1, 2, 3, 5].includes(uid)), [1, 3, 2, 5], 'successful save must immediately update visible destination order without a host rerender');
             assert.equal(await cdp.evalFn(() => window.__hostSortStarts), 0, 'grouped pointer drag must not also run the host DOM-order writer');
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="b"] .weg-native-group-undo').hidden), false,
-                'the destination group offers the undo for the entry move');
+            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo')), null,
+                'native drawer does not duplicate the workbench undo');
+            await cdp.clickSelector('#weg-native-group-manager');
+            await waitForCondition(cdp, () => document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+            await cdp.clickSelector('[data-weg-immediate-undo] button');
+            await waitForCondition(cdp, () => !document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+            const undone = await getServerState(baseUrl);
+            assert.deepEqual(undone.extension_settings.worldbook_entry_groups.books[world].assignments,
+                before.extension_settings.worldbook_entry_groups.books[world].assignments, 'workbench undo restores original assignments');
+            assert.deepEqual(undone.worldbooks[world], before.worldbooks[world], 'undo never writes worldbook content');
         });
     });
 
@@ -279,8 +312,16 @@ for (const device of ['desktop', 'mobile']) {
             await settle(cdp);
             assert.deepEqual((await visualOrder(cdp)).filter((uid) => [0, 2, 4].includes(uid)), [0, 4, 2], 'same-group drag must visibly move the row after saving');
             assert.deepEqual((await visualOrder(cdp)).filter((uid) => [1, 3, 5].includes(uid)), [1, 3, 5]);
-            assert.equal(await cdp.evalFn(() => document.querySelector('[data-group-id="a"] .weg-native-group-undo').hidden), false,
-                'the source group offers the undo for the entry move');
+            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo')), null,
+                'native drawer does not duplicate the workbench undo');
+            await cdp.clickSelector('#weg-native-group-manager');
+            await waitForCondition(cdp, () => document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+            await cdp.clickSelector('[data-weg-immediate-undo] button');
+            await waitForCondition(cdp, () => !document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+            const undone = await getServerState(baseUrl);
+            assert.deepEqual(undone.extension_settings.worldbook_entry_groups.books[world].assignments,
+                before.extension_settings.worldbook_entry_groups.books[world].assignments, 'workbench undo restores original assignments');
+            assert.deepEqual(undone.worldbooks[world], before.worldbooks[world], 'undo never writes worldbook content');
         });
     });
 }
@@ -321,7 +362,7 @@ test('native group actions explain partial, paused and empty states with counts 
             const heading = document.querySelector('[data-group-id="a"].weg-native-group-heading');
             return { action: heading.querySelector('[data-weg-native-group-toggle]')?.textContent,
                 count: heading.querySelector('.weg-native-group-count')?.textContent,
-                undo: heading.querySelector('.weg-native-group-undo') && !heading.querySelector('.weg-native-group-undo').hidden };
+                undo: Boolean(heading.querySelector('.weg-native-group-undo:not([hidden])')) };
         });
         await cdp.evalFn(async () => {
             window.nativeView = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
@@ -343,41 +384,26 @@ test('native group actions explain partial, paused and empty states with counts 
     });
 });
 
-test('native undo appears only after this group changes and disappears when undone', async () => {
-    await withNative('mobile', async (cdp) => {
-        await cdp.evalFn(async () => {
-            const view = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
-            window.nativeUndoLabel = '';
-            window.nativeUndoToken = null;
-            window.nativeGroupUndo = () => {};
-            window.nativeActions = { undoLabel: () => nativeUndoLabel, undoToken: () => nativeUndoToken, toggleGroup: async (_book, groupId) => {
-                for (const row of document.querySelectorAll('.world_entry[uid]')) {
-                    if (row.getAttribute('uid') === '0' || row.getAttribute('uid') === '2' || row.getAttribute('uid') === '4') row.classList.add('disabledWIEntry');
-                }
-                nativeUndoLabel = `撤回「${groupId}」开关`;
-                nativeUndoToken = { groupId };
-                view.syncNativeEntryGroups(nativeActions);
-            }, undo: async () => {
-                nativeUndoLabel = '';
-                nativeUndoToken = null;
-                for (const uid of ['0', '2', '4']) document.querySelector(`.world_entry[uid="${uid}"]`).classList.remove('disabledWIEntry');
-                view.syncNativeEntryGroups(nativeActions);
-            } };
-            view.syncNativeEntryGroups(nativeActions);
-        });
-        const undo = '.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo';
-        assert.equal(await cdp.evalFn((sel) => !!document.querySelector(sel) && !document.querySelector(sel).hidden, undo), false);
-        assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-menu, .weg-native-restore-backup')), null,
-            'backup recovery is not in the native drawer header');
+test('native group toggle exposes only workbench undo and restores actual worldbook switches', async () => {
+    await withNative('mobile', async (cdp, baseUrl) => {
+        const before = (await getServerState(baseUrl)).worldbooks[world];
+        assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo, .weg-native-restore-backup')), null);
         await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] [data-weg-native-group-toggle]');
-        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo:not([hidden])'));
-        assert.equal(await cdp.evalFn((sel) => document.querySelector(sel).getAttribute('aria-label'), undo), '撤回「a」开关');
-        await cdp.clickSelector(undo);
-        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo[hidden]'));
+        await waitForCondition(cdp, () => ['0', '2', '4'].every(uid => document.querySelector(`.world_entry[uid="${uid}"]`).classList.contains('disabledWIEntry')));
+        assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo')), null);
+        await cdp.clickSelector('#weg-native-group-manager');
+        await waitForCondition(cdp, () => document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+        await cdp.clickSelector('[data-weg-immediate-undo] button');
+        await waitForCondition(cdp, () => !document.querySelector('[data-weg-immediate-undo]:not([hidden]) button:not([disabled])'));
+        const after = (await getServerState(baseUrl)).worldbooks[world];
+        for (const uid of ['0', '1', '2', '3', '4', '5']) {
+            assert.equal(after.entries[uid].disable, before.entries[uid].disable);
+            assert.equal(after.entries[uid].content, before.entries[uid].content);
+        }
     });
 });
 
-test('native group undo hides when a different group preset becomes the book stack top', async () => {
+test('native group toggle then different preset keeps undo scoped to the top action', async () => {
     await withNative('desktop', async (cdp, baseUrl) => {
         const initialBook = (await getServerState(baseUrl)).worldbooks[world];
         await cdp.evalFn(() => {
@@ -385,60 +411,24 @@ test('native group undo hides when a different group preset becomes the book sta
             config.togglePresets = [{ id: 'preset-b', name: '仅关闭乙组', states: { 1: true, 3: true, 5: true } }];
         });
         await cdp.clickSelector('.weg-native-group-heading[data-group-id="a"] [data-weg-native-group-toggle]');
-        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo:not([hidden])'));
-        const beforePreset = await cdp.evalFn(() => ({
-            groupA: [...document.querySelectorAll('.world_entry[uid]')].filter((row) => ['0', '2', '4'].includes(row.getAttribute('uid')))
-                .map((row) => row.classList.contains('disabledWIEntry')),
-            config: JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']),
-        }));
-        assert.deepEqual(beforePreset.groupA, [true, true, true]);
-        await cdp.evalFn(async () => {
-            const list = document.getElementById('world_popup_entries_list');
-            list.style.height = '180px';
-            list.style.maxHeight = '180px';
-            list.scrollTop = 90;
-            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        });
-        await waitForCondition(cdp, () => document.querySelector('.weg-native-sticky-group[data-group-id="a"]:not([hidden]) .weg-native-group-undo:not([hidden])'));
-        await cdp.evalFn(() => {
-            window.staleNativeUndoButtons = [
-                document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo'),
-                document.querySelector('.weg-native-sticky-group[data-group-id="a"] .weg-native-group-undo'),
-            ];
-        });
+        await waitForCondition(cdp, () => ['0', '2', '4'].every(uid => document.querySelector(`.world_entry[uid="${uid}"]`).classList.contains('disabledWIEntry')));
+        const beforePreset = await cdp.evalFn(() => JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']));
+        assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo')), null, 'no stale per-group undo button can overwrite a later action');
         await cdp.clickSelector('#weg-native-group-manager');
         await waitForCondition(cdp, () => document.querySelector('[data-weg-page="presets"]'));
         await cdp.clickSelector('[data-weg-page="presets"]');
         await cdp.clickSelector('[data-weg-preset-action="apply"][data-preset-id="preset-b"]');
-        await waitForCondition(cdp, () => document.querySelector('#weg-preset-result')
-            && !document.querySelector('[data-weg-preset-action="apply"]').disabled);
-        await waitForCondition(cdp, () => document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo[hidden]'));
-        const afterPreset = await cdp.evalFn(() => ({
-            groupA: [...document.querySelectorAll('.world_entry[uid]')].filter((row) => ['0', '2', '4'].includes(row.getAttribute('uid')))
-                .map((row) => row.classList.contains('disabledWIEntry')),
-            groupBUidStates: Object.fromEntries(['1', '3', '5'].map((uid) => [uid,
-                document.querySelector(`.world_entry[uid="${uid}"]`).classList.contains('disabledWIEntry')])),
-            config: JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书']),
-            groupAUndoHidden: document.querySelector('.weg-native-group-heading[data-group-id="a"] .weg-native-group-undo').hidden,
-            groupBUndoHidden: document.querySelector('.weg-native-group-heading[data-group-id="b"] .weg-native-group-undo').hidden,
-        }));
-        assert.deepEqual(afterPreset.groupA, beforePreset.groupA, 'the preset changes only B, leaving A snapshot-equivalent');
-        assert.deepEqual(afterPreset.groupBUidStates, { 1: true, 3: true, 5: true });
-        assert.equal(afterPreset.config, beforePreset.config, 'the existing backup keeps the book config byte-for-byte stable');
-        assert.deepEqual([afterPreset.groupAUndoHidden, afterPreset.groupBUndoHidden], [true, true],
-            'the previous A action is no longer the book stack top, so neither group can offer it');
-        await cdp.evalFn(() => {
-            for (const button of window.staleNativeUndoButtons) {
-                button.hidden = false;
-                button.disabled = false;
-                button.click();
-            }
-        });
-        await settle(cdp);
+        await waitForCondition(cdp, () => document.querySelector('#weg-preset-result') && !document.querySelector('[data-weg-preset-action="apply"]').disabled);
         const savedBook = (await getServerState(baseUrl)).worldbooks[world];
-        for (const uid of ['0', '2', '4']) assert.equal(savedBook.entries[uid].disable, true, 'A remains disabled after the B-only preset');
-        for (const uid of ['1', '3', '5']) assert.equal(savedBook.entries[uid].disable, true, 'the B-only preset takes effect');
-        assert.equal(initialBook.entries['0'].content, savedBook.entries['0'].content, 'toggle actions preserve worldbook content');
+        for (const uid of ['0', '1', '2', '3', '4', '5']) assert.equal(savedBook.entries[uid].disable, true, 'A stays disabled after applying B-only preset');
+        assert.equal(await cdp.evalFn(() => JSON.stringify(SillyTavern.getContext().extensionSettings.worldbook_entry_groups.books['原生拖动测试书'])), beforePreset, 'existing backup leaves book config intact');
+        assert.equal(await cdp.evalFn(() => document.querySelector('.weg-native-group-undo')), null);
+        await cdp.clickSelector('[data-weg-preset-action="undo"]');
+        await waitForCondition(cdp, () => document.querySelector('[data-weg-preset-action="undo"]')?.textContent.includes('撤回上一步'));
+        const after = (await getServerState(baseUrl)).worldbooks[world];
+        for (const uid of ['0', '2', '4']) assert.equal(after.entries[uid].disable, true, 'undoing B must not undo A');
+        for (const uid of ['1', '3', '5']) assert.equal(after.entries[uid].disable, false, 'only B preset is undone');
+        for (const uid of ['0', '1', '2', '3', '4', '5']) assert.equal(after.entries[uid].content, initialBook.entries[uid].content);
     });
 });
 
@@ -495,5 +485,82 @@ test('native group controls and inline pin fit 320px, 360px and 390px without gr
             }
             assert.equal(before.actions.some((action) => action.height < 26), false, 'direct group controls retain comfortable height');
         }
+    });
+});
+
+// Actual CDP touchscreen input; the fixture no longer supplies touch-action.
+test('R24 mobile: writable handle owns touch, cancellation and hidden state release it', async () => {
+    await withNative('mobile', async (cdp, baseUrl) => {
+        const before = (await getServerState(baseUrl)).worldbooks[world];
+        const styles = await cdp.evalFn(async () => {
+            const view = window.r24View = await import('/scripts/extensions/third-party/worldbook-organizer/src/entry-groups/native-view.js');
+            const list = document.getElementById('world_popup_entries_list');
+            window.r24Moves = [];
+            window.r24Actions = { moveEntry: (...args) => { r24Moves.push(args); return { ok: false }; }, getReadOnlyUids: () => new Set(['1']) };
+            view.syncNativeEntryGroups(r24Actions);
+            const row = list.querySelector('.world_entry[uid="2"]');
+            const body = document.createElement('span'); body.className = 'r24-body'; body.textContent = 'Selectable content';
+            body.style.cssText = 'display:inline-block;min-height:28px;min-width:80px;user-select:text';
+            row.prepend(body);
+            const handle = row.querySelector('.drag-handle');
+            const locked = list.querySelector('.world_entry[uid="1"] .drag-handle');
+            window.r24Events = { pointer: [], touch: [], add: 0, remove: 0 };
+            list.addEventListener('pointerdown', e => r24Events.pointer.push([e.pointerId, e.pointerType]), true);
+            const add = list.addEventListener.bind(list), remove = list.removeEventListener.bind(list);
+            list.addEventListener = (type, fn, opts) => { if (type === 'touchmove' && opts?.passive === false) r24Events.add++; return add(type, fn, opts); };
+            list.removeEventListener = (type, fn, opts) => { if (type === 'touchmove') r24Events.remove++; return remove(type, fn, opts); };
+            const prevent = Event.prototype.preventDefault;
+            Event.prototype.preventDefault = function () { const ret = prevent.call(this); if (this.type === 'touchmove') r24Events.touch.push([this.target?.closest?.('.drag-handle') != null, this.defaultPrevented]); return ret; };
+            return { handle: getComputedStyle(handle).touchAction, handleSelection: getComputedStyle(handle).userSelect,
+                body: getComputedStyle(body).userSelect, bodyAction: getComputedStyle(body).touchAction,
+                locked: getComputedStyle(locked).touchAction, readOnly: locked.getAttribute('data-weg-db-readonly') };
+        });
+        assert.deepEqual(styles, { handle: 'none', handleSelection: 'none', body: 'text', bodyAction: 'auto', locked: 'auto', readOnly: '1' });
+        const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1 }] : [] });
+        const source = await point(cdp, '.world_entry[uid="2"] .drag-handle');
+        const dest = await point(cdp, '.world_entry[uid="4"]', 4);
+        const clean = () => cdp.evalFn(() => {
+            const handle = document.querySelector('.world_entry[uid="2"] .drag-handle');
+            return { active: document.querySelectorAll('.weg-native-group-dragging,.weg-native-drop-indicator,.weg-native-drop-into').length,
+                add: r24Events.add, remove: r24Events.remove, capture: handle?.hasPointerCapture(r24Events.pointer.at(-1)?.[0]), moves: r24Moves.length };
+        });
+        await touch('touchStart', source);
+        await touch('touchMove', { x: source.x, y: source.y + 12 });
+        await touch('touchMove', dest);
+        await settle(cdp);
+        const active = await cdp.evalFn(() => ({ pointer: r24Events.pointer.at(-1)?.[1], prevented: r24Events.touch.some(([handle, prevented]) => handle && prevented), hostStarts: __hostSortStarts }));
+        assert.deepEqual(active, { pointer: 'touch', prevented: true, hostStarts: 0 });
+        assert.ok((await clean()).active > 0);
+        assert.equal((await clean()).capture, true);
+        await touch('touchCancel');
+        await settle(cdp);
+        assert.deepEqual(await clean(), { active: 0, add: 1, remove: 1, capture: false, moves: 0 });
+        await touch('touchStart', source); await touch('touchMove', dest); await settle(cdp);
+        assert.ok((await clean()).active > 0);
+        await cdp.evalFn(() => {
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+        });
+        await touch('touchEnd'); await settle(cdp);
+        assert.deepEqual(await clean(), { active: 0, add: 2, remove: 2, capture: false, moves: 0 });
+        const body = await point(cdp, '.r24-body');
+        const beforeBody = await cdp.evalFn(() => r24Events.touch.length);
+        await touch('touchStart', body); await touch('touchMove', { x: body.x, y: body.y - 45 }); await touch('touchEnd');
+        assert.equal(await cdp.evalFn(n => r24Events.touch.slice(n).some(([, prevented]) => prevented), beforeBody), false);
+        assert.equal((await clean()).add, 2);
+        const readOnly = await cdp.evalFn(() => {
+            const h = document.querySelector('.world_entry[uid="1"] .drag-handle');
+            for (const type of ['pointerdown', 'mousedown', 'touchstart', 'dragstart', 'drop']) {
+                const event = type === 'pointerdown' ? new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 42, isPrimary: true, button: 0 }) : new Event(type, { bubbles: true, cancelable: true });
+                h.dispatchEvent(event);
+            }
+            return { moves: r24Moves.length, dragging: !!document.querySelector('.weg-native-group-dragging'), hostStarts: __hostSortStarts };
+        });
+        assert.deepEqual(readOnly, { moves: 0, dragging: false, hostStarts: 0 });
+        assert.deepEqual((await getServerState(baseUrl)).worldbooks[world], before);
+        await cdp.evalFn(() => r24View.removeNativeEntryGroups());
+        assert.equal(await cdp.evalFn(() => getComputedStyle(document.querySelector('.world_entry[uid="2"] .drag-handle')).touchAction), 'auto');
+        assert.equal((await clean()).add, (await clean()).remove);
     });
 });

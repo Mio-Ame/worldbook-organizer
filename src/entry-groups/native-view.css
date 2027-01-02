@@ -437,6 +437,15 @@
     color: var(--weg-fg-muted);
 }
 
+/* The native list is sortable only through WBO-owned writable entry handles.
+ * Leave the body, inputs and read-only content available for scrolling and selection. */
+#world_popup_entries_list.weg-native-sorted-groups .world_entry[uid]:not([data-weg-readonly="true"]):not([data-weg-db-readonly="1"]) .drag-handle:not([data-weg-db-readonly="1"]):not([aria-disabled="true"]):not(:disabled) {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
 .weg-native-group-dragging { opacity: 0.55; }
 
 /* R64 single floating drop indicator: one absolute layer, no reflow while dragging. */

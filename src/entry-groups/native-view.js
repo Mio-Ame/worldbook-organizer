@@ -354,18 +354,28 @@ function finishGroupDrag(event) {
         finishHeadingDrag(event);
     }
     if (!groupDrag || (event && event.pointerId !== groupDrag.pointerId)) return;
-    const { source, pointerId, book, entryUid, drop, frame, pendingSync } = groupDrag;
-    if (frame) cancelAnimationFrame(frame);
+    if (event?.type === 'lostpointercapture' && event.target !== groupDrag.handle) return;
+    const drag = groupDrag;
+    const { source, handle, pointerId, book, entryUid, frame, pendingSync, list } = drag;
+    if (frame) {
+        cancelAnimationFrame(frame);
+        if (event?.type === 'pointerup' && isLiveEntryDrag(drag)) processGroupDrag();
+    }
+    const drop = drag.drop;
+    const mayCommit = event?.type === 'pointerup' && drop && isLiveEntryDrag(drag);
     groupDrag = null;
+    list.removeEventListener('touchmove', blockDraggedTouchMove, true);
+    list.removeEventListener('touchcancel', cancelDraggedTouch, true);
+    list.removeEventListener('touchend', cancelDraggedTouch, true);
+    list.removeEventListener('selectstart', blockDragSelection, true);
+    list.removeEventListener('contextmenu', blockDragSelection, true);
     source.classList.remove('weg-native-group-dragging');
     clearDropIndicator();
-    if (source.hasPointerCapture?.(pointerId)) source.releasePointerCapture(pointerId);
-    if (event?.type === 'pointerup' && drop && source.isConnected && visibleBook === book && !nativeActions?.busy && !rowReadOnly.has(source)) {
-        void commitNativeEntryMove(book, entryUid, drop);
-    }
+    try { if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId); } catch { /* already released */ }
+    if (mayCommit) void commitNativeEntryMove(book, entryUid, drop);
     if (event && pendingSync?.list?.isConnected && getCurrentEditorWorldName() === pendingSync.worldName
-        && pendingSync.list === document.getElementById('world_popup_entries_list')) syncNativeEntryGroups(pendingSync.actions);
-    scheduleWakeAudit();
+        && pendingSync.list === document.getElementById('world_popup_entries_list') && !document.hidden) syncNativeEntryGroups(pendingSync.actions);
+    if (!document.hidden) scheduleWakeAudit();
 }
 
 async function commitNativeEntryMove(book, uid, drop) {
@@ -634,26 +644,81 @@ function startHeadingDrag(event) {
     };
 }
 
+function isReadOnlyHandle(source, handle) {
+    return rowReadOnly.has(source) || source.dataset.wegReadonly === 'true'
+        || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1';
+}
+
+function isLiveEntryDrag(drag) {
+    return Boolean(drag && drag.list === decoratedList && drag.list.isConnected
+        && drag.list.contains(drag.source) && drag.source.contains(drag.handle)
+        && drag.source.getAttribute('uid') === drag.entryUid && rowGroupIds.has(drag.source)
+        && visibleBook === drag.book && getCurrentEditorWorldName() === drag.book
+        && !document.hidden && !nativeActions?.busy && !drag.handle.disabled
+        && drag.handle.getAttribute('aria-disabled') !== 'true' && !isReadOnlyHandle(drag.source, drag.handle));
+}
+
+function isDragHandleEvent(event, drag = groupDrag) {
+    return Boolean(drag && event.target.closest?.('.drag-handle') === drag.handle);
+}
+
+function blockDraggedTouchMove(event) {
+    // The touch target stays on the original handle, even when the finger moves outside it.
+    // Never suppress another finger's interaction or a scroll starting in the entry body.
+    if (!isDragHandleEvent(event)) return;
+    if (!isLiveEntryDrag(groupDrag)) { finishGroupDrag(); return; }
+    if (event.cancelable) event.preventDefault();
+    event.stopImmediatePropagation();
+}
+
+function cancelDraggedTouch(event) {
+    // Pointerup normally occurs before touchend. A touch ending without pointerup is a cancel.
+    if (isDragHandleEvent(event)) finishGroupDrag();
+}
+
+function blockDragSelection(event) {
+    if (!isDragHandleEvent(event) || !isLiveEntryDrag(groupDrag)) return;
+    if (event.cancelable) event.preventDefault();
+    const selection = window.getSelection?.();
+    const handle = groupDrag.handle;
+    if (selection?.anchorNode && selection.focusNode
+        && handle.contains(selection.anchorNode) && handle.contains(selection.focusNode)) selection.removeAllRanges();
+}
+
+function cancelHiddenDrag() {
+    if (document.hidden) finishGroupDrag();
+}
+
 function startGroupDrag(event) {
     const handle = event.target.closest?.('.drag-handle');
     if (!handle) {
         startHeadingDrag(event);
         return;
     }
-    if (!handle || handle.disabled || event.button !== 0 || !event.isPrimary) return;
+    if (handle.disabled || handle.getAttribute('aria-disabled') === 'true' || event.button !== 0 || !event.isPrimary) return;
     const source = handle.closest('.world_entry[uid]');
-    if (!source || !decoratedList?.contains(source) || nativeActions?.busy || !rowGroupIds.has(source)) return;
-    if (rowReadOnly.has(source) || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1') return;
+    if (!source || !decoratedList?.contains(source) || nativeActions?.busy || !rowGroupIds.has(source) || document.hidden) return;
+    if (isReadOnlyHandle(source, handle)) return;
     finishGroupDrag();
+    // Keep capture on the handle itself: iOS touch pointers may already have implicit
+    // capture there. Moving it to the row can fire lostpointercapture mid-gesture.
+    try { handle.setPointerCapture(event.pointerId); } catch { return; }
     event.preventDefault();
     event.stopPropagation();
+    const list = decoratedList;
     groupDrag = {
-        source, book: visibleBook, pointerId: event.pointerId, entryUid: source.getAttribute('uid'),
+        source, handle, list, book: visibleBook, pointerId: event.pointerId, entryUid: source.getAttribute('uid'),
         drop: null, frame: 0, geometry: null, lastY: event.clientY, indicator: null,
     };
+    if (event.pointerType === 'touch') {
+        list.addEventListener('touchmove', blockDraggedTouchMove, { capture: true, passive: false });
+        list.addEventListener('touchcancel', cancelDraggedTouch, true);
+        list.addEventListener('touchend', cancelDraggedTouch, true);
+    }
+    list.addEventListener('selectstart', blockDragSelection, true);
+    list.addEventListener('contextmenu', blockDragSelection, true);
     groupDrag.indicator = getDropIndicator();
     source.classList.add('weg-native-group-dragging');
-    source.setPointerCapture(event.pointerId);
     buildDragGeometry();
 }
 
@@ -663,9 +728,12 @@ function blockHostDrag(event) {
     const handle = event.target.closest?.('.drag-handle');
     if (!handle) return;
     const source = handle.closest?.('.world_entry[uid]');
-    const isReadonlyRow = Boolean(source && (rowReadOnly.has(source) || source.dataset.wegDbReadonly === '1' || handle.dataset.wegDbReadonly === '1'));
-    if (!groupDrag && !isReadonlyRow) return;
-    if (event.type !== 'touchstart') event.preventDefault();
+    if (!source || !decoratedList?.contains(source)) return;
+    const isReadonlyRow = isReadOnlyHandle(source, handle);
+    if (!isReadonlyRow && !(isDragHandleEvent(event) && isLiveEntryDrag(groupDrag))) return;
+    // touchstart stays passive: touch-action on the handle excludes the native pan;
+    // capture stops Touch Punch from starting a second, conflicting sortable gesture.
+    if (event.type !== 'touchstart' && event.cancelable) event.preventDefault();
     event.stopImmediatePropagation();
 }
 
@@ -675,6 +743,7 @@ function moveGroupDrag(event) {
         return;
     }
     if (groupDrag?.pointerId !== event.pointerId) return;
+    if (!isLiveEntryDrag(groupDrag)) { finishGroupDrag(); return; }
     groupDrag.lastY = event.clientY;
     if (!groupDrag.frame) groupDrag.frame = requestAnimationFrame(processGroupDrag);
 }
@@ -954,6 +1023,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         list.addEventListener('pointerdown', startGroupDrag, true);
         list.addEventListener('mousedown', blockHostDrag, true);
         list.addEventListener('touchstart', blockHostDrag, { capture: true, passive: true });
+        document.addEventListener('visibilitychange', cancelHiddenDrag);
         list.addEventListener('pointermove', moveGroupDrag);
         for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(type, finishGroupDrag);
         if (typeof MutationObserver === 'function') {
@@ -966,6 +1036,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         drawerLifecycleUnsub = onWorldInfoDrawerActiveChange((active) => {
             drawerActive = Boolean(active) || !document?.getElementById?.('WorldInfo');
             if (!drawerActive) {
+                finishGroupDrag();
                 if (stickyFrame) { cancelAnimationFrame(stickyFrame); stickyFrame = 0; }
                 if (nativeThemeFrame) { cancelAnimationFrame(nativeThemeFrame); nativeThemeFrame = 0; }
                 if (wakeAuditFrame) { cancelAnimationFrame(wakeAuditFrame); wakeAuditFrame = 0; }
@@ -1194,10 +1265,17 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
 
 export function syncNativeEntryGroups(actions) {
     if (typeof document === 'undefined') return;
-    nativeActions = actions;
     const list = document.getElementById('world_popup_entries_list'), worldName = getCurrentEditorWorldName();
-    // WHY: Defer row mounts and async refreshes until drag ends.
-    if (groupDrag) { groupDrag.pendingSync = { actions, list, worldName }; return; }
+    // Defer updates only for the same live drag. Switching books or rebuilding the
+    // native list cancels it before old actions/UIDs can be applied to the new book.
+    if (groupDrag) {
+        if (list === groupDrag.list && worldName === groupDrag.book && !actions?.busy && isLiveEntryDrag(groupDrag)) {
+            groupDrag.pendingSync = { actions, list, worldName };
+            return;
+        }
+        finishGroupDrag();
+    }
+    nativeActions = actions;
     if (visibleBook !== worldName) {
         clearNativeGroupRows();
         visibleBook = worldName;
@@ -1266,6 +1344,7 @@ function clearNativeGroupRows() {
     decoratedList.removeEventListener('pointerdown', startGroupDrag, true);
     decoratedList.removeEventListener('mousedown', blockHostDrag, true);
     decoratedList.removeEventListener('touchstart', blockHostDrag, true);
+    document.removeEventListener('visibilitychange', cancelHiddenDrag);
     decoratedList.removeEventListener('pointermove', moveGroupDrag);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) decoratedList.removeEventListener(type, finishGroupDrag);
     decoratedList.classList.remove('weg-native-sorted-groups');

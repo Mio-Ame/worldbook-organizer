@@ -43,7 +43,7 @@ async function withNative(device, run) {
             const style = document.createElement('style');
             style.textContent = `#WorldInfo #world_popup_entries_list{position:fixed;inset:110px 12px 12px;height:auto;max-height:none;overflow:auto}
                 #world_popup_entries_list>.world_entry{min-height:50px;box-sizing:border-box}
-                .drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;cursor:grab;touch-action:none}`;
+                .drag-handle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;cursor:grab}`;
             document.head.append(style);
             const select = document.getElementById('world_editor_select');
             select.value = [...select.options].find((option) => option.textContent === name).value;
@@ -121,7 +121,7 @@ test('R11 real batches sync once per frame, never mid-drag', async () => {
 
 const point = (cdp, selector, dy = null) => cdp.evalFn((sel, offset) => {
     const rect = document.querySelector(sel).getBoundingClientRect();
-    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(offset === null ? rect.top + rect.height / 2 : rect.top + offset) };
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(offset === null ? rect.top + rect.height / 2 : rect.top + Math.max(1, Math.min(offset, rect.height - 2))) };
 }, selector, dy);
 const visualOrder = (cdp) => cdp.evalFn(() => [...document.querySelectorAll('#world_popup_entries_list > .world_entry[uid]')]
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((row) => Number(row.getAttribute('uid'))));
@@ -146,8 +146,9 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-pin, .weg-native-group-menu').length), 0,
                 'native headers no longer render a pin or menu');
             assert.deepEqual(await cdp.evalFn(() => [...document.querySelector('.weg-native-group-heading').children].map((child) => child.className)),
-                ['weg-native-group-disclosure', 'weg-native-group-count', 'weg-native-group-switch'],
-                'no standalone undo button, and the switch closes the row');
+                ['weg-native-group-disclosure', 'weg-native-group-switch'],
+                'count is nested in disclosure, no standalone undo button, and switch closes the row');
+            assert.equal(await cdp.evalFn(() => document.querySelectorAll('.weg-native-group-heading > .weg-native-group-disclosure > .weg-native-group-count').length), 2);
             const before = await getServerState(baseUrl);
 
             await drag(cdp, device, await point(cdp, '.world_entry[uid="2"] .drag-handle'), await point(cdp, '.world_entry[uid="3"]', 45));
