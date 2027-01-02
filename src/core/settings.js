@@ -243,6 +243,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     nativeCharTogglePosition: 'topbar', // 'topbar' | 'editor' | 'hidden'
     autoCollapseLargeGroups: true,
     cfmCompatMode: false,
+    cfmWorldbookDisplayEnabled: false,
     nativeQuickActionsMode: 'split', // 'merged' | 'split' | 'off'
     showNativeComboBtn: true,
     showNativeExcludeBtn: true,
@@ -548,6 +549,7 @@ export function normalizeSettings(raw) {
     merged.nativeDropdownEnhanceEnabled = merged.nativeDropdownEnhanceEnabled !== false;
     merged.autoCollapseLargeGroups = merged.autoCollapseLargeGroups !== false;
     merged.cfmCompatMode = merged.cfmCompatMode === true;
+    merged.cfmWorldbookDisplayEnabled = merged.cfmWorldbookDisplayEnabled === true;
     if (!['inline', 'external', 'drilldown', 'native'].includes(merged.dropdownGroupFilterMode)) {
         merged.dropdownGroupFilterMode = DEFAULT_SETTINGS.dropdownGroupFilterMode;
     }

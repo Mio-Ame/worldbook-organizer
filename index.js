@@ -87,6 +87,7 @@ export { STYLE_ASSET_VERSION };
 let _initialized = false;
 let _entryGroupingGate = null;
 let nativeEnhanceGate = null;
+let cfmDisplayGate = null;
 let _disabled = false;
 let _disposeScrollGuard = null;
 let _bootCleanup = null;
@@ -685,6 +686,44 @@ async function setEntryGroupingEnabled(enabled) {
     return true;
 }
 
+// Independent opt-in: never import or observe CFM from the native enhancement gate.
+function syncCfmWorldbookDisplay(classification, settings) {
+    if (_disabled || !settings?.cfmWorldbookDisplayEnabled || typeof document === 'undefined') {
+        cfmDisplayGate?.dispose(); cfmDisplayGate = null;
+        return;
+    }
+    if (!cfmDisplayGate) {
+        const ctrl = new AbortController();
+        let instance = null, frame = 0, loading = null;
+        const gate = {
+            classification, settings,
+            dispose() {
+                ctrl.abort(); if(frame) cancelAnimationFrame(frame); frame=0;
+                instance?.dispose(); instance=null;
+            },
+            sync() {
+                if (ctrl.signal.aborted) return;
+                const list = document.getElementById('cfm-worldinfo-right-list');
+                if (!list?.isConnected) {instance?.dispose();instance=null;return;}
+                if (instance?.list === list) {instance.update(gate.classification,gate.settings);return;}
+                instance?.dispose();instance=null;
+                if (loading) return;
+                loading=import('./src/native-filter/cfm-worldbook-display.js').then(api=>{
+                    if(ctrl.signal.aborted||cfmDisplayGate!==gate)return;
+                    const current=document.getElementById('cfm-worldinfo-right-list');
+                    if(current?.isConnected) instance=api.mountCfmWorldbookDisplay(current,{classification:gate.classification,settings:gate.settings,onListReplaced:schedule});
+                }).catch(err=>console.warn('[WBO] CFM display:',err)).finally(()=>{loading=null;});
+            },
+        };
+        function schedule() {if(!frame&&!ctrl.signal.aborted)frame=requestAnimationFrame(()=>{frame=0;gate.sync();});}
+        // CFM builds and replaces its view in its own handlers. No observer is
+        // installed before the list exists; enabled clicks check after the host turn.
+        for(const event of ['click','focusin','pointerdown'])document.addEventListener(event,schedule,{capture:true,passive:true,signal:ctrl.signal});
+        cfmDisplayGate=gate;
+    }
+    cfmDisplayGate.classification=classification;cfmDisplayGate.settings=settings;cfmDisplayGate.sync();
+}
+
 function syncNativeEnhancement(classification, settings, options = {}) {
     if (_disabled || !classification) return Promise.resolve(false);
     if (!nativeEnhanceGate) nativeEnhanceGate = createNativeEnhanceGate({
@@ -779,6 +818,7 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
         }
     }
 
+    syncCfmWorldbookDisplay(_classification,settings);
     if (titleModeOnly) void syncNativeEnhancement(_classification, settings, { deferClosedEditor: true });
     else if (!skipNativeFilters || !isNativeDropdownEnhanceEnabled(settings) || !nativeEnhanceGate?.active) void syncNativeEnhancement(_classification, settings, { deferGlobal });
     renderEmbeddedPanel({ backgroundCatchUp });
@@ -1114,6 +1154,7 @@ async function init() {
                 return;
             }
             markManagerRenderRevision();
+            syncCfmWorldbookDisplay(_classification,getSettings());
             peekNativeFilterRuntime()?.invalidatePrimaryGlobalChange();
             if (typeof document !== 'undefined' && document.documentElement) {
                 const shape = getSettings()?.dropdownPillShape === 'pill' ? 'pill' : 'square';
@@ -1489,6 +1530,7 @@ export function onDisable() {
     else getEntryGroupingApi()?.lifecycle?.stopEntryGrouping?.();
     _entryGroupingGate = null;
     try {
+        cfmDisplayGate?.dispose(); cfmDisplayGate=null;
         nativeEnhanceGate?.dispose();
         nativeEnhanceGate = null;
         peekNativeFilterRuntime()?.teardownNativeFilters();

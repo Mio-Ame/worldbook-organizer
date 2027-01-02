@@ -1311,6 +1311,10 @@ function openSettingsModal() {
                             <input type="checkbox" class="wbo-switch-input" data-setting="cfmCompatMode">
                             <span>CFM 兼容模式（兼容 Chat File Manager 外置控件并避免误关面板）</span>
                         </label>
+                        <label class="wbo-check-line wbo-switch-line">
+                            <input type="checkbox" class="wbo-switch-input" data-setting="cfmWorldbookDisplayEnabled">
+                            <span>CFM 世界书列表：名称与角色书显隐</span>
+                        </label>
                     </div>
                 </details>
 

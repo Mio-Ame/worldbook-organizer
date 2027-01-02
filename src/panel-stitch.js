@@ -1,3 +1,4 @@
+import { buildCfmPresetTree, filterCfmPresets } from './native-filter/cfm-preset-tree.js';
 import { matchesSearchTerms } from './core/search-match.js';
 import { readBookDrag, endBookDrag } from './book-drag-session.js';
 import { renderTriggerModeSegmented, syncSegmentedTracks, wireTriggerModeSegmented } from './interaction-primitives.js';
@@ -313,6 +314,7 @@ export function openWorldbookStitchModal({
         awaitingRightPickForCompare: Boolean(autoPickRightForCompare),
         presetPickerSide: null, // 'left' | 'right' | null
         presetPickerQuery: '',
+        presetPickerGroup: '',
         createMenuSide: null, // 'left' | 'right' | null
         presetGroupMenu: null,
         rowActionMenu: null,
@@ -9065,21 +9067,27 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 const loadedKind = isLeft ? state.leftKind : state.rightKind;
                 const targetName = isLeft ? state.leftTarget : state.rightTarget;
                 const selectedVal = loadedKind === 'preset' ? targetName : '';
-                const needle = String(state.presetPickerQuery ?? '').trim().toLowerCase();
-                const filteredPresets = needle
-                    ? state.presetNames.filter((n) => matchesSearchTerms(`${n} ${presetLabel(n)}`, needle))
-                    : state.presetNames;
-
+                const cfmTree=buildCfmPresetTree(getHostContext()?.extensionSettings,state.presetNames);
+                if(!cfmTree?.groups.some(g=>g.id===state.presetPickerGroup))state.presetPickerGroup='';
+                const scopedPresetNames=()=>filterCfmPresets(cfmTree,state.presetPickerGroup,state.presetNames);
+                const filteredNames=query=>{
+                    const q=String(query||'').trim().toLowerCase();
+                    const names=scopedPresetNames();
+                    return q?names.filter(n=>matchesSearchTerms(`${n} ${presetLabel(n)}`,q)):names;
+                };
+                const renderPresetRows=names=>names.length===0
+                    ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
+                    : names.map(n=>`<button type="button" class="wbo-stitch-preset-opt${n===selectedVal?' is-selected':''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
+                const groupsHtml=cfmTree ? `<details open class="wbo-stitch-cfm-groups"><summary>CFM 预设分组</summary><div class="wbo-seg-track" style="display:flex;flex-wrap:wrap;gap:4px;max-height:100px;overflow:auto">${[{id:'',name:'全部',count:state.presetNames.length},...cfmTree.groups].map(g=>`<button type="button" class="wbo-stitch-chip-btn${g.id===state.presetPickerGroup?' is-active':''}" data-cfm-preset-group="${esc(g.id)}" aria-pressed="${g.id===state.presetPickerGroup}">${esc(g.name)} (${g.count})</button>`).join('')}</div></details>` : '';
                 const pop = document.createElement('div');
                 pop.className = 'wbo-stitch-preset-popover wbo-stitch-portal-popover wbo-theme-scope';
                 pop.setAttribute('data-preset-picker-popover', side);
                 applyPortalThemeAndFont(pop);
                 pop.innerHTML = `
                     <input type="search" class="wbo-input wbo-stitch-filter-input" data-preset-picker-search="${side}" value="${esc(state.presetPickerQuery)}" placeholder="搜索预设..." autocomplete="off" spellcheck="false">
+                    ${groupsHtml}
                     <div class="wbo-stitch-preset-list" data-preset-picker-list="${side}">
-                        ${filteredPresets.length === 0
-                            ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                            : filteredPresets.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('')}
+                        ${renderPresetRows(filteredNames(state.presetPickerQuery))}
                     </div>
                 `;
                 const rect = anchor.getBoundingClientRect();
@@ -9101,6 +9109,15 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 }, { gap: 4, align: 'start', width: Math.round(popW), margin: 12 });
 
                 pop.addEventListener('click', ev => {
+                    const group=ev.target.closest?.('[data-cfm-preset-group]');
+                    if(group && pop.contains(group)){
+                        state.presetPickerGroup=group.getAttribute('data-cfm-preset-group')||'';
+                        for(const btn of pop.querySelectorAll('[data-cfm-preset-group]')){
+                            const active=btn===group;btn.classList.toggle('is-active',active);btn.setAttribute('aria-pressed',String(active));
+                        }
+                        pop.querySelector(`[data-preset-picker-list="${side}"]`).innerHTML=renderPresetRows(filteredNames(state.presetPickerQuery));
+                        return;
+                    }
                     const opt = ev.target.closest?.('[data-preset-picker-opt]');
                     if (!opt || !pop.contains(opt)) return;
                     const name = opt.getAttribute('data-preset-name') || '';
@@ -9117,13 +9134,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                         state.presetPickerQuery = popSearchInp.value;
                         const listEl = pop.querySelector(`[data-preset-picker-list="${side}"]`);
                         if (!listEl) return;
-                        const q = String(popSearchInp.value ?? '').trim().toLowerCase();
-                        const nextList = q
-                            ? state.presetNames.filter((n) => matchesSearchTerms(`${n} ${presetLabel(n)}`, q))
-                            : state.presetNames;
-                        listEl.innerHTML = nextList.length === 0
-                            ? '<div class="wbo-stitch-preset-empty">未找到匹配预设</div>'
-                            : nextList.map((n) => `<button type="button" class="wbo-stitch-preset-opt${n === selectedVal ? ' is-selected' : ''}" data-preset-picker-opt="${side}" data-preset-name="${esc(n)}" title="${esc(n)}">${esc(presetLabel(n))}</button>`).join('');
+                        listEl.innerHTML = renderPresetRows(filteredNames(popSearchInp.value));
                     };
                     popSearchInp.addEventListener('compositionstart', () => { popComposing = true; });
                     popSearchInp.addEventListener('compositionend', () => { popComposing = false; applyPopPresetFilter(); });
