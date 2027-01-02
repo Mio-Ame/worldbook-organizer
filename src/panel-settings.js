@@ -1352,7 +1352,7 @@ function openSettingsModal() {
 
     let appearanceBatch = null;
     modal.classList.add('wbo-settings-font-surface');
-    const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'follow') => {
+    const syncMainPanelFont = (value = _callbacks?.getState?.()?.settings?.mainPanelFont || settings.mainPanelFont || 'system') => {
         for (const surface of document.querySelectorAll('.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .weg-modal, .weg-floating-menu')) {
             applyPanelFontToElement(surface, modal, value);
         }
@@ -1403,7 +1403,7 @@ function openSettingsModal() {
 
     const syncMainPanelFontChips = () => {
         const cur = _callbacks?.getState?.()?.settings || settings;
-        const fontVal = ['follow', 'system', 'sans', 'serif'].includes(cur.mainPanelFont) ? cur.mainPanelFont : 'follow';
+        const fontVal = ['follow', 'system', 'sans', 'serif'].includes(cur.mainPanelFont) ? cur.mainPanelFont : 'system';
         modal.querySelectorAll('[data-main-panel-font]').forEach((btn) => {
             const active = btn.getAttribute('data-main-panel-font') === fontVal;
             btn.classList.toggle('is-active', active);
@@ -1641,7 +1641,7 @@ function openSettingsModal() {
                 cur.liquidBlur = DEFAULT_LIQUID_BLUR;
                 cur.liquidIosBlurOptIn = false;
                 cur.panelCornerStyle = DEFAULT_PANEL_CORNER_STYLE;
-                cur.mainPanelFont = 'follow';
+                cur.mainPanelFont = 'system';
                 cur.mainPanelGlass = false;
                 if (cur.uiStyle === 'liquid') {
                     cur.liquidPalette = 'paper';
@@ -1649,7 +1649,7 @@ function openSettingsModal() {
                     cur.themePalette = 'classic';
                 }
                 syncSettingControlsInPlace(modal, cur);
-                appearanceBatch.schedule({ syncUiStyle: true, syncTheme: true, syncFont: true, fontValue: 'follow', syncModals: true, persist: true });
+                appearanceBatch.schedule({ syncUiStyle: true, syncTheme: true, syncFont: true, fontValue: 'system', syncModals: true, persist: true });
                 showToast('success', '已恢复外观默认设置');
             });
 

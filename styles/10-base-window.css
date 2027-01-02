@@ -2794,39 +2794,21 @@ body.no-blur :is(
     font-style: normal !important;
     text-shadow: none !important;
 }
-.wbo-modal[data-wbo-main-panel-font="system"],
-.wbo-theme-scope[data-wbo-main-panel-font="system"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="system"],
-.weg-modal[data-wbo-main-panel-font="system"],
-.weg-floating-menu[data-wbo-main-panel-font="system"],
-.wbo-anchored-popover[data-wbo-main-panel-font="system"],
-.wbo-portal-popover[data-wbo-main-panel-font="system"] {
+:is(.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover), .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .weg-modal, .weg-floating-menu, .wbo-anchored-popover, .wbo-portal-popover):not(#wbo-font-guard)[data-wbo-main-panel-font="system"] {
     --wbo-panel-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-family: var(--wbo-panel-font) !important;
 }
-.wbo-modal[data-wbo-main-panel-font="sans"],
-.wbo-theme-scope[data-wbo-main-panel-font="sans"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="sans"],
-.weg-modal[data-wbo-main-panel-font="sans"],
-.weg-floating-menu[data-wbo-main-panel-font="sans"],
-.wbo-anchored-popover[data-wbo-main-panel-font="sans"],
-.wbo-portal-popover[data-wbo-main-panel-font="sans"] {
+:is(.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover), .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .weg-modal, .weg-floating-menu, .wbo-anchored-popover, .wbo-portal-popover):not(#wbo-font-guard)[data-wbo-main-panel-font="sans"] {
     --wbo-panel-font: sans-serif;
     font-family: var(--wbo-panel-font) !important;
 }
-.wbo-modal[data-wbo-main-panel-font="serif"],
-.wbo-theme-scope[data-wbo-main-panel-font="serif"],
-.wbo-stitch-portal-popover[data-wbo-main-panel-font="serif"],
-.weg-modal[data-wbo-main-panel-font="serif"],
-.weg-floating-menu[data-wbo-main-panel-font="serif"],
-.wbo-anchored-popover[data-wbo-main-panel-font="serif"],
-.wbo-portal-popover[data-wbo-main-panel-font="serif"] {
+:is(.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover), .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .weg-modal, .weg-floating-menu, .wbo-anchored-popover, .wbo-portal-popover):not(#wbo-font-guard)[data-wbo-main-panel-font="serif"] {
     --wbo-panel-font: serif;
     font-family: var(--wbo-panel-font) !important;
 }
 
 /* Explicit user font choices override theme text/form rules without changing glyph or monospace fonts. */
-:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover, .weg-modal, .weg-floating-menu, .wbo-anchored-popover, .wbo-portal-popover):is([data-wbo-main-panel-font="system"], [data-wbo-main-panel-font="sans"], [data-wbo-main-panel-font="serif"]) :is(button, input, select, textarea, option, label, span, div, p, li, strong, small, summary, h1, h2, h3, h4):not(:where(svg *, [class*="fa-"], .fa, .fa-solid, .fa-regular, .is-mono, .is-mono *, code *, pre *)) {
+:is(.wbo-modal:not(.wbo-mp-popover):not(.wbo-qhub-popover), .wbo-theme-scope, .wbo-stitch-portal-popover, .wbo-acc-fav-popover, .weg-modal, .weg-floating-menu, .wbo-anchored-popover, .wbo-portal-popover):not(#wbo-font-guard):is([data-wbo-main-panel-font="system"], [data-wbo-main-panel-font="sans"], [data-wbo-main-panel-font="serif"]) :is(button, input, select, textarea, option, label, span, div, p, li, strong, small, summary, h1, h2, h3, h4, h5, h6, td, th, legend, a, em, b):not(:where(svg, svg *, [class*="fa-"], .fa, .fa-solid, .fa-regular, .is-mono, .is-mono *, code, code *, pre, pre *, .select2, .select2 *, .select2-container, .select2-container *)) {
     font-family: var(--wbo-panel-font) !important;
 }
 

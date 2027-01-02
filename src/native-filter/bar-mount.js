@@ -268,13 +268,14 @@ function bodyInk(style) {
 
 function panelColorReference(style) {
     const token = bodyInk(style);
-    const ink = token[3] ? token : colorChannels(style?.color || '');
+    const computed = colorChannels(style?.color || '');
+    const ink = computed[3] ? computed : token;
     for (const property of ['--SmartThemeBlurTintColor', '--SmartThemeChatTintColor']) {
         const cssTint = style?.getPropertyValue?.(property)?.trim() || '';
         const tint = colorChannels(cssTint);
-        if (tint[3]) return { color: opaqueHostPaint(tint, ink), cssTint, property, tint, token };
+        if (tint[3]) return { color: opaqueHostPaint(tint, ink), cssTint, property, tint, token, ink };
     }
-    return { color: opaqueHostPaint([0, 0, 0, 0], ink), cssTint: null, property: null, token };
+    return { color: opaqueHostPaint([0, 0, 0, 0], ink), cssTint: null, property: null, token, ink };
 }
 
 function panelColor(style) {
@@ -284,12 +285,18 @@ function panelColor(style) {
 export function opaqueShellPaint(paint, style) {
     const color = Array.isArray(paint) && paint.length >= 3 ? paint : [0, 0, 0, 0];
     if (!Number.isFinite(color[3]) || color[3] >= 1) return [color[0], color[1], color[2], 1];
-    const { color: panel, token, tint } = panelColorReference(style);
+    const { color: panel, token, tint, ink } = panelColorReference(style);
     if (color[3] <= 0 || tint?.every((c, k) => c === color[k])) return panel;
     const dark = luminance(color) < 0.179;
+    const panelDark = luminance(panel) < 0.179;
     // Legacy drawers without a body token can use a material opposite to the global tint.
-    if (!token[3] && tint?.[3] === 1 && dark !== (luminance(panel) < 0.179)) {
+    if (!token[3] && tint?.[3] === 1 && dark !== panelDark) {
         return composite(color, dark ? [28, 31, 38, 1] : [250, 248, 244, 1]);
+    }
+    // Explicit translucent surfaces whose computed foreground disagrees with an unapplied global tint
+    // composite over their ink-implied backing rather than inheriting the unused tint.
+    if (ink[3] > 0 && (luminance(ink) >= 0.26) !== panelDark) {
+        return opaqueHostPaint(color, ink);
     }
     return composite(color, panel);
 }

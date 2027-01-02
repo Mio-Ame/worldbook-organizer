@@ -54,7 +54,7 @@ test('R23-19 live host style changes invalidate the shared decision without new 
     };
     const style = {
         get backgroundColor() { return rules[sheet.textContent][0]; },
-        color: '#111',
+        get color() { return rules[sheet.textContent][1]; },
         getPropertyValue: name => name === '--SmartThemeBodyColor' ? rules[sheet.textContent][1] : '',
     };
     globalThis.getComputedStyle = node => { reads++; return node === host ? style : node.style; };
@@ -84,7 +84,7 @@ test('R23-19 dropdown opacity floor keeps faint white glass dark with light host
     dom.doc.body.appendChild(root);
     globalThis.getComputedStyle = el => el.style;
     for (const node of [dom.doc.documentElement, dom.doc.body, root, list]) {
-        Object.assign(node.style, { color: 'rgb(30,30,30)', backgroundColor: 'transparent', backgroundImage: 'none' });
+        Object.assign(node.style, { color: '#f4f4f4', backgroundColor: 'transparent', backgroundImage: 'none' });
         node.style.setProperty('--SmartThemeBodyColor', '#f4f4f4');
         node.style.setProperty('--SmartThemeBlurTintColor', 'rgba(255,255,255,.08)');
     }
@@ -99,4 +99,34 @@ test('R23-19 dropdown opacity floor keeps faint white glass dark with light host
     assert.ok(Math.abs(same[0] - (255 * .08 + 25 * .92)) < 0.001, 'a tint used as the shell is painted only once');
     const painted = opaqueShellPaint([255, 255, 255, .12], root.style);
     assert.ok(Math.abs(painted[0] - (255 * .12 + .88 * (255 * .08 + 25 * .92))) < 0.001);
+});
+
+test('R24-36 explicit dark translucent host drawer ignores unapplied light tint and prefers host computed color', t => {
+    const dom = installMockNativeFilterDom();
+    t.after(() => dom.restore());
+    const host = dom.doc.createElement('div');
+    host.id = 'WorldInfo';
+    dom.doc.body.appendChild(host);
+    for (const node of [dom.doc.documentElement, dom.doc.body]) {
+        node.style.backgroundColor = 'transparent';
+        node.style.color = 'rgb(34, 34, 34)';
+        node.style.setProperty('--SmartThemeBlurTintColor', 'rgba(255, 255, 255, 0.9)');
+        node.style.setProperty('--SmartThemeBodyColor', 'rgb(34, 34, 34)');
+    }
+    host.style.backgroundColor = 'rgba(18, 18, 23, 0.18)';
+    host.style.color = 'rgba(255, 255, 255, 0.984)';
+    host.style.setProperty('--SmartThemeBlurTintColor', 'rgba(255, 255, 255, 0.9)');
+    host.style.setProperty('--SmartThemeBodyColor', 'rgb(34, 34, 34)');
+    globalThis.getComputedStyle = el => el.style;
+
+    assert.equal(detectHostThemeClass(), 'wbo-theme-dark');
+    assert.equal(detectHostColorScheme(), 'dark');
+    const shell = opaqueShellPaint([18, 18, 23, 0.18], host.style);
+    assert.ok(luminance(shell) < 0.179, `expected dark shell paint, got ${shell}`);
+
+    // Transparent host drawer still falls back to --SmartThemeBlurTintColor.
+    host.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+    host.style.color = 'rgb(34, 34, 34)';
+    assert.equal(detectHostThemeClass(), 'wbo-theme-light');
+    assert.equal(detectHostColorScheme(), 'light');
 });

@@ -278,18 +278,22 @@ function detectHostThemeClass() {
     const signature = [getPowerUserSettings()?.theme, ...nodes, ...layers.flat()];
     if (cache?.signature.length === signature.length && signature.every((v, i) => v === cache.signature[i])) return cache.value;
 
-    let paint = [0, 0, 0, 0], tint = paint, ink = paint;
+    let paint = [0, 0, 0, 0], tint = paint, tokenInk = paint;
     for (const [i, [background, , blur, body]] of layers.entries()) {
         const layer = colorChannels(background || '');
         const token = colorChannels(blur?.trim() || '');
         const text = colorChannels(body?.trim() || '');
         if (token[3]) tint = token;
-        if (text[3]) ink = text;
-        if (nodes[i] === host && !layer.every((c, k) => c === tint[k])) paint = composite(tint, paint);
+        if (text[3]) tokenInk = text;
+        // Only fall back to --SmartThemeBlurTintColor when the host drawer itself is transparent;
+        // an explicit non-transparent host background renders on its own without an unapplied tint backing.
+        if (nodes[i] === host && !layer[3]) paint = composite(tint, paint);
         paint = composite(layer, paint);
     }
     if (!host) paint = composite(tint, paint);
-    if (!ink[3]) ink = colorChannels(styles.at(-1)?.color || '');
+    // Prefer the host drawer's actual computed text color over a possibly stale --SmartThemeBodyColor token.
+    const hostColor = colorChannels(styles.at(-1)?.color || '');
+    const ink = hostColor[3] ? hostColor : tokenInk;
     const value = luminance(opaqueHostPaint(paint, ink)) >= 0.179 ? 'wbo-theme-light' : 'wbo-theme-dark';
     _hostThemeCache = { nodes, styles, signature, value };
     return value;
@@ -523,7 +527,7 @@ function findActivePanelFontSource() {
 function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
     if (!(el instanceof HTMLElement)) return;
     const mode = modeOverride || sourceEl?.closest?.('[data-wbo-main-panel-font]')?.dataset.wboMainPanelFont
-        || _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
+        || _callbacks?.getState?.()?.settings?.mainPanelFont || 'system';
     if (
         el.classList.contains('wbo-modal')
         || el.classList.contains('wbo-stitch-portal-popover')
@@ -639,7 +643,7 @@ function applyThemeClass(el) {
     el.classList.remove('wbo-theme-light', 'wbo-theme-dark');
     el.classList.add(`wbo-theme-${mode}`);
     el.setAttribute('data-wbo-palette', palette);
-    const panelFont = _callbacks?.getState?.()?.settings?.mainPanelFont || 'follow';
+    const panelFont = _callbacks?.getState?.()?.settings?.mainPanelFont || 'system';
     if (el.classList.contains('wbo-modal') || el.classList.contains('wbo-stitch-portal-popover')) {
         el.dataset.wboMainPanelFont = panelFont;
     }

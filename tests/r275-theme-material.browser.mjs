@@ -971,3 +971,69 @@ test('R14 global frames and external menu stay readable under body and dialog', 
         assert.deepEqual(cdp.getErrors().consoleErrors, []);
     });
 });
+
+test('R24-36 and R24-39 high-specificity dark glass host theme keeps dark detection and panel font isolation', async () => {
+    await withHost(VIEWPORTS.desktop, async cdp => {
+        await installCss(cdp, 'r24-w0hot-host-theme', `
+            :root {
+                --SmartThemeBlurTintColor: rgba(255, 255, 255, 0.92) !important;
+                --SmartThemeBodyColor: rgb(34, 34, 34) !important;
+            }
+            html, body { background: transparent !important; color: rgb(34, 34, 34) !important; }
+            #WorldInfo, .drawer-content {
+                background-color: #1212172e !important;
+                color: #fffffffb !important;
+            }
+            html body :is(body, p, span, div, a, li, td, th, label, button, input, select, textarea, h1, h2, h3, h4, h5, h6, strong, em, b, small, summary, legend, .drawer-content span:not(.fa):not(.fa-solid):not(.fa-regular):not(.fa-brands):not(.fas):not(.far):not(.fab)) {
+                font-family: "HostHijackFont", cursive !important;
+            }
+        `);
+        const probe = await cdp.evalFn(async () => {
+            const path = '/scripts/extensions/third-party/worldbook-organizer/src/';
+            const win = await import(path + 'panel-window.js');
+            const egHost = await import(path + 'entry-groups/host.js');
+            const bar = await import(path + 'native-filter/bar-mount.js');
+            const host = document.getElementById('WorldInfo');
+            const hostStyle = getComputedStyle(host);
+            const modal = document.createElement('div');
+            modal.className = 'wbo-modal wbo-manager-modal';
+            modal.dataset.wboMainPanelFont = 'system';
+            modal.innerHTML = '<h5>H5</h5><table><tr><th>TH</th><td>TD</td></tr></table><label>LBL</label><code class="is-mono"><span>mono</span></code><i class="fa-solid fa-star" style="font-family: FontAwesomeMock"></i>';
+            document.body.append(modal);
+            const fav = document.createElement('div');
+            fav.className = 'wbo-acc-fav-popover wbo-theme-scope';
+            fav.dataset.wboMainPanelFont = 'system';
+            fav.innerHTML = '<button type="button"><span>Fav</span></button>';
+            document.body.append(fav);
+            const hostSpan = document.createElement('span');
+            hostSpan.textContent = 'Host';
+            host.append(hostSpan);
+            const out = {
+                themeClass: win.detectHostThemeClass(),
+                scheme: egHost.detectHostColorScheme(),
+                shellLum: bar.luminance(bar.opaqueShellPaint([18, 18, 23, 0.18], hostStyle)),
+                modalFont: getComputedStyle(modal).fontFamily,
+                h5Font: getComputedStyle(modal.querySelector('h5')).fontFamily,
+                tdFont: getComputedStyle(modal.querySelector('td')).fontFamily,
+                favSpanFont: getComputedStyle(fav.querySelector('span')).fontFamily,
+                monoFont: getComputedStyle(modal.querySelector('code span')).fontFamily,
+                faFont: getComputedStyle(modal.querySelector('.fa-solid')).fontFamily,
+                hostSpanFont: getComputedStyle(hostSpan).fontFamily,
+            };
+            modal.remove();
+            fav.remove();
+            hostSpan.remove();
+            return out;
+        });
+        assert.equal(probe.themeClass, 'wbo-theme-dark');
+        assert.equal(probe.scheme, 'dark');
+        assert.ok(probe.shellLum < 0.179, JSON.stringify(probe));
+        for (const key of ['modalFont', 'h5Font', 'tdFont', 'favSpanFont']) {
+            assert.match(probe[key], /system-ui/, `${key}: ${probe[key]}`);
+            assert.doesNotMatch(probe[key], /HostHijackFont/, `${key}: ${probe[key]}`);
+        }
+        assert.doesNotMatch(probe.monoFont, /system-ui/);
+        assert.match(probe.faFont, /FontAwesomeMock/);
+        assert.match(probe.hostSpanFont, /HostHijackFont/);
+    });
+});

@@ -81,3 +81,24 @@ test('enhanced dropdown samples #WorldInfo foreground and validates it against t
     assert.doesNotMatch(responsive, /--wbo-enhanced-fg:\s*var\(--SmartThemeBodyColor/);
     assert.match(responsive, /color:\s*var\(--wbo-enhanced-fg, currentColor\) !important;/);
 });
+
+test('R24-36 and R24-39 host theme guard and :not(#wbo-font-guard) specificity boost stay intact', () => {
+    const panelWindow = read('src/panel-window.js');
+    const barMount = read('src/native-filter/bar-mount.js');
+    const baseCss = read('styles/10-base-window.css');
+    const settingsJs = read('src/panel-settings.js');
+
+    assert.match(panelWindow, /if \(nodes\[i\] === host && !layer\[3\]\) paint = composite\(tint, paint\);/);
+    assert.match(panelWindow, /const hostColor = colorChannels\(styles\.at\(-1\)\?\.color \|\| ''\);\s*const ink = hostColor\[3\] \? hostColor : tokenInk;/);
+    assert.match(barMount, /const computed = colorChannels\(style\?\.color \|\| ''\);\s*const ink = computed\[3\] \? computed : token;/);
+
+    assert.match(baseCss, /:is\(\.wbo-modal:not\(\.wbo-mp-popover\):not\(\.wbo-qhub-popover\),[^)]*\.wbo-acc-fav-popover[^)]*\):not\(#wbo-font-guard\):is\(\[data-wbo-main-panel-font="system"\], \[data-wbo-main-panel-font="sans"\], \[data-wbo-main-panel-font="serif"\]\)/);
+    for (const tag of ['h5', 'h6', 'td', 'th', 'legend', 'a', 'em', 'b']) {
+        assert.match(baseCss, new RegExp(`:is\\([^)]*\\b${tag}\\b[^)]*\\):not\\(:where\\(`), `missing descendant tag ${tag}`);
+    }
+    assert.match(baseCss, /:not\(:where\(svg, svg \*, \[class\*="fa-"\], \.fa, \.fa-solid, \.fa-regular, \.is-mono, \.is-mono \*, code, code \*, pre, pre \*/);
+
+    assert.match(panelWindow, /settings\?\.mainPanelFont \|\| 'system'/);
+    assert.match(settingsJs, /cur\.mainPanelFont = 'system';/);
+    assert.match(settingsJs, /fontValue: 'system'/);
+});
