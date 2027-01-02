@@ -935,6 +935,7 @@ async function loadBookIntoModal(worldName, { silent = false, preserveSelection 
     }
     hostOrder = uidsOf(bookRes.summaries);
     _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
+    _callbacks?.onBookSummaries?.(clean, _loadedSummaries);
     _greetingCharName = greetRes.characterName || '';
     _greetingIndex = greetRes.greetingIndex || null;
     void _greetingCharName;
@@ -1052,6 +1053,7 @@ export async function handleExternalEntriesUpdated(worldName, { showToastOnCompl
     _loadError = '';
     hostOrder = uidsOf(bookRes.summaries);
     _loadedSummaries = sortSummariesByNativeMix(clean, bookRes.summaries);
+    _callbacks?.onBookSummaries?.(clean, _loadedSummaries);
 
     const openUids = [..._openEditors.keys()];
     for (const uid of openUids) {
@@ -1271,7 +1273,7 @@ function ensureModalShell() {
             <nav class="weg-group-navigation" id="weg-group-navigation" aria-label="定位到分组" hidden>
                 <span class="weg-group-nav-prefix" aria-hidden="true"><i class="fa-solid fa-layer-group"></i><span>分组</span></span>
                 <div class="weg-group-nav-list" id="weg-group-nav-list"></div>
-                <button type="button" class="weg-icon-btn weg-group-nav-expand" id="weg-group-nav-expand" aria-label="展开所有分组" title="展开所有分组" aria-expanded="false" aria-controls="weg-group-nav-list" hidden><i class="fa-solid fa-angles-down" aria-hidden="true"></i></button>
+                <button type="button" class="weg-icon-btn weg-group-nav-expand" id="weg-group-nav-expand" aria-label="展开所有分组" title="展开所有分组" aria-expanded="false" aria-controls="weg-group-nav-list" hidden><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             </nav>
 
             <div class="weg-save-bar" id="weg-save-bar" role="tabpanel" aria-labelledby="weg-page-presets" hidden></div>
@@ -1338,6 +1340,34 @@ function wireShellEvents(modal) {
     const saveBarEl = modal.querySelector('#weg-save-bar');
     const bodyEl = modal.querySelector('#weg-body');
     modal.querySelector('[data-weg-immediate-undo]').addEventListener('click', () => void undoWorldbookGroupChange(_currentBook));
+    // WHY: forged delegated events may name a protected UID even outside its row.
+    function protectEntry(event) {
+        const target = event.target;
+        const reader = target.closest?.('[data-weg-read-uid]');
+        if (target.closest?.('[data-weg-readonly="true"]')) {
+            event.stopImmediatePropagation();
+            if (reader && event.type === 'click') {
+                const book = _currentBook;
+                void peekDatabaseAutoGroupModule()?.toggleDatabaseReader(reader,
+                    uid => loadWorldbookEntryForEditUncached(book, uid));
+            }
+            return;
+        }
+        const action = target.closest?.('[data-weg-entry-toggle],[data-weg-entry-menu],[data-weg-pin-entry],[data-weg-entry-row],[data-weg-entry-drag]');
+        if (!action) return;
+        const data = action.dataset;
+        const uid = data.wegEntryToggle ?? data.wegEntryMenu ?? data.wegPinEntry ?? data.wegEntryRow ?? data.wegEntryDrag;
+        const row = action.closest('[data-weg-entry-row]');
+        const { themeSettings, config } = getNativeGroupingState(_currentBook);
+        const enabled = isDatabaseAutoGroupingEnabled(themeSettings, _currentBook, config);
+        const entry = enabled && _loadedSummaries.find(item => String(item.uid) === uid);
+        if (!row || row.dataset.wegEntryRow !== uid || row.parentElement.dataset.wegEntryItem !== uid
+            || (enabled && (!entry || peekDatabaseAutoGroupModule()?.isReadOnlyDatabaseEntry(entry, config?.assignments) !== false))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }
+    for (const type of ['click', 'change', 'pointerdown', 'dragstart']) bodyEl?.addEventListener(type, protectEntry, true);
     if (bodyEl) bindEntryGroupReordering(bodyEl, {
         isAllowed: () => !_writingToggle && !_savingEntryOrder && !_batchMode && !_searchQuery.trim() && _statusFilter === 'all',
         onMove: (uid, targetUid, after) => {
@@ -2213,7 +2243,9 @@ async function handleEntryToggle(uid, targetEnabled) {
     if (!_currentBook || _writingToggle || _loadingBook) return;
     const settings = getSettings();
     const bookCfg = getBookConfigMutable(settings, _currentBook);
-    const plan = computeEntryTogglePlan(_loadedSummaries, bookCfg, uid, targetEnabled);
+    const actionable = getDatabaseActionableSummaries(_loadedSummaries, bookCfg);
+    if (!actionable.some(entry => String(entry.uid) === uid)) return;
+    const plan = computeEntryTogglePlan(actionable, bookCfg, uid, targetEnabled);
     if (plan.size === 0) return;
 
     _writingToggle = true;

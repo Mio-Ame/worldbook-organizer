@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     classifyDatabaseEntry,
+    isReadOnlyDatabaseEntry,
     deriveDatabaseSections,
     filterDatabaseGroupProposals,
     filterDatabaseMovableUids,
@@ -146,6 +147,8 @@ test('renders derived rows without writable group/entry controls and persists on
         entry('sensitive uid', '<summary & note>'),
     ] });
     assert.match(html, /data-weg-db-collapse="db-summary"/);
+    assert.match(html, /data-weg-readonly="true"/);
+    assert.match(html, /data-weg-read-uid="sensitive uid"/);
     assert.match(html, /&lt;summary &amp; note&gt;/);
     assert.doesNotMatch(html, /data-weg-group-(?:toggle|menu|batch)|data-weg-entry-(?:row|toggle|menu|drag)/);
 
@@ -264,4 +267,13 @@ test('undo snapshots keep the current per-book database auto grouping choice', (
     const inherited = mergeDatabaseAutoGroupingUndoConfig({ databaseAutoGrouping: false }, {});
     assert.equal(Object.hasOwn(inherited, 'databaseAutoGrouping'), false, 'undo does not materialize inherited default as an explicit false');
     assert.equal(mergeDatabaseAutoGroupingUndoConfig({ databaseAutoGrouping: true }, { databaseAutoGrouping: false }).databaseAutoGrouping, false);
+});
+
+test('R23-27 database write guards agree with grouped and manual rows', () => {
+    const rows = [entry('0', 'ACU-[scope]-总结条目1'), entry('1', 'TavernDB-ACU-MemoryStart'), entry('2', '普通条目')];
+    for (const assignments of [{}, { 0: 'g', 1: 'g' }]) {
+        const view = deriveDatabaseSections(rows, assignments);
+        assert.deepEqual(rows.filter(row => isReadOnlyDatabaseEntry(row, assignments)).map(row => row.uid), [...view.readOnlyUids]);
+        assert.ok(view.readOnlyUids.has('1'));
+    }
 });

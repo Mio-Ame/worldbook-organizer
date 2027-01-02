@@ -1,6 +1,49 @@
 // Logical MutationObserver backed by the document's shared theme hub.
 import { createSharedThemeObserver } from '../core/theme-observer.js';
 const MutationObserver = createSharedThemeObserver;
+// WHY: WKWebView restores its viewport during the first visible frame. A timer can
+// fire before that frame, and pageshow can supersede an earlier visibilitychange.
+export function bindForegroundResume(resume, suspend = () => {}) {
+    let epoch = 0, frame = null, disposed = false, paused = Boolean(document.hidden);
+    const request = globalThis.requestAnimationFrame?.bind(globalThis) || (fn => setTimeout(fn, 16));
+    const cancel = globalThis.cancelAnimationFrame?.bind(globalThis) || clearTimeout;
+    function invalidate() {
+        ++epoch;
+        if (frame !== null) cancel(frame);
+        frame = null;
+        paused = true;
+    }
+    function change(event) {
+        if (disposed || (event?.type === 'pageshow' && !event.persisted)) return;
+        invalidate();
+        if (document.hidden || event?.type === 'pagehide') return suspend();
+        const ticket = epoch;
+        const current = () => !disposed && ticket === epoch && !document.hidden;
+        frame = request(() => {
+            if (!current()) return;
+            frame = request(() => {
+                if (!current()) return;
+                frame = null;
+                paused = false;
+                resume();
+            });
+        });
+    }
+    document.addEventListener?.('visibilitychange', change);
+    globalThis.addEventListener?.('pageshow', change);
+    globalThis.addEventListener?.('pagehide', change);
+    return {
+        get paused() { return paused || document.hidden; },
+        dispose() {
+            disposed = true;
+            invalidate();
+            document.removeEventListener?.('visibilitychange', change);
+            globalThis.removeEventListener?.('pageshow', change);
+            globalThis.removeEventListener?.('pagehide', change);
+        },
+    };
+}
+
 /**
  * 243-nodedrop: the host may put the real dropdown inside `.select2-container` and expose the
  * container as `select2.$dropdown[0]`. Always resolve to the element that owns `.select2-results`.
@@ -1727,11 +1770,12 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
     };
     let lastRootPaintSignature = rootPaintSignature();
     let refreshFrame = null;
-    let pendingForceRefresh = false;
+    let pendingForceRefresh = false, foreground;
     const scheduleRefresh = (opts) => {
         if (opts?.force) pendingForceRefresh = true;
-        if (refreshFrame !== null) return;
+        if (refreshFrame !== null || foreground?.paused) return;
         refreshFrame = globalThis.requestAnimationFrame(() => {
+            if (foreground?.paused) { refreshFrame = null; return; }
             const forceNow = pendingForceRefresh;
             pendingForceRefresh = false;
             refreshFrame = null;
@@ -1797,7 +1841,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (externalProbeTimer !== null) globalThis.clearTimeout(externalProbeTimer);
         externalProbeTimer = null;
     };
-    const canProbe = () => !disposed && root.isConnected && !document.hidden
+    const canProbe = () => !foreground?.paused && !disposed && root.isConnected && !document.hidden
         && (!document.visibilityState || document.visibilityState === 'visible')
         && !root.hidden && root.style?.display !== 'none'
         && (!root.dataset?.wboPalette || root.dataset.wboPalette === 'host');
@@ -1849,12 +1893,13 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         };
         next();
     }
-    const onProbeVisibility = () => { if (document.hidden) stopExternalProbe(); else armExternalPaintProbe(); };
+    if (observe) foreground = bindForegroundResume(() => {
+        if (pendingForceRefresh) scheduleRefresh();
+        armExternalPaintProbe();
+    }, stopExternalProbe);
     if (externalProbeEnabled) {
-        document.addEventListener?.('visibilitychange', onProbeVisibility);
         document.addEventListener?.('focusin', armExternalPaintProbe, { passive: true });
         globalThis.addEventListener?.('focus', armExternalPaintProbe, { passive: true });
-        globalThis.addEventListener?.('pageshow', armExternalPaintProbe, { passive: true });
         document.head?.addEventListener?.('load', armExternalPaintProbe, true);
     }
     const dispose = () => {
@@ -1865,12 +1910,11 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             dropdownSurfaceDisposers.delete(root);
         }
         observer?.disconnect();
+        foreground?.dispose();
         stopExternalProbe();
         if (externalProbeEnabled) {
-            document.removeEventListener?.('visibilitychange', onProbeVisibility);
             document.removeEventListener?.('focusin', armExternalPaintProbe);
             globalThis.removeEventListener?.('focus', armExternalPaintProbe);
-            globalThis.removeEventListener?.('pageshow', armExternalPaintProbe);
             document.head?.removeEventListener?.('load', armExternalPaintProbe, true);
         }
         if (refreshFrame !== null) globalThis.cancelAnimationFrame(refreshFrame);

@@ -1,3 +1,4 @@
+import { bindForegroundResume } from './native-filter/bar-mount.js';
 /** Worldbook manager window and event orchestration. */
 import { beginBookDrag, endBookDrag } from './book-drag-session.js';
 import { writeGroupVisibility } from './core/group-visibility.js';
@@ -793,22 +794,13 @@ function openManagerModal() {
     syncRestorePill();
     if (!overlay._wboRestorePillSyncBound) {
         overlay._wboRestorePillSyncBound = true;
-        const onVisibility = () => {
-            if (document.hidden) {
-                // WHY: Release cached worldbook entry previews when switching away from TauriTavern
-                // so iOS/Android WebView background memory stays low and avoids white-screen kills.
-                _previewCache.clear();
-                return;
-            }
-            syncRestorePill();
-        };
-        document.addEventListener('visibilitychange', onVisibility);
+        const foreground = bindForegroundResume(syncRestorePill, () => _previewCache.clear());
         const observer = new MutationObserver(() => {
-            if (!document.hidden) syncRestorePill();
+            if (!foreground.paused) syncRestorePill();
         });
         observer.observe(overlay, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });
         overlay._wboRestorePillSyncCleanup = () => {
-            document.removeEventListener('visibilitychange', onVisibility);
+            foreground.dispose();
             observer.disconnect();
         };
     }

@@ -82,3 +82,14 @@ test('lazy loader skips disabled requests, loads once, and rejects stale complet
     assert.equal(await pending, null, 'late import completion cannot reactivate a disabled feature');
     assert.equal(delayedRequests, 1);
 });
+
+test('R23-27 lazy database runtime protects only recognized entries in enabled books', async () => {
+    const host = { AutoCardUpdaterAPI: makeApi() };
+    const loader = createDatabaseAutoGroupLoader();
+    const enabled = () => isDatabaseAutoGroupingEnabled({}, 'A', {}, host);
+    const module = await loader.loadWhen(enabled);
+    assert.ok(module.isReadOnlyDatabaseEntry({ uid: 0, rawComment: 'ACU-[scope]-总结条目1' }));
+    assert.equal(module.isReadOnlyDatabaseEntry({ uid: 1, rawComment: '普通条目' }), false);
+    delete host.AutoCardUpdaterAPI;
+    assert.equal(await loader.loadWhen(enabled), null);
+});

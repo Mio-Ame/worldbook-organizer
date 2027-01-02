@@ -1,3 +1,4 @@
+import { bindForegroundResume } from './src/native-filter/bar-mount.js';
 /**
  * Worldbook Organizer — Entry module for SillyTavern & TauriTavern.
  *
@@ -521,12 +522,17 @@ function startBackgroundScan(targets, initial) {
     return _autoScanTask;
 }
 
-function handleScanVisibility() {
+let scanForeground, lastCharacterAvatar;
+function resumeScan() {
     if (!_initialized || _disabled) return;
-    if (!globalThis.document?.hidden) {
-        scheduleRefresh(120);
-        return;
-    }
+    // WHY: don't let an old debounced display refresh tear down the preserved editors later.
+    clearTimeout(_debounceTimer);
+    _debounceTimer = null;
+    cancelPendingIdleRefresh();
+    recomputeAndRender({ save: false, deferGlobal: true, backgroundCatchUp: true });
+}
+
+function suspendScan() {
     cancelBackgroundScan();
     if (_initialAutoScanTimer != null) {
         clearTimeout(_initialAutoScanTimer);
@@ -712,6 +718,12 @@ function recomputeAndRender({ save = false, deferGlobal = false, backgroundCatch
     const snapshot = {};
     const worldNames = getWorldNames(getDetachedWorldNames(), { snapshot });
     const worldNamesSet = new Set(worldNames);
+    const avatar = getCurrentCharacterAvatar();
+    // A rename can leave the count unchanged. Compare identities before replacing the snapshot.
+    if (backgroundCatchUp && _classification && (avatar !== lastCharacterAvatar
+        || _classification.byName.size !== worldNamesSet.size
+        || worldNames.some(name => !_classification.byName.has(name)))) backgroundCatchUp = false;
+    lastCharacterAvatar = avatar;
     peekNativeFilterRuntime()?.pruneDetachedWorldNames(worldNamesSet);
     // WHY: Never prune user groups/aliases/notes/presets when getWorldNames() fell back to a
     // partial DOM <select> before host modules finished populating; only prune on authoritative lists.
@@ -923,7 +935,7 @@ function scheduleRefresh(delayMs = 550) {
         if (!_initialized) return;
         const run = () => {
             _idleRefreshId = null;
-            if (!_initialized) return;
+            if (!_initialized || scanForeground?.paused) return;
             recomputeAndRender({ save: false, deferGlobal: true });
         };
         if (delayMs <= 120 || typeof globalThis.requestIdleCallback !== 'function') {
@@ -1164,7 +1176,7 @@ async function init() {
     recomputeAndRender({ save: false });
     await nativeEnhanceGate?.ready;
     if (_disabled) return;
-    document.addEventListener('visibilitychange', handleScanVisibility);
+    scanForeground = bindForegroundResume(resumeScan, suspendScan);
     syncImportProtectionListeners({ preload: true });
 
     // The native enhancement gate owns native observers; main panel
@@ -1403,7 +1415,8 @@ export function onDisable() {
     clearTimeout(_waitCharsTimer);
     _waitCharsTimer = null;
     setNativeScrollEnabled(false);
-    globalThis.document?.removeEventListener?.('visibilitychange', handleScanVisibility);
+    scanForeground?.dispose();
+    scanForeground = null;
     globalThis.document?.removeEventListener?.('change', captureWorldbookImport, true);
     globalThis.document?.removeEventListener?.('drop', captureCharacterFileDrop, true);
     globalThis.document?.removeEventListener?.('change', noteNativeSelectionForManager, true);

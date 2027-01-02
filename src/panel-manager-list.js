@@ -1,3 +1,4 @@
+import { bindForegroundResume } from './native-filter/bar-mount.js';
 import { renderManagerBookShell, renderManagerGroupShell, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
 import { getManagerRenderRevision, getManagerSelectionRevision } from './core/runtime-handles.js';
 import { createListAnchor } from './worldbook-picker-list.js';
@@ -383,6 +384,16 @@ export function createManagerList(panel, {
                 closePanelsThenOpenNative(bookName, { focusUid: uid || null, closeManagerModalFn: closeManagerModal });
             },
         });
+        const { destroy, refresh, setEntryGroupingAction } = ctrl;
+        const bind = () => getEntryGroupingApi()?.lifecycle?.bindPreviewGroups?.(previewEl, bookName);
+        let grouping = isEntryGroupingAvailable() ? bind() : null;
+        ctrl.setEntryGroupingAction = action => {
+            setEntryGroupingAction(action);
+            if (!action) { grouping?.dispose(); grouping = null; }
+            else grouping ??= bind();
+        };
+        ctrl.refresh = () => Promise.all([refresh(), grouping?.refresh()]);
+        ctrl.destroy = () => { grouping?.dispose(); destroy(); };
         _activePreviewControllers.set(bookName, ctrl);
     }
 
@@ -601,7 +612,7 @@ export function createManagerList(panel, {
         const sync = () => {
             if (frame && typeof globalThis.cancelAnimationFrame === 'function') globalThis.cancelAnimationFrame(frame);
             frame = 0;
-            if (!observing || disposed) return;
+            if (!observing || disposed || foreground.paused) return;
             const modalBounds = modal.getBoundingClientRect();
             const compact = isCompactWindow(modalBounds);
             if (modal.classList.contains('is-compact-tools') !== compact) {
@@ -626,7 +637,7 @@ export function createManagerList(panel, {
             ? new globalThis.ResizeObserver(schedule) : null;
         const scrollOptions = { passive: true, capture: true };
         const refresh = () => {
-            const active = !disposed && !document.hidden && modal.isConnected && !overlay.hidden
+            const active = !disposed && !foreground.paused && modal.isConnected && !overlay.hidden
                 && overlay.style.display !== 'none' && modal.getClientRects().length > 0;
             if (active !== observing) {
                 observing = active;
@@ -653,8 +664,8 @@ export function createManagerList(panel, {
             else {
                 // WHY: Never mutate modal classes while document.hidden is true; doing so during iOS
                 // app suspension re-triggers lifecycleObserver and contributes to resume white-screen.
-                if (!document.hidden) modal.classList.remove('is-compact-tools');
-                toggle.hidden = true;
+                if (!foreground.paused && modal.classList.contains('is-compact-tools')) modal.classList.remove('is-compact-tools');
+                if (!toggle.hidden) toggle.hidden = true;
             }
         };
 
@@ -718,34 +729,13 @@ export function createManagerList(panel, {
         for (const el of [overlay, modal]) {
             lifecycleObserver?.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
         }
-        let resumeTimer = 0;
-        const onVisibilityChange = () => {
-            if (resumeTimer) {
-                clearTimeout(resumeTimer);
-                resumeTimer = 0;
-            }
-            if (document.hidden) {
-                refresh();
-                return;
-            }
-            // WHY: Defer resume layout work ~80ms so iOS WKWebView finishes restoring its viewport
-            // before ResizeObserver/getClientRects runs, avoiding resume compositor stalls.
-            resumeTimer = setTimeout(() => {
-                resumeTimer = 0;
-                if (!disposed && !document.hidden) refresh();
-            }, 80);
-        };
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        const foreground = bindForegroundResume(refresh, refresh);
         close.dispose = () => {
             disposed = true;
             outsideClickGuard.clear();
-            if (resumeTimer) {
-                clearTimeout(resumeTimer);
-                resumeTimer = 0;
-            }
+            foreground.dispose();
             refresh();
             lifecycleObserver?.disconnect();
-            document.removeEventListener('visibilitychange', onVisibilityChange);
             toggle.removeEventListener('click', onToggle);
             modal.removeEventListener('pointerdown', onPointerDown);
             modal.removeEventListener('keydown', onKeyDown);

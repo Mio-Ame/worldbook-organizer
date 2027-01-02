@@ -13,6 +13,29 @@ const DATABASE_GROUPS = Object.freeze([
     { id: 'db-control', name: '【数据库】控制项', category: 'control' },
 ]);
 
+// R62: a saved manual assignment overrides memory grouping, never a control marker.
+export function isReadOnlyDatabaseEntry(entry, assignments = {}, category = classifyDatabaseEntry(entry)) {
+    const uid = String(entry?.uid ?? '').trim();
+    return Boolean(category && (category === 'control' || !assignments
+        || !Object.hasOwn(assignments, uid) || !assignments[uid]));
+}
+
+export async function toggleDatabaseReader(button, read) {
+    const previous = button.parentElement.querySelector('[data-weg-read-body]');
+    button.setAttribute('aria-expanded', String(!previous));
+    if (previous) return previous.remove();
+    const body = document.createElement('div');
+    body.dataset.wegReadBody = '';
+    body.className = 'wbo-es-entry-body-scroll';
+    body.style.gridColumn = '1 / -1';
+    body.style.whiteSpace = 'pre-wrap';
+    body.style.overflowWrap = 'anywhere';
+    body.textContent = '正在读取条目...';
+    button.parentElement.append(body);
+    const result = await read(button.dataset.wegReadUid).catch(() => null);
+    if (body.isConnected) body.textContent = result?.ok ? result.entry?.content || '正文为空' : '读取失败';
+}
+
 /** Build view-only groups. Stable IDs are display keys and are never persisted. */
 export function deriveDatabaseSections(entries, assignments = {}) {
     const byCategory = new Map(DATABASE_GROUPS.map(({ category }) => [category, []]));
@@ -25,7 +48,7 @@ export function deriveDatabaseSections(entries, assignments = {}) {
         const uid = String(entry?.uid ?? '').trim();
         if (!uid || seenUids.has(uid)) continue;
         const category = classifyDatabaseEntry(entry);
-        if (!category) continue;
+        if (!isReadOnlyDatabaseEntry(entry, assignments, category)) continue;
         seenUids.add(uid);
 
         if (category === 'control') {
@@ -34,7 +57,6 @@ export function deriveDatabaseSections(entries, assignments = {}) {
             controlCount += 1;
             continue;
         }
-        if (assignments && Object.hasOwn(assignments, uid) && assignments[uid]) continue;
 
         byCategory.get(category).push(entry);
         readOnlyUids.add(uid);
@@ -116,8 +138,8 @@ export function renderDatabaseSectionHtml(section, { collapsed = false, entries 
         const agentMetaHtml = hasAgentWorldbookMeta(entry)
             ? '<span class="weg-agent-takeover-badge">Agent 接管</span>'
             : '';
-        return `<article class="weg-db-derived-row" aria-readonly="true">
-            <span class="weg-db-derived-title">${escapeHtml(title)}</span>
+        return `<article class="weg-db-derived-row" data-weg-readonly="true" aria-readonly="true">
+            <button type="button" class="weg-db-derived-title weg-btn-subtle" data-weg-read-uid="${escapeHtml(entry.uid)}" aria-expanded="false">${escapeHtml(title)}</button>
             ${keys ? `<span class="weg-db-derived-keys">${escapeHtml(keys)}</span>` : ''}
             ${agentMetaHtml}
         </article>`;

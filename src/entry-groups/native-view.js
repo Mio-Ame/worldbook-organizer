@@ -213,6 +213,33 @@ function makeGroupControls(parent, resolveGroup) {
     parent.append(button, toggle);
 }
 
+function guardHeadingSelection(heading) {
+    const clearLocal = () => {
+        const selection = window.getSelection?.();
+        // WHY: a long press can straddle an editor. Only discard a selection owned by this heading.
+        if (selection?.anchorNode && selection.focusNode
+            && heading.contains(selection.anchorNode) && heading.contains(selection.focusNode)) {
+            selection.removeAllRanges();
+        }
+    };
+    heading.addEventListener('selectstart', event => { event.preventDefault(); clearLocal(); });
+    heading.addEventListener('touchstart', clearLocal, { passive: true });
+    heading.addEventListener('touchend', clearLocal, { passive: true });
+}
+
+const protectedEvents = ['beforeinput', 'input', 'change', 'click', 'pointerdown', 'dragstart', 'drop'];
+function protectNativeEntry(event) {
+    const row = event.target.closest?.('.world_entry[uid]');
+    if (!row || !rowReadOnly.has(row)) return;
+    // Allow the native disclosure and body text selection, never a write control.
+    if (event.type === 'click' || event.type === 'pointerdown') {
+        const control = event.target.closest('.killSwitch, [name="entryKillSwitch"], .drag-handle, button, input, select, [role="button"], .menu_button, [data-weg-entry-toggle], [data-weg-entry-menu]');
+        if (!control || control.matches('.inline-drawer-toggle, .inline-drawer-icon')) return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}
+
 function appendDisclosureButton(parent, resolveGroup) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -592,7 +619,7 @@ function startHeadingDrag(event) {
     const heading = event.target.closest?.(`.${HEADING_CLASS}[data-group-id]`);
     if (!heading || !decoratedList?.contains(heading) || nativeActions?.busy || groupMarkers.length < 2) return;
     const groupId = heading.dataset.groupId;
-    if (!groupId) return;
+    if (!groupId || heading.dataset.wegReadonly === 'true') return;
     finishHeadingDrag();
     headingDrag = {
         sourceHeading: heading,
@@ -846,6 +873,7 @@ function syncStickyBar(list) {
         const bar = document.createElement('div');
         const controls = document.createElement('div');
         controls.className = 'weg-native-sticky-group';
+        guardHeadingSelection(controls);
         controls.hidden = true;
         makeGroupControls(controls, () => controls.dataset.groupId);
         bar.append(controls);
@@ -921,6 +949,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
     if (decoratedList !== list) {
         clearNativeGroupRows();
         decoratedList = list;
+        for (const type of protectedEvents) list.addEventListener(type, protectNativeEntry, true);
         list.addEventListener('click', handleNativeEntryToggle);
         list.addEventListener('pointerdown', startGroupDrag, true);
         list.addEventListener('mousedown', blockHostDrag, true);
@@ -1024,7 +1053,10 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         rowGroupIds.set(row, groupId);
         const isDerivedMember = derivedByUid.has(String(uid));
         const isReadOnly = readOnlyUids.has(String(uid ?? ''));
-        if (isReadOnly) rowReadOnly.add(row);
+        if (isReadOnly) {
+            rowReadOnly.add(row);
+            setAttributeIfChanged(row, 'data-weg-readonly', 'true');
+        } else row.removeAttribute('data-weg-readonly');
         row.classList.toggle('weg-native-db-readonly', isReadOnly);
         if (isReadOnly) setAttributeIfChanged(row, 'data-weg-db-readonly', '1');
         else row.removeAttribute('data-weg-db-readonly');
@@ -1102,6 +1134,7 @@ function syncGroupRows(list, { config, disabledByUid, banners, themeSettings }) 
         if (!heading) {
             heading = document.createElement('div');
             heading.className = HEADING_CLASS;
+            guardHeadingSelection(heading);
         }
         if (heading.dataset.groupId !== groupId) heading.dataset.groupId = groupId;
         if (derived) {
@@ -1228,6 +1261,7 @@ function clearNativeGroupRows() {
     }
     decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark', 'weg-ui-liquid');
     decoratedList.removeAttribute('data-weg-palette');
+    for (const type of protectedEvents) decoratedList.removeEventListener(type, protectNativeEntry, true);
     decoratedList.removeEventListener('click', handleNativeEntryToggle);
     decoratedList.removeEventListener('pointerdown', startGroupDrag, true);
     decoratedList.removeEventListener('mousedown', blockHostDrag, true);
@@ -1252,6 +1286,7 @@ function clearNativeGroupRows() {
     decoratedList.querySelectorAll(`.${COLLAPSED_CLASS}, .weg-native-group-start, .weg-native-group-member, .weg-native-db-readonly, .weg-native-db-derived-member`).forEach((row) => {
         row.classList.remove(COLLAPSED_CLASS, 'weg-native-group-start', 'weg-native-group-member', 'weg-native-db-readonly', 'weg-native-db-derived-member');
         row.removeAttribute('data-weg-db-readonly');
+        row.removeAttribute('data-weg-readonly');
         row.removeAttribute('data-weg-native-derived-member');
         const handle = row.querySelector?.('.drag-handle');
         if (handle) {

@@ -22,6 +22,9 @@ import {
     getCurrentEditorWorldName,
     getHostContext,
     getNativeGroupingPreferences,
+    getNativeGroupingState,
+    loadWorldbookSummariesUncached,
+    loadWorldbookEntryForEditUncached,
     getSettings,
     isWithinSelfWriteWindow,
     saveSettings,
@@ -80,6 +83,8 @@ let _onWboDeleted = null;
 let _onWboEntriesUpdated = null;
 let _onWegOpenPanel = null;
 
+import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
+import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 export { readDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
 
 function setEntryGroupsActive(active) {
@@ -337,9 +342,11 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
 
     bindPanelCallbacks({
         onRevealNativeEditor,
+        onBookSummaries: (book, rows) => previewUpdates.get(book)?.(rows),
         onNativeDisplayChanged: syncNativeEditorIntegration,
         onSettingsChanged: () => {
             saveSettings();
+            for (const update of previewUpdates.values()) update();
             syncNativeEditorIntegration();
         },
     });
@@ -583,4 +590,189 @@ export function stopEntryGrouping() {
     clearRuntimeBookSnapshots();
     clearDiagTraces();
     teardownPanels();
+}
+
+const previewUpdates = new Map();
+
+// Project group headings onto the accordion's direct children. It still owns paging,
+// search and editor identity, including dirty editors hidden by a collapsed group.
+export function bindPreviewGroups(host, book) {
+    const list = host.querySelector('.wbo-acc-list');
+    if (!list) return;
+    const search = host.querySelector('.wbo-acc-search');
+    const headers = new Map(), folded = new Map(), originals = new WeakMap();
+    const searchFolds = new Set();
+    let generation = 0, disposed = false, waiting = false, module, config, database, markers;
+    const observer = new MutationObserver(records => {
+        if (records.some(record => record.target === list || record.target.parentElement === list)) sync();
+    });
+    const resetRow = row => {
+        row.style.removeProperty('order');
+        row.style.removeProperty('display');
+        if (!originals.has(row)) return;
+        row.replaceChildren(...originals.get(row));
+        originals.delete(row);
+        row.removeAttribute('data-weg-readonly');
+        row.removeAttribute('aria-readonly');
+    };
+    function renderReader(row, uid, entry) {
+        if (originals.has(row)) {
+            const read = row.querySelector('[data-weg-read-uid]');
+            if (read && read.textContent !== entry.title + ' · 只读') read.textContent = entry.title + ' · 只读';
+            return;
+        }
+        originals.set(row, [...row.childNodes]);
+        const read = document.createElement('button');
+        read.type = 'button';
+        read.className = 'wbo-acc-row wbo-acc-row-main';
+        read.dataset.wegReadUid = uid;
+        read.setAttribute('aria-expanded', 'false');
+        read.textContent = entry.title + ' · 只读';
+        row.dataset.wegReadonly = 'true';
+        row.setAttribute('aria-readonly', 'true');
+        row.replaceChildren(read);
+    }
+    function sync() {
+        if (disposed || waiting) return;
+        observer.disconnect();
+        if (!config?.groups?.length && !database?.size && !headers.size && !list.querySelector('[data-weg-readonly]')) return;
+        const groups = new Map((config?.groups || []).map(group => [group.id, group]));
+        const visible = new Map();
+        const rows = list.querySelectorAll(':scope > [data-acc-uid]');
+        for (const row of rows) {
+            const uid = row.dataset.accUid;
+            const protectedEntry = database?.get(uid);
+            if (protectedEntry) renderReader(row, uid, protectedEntry);
+            else if (originals.has(row)) resetRow(row);
+            const handle = row.querySelector('[data-acc-drag-handle]');
+            if (handle && handle.hidden !== Boolean(database?.size)) handle.hidden = Boolean(database?.size);
+            const id = protectedEntry?.id || config?.assignments?.[uid];
+            if (protectedEntry) groups.set(id, protectedEntry);
+            const key = groups.has(id) ? id : null;
+            if (!visible.has(key)) visible.set(key, []);
+            visible.get(key).push(row);
+        }
+        const grouped = config?.groups?.some(group => visible.has(group.id));
+        const searching = Boolean(search?.value.trim());
+        const used = new Set();
+        let order = 0;
+        for (const [id, group] of [...groups, [null, { name: '未分组' }]]) {
+            const members = visible.get(id);
+            if (!members) continue;
+            const count = members.reduce((n, row) => n + Number(!row.hidden), 0);
+            const collapsed = grouped && (searching ? searchFolds.has(id) : folded.get(id) ?? Boolean(group.collapsed));
+            if (grouped && count) {
+                used.add(id);
+                let head = headers.get(id);
+                if (!head) {
+                    head = document.createElement('button');
+                    head.type = 'button';
+                    head.className = 'wbo-btn wbo-acc-row';
+                    head.dataset.wegPreviewGroup = id ?? '__ungrouped__';
+                    head.addEventListener('click', () => {
+                        const close = head.getAttribute('aria-expanded') === 'true';
+                        if (search?.value.trim()) close ? searchFolds.add(id) : searchFolds.delete(id);
+                        else folded.set(id, close);
+                        sync();
+                    });
+                    list.append(head);
+                    headers.set(id, head);
+                }
+                head.style.order = String(order++);
+                const label = group.name + ' (' + count + ')';
+                if (head.textContent !== label || head.getAttribute('aria-expanded') !== String(!collapsed)) {
+                    head.setAttribute('aria-expanded', String(!collapsed));
+                    head.innerHTML = '<i aria-hidden="true" class="fa-solid fa-chevron-' + (collapsed ? 'right' : 'down') + '"></i>';
+                    head.append(document.createTextNode(label));
+                }
+            }
+            for (const row of members) {
+                row.style.order = grouped ? String(order) : '';
+                row.style.display = collapsed ? 'none' : '';
+            }
+            order++;
+        }
+        for (const [id, head] of headers) if (!used.has(id)) { head.remove(); headers.delete(id); }
+        observer.observe(list, { childList: true, attributes: true, attributeFilter: ['hidden'], subtree: true });
+    }
+    function guard(event) {
+        const target = event.target;
+        const row = target.closest?.('[data-acc-uid]');
+        const action = target.closest?.('[data-acc-enable],[data-acc-toggle],[data-acc-star]');
+        const uid = action?.dataset.accEnable ?? action?.dataset.accToggle ?? action?.dataset.accStar;
+        // WHY: the flat accordion delegates by UID. Do not trust a forged control's parent.
+        if (!waiting && !database?.has(uid) && !originals.has(row)
+            // The flat drag writer renumbers every UID, including protected slots.
+            && !(database?.size && event.type === 'pointerdown' && target.closest?.('.wbo-acc-row'))) return;
+        event.stopImmediatePropagation();
+        if (event.type === 'change' || event.type === 'click') event.preventDefault();
+        const reader = target.closest?.('[data-weg-read-uid]');
+        if (!waiting && event.type === 'click' && reader && database?.has(reader.dataset.wegReadUid)) {
+            void module.toggleDatabaseReader(reader, uid => loadWorldbookEntryForEditUncached(book, uid));
+        }
+    }
+    const events = ['click', 'change', 'pointerdown', 'dragstart'];
+    function applyMarkers(rows) {
+        markers = rows.map(({ uid, rawComment, title }) => ({ uid, rawComment, title }));
+        const next = new Map();
+        const view = module.deriveDatabaseSections(markers, config?.assignments);
+        for (const section of view.sections) for (const entry of section.entries) {
+            next.set(String(entry.uid), { id: 'db:' + section.id, name: section.name, title: entry.title });
+        }
+        database = next;
+    }
+    async function refresh(reuse = false) {
+        const ticket = ++generation;
+        const state = getNativeGroupingState(book);
+        config = state.config;
+        const enabled = isDatabaseAutoGroupingEnabled(state.themeSettings, book, config);
+        if (!enabled) {
+            database = null;
+            if (!reuse) markers = null;
+        } else if (reuse && markers) {
+            // WHY: preference changes must not cause another read alongside the group modal.
+            applyMarkers(markers);
+        } else {
+            list.hidden = list.inert = waiting = true;
+            try {
+                const [loaded, result] = await Promise.all([
+                    loadDatabaseAutoGroupModule(() => !disposed && ticket === generation && isEntryGroupingAvailable()),
+                    loadWorldbookSummariesUncached(book),
+                ]);
+                if (disposed || ticket !== generation) return;
+                if (!loaded || !result.ok) throw new Error();
+                module = loaded;
+                applyMarkers(result.summaries);
+            } catch {
+                if (!disposed && ticket === generation) {
+                    host.querySelector('.wbo-acc-summary').textContent = '数据库条目保护暂不可用，请重新展开';
+                }
+                return;
+            }
+        }
+        list.hidden = list.inert = waiting = false;
+        sync();
+    }
+    function update(rows) {
+        if (rows) {
+            if (database && !waiting) { applyMarkers(rows); sync(); }
+        } else void refresh(true);
+    }
+    for (const type of events) host.addEventListener(type, guard, true);
+    previewUpdates.set(book, update);
+    void refresh();
+    return {
+        refresh,
+        dispose() {
+            disposed = true;
+            ++generation;
+            observer.disconnect();
+            if (previewUpdates.get(book) === update) previewUpdates.delete(book);
+            for (const type of events) host.removeEventListener(type, guard, true);
+            for (const head of headers.values()) head.remove();
+            for (const row of list.querySelectorAll(':scope > [data-acc-uid]')) resetRow(row);
+            for (const handle of list.querySelectorAll('[data-acc-drag-handle]')) handle.hidden = false;
+            list.hidden = list.inert = false;
+        },
+    };
 }
