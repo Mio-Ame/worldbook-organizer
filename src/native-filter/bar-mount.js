@@ -256,40 +256,42 @@ function dropdownPaint(root, list) {
     return colors;
 }
 
+// WHY: A normalized translucent RGB triplet has no backing. Use host ink only for the unpainted fraction.
+export function opaqueHostPaint(paint, ink) {
+    const dark = ink[3] > 0 ? luminance(ink) >= 0.26 : !globalThis.matchMedia?.('(prefers-color-scheme: light)')?.matches;
+    return composite(paint, dark ? [25, 28, 34, 1] : [255, 255, 255, 1]);
+}
+
+function bodyInk(style) {
+    return colorChannels(style?.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '');
+}
+
 function panelColorReference(style) {
+    const token = bodyInk(style);
+    const ink = token[3] ? token : colorChannels(style?.color || '');
     for (const property of ['--SmartThemeBlurTintColor', '--SmartThemeChatTintColor']) {
-        const cssTint = typeof style.getPropertyValue === 'function' ? style.getPropertyValue(property).trim() : '';
-        const color = colorChannels(cssTint);
-        if (color[3] > 0) return {
-            color: [...color.slice(0, 3), 1], cssTint, property, estimated: true,
-        };
+        const cssTint = style?.getPropertyValue?.(property)?.trim() || '';
+        const tint = colorChannels(cssTint);
+        if (tint[3]) return { color: opaqueHostPaint(tint, ink), cssTint, property, tint, token };
     }
-    const color = luminance(colorChannels(style.color)) > 0.179 ? [25, 28, 34, 1] : [255, 255, 255, 1];
-    return { color, cssTint: null, property: null, estimated: true };
+    return { color: opaqueHostPaint([0, 0, 0, 0], ink), cssTint: null, property: null, token };
 }
 
 function panelColor(style) {
     return panelColorReference(style).color;
 }
 
-/**
- * Composite a translucent sampled shell color onto a backing chosen from its own tone.
- * Low-alpha host surfaces can disagree with the global blur-tint token (for example a dark
- * rgba(18, 18, 23, .18) drawer under a light --SmartThemeBlurTintColor); deriving the
- * backing from the sample keeps the opaque fallback charcoal-dark / warm-light instead
- * of turning it grey-white.
- */
 export function opaqueShellPaint(paint, style) {
     const color = Array.isArray(paint) && paint.length >= 3 ? paint : [0, 0, 0, 0];
-    const alpha = Number.isFinite(color[3]) ? color[3] : 1;
-    if (alpha >= 1) return [color[0], color[1], color[2], 1];
-    const panel = panelColor(style);
-    if (alpha <= 0) return panel;
-    const sampledDark = luminance(color) < 0.179;
-    const panelDark = luminance(panel) < 0.179;
-    if (sampledDark === panelDark) return composite(color, panel);
-    const base = sampledDark ? [28, 31, 38, 1] : [250, 248, 244, 1];
-    return composite(color, base);
+    if (!Number.isFinite(color[3]) || color[3] >= 1) return [color[0], color[1], color[2], 1];
+    const { color: panel, token, tint } = panelColorReference(style);
+    if (color[3] <= 0 || tint?.every((c, k) => c === color[k])) return panel;
+    const dark = luminance(color) < 0.179;
+    // Legacy drawers without a body token can use a material opposite to the global tint.
+    if (!token[3] && tint?.[3] === 1 && dark !== (luminance(panel) < 0.179)) {
+        return composite(color, dark ? [28, 31, 38, 1] : [250, 248, 244, 1]);
+    }
+    return composite(color, panel);
 }
 
 function contrastRatioFor(foreground, background) {
@@ -1364,15 +1366,11 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             if (!backdrop && (targetRootBackdrop || targetListBackdrop)) backdrop = targetRootBackdrop || targetListBackdrop;
             const headLayer = listLayer[3] > 0 ? listLayer : rowLayer[3] > 0 ? rowLayer : [0, 0, 0, 0];
             const headImage = listImage.image !== 'none' ? listImage : rowImage.image !== 'none' ? rowImage : shellImage;
-            const rootBodyToken = referenceContextStyle
-                ? colorChannels(referenceContextStyle.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '')
-                : [0, 0, 0, 0];
-            const docBodyToken = globalThis.document?.documentElement
-                ? colorChannels(getComputedStyle(document.documentElement).getPropertyValue?.('--SmartThemeBodyColor')?.trim() || '')
-                : [0, 0, 0, 0];
-            const contextColorChannels = referenceContextStyle ? colorChannels(referenceContextStyle.color) : [0, 0, 0, 0];
-            const hostDarkBodyInk = [rootBodyToken, docBodyToken, contextColorChannels]
-                .find((c) => c && c[3] > 0 && luminance(c) < 0.35) || null;
+            const rootBodyToken = bodyInk(referenceContextStyle);
+            const docBodyToken = bodyInk(globalThis.document?.documentElement && getComputedStyle(document.documentElement));
+            const contextColorChannels = colorChannels(referenceContextStyle?.color || '');
+            const hostInk = [rootBodyToken, bodyInk(shellStyle), docBodyToken, contextColorChannels].find(c => c[3]);
+            const hostDarkBodyInk = hostInk && luminance(hostInk) < 0.35 ? hostInk : null;
             const ownBackdropOnSample = Boolean((nativeEditorShell ? nativeEditorShell.backdrop : backdropFilterOf(sampleRoot)) || targetRootBackdrop);
             const ownImageOnSample = Boolean((nativeEditorShell ? nativeEditorShell.image?.image : surfaceImage(sampleRoot, sampleRoot).image) !== 'none');
             const daytimeFrostedOverride = Boolean(
@@ -1463,7 +1461,8 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
             if (isDropdown && allowGlass && !hasOpaqueShellImage && shellPaint[3] < 1) {
                 const dark = luminance(shellEffectivePaint) < 0.179;
                 const alpha = Math.max(dark ? 0.82 : 0.86, Math.min(dark ? 0.88 : 0.92, shellPaint[3]));
-                const rgb = shellPaint[3] > 0 ? shellPaint : shellEffectivePaint;
+                // WHY: Raising the opacity of a white glint over dark glass would turn it into a light shell.
+                const rgb = shellPaint[3] > 0 && (luminance(shellPaint) < 0.179) === dark ? shellPaint : shellEffectivePaint;
                 shellPaint = [...rgb.slice(0, 3), alpha];
             }
             const sampledShellPaintForCallback = shellPaint;

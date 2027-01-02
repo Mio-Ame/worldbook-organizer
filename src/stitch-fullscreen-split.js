@@ -1,4 +1,3 @@
-import { bindPromptViewportHeight } from './panel-window.js';
 import { bindEditorStats } from './core/editor-tokenizer.js';
 import { createEditorDirty } from './core/editor-dirty.js';
 
@@ -112,7 +111,7 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
     const primaryValue = buffer.touched.size ? buffer.value(origin) : initial ?? origin.content;
     let closed = false, applying = false, composing = false, peerItem = null;
     let switching = false, peerBaseline, peerCounter;
-    let release, closeHandle, comparison, lastPrimary = primaryValue, lastPeer;
+    let closeHandle, comparison, lastPrimary = primaryValue, lastPeer;
     const same = () => peerItem && identity(origin) === identity(peerItem);
     const input = val => {
         if (closed || origin.readOnly) return;
@@ -131,7 +130,7 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
         title: hasPeer ? '全屏编辑' : origin.title,
         value: primaryValue,
         floating: true, desktopWindowId: 'expanded-editor',
-        extraWindowClass: 'wbo-stitch-fs-modal',
+        extraWindowClass: 'wbo-stitch-fs-modal wbo-split-editor',
         readOnly: origin.readOnly, readOnlyTitle: '临时载入的 JSON 只读',
         applyText: '应用到草稿',
         leaveGuard: {
@@ -148,7 +147,6 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
             if (!closed && !applying && val !== lastPrimary && !origin.readOnly) publish(origin, val, false);
             closed = true;
             peerCounter?.dispose();
-            release?.();
             disposers.delete(closeHandle);
         },
         async onApply(val) {
@@ -173,10 +171,8 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
     const created = createEditor(options);
     closeHandle = Object.assign(() => created.close(), { requestClose: created.requestClose });
     disposers.add(closeHandle);
-    const { modal, overlay } = created;
+    const { modal } = created;
     const primary = modal.querySelector('[data-fse-textarea]');
-    release = bindPromptViewportHeight(overlay);
-    modal.classList.add('wbo-split-editor');
     modal.addEventListener('compositionstart', () => { composing = true; }, true);
     modal.addEventListener('compositionend', () => { composing = false; }, true);
     if (origin.readOnly) primary.disabled = false;
@@ -202,6 +198,8 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
     stack.appendChild(second);
     const label = (pane, name) => {
         const el = document.createElement('span');
+        el.className = 'wbo-split-title';
+        el.dir = 'ltr';
         el.textContent = name;
         el.title = name;
         pane.appendChild(el);
@@ -231,10 +229,11 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
     primary.setAttribute('aria-label', origin.title);
     const header = toolbar(second, peer.side, peer.targetName);
     const select = document.createElement('select');
-    const mainToggle = mainHeader.lastElementChild;
-    const peerToggle = header.lastElementChild;
+    const mainToggle = mainHeader.querySelector('button');
+    const peerToggle = header.querySelector('button');
     select.className = 'wbo-select wbo-split-peer-select';
     select.setAttribute('aria-label', '选择对侧条目');
+    select.setAttribute('data-split-peer-select', '');
     function option(value, text) {
         const el = document.createElement('option');
         el.value = value;
@@ -266,6 +265,7 @@ export async function openStitchSplit({ state, side, uid, title, initial, keyFor
         }
         if (peerItem) scroll.set(peerItem.uid, comparison.scrollTop);
         peerItem = peer.entry(select.value);
+        select.title = peerItem?.title || '选择对侧条目';
         // WHY: Move only the picker. Clearing even from peer-only view must restore the original editor.
         second.hidden = comparison.hidden = !peerItem;
         if (!peerItem) {

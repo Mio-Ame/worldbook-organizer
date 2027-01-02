@@ -96,7 +96,6 @@ export function openFullscreenTextEditor({
         if (closed) return;
         closed = true;
         stats?.dispose();
-        globalThis.visualViewport?.removeEventListener('resize', syncViewportHeight);
         onClose?.(ta ? ta.value : initialValue);
     };
 
@@ -191,7 +190,7 @@ export function openFullscreenTextEditor({
                 <textarea class="wbo-textarea wbo-fse-textarea${isMono ? ' is-mono' : ''}" data-fse-textarea spellcheck="false" placeholder="输入世界书条目正文..."${isReadOnly ? ' readonly disabled' : ''}></textarea>
             </div>
             <div class="wbo-modal-footer wbo-fse-footer" data-wbo-editor-footer>
-                ${showCancel ? '<button type="button" class="wbo-btn" data-fse-cancel data-editor-back>返回</button>' : ''}
+                ${showCancel ? '<button type="button" class="wbo-btn wbo-btn-secondary" data-fse-cancel data-editor-back>返回</button>' : ''}
                 <button type="button" class="${applyBtnClass}" data-fse-apply${hasDirectSave ? '' : ' data-editor-save'}${disabledAttr}>${esc(applyText)}</button>
                 ${hasDirectSave ? `<button type="button" class="wbo-btn wbo-btn-primary" data-fse-save data-editor-save${disabledAttr}>${esc(saveText)}</button>` : ''}
             </div>
@@ -572,13 +571,10 @@ export function openFullscreenTextEditor({
     replaceOneBtn?.addEventListener('click', () => { replaceCurrentMatch(); });
     replaceAllBtn?.addEventListener('click', () => { replaceAllMatches(); });
 
-    function syncViewportHeight() {
-        const vv = globalThis.visualViewport;
-        if (!vv || !modal) return;
-        modal.style.maxHeight = `${Math.max(280, Math.floor(vv.height - 24))}px`;
+    // WHY: Split panes use the whole visual viewport, including after keyboard scroll.
+    if (!floating && globalThis.visualViewport && !modal.style.getPropertyPriority('max-height')) {
+        modal.style.maxHeight = 'max(280px, calc(var(--wbo-prompt-viewport-height) - 24px))';
     }
-    globalThis.visualViewport?.addEventListener('resize', syncViewportHeight, { passive: true });
-    syncViewportHeight();
 
     const closeNow = () => {
         cleanup();

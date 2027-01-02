@@ -15,6 +15,7 @@ import { withWorldbookWriteLock } from '../host.js';
 import { showToast } from '../host.js';
 export { copyTextToClipboard, showToast } from '../host.js';
 import { deepClone } from '../core.js';
+import { detectHostThemeClass } from '../panel-window.js';
 import { loadDatabaseAutoGroupModule, peekDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 import { prepareDatabaseAutoGroupWriteGuard } from './database-auto-group-write-guard.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
@@ -1689,42 +1690,5 @@ export async function locateEntryInNativeEditor(worldName, uid, entryTitle = '',
 }
 
 export function detectHostColorScheme() {
-    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return 'dark';
-    try {
-        const probe = document.getElementById('world_popup') || document.getElementById('WorldInfo') || document.body;
-        const style = probe ? getComputedStyle(probe) : null;
-        if (style) {
-            const rawBg = style.backgroundColor || '';
-            const bgMatch = rawBg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-            if (bgMatch) {
-                const alpha = bgMatch[4] === undefined ? 1 : Number(bgMatch[4]);
-                if (alpha > 0.05) {
-                    const r = Number(bgMatch[1]);
-                    const g = Number(bgMatch[2]);
-                    const b = Number(bgMatch[3]);
-                    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-                    if (luminance > 0.56) return 'light';
-                    if (luminance < 0.44) return 'dark';
-                }
-            }
-            const rawFg = style.color || '';
-            const fgMatch = rawFg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
-            if (fgMatch) {
-                const fgAlpha = fgMatch[4] === undefined ? 1 : Number(fgMatch[4]);
-                if (fgAlpha > 0.05) {
-                    const r = Number(fgMatch[1]);
-                    const g = Number(fgMatch[2]);
-                    const b = Number(fgMatch[3]);
-                    const fgLuminance = 0.299 * r + 0.587 * g + 0.114 * b;
-                    return fgLuminance < 140 ? 'light' : 'dark';
-                }
-            }
-        }
-    } catch {
-        // Ignore
-    }
-    if (globalThis.matchMedia?.('(prefers-color-scheme: light)')?.matches) {
-        return 'light';
-    }
-    return 'dark';
+    return detectHostThemeClass() === 'wbo-theme-light' ? 'light' : 'dark';
 }

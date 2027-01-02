@@ -12,7 +12,7 @@ import { bindSegmentedTracks, registerChronoToastHandler, registerUndoBannerHand
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic, prepareDiagnosticMenu } from './core/diag-proxy.js';
-import { colorChannels, composite, ensureDropdownSurface, luminance } from './native-filter/bar-mount.js';
+import { colorChannels, composite, ensureDropdownSurface, luminance, opaqueHostPaint } from './native-filter/bar-mount.js';
 import { createDesktopMaximizeController } from './desktop-maximize.js';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
 import { flushHostScrollGuard } from './scroll-guard.js';
@@ -267,34 +267,31 @@ function invalidateHostThemeCache() {
 }
 
 function detectHostThemeClass() {
-    if (typeof document === 'undefined') return 'wbo-theme-dark';
-    const root = document.documentElement;
-    const body = document.body;
-    const host = document.getElementById('WorldInfo');
-    const signature = [getPowerUserSettings()?.theme, root, body, host];
-    for (const el of [root, body, host]) {
-        signature.push(el?.className, el?.dataset?.theme, el?.style?.backgroundColor,
-            el?.style?.getPropertyValue?.('--SmartThemeBlurTintColor'), el?.style?.getPropertyValue?.('--SmartThemeBodyColor'));
-    }
-    if (_hostThemeCache && signature.every((v, i) => v === _hostThemeCache.signature[i])) return _hostThemeCache.value;
+    if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return 'wbo-theme-dark';
+    const host = document.getElementById?.('WorldInfo') || document.getElementById?.('world_popup');
+    const nodes = [document.documentElement, document.body, host].filter(Boolean);
+    // WHY: Computed declarations are live even when an external stylesheet changes without a class or theme change.
+    const cache = _hostThemeCache;
+    const styles = nodes.map((el, i) => cache?.nodes[i] === el ? cache.styles[i] : getComputedStyle(el));
+    const layers = styles.map(s => [s.backgroundColor, s.color, s.getPropertyValue?.('--SmartThemeBlurTintColor'),
+        s.getPropertyValue?.('--SmartThemeBodyColor')]);
+    const signature = [getPowerUserSettings()?.theme, ...nodes, ...layers.flat()];
+    if (cache?.signature.length === signature.length && signature.every((v, i) => v === cache.signature[i])) return cache.value;
 
-    // WHY: Different foreground accents can coexist on one host surface. Classify the background once.
     let paint = [0, 0, 0, 0], tint = paint, ink = paint;
-    for (const el of [root, body, host]) {
-        if (!el) continue;
-        const style = globalThis.getComputedStyle?.(el);
-        if (!style) continue;
-        const token = colorChannels(style.getPropertyValue?.('--SmartThemeBlurTintColor')?.trim() || '');
+    for (const [i, [background, , blur, body]] of layers.entries()) {
+        const layer = colorChannels(background || '');
+        const token = colorChannels(blur?.trim() || '');
+        const text = colorChannels(body?.trim() || '');
         if (token[3]) tint = token;
-        const text = colorChannels(style.getPropertyValue?.('--SmartThemeBodyColor')?.trim() || style.color || '');
         if (text[3]) ink = text;
-        if (el === host) paint = composite(tint, paint);
-        paint = composite(colorChannels(style.backgroundColor || ''), paint);
+        if (nodes[i] === host && !layer.every((c, k) => c === tint[k])) paint = composite(tint, paint);
+        paint = composite(layer, paint);
     }
     if (!host) paint = composite(tint, paint);
-    const light = paint[3] > 0.05 ? luminance(paint) >= 0.179 : ink[3] > 0 && luminance(ink) < 0.26;
-    const value = light ? 'wbo-theme-light' : 'wbo-theme-dark';
-    _hostThemeCache = { signature, value };
+    if (!ink[3]) ink = colorChannels(styles.at(-1)?.color || '');
+    const value = luminance(opaqueHostPaint(paint, ink)) >= 0.179 ? 'wbo-theme-light' : 'wbo-theme-dark';
+    _hostThemeCache = { nodes, styles, signature, value };
     return value;
 }
 
@@ -1756,7 +1753,8 @@ function attachModalWindowControls(modal, handleEl, {
             || modal.querySelector('.wbo-groups-list')
             || modal.querySelector('.wbo-mgr-window-scroll')
             || modal.querySelector('.wbo-modal-body');
-        if (scrollHost instanceof HTMLElement) {
+        // WHY: The editor footer is inside this flex column. Capping it subtracts the footer twice.
+        if (scrollHost instanceof HTMLElement && !modal.classList.contains('wbo-fullscreen-editor-modal')) {
             if (keyboardAdjustedScrollEl !== scrollHost) {
                 clearKeyboardScrollCap();
                 keyboardAdjustedScrollEl = scrollHost;
@@ -2894,10 +2892,10 @@ function createSubModal(title, bodyHtml, { wide = false, pinnedLayout = false, s
     if (suspendTarget) {
         suspendParentOverlayForChild(suspendTarget, overlay);
     }
+    const cleanupPromptViewport = prompt || modal.classList.contains('wbo-fullscreen-editor-modal') ? bindPromptViewportHeight(overlay) : null;
     const subWinCleanup = attachModalWindowControls(modal, modal.querySelector('.wbo-modal-header'), { initialBox, initialMobileBox, desktopWindowId, ensureVisibleOnMount: true });
     const cleanupSegmentedTracks = bindSegmentedTracks(modal);
     const cleanupFooterPairObserver = bindFooterPairSingleActionObserver(modal);
-    const cleanupPromptViewport = prompt ? bindPromptViewportHeight(overlay) : null;
     syncHeavyModalLayers();
     const modalLifecycle = new AbortController();
     const promptHostDialog = resolvedMountRoot === document.body ? null : hostDialog;

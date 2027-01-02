@@ -306,3 +306,67 @@ test('draft-only application stays retryable after rejection and closes without 
     assert.equal(overlay.isConnected, false);
     assert.deepEqual(values, ['draft', 'draft']);
 });
+
+test('R23-35 split editor keeps the primary field and viewport binding through comparison and keyboard changes', async t => {
+    const { openStitchSplit } = await import('../src/stitch-fullscreen-split.js');
+    const dom = installMockNativeFilterDom({ innerWidth: 390, innerHeight: 844 });
+    const disposers = new Set();
+    let editor;
+    t.after(() => { editor?.close(); dom.restore(); });
+    const longTitle = '对侧条目'.repeat(60);
+    const state = {
+        draftEdits: new Map(),
+        leftTarget: 'A', leftKind: 'worldbook', leftSelected: new Set(),
+        leftRawEntries: [{ uid: 0, title: '正文', content: 'before' }],
+        rightTarget: 'B', rightKind: 'worldbook', rightSelected: new Set(),
+        rightRawEntries: [{ uid: 1, title: longTitle, content: 'peer' }],
+    };
+    const applied = [];
+    await openStitchSplit({
+        state, side: 'left', uid: 0, disposers, isVirtualSide: () => false,
+        keyFor: (...parts) => JSON.stringify(parts), publish() {}, warn: assert.fail,
+        createEditor: options => (editor = openFullscreenTextEditor(options)),
+        apply(buffer) { applied.push(...[...buffer.touched.values()].map(item => buffer.value(item))); return true; },
+    });
+    const { modal, overlay } = editor;
+    const viewport = () => ['height', 'top'].map(k => overlay.style.getPropertyValue('--wbo-prompt-viewport-' + k));
+    const primary = modal.querySelector('[data-fse-textarea]');
+    const select = modal.querySelector('[data-split-peer-select]');
+    const back = modal.querySelector('[data-editor-back]');
+    const apply = modal.querySelector('[data-editor-save]');
+    assert.ok(modal.classList.contains('wbo-split-editor'));
+    assert.equal(modal.querySelectorAll('.wbo-split-panes .wbo-fse-body').length, 2);
+    assert.equal(modal.querySelector('.wbo-split-title').textContent, 'A · 正文');
+    assert.equal(back.textContent, '返回');
+    assert.ok(back.classList.contains('wbo-btn-secondary'));
+    assert.equal(apply.textContent, '应用到草稿');
+    assert.ok(apply.classList.contains('wbo-btn-primary'));
+    assert.equal(modal.querySelector('[data-fse-save]'), null);
+    assert.deepEqual(viewport(), ['844px', '0px']);
+    assert.equal(select.closest('[data-split-side]').dataset.splitSide, 'left');
+    select.value = '1';
+    select.dispatchEvent(new dom.MockEvent('change'));
+    assert.equal(select.title, longTitle);
+    assert.equal(select.closest('[data-split-side]').dataset.splitSide, 'right');
+    dispatchInput(dom, primary, 'draft');
+    dom.vv.height = 420;
+    dom.vv.dispatchEvent(new dom.MockEvent('resize'));
+    dom.vv.offsetTop = 56;
+    dom.vv.dispatchEvent(new dom.MockEvent('scroll'));
+    assert.deepEqual(viewport(), ['420px', '56px']);
+    assert.notEqual(modal.style.maxHeight, '396px');
+    select.value = '';
+    select.dispatchEvent(new dom.MockEvent('change'));
+    assert.equal(select.closest('[data-split-side]').dataset.splitSide, 'left');
+    assert.equal(modal.querySelector('[data-fse-textarea]'), primary);
+    assert.equal(primary.value, 'draft');
+    Object.assign(dom.vv, { height: 844, offsetTop: 0 });
+    dom.vv.dispatchEvent(new dom.MockEvent('resize'));
+    assert.deepEqual(viewport(), ['844px', '0px']);
+    apply.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(applied, ['draft']);
+    assert.equal(disposers.size, 0);
+    assert.equal(overlay.isConnected, false);
+    for (const listeners of dom.vvListeners.values()) assert.equal(listeners.size, 0);
+});
