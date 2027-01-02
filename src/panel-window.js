@@ -555,7 +555,7 @@ function applyPanelFontToElement(el, sourceEl = null, modeOverride = null) {
 // Picker roots and their descendants keep their own styling, even when they are WBO modals.
 const PANEL_UI_STYLE_ROOTS = [
     '.wbo-modal:not(.wbo-mp-popover, .wbo-qhub-popover)',
-    '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox)',
+    '.wbo-theme-scope:is(.wbo-restore-pill, .wbo-diag-menu, .wbo-stitch-tools-menu, .wbo-stitch-pane-toolbox, .wbo-acc-fav-popover)',
     '.weg-modal',
     '.weg-floating-menu',
 ].join(', ');

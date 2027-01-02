@@ -13,6 +13,7 @@ test('W3b-2 group color selection, primary portal and footer contracts',()=>{
     assert.match(acc,/autoPosition: !mobile/);
     assert.match(acc,/viewport\?\.removeEventListener\('resize', syncSheetViewport\)/);
     assert.match(acc,/wbo-stitch-sheet-handle/);
+    assert.match(read('src/panel-window.js'),/\.wbo-theme-scope:is\([^)]*\.wbo-acc-fav-popover\)/);
     assert.match(stitch,/wbo-stitch-fav-picker-check/);
     assert.match(acc,/wbo-stitch-fav-picker-check/);
     assert.match(css,/\.wbo-acc-fav-popover\.wbo-stitch-fav-picker \.wbo-stitch-fav-picker-groups \.wbo-stitch-status-pill\.is-active/);
