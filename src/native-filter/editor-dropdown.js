@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { bindDebouncedImeSearch } from '../search-input-helper.js';
 import { mountEditorLeading, editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
 /**
@@ -1431,7 +1432,7 @@ export function enhanceOpenEditorDropdown() {
     }
 
     // Re-decorate whenever Select2 rebuilds result `<li>` nodes during search
-    setOpenDropdownResultsObserver(new MutationObserver((records) => {
+    setOpenDropdownResultsObserver(createSharedThemeObserver((records) => {
         if (ownFoldMutationDepth) return;
         if (records.some(({ target, addedNodes, removedNodes }) => target === resultsList
             || [...addedNodes, ...removedNodes].some((node) => node.matches?.('.select2-results__option, .select2-results__group, i[class*="fa-"], svg, [data-wbo-fold-icon]')))) {

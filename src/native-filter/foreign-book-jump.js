@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { attachGroupedSelectControl, detachGroupedSelectControl, groupedSelectControls } from './grouped-select-control.js';
 import { createForeignComboShortcut } from './foreign-combo-shortcut.js';
 import { getActiveGlobalWorldSet, getCurrentCharacterAvatar } from '../host.js';
@@ -101,7 +102,7 @@ export function syncForeignBookJump(signal, settings) {
                 if (control) controls.set(select, control);
             }
         };
-        const observer = new MutationObserver(records => {
+        const observer = createSharedThemeObserver(records => {
             // Selection lists are rendered inside the dock. Ignore our own popup mutations.
             const changes = records.filter(record => !record.target.closest?.('.wbo-mp-backdrop, .wbo-popup-select-trigger, .wbo-submodal-overlay'));
             if (changes.length) sync(changes);

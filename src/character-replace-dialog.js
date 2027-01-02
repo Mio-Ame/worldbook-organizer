@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 const openDialogSelector = 'dialog';
 const replaceUrl = /^(?:replace with url|替换为\s*url|从\s*url\s*替换)$/i;
 const replaceFile = /^(?:replace with file|替换为\s*文件|从\s*文件\s*替换)$/i;
@@ -165,7 +166,7 @@ export function watchCharacterReplaceDialogs(signal, mount) {
         if (node.matches?.(openDialogSelector)) watch(node);
         node.querySelectorAll?.(openDialogSelector).forEach(watch);
     };
-    const observer = new MutationObserver(records => {
+    const observer = createSharedThemeObserver(records => {
         for (const [dialog, watcher] of candidates) {
             if (dialog.isConnected) continue;
             watcher.disconnect();

@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 /** Optional diagnostic sampling. Native host guards live outside this module. */
 
 import {
@@ -996,7 +997,7 @@ export function installDrawerWatcher() {
     if (!drawer || drawer._wboDrawerWatcher) return;
     _diag.lastDrawerOpen = drawer.classList.contains('openDrawer');
     let wasOpen = _diag.lastDrawerOpen;
-    const observer = new MutationObserver(() => {
+    const observer = createSharedThemeObserver(() => {
         const open = drawer.classList.contains('openDrawer');
         if (open === wasOpen) return;
         const closedFromOpen = wasOpen && !open;

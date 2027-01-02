@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 import { bindPopoverPressToggle } from './panel-window.js';
 import { bindForegroundResume } from './native-filter/bar-mount.js';
 import { renderManagerBookShell, renderManagerGroupShell, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
@@ -729,7 +730,7 @@ export function createManagerList(panel, {
         modal.addEventListener('keydown', onKeyDown);
         // Only these two roots are watched for lifecycle changes, never list rows.
         const lifecycleObserver = typeof globalThis.MutationObserver === 'function'
-            ? new globalThis.MutationObserver(refresh) : null;
+            ? createSharedThemeObserver(refresh) : null;
         for (const el of [overlay, modal]) {
             lifecycleObserver?.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
         }

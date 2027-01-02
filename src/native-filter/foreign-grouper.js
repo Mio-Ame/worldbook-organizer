@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * 第三方世界书下拉的"盲适配"分组器（248-squeeze / S12 重写）。
@@ -1360,7 +1361,7 @@ function groupOneThirdPartyList(candidate, lookup, action = 'sync', foldedGid = 
                 : null,
         });
         root._wboRefreshSurface = state.releaseSurface.refresh;
-        state.observer = new MutationObserver((records) => {
+        state.observer = createSharedThemeObserver((records) => {
             if (!list.isConnected || !isVisible(list)) {
                 disposeForeignState(state);
                 _foreignStates.delete(list);
@@ -1827,7 +1828,7 @@ export function watchForeignDropdownOpen(event) {
             _foreignGroupingStats.firstOpen = { event: event.type, detection, elapsedMs: Math.round(performance.now() - startedAt), bars, heads };
         } catch { scheduleForeignGrouping('open-fallback'); }
     };
-    const observer = new MutationObserver((records) => {
+    const observer = createSharedThemeObserver((records) => {
         const addedLists = new Set();
         for (const { addedNodes } of records) {
             for (const node of addedNodes) {

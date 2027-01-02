@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 /**
  * Shared Charter v1.4 interaction primitives:
  * - Two-step in-place `armed` confirmation for high-risk actions (B.3)
@@ -546,6 +547,16 @@ const SEGMENTED_TRACK_SELECTOR = [
 ].join(', ');
 
 const SEGMENTED_ITEM_SELECTOR = ':scope > button:not([hidden])';
+const liveSlidingTracks = new Set();
+
+// Window cleanup also releases controls built by a later render, not just the
+// tracks present during createSubModal(). No extra observer target is needed.
+export function destroySegmentedTracks(rootEl = null) {
+    for (const track of [...liveSlidingTracks]) {
+        if (!track.isConnected || rootEl?.contains?.(track)
+            || track.closest?.('#weg-modal-backdrop[hidden]')) track._wboSlidingApi?.destroy();
+    }
+}
 
 /**
  * Attach an Apple-style sliding capsule indicator (`transform: translateX(...)`) to a
@@ -579,11 +590,14 @@ export function attachSlidingIndicator(trackEl, {
 
     let rafId = 0;
     let mounted = false;
+    let destroyed = false;
 
     const measureAndPlace = (writes = null) => {
         const place = fn => Array.isArray(writes) ? writes.push(fn) : fn();
         rafId = 0;
-        if (!trackEl.isConnected || trackEl.closest?.('[data-settings-pane][hidden]')) return;
+        if (destroyed) return;
+        if (!trackEl.isConnected || trackEl.closest?.('#weg-modal-backdrop[hidden]')) { destroy(); return; }
+        if (trackEl.closest?.('[data-settings-pane][hidden]')) return;
         let items = [];
         try {
             items = [...trackEl.querySelectorAll(itemSelector)];
@@ -605,6 +619,7 @@ export function attachSlidingIndicator(trackEl, {
         const x = active.offsetLeft || 0;
         const y = active.offsetTop || 0;
         place(() => {
+            if (destroyed || !trackEl.isConnected) return;
             if (!mounted) {
                 indicator.style.transition = 'none';
             }
@@ -626,6 +641,8 @@ export function attachSlidingIndicator(trackEl, {
     };
 
     const scheduleSync = () => {
+        if (destroyed) return;
+        if (!trackEl.isConnected || trackEl.closest?.('#weg-modal-backdrop[hidden]')) { destroy(); return; }
         if (batch) { batch.schedule(measureAndPlace); return; }
         if (rafId) return;
         if (typeof requestAnimationFrame === 'function') {
@@ -640,7 +657,7 @@ export function attachSlidingIndicator(trackEl, {
 
     let observer = null;
     if (typeof MutationObserver === 'function') {
-        observer = new MutationObserver(() => scheduleSync());
+        observer = createSharedThemeObserver(() => scheduleSync());
         observer.observe(trackEl, {
             subtree: true,
             attributes: true,
@@ -660,19 +677,23 @@ export function attachSlidingIndicator(trackEl, {
     if (!batch) measureAndPlace();
     scheduleSync();
 
-    const api = {
-        sync: scheduleSync,
-        destroy: () => {
-            if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-            rafId = 0;
-            trackEl.removeEventListener('click', onClick);
-            observer?.disconnect();
-            resizeObserver?.disconnect();
-            globalThis.removeEventListener?.('resize', onResize);
-            delete trackEl._wboSlidingApi;
-        },
-    };
-    trackEl._wboSlidingApi = api;
+    function destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+        rafId = 0;
+        trackEl.removeEventListener('click', onClick);
+        observer?.disconnect();
+        resizeObserver?.disconnect();
+        globalThis.removeEventListener?.('resize', onResize);
+        liveSlidingTracks.delete(trackEl);
+        delete trackEl._wboSlidingApi;
+    }
+    const api = { sync: scheduleSync, destroy };
+    if (!destroyed) {
+        trackEl._wboSlidingApi = api;
+        liveSlidingTracks.add(trackEl);
+    }
     return api;
 }
 
@@ -683,49 +704,53 @@ export function attachSlidingIndicator(trackEl, {
  */
 export function bindSegmentedTracks(rootEl) {
     if (!rootEl?.querySelectorAll) return { syncAll: () => {}, destroy: () => {} };
-    const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
-    if (rootEl.querySelector?.('[data-settings-pane]')) {
-        const scheduleFrame = typeof requestAnimationFrame === 'function'
-            ? requestAnimationFrame
-            : (fn) => setTimeout(fn, 0);
-        const cancelFrame = typeof cancelAnimationFrame === 'function'
-            ? cancelAnimationFrame
-            : clearTimeout;
-        const pending = new Set();
-        let frame = null;
-        const flush = () => {
-            frame = null;
-            const writes = [];
-            for (const measure of pending) measure(writes);
-            pending.clear();
-            for (const write of writes) write();
-        };
-        const batch = { schedule(measure) {
-            pending.add(measure);
-            if (frame === null) frame = scheduleFrame(flush);
-        } };
-        const bound = new Map();
-        const syncAll = () => {
-            for (const el of tracks) {
-                if (el.closest('[data-settings-pane][hidden]')) continue;
-                if (!bound.has(el)) bound.set(el, attachSlidingIndicator(el, { batch }));
-                else bound.get(el).sync();
-            }
-        };
-        rootEl._wboVisibleTracks = syncAll;
-        syncAll();
-        return { syncAll, destroy() {
-            delete rootEl._wboVisibleTracks;
-            if (frame !== null) cancelFrame(frame);
-            pending.clear();
-            for (const api of bound.values()) api.destroy();
-        } };
-    }
-    const apis = tracks.map((el) => attachSlidingIndicator(el));
-    return {
-        syncAll: () => { apis.forEach((a) => a.sync()); },
-        destroy: () => { apis.forEach((a) => a.destroy()); },
+    const settingsTracks = Boolean(rootEl.querySelector?.('[data-settings-pane]'));
+    const scheduleFrame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 0);
+    const cancelFrame = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+    const pending = new Set();
+    let frame = null, disposed = false;
+    const flush = () => {
+        frame = null;
+        const writes = [];
+        for (const measure of pending) measure(writes);
+        pending.clear();
+        for (const write of writes) write();
     };
+    const batch = settingsTracks ? { schedule(measure) {
+        if (disposed) return;
+        pending.add(measure);
+        if (frame === null) frame = scheduleFrame(flush);
+    } } : null;
+    const bound = new Map();
+    const syncAll = (scope = rootEl) => {
+        if (disposed) return;
+        for (const [el, api] of bound) {
+            if (!el.isConnected || !rootEl.contains?.(el) || el.closest?.('[data-settings-pane][hidden]')) {
+                api.destroy();
+                bound.delete(el);
+            }
+        }
+        const tracks = [...scope.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
+        if (scope.matches?.(SEGMENTED_TRACK_SELECTOR)) tracks.unshift(scope);
+        for (const el of tracks) {
+            if (el.closest?.('[data-settings-pane][hidden]')) continue;
+            // A settings render may replace its NAV or add new conditional
+            // tracks after initial binding. Register each with this owner.
+            if (!bound.has(el) || el._wboSlidingApi !== bound.get(el)) bound.set(el, attachSlidingIndicator(el, { batch }));
+            else bound.get(el).sync();
+        }
+    };
+    rootEl._wboVisibleTracks = syncAll;
+    syncAll();
+    return { syncAll, destroy() {
+        if (disposed) return;
+        disposed = true;
+        if (rootEl._wboVisibleTracks === syncAll) delete rootEl._wboVisibleTracks;
+        if (frame !== null) cancelFrame(frame);
+        pending.clear();
+        for (const api of bound.values()) api.destroy();
+        bound.clear();
+    } };
 }
 
 /**
@@ -735,8 +760,12 @@ export function bindSegmentedTracks(rootEl) {
  */
 export function syncSegmentedTracks(rootEl) {
     if (!rootEl?.querySelectorAll) return;
+    destroySegmentedTracks();
+    for (let owner = rootEl; owner; owner = owner.parentElement) {
+        if (owner._wboVisibleTracks) return owner._wboVisibleTracks(rootEl);
+    }
     const tracks = [...rootEl.querySelectorAll(SEGMENTED_TRACK_SELECTOR)];
-    if (rootEl._wboVisibleTracks) return rootEl._wboVisibleTracks();
+    if (rootEl.matches?.(SEGMENTED_TRACK_SELECTOR)) tracks.unshift(rootEl);
     for (const el of tracks) {
         if (el.closest?.('[data-settings-pane][hidden]')) continue;
         if (el._wboSlidingApi) {

@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { matchesSearchTerms } from '../core/search-match.js';
 /**
  * desktop extras / character-bind / standard world-info popup enhancement.
@@ -167,7 +168,7 @@ function enhanceDesktopExtrasSelect2(extrasSelect, currentAvatar) {
                 resultsList.dataset.wboExtrasPinBound = '1';
                 bindDrawerSafeBubbleGuard(dropdownEl);
                 cleanups.push(bindSelect2PinHandlers(resultsList));
-                const pinObs = new MutationObserver(() => ensureSelect2RowsHavePinBtn(resultsList));
+                const pinObs = createSharedThemeObserver(() => ensureSelect2RowsHavePinBtn(resultsList));
                 pinObs.observe(resultsList, { childList: true });
                 cleanups.push(() => pinObs.disconnect());
             }
@@ -572,7 +573,7 @@ function attachBindWorldGroupPills(selectEl) {
         });
         results.parentElement.insertBefore(barEl, results);
         const disposeTheme = mountDesktopBindingTheme(dropdownEl, results, selectEl, 'character-primary-desktop');
-        const observer = new MutationObserver(applyFilter);
+        const observer = createSharedThemeObserver(applyFilter);
         observer.observe(results, { childList: true });
         applyFilter();
         detachCurrent = () => {

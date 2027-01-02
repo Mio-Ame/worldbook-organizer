@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 // WHY: Select2 stops bubbling at the toolbar. Arbitrate only its own expand
 // button, leaving pill selection, mouse and keyboard activation independent.
 export function bindExpandButton(button, toggle, touch) {
@@ -34,7 +35,7 @@ export function bindExpandButton(button, toggle, touch) {
             doc.addEventListener(type, cancel, opts);
         }
         if (typeof MutationObserver === 'function') {
-            press.watch = new MutationObserver(cancel);
+            press.watch = createSharedThemeObserver(cancel);
             press.watch.observe(button, { attributes: true, attributeFilter: ['hidden', 'disabled', 'aria-disabled'] });
         }
         doc.addEventListener('pointerup', ev => {

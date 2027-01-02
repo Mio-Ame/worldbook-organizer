@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * R12 Wave 2A (C1): External front-mounted dropdown group filter mode
@@ -575,7 +576,7 @@ function openExternalGroupPopover(trigger, role, selectEl, { onEditorLayoutChang
     globalThis.addEventListener?.('orientationchange', close, { signal: lifecycle.signal });
     hostDialog?.addEventListener('close', close, { once: true, signal: lifecycle.signal });
     if (wiDrawer && typeof MutationObserver === 'function') {
-        drawerObs = new MutationObserver(() => {
+        drawerObs = createSharedThemeObserver(() => {
             if (!popover.isConnected || wiDrawer.classList.contains('closedDrawer') || !trigger.isConnected) close();
         });
         drawerObs.observe(wiDrawer, { attributes: true, attributeFilter: ['class', 'style'] });

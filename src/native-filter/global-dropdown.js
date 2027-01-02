@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { bindDebouncedImeSearch } from '../search-input-helper.js';
 /**
  * Primary & cloned global Select2 worldbook dropdown enhancer
@@ -1318,7 +1319,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     };
 
     let checkStructure = null;
-    const observer = new MutationObserver(allRecords => {
+    const observer = createSharedThemeObserver(allRecords => {
         checkStructure?.();
         const records = allRecords.filter(record => record.target === resultsList && record.type === 'childList');
         if (!records.length) return;
@@ -1427,7 +1428,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     const drawerRestoreTimers = [];
     if (wiDrawer) {
         document.addEventListener('pointerdown', onDocPointerForDrawer, true);
-        drawerGuard = new MutationObserver(() => {
+        drawerGuard = createSharedThemeObserver(() => {
             if (drawerKeptOpen || !pointerInsideDrawer) return;
             const closed = wiDrawer.classList.contains('closedDrawer')
                 || !wiDrawer.classList.contains('openDrawer');

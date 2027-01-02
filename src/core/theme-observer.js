@@ -1,83 +1,197 @@
-/** One observer per document, covering all live local surfaces and the head.
- * Logical subscriptions can overlap without multiplying head observation.
- * Each listener receives only its own targets; their existing frame coalescers
- * handle rendering. Last unsubscribe cancels the physical observer. */
+/** Exact-option, reference-counted MutationObserver hub.
+ * Direct attribute-only peers with identical options can share one physical
+ * observer. Child-list and drawer watches keep distinct target ownership.
+ * Subtree registrations share only the identical root: a moved/detached node
+ * cannot reliably be attributed by inspecting its parent at delivery time.
+ * No observer exists until an actual target is subscribed.
+ */
 const hubs = new WeakMap();
-function contains(target, node) {
-    if (target === node) return true;
-    if (typeof target?.contains === 'function') return target.contains(node);
-    for (let p = node?.parentNode || node?.parentElement; p; p = p.parentNode || p.parentElement) if (p === target) return true;
-    return false;
+const fallbackDocument = {};
+const flags = ['childList', 'subtree', 'attributes', 'characterData', 'attributeOldValue', 'characterDataOldValue'];
+
+function normalizeOptions(input = {}) {
+    const opts = {};
+    for (const key of flags) if (input[key]) opts[key] = true;
+    opts.subtree = Boolean(input.subtree);
+    if (input.attributes === undefined && (input.attributeOldValue !== undefined || input.attributeFilter !== undefined)) opts.attributes = true;
+    if (input.characterData === undefined && input.characterDataOldValue !== undefined) opts.characterData = true;
+    if (input.attributeFilter !== undefined) opts.attributeFilter = [...new Set(Array.from(input.attributeFilter, String))].sort();
+    if (!opts.attributes && (opts.attributeOldValue || opts.attributeFilter !== undefined)
+        || !opts.characterData && opts.characterDataOldValue
+        || !opts.attributes && !opts.characterData && !opts.childList) throw new TypeError('Invalid MutationObserver options');
+    return opts;
 }
-function mergedOptions(list) {
-    const result = {};
-    for (const key of ['childList','subtree','attributes','characterData','attributeOldValue','characterDataOldValue'])
-        if (list.some(item => item[key])) result[key] = true;
-    const attrs = list.filter(item => item.attributes);
-    if (attrs.length && attrs.every(item => Array.isArray(item.attributeFilter))) result.attributeFilter = [...new Set(attrs.flatMap(item => item.attributeFilter))];
-    return result;
+
+function keyFor(options) {
+    return JSON.stringify([...flags.map(key => Boolean(options[key])), options.attributeFilter ?? null]);
 }
-function matching(record, targets) {
-    if (!record?.target) return false;
-    for (const [target, options] of targets) {
-        if (target !== record.target && !(options.subtree && contains(target, record.target))) continue;
-        if (record.type === 'attributes' && options.attributes && (!options.attributeFilter || !record.attributeName || options.attributeFilter.includes(record.attributeName))) return true;
-        if (record.type === 'childList' && options.childList) return true;
-        if (record.type === 'characterData' && options.characterData) return true;
-    }
-    return false;
+
+function matchesType(record, opts) {
+    if (record.type === 'attributes') return opts.attributes
+        && (!opts.attributeFilter || opts.attributeFilter.includes(record.attributeName));
+    if (record.type === 'characterData') return opts.characterData;
+    return record.type === 'childList' && opts.childList;
 }
-export function createSharedThemeObserver(callback, doc = globalThis.document) {
-    if (!doc || typeof MutationObserver !== 'function') return { observe() {}, disconnect() {}, takeRecords() { return []; } };
+
+function getHub(doc) {
     let hub = hubs.get(doc);
     if (!hub) {
-        const subscriptions = new Set();
-        const dispatch = records => {
-            for (const entry of [...subscriptions]) {
-                if (!subscriptions.has(entry)) continue;
-                const own = records.filter(record => matching(record, entry.targets));
-                if (own.length) entry.callback(own);
-            }
-        };
-        const observer = new MutationObserver(dispatch);
-        hub = { observer, subscriptions, dispatch };
+        hub = { direct: new Map(), anchored: new WeakMap() };
         hubs.set(doc, hub);
     }
-    const entry = { callback, targets: new Map() };
-    hub.subscriptions.add(entry);
-    // Aggregate all requests for a target; observing it with the last
-    // subscriber's options would silently erase another subscriber's flags.
-    function refreshTarget(target) {
-        const list = [...hub.subscriptions].map(s => s.targets.get(target)).filter(Boolean);
-        if (list.length) hub.observer.observe(target, mergedOptions(list));
+    return hub;
+}
+
+function flush(entry) {
+    if (!entry.pending.length) return;
+    const records = entry.pending.splice(0).map(item => item.record);
+    try {
+        entry.callback.call(entry.facade, records, entry.facade);
+    } catch (error) {
+        // A broken consumer must never starve another consumer in the same pool.
+        console.error('[WBO] shared observer callback failed', error);
     }
-    return {
+}
+
+function enqueue(entry, target, record) {
+    entry.pending.push({ target, record });
+    if (entry.scheduled) return;
+    entry.scheduled = true;
+    queueMicrotask(() => {
+        entry.scheduled = false;
+        flush(entry);
+    });
+}
+
+function route(pool, records) {
+    const recipients = new Set();
+    for (const supplied of records) {
+        if (!supplied) continue;
+        // Some lightweight host adapters provide the child-list shape rather
+        // than a native MutationRecord. Attribute it only when unambiguous;
+        // native records are passed through without transformation.
+        const target = pool.root || supplied.target || (pool.targets.size === 1 ? pool.targets.keys().next().value : null);
+        if (!target) continue;
+        const type = supplied.type || ('addedNodes' in supplied || 'removedNodes' in supplied ? 'childList' : null);
+        const record = supplied.target && supplied.type ? supplied : { ...supplied, target: supplied.target || target, type };
+        if (!matchesType(record, pool.options)) continue;
+        // Native delivery for a subtree pool is authoritative, even after detach.
+        if (pool.root && !pool.options.subtree && record.target !== pool.root) continue;
+        for (const entry of pool.targets.get(target) || []) {
+            enqueue(entry, target, record);
+            recipients.add(entry);
+        }
+    }
+    return recipients;
+}
+
+function drain(pool) {
+    route(pool, pool.observer.takeRecords?.() || []);
+}
+
+function createPool(registry, key, options, root) {
+    const pool = { registry, key, options, root, targets: new Map(), observer: null };
+    pool.observer = new MutationObserver(records => {
+        const recipients = route(pool, records);
+        // Normal native deliveries remain synchronous within the MO turn. A
+        // takeRecords()/rebind drain instead schedules the other owners.
+        for (const entry of recipients) flush(entry);
+    });
+    registry.set(key, pool);
+    return pool;
+}
+
+function add(entry, target, options) {
+    const doc = target.ownerDocument || entry.doc || (target.nodeType === 9 ? target : fallbackDocument);
+    const hub = getHub(doc);
+    let registry = hub.direct;
+    // Child-list and drawer lifecycle registrations need exact rebind ownership:
+    // a frequently replaced options host must not force other hosts to
+    // disconnect. Direct attribute-only peers can share compatible pools.
+    const pinnedTarget = options.subtree || options.childList || target.id === 'WorldInfo';
+    if (pinnedTarget) {
+        registry = hub.anchored.get(target);
+        if (!registry) {
+            registry = new Map();
+            hub.anchored.set(target, registry);
+        }
+    }
+    const key = keyFor(options);
+    let pool = registry.get(key);
+    if (!pool) pool = createPool(registry, key, options, pinnedTarget ? target : null);
+    let owners = pool.targets.get(target);
+    // A new subscription must not inherit mutations queued before its bind.
+    drain(pool);
+    if (!owners) {
+        try {
+            pool.observer.observe(target, options);
+        } catch (error) {
+            if (!pool.targets.size) {
+                pool.observer.disconnect();
+                registry.delete(key);
+            }
+            throw error;
+        }
+        owners = new Set();
+        pool.targets.set(target, owners);
+    }
+    owners.add(entry);
+    return pool;
+}
+
+function removeTargets(entry, targets, pool) {
+    drain(pool);
+    let changed = false;
+    for (const target of targets) {
+        const owners = pool.targets.get(target);
+        owners?.delete(entry);
+        if (owners?.size) continue;
+        changed = pool.targets.delete(target) || changed;
+    }
+    if (!changed) return;
+    // No native unobserve(): retain pending records for all other owners before
+    // rebuilding only the exact registrations still in this physical pool.
+    // Batch disconnects once per pool, rather than reobserving N times.
+    pool.observer.disconnect();
+    if (pool.targets.size === 0) {
+        pool.registry.delete(pool.key);
+    } else {
+        for (const node of pool.targets.keys()) pool.observer.observe(node, pool.options);
+    }
+}
+
+export function createSharedThemeObserver(callback, doc = globalThis.document) {
+    const entry = { callback, doc, targets: new Map(), pending: [], scheduled: false, facade: null };
+    const facade = {
         observe(target, options) {
-            if (!target || !hub.subscriptions.has(entry)) return;
-            entry.targets.set(target, options);
-            refreshTarget(target);
+            if (!target || typeof MutationObserver !== 'function') return;
+            const normalized = normalizeOptions(options);
+            const old = entry.targets.get(target);
+            if (old?.key === keyFor(normalized)) return;
+            const pool = add(entry, target, normalized);
+            if (old) {
+                removeTargets(entry, [target], old);
+                // Do not deliver obsolete records on an options rebind, but
+                // keep this subscriber's other registered targets untouched.
+                entry.pending = entry.pending.filter(item => item.target !== target);
+            }
+            entry.targets.set(target, pool);
         },
         takeRecords() {
-            const records = hub.observer.takeRecords?.() || [];
-            // Other owners' queued records must not disappear when one drains.
-            const own = records.filter(record => matching(record, entry.targets));
-            for (const sub of hub.subscriptions) {
-                if (sub === entry) continue;
-                const others = records.filter(record => matching(record, sub.targets));
-                if (others.length) sub.callback(others);
-            }
-            return own;
+            for (const pool of new Set(entry.targets.values())) drain(pool);
+            return entry.pending.splice(0).map(item => item.record);
         },
         disconnect() {
-            if (!hub.subscriptions.has(entry)) return;
-            const pending = hub.observer.takeRecords?.() || [];
-            hub.subscriptions.delete(entry);
+            const grouped = new Map();
+            for (const [target, pool] of entry.targets) {
+                if (!grouped.has(pool)) grouped.set(pool, []);
+                grouped.get(pool).push(target);
+            }
+            for (const [pool, targets] of grouped) removeTargets(entry, targets, pool);
             entry.targets.clear();
-            hub.observer.disconnect();
-            if (!hub.subscriptions.size) { hubs.delete(doc); return; }
-            const targets = new Set([...hub.subscriptions].flatMap(sub => [...sub.targets.keys()]));
-            for (const target of targets) refreshTarget(target);
-            if (pending.length) hub.dispatch(pending);
+            entry.pending.length = 0;
         },
     };
+    entry.facade = facade;
+    return facade;
 }

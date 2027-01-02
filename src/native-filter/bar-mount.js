@@ -1,6 +1,4 @@
-// Logical MutationObserver backed by the document's shared theme hub.
-import { createSharedThemeObserver } from '../core/theme-observer.js';
-const MutationObserver = createSharedThemeObserver;
+// Native surface observer preserves one registration per exact target.
 // WHY: WKWebView restores its viewport during the first visible frame. A timer can
 // fire before that frame, and pageshow can supersede an earlier visibilitychange.
 export function bindForegroundResume(resume, suspend = () => {}) {
@@ -1812,6 +1810,7 @@ export function ensureDropdownSurface(root, list, onChange, { observe = true, re
         if (!head || !node) return false;
         return node === head || Boolean(head.contains?.(node));
     };
+    observe = observe && typeof MutationObserver === 'function';
     const observer = observe ? new MutationObserver((records) => {
         if (disposed || !root.isConnected) {
             dispose();

@@ -63,17 +63,20 @@ test('R22 loaded protector runs in original synchronous dispatch; no unsupported
     const other=fileEventFixture(), cold=createLazyImportInterceptor({peek:()=>null,load:()=>{throw Error('not called');},enabled:()=>true,runtime:{}});
     cold.capture(other.event,'world');assert.equal(other.event.prevented,undefined);assert.equal(other.event.stopped,undefined);
 });
-test('R22 shared head observation merges options and dispatches by owner; final disposal releases observer',t=>{
-    const prev=globalThis.MutationObserver;let constructed=0,instance;
-    class Fake{constructor(cb){constructed++;this.cb=cb;this.targets=new Map();instance=this;}observe(node,options){this.targets.set(node,options);}disconnect(){this.targets.clear();}takeRecords(){return [];}}
+test('R22 shared head observation keeps exact options and dispatches by owner; final disposal releases observers',t=>{
+    const prev=globalThis.MutationObserver;const instances=[];
+    class Fake{constructor(cb){this.cb=cb;this.targets=new Map();instances.push(this);}observe(node,options){this.targets.set(node,options);}disconnect(){this.targets.clear();}takeRecords(){return [];}}
     globalThis.MutationObserver=Fake;t.after(()=>{globalThis.MutationObserver=prev;});
     const doc={},head={},style={parentElement:head},first=[],second=[];
     const a=createSharedThemeObserver(records=>first.push(...records),doc),b=createSharedThemeObserver(records=>second.push(...records),doc);
     a.observe(head,{childList:true,subtree:true,attributes:true,attributeFilter:['href','disabled','media']});
     b.observe(head,{childList:true,subtree:true,characterData:true});
-    assert.equal(constructed,1);assert.equal(instance.targets.get(head).characterData,true);
-    instance.cb([{target:head,type:'childList'},{target:style,type:'attributes',attributeName:'href'},{target:style,type:'characterData'}]);
-    assert.equal(first.length,2);assert.equal(second.length,2);a.disconnect();assert.equal(instance.targets.get(head).attributes,undefined);b.disconnect();assert.equal(instance.targets.size,0);
+    assert.equal(instances.length,2);
+    assert.equal(instances[0].targets.get(head).characterData,undefined);
+    assert.equal(instances[1].targets.get(head).attributes,undefined);
+    instances[0].cb([{target:head,type:'childList'},{target:style,type:'attributes',attributeName:'href'}]);
+    instances[1].cb([{target:head,type:'childList'},{target:style,type:'characterData'}]);
+    assert.equal(first.length,2);assert.equal(second.length,2);a.disconnect();assert.equal(instances[0].targets.size,0);assert.equal(instances[1].targets.size,1);b.disconnect();assert.equal(instances[1].targets.size,0);
 });
 test('R22 offline group first batch is rendered before exactly one mount, later batches share snapshot provider',()=>{
     const tasks=[],runtime={requestAnimationFrame:f=>(tasks.push(f),tasks.length),requestIdleCallback:f=>(tasks.push(f),tasks.length)};

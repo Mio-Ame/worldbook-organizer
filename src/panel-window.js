@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 /** Shared window controls, overlays and panel utilities. */
 
 import {
@@ -8,7 +9,7 @@ import {
 } from './host.js';
 import { syncLiquidStyleSheets } from './liquid-styles.js';
 import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidInk, computeContrastAccentFg, deriveAmbientLiquidPalette, getLiquidPaletteSeed, normalizeLiquidBlur, normalizeLiquidCustomAccent, normalizeLiquidOpacity, normalizePanelCornerStyle, resolveLiquidPalette, resolveLiquidPreset } from './liquid-palettes.js';
-import { bindNoticeBottomClearance, bindSegmentedTracks, CHRONO_TOAST_ID, createChronoToastElement, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
+import { bindNoticeBottomClearance, bindSegmentedTracks, destroySegmentedTracks, CHRONO_TOAST_ID, createChronoToastElement, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
 import { beginPanelDragDiagnostic, prepareDiagnosticMenu } from './core/diag-proxy.js';
@@ -2126,6 +2127,7 @@ function clearSubModalHostMarker(dialog) {
 }
 
 function wakeHostChatAfterLastOverlayClose(overlay) {
+    if (typeof destroySegmentedTracks === 'function') destroySegmentedTracks(overlay);
     const nav = globalThis.navigator;
     const ios = /iPhone|iPad|iPod/i.test(nav?.userAgent || '')
         || (/Mac/i.test(nav?.platform || '') && nav?.maxTouchPoints > 1);
@@ -2238,6 +2240,7 @@ function prunePreviewCacheAfterSubModal() {
 
 function cleanupOverlayWindowControls(overlayEl) {
     if (!(overlayEl instanceof HTMLElement)) return;
+    if (typeof destroySegmentedTracks === 'function') destroySegmentedTracks(overlayEl);
     const m = overlayEl.querySelector('.wbo-modal');
     if (m instanceof HTMLElement) {
         const disposeHostSurface = typeof _modalHostSurfaces !== 'undefined' ? _modalHostSurfaces.get(m) : null;
@@ -2827,7 +2830,7 @@ function syncFooterPairSingleAction(root) {
 function bindFooterPairSingleActionObserver(modal) {
     syncFooterPairSingleAction(modal);
     if (typeof MutationObserver !== 'function' || !modal) return null;
-    const observer = new MutationObserver(() => {
+    const observer = createSharedThemeObserver(() => {
         syncFooterPairSingleAction(modal);
     });
     try {

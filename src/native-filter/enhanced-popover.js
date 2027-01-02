@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { ACTIVE_GLOBALS_LABEL, GLOBALS_LABEL, bookGroupLabel, groupLabel } from '../worldbook-labels.js';
 import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 /**
@@ -280,7 +281,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             }
         }
         optionsHost.dataset.wboOptObserved = '1';
-        const hostObs = new MutationObserver((mutations) => {
+        const hostObs = createSharedThemeObserver((mutations) => {
             handleEnhancedContainerMutations(containerEl, mutations);
         });
         hostObs.observe(optionsHost, { childList: true });
@@ -695,7 +696,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         };
         for (const globalSelect of globalSelects) globalSelect.addEventListener('change', resync);
         if (globalSelects.length) {
-            observer = new MutationObserver(resync);
+            observer = createSharedThemeObserver(resync);
             for (const globalSelect of globalSelects) {
                 observer.observe(globalSelect, { childList: true, subtree: true, attributeFilter: ['selected'] });
             }
@@ -1458,7 +1459,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const anchor = containerEl.parentElement;
         if (anchor) {
             containerEl._wboSearchPanelWatcher?.disconnect?.();
-            const watcher = new MutationObserver(() => {
+            const watcher = createSharedThemeObserver(() => {
                 if (containerEl.isConnected) return;
                 watcher.disconnect();
                 containerEl._wboSearchPanelWatcher = null;

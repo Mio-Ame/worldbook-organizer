@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 import { bindForegroundResume } from './native-filter/bar-mount.js';
 /** Worldbook manager window and event orchestration. */
 import { beginBookDrag, endBookDrag } from './book-drag-session.js';
@@ -795,7 +796,7 @@ function openManagerModal() {
     if (!overlay._wboRestorePillSyncBound) {
         overlay._wboRestorePillSyncBound = true;
         const foreground = bindForegroundResume(syncRestorePill, () => _previewCache.clear());
-        const observer = new MutationObserver(() => {
+        const observer = createSharedThemeObserver(() => {
             if (!foreground.paused) syncRestorePill();
         });
         observer.observe(overlay, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] });

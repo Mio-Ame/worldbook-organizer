@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 /** Desktop and mobile list measurement, height limits and scroll affordances. */
 import {
     _diag,
@@ -1174,7 +1175,7 @@ function installListScrollAffordance(listEl) {
         sectionCache = null;
         scheduleSyncFrame();
     };
-    if (typeof MutationObserver === 'function') mo = new MutationObserver(onMutations);
+    if (typeof MutationObserver === 'function') mo = createSharedThemeObserver(onMutations);
     // Drain only records belonging to this insertion (including whitespace and tail markers).
     // External changes queued before it still need a full refresh.
     listEl._wboRowsInserted = (owned, first, complete) => {

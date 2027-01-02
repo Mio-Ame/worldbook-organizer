@@ -3119,7 +3119,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 // Watch what the host adds/removes in the next 500ms: a picker that appears and closes,
                 // or nothing at all, is the difference between "no handler" and "handler failed".
                 const delta = { added: [], removed: [] };
-                const deltaObserver = new MutationObserver((mutations) => {
+                const deltaObserver = createSharedThemeObserver((mutations) => {
                     for (const mutation of mutations) {
                         for (const node of mutation.addedNodes) {
                             if (node instanceof Element && delta.added.length < 6) {
@@ -3141,7 +3141,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 let listObserver = null;
                 if (listEl) {
                     try {
-                        listObserver = new MutationObserver((mutations) => {
+                        listObserver = createSharedThemeObserver((mutations) => {
                             for (const mutation of mutations) {
                                 if (mutation.type !== 'childList') {
                                     listWatch.attributes += 1;
@@ -3265,7 +3265,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 diagSignal.addEventListener('abort', cancelProbe, { once: true });
                 if (typeof settleTimer?.unref === 'function') settleTimer.unref();
             }, { capture: true, signal });
-            const popupWatcher = new MutationObserver(() => {
+            const popupWatcher = createSharedThemeObserver(() => {
                 const popup = document.getElementById('world_popup');
                 if (!popup || popup.style.display === 'none') {
                     listObserver?.disconnect();
@@ -3323,7 +3323,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 if (!diagnosticLifecycle || listObserver) return;
                 const list = document.getElementById('world_popup_entries_list');
                 if (!list) return;
-                listObserver = new MutationObserver(throttledSnapshot);
+                listObserver = createSharedThemeObserver(throttledSnapshot);
                 listObserver.observe(list, { childList: true, subtree: true });
                 diagnosticLifecycle?.signal.addEventListener('abort', () => { listObserver?.disconnect(); listObserver = null; }, { once: true });
             };
@@ -3775,7 +3775,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             rawThemeObs.disconnect();
         },
     };
-    for (const element of [document.documentElement, document.body]) {
+    for (const element of [document.body, document.documentElement]) {
         if (element) enhancedHostThemeObserver.observe(element, { attributes: true, attributeFilter: ['style', 'class'] });
     }
     // A theme can be applied by replacing or editing a <style> block instead of touching :root.
@@ -3830,7 +3830,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         disconnectDrawerSelectObservers();
     const globalEls = getGlobalSelectEls().filter(el => active || !el.closest?.('#WorldInfo'));
     if (globalEls.length) {
-        _globalSelectObserver = new MutationObserver(() => scheduleResync());
+        _globalSelectObserver = createSharedThemeObserver(() => scheduleResync());
         // Observe direct childList ONLY (zero subtree cost)
         for (const globalEl of globalEls) {
             _globalSelectObserver.observe(globalEl, { childList: true, subtree: false });
@@ -3844,7 +3844,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             }
         }
         if (promptObserveTargets.size) {
-            _globalPromptObserver = new MutationObserver(syncEnhancedGlobalPrompt);
+            _globalPromptObserver = createSharedThemeObserver(syncEnhancedGlobalPrompt);
             for (const [target, subtree] of promptObserveTargets) {
                 _globalPromptObserver.observe(
                     target,
@@ -3887,7 +3887,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             }
             if (needResync) scheduleResync(true);
         };
-        setEditorSelectObserver(new MutationObserver((records) => {
+        setEditorSelectObserver(createSharedThemeObserver((records) => {
             let moved = false;
             for (const record of records) {
                 const { target, addedNodes, removedNodes, type } = record;
@@ -4261,7 +4261,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     }, { once: true });
 
     // Lightweight popup observer: inspects only newly added top-level dialog/popup/custom-dropdown nodes
-    _charPopupObserver = new MutationObserver((mutations) => {
+    _charPopupObserver = createSharedThemeObserver((mutations) => {
         syncForeignBookJumpDocks(mutations);
         for (const [select, cleanup] of _extrasCleanups) if (!select.isConnected) cleanup();
         for (const mutation of mutations) {

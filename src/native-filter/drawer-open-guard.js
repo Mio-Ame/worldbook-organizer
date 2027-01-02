@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { isDiagnosticCaptureEnabled, pushDiagTrace } from '../core/diag-proxy.js';
 
 /**
@@ -29,7 +30,7 @@ export function installDrawerOpenGuard() {
     };
     if (drawer) {
         document.addEventListener('pointerdown', onPointer, true);
-        observer = new MutationObserver(() => restore('mutation'));
+        observer = createSharedThemeObserver(() => restore('mutation'));
         observer.observe(drawer, { attributes: true, attributeFilter: ['class'] });
         for (const delay of [30, 120, 260]) timers.push(setTimeout(() => restore(String(delay)), delay));
     }

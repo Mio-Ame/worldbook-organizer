@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { cancelPendingSurfaceRefresh } from './enhanced-theme.js';
 import { _containerObserverMap, _activeEnhancedObservers } from './runtime-state.js';
 export { _containerObserverMap, _activeEnhancedObservers };
@@ -379,7 +380,7 @@ export function ensureEnhancedContainerObserver(containerEl) {
         }
     }
     markIfPersistentPopover(containerEl);
-    const containerObs = new MutationObserver((mutations) => {
+    const containerObs = createSharedThemeObserver((mutations) => {
         markIfPersistentPopover(containerEl);
         handleEnhancedContainerMutations(containerEl, mutations);
     });

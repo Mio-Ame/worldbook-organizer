@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from './core/theme-observer.js';
 import { createPagedList } from './chunked-dom-sync.js';
 import { openAnchoredPopover } from './anchored-popover.js';
 /** Global worldbook combinations and host shortcuts. */
@@ -222,7 +223,7 @@ function scheduleNativeCharBtnWidthSync(btn) {
         obs.disconnect();
         if (_charBtnWidthObserver?.disconnect === stopObs) _charBtnWidthObserver = null;
     };
-    const obs = new MutationObserver(() => {
+    const obs = createSharedThemeObserver(() => {
         if (!btn.isConnected) {
             stopObs();
             return;

@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { bindPickerImeSearch } from '../search-input-helper.js';
 import { priorityRow, rememberDeepRow } from './picker-priority.js';
 import { editorLeading } from './editor-leading.js';
@@ -560,7 +561,7 @@ export function openMobileEditorPickerSheet() {
     // or unfocused orientation/width changes — never close/rebuild while the soft keyboard is resizing height!
     const wiDrawer = document.getElementById('WorldInfo');
     if (wiDrawer) {
-        wiDrawerObserver = new MutationObserver(() => {
+        wiDrawerObserver = createSharedThemeObserver(() => {
             if (!overlay.isConnected || wiDrawer.classList.contains('closedDrawer') || !triggerEl.isConnected) {
                 closePicker();
             }

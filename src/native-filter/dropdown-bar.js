@@ -1,3 +1,4 @@
+import { createSharedThemeObserver } from '../core/theme-observer.js';
 import { diagnosticSignal, isDiagnosticCaptureEnabled as isDiagnosticSnapshotEnabled, setDiagnosticSnapshotEnabled } from '../core/diag-proxy.js';
 /** Dropdown toolbars, labels, geometry and visual snapshots. */
 import { bindExpandButton } from './expand-button.js';
@@ -571,7 +572,7 @@ function bindDropdownPillsExpansion(pills, button, { expandedEl = pills, remembe
         // RO/MO 一律走同一个 rAF 合并入口（卡顿 H2）：RO 回调里直接调 sync 会在 RO 帧里
         // 写 class/inline style → 触发自己 → 真机上就是 `ResizeObserver loop …` 那条报错。
         // WHY: Caption edits change overflow without changing pill count or track width.
-        const pillsObserver = new MutationObserver(() => {
+        const pillsObserver = createSharedThemeObserver(() => {
             lastMeasureSig = '';
             pillsState.schedule(sync);
         });
