@@ -1082,11 +1082,6 @@ function fitForeignList(state, action) {
         rowHeights: heights.slice(0, N), rowHExact: heights[0] ?? null };
     if (list.classList.contains('wbo-dd-drilldown')) list._wboDesktopFit = state.cap;
     Object.assign(_foreignGroupingStats, { barH, cap: state.cap });
-    if (action !== 'sync' || target !== before) {
-        _diag.heightTrail = [...(_diag.heightTrail || []), {
-            at: Date.now(), action, view: 'foreign', inst: 'foreign', pill: state.active, before, target, actual: pxEffective,
-        }].slice(-6);
-    }
 }
 
 export function collectForeignDiagnostics() {

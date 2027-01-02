@@ -46,7 +46,7 @@ import { exportConfigDataWithFavorites, importConfigDataWithFavorites } from './
 import { closeAllOpenWorldDropdowns, clearPendingSearchTimers, detectEnhancedScriptSignals, hasCompatibleDropdownScript, isEnhancedScriptActive } from './native-filter/runtime-state.js';
 import { openImportRulesModal } from './panel-import-rules.js';
 import { getEntryGroupingApi, isEntryGroupingEnabledSetting } from './entry-groups/loader.js';
-import { BOOK_MORE_ACTIONS, DRILLDOWN_FILTER_MODE_LABEL, DROPDOWN_GROUP_FILTER_MODE_LABELS, MAX_MANAGER_BOOK_SHORTCUTS, setManagerLayoutMode } from './core/settings.js';
+import { BOOK_MORE_ACTIONS, DRILLDOWN_FILTER_MODE_LABEL, DROPDOWN_GROUP_FILTER_MODE_LABELS, MANAGER_BOOK_SHORTCUTS, MAX_MANAGER_BOOK_SHORTCUTS, setManagerLayoutMode } from './core/settings.js';
 import { resolveManagerLayoutMode, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
 import { DEFAULT_MANAGER_HEADER_TOOLS } from './manager-header-tools.js';
 import { wboIcon } from './icons.js';
@@ -1939,7 +1939,7 @@ function openSettingsModal() {
                     }
                     const nextPinned = !wasPinned;
                     cur.managerBookShortcuts = list;
-                    cur.managerBookShortcut = list[0] || '';
+                    cur.managerBookShortcut = list.find((id) => Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)) || '';
                     btn.classList.toggle('is-pinned', nextPinned);
                     btn.setAttribute('aria-pressed', nextPinned ? 'true' : 'false');
                     const lbl = btn.querySelector('span');

@@ -39,7 +39,7 @@ test('R22-36 staged v1/classic fallback is distinct from user-chosen classic; re
 
 test('normalizer uses a single release gate, preserves other settings and accepts both enum values', () => {
     const expected = DEFAULT_SETTINGS;
-    assert.deepEqual(layout(expected), { version: 3, managerLayoutMode: 'classic',
+    assert.deepEqual(layout(expected), { version: 4, managerLayoutMode: 'flat',
         managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'default' });
     const raw = { version: 1, groups: [{ id: 'group', name: 'Fixture', collapsed: true }], assignments: { Fixture: 'group' }, uiStyle: 'classic', mainPanelGlass: true };
     const cfg = normalizeSettings(raw);
@@ -56,9 +56,24 @@ test('normalizer uses a single release gate, preserves other settings and accept
     assert.equal(resolveManagerLayoutMode({ managerLayoutMode: 'invalid' }), expected.managerLayoutMode);
 });
 
-test('v3 defaults only missing, invalid and staged v1 layouts, preserving ambiguous v2 choices', () => {
-    for (const raw of [null, {}, { version: 2 }, { version: 3, managerLayoutMode: 'bad', managerLayoutModeOrigin: 'explicit' },
-        migrateManagerLayout({}, stage)]) {
+test('v3->v4 defaults missing, invalid, staged v1 and trusted v3 defaults, preserving explicit/ambiguous choices', () => {
+    const v3Release = { version: 3, managerLayoutMode: 'classic' };
+    // Preserve v1->v2->v3 historical migration invariants
+    assert.deepEqual(migrateManagerLayout(migrateManagerLayout({}, stage), v3Release), {
+        version: 3, managerLayoutMode: 'classic', managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'default',
+    });
+    assert.deepEqual(migrateManagerLayout({ version: 2, managerLayoutMode: 'flat', managerLayoutModeOrigin: 'default' }, v3Release), {
+        version: 3, managerLayoutMode: 'flat', managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'preserved',
+    });
+
+    for (const raw of [
+        null,
+        {},
+        { version: 2 },
+        { version: 3, managerLayoutMode: 'classic', managerLayoutModeOrigin: 'default' },
+        { version: 3, managerLayoutMode: 'bad', managerLayoutModeOrigin: 'explicit' },
+        migrateManagerLayout({}, stage),
+    ]) {
         assert.deepEqual(layout(normalizeSettings(raw)), layout(DEFAULT_SETTINGS));
     }
     for (const mode of ['flat', 'classic']) {
@@ -67,10 +82,11 @@ test('v3 defaults only missing, invalid and staged v1 layouts, preserving ambigu
             { version: 2, managerLayoutMode: mode, managerLayoutModePendingDefault: true },
             { version: 2, managerLayoutMode: mode, managerLayoutModeOrigin: 'default' },
             { version: 3, managerLayoutMode: mode },
+            { version: 3, managerLayoutMode: mode, managerLayoutModeOrigin: 'preserved' },
             { version: 3, managerLayoutMode: mode, managerLayoutModeOrigin: 'invalid' },
         ]) {
             const cfg = normalizeSettings(Object.freeze(raw));
-            assert.deepEqual(layout(cfg), { version: 3, managerLayoutMode: mode,
+            assert.deepEqual(layout(cfg), { version: 4, managerLayoutMode: mode,
                 managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'preserved' });
             assert.deepEqual(layout(normalizeSettings(normalizeSettings(cfg))), layout(cfg));
             assert.equal(setManagerLayoutMode(cfg, mode), true);
@@ -81,7 +97,7 @@ test('v3 defaults only missing, invalid and staged v1 layouts, preserving ambigu
     }
     const legacyFlat = migrateManagerLayout(migrateManagerLayout({}, stage), release);
     assert.equal(normalizeSettings(legacyFlat).managerLayoutMode, 'flat');
-    assert.equal(normalizeSettings({ version: 4, managerLayoutMode: 'flat' }).version, 4);
+    assert.equal(normalizeSettings({ version: 5, managerLayoutMode: 'flat' }).version, 5);
 });
 
 
@@ -141,7 +157,8 @@ for (const mode of ['classic', 'flat']) {
         assert.ok(row && row.closest('.wbo-book-item')?.parentElement === body);
         assert.ok(row.querySelector('.wbo-drag-handle'));
         assert.ok(group.querySelector('.wbo-group-header[data-drag-group-id="g"] .wbo-group-drag-handle'));
-        assert.ok(row.querySelector('[data-action="delete-single-book"]'));
+        assert.equal(row.querySelector('.wbo-book-delete-btn'), null, 'R24-35 delete is not exposed inline by default');
+        assert.equal(row.querySelector('[data-book-shortcut="delete-single-book"]'), null);
         assert.ok(row.querySelector('[data-action="book-more-menu"]'));
         assert.equal(all('.wbo-book-preview').length, 0);
         assert.equal(getManagerScrollHost(q('#wbo-mgr-groups-list')), q('#wbo-mgr-groups-list'));

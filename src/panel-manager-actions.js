@@ -346,11 +346,23 @@ export function createBookActions({
             return;
         }
         const actions = anchorBtn.parentElement;
-        const deleteInMenu = !actions?.querySelector('.wbo-book-delete-btn')?.offsetWidth;
+        const isInlineControlVisible = (button) => {
+            if (!button || button.hidden || button.closest?.('.is-batch-mode')) return false;
+            if (typeof button.offsetWidth === 'number' && button.offsetWidth <= 0) return false;
+            if (typeof getComputedStyle === 'function') {
+                const style = getComputedStyle(button);
+                if (style?.display === 'none' || style?.visibility === 'hidden') return false;
+            }
+            return true;
+        };
+        const hasVisibleInlineShortcut = (actionId) => Array.from(
+            actions?.querySelectorAll(`[data-book-shortcut="${actionId}"]`) || [],
+        ).some(isInlineControlVisible);
+        const deleteInMenu = !hasVisibleInlineShortcut('delete-single-book');
         // WHY: themes and container queries can hide either inline control independently of screen width.
         const globalInMenu = !bookMeta.isInCharGroup && !Array.from(actions?.querySelectorAll(
             '.wbo-global-pill, [data-book-shortcut="toggle-global"]',
-        ) || []).some((button) => button.offsetWidth > 0 && getComputedStyle(button).visibility !== 'hidden');
+        ) || []).some(isInlineControlVisible);
         const globalActive = globalInMenu && getActiveGlobalWorldSet().has(bookMeta.realName);
         const splitEmbeddedOwners = getSplitEmbeddedOwners(bookMeta);
         const hiddenMoreSet = new Set(
@@ -371,7 +383,7 @@ export function createBookActions({
             { id: 'compare-in-stitch', html: `<button type="button" class="wbo-book-more-item" data-more-act="compare-in-stitch"><i class="fa-solid fa-code-compare" aria-hidden="true"></i><span>对比差异</span></button>` },
             { id: 'export-single-book', html: `<button type="button" class="wbo-book-more-item" data-more-act="export-single-book"><i class="fa-solid fa-file-export" aria-hidden="true"></i><span>导出</span></button>` },
         ];
-        const visiblePrimary = primaryItems.filter((item) => !hiddenMoreSet.has(item.id));
+        const visiblePrimary = primaryItems.filter((item) => !hiddenMoreSet.has(item.id) && !hasVisibleInlineShortcut(item.id));
         const showDelete = deleteInMenu && !hiddenMoreSet.has('delete-single-book');
         const finalPrimary = visiblePrimary.length === 0 && !showDelete && primaryItems.length > 0
             ? [primaryItems[0]]

@@ -150,8 +150,24 @@ export const BOOK_MORE_ACTIONS = Object.freeze([
     { id: 'load-into-stitch', label: '载入缝合', icon: 'fa-code-merge', pinnable: true },
     { id: 'compare-in-stitch', label: '对比差异', icon: 'fa-code-compare', pinnable: true },
     { id: 'export-single-book', label: '导出', icon: 'fa-file-export', pinnable: true },
-    { id: 'delete-single-book', label: '删除世界书', icon: 'fa-trash-can', danger: true, pinnable: false },
+    { id: 'delete-single-book', label: '删除世界书', icon: 'fa-trash-can', danger: true, pinnable: true },
 ]);
+
+const BOOK_MORE_ACTION_BY_ID = Object.freeze(
+    Object.fromEntries(BOOK_MORE_ACTIONS.map((item) => [item.id, item])),
+);
+
+export function isBookRowShortcutAction(id) {
+    if (typeof id !== 'string') return false;
+    return Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id) || Boolean(BOOK_MORE_ACTION_BY_ID[id]?.pinnable);
+}
+
+export function getBookRowShortcutMeta(id) {
+    if (typeof id !== 'string') return null;
+    if (Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)) return MANAGER_BOOK_SHORTCUTS[id];
+    const item = BOOK_MORE_ACTION_BY_ID[id];
+    return item?.pinnable ? { label: item.label, icon: item.icon, danger: Boolean(item.danger) } : null;
+}
 
 export const MAX_MANAGER_BOOK_SHORTCUTS = 3;
 
@@ -163,7 +179,7 @@ export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
     native: '原生下拉（不注入分组）',
 });
 
-const MANAGER_LAYOUT_RELEASE_VERSION = 3;
+const MANAGER_LAYOUT_RELEASE_VERSION = 4;
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: MANAGER_LAYOUT_RELEASE_VERSION,
@@ -185,7 +201,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'system',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
-    managerLayoutMode: 'classic',
+    managerLayoutMode: 'flat',
     managerLayoutModeOrigin: 'default',
     managerLayoutModePendingDefault: false,
     managerBookShortcut: '',
@@ -466,7 +482,7 @@ export function normalizeSettings(raw) {
     }
     if (Array.isArray(merged.managerBookShortcuts)) {
         merged.managerBookShortcuts = [...new Set(
-            merged.managerBookShortcuts.filter((id) => typeof id === 'string' && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)),
+            merged.managerBookShortcuts.filter((id) => isBookRowShortcutAction(id)),
         )].slice(0, MAX_MANAGER_BOOK_SHORTCUTS);
     } else {
         merged.managerBookShortcuts = merged.managerBookShortcut ? [merged.managerBookShortcut] : [];

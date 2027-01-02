@@ -76,3 +76,30 @@ test('W1-C delayed drag phases cannot sample after a new capture generation', as
     const { readPanelDragDiagnostics } = await import('../src/core/panel-drag-diagnostics.js');
     assert.deepEqual(readPanelDragDiagnostics(), []);
 });
+
+test('R24-33 removes pure heightTrail diagnostic writes/output without touching business height logic or runtime-state', async (t) => {
+    const { readFileSync } = await import('node:fs');
+    const { installMockNativeFilterDom } = await import('./core-prelude.mjs');
+    const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+    const pickerHeight = read('src/native-filter/picker-height.js');
+    const foreignGrouper = read('src/native-filter/foreign-grouper.js');
+    const diagReport = read('src/native-filter/diag-report.js');
+
+    assert.doesNotMatch(pickerHeight, /heightTrail/);
+    assert.doesNotMatch(foreignGrouper, /heightTrail/);
+    assert.doesNotMatch(diagReport, /heightTrail|高度轨迹/);
+
+    // Business cap/height computation and retry remain intact.
+    assert.match(pickerHeight, /function applyDropdownHeight\(/);
+    assert.match(pickerHeight, /el\.style\.setProperty\('max-height', next, 'important'\)/);
+    assert.match(foreignGrouper, /state\.cap = \{ \.\.\.height, view, rowH, N, px: target, pxEffective/);
+
+    // Diagnostic report dev JSON omits heightTrail at top level and under dropdownLimit.
+    const dom = installMockNativeFilterDom();
+    t.after(() => dom.restore());
+    await import('../src/native-filter.js');
+    const { buildDiagnosticReport } = await import('../src/native-filter/diag-report.js');
+    const report = JSON.parse(buildDiagnosticReport('dev'));
+    assert.equal(Object.hasOwn(report, 'heightTrail'), false);
+    assert.equal(Object.hasOwn(report.dropdownLimit || {}, 'heightTrail'), false);
+});

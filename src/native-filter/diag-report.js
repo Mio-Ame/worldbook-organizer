@@ -152,14 +152,6 @@ export function buildDiagnosticReport(mode = 'env') {
     const actions = _diag.actions.map((a) => a.label);
     const errors = _diag.errors.map((t) => sanitizeDiagText(t));
     if (mode === 'dev') {
-        const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : []).slice(-6).map((entry) => ({
-            action: String(entry?.action || 'open'),
-            view: String(entry?.view || ''),
-            inst: String(entry?.inst || ''),
-            pill: String(entry?.pill || ''),
-            target: Math.round(Number(entry?.target) || 0),
-            actual: Math.round(Number(entry?.actual) || 0),
-        }));
         const liveGeometry = collectRowGeometry();
         // W5/V6：导出时若有打开的电脑下拉，现场再采一次（快照优先，但快照为空时不许输出 0 对象）。
         try {
@@ -192,7 +184,6 @@ export function buildDiagnosticReport(mode = 'env') {
                 actual: Math.round(Number(limit.actual ?? _diag.dropdownLimitCap?.pxEffective) || 0),
                 rowsVisible: Math.round(Number(limit.rowsVisible ?? _diag.dropdownLimitCap?.rowsVisible) || 0),
                 blankRows: 0,
-                heightTrail: trail,
                 rowGeometry: desktopGeometry,
                 listH: _diag.dropdownLimitCap?.listH || 0,
                 scrollH: _diag.dropdownLimitCap?.contentH || 0,
@@ -221,7 +212,6 @@ export function buildDiagnosticReport(mode = 'env') {
                 // ①：这三个键在电脑侧必须永远可读（null = 未执行，视为失败）。
                 rowsVisible: Math.round(Number(limit.rowsVisible ?? desktopLimitFallback?.rowsVisible) || 0),
                 blankRows: 0,
-                heightTrail: trail,
                 cap: capOut,
             },
             // ③：已收藏采数（null 只允许 "块不存在 + reason:'absent'"）。
@@ -243,7 +233,6 @@ export function buildDiagnosticReport(mode = 'env') {
                 dropdownCollapsedSingle: pickSavedFoldKeys(settings.dropdownCollapsedSingle, _foldUserKeys.single),
             },
             rowGeometrySource: 'open-snapshot',
-            heightTrail: trail,
             rowGeometry: { picker: liveGeometry.picker || {}, desktop: desktopGeometry },
             dropdownLog: _dropdownOpenLog,
             pickerBox: collectPickerBoxStats(),
@@ -597,10 +586,6 @@ export function buildDiagnosticReport(mode = 'env') {
             {
                 const ep = _diag.editorPill;
                 if (ep) lines.push(`下拉记忆 saved=${ep.saved} settings=${ep.fromSettings ? 1 : 0} chosen=${ep.chosen} why=${ep.why} optgroups=${ep.optgroups} sections=${ep.sections}`);
-            }
-            {
-                const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [];
-                lines.push(`高度轨迹 ${trail.length ? trail.map((t) => ` ${t.action}:${t.view}:${t.target}->${t.actual}${t.gatedBy ? `(${t.gatedBy})` : ''}`).join(' | ') : '未记录'}`);
             }
             {
                 const fav = _diag.favorites;

@@ -182,9 +182,10 @@ export function migrateManagerLayout(source, { version: targetVersion, managerLa
     const explicit = valid && !stagedDefault;
     if (targetVersion >= 3) {
         // WHY: v2 stored flat even without a click. Its origin cannot be inferred from the value.
+        // Trusted v3+ 'default' records advance to the target release default; explicit/preserved/unknown origins keep valid modes.
         const origin = previousVersion >= 3 && Object.hasOwn(source, 'managerLayoutModeOrigin')
             ? source.managerLayoutModeOrigin : undefined;
-        const useDefault = !explicit || (origin === 'default' && mode === defaultMode);
+        const useDefault = !explicit || (origin === 'default' && (previousVersion <= targetVersion || mode === defaultMode));
         return {
             version,
             managerLayoutMode: useDefault ? defaultMode : mode,

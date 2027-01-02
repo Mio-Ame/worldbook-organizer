@@ -7,7 +7,7 @@ import { createOutsideClickGuard } from './interaction-primitives.js';
 import { ACTIVE_GLOBALS_LABEL, groupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
 import { isLowMemMobile } from './core/env.js';
-import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { getBookRowShortcutMeta, isBookRowShortcutAction, MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
 import { _callbacks, _previewCache, applyThemeClass, esc, MANAGER_OVERLAY_ID, openConfirmDialog } from './panel-window.js';
 import {
     getActiveGlobalWorldSet,
@@ -246,17 +246,22 @@ export function createManagerList(panel, {
 
         const batchChecked = _batchSelected.has(book.realName);
         const shortcutList = Array.isArray(shortcutAction)
-            ? shortcutAction.filter((id) => Object.hasOwn(MANAGER_BOOK_SHORTCUTS, id)).slice(0, 3)
-            : (shortcutAction && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, shortcutAction) ? [shortcutAction] : []);
+            ? shortcutAction.filter((id) => isBookRowShortcutAction(id)).slice(0, 3)
+            : (shortcutAction && isBookRowShortcutAction(shortcutAction) ? [shortcutAction] : []);
         const globalShortcut = shortcutList.includes('toggle-global');
         const shortcutHtml = shortcutList.map((act) => {
-            const meta = MANAGER_BOOK_SHORTCUTS[act];
+            const meta = getBookRowShortcutMeta(act);
+            if (!meta) return '';
             const isGlob = act === 'toggle-global';
+            const isDanger = Boolean(meta.danger);
             if ((isGlob && book.isInCharGroup) || (act === 'entry-groups' && !isEntryGroupingAvailable())) return '';
             const lbl = isGlob ? (isActive ? '取消全局激活' : '设为全局激活') : meta.label;
             const pressed = isGlob ? ` aria-pressed="${isActive}"` : '';
-            const cls = isGlob ? `wbo-global-pill${isActive ? ' is-on' : ''}` : 'wbo-icon-btn';
-            const content = isGlob ? (isActive ? '已全局' : '全局') : `<i class="fa-solid ${meta.icon}" aria-hidden="true"></i>`;
+            const cls = isGlob
+                ? `wbo-global-pill${isActive ? ' is-on' : ''}`
+                : `wbo-icon-btn${isDanger ? ' wbo-icon-danger' : ''}`;
+            const iconStyle = act === 'delete-single-book' ? 'fa-regular' : 'fa-solid';
+            const content = isGlob ? (isActive ? '已全局' : '全局') : `<i class="${iconStyle} ${meta.icon}" aria-hidden="true"></i>`;
             return `<button type="button" class="${cls} wbo-book-shortcut" data-action="book-shortcut" data-book-shortcut="${act}" title="${esc(lbl)}" aria-label="${esc(lbl)}"${pressed}>${content}</button>`;
         }).join('');
 
@@ -278,9 +283,6 @@ export function createManagerList(panel, {
                 <div class="wbo-book-actions">
                     ${globalShortcut && shortcutHtml ? '' : globalBtnHtml}
                     ${shortcutHtml}
-                    <button type="button" class="wbo-icon-btn wbo-icon-danger wbo-book-delete-btn" data-action="delete-single-book" title="删除世界书" aria-label="删除世界书">
-                        <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-                    </button>
                     <button type="button" class="wbo-icon-btn wbo-book-more-btn" data-action="book-more-menu" title="更多操作" aria-label="更多操作" aria-expanded="false">
                         <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
                     </button>

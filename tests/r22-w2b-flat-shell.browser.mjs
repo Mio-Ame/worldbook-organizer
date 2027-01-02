@@ -236,7 +236,7 @@ test('R22-36 dual-shell Chromium: flat & classic render cleanly across desktop/n
             } });
             openSettingsModal();
         }, raw);
-        const mode = raw.managerLayoutMode || 'classic';
+        const mode = raw.managerLayoutMode || 'flat';
         const active = page.locator('[data-setting-seg="managerLayoutMode"] [aria-pressed="true"]');
         assert.equal(await active.getAttribute('data-setting-seg-val'), mode);
         await active.click();

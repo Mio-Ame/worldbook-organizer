@@ -9,7 +9,7 @@ import { syncChevronIcon, syncIconClass } from './group-chevron-icon.js';
 import { scrollContentToItem } from './content-scroll.js';
 import { isPhoneLike } from './core/env.js';
 import { flushHostScrollGuard } from './scroll-guard.js';
-import { MANAGER_BOOK_SHORTCUTS } from './core/settings.js';
+import { isBookRowShortcutAction } from './core/settings.js';
 import {
     _callbacks,
     _modalWindowCleanupMap,
@@ -1980,7 +1980,7 @@ function openManagerModal() {
                 const action = target.getAttribute('data-book-shortcut');
                 const bookName = target.closest('.wbo-book-row')?.getAttribute('data-book');
                 const meta = bookName ? classification.byName.get(bookName) : null;
-                if (meta && Object.hasOwn(MANAGER_BOOK_SHORTCUTS, action)) await runBookMoreAction(action, meta);
+                if (meta && isBookRowShortcutAction(action)) await runBookMoreAction(action, meta);
                 break;
             }
             case 'open-ai-organize': {

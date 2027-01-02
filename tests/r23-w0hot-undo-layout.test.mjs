@@ -6,20 +6,22 @@ import { MODULE_NAME, setManagerLayoutMode } from '../src/core/settings.js';
 import { getSettings } from '../src/host.js';
 import { dismissUndoBanner, showUndoBanner } from '../src/panel-window.js';
 
-test('host normalizes v3 in place and the first same-value click survives a settings reload', t => {
+test('host normalizes v4 in place and the first same-value click survives a settings reload', t => {
     const before = globalThis.SillyTavern;
     const extensionSettings = {};
     globalThis.SillyTavern = { getContext: () => ({ extensionSettings }) };
     t.after(() => { globalThis.SillyTavern = before; });
     for (const [raw, mode, origin] of [
-        [null, 'classic', 'default'],
+        [null, 'flat', 'default'],
+        [{ version: 3, managerLayoutMode: 'classic', managerLayoutModeOrigin: 'default' }, 'flat', 'default'],
+        [{ version: 3, managerLayoutMode: 'classic', managerLayoutModeOrigin: 'preserved' }, 'classic', 'preserved'],
         [{ version: 2, managerLayoutMode: 'flat' }, 'flat', 'preserved'],
         [{ version: 2, managerLayoutMode: 'classic' }, 'classic', 'preserved'],
     ]) {
         extensionSettings[MODULE_NAME] = raw;
         const cfg = getSettings();
         assert.equal(getSettings(), cfg);
-        assert.equal(cfg.version, 3);
+        assert.equal(cfg.version, 4);
         assert.equal(cfg.managerLayoutMode, mode);
         assert.equal(cfg.managerLayoutModeOrigin, origin);
         assert.equal(setManagerLayoutMode(cfg, mode), true);

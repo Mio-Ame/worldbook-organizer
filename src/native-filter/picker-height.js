@@ -188,16 +188,6 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
                 && !head.closest('li')?.classList.contains('wbo-dd-collapsed')
                 && head.getAttribute('aria-expanded') === null)).length;
         const cap = listEl._wboDesktopFit || _diag.dropdownLimitCap || null;
-        const trail = (Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [])
-            .slice(-6)
-            .map((entry) => ({
-                action: String(entry?.action || 'open'),
-                view: String(entry?.view || ''),
-                inst: String(entry?.inst || ''),
-                pill: String(entry?.pill || ''),
-                target: Math.round(Number(entry?.target) || 0),
-                actual: Math.round(Number(entry?.actual) || 0),
-            }));
         const resolvedN = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         // 诊断的 cap 必须是"当下就能核对的数字"：fit 记录缺失时才回退现场测量，避免 200+ 行全量 getClientRects。
         let capBase;
@@ -281,7 +271,6 @@ function recordDesktopDropdownDiagnostics(path = _diag.lastRenderPath || 'select
             actual: listEl.clientHeight,
             rowsVisible: capBase.rowsVisible,
             blankRows: capBase.blankRows,
-            heightTrail: trail,
             rowGeometry: desktopGeometry,
             cap: capBase,
             at: Date.now(),
@@ -584,16 +573,8 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
  */
 function applyDropdownHeight(el, { target, variable = '', property = 'max-height', clear = false, exact = false, action = 'open', view = '', gatedBy = '', record = true, onApplied = null, inst = '', pill = '' } = {}) {
     if (!(el instanceof HTMLElement)) return { target: 0, actual: 0, reapplied: false };
-    const noteTrail = (actual) => {
-        try {
-            const trail = Array.isArray(_diag.heightTrail) ? _diag.heightTrail : [];
-            trail.push({ at: Date.now(), action, view, inst, pill, gatedBy, target: Math.round(Number(target) || 0), actual });
-            _diag.heightTrail = trail.slice(-6);
-        } catch { /* ignore */ }
-    };
     if (clear) {
         el.style.setProperty('max-height', 'none', 'important');
-        // clear 不是"高度决策"，不读取 clientHeight 也不写进 heightTrail。
         return { target: 0, actual: 0, reapplied: false };
     }
     const px = Math.max(1, Math.round(Number(target) || 0));
@@ -615,7 +596,6 @@ function applyDropdownHeight(el, { target, variable = '', property = 'max-height
         reapplied = true;
     }
     if (typeof onApplied === 'function') onApplied({ target: px, actual, reapplied });
-    if (record) noteTrail(actual);
     return { target: px, actual, reapplied };
 }
 

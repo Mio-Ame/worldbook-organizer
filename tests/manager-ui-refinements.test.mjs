@@ -92,3 +92,17 @@ test('group manager has a compact title badge and no maximize action', () => {
     assert.doesNotMatch(groupDialog, /data-wbo-fullscreen-btn="group-manager"/);
     assert.match(read('styles/20-manager-lists.css'), /\.wbo-gm-floating-panel \.wbo-ai-footer-single \.wbo-ai-footer-left > \.wbo-btn\s*\{[^}]*width:\s*100% !important/);
 });
+
+test('R24-35 delete row action is opt-in pinnable shortcut routed through confirmAndDeleteWorldbooks with visible-shortcut menu dedup', () => {
+    const listJs = read('src/panel-manager-list.js');
+    const actionsJs = read('src/panel-manager-actions.js');
+    const managerJs = read('src/panel-manager.js');
+    const settingsCore = read('src/core/settings.js');
+
+    assert.doesNotMatch(listJs, /class="[^"]*wbo-book-delete-btn/);
+    assert.match(settingsCore, /id:\s*'delete-single-book',[^}]+danger:\s*true,\s*pinnable:\s*true/);
+    assert.match(actionsJs, /case 'delete-single-book': await confirmAndDeleteWorldbooks\(\[book\.realName\]\); break;/);
+    assert.doesNotMatch(actionsJs, /querySelector\('\.wbo-book-delete-btn'\)/);
+    assert.match(actionsJs, /hasVisibleInlineShortcut\('delete-single-book'\)/);
+    assert.match(managerJs, /if \(meta && isBookRowShortcutAction\(action\)\) await runBookMoreAction\(action, meta\);/);
+});
