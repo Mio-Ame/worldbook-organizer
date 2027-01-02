@@ -89,7 +89,8 @@ test('audit P1-9/P1-10/P0-1: theme scopes, bump script and AI display guards doc
     const settings = read('src/panel-settings.js');
     assert.match(settings, /<select class="wbo-select" data-setting-select="enhancedScriptMode">/);
     const css = read('styles/90-stitch-dedup.css');
-    assert.match(css, /\.wbo-acc-fav-popover \.wbo-stitch-fav-picker/);
+    assert.match(css, /\.wbo-acc-fav-popover\.wbo-stitch-fav-picker \.wbo-stitch-fav-picker-groups \.wbo-stitch-status-pill\.is-active/);
+    assert.doesNotMatch(css, /\.wbo-acc-fav-popover \.wbo-stitch-fav-picker/);
     const window = read('src/panel-window.js');
     assert.match(window, /if \(el\.matches\('\.wbo-mp-popover, \.wbo-qhub-popover'\)\) return;/);
     const bump = read('bump.mjs');

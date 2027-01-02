@@ -1254,6 +1254,11 @@
     transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
+.wbo-palette-chip > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .wbo-palette-chip:hover {
     border-color: var(--wbo-border-strong) !important;
     background: var(--wbo-surface-hover) !important;

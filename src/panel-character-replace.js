@@ -53,7 +53,7 @@ function openReplacementComparison(nativeDialog, avatar, signal, preview) {
     });
     let closing = false;
     const { overlay, modal } = createSubModal('角色替换前对比', `
-        <div class="wbo-replace-segment-tabs" data-wbo-replace-segments role="tablist" aria-label="新旧角色卡差异">
+        <div class="wbo-replace-segment-tabs wbo-seg-track" data-wbo-replace-segments role="tablist" aria-label="新旧角色卡差异">
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="worldbook" role="tab" aria-selected="true">世界书</button>
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="greetings" role="tab" aria-selected="false">开场白</button>
             <button type="button" class="wbo-replace-segment-tab" data-replace-section-tab="settings" role="tab" aria-selected="false">设定与扩展</button>

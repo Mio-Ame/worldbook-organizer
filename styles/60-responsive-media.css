@@ -1410,3 +1410,47 @@
 [data-wbo-dropdown-mode="external"] .wbo-dd-group-backbar {
     display: none !important;
 }
+
+
+/* R23 W3b-2: narrow tools and full-screen editor use the available content box. */
+.wbo-modal .wbo-acc-save-status:empty {
+    display: none;
+}
+.wbo-modal .wbo-acc-footer-tools {
+    display: inline-flex;
+    flex: 1 1 auto;
+    align-items: center;
+    flex-wrap: nowrap;
+    min-width: 0;
+    gap: 5px;
+}
+.wbo-modal .wbo-acc-footer-tools > .wbo-btn {
+    min-width: 0;
+    white-space: nowrap;
+    flex: 0 1 auto;
+}
+.wbo-modal .wbo-acc-save-status:not(:empty) {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+@media (max-width: 767px), (pointer: coarse) {
+    .wbo-modal.wbo-fullscreen-editor-modal .wbo-modal-footer.wbo-fse-footer {
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+        justify-content: flex-end;
+    }
+    .wbo-modal.wbo-fullscreen-editor-modal .wbo-modal-footer.wbo-fse-footer > .wbo-btn[data-editor-back] {
+        flex: 0 0 auto;
+        width: auto !important;
+        min-width: 64px !important;
+    }
+    .wbo-modal.wbo-fullscreen-editor-modal .wbo-modal-footer.wbo-fse-footer > .wbo-btn:is([data-editor-save], [data-fse-apply]) {
+        flex: 0 1 auto;
+        width: auto !important;
+        min-width: min(120px, 30vw) !important;
+        white-space: nowrap;
+    }
+}

@@ -274,7 +274,7 @@ export function openTokenInspectorModal(opts = {}) {
     const bodyHtml = `
         <div class="wbo-pinned-top wbo-tok-top">
             <div class="wbo-tok-mode-row">
-                <div class="wbo-tok-tabs" role="tablist" aria-label="Token 统计视图">
+                <div class="wbo-tok-tabs wbo-seg-track" role="tablist" aria-label="Token 统计视图">
                     <button type="button" class="wbo-tok-tab is-active" role="tab" aria-selected="true" data-tok-mode="preview">当前生效预览</button>
                     <button type="button" class="wbo-tok-tab" role="tab" aria-selected="false" data-tok-mode="last-hit">上轮实际命中</button>
                 </div>

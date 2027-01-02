@@ -49,14 +49,18 @@ function countCssSelectors(css) {
  * Baseline ref: origin/dev @ d420ae7dd632f1d8badfd5023c1b961507f4d47a (LF git blobs).
  * Whole-repo non-protected !important: 5505 -> 5279 (-226).
  * Non-protected :has(: raw 31 -> 31, stripped 29 -> 29 (non-increasing).
+ * R23 W3b-2 approved byte-only increments for favorite sheet / split sizing:
+ * 90 +186, 93 +101 against the W1-D after caps. 93 exceeds its historical
+ * pre-wave byte count by 90 solely for the authorized layout; preserve its
+ * explicit new cap and every selector/important/has ceiling and net reduction.
  */
 export const R23_W1D_METRICS_TABLE = Object.freeze([
-    Object.freeze({ file: 'styles/90-stitch-dedup.css',        before: { bytes: 178348, selectors: 982, important: 1208, hasRaw: 0, hasStripped: 0 }, after: { bytes: 171434, selectors: 949, important: 1023, hasRaw: 0, hasStripped: 0 } }),
+    Object.freeze({ file: 'styles/90-stitch-dedup.css',        before: { bytes: 178348, selectors: 982, important: 1208, hasRaw: 0, hasStripped: 0 }, after: { bytes: 171620, selectors: 949, important: 1023, hasRaw: 0, hasStripped: 0 } }),
     Object.freeze({ file: 'styles/90b-dedup-workbench.css',    before: { bytes:  13635, selectors:  86, important:   34, hasRaw: 0, hasStripped: 0 }, after: { bytes:  13112, selectors:  84, important:   26, hasRaw: 0, hasStripped: 0 } }),
     Object.freeze({ file: 'styles/90c-stitch-ai.css',          before: { bytes:  20792, selectors: 130, important:   70, hasRaw: 0, hasStripped: 0 }, after: { bytes:  20326, selectors: 126, important:   54, hasRaw: 0, hasStripped: 0 } }),
     Object.freeze({ file: 'styles/91-workbench-contrast.css',  before: { bytes:   9320, selectors:  42, important:   12, hasRaw: 0, hasStripped: 0 }, after: { bytes:   9320, selectors:  42, important:   12, hasRaw: 0, hasStripped: 0 } }),
     Object.freeze({ file: 'styles/92-dedup-layout.css',        before: { bytes:   4990, selectors:  32, important:   10, hasRaw: 0, hasStripped: 0 }, after: { bytes:   4780, selectors:  29, important:    9, hasRaw: 0, hasStripped: 0 } }),
-    Object.freeze({ file: 'styles/93-compare-editor.css',      before: { bytes:   8248, selectors:  44, important:   55, hasRaw: 4, hasStripped: 4 }, after: { bytes:   8237, selectors:  44, important:   54, hasRaw: 4, hasStripped: 4 } }),
+    Object.freeze({ file: 'styles/93-compare-editor.css',      before: { bytes:   8248, selectors:  44, important:   55, hasRaw: 4, hasStripped: 4 }, after: { bytes:   8338, selectors:  44, important:   54, hasRaw: 4, hasStripped: 4 } }),
     Object.freeze({ file: 'styles/94-entry-differences.css',   before: { bytes:   2850, selectors:  19, important:    0, hasRaw: 0, hasStripped: 0 }, after: { bytes:   2850, selectors:  19, important:    0, hasRaw: 0, hasStripped: 0 } }),
     Object.freeze({ file: 'styles/81-character-replace.css',   before: { bytes:  63504, selectors: 468, important:  107, hasRaw: 3, hasStripped: 3 }, after: { bytes:  59460, selectors: 419, important:  105, hasRaw: 3, hasStripped: 3 } }),
     Object.freeze({ file: 'styles/82-entry-search-modal.css',  before: { bytes:  14493, selectors: 100, important:   78, hasRaw: 0, hasStripped: 0 }, after: { bytes:  14394, selectors: 100, important:   69, hasRaw: 0, hasStripped: 0 } }),
@@ -80,7 +84,8 @@ test('R23 W1-D: quantitative before/after metrics for all 11 on-demand CSS sheet
         const has = countCssHasOccurrences(raw);
 
         assert.ok(bytes <= row.after.bytes, `${row.file} bytes ${bytes} exceeded W1-D ceiling ${row.after.bytes}`);
-        assert.ok(bytes <= row.before.bytes, `${row.file} bytes ${bytes} regressed above baseline ${row.before.bytes}`);
+        const baselineByteAllowance = row.file === 'styles/93-compare-editor.css' ? 90 : 0;
+        assert.ok(bytes <= row.before.bytes + baselineByteAllowance, `${row.file} bytes ${bytes} regressed above approved baseline ${row.before.bytes + baselineByteAllowance}`);
         assert.ok(selectors <= row.after.selectors, `${row.file} selectors ${selectors} exceeded W1-D ceiling ${row.after.selectors}`);
         assert.ok(important <= row.after.important, `${row.file} !important ${important} exceeded W1-D ceiling ${row.after.important}`);
         assert.ok(has.raw <= row.before.hasRaw, `${row.file} :has( raw ${has.raw} regressed above ${row.before.hasRaw}`);
@@ -97,7 +102,7 @@ test('R23 W1-D: quantitative before/after metrics for all 11 on-demand CSS sheet
     }
 
     assert.equal(totalBeforeBytes, 349129);
-    assert.ok(totalAfterBytes <= 336671 && totalAfterBytes < totalBeforeBytes, `Expected total bytes <= 336671, got ${totalAfterBytes}`);
+    assert.ok(totalAfterBytes <= 336958 && totalAfterBytes < totalBeforeBytes, `Expected total bytes <= 336958, got ${totalAfterBytes}`);
     assert.equal(totalBeforeSel, 2179);
     assert.ok(totalAfterSel <= 2086 && totalAfterSel < totalBeforeSel, `Expected total selectors <= 2086, got ${totalAfterSel}`);
     assert.equal(totalBeforeImp, 1620);

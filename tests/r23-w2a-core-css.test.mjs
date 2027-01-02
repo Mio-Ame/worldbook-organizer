@@ -66,13 +66,15 @@ function measureCss(rel) {
  * R23 W3b-1 approved byte-only deltas vs W2a-D caps: 10 +238, 20 +335,
  * 40 +940, 50 +254 (native color orb/badge, resized footer, flat entry guide,
  * short segment labels). Preserve all selector/important/has caps and the net
- * reduction vs the W2a-D input baseline. Future changes must remain <= these caps.
+ * reduction vs the W2a-D input baseline. W3b-2 approved only 10 +1807 and
+ * 50 +109 bytes for explicit font, picker contrast/typography, and capsule
+ * layout. Future changes must remain <= these caps.
  */
 const W2A_D_METRICS = [
     {
         file: 'styles/10-base-window.css',
         before: { bytes: 221239, selectors: 1493, important: 1294, hasRaw: 3, hasStripped: 2 },
-        afterMax: { bytes: 215849, selectors: 1456, important: 1211, hasRaw: 3, hasStripped: 2 },
+        afterMax: { bytes: 217656, selectors: 1456, important: 1211, hasRaw: 3, hasStripped: 2 },
     },
     {
         file: 'styles/20-manager-lists.css',
@@ -87,7 +89,7 @@ const W2A_D_METRICS = [
     {
         file: 'styles/50-entry-browser.css',
         before: { bytes: 59974, selectors: 393, important: 389, hasRaw: 5, hasStripped: 5 },
-        afterMax: { bytes: 59667, selectors: 391, important: 343, hasRaw: 5, hasStripped: 5 },
+        afterMax: { bytes: 59776, selectors: 391, important: 343, hasRaw: 5, hasStripped: 5 },
     },
     {
         file: 'styles/70-accordion-editor.css',
@@ -127,7 +129,7 @@ test('R23 W2a-D: 6 first-frame stylesheets satisfy quantified bytes/selectors/!i
     }
 
     assert.equal(beforeBytes, 451763);
-    assert.ok(afterBytes <= 445033 && afterBytes < beforeBytes, `Expected 6-sheet bytes <= 445033, got ${afterBytes}`);
+    assert.ok(afterBytes <= 446949 && afterBytes < beforeBytes, `Expected 6-sheet bytes <= 446949, got ${afterBytes}`);
     assert.equal(beforeSel, 3041);
     assert.ok(afterSel <= 2976 && afterSel < beforeSel, `Expected 6-sheet selectors <= 2976, got ${afterSel}`);
     assert.equal(beforeImp, 2654);

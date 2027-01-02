@@ -558,6 +558,7 @@ export function openWorldbookStitchModal({
             return false;
         }
         disposed = true;
+        disposePaneKindTracks();
         try {
             const form = captureNewEntryForm();
             if (form) session.newEntryForm = form;
@@ -658,6 +659,10 @@ export function openWorldbookStitchModal({
     }
 
     const root = modal.querySelector('[data-stitch-root]');
+    function disposePaneKindTracks() {
+        root?.querySelectorAll('.wbo-stitch-head-row1 .wbo-stitch-kind-seg.wbo-seg-track').forEach(track => track._wboSlidingApi?.destroy());
+    }
+
     let disposeStitchFoldTrace = attachFoldGestureTrace(root, {
         panel: 'stitch',
         matchTarget: (t) => {
@@ -1847,6 +1852,7 @@ function closeFavPickerDom() {
         pickerEl?.querySelectorAll('[data-fav-picker-group]').forEach((pill) => {
             const active = String(pill.getAttribute('data-fav-picker-group') || '') === String(nextGid ?? '');
             pill.classList.toggle('is-active', active);
+            pill.setAttribute('aria-pressed', String(active));
             const label = pill.querySelector('span:last-child')?.textContent || '';
             pill.innerHTML = `${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span>`;
         });
@@ -6187,7 +6193,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             <section class="wbo-stitch-pane" data-stitch-pane="${side}">
                 <div class="wbo-stitch-pane-head" data-wbo-drag-handle>
                     <div class="wbo-stitch-head-row1">
-                        <div class="wbo-stitch-kind-seg" role="group" aria-label="数据类型">
+                        <div class="wbo-stitch-kind-seg wbo-seg-track" role="group" aria-label="数据类型">
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'worldbook' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="worldbook">世界书</button>
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'preset' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="preset">预设</button>
                             <button type="button" class="wbo-stitch-seg-btn${browseKind === 'favorites' ? ' is-active' : ''}" data-kind-switch="${side}" data-kind="favorites">收藏库</button>
@@ -6238,9 +6244,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             ? `选择目标分组或新建分组，将所选 ${batchCount} 条收藏移入`
             : (batchCount > 1
                 ? `已将 ${batchCount} 条加入收藏，点选分组即可批量归类`
-                : '已加入条目收藏库（跨世界书复用）。不选分组则保存在「未分组」。');
+                : '已收藏，点选分组即可归类。');
         const renderPickerGroupPill = (gid, label, active) => `
-            <button type="button" class="wbo-stitch-status-pill${active ? ' is-active' : ''}" data-fav-picker-group="${esc(gid)}">${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span></button>
+            <button type="button" class="wbo-stitch-status-pill${active ? ' is-active' : ''}" data-fav-picker-group="${esc(gid)}" aria-pressed="${active}">${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)}</span></button>
         `;
         // 三段 Flex：固定头 / 独立限高滚动分组区 / 固定底（新建 + 移出收藏库）
         return `
@@ -6557,7 +6563,13 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         });
     }
 
-    const openFullscreenBodyEditor = (panel, side, uidKey) => {
+    const openFullscreenBodyEditor = async (panel, side, uidKey) => {
+        // Compare styles are lazy; the split editor shares their sizing even before Compare was opened.
+        if (!workbenchStylesReady('compare') && !await loadWorkbenchStyles('compare')) {
+            showToast('error', '对比编辑器样式加载失败，请重试。');
+            return;
+        }
+        if (disposed || !panel.isConnected) return;
         // WHY: Switching the underlying pane may release the editor's clean baseline.
         const bases = new Map(['left', 'right'].map(s => {
             const kind = state[s + 'Kind'], name = state[s + 'Target'];
@@ -9274,6 +9286,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         if (state.inlineDiff) {
             // WHY: A late pane or preset-list read must not recreate a live compare editor.
             if (activeInlineDiffView) return;
+            disposePaneKindTracks();
             root.innerHTML = `<div class="wbo-diffview-root wbo-stitch-inline-diff-root" data-diffview-root></div>`;
             const diffRoot = root.querySelector('[data-diffview-root]');
             activeInlineDiffView = state.inlineDiff.mount(diffRoot, {
@@ -9299,6 +9312,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         }
 
         const worldList = allWorldNames();
+        disposePaneKindTracks();
         root.innerHTML = `
             <div class="wbo-stitch-win-chrome" data-wbo-drag-handle>
                 <div class="wbo-stitch-chrome-left">
@@ -9338,6 +9352,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         }
         // WHY: the head must be folded before the toolbox portal is measured/positioned.
         syncPaneCompactHeads();
+        root.querySelectorAll('.wbo-stitch-head-row1').forEach(row => syncSegmentedTracks(row));
         ensurePaneResizeObserver();
         mountActiveBodyPortals();
         positionFavPicker();

@@ -607,11 +607,11 @@ export function mountEntryAccordion(
                         <button type="button" class="wbo-btn" data-acc-stitch title="打开缝合工作台并定位到此条目">
                             ${wboIcon('code-compare', 12)} 缝合
                         </button>
-                        <span class="wbo-acc-save-status" data-acc-status></span>
                         <button type="button" class="wbo-btn wbo-acc-del-entry-btn" data-acc-delete title="永久删除此条目">
-                            ${wboIcon('trash-2', 12)} 删除条目
+                            ${wboIcon('trash-2', 12)} 删除
                         </button>
                     </div>
+                    <span class="wbo-acc-save-status" data-acc-status role="status"></span>
                     <span class="wbo-btn-pair wbo-acc-footer-primary" hidden>
                         <button type="button" class="wbo-btn" data-acc-save hidden>保存</button>
                     </span>
@@ -953,7 +953,7 @@ export function mountEntryAccordion(
                 title: (commentInput?.value || entry.comment || '全屏编辑').trim() || '全屏编辑',
                 value: contentArea?.value ?? '',
                 mono: Boolean(contentArea?.classList.contains('is-mono')),
-                applyText: '仅应用',
+                applyText: '应用到草稿',
                 entryMeta: {
                     comment: commentInput?.value ?? '',
                     enabled: Boolean(enabledCb?.checked ?? !entry.disable),
@@ -2068,23 +2068,29 @@ export function mountEntryAccordion(
         pop.className = 'wbo-stitch-fav-picker wbo-acc-fav-popover wbo-theme-scope';
         pop.setAttribute('data-acc-fav-picker', '1');
         applyThemeClass(pop);
-        let curGroupId = '';
+        let curGroupId = String(getSettings().favoriteEntries?.find(f => f.id === favId)?.groupId || '');
 
         const renderPop = () => {
             const settings = getSettings();
             const favGroups = Array.isArray(settings.favoriteEntryGroups) ? settings.favoriteEntryGroups : [];
             const allFavs = Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries : [];
             const countByGid = (gid) => allFavs.filter((f) => String(f.groupId || '') === String(gid || '')).length;
+            const groupPill = (gid, label) => {
+                const active = curGroupId === gid;
+                return `<button type="button" class="wbo-stitch-status-pill${active ? ' is-active' : ''}" data-acc-fav-group="${esc(gid)}" aria-pressed="${active}">${active ? `<span class="wbo-stitch-fav-picker-check" aria-hidden="true">${wboIcon('check', 11, { strokeWidth: 2.4 })}</span>` : ''}<span>${esc(label)} (${countByGid(gid)})</span></button>`;
+            };
             pop.innerHTML = `
+                <span class="wbo-stitch-sheet-handle" aria-hidden="true"></span>
                 <div class="wbo-stitch-fav-picker-head">
                     <span class="wbo-stitch-fav-picker-title">归入分组</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-done>关闭</button>
                 </div>
-                <div class="wbo-stitch-fav-picker-sub">已加入条目收藏库（跨世界书复用）。不选分组则保存在「未分组」。</div>
+                <div class="wbo-stitch-fav-picker-sub">已收藏，点选分组即可归类。</div>
                 <div class="wbo-stitch-fav-picker-groups">
-                    <button type="button" class="wbo-stitch-status-pill${!curGroupId ? ' is-active' : ''}" data-acc-fav-group="">未分组 (${countByGid('')})</button>
-                    ${favGroups.map((g) => `<button type="button" class="wbo-stitch-status-pill${curGroupId === g.id ? ' is-active' : ''}" data-acc-fav-group="${esc(g.id)}">${esc(g.name)} (${countByGid(g.id)})</button>`).join('')}
+                    ${groupPill('', '未分组')}
+                    ${favGroups.map((g) => groupPill(g.id, g.name)).join('')}
                 </div>
+                <div class="wbo-stitch-fav-picker-foot">
                 <div class="wbo-stitch-fav-picker-new">
                     <input type="text" class="wbo-input wbo-stitch-filter-input" data-acc-fav-new-input placeholder="搜索或新建分组..." autocomplete="off" spellcheck="false">
                     <button type="button" class="wbo-stitch-chip-btn is-primary" data-acc-fav-new-submit>新建并加入</button>
@@ -2092,6 +2098,7 @@ export function mountEntryAccordion(
                 <div class="wbo-stitch-fav-picker-lib-row">
                     <span class="wbo-subtle-tip">查看全部收藏并写入其他世界书</span>
                     <button type="button" class="wbo-stitch-chip-btn" data-acc-fav-open-library>打开条目收藏库</button>
+                </div>
                 </div>
             `;
             pop.querySelector('[data-acc-fav-done]')?.addEventListener('click', closeAccFavPopover);
@@ -2156,18 +2163,42 @@ export function mountEntryAccordion(
         renderPop();
         const vw = globalThis.visualViewport?.width || globalThis.innerWidth || document.documentElement?.clientWidth || 1024;
         const popW = Math.min(300, Math.max(220, vw - 16));
+        const mobile = (globalThis.innerWidth || vw) <= 767;
+        const viewport = globalThis.visualViewport;
+        const syncSheetViewport = () => {
+            if (!pop.isConnected) return;
+            if (((globalThis.innerWidth || vw) <= 767) !== mobile) {
+                closeAccFavPopover();
+                return;
+            }
+            if (!mobile) return;
+            const h = viewport?.height || globalThis.innerHeight || 844;
+            const bottom = Math.max(0, (globalThis.innerHeight || h) - h - (viewport?.offsetTop || 0));
+            pop.style.setProperty('--wbo-fav-sheet-viewport', `${Math.round(h)}px`);
+            pop.style.setProperty('--wbo-fav-sheet-bottom', `${Math.round(bottom)}px`);
+        };
         const portalHandle = mountAnchoredPortal({
             id: 'acc-fav-picker',
             portal: pop,
             anchor: anchorBtn,
             width: popW,
+            autoPosition: !mobile,
+            applyFont: true,
+            fontSource: anchorBtn,
             gap: 6,
             align: 'end',
             onDismiss: () => closeAccFavPopover(),
+            onDispose: () => {
+                globalThis.removeEventListener('resize', syncSheetViewport);
+                viewport?.removeEventListener('resize', syncSheetViewport);
+                viewport?.removeEventListener('scroll', syncSheetViewport);
+            },
         });
-        activeFavPopoverCleanup = () => {
-            portalHandle.close();
-        };
+        activeFavPopoverCleanup = () => portalHandle.close();
+        globalThis.addEventListener('resize', syncSheetViewport, { passive: true });
+        viewport?.addEventListener('resize', syncSheetViewport, { passive: true });
+        viewport?.addEventListener('scroll', syncSheetViewport, { passive: true });
+        syncSheetViewport();
     };
 
     const inFlightStars = new Set();
