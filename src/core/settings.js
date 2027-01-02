@@ -269,6 +269,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     aiOrganizeSnippetLen: 50,
     entrySearchHistory: [],
     entrySearchScope: '__nonchar__',
+    scanScopes: {},
     entrySearchInTitle: true,
     entrySearchInContent: true,
     entrySearchIncludeDisabled: true,
@@ -607,6 +608,13 @@ export function normalizeSettings(raw) {
 
     const rawEsScope = String(merged.entrySearchScope ?? '').trim();
     merged.entrySearchScope = rawEsScope || '__nonchar__';
+    const scanScopes = Object.create(null);
+    for (const key of ['search','dedup','cleanup','databaseGrouping','bulkGrouping']) {
+        const scope = merged.scanScopes?.[key];
+        if (!scope || !['all','nonchar','include','exclude'].includes(scope.mode)) continue;
+        scanScopes[key] = { mode:scope.mode, groupIds:[...new Set((Array.isArray(scope.groupIds) ? scope.groupIds : []).filter(id=>typeof id==='string' && id.length<=160 && id.trim()===id && id))].slice(0,128) };
+    }
+    merged.scanScopes = scanScopes;
 
     if (!Array.isArray(merged.localOrganizeCustomRules)) {
         merged.localOrganizeCustomRules = [];

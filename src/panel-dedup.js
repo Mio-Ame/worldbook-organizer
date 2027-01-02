@@ -1,3 +1,4 @@
+import { readScanScope, mountScanScopePicker, resolveLiveScanScope, liveScanClassification } from './core/scan-scope.js';
 /**
  * Independent Duplicate Worldbook Detection modal (`src/panel-dedup.js`).
  * - Standard title/close chrome above independent category tabs.
@@ -301,6 +302,8 @@ export function openWorldbookDedupModal({
         scoreAbort: null,
         progress: { done: 0, total: 0, currentName: '' },
         scanTargetSignature: '',
+        scanScope: readScanScope(getSettings(),'dedup'),
+        scopeClassification: liveScanClassification(),
         threshold: 0.6,
         skipBoundBooks: false,
         result: null,
@@ -400,10 +403,12 @@ export function openWorldbookDedupModal({
     root.addEventListener('change', (event) => onSelectionChange?.(event));
 
     const getScanTargetNames = (skipBoundBooks, names = allWorldNames(), metaMap = null) => {
+        const scoped = resolveLiveScanScope(state.scanScope,names);
+        state.scopeClassification = scoped.classification;
         const sourceMeta = metaMap || buildBookSafetyMetaMap(names);
         return skipBoundBooks
-            ? names.filter((name) => (sourceMeta.get(name)?.boundCount || 0) === 0)
-            : names;
+            ? scoped.names.filter((name) => (sourceMeta.get(name)?.boundCount || 0) === 0)
+            : [...scoped.names];
     };
 
     const storeSessionCache = (fingerprints, targetNames) => {
@@ -605,7 +610,10 @@ async function openPairCompareDiff(bookA, bookB) {
         state.metaMap = metaMap;
         const targets = getScanTargetNames(state.skipBoundBooks, names, metaMap);
         if (targets.length < 2) {
-            showToast('info', '可扫描的世界书少于 2 本');
+            const snapshot=resolveLiveScanScope(state.scanScope,names);
+            state.fingerprints=null; state.result=null; state.selectedDelete.clear(); state.scanTargetSignature='';
+            dedupSessionCache=null; render();
+            showToast('info', snapshot.valid ? '可扫描的世界书少于 2 本' : snapshot.reason);
             return;
         }
 
@@ -1603,6 +1611,7 @@ async function openPairCompareDiff(bookA, bookB) {
 
         root.innerHTML = `
             ${renderDedupToolbar(state, SIMILARITY_THRESHOLDS)}
+            <div data-dedup-scope-picker></div>
             ${state.reusedSession ? '<div class="wbo-dedup-session-note" data-dedup-session-reuse>已复用上次扫描结果 · 可随时重新扫描</div>' : ''}
             ${state.scanning ? `
                 <div class="wbo-dedup-progress-wrap is-active">
@@ -1721,6 +1730,12 @@ async function openPairCompareDiff(bookA, bookB) {
                 }
                 render({ preserveScroll: true });
             });
+        });
+        mountScanScopePicker(root.querySelector('[data-dedup-scope-picker]'),{
+            key:'dedup',scope:state.scanScope,classification:state.scopeClassification,disabled:state.scanning,onChange:next=>{
+                state.scanScope=next; cancelScan(); state.result=null; state.fingerprints=null; state.scoredResults=null;
+                state.selectedDelete.clear(); state.scanTargetSignature=''; dedupSessionCache=null; render();
+            },
         });
         root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
             const next = Boolean(e.target.checked);

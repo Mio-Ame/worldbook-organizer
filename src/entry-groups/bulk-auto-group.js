@@ -53,8 +53,13 @@ function greetingResolver(worldNames, strategy) {
 
 export async function scanWorldbooksForEntryGroups(worldNames, {
     bookConfigs = {}, databaseAutoGroupingEnabled = true, strategy, customRules, onlyUngrouped, signal, onProgress,
-    startIndex = 0, batchSize = Infinity, maxConcurrency,
+    startIndex = 0, batchSize = Infinity, maxConcurrency, scopeSnapshot = null,
 }) {
+    if (scopeSnapshot) {
+        // Lock to the exact selection taken before the first batch. A resumed
+        // cursor must never adopt a broader or re-ordered caller list.
+        worldNames = scopeSnapshot.valid ? [...scopeSnapshot.names] : [];
+    }
     const plans = new Map();
     const failed = [];
     const start = Math.max(0, Math.min(worldNames.length, Math.floor(Number(startIndex) || 0)));

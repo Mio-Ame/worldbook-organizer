@@ -1,3 +1,5 @@
+import { readScanScope, mountScanScopePicker, resolveLiveScanScope } from './core/scan-scope.js';
+import { getSettings } from './host.js';
 import { createPagedList } from './chunked-dom-sync.js';
 /**
  * Lazily loaded maintenance dialog for database residue cleanup.
@@ -611,6 +613,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         <div class="wbo-step-scroll wbo-db-cleanup-body">
             ${runtimeHintHtml}
             <p class="wbo-db-subtitle" data-db-cleanup-intro>默认只删除数据库插件自动生成的条目，角色原有条目与外部导入资料都会保留。</p>
+            <div data-db-cleanup-scope></div>
             <div class="wbo-db-status" data-db-cleanup-progress role="status">准备扫描全部世界书…</div>
             <div class="wbo-db-list" data-db-cleanup-results></div>
             <div class="wbo-card wbo-db-option-card" data-db-cleanup-meta-card>
@@ -687,9 +690,14 @@ export async function openDatabaseCleanupModal(options = {}) {
         }
     };
 
+    let scope=readScanScope(getSettings(),'cleanup');
+    const scopePicker=mountScanScopePicker(modal.querySelector('[data-db-cleanup-scope]'),{key:'cleanup',scope,onChange:next=>{
+        scope=next;results=[];checkedBooks.clear();checkedImported.clear();renderResults();syncActionState();
+        if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
+    }});
     const runScan = async () => {
         if (closed || busy) return;
-        busy = true;
+        busy = true; scopePicker?.setDisabled(true);
         results = [];
         checkedBooks.clear(); checkedImported.clear(); bookPager.reset(); entryPager.reset();
         previewCtrl?.resetCache();
@@ -700,8 +708,10 @@ export async function openDatabaseCleanupModal(options = {}) {
         if (progressEl) progressEl.textContent = '正在扫描全部世界书…';
         syncActionState();
         try {
+            const snapshot=resolveLiveScanScope(scope);
+            if(!snapshot.valid){renderResults();if(progressEl)progressEl.textContent=snapshot.reason;return;}
             const scan = await scanDatabaseCleanupWorldbooks({
-                worldNames: getWorldNames(),
+                worldNames: snapshot.names,
                 signal: scanController.signal,
                 onProgress: ({ done, total, currentName }) => {
                     if (closed || !progressEl) return;
@@ -721,7 +731,7 @@ export async function openDatabaseCleanupModal(options = {}) {
             if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
             scanController = null;
-            busy = false;
+            busy = false; scopePicker?.setDisabled(false);
             if (!closed) syncActionState();
         }
     };
@@ -855,6 +865,7 @@ export async function openDatabaseGroupingModal() {
     const { modal } = createSubModal('归类数据库专用世界书', `
         <div class="wbo-step-scroll wbo-db-grouping-body">
             <p class="wbo-db-subtitle">仅列出整本都由数据库条目组成的世界书；普通设定、Agent 接管条目、已有手动分组或角色主世界书会自动跳过。</p>
+            <div data-db-group-scope></div>
             <div class="wbo-db-status" data-db-group-progress role="status">准备扫描全部世界书…</div>
             <div class="wbo-db-list" data-db-group-results></div>
             <div class="wbo-db-status wbo-db-skipped" data-db-group-skipped></div>
@@ -911,9 +922,14 @@ export async function openDatabaseGroupingModal() {
             rescanBtn.disabled = closed || (busy && !scanController) || Boolean(scanController?.signal.aborted);
         }
     };
+    let scope=readScanScope(getSettings(),'databaseGrouping');
+    const scopePicker=mountScanScopePicker(modal.querySelector('[data-db-group-scope]'),{key:'databaseGrouping',scope,onChange:next=>{
+        scope=next;results=[];groupSelection.clear();renderCandidates();syncActionState();
+        if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
+    }});
     const runScan = async () => {
         if (closed || busy) return;
-        busy = true;
+        busy = true; scopePicker?.setDisabled(true);
         results = [];
         groupSelection.clear(); groupingPager.reset();
         skippedPrimary = [];
@@ -927,8 +943,10 @@ export async function openDatabaseGroupingModal() {
         syncActionState();
         try {
             const liveState = _callbacks?.getState?.() || {};
+            const snapshot=resolveLiveScanScope(scope);
+            if(!snapshot.valid){renderCandidates();if(progressEl)progressEl.textContent=snapshot.reason;return;}
             const scan = await scanDedicatedDatabaseWorldbooks({
-                worldNames: getWorldNames(),
+                worldNames: snapshot.names,
                 signal: scanController.signal,
                 settings: liveState.settings || initialSettings,
                 classification: liveState.classification || initialClassification,
@@ -957,7 +975,7 @@ export async function openDatabaseGroupingModal() {
             if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
             scanController = null;
-            busy = false;
+            busy = false; scopePicker?.setDisabled(false);
             if (!closed) syncActionState();
         }
     };

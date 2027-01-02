@@ -1,3 +1,5 @@
+import { readScanScope, mountScanScopePicker, resolveLiveScanScope, liveScanClassification } from '../core/scan-scope.js';
+import { getSettings as getWboSettings } from '../host.js';
 /** Entry and group menus, confirmations and batch operations. */
 import { wboIcon } from '../icons.js';
 import { closeSubModal, createSubModal, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
@@ -421,13 +423,19 @@ export function createPanelDialogs(panel, {
         if (panel.submodal !== state || state.bulk?.phase === 'scanning') return;
         state.bulk?.controller.abort();
         const previous = state.bulk;
-        const worldNames = continuing && previous?.worldNames ? previous.worldNames : [...new Set(getWorldNames())];
+        const snapshot = continuing && previous?.scopeSnapshot
+            ? previous.scopeSnapshot : resolveLiveScanScope(state.scanScope || readScanScope(getWboSettings(),'bulkGrouping'), getWorldNames());
+        const worldNames = snapshot.names;
+        state.scopeClassification=snapshot.classification || state.scopeClassification;
+        if (!snapshot.valid || !worldNames.length) {
+            state.bulk = null; renderSubmodalHost(); showToast('info', snapshot.reason || '当前范围没有可扫描的世界书。'); return;
+        }
         const bulk = continuing ? previous : {
             phase: 'scanning',
             plans: new Map(),
             strategy: previous?.strategy ?? state.strategy,
             onlyUngrouped: previous?.onlyUngrouped ?? state.onlyUngrouped,
-            worldNames,
+            worldNames, scopeSnapshot: snapshot,
             total: worldNames.length,
             done: 0,
             failed: [],
@@ -443,6 +451,7 @@ export function createPanelDialogs(panel, {
         renderSubmodalHost();
         do {
             const result = await scanWorldbooksForEntryGroups(worldNames, {
+                scopeSnapshot: snapshot,
                 bookConfigs: settings.books,
                 databaseAutoGroupingEnabled: settings.databaseAutoGroupingEnabled,
                 strategy: bulk.strategy,
@@ -1009,6 +1018,7 @@ export function createPanelDialogs(panel, {
                             <span>仅识别未分组条目</span>
                         </label>
                     </div>
+                    <div data-weg-scan-scope></div>
                     <div class="weg-detect-batch-controls">
                         <label for="weg-detect-batch-size">每批扫描 <select class="weg-select" id="weg-detect-batch-size" ${scanning || applying ? 'disabled' : ''}>${[5, 10, 20, 50].map((size) => `<option value="${size}" ${(settings.autoGroupBatchSize ?? 20) === size ? 'selected' : ''}>${size} 本</option>`).join('')}</select></label>
                         <label class="weg-inline-check"><input type="checkbox" id="weg-detect-auto-continue" ${settings.autoGroupAutoContinue !== false ? 'checked' : ''} ${scanning || applying ? 'disabled' : ''}>分批自动继续</label>
@@ -1325,6 +1335,12 @@ export function createPanelDialogs(panel, {
         wireCommonSubmodalClose(host);
         const state = panel.submodal;
         const bulk = state.bulk;
+        state.scanScope ??= readScanScope(getWboSettings(),'bulkGrouping');
+        state.scopeClassification ??= liveScanClassification();
+        mountScanScopePicker(host.querySelector('[data-weg-scan-scope]'),{
+            key:'bulkGrouping',scope:state.scanScope,classification:state.scopeClassification,disabled:bulk?.phase==='scanning'||Boolean(state.applying||bulk?.phase==='applying'),
+            onChange:next=>{state.scanScope=next;if(bulk) {bulk.controller?.abort(); invalidateBulkPreview(bulk,bulk.strategy,bulk.onlyUngrouped);bulk.scopeSnapshot=null;}renderSubmodalHost();},
+        });
         const strategySelect = host.querySelector('#weg-detect-strategy');
         const onlyUngroupedCheck = host.querySelector('#weg-detect-only-ungrouped');
         const applyBtn = host.querySelector('#weg-detect-apply-btn');

@@ -1,3 +1,4 @@
+import { readScanScope, mountScanScopePicker, snapshotScanScope } from './core/scan-scope.js';
 import { createWorldbookListQueue } from './worldbook-picker-list.js';
 import { withOptionalStyles } from './core/runtime-handles.js';
 /** Cross-worldbook entry search and entry browser. */
@@ -33,6 +34,7 @@ import {
 import {
     openCharacterByAvatar,
     fetchWorldInfoUncached,
+    getWorldNames,
     searchWorldbookEntriesStream,
     showToast,
 } from './host.js';
@@ -279,6 +281,10 @@ async function runManagerInlineEntrySearch() {
         const sec = (classification.orderedSections || []).find((s) => s.id === filterId);
         targetBooks = sec?.books ? [...sec.books] : [];
     }
+
+    const liveNames = new Set(getWorldNames());
+    targetBooks = targetBooks.filter(book => liveNames.has(book.realName));
+    if (!targetBooks.length) { cancelManagerInlineEntrySearch(); showToast('info','当前分组没有可扫描的世界书'); return; }
 
     // Save to recent search history
     const prevHist = Array.isArray(settings.entrySearchHistory) ? settings.entrySearchHistory : [];
@@ -586,17 +592,6 @@ function renderEntrySearchModal(initialQuery) {
     if (!_callbacks) return;
     const { settings, classification } = _callbacks.getState();
 
-    const nonCharBooks = [...classification.byName.values()].filter((b) => !b.isInCharGroup);
-    const allBooks = [...classification.byName.values()];
-    const scopeOptions = [
-        { value: '__nonchar__', label: `全部非角色书 (${nonCharBooks.length} 本)` },
-        { value: '__all__', label: `全部世界书含角色书 (${allBooks.length} 本)` },
-        ...(classification.orderedSections || [])
-            .filter((s) => (s.books?.length || 0) > 0)
-            .map((s) => ({ value: s.id, label: `仅「${groupLabel(s.id, s.name)}」 (${s.books.length} 本)` })),
-    ];
-    const validScopeSet = new Set(scopeOptions.map((o) => o.value));
-    const effectiveScope = validScopeSet.has(settings.entrySearchScope) ? settings.entrySearchScope : '__nonchar__';
     const effectiveQuery = initialQuery !== '' ? initialQuery : _lastEntrySearchQuery;
     /** @type {{ cancelled: boolean } | null} */
     let activeSignal = null;
@@ -631,9 +626,7 @@ function renderEntrySearchModal(initialQuery) {
 
                 <div class="wbo-es-controls" id="wbo-es-controls">
                     <div class="wbo-es-controls-row">
-                        <select class="wbo-select wbo-es-scope" id="wbo-es-scope">
-                            ${scopeOptions.map((o) => `<option value="${esc(o.value)}"${o.value === effectiveScope ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
-                        </select>
+                        <div id="wbo-es-scope-picker" class="wbo-es-scope"></div>
                         <button type="button" class="wbo-btn wbo-es-filter-toggle" id="wbo-es-filter-toggle" aria-expanded="false">筛选</button>
                     </div>
                     <div class="wbo-es-checks">
@@ -722,7 +715,8 @@ function renderEntrySearchModal(initialQuery) {
     const historyRow = modal.querySelector('#wbo-es-history-row');
     const controlsWrap = modal.querySelector('#wbo-es-controls');
     const filterToggleBtn = modal.querySelector('#wbo-es-filter-toggle');
-    const scopeSelect = modal.querySelector('#wbo-es-scope');
+    let scope = readScanScope(settings, 'search');
+    mountScanScopePicker(modal.querySelector('#wbo-es-scope-picker'), {key:'search',settings,scope,classification,onChange:next=>{ scope=next; if(activeSignal)activeSignal.cancelled=true; }});
     const inTitleCb = modal.querySelector('#wbo-es-in-title');
     const inContentCb = modal.querySelector('#wbo-es-in-content');
     const incDisabledCb = modal.querySelector('#wbo-es-inc-disabled');
@@ -753,12 +747,6 @@ function renderEntrySearchModal(initialQuery) {
     queryInput?.addEventListener('input', () => {
         if (queryInput instanceof HTMLInputElement) {
             _lastEntrySearchQuery = queryInput.value;
-        }
-    });
-    scopeSelect?.addEventListener('change', () => {
-        if (scopeSelect instanceof HTMLSelectElement) {
-            settings.entrySearchScope = scopeSelect.value || '__nonchar__';
-            void _callbacks?.onMutation({ save: true, uiOnly: true });
         }
     });
     inTitleCb?.addEventListener('change', () => {
@@ -847,14 +835,6 @@ function renderEntrySearchModal(initialQuery) {
         }
     });
 
-    const resolveTargetBooks = () => {
-        const val = scopeSelect instanceof HTMLSelectElement ? scopeSelect.value : '__nonchar__';
-        if (val === '__all__') return allBooks;
-        if (val === '__nonchar__') return nonCharBooks;
-        const sec = (classification.orderedSections || []).find((s) => s.id === val);
-        return sec?.books || nonCharBooks;
-    };
-
     const runSearch = async () => {
         const q = queryInput instanceof HTMLInputElement ? queryInput.value.trim() : '';
         if (!q) {
@@ -876,7 +856,19 @@ function renderEntrySearchModal(initialQuery) {
         activeSignal = signal;
         pushSearchHistory(q);
 
-        const targetBooks = resolveTargetBooks();
+        const live = _callbacks.getState().classification;
+        const snapshot = snapshotScanScope({scope,worldNames:getWorldNames(),classification:live});
+        const targetBooks = snapshot.names.map(name=>live.byName.get(name)).filter(Boolean);
+        if (!snapshot.valid) {
+            activeSignal = null;
+            resultsEl?.replaceChildren();
+            if (summaryEl) { summaryEl.hidden=false; summaryEl.textContent=snapshot.reason; }
+            if (progWrap) progWrap.hidden=true;
+            if (runBtn) runBtn.hidden=false;
+            if (stopBtn) stopBtn.hidden=true;
+            showToast('info', snapshot.reason);
+            return;
+        }
         const bookMetaByName = new Map(targetBooks.map((b) => [b.realName, b]));
         const tokens = splitSpaces ? q.split(/\s+/).filter(Boolean) : [q];
         activeSearchTokens = tokens;
@@ -896,7 +888,7 @@ function renderEntrySearchModal(initialQuery) {
         const PAGE_BOOKS = 20;
         const allCards = [];
         // 懒渲染：只给“当前页”的每一本造 DOM，其余页只留数据。
-        const activeScope = scopeSelect instanceof HTMLSelectElement ? scopeSelect.value : '__nonchar__';
+        const activeScope = scope.mode === 'include' && scope.groupIds.length === 1 ? scope.groupIds[0] : '__all__';
         const buildCard = (item) => renderEntrySearchBookCard({
             document,
             item,
