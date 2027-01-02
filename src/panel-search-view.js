@@ -1,4 +1,5 @@
-import { readScanScope, mountScanScopePicker, snapshotScanScope } from './core/scan-scope.js';
+import { mountScanScopePicker } from './scan-scope-picker.js';
+import { readScanScope, snapshotScanScope } from './core/scan-scope.js';
 import { createWorldbookListQueue } from './worldbook-picker-list.js';
 import { withOptionalStyles } from './core/runtime-handles.js';
 /** Cross-worldbook entry search and entry browser. */
@@ -594,12 +595,13 @@ function renderEntrySearchModal(initialQuery) {
 
     const effectiveQuery = initialQuery !== '' ? initialQuery : _lastEntrySearchQuery;
     /** @type {{ cancelled: boolean } | null} */
-    let activeSignal = null;
+    let activeSignal = null, scopePicker = null;
     const cache = createSearchCache();
     let activeSearchTokens = [];
     let lazyContentSignal = createCancelableSearchSignal();
     const cleanupEntrySearch = () => {
         cache.clear();
+        scopePicker?.dispose();
         if (activeSignal) {
             activeSignal.cancelled = true;
             activeSignal = null;
@@ -716,7 +718,6 @@ function renderEntrySearchModal(initialQuery) {
     const controlsWrap = modal.querySelector('#wbo-es-controls');
     const filterToggleBtn = modal.querySelector('#wbo-es-filter-toggle');
     let scope = readScanScope(settings, 'search');
-    mountScanScopePicker(modal.querySelector('#wbo-es-scope-picker'), {key:'search',settings,scope,classification,onChange:next=>{ scope=next; if(activeSignal)activeSignal.cancelled=true; }});
     const inTitleCb = modal.querySelector('#wbo-es-in-title');
     const inContentCb = modal.querySelector('#wbo-es-in-content');
     const incDisabledCb = modal.querySelector('#wbo-es-inc-disabled');
@@ -742,6 +743,13 @@ function renderEntrySearchModal(initialQuery) {
     const summaryEl = modal.querySelector('#wbo-es-summary');
     const resultsEl = modal.querySelector('#wbo-es-results');
     moveEntrySearchSummaryToTitle(summaryEl, modal);
+    scopePicker = mountScanScopePicker(modal.querySelector('#wbo-es-scope-picker'), {key:'search',settings,scope,classification:()=>_callbacks.getState().classification,onChange:next=>{
+        scope=next; if(activeSignal)activeSignal.cancelled=true; activeSignal=null;
+        lazyContentSignal.cancelled=true; cache.clear(); activeSearchTokens=[];
+        modal.querySelectorAll('.wbo-es-pager').forEach(el=>el.remove()); resultsEl?.replaceChildren();
+        if(summaryEl){summaryEl.hidden=false;summaryEl.textContent='范围已更改，请重新搜索';}
+        if(runBtn)runBtn.hidden=false; if(stopBtn)stopBtn.hidden=true; if(progWrap)progWrap.hidden=true;
+    }});
 
     // Persist search scope & option checkboxes permanently; remember typed query in session
     queryInput?.addEventListener('input', () => {

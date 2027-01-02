@@ -1,4 +1,5 @@
-import { readScanScope, mountScanScopePicker, resolveLiveScanScope, liveScanClassification } from '../core/scan-scope.js';
+import { mountScanScopePicker } from '../scan-scope-picker.js';
+import { readScanScope, resolveLiveScanScope, liveScanClassification } from '../core/scan-scope.js';
 import { getSettings as getWboSettings } from '../host.js';
 /** Entry and group menus, confirmations and batch operations. */
 import { wboIcon } from '../icons.js';
@@ -79,7 +80,7 @@ export function createPanelDialogs(panel, {
 
     const FLOATING_MENU_ID = 'weg-floating-menu';
 
-    let _floatingMenuCleanup = null;
+    let _floatingMenuCleanup = null, scopePicker = null, scopeOwner = null, scopeBook = null;
 
     function confirmNativeEntryUse(onUse) {
         if (!panel.callbacks) return;
@@ -426,7 +427,6 @@ export function createPanelDialogs(panel, {
         const snapshot = continuing && previous?.scopeSnapshot
             ? previous.scopeSnapshot : resolveLiveScanScope(state.scanScope || readScanScope(getWboSettings(),'bulkGrouping'), getWorldNames());
         const worldNames = snapshot.names;
-        state.scopeClassification=snapshot.classification || state.scopeClassification;
         if (!snapshot.valid || !worldNames.length) {
             state.bulk = null; renderSubmodalHost(); showToast('info', snapshot.reason || '当前范围没有可扫描的世界书。'); return;
         }
@@ -461,13 +461,13 @@ export function createPanelDialogs(panel, {
                 batchSize: settings.autoGroupBatchSize ?? 20,
                 signal,
                 onProgress(done) {
-                    if (panel.submodal !== state || state.bulk !== bulk) return;
+                    if (panel.submodal !== state || state.bulk !== bulk || bulk.controller.signal !== signal) return;
                     bulk.done = done;
                     const meter = host.querySelector('#weg-detect-progress');
                     if (meter) meter.textContent = `正在扫描 ${done} / ${bulk.total} 本世界书`;
                 },
             });
-            if (panel.submodal !== state || state.bulk !== bulk) return;
+            if (panel.submodal !== state || state.bulk !== bulk || bulk.controller.signal !== signal) return;
             for (const [world, plans] of result.plans) bulk.plans.set(world, plans);
             bulk.failed.push(...result.failed);
             bulk.done = result.nextIndex;
@@ -711,6 +711,9 @@ export function createPanelDialogs(panel, {
     function renderSubmodalHost() {
         if (typeof document === 'undefined') return;
         const host = document.querySelector(`#${MODAL_BACKDROP_ID} #weg-submodal-host`);
+        const keepScope = host instanceof HTMLElement && panel.submodal === scopeOwner && panel.currentBook === scopeBook && !panel.submodal?.schemeDraft;
+        const retainedScope = keepScope ? host.querySelector('[data-weg-scan-scope]') : null;
+        if(!retainedScope){scopePicker?.dispose();scopePicker=null;scopeOwner=null;}
         if (!(host instanceof HTMLElement)) return;
 
         if (!panel.submodal) {
@@ -1044,6 +1047,11 @@ export function createPanelDialogs(panel, {
                 </div>
             </div>
         `;
+            if(retainedScope){
+                host.querySelector('[data-weg-scan-scope]')?.replaceWith(retainedScope);
+                const details=retainedScope.closest('details');
+                if(details && retainedScope.querySelector('[aria-expanded="true"]'))details.open=true;
+            }
             wireAutoDetectSubmodal(host);
             return;
         }
@@ -1336,11 +1344,24 @@ export function createPanelDialogs(panel, {
         const state = panel.submodal;
         const bulk = state.bulk;
         state.scanScope ??= readScanScope(getWboSettings(),'bulkGrouping');
-        state.scopeClassification ??= liveScanClassification();
-        mountScanScopePicker(host.querySelector('[data-weg-scan-scope]'),{
-            key:'bulkGrouping',scope:state.scanScope,classification:state.scopeClassification,disabled:bulk?.phase==='scanning'||Boolean(state.applying||bulk?.phase==='applying'),
-            onChange:next=>{state.scanScope=next;if(bulk) {bulk.controller?.abort(); invalidateBulkPreview(bulk,bulk.strategy,bulk.onlyUngrouped);bulk.scopeSnapshot=null;}renderSubmodalHost();},
-        });
+        const book = panel.currentBook;
+        if(scopePicker) scopePicker.setDisabled(Boolean(state.applying||bulk?.phase==='applying'));
+        else { scopeOwner=state; scopeBook=book; scopePicker = mountScanScopePicker(host.querySelector('[data-weg-scan-scope]'),{
+            key:'bulkGrouping',scope:state.scanScope,classification:()=>liveScanClassification(),
+            ownerIsCurrent:()=>panel.isOpen && panel.currentBook===book && panel.submodal===state,
+            disabled:Boolean(state.applying||bulk?.phase==='applying'),
+            onChange:next=>{
+                state.scanScope=next;
+                const bulk=state.bulk;
+                if(!bulk)return; // Local-book preview is independent of the library scan scope.
+                bulk.controller?.abort(); bulk.controller=new AbortController();
+                invalidateBulkPreview(bulk,bulk.strategy,bulk.onlyUngrouped);bulk.scopeSnapshot=null;
+                host.querySelectorAll('.weg-detect-results,.weg-detect-list,#weg-detect-progress,#weg-detect-stop,#weg-detect-continue').forEach(el=>el.remove());
+                host.querySelectorAll('#weg-detect-strategy,#weg-detect-only-ungrouped,#weg-detect-batch-size,#weg-detect-auto-continue,#weg-detect-scan-all,#weg-detect-manage-schemes').forEach(el=>el.disabled=false);
+                const apply=host.querySelector('#weg-detect-apply-btn'); if(apply){apply.disabled=true;apply.textContent='应用所选分组 (0)';}
+                const status=host.querySelector('#weg-detect-scan-scope');if(status)status.textContent='范围已更改，请重新扫描';
+            },
+        }); }
         const strategySelect = host.querySelector('#weg-detect-strategy');
         const onlyUngroupedCheck = host.querySelector('#weg-detect-only-ungrouped');
         const applyBtn = host.querySelector('#weg-detect-apply-btn');
@@ -1382,6 +1403,7 @@ export function createPanelDialogs(panel, {
             openAutoGroupSchemeDraft(state, strategy.startsWith('custom:') ? strategy.slice(7) : '');
         });
         previewSelect?.addEventListener('change', () => {
+            scopePicker?.dispose();scopePicker=null;scopeOwner=null;
             bulk.activeBook = previewSelect.value;
             renderSubmodalHost();
         });

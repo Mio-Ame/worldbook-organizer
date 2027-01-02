@@ -440,10 +440,7 @@
     display: contents;
 }
 
-.wbo-stitch-save-slot:empty {
-    display: none;
-}
-
+.wbo-stitch-save-slot:empty,
 .wbo-stitch-syntax-slot:empty {
     display: none;
 }
@@ -549,12 +546,13 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     box-shadow: 0 1px 2px rgba(24, 26, 31, 0.1) !important;
 }
 
+.wbo-dedup-skip-chip,
 .wbo-stitch-chip-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: var(--wbo-stitch-chip-height, var(--wbo-h-md, 30px)) !important;
-    min-height: var(--wbo-stitch-chip-height, var(--wbo-h-md, 30px)) !important;
+    height: var(--wbo-h-md, 30px) !important;
+    min-height: var(--wbo-h-md, 30px) !important;
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -1076,10 +1074,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     position: relative !important;
     display: inline-grid !important;
     place-items: center !important;
-    width: var(--wbo-stitch-check-size, 16px) !important;
-    height: var(--wbo-stitch-check-size, 16px) !important;
-    min-width: var(--wbo-stitch-check-size, 16px) !important;
-    min-height: var(--wbo-stitch-check-size, 16px) !important;
+    width: 16px !important;
+    height: 16px !important;
+    min-width: 16px !important;
+    min-height: 16px !important;
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 4px !important;
@@ -5302,7 +5300,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 @media (max-width: 767px) {
-    :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal) :is(.wbo-resize-handle, .wbo-resize-edge),
+    :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal) .wbo-resize-edge,
     :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal).wbo-touch-window > .wbo-resize-se,
     :is(.wbo-stitch-ai-modal, .wbo-stitch-fs-modal, .wbo-stitch-projects-modal, .wbo-stitch-api-cfg-modal, .wbo-stitch-rename-modal, .wbo-stitch-conflict-modal).wbo-touch-window > .wbo-resize-se::after {
         display: none !important;
@@ -6503,18 +6501,4 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-fs-modal [data-wbo-editor-footer] [data-editor-save] {
     margin-inline-start: auto;
-}
-
-.wbo-dedup-action-row {
-    --wbo-stitch-chip-height: var(--wbo-h-sm, 30px);
-    --wbo-stitch-check-size: 14px;
-    --wbo-r-control: 999px;
-}
-.wbo-dedup-skip-chip {
-    height: var(--wbo-h-sm, 30px);
-    box-sizing: border-box;
-    padding: 0 10px;
-    border: 1px solid var(--wbo-st-border);
-    border-radius: 999px;
-    background: var(--wbo-st-card-on);
 }

@@ -1,6 +1,6 @@
 /** R24-18: a per-operation scope snapshot shared by batch readers and their UI. */
 import { classifyWorldbooks, buildCharacterBindingIndex } from './classify.js';
-import { getWorldNames, getSettings, getCharactersInMemory, getCharLoreEntries, saveSettings } from '../host.js';
+import { getWorldNames, getSettings, getCharactersInMemory, getCharLoreEntries } from '../host.js';
 
 const MODES = new Set(['all', 'nonchar', 'include', 'exclude']);
 const KEYS = new Set(['search', 'dedup', 'cleanup', 'databaseGrouping', 'bulkGrouping']);
@@ -52,28 +52,4 @@ export function liveScanClassification(worldNames = getWorldNames(), settings = 
 export function resolveLiveScanScope(scope, worldNames = getWorldNames(), settings = getSettings()) {
     const classification = liveScanClassification(worldNames, settings);
     return { ...snapshotScanScope({ worldNames, classification, scope }), classification };
-}
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-/** Small native selectors, one shared contract; no global listeners or observer. */
-export function mountScanScopePicker(container, { key, settings = getSettings(), scope = readScanScope(settings,key), disabled = false, onChange = null, classification = null } = {}) {
-    if (!container) return null;
-    let current = normalizeScanScope(scope);
-    const cls = classification || liveScanClassification(getWorldNames(), settings);
-    const groups = (cls.orderedSections || []).filter(g => g.id && g.id !== '__all__');
-    const missing = current.groupIds.filter(id => !groups.some(g => g.id === id));
-    const groupOptions = [...groups.map(g => ({ id:g.id, name:g.name, count:g.books?.length || 0 })), ...missing.map(id=>({id,name:'已失效分组',count:0}))];
-    container.innerHTML = `<div data-wbo-scan-scope style="display:flex;align-items:center;flex-wrap:wrap;gap:4px">
-        <label style="flex:1 1 130px;min-width:0">扫描范围<select class="wbo-select" data-scan-mode aria-label="扫描范围">${[['all','全部分组'],['nonchar','全部非角色书'],['include','仅选定分组'],['exclude','排除指定分组']].map(([id,label])=>`<option value="${id}"${id===current.mode?' selected':''}>${label}</option>`).join('')}</select></label>
-        <label data-scan-groups-label style="flex:1 1 140px;min-width:0">选择分组<select class="wbo-select" data-scan-groups multiple size="3" aria-label="选择分组">${groupOptions.map(g=>`<option value="${escapeHtml(g.id)}"${current.groupIds.includes(g.id)?' selected':''}>${escapeHtml(g.name)} (${g.count})</option>`).join('')}</select></label>
-        </div>`;
-    const mode = container.querySelector('[data-scan-mode]'), select = container.querySelector('[data-scan-groups]'), label = container.querySelector('[data-scan-groups-label]');
-    const sync = () => { if(label) label.hidden = current.mode !== 'include' && current.mode !== 'exclude'; };
-    const changed = () => {
-        current = normalizeScanScope({mode:mode?.value,groupIds:[...(select?.selectedOptions || [])].map(o=>o.value)});
-        sync(); storeScanScope(settings,key,current); saveSettings(); onChange?.(current);
-    };
-    mode?.addEventListener('change',changed); select?.addEventListener('change',changed);
-    const setDisabled = value => { if(mode) mode.disabled = Boolean(value); if(select) select.disabled = Boolean(value); };
-    setDisabled(disabled); sync();
-    return { read:()=>current,setDisabled };
 }

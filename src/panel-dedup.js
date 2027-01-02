@@ -1,4 +1,5 @@
-import { readScanScope, mountScanScopePicker, resolveLiveScanScope, liveScanClassification } from './core/scan-scope.js';
+import { mountScanScopePicker } from './scan-scope-picker.js';
+import { readScanScope, resolveLiveScanScope, liveScanClassification } from './core/scan-scope.js';
 /**
  * Independent Duplicate Worldbook Detection modal (`src/panel-dedup.js`).
  * - Standard title/close chrome above independent category tabs.
@@ -19,7 +20,7 @@ import {
 import { createChunkedDomSync } from './chunked-dom-sync.js';
 import { createChunkedListRenderer, createPagedList } from './chunked-dom-sync.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
-import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
+import { renderDedupIntro, renderDedupToolbar, syncDedupToolbar, captureDedupCardAnchor, restoreDedupCardAnchor } from './dedup-layout.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
 import {
     fetchWorldbookEntriesForStitch,
@@ -341,8 +342,9 @@ export function openWorldbookDedupModal({
     const dedupCheckDomSync = createChunkedDomSync({ batchSize: 90 });
     const dedupPager = createPagedList({ pageSize: 10 });
     const dedupRowPager = createPagedList({ pageSize: 50 });
-    let onSelectionChange = null;
+    let onSelectionChange = null, scopePicker = null;
     const cleanupModalState = () => {
+        scopePicker?.dispose(); scopePicker = null;
         dedupCheckDomSync.cancel();
         onSelectionChange = null;
         _suggestedCacheResult = _suggestedCacheMap = null;
@@ -1557,41 +1559,6 @@ async function openPairCompareDiff(bookA, bookB) {
         `;
     }
 
-    function captureDedupCardAnchor(container) {
-        if (!container) return null;
-        const box = container.getBoundingClientRect();
-        let anchor = null;
-        for (const card of container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')) {
-            const rect = card.getBoundingClientRect();
-            if (!(rect.height > 0) || rect.bottom <= box.top + 0.5 || rect.top >= box.bottom - 0.5) continue;
-            if (!anchor || rect.top < anchor.top) {
-                anchor = {
-                    top: rect.top,
-                    key: card.getAttribute('data-dedup-card'),
-                    offset: rect.top - box.top,
-                };
-            }
-        }
-        return anchor ? { key: anchor.key, offset: anchor.offset } : null;
-    }
-
-    function restoreDedupCardAnchor(container, savedAnchor, fallbackTop) {
-        if (!container) return;
-        if (savedAnchor?.key) {
-            const card = [...container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')]
-                .find((el) => el.getAttribute('data-dedup-card') === savedAnchor.key);
-            if (card && card.getClientRects().length > 0) {
-                const box = container.getBoundingClientRect();
-                const currentOffset = card.getBoundingClientRect().top - box.top;
-                const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
-                container.scrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + currentOffset - Number(savedAnchor.offset || 0)));
-                return;
-            }
-        }
-        const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
-        container.scrollTop = Math.max(0, Math.min(maxScroll, Number(fallbackTop) || 0));
-    }
-
     function render({ preserveScroll = false, paginationOnly = false } = {}) {
         dedupCheckDomSync.cancel();
         const bodyEl = root.querySelector('.wbo-dedup-body');
@@ -1609,11 +1576,13 @@ async function openPairCompareDiff(bookA, bookB) {
             return m.isGlobal || m.boundCount > 0;
         }).length;
 
-        if (!paginationOnly || !bodyEl) {
-            root.innerHTML = `${renderDedupToolbar(state, SIMILARITY_THRESHOLDS)}<div data-dedup-scope-picker></div>`;
-            paginationOnly = false;
+        const initial = !root.querySelector('.wbo-dedup-topbar');
+        if (initial) {
+            root.innerHTML = renderDedupToolbar(state, SIMILARITY_THRESHOLDS)+'<div data-dedup-scope-picker></div>';
+        } else if (!paginationOnly) {
+            syncDedupToolbar(root, state, SIMILARITY_THRESHOLDS);
         }
-        const dynamic = document.createElement('template');
+        const dynamic = document.createElement('div');
         dynamic.innerHTML = `
             ${state.reusedSession ? '<div class="wbo-dedup-session-note" data-dedup-session-reuse>已复用上次扫描结果 · 可随时重新扫描</div>' : ''}
             ${state.scanning ? `
@@ -1635,15 +1604,15 @@ async function openPairCompareDiff(bookA, bookB) {
             </div>
         `;
         const scopeHost = root.querySelector('[data-dedup-scope-picker]');
-        while (scopeHost.nextSibling) scopeHost.nextSibling.remove();
-        root.append(dynamic.content);
+        for(const node of Array.from(root.childNodes).slice(Array.from(root.childNodes).indexOf(scopeHost)+1)) node.remove();
+        root.append(...Array.from(dynamic.childNodes));
         if (preserveScroll) {
             const nextBody = root.querySelector('.wbo-dedup-body');
             restoreDedupCardAnchor(nextBody, savedAnchor, savedScroll);
         }
 
         // Bind events
-        if (!paginationOnly) root.querySelectorAll('[data-dedup-cat]').forEach((btn) => {
+        if (initial) root.querySelectorAll('[data-dedup-cat]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const next = btn.getAttribute('data-dedup-cat');
                 if (!next || next === state.activeCategory) return;
@@ -1679,7 +1648,7 @@ async function openPairCompareDiff(bookA, bookB) {
 
         if (!paginationOnly) syncSegmentedTracks(root);
 
-        if (!paginationOnly) root.querySelectorAll('[data-dedup-threshold-val]').forEach((btn) => {
+        if (initial) root.querySelectorAll('[data-dedup-threshold-val]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const val = Number(btn.getAttribute('data-dedup-threshold-val'));
                 if (!Number.isFinite(val) || Math.abs(val - state.threshold) < 0.001) return;
@@ -1737,19 +1706,19 @@ async function openPairCompareDiff(bookA, bookB) {
                 render({ preserveScroll: true });
             });
         });
-        if (!paginationOnly) mountScanScopePicker(root.querySelector('[data-dedup-scope-picker]'),{
-            key:'dedup',scope:state.scanScope,classification:state.scopeClassification,disabled:state.scanning,onChange:next=>{
+        if (initial) scopePicker = mountScanScopePicker(root.querySelector('[data-dedup-scope-picker]'),{
+            key:'dedup',scope:state.scanScope,classification:()=>liveScanClassification(),onChange:next=>{
                 state.scanScope=next; cancelScan(); state.result=null; state.fingerprints=null; state.scoredResults=null;
-                state.selectedDelete.clear(); state.scanTargetSignature=''; dedupSessionCache=null; render();
+                state.selectedDelete.clear(); state.autoDeleteKeeps.clear(); state.reusedSession=false; state.scanTargetSignature=''; dedupSessionCache=null; dedupPager.reset(); dedupRowPager.reset(); render();
             },
         });
-        if (!paginationOnly) root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
+        if (initial) root.querySelector('[data-dedup-skip-bound]')?.addEventListener('change', (e) => {
             const next = Boolean(e.target.checked);
             if (next === state.skipBoundBooks) return;
             state.skipBoundBooks = next;
             if (state.fingerprints) void startScan();
         });
-        if (!paginationOnly) root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
+        if (initial) root.querySelector('[data-dedup-start]')?.addEventListener('click', startScan);
 
         const suggested = getSuggestedSafeDeletes();
         const boxes = [...root.querySelectorAll('[data-dedup-del-check]')];

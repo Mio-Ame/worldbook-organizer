@@ -51,3 +51,54 @@ export function renderDedupIntro() {
                 </div>
             `;
 }
+
+export function captureDedupCardAnchor(container) {
+    if (!container) return null;
+    const box = container.getBoundingClientRect();
+    let anchor = null;
+    for (const card of container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')) {
+        const rect = card.getBoundingClientRect();
+        if (!(rect.height > 0) || rect.bottom <= box.top + 0.5 || rect.top >= box.bottom - 0.5) continue;
+        if (!anchor || rect.top < anchor.top) {
+            anchor = {
+                top: rect.top,
+                key: card.getAttribute('data-dedup-card'),
+                offset: rect.top - box.top,
+            };
+        }
+    }
+    return anchor ? { key: anchor.key, offset: anchor.offset } : null;
+}
+
+export function restoreDedupCardAnchor(container, savedAnchor, fallbackTop) {
+    if (!container) return;
+    if (savedAnchor?.key) {
+        const card = [...container.querySelectorAll('.wbo-dedup-card[data-dedup-card]')]
+            .find((el) => el.getAttribute('data-dedup-card') === savedAnchor.key);
+        if (card && card.getClientRects().length > 0) {
+            const box = container.getBoundingClientRect();
+            const currentOffset = card.getBoundingClientRect().top - box.top;
+            const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+            container.scrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + currentOffset - Number(savedAnchor.offset || 0)));
+            return;
+        }
+    }
+    const maxScroll = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+    container.scrollTop = Math.max(0, Math.min(maxScroll, Number(fallbackTop) || 0));
+}
+
+
+export function syncDedupToolbar(root, state, thresholds) {
+    const toolbar = document.createElement('div');
+    toolbar.innerHTML = renderDedupToolbar(state, thresholds);
+    for (const selector of ['[data-dedup-cat]', '[data-dedup-threshold-val]', '[data-dedup-skip-bound]', '[data-dedup-start]']) {
+        const fresh = toolbar.querySelectorAll(selector);
+        root.querySelectorAll(selector).forEach((node,i) => {
+            const next = fresh[i];
+            node.className = next.className;
+            for (const attr of ['aria-selected', 'aria-pressed']) if(next.hasAttribute(attr)) node.setAttribute(attr,next.getAttribute(attr));
+            if(node instanceof HTMLInputElement) { node.checked=next.checked; node.disabled=next.disabled; }
+            else if(node.innerHTML!==next.innerHTML || node.textContent!==next.textContent) { node.textContent=""; node.append(...Array.from(next.childNodes)); }
+        });
+    }
+}

@@ -1,4 +1,5 @@
-import { readScanScope, mountScanScopePicker, resolveLiveScanScope } from './core/scan-scope.js';
+import { mountScanScopePicker } from './scan-scope-picker.js';
+import { readScanScope, resolveLiveScanScope } from './core/scan-scope.js';
 import { getSettings } from './host.js';
 import { createPagedList } from './chunked-dom-sync.js';
 /**
@@ -597,7 +598,7 @@ function renderCleanupBookHtml(book, { checked = true, importedChecked = false, 
 export async function openDatabaseCleanupModal(options = {}) {
     let closed = false;
     let busy = false;
-    let scanController = null;
+    let scanController = null, scopePicker = null;
     let applyController = null;
     let previewCtrl = null;
     let results = [];
@@ -635,7 +636,7 @@ export async function openDatabaseCleanupModal(options = {}) {
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-cleanup-modal',
         onCleanup: () => {
-            closed = true;
+            closed = true; scopePicker?.dispose();
             previewCtrl?.dispose();
             scanController?.abort();
             applyController?.abort();
@@ -691,18 +692,18 @@ export async function openDatabaseCleanupModal(options = {}) {
     };
 
     let scope=readScanScope(getSettings(),'cleanup');
-    const scopePicker=mountScanScopePicker(modal.querySelector('[data-db-cleanup-scope]'),{key:'cleanup',scope,onChange:next=>{
-        scope=next;results=[];checkedBooks.clear();checkedImported.clear();renderResults();syncActionState();
-        if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
+    scopePicker=mountScanScopePicker(modal.querySelector('[data-db-cleanup-scope]'),{key:'cleanup',scope,onChange:next=>{
+        scope=next;scanController?.abort();scanController=null;busy=false;results=[];checkedBooks.clear();checkedImported.clear();bookPager.reset();entryPager.reset();renderResults();syncActionState();
+        if(resultEl)resultEl.textContent='';if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
     }});
     const runScan = async () => {
         if (closed || busy) return;
-        busy = true; scopePicker?.setDisabled(true);
+        busy = true;
         results = [];
         checkedBooks.clear(); checkedImported.clear(); bookPager.reset(); entryPager.reset();
         previewCtrl?.resetCache();
         scanController?.abort();
-        scanController = new AbortController();
+        const generation = scanController = new AbortController();
         if (resultsEl) resultsEl.innerHTML = '';
         if (resultEl) resultEl.textContent = '';
         if (progressEl) progressEl.textContent = '正在扫描全部世界书…';
@@ -712,13 +713,13 @@ export async function openDatabaseCleanupModal(options = {}) {
             if(!snapshot.valid){renderResults();if(progressEl)progressEl.textContent=snapshot.reason;return;}
             const scan = await scanDatabaseCleanupWorldbooks({
                 worldNames: snapshot.names,
-                signal: scanController.signal,
+                signal: generation.signal,
                 onProgress: ({ done, total, currentName }) => {
-                    if (closed || !progressEl) return;
+                    if (closed || scanController!==generation || !progressEl) return;
                     progressEl.textContent = `正在扫描 ${done}/${total}：${currentName}`;
                 },
             });
-            if (closed) return;
+            if (closed || scanController!==generation) return;
             results = scan.results;
             for (const book of results) checkedBooks.add(book.name);
             renderResults();
@@ -728,11 +729,9 @@ export async function openDatabaseCleanupModal(options = {}) {
                     : `扫描完成：找到 ${scan.results.length} 本含数据库残留条目的世界书${scan.failed.length ? `，${scan.failed.length} 本读取失败` : ''}。`;
             }
         } catch (err) {
-            if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
+            if (!closed && scanController===generation && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
-            scanController = null;
-            busy = false; scopePicker?.setDisabled(false);
-            if (!closed) syncActionState();
+            if (scanController===generation) { scanController=null; busy=false; if(!closed)syncActionState(); }
         }
     };
 
@@ -740,7 +739,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         if (closed || busy) return;
         const selections = collectSelections().filter((item) => item.cleanupDefault || item.cleanupImported || item.stripAgentMeta);
         if (selections.length === 0) return;
-        busy = true;
+        busy = true; scopePicker?.setDisabled(true);
         applyController?.abort();
         applyController = new AbortController();
         if (resultEl) resultEl.textContent = '正在逐本清理并写回…';
@@ -758,7 +757,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         } catch (err) {
             if (!closed && resultEl) resultEl.textContent = `清理失败：${err?.message || '写入世界书出错'}`;
         } finally {
-            busy = false;
+            busy = false; scopePicker?.setDisabled(false);
             if (!closed) syncActionState();
         }
     };
@@ -767,7 +766,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         if (closed || busy) return;
         const selections = collectSelections().filter((item) => item.selected);
         if (selections.length === 0) return;
-        busy = true;
+        busy = true; scopePicker?.setDisabled(true);
         applyController?.abort();
         applyController = new AbortController();
         if (resultEl) resultEl.textContent = '正在逐本另存纯净副本（原世界书不会改动）…';
@@ -785,7 +784,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         } catch (err) {
             if (!closed && resultEl) resultEl.textContent = `另存纯净副本失败：${err?.message || '写入新世界书出错'}`;
         } finally {
-            busy = false;
+            busy = false; scopePicker?.setDisabled(false);
             if (!closed) syncActionState();
         }
     };
@@ -852,7 +851,7 @@ export async function openDatabaseCleanupModal(options = {}) {
 export async function openDatabaseGroupingModal() {
     let closed = false;
     let busy = false;
-    let scanController = null;
+    let scanController = null, scopePicker = null;
     let results = [];
     const groupingPager = createPagedList();
     const groupSelection = new Set();
@@ -878,7 +877,7 @@ export async function openDatabaseGroupingModal() {
     `, {
         stack: true, wide: true, pinnedLayout: true, windowClass: 'wbo-db-grouping-modal',
         onCleanup: () => {
-            closed = true;
+            closed = true; scopePicker?.dispose();
             scanController?.abort();
             results = [];
             skippedPrimary = [];
@@ -923,19 +922,19 @@ export async function openDatabaseGroupingModal() {
         }
     };
     let scope=readScanScope(getSettings(),'databaseGrouping');
-    const scopePicker=mountScanScopePicker(modal.querySelector('[data-db-group-scope]'),{key:'databaseGrouping',scope,onChange:next=>{
-        scope=next;results=[];groupSelection.clear();renderCandidates();syncActionState();
-        if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
+    scopePicker=mountScanScopePicker(modal.querySelector('[data-db-group-scope]'),{key:'databaseGrouping',scope,onChange:next=>{
+        scope=next;scanController?.abort();scanController=null;busy=false;results=[];groupSelection.clear();groupingPager.reset();skippedPrimary=[];skippedAssigned=[];if(skippedEl)skippedEl.textContent="";renderCandidates();syncActionState();
+        if(resultEl)resultEl.textContent='';if(progressEl) progressEl.textContent='范围已更改，请重新扫描';
     }});
     const runScan = async () => {
         if (closed || busy) return;
-        busy = true; scopePicker?.setDisabled(true);
+        busy = true;
         results = [];
         groupSelection.clear(); groupingPager.reset();
         skippedPrimary = [];
         skippedAssigned = [];
         scanController?.abort();
-        scanController = new AbortController();
+        const generation = scanController = new AbortController();
         if (resultsEl) resultsEl.innerHTML = '';
         if (skippedEl) skippedEl.textContent = '';
         if (resultEl) resultEl.textContent = '';
@@ -947,14 +946,14 @@ export async function openDatabaseGroupingModal() {
             if(!snapshot.valid){renderCandidates();if(progressEl)progressEl.textContent=snapshot.reason;return;}
             const scan = await scanDedicatedDatabaseWorldbooks({
                 worldNames: snapshot.names,
-                signal: scanController.signal,
+                signal: generation.signal,
                 settings: liveState.settings || initialSettings,
                 classification: liveState.classification || initialClassification,
                 onProgress: ({ done, total, currentName }) => {
-                    if (!closed && progressEl) progressEl.textContent = `正在扫描 ${done}/${total}：${currentName}`;
+                    if (!closed && scanController===generation && progressEl) progressEl.textContent = `正在扫描 ${done}/${total}：${currentName}`;
                 },
             });
-            if (closed) return;
+            if (closed || scanController!==generation) return;
             results = scan.candidates;
             skippedPrimary = scan.skippedPrimary;
             skippedAssigned = scan.skippedAssigned;
@@ -972,11 +971,9 @@ export async function openDatabaseGroupingModal() {
                 skippedEl.textContent = skippedNotes.join('；');
             }
         } catch (err) {
-            if (!closed && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
+            if (!closed && scanController===generation && progressEl) progressEl.textContent = `扫描失败：${err?.message || '读取世界书出错'}`;
         } finally {
-            scanController = null;
-            busy = false; scopePicker?.setDisabled(false);
-            if (!closed) syncActionState();
+            if (scanController===generation) { scanController=null; busy=false; if(!closed)syncActionState(); }
         }
     };
     const runApply = async () => {
@@ -1000,7 +997,7 @@ export async function openDatabaseGroupingModal() {
             showToast('warning', '没有可归类的世界书（可能已有手动分组或为角色主世界书）');
             return;
         }
-        busy = true;
+        busy = true; scopePicker?.setDisabled(true);
         syncActionState();
         try {
             if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
@@ -1015,7 +1012,7 @@ export async function openDatabaseGroupingModal() {
         } catch (err) {
             if (!closed) showToast('error', `保存分组设置失败：${err?.message || err}`);
         } finally {
-            busy = false;
+            busy = false; scopePicker?.setDisabled(false);
             if (!closed) syncActionState();
         }
     };
