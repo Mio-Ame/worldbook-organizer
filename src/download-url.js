@@ -11,8 +11,8 @@ function unbindDownloadUrlPageCleanup() {
 }
 
 function revokeDownloadUrl(url) {
-    const timer = _downloadUrls.get(url);
-    if (timer !== undefined) clearTimeout(timer);
+    const entry = _downloadUrls.get(url);
+    if (entry) clearTimeout(entry.timer);
     _downloadUrls.delete(url);
     try { URL.revokeObjectURL(url); } catch { /* Ignore unsupported or already released URLs. */ }
     if (_downloadUrls.size === 0) unbindDownloadUrlPageCleanup();
@@ -20,12 +20,12 @@ function revokeDownloadUrl(url) {
 
 /** Release every retained download URL when the page is leaving, including its timers. */
 export function cleanupDownloadUrls() {
-    for (const url of [..._downloadUrls.keys()]) revokeDownloadUrl(url);
-    unbindDownloadUrlPageCleanup();
+    for (const [url, entry] of [..._downloadUrls]) { if (!entry.handoff) revokeDownloadUrl(url); }
+    if (_downloadUrls.size === 0) unbindDownloadUrlPageCleanup();
 }
 
 /** Schedule normal download cleanup and bind a page lifecycle fallback for suspended tabs. */
-export function scheduleDownloadUrlCleanup(url, delayMs = 1200) {
+export function scheduleDownloadUrlCleanup(url, delayMs = 1200, { handoff = false } = {}) {
     if (!url) return;
     if (!_downloadUrlPageCleanup) {
         const target = globalThis.window && typeof globalThis.window.addEventListener === 'function'
@@ -39,12 +39,20 @@ export function scheduleDownloadUrlCleanup(url, delayMs = 1200) {
         }
     }
     const previous = _downloadUrls.get(url);
-    if (previous !== undefined) clearTimeout(previous);
-    _downloadUrls.set(url, setTimeout(() => revokeDownloadUrl(url), Math.max(0, Number(delayMs) || 0)));
+    if (previous) clearTimeout(previous.timer);
+    const timer = setTimeout(() => revokeDownloadUrl(url), Math.max(0, Number(delayMs) || 0));
+    timer?.unref?.();
+    _downloadUrls.set(url, { timer, handoff });
+}
+
+/** Test the standard anchor download capability, not an undocumented host bridge. */
+export function canDownloadFile() {
+    return typeof document !== 'undefined' && typeof URL.createObjectURL === 'function'
+        && 'download' in document.createElement('a');
 }
 
 /** Let the browser begin consuming the blob before revoking its URL. */
-export function triggerBlobDownload(blob, filename, delayMs = 1200) {
+export function triggerBlobDownload(blob, filename, delayMs = 1200, options) {
     const url = URL.createObjectURL(blob);
     let anchor;
     try {
@@ -54,7 +62,7 @@ export function triggerBlobDownload(blob, filename, delayMs = 1200) {
         anchor.hidden = true;
         document.body.appendChild(anchor);
         anchor.click();
-        scheduleDownloadUrlCleanup(url, delayMs);
+        scheduleDownloadUrlCleanup(url, delayMs, options);
     } catch (error) {
         revokeDownloadUrl(url);
         throw error;
@@ -71,7 +79,7 @@ export function buildShareFiles(volumes) {
         if (!vol?.blob) continue;
         const name = String(vol.filename || 'worldbooks.zip').trim() || 'worldbooks.zip';
         const type = vol.blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip');
-        files.push(new File([vol.blob], name, { type }));
+        files.push(vol.blob instanceof File && vol.blob.name === name ? vol.blob : new File([vol.blob], name, { type }));
     }
     return files.length > 0 ? files : null;
 }
@@ -97,14 +105,10 @@ export async function shareFiles(volumes) {
     try {
         // Read only on the explicit share gesture; retain no extra raw archive buffer.
         // The export UI supplies one volume on low-memory hosts.
-        const files = [];
-        for (const vol of volumes || []) {
-            if (!vol?.blob) continue;
-            const name = String(vol.filename || 'worldbooks.zip');
-            const blob = vol.blob;
-            files.push(new File([blob], name, { type: blob.type || (name.endsWith('.json') ? 'application/json' : 'application/zip') }));
-        }
-        if (!files.length) return { shared: false, unsupported: true };
+        const files = buildShareFiles(volumes);
+        if (!files?.length) return { shared: false, unsupported: true };
+        // The native consumer may read after the dialog closes; mark before invoking it.
+        for (const volume of volumes || []) volume.markHandedOff?.();
         await nav.share({ files, title: files[0].name });
         return { shared: true };
     } catch (error) {

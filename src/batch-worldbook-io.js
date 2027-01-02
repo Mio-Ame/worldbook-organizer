@@ -15,6 +15,7 @@ import {
     fetchWorldInfoUncached,
     flushWorldInfoListRefresh,
     getWorldNames,
+    isTauriTavern,
     saveWorldbookFromImport,
     copyTextToClipboard,
     showToast,
@@ -31,7 +32,8 @@ import {
 import { isReservedWindowsDeviceName, validateWorldbookFileName } from './core/worldbook-name.js';
 import { hasUniqueExactWorldbookName } from './dedup-card-safety.js';
 import { isLowMemMobile } from './core/env.js';
-import { cleanupDownloadUrls as cleanupBatchWorldbookExportUrls, canShareFiles, shareFiles, triggerBlobDownload } from './download-url.js';
+import { cleanupDownloadUrls as cleanupBatchWorldbookExportUrls, canShareFiles, shareFiles, triggerBlobDownload, canDownloadFile } from './download-url.js';
+import { assertZip32Field, assertZip32Layout, createAdaptiveZipSink, createZip32Writer } from './zip-stream-sink.js';
 export {
     cleanupDownloadUrls as cleanupBatchWorldbookExportUrls,
     scheduleDownloadUrlCleanup as scheduleBatchWorldbookExportUrlCleanup,
@@ -541,7 +543,7 @@ export async function compressZipEntryBytes(rawBytes) {
 /** Build ZIP record parts (STORE or pre-compressed DEFLATE) without a flat full-archive copy. */
 export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
     if (!Array.isArray(entries) || entries.length === 0) throw new Error('没有可导出的世界书');
-    if (entries.length > 0xffff) throw new Error('ZIP 文件数超过格式上限');
+    assertZip32Field(entries.length, 16);
     const encoder = new TextEncoder();
     const localParts = [];
     const centralParts = [];
@@ -556,7 +558,8 @@ export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
         const data = asBytes(entry.data);
         const method = entry.method === 8 ? 8 : 0;
         const uncompressedSize = Number.isFinite(Number(entry.uncompressedSize)) ? Number(entry.uncompressedSize) : data.byteLength;
-        if (nameBytes.length > 0xffff || data.byteLength > 0xffffffff || uncompressedSize > 0xffffffff) throw new Error('ZIP 条目超过格式上限');
+        if (nameBytes.length > 0xffff) throw new Error('ZIP 文件名过长');
+        assertZip32Field(data.byteLength); assertZip32Field(uncompressedSize); assertZip32Field(localSize);
         const crc = Number.isFinite(Number(entry.crc)) ? (Number(entry.crc) >>> 0) : crc32(data);
         const local = new Uint8Array(30 + nameBytes.length);
         const localView = new DataView(local.buffer);
@@ -590,7 +593,7 @@ export function buildStoredZipParts(entries, { maxBytes = Infinity } = {}) {
         centralParts.push(central);
         centralSize += central.byteLength;
         entryCount += 1;
-        if (localSize + centralSize + 22 > 0xffffffff) throw new Error('ZIP 总体积超过格式上限');
+        assertZip32Layout(entryCount, localSize, centralSize);
         if (localSize + centralSize + 22 > maxBytes) throw new BatchLimitError('zipBytes', maxBytes);
     }
 
@@ -854,17 +857,91 @@ export function getBatchExportLimits(lowMemory = isLowMemMobile()) {
     return lowMemory ? MOBILE_EXPORT : DESKTOP_EXPORT;
 }
 
+/** Explicit single-archive opt-in overrides aggregate limits only. No partial archive is offered. */
+async function exportForcedSingleZip(names, { loadWorldbook, existingNames, signal, onProgress, yieldBetween,
+    compress, compact, includeGroupManifest, groupMetadata, fileLimit, createSink }) {
+    const filename = 'worldbooks.zip';
+    const encoder = new TextEncoder();
+    const wantManifest = Boolean(includeGroupManifest && groupMetadata);
+    const records = [], exported = [];
+    const used = new Set(wantManifest ? [lowerName(WBO_GROUPS_MANIFEST_FILENAME)] : []);
+    let writer, sink, finished, rawTotal = 0, currentName = '';
+    try {
+        assertZip32Field(names.length, 16);
+        if (existingNames !== undefined && !Array.isArray(existingNames)) throw new Error('无法取得世界书目录，无法确认导出目标');
+        signal?.throwIfAborted();
+        sink = await createSink({ filename, signal });
+        writer = createZip32Writer(sink, { signal });
+        // Same exact/folded directory guard as existing per-book checks, indexed once.
+        let exact, folded;
+        if (existingNames) {
+            exact = new Map(); folded = new Map();
+            for (const raw of existingNames) {
+                const name = String(raw ?? '').trim(), key = lowerName(name);
+                exact.set(name, (exact.get(name) || 0) + 1); folded.set(key, (folded.get(key) || 0) + 1);
+            }
+        }
+        for (let i = 0; i < names.length; i++) {
+            signal?.throwIfAborted(); currentName = names[i];
+            if (exact && (exact.get(currentName) !== 1 || folded.get(lowerName(currentName)) !== 1)) throw new Error('世界书文件标识已变化、不唯一或不在当前目录');
+            const entryName = allocateSafeExportFilename(currentName, used, '.json');
+            // Keep body/string/byte references scoped to one entry; await write before fetching another.
+            {
+                const payload = await loadWorldbook(currentName, { signal });
+                signal?.throwIfAborted();
+                const text = serializeWorldbookJson(payload, { compact, maxBytes: fileLimit,
+                    limitMessage: `单本世界书超过上限 ${formatBytes(fileLimit)}` });
+                const raw = encoder.encode(text);
+                if (raw.byteLength > fileLimit) throw new BatchLimitError('fileBytes', fileLimit, '单本世界书超过上限');
+                const rawBytes = raw.byteLength, crc = crc32(raw);
+                const packed = compress ? await compressZipEntryBytes(raw) : { data: raw, method: 0 };
+                signal?.throwIfAborted();
+                await writer.append({ filename: entryName, ...packed, uncompressedSize: rawBytes, crc });
+                rawTotal += rawBytes;
+            }
+            records.push({ bookName: currentName, filename: entryName });
+            exported.push({ filename: entryName });
+            onProgress({ done: i + 1, total: names.length, currentName });
+            currentName = '';
+            if (yieldBetween && (i + 1) % 15 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        if (wantManifest) {
+            const payload = buildGroupsManifestPayload(records, groupMetadata);
+            if (payload) {
+                estimatePrettyJsonBytes(payload, ZIP_MANIFEST_MAX_BYTES, () => new Error('分组信息超过安全上限'), compact);
+                const data = encoder.encode(JSON.stringify(payload, null, compact ? undefined : 2));
+                await writer.append({ filename: WBO_GROUPS_MANIFEST_FILENAME, data, crc: crc32(data) });
+            }
+        }
+        signal?.throwIfAborted(); finished = await writer.finish(); signal?.throwIfAborted();
+        const volume = { ...finished, filename, count: exported.length, bytes: finished.blob.size };
+        return { blob: volume.blob, filename, volumes: [volume], exported, failed: [], consumed: names.length, rawBytes: rawTotal, sinkKind: finished.kind };
+    } catch (error) {
+        if (finished) await finished.release(); else if (writer) await writer.abort(); else if (sink) await sink.abort();
+        const reason = String(error?.message || error);
+        const message = `单包未完成：${currentName ? `${currentName}：` : ''}${reason}。没有保留下来的部分 ZIP。`;
+        const failed = names.map(name => ({ name, error: name === currentName ? reason : '本次单包未生成，未交付' }));
+        return { ...exportFailure(message, failed, rawTotal), incomplete: true, cancelled: Boolean(signal?.aborted), missingCount: names.length };
+    }
+}
+
 export async function exportWorldbooksSequentially(bookNames, {
     loadWorldbook = fetchWorldInfoUncached, lowMemory = isLowMemMobile(),
     limits = getBatchExportLimits(lowMemory), existingNames, signal, dynamicBatch = false,
-    onProgress = () => {}, yieldBetween = true, splitVolumes = false, compress = true, compact = false,
+    onProgress = () => {}, yieldBetween = true, splitVolumes = false, compress = true, compact,
     includeGroupManifest = false, groupMetadata = null, allowExceedLimit = false, allowLargeFiles = allowExceedLimit,
+    createSink = createAdaptiveZipSink,
 } = {}) {
     const names = [...new Set(Array.from(bookNames || [], name => String(name ?? '').trim()).filter(Boolean))];
     if (!names.length) return exportFailure('请先选择世界书');
     const budget = lowMemory || limits.hardBytes === MOBILE_EXPORT.hardBytes ? MOBILE_EXPORT : DESKTOP_EXPORT;
     const single = names.length === 1;
     const hard = budget.hardBytes;
+    const forcedArchive = !single && !splitVolumes && !dynamicBatch && allowExceedLimit;
+    compact = compact ?? forcedArchive;
+    if (forcedArchive) return exportForcedSingleZip(names, { loadWorldbook, existingNames, signal, onProgress,
+        yieldBetween, compress, compact, includeGroupManifest, groupMetadata,
+        fileLimit: Math.min(budget.maxFileBytes, limits.maxFileBytes ?? budget.maxFileBytes), createSink });
     const hardFailure = (limit, message) => new BatchLimitError('hardBytes', limit, message);
     if (names.length > budget.hardFiles || (!allowExceedLimit && names.length > limits.maxFiles)) {
         const blocked = names.length > budget.hardFiles;
@@ -1539,13 +1616,17 @@ export function sliceWorldbookExportBatches(bookNames, batchSize = 30) {
 function releaseExportResult(result) {
     if (!result) return;
     result.blob = null;
-    for (const volume of result.volumes || []) volume.blob = null;
+    for (const volume of result.volumes || []) {
+        // OPFS ownership is separate from the JS Blob reference; handed-off files retain their lease.
+        void volume.release?.();
+        volume.blob = null;
+    }
     if (result.volumes) result.volumes.length = 0;
 }
 
 /** Own exactly one batch result, including when a forced close races an in-flight read. */
 export function createWorldbookExportSession(bookNames, {
-    batchSize = 30, mode = 'safe', compact = false, volumeLimitMb = 10,
+    batchSize = 30, mode = 'safe', compact, volumeLimitMb = 10,
     exportBatch = exportWorldbooksSequentially,
     cleanupUrls = cleanupBatchWorldbookExportUrls,
     ...exportOptions
@@ -1621,7 +1702,7 @@ export function summarizeExportResultRows(result) {
         ...failed.map((e) => ({ filename: e.name, status: 'failed', reason: e.error })),
     ];
     const errorAlreadyInFailed = Boolean(globalError) && failed.some((e) => String(e?.error || '').trim() === globalError);
-    if (globalError && !errorAlreadyInFailed) {
+    if (globalError && !errorAlreadyInFailed && !result?.incomplete) {
         rows.push({ filename: '', status: 'failed', reason: globalError });
     }
     const failedRowCount = rows.filter((r) => r.status === 'failed').length;
@@ -1652,6 +1733,7 @@ function openExportChoice(options) {
                 <div class="wbo-modal-footer wbo-footer-pair">
                     <button type="button" class="wbo-btn wbo-btn-primary" data-wbo-confirm-ok>${esc(options.confirmText)}</button>
                     <button type="button" class="wbo-btn" data-export-single>${esc(options.singleText)}</button>
+                    <button type="button" class="wbo-btn" data-wbo-confirm-cancel>${esc(options.cancelText || '取消')}</button>
                 </div>
             </div>`, {
             stack: true, prompt: true, small: true, autoHeight: true, windowClass: 'wbo-confirm-modal',
@@ -1663,6 +1745,7 @@ function openExportChoice(options) {
         const choose = value => { resolve(value); closeSubModal({ overlay }); };
         modal.querySelector('[data-wbo-confirm-ok]').addEventListener('click', () => choose(true));
         modal.querySelector('[data-export-single]').addEventListener('click', () => choose('single'));
+        modal.querySelector('[data-wbo-confirm-cancel]').addEventListener('click', () => choose(false));
     });
 }
 
@@ -1672,15 +1755,14 @@ export async function chooseOversizeExport(confirmDialog, limit, closed, code = 
     const hard = code === 'hardBytes' || code === 'hardCount';
     const answer = await confirmDialog({
         title: retry ? '确认重试' : hard ? '单包超过安全上限' : '选择导出方式',
-        message: retry ? `单本超过建议上限 ${limit}，重试仍受内存硬上限保护。`
-            : hard ? `已超过 ${limit}，无法生成单包。可分批保存，过大的单本会列为失败。`
-                : `已超过建议上限 ${limit}。分批保存可降低内存占用。单包可能卡顿或闪退，超过硬上限将改为分批。关闭可取消。`,
-        confirmText: retry ? '重试' : '分批导出（推荐）', singleText: hard || retry ? null : '单包导出',
+        message: retry ? `单本超过建议上限 ${limit}，重试仍受单本内存上限保护。`
+            : `${hard ? '已超过常规单包预算' : '已超过建议上限'} ${limit}。分批保存可降低内存占用。仍可尝试单包导出；设备内存不足时可能卡顿或闪退，局域网 HTTP 下不保证落盘。失败将明确提示，可重新选择分批或重试。关闭可取消。`,
+        confirmText: retry ? '重试' : '分批导出（推荐）', singleText: retry ? null : '仍要单包导出',
         cancelText: '取消', dismissValue: 'dismiss',
     });
     if (closed()) return null;
     if (answer === true) return retry ? 'retry' : 'safe';
-    return !hard && !retry && answer === 'single' ? 'single' : null;
+    return !retry && answer === 'single' ? 'single' : null;
 }
 
 export async function exportBatchWorldbooks(bookNames, {
@@ -1705,6 +1787,7 @@ export async function exportBatchWorldbooks(bookNames, {
     let exporting = false;
     let sharing = false;
     let closed = false;
+    let singleConfirmed = false, incompleteSingle = false, compactTouched = false;
     const exportResultRenderer = createWorldbookHTMLListRenderer({ firstBatch: 40, batchSize: 48 });
     let session = null;
     let activeVolumes = [];
@@ -1912,7 +1995,7 @@ export async function exportBatchWorldbooks(bookNames, {
             if (lowMemory && !isSafe && activeNames.length > limits.maxFiles) {
                 riskEl.hidden = false;
                 riskEl.classList.remove('is-info');
-                riskEl.textContent = `已选 ${activeNames.length} 本。为避免移动端内存不足，建议分批保存，超出安全上限将拒绝单包。`;
+                riskEl.textContent = `已选 ${activeNames.length} 本。为避免移动端内存不足，建议分批保存；仍可尝试单包导出，失败后可改为分批。${globalThis.isSecureContext ? '' : '当前为局域网 HTTP 环境，单包可能因设备内存不足失败。'}`;
             } else if (!lowMemory && activeNames.length > limits.maxFiles) {
                 riskEl.hidden = false;
                 riskEl.classList.add('is-info');
@@ -1932,10 +2015,11 @@ export async function exportBatchWorldbooks(bookNames, {
         const nextScope = scopeBtn.getAttribute('data-export-scope');
         if (nextScope === 'general' || nextScope === 'all') {
             currentScope = nextScope;
+            singleConfirmed = false;
             updateConfig();
         }
     });
-    config.addEventListener('change', updateConfig);
+    config.addEventListener('change', ev => { if (ev.target?.matches('[data-export-compact]')) compactTouched = true; updateConfig(); });
     config.addEventListener('input', updateConfig);
     updateConfig();
     syncExportFooter();
@@ -1964,7 +2048,9 @@ export async function exportBatchWorldbooks(bookNames, {
         const includeGroupManifest = isMultiExport && Boolean(find('[data-export-include-groups]')?.checked);
         const groupMetadata = includeGroupManifest ? (_callbacks?.getState?.()?.settings || null) : null;
         const batchSize = readBatchSize(), volumeLimitMb = readVolumeLimitMb();
-        const createSession = (mode, allowExceedLimit = false) => createWorldbookExportSession(activeNames, {
+        const createSession = (mode, allowExceedLimit = false) => {
+            if (mode === 'single' && allowExceedLimit && isMultiExport && !compactTouched) find('[data-export-compact]').checked = true;
+            return createWorldbookExportSession(activeNames, {
             mode, allowExceedLimit, batchSize, volumeLimitMb,
             compact: isMultiExport && Boolean(find('[data-export-compact]')?.checked),
             includeGroupManifest, groupMetadata, lowMemory, limits,
@@ -1974,7 +2060,9 @@ export async function exportBatchWorldbooks(bookNames, {
                 return exportWorldbooksSequentially(batch, { ...options, existingNames });
             },
         });
-        session ||= createSession(selectedMode);
+        };
+        session ||= createSession(selectedMode, selectedMode === 'single' && singleConfirmed);
+        incompleteSingle = false;
         let result;
         try {
             const onProgress = ({ done, total, currentName }) => {
@@ -1984,7 +2072,7 @@ export async function exportBatchWorldbooks(bookNames, {
             };
             const stopped = () => closed || !overlay.isConnected || !session;
             result = await session.next({ onProgress, retry: session.canRetry });
-            if (!stopped() && result?.exceededLimit && session.mode === 'single') {
+            if (!stopped() && result?.exceededLimit && session.mode === 'single' && !singleConfirmed) {
                 const count = ['fileCount', 'hardCount'].includes(result.limitCode);
                 const label = count ? `${result.limitBytes} 本` : formatBytes(result.limitBytes);
                 cancel.hidden = true;
@@ -1996,21 +2084,18 @@ export async function exportBatchWorldbooks(bookNames, {
                 }
                 cancel.hidden = false;
                 session.dispose();
-                session = createSession(choice, choice === 'single');
+                singleConfirmed = choice === 'single';
+                session = createSession(choice, singleConfirmed);
                 result = await session.next({ onProgress });
-                // WHY: a count-only decision cannot authorize unknown bytes. The same
-                // prompt disclosed fallback, so never ask twice or waive the hard cap.
-                if (!stopped() && choice === 'single' && result?.exceededLimit) {
-                    session.dispose();
-                    session = createSession('safe');
-                    result = await session.next({ onProgress });
-                    if (!stopped()) {
-                        saveStatus.hidden = false;
-                        saveStatus.textContent = '单包超过安全上限，已改为分批导出。';
-                    }
-                }
             }
             if (stopped() || !result) return null;
+            if (session.mode === 'single' && isMultiExport && !result.incomplete && (result.error || result.failed?.length)) {
+                // Ordinary single-archive attempts can also fail. Do not offer a silent partial ZIP.
+                const errors = new Map((result.failed || []).map(e => [e.name, e.error]));
+                releaseExportResult(result);
+                const reason = result.error || '部分世界书读取失败';
+                result = { ...exportFailure(reason, activeNames.map(name => ({ name, error: errors.get(name) || '本次单包未生成，未交付' }))), incomplete: true, missingCount: activeNames.length };
+            }
             activeVolumes = result.volumes || [];
             const batchPrefix = session.batchCount > 1 ? `第 ${session.batchIndex + 1} / ${session.batchCount} 批 · ` : '';
             const totalVolBytesFinal = activeVolumes.reduce((sum, v) => sum + (Number(v?.blob?.size) || 0), 0);
@@ -2051,6 +2136,13 @@ export async function exportBatchWorldbooks(bookNames, {
             details.hidden = !resultSummary.rows.length;
             details.open = Boolean(resultSummary.failedCount > 0 || result.error);
             summary.textContent = resultSummary.summaryText;
+            if (result.incomplete) {
+                incompleteSingle = true;
+                progress.textContent = `单包导出失败：${result.missingCount} 本未交付。${result.error}`;
+                saveStatus.hidden = false;
+                saveStatus.textContent = '请重新选择单包重试、改为分批导出，或关闭取消。';
+                session.dispose(); session = null;
+            }
             return result;
         } catch (error) {
             const message = `批量导出失败：${String(error?.message || error)}`;
@@ -2068,7 +2160,7 @@ export async function exportBatchWorldbooks(bookNames, {
                 start.disabled = false;
                 if (!session) {
                     config.hidden = !multiple;
-                    progress.hidden = true;
+                    progress.hidden = !incompleteSingle;
                     start.hidden = false;
                     updateConfig();
                 } else {
@@ -2099,22 +2191,23 @@ export async function exportBatchWorldbooks(bookNames, {
         button.disabled = true;
         try {
             if (savingIndex !== null) {
-                if (canShareFiles([volume])) {
+                if (!(isTauriTavern() && canDownloadFile()) && canShareFiles([volume])) {
                     const response = await shareFiles([volume]); // Never send multiple archives on mobile.
                     if (closed || response.cancelled) return;
                     // WHY: an attempted share is not permission to silently download on rejection.
                     if (!response.shared) throw new Error(response.error?.message || response.error || '分享失败，请重试。');
                     saveStatus.hidden = false;
                     saveStatus.textContent = '已提交系统分享面板。若系统未保留文件名，可点「复制名」后重命名。';
-                    button.textContent = '已保存';
+                    button.textContent = '已调起分享';
                     button.classList.add('is-done');
                     return;
                 }
-                triggerBlobDownload(volume.blob, volume.filename);
+                volume.markHandedOff?.();
+                triggerBlobDownload(volume.blob, volume.filename, volume.kind?.startsWith('opfs') ? 60_000 : 1200, { handoff: Boolean(volume.kind?.startsWith('opfs')) });
                 if (!closed) {
                     saveStatus.hidden = false;
                     saveStatus.textContent = '已触发直接下载。若系统未保留文件名，可点「复制名」后重命名。';
-                    button.textContent = '已保存';
+                    button.textContent = '已触发下载';
                     button.classList.add('is-done');
                 }
             } else if (copyingIndex !== null) {
@@ -2124,8 +2217,9 @@ export async function exportBatchWorldbooks(bookNames, {
                     button.classList.add('is-done');
                 }
             } else {
-                triggerBlobDownload(volume.blob, volume.filename);
-                button.textContent = '已下载';
+                volume.markHandedOff?.();
+                triggerBlobDownload(volume.blob, volume.filename, volume.kind?.startsWith('opfs') ? 60_000 : 1200, { handoff: Boolean(volume.kind?.startsWith('opfs')) });
+                button.textContent = '已触发下载';
                 button.classList.add('is-done');
             }
         } catch (error) {

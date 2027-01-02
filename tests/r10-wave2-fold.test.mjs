@@ -11,8 +11,7 @@ import { createManagerRowQueue } from '../src/manager-row-queue.js';
 
 test('one informed export choice, dismissal and fresh retry never imply single ZIP', async () => {
     for (const code of ['fileCount', 'zipBytes', 'hardCount', 'hardBytes']) {
-        const hard = code.startsWith('hard');
-        for (const [answer, expected] of [[true, 'safe'], ['single', hard ? null : 'single'],
+        for (const [answer, expected] of [[true, 'safe'], ['single', 'single'],
             [false, null], ['dismiss', null], ['cancel', null], [undefined, null]]) {
             let calls = 0;
             const result = await chooseOversizeExport(async options => {
@@ -20,8 +19,9 @@ test('one informed export choice, dismissal and fresh retry never imply single Z
                 assert.equal(options.dismissValue, 'dismiss');
                 assert.equal(options.cancelText, '取消');
                 assert.match(options.confirmText, /分批导出.*推荐/);
-                assert.equal(options.singleText, hard ? null : '单包导出');
-                assert.match(options.message, hard ? /无法生成单包/ : /闪退/);
+                assert.equal(options.singleText, '仍要单包导出');
+                assert.match(options.message, /闪退/);
+                assert.match(options.message, /失败将明确提示/);
                 return answer;
             }, '1 MB', () => false, code);
             assert.equal(result, expected);
@@ -126,9 +126,9 @@ test('exportBatchWorldbooks oversize flow aborts cleanly on dismiss/parent-close
     selectSingleMode(fallback.modal);
     const bounded = await fallback.runNext();
     assert.equal(prompts, 1, 'new byte evidence never triggers a second prompt');
-    assert.equal(bounded.exported.length, 1);
-    assert.match(fallback.modal.querySelector('[data-export-save-status]').textContent, /超过安全上限.*分批/);
-    assert.match(fallback.modal.querySelector('[data-batch-export-start]').textContent, /下一批/);
+    assert.equal(bounded.exported.length, names.length, 'confirmed single ZIP never changes to a partial batch');
+    assert.equal(bounded.volumes.length, 1);
+    assert.equal(fallback.modal.querySelector('[data-batch-export-start]').hidden, true);
     closeSubModal({ overlay: fallback.overlay, force: true });
 
     let dlg3Ref = null;

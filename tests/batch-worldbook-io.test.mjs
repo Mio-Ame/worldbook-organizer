@@ -618,14 +618,16 @@ test('exportBatchWorldbooks renders collapsible details (collapsed on all-succes
         };
         const failDialog = await exportBatchWorldbooks(['BookA', 'BookFail'], { lowMemory: true });
         const failRes = await failDialog.runNext();
-        assert.equal(failRes.failed.length, 1);
+        assert.equal(failRes.failed.length, 2);
+        assert.equal(failRes.incomplete, true); assert.equal(failRes.blob, null);
+        assert.equal(failRes.missingCount, 2);
         const modal2 = dom.doc.querySelector('.wbo-batch-io-modal');
         const details2 = modal2?.querySelector('[data-batch-export-details]');
         const summary2 = modal2?.querySelector('[data-batch-export-details-summary]');
         assert.ok(details2 && summary2);
         assert.equal(details2.hidden, false);
         assert.equal(details2.open, true, 'details should be expanded by default when any item fails');
-        assert.match(summary2.textContent, /含 1 条失败/);
+        assert.match(summary2.textContent, /含 2 条失败/);
         modal2?.querySelector('.wbo-modal-close')?.click();
     } finally {
         globalThis.fetch = previousFetch;

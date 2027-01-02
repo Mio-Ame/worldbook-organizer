@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { inflateRawSync, crc32 as independentCrc } from 'node:zlib';
 const { chromium } = await import(process.env.WBO_PLAYWRIGHT || 'playwright-core');
 const root = resolve(import.meta.dirname, '..');
+let failBook35 = true;
 const server = createServer(async (req, res) => {
     try {
         const path = new URL(req.url, 'http://fixture').pathname;
@@ -13,7 +15,7 @@ const server = createServer(async (req, res) => {
         if (path === '/api/worldinfo/get') {
             let text = ''; for await (const chunk of req) text += chunk;
             const { name } = JSON.parse(text);
-            if (name === 'Book35') { res.writeHead(500).end(); return; }
+            if (failBook35 && name === 'Book35') { res.writeHead(500).end(); return; }
             res.setHeader('Content-Type','application/json');
             res.end(JSON.stringify({entries:{0:{uid:0,comment:name,content:'body '.repeat(100)}}})); return;
         }
@@ -27,6 +29,7 @@ try {
     browser = await chromium.launch({ executablePath: process.env.WBO_CHROMIUM || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage();
     for (const width of [390, 1280]) {
+        failBook35 = true;
         await page.setViewportSize({width,height:844});
         await page.goto(`http://127.0.0.1:${server.address().port}`);
         await page.evaluate(async width => {
@@ -137,34 +140,47 @@ try {
                 assert.equal(await reads(), before);
                 assert.ok(await page.locator('[data-batch-export-config]').isVisible());
             }
+            // A real load failure aborts the whole archive: display missing list/count and
+            // leave the user's next mode selection explicit, never quietly generate a partial ZIP.
             await start.click();
             await prompt.locator('[data-export-single]').click();
             await ready();
-            assert.equal(await reads(), before + 80);
+            assert.equal(await reads(), before + 36);
+            assert.equal(await page.locator('[data-save-volume]').count(), 0);
+            assert.match(await page.locator('[data-batch-export-progress]').textContent(), /单包导出失败.*80 本未交付/);
+            assert.ok(await page.locator('[data-batch-export-config]').isVisible());
+            assert.match(await page.locator('[data-export-save-status]').textContent(), /重试.*分批/);
+            assert.equal(await page.locator('[data-batch-export-details]').evaluate(el => el.open), true);
+            // The user can explicitly switch to batches after a failure. No implicit read occurs.
+            await page.locator('[data-export-mode="safe"]').check();
+            assert.equal(await reads(), before + 36);
+            await start.click(); await ready();
+            assert.equal(await reads(), before + 66);
+            assert.match(await start.textContent(), /第 2 \/ 3 批/);
+            await close.click();
+            // Fresh explicit single after the server recovers.
+            failBook35 = false;
+            await openSingle(80); await start.click(); await prompt.locator('[data-export-single]').click(); await ready();
+            assert.equal(await reads(), before + 146);
             assert.equal(await page.locator('[data-save-volume]').count(), 1);
-            assert.match(await page.locator('[data-batch-export-progress]').textContent(), /已导出 79 本.*失败 1 本/);
+            assert.match(await page.locator('[data-batch-export-progress]').textContent(), /已导出 80 本/);
             await close.click();
 
             await openSingle(215);
-            await start.click();
-            await prompt.waitFor();
-            assert.match(await prompt.textContent(), /无法生成单包/);
-            assert.equal(await prompt.locator('[data-export-single]').count(), 0);
+            await start.click(); await prompt.waitFor();
+            assert.match(await prompt.textContent(), /仍可尝试单包/);
+            assert.equal(await prompt.locator('[data-export-single]').count(), 1);
             await prompt.locator('[data-wbo-confirm-cancel]').click();
-            await ready();
-            assert.equal(await reads(), before + 80);
-            await start.click();
-            await prompt.locator('[data-wbo-confirm-ok]').click();
-            await ready();
-            assert.equal(await reads(), before + 110);
-            assert.match(await start.textContent(), /第 2 \/ 8 批/);
+            await ready(); assert.equal(await reads(), before + 146);
+            await start.click(); await prompt.locator('[data-export-single]').click(); await ready();
+            assert.equal(await reads(), before + 361);
+            assert.equal(await page.locator('[data-save-volume]').count(), 1);
+            assert.match(await page.locator('[data-batch-export-progress]').textContent(), /已导出 215 本/);
             await close.click();
 
             await openSingle(80);
-            await start.click();
-            await prompt.locator('[data-wbo-confirm-ok]').click();
-            await ready();
-            assert.equal(await reads(), before + 140);
+            await start.click(); await prompt.locator('[data-wbo-confirm-ok]').click(); await ready();
+            assert.equal(await reads(), before + 391);
             assert.match(await start.textContent(), /第 2 \/ 3 批/);
             await page.evaluate(() => {
                 const original = window.fetch;
@@ -182,9 +198,108 @@ try {
             assert.equal(await page.evaluate(() => window.interrupted.aborted), true);
             assert.match(await page.locator('[data-export-save-status]').textContent(), /已取消.*30 本/);
             assert.equal(await page.locator('[data-save-volume]').count(), 0);
-            assert.equal(await reads(), before + 140);
+            assert.equal(await reads(), before + 391);
             await close.click();
-            console.log('PASS: one choice; ESC/close/backdrop/cancel zero reads; 80 single or first 30 of 80; 215 hard refusal; mid-read abort');
+            console.log('PASS: one choice; ESC/close/backdrop/cancel zero reads; 80 explicit failure and retry; 215 confirmed single; explicit split; mid-read abort');
         }
     }
+    // Real secure-context dedicated OPFS Worker and real 4MiB chunked Blob fallback.
+    // The ZIP reader validates all entries/CRC; a separate Node zlib decoder validates
+    // each central directory record and payload independently of WBO's implementation.
+    for (const preferOPFS of [true, false]) {
+        const result = await page.evaluate(async preferOPFS => {
+            const { exportWorldbooksSequentially } = await import('/src/batch-worldbook-io.js');
+            const { createAdaptiveZipSink } = await import('/src/zip-stream-sink.js');
+            const { readZipDirectory, readZipEntryBytes } = await import('/src/zip-reader.js');
+            const names = Array.from({length:4467}, (_, i) => `Real-${i}-书`);
+            const output = await exportWorldbooksSequentially(names, {
+                lowMemory:true, allowExceedLimit:true, yieldBetween:false,
+                createSink: opts => createAdaptiveZipSink({...opts, preferOPFS}),
+                loadWorldbook: async name => ({entries:{0:{uid:0,comment:name,content:(name + ' · ').repeat(30)}}}),
+            });
+            if (!output.blob) throw new Error(output.error);
+            const directory = await readZipDirectory(output.blob,{maxEntries:5000});
+            for (const [i, entry] of directory.entries.entries()) {
+                const payload = JSON.parse(new TextDecoder().decode(await readZipEntryBytes(output.blob,entry,{maxBytes:1024*1024})));
+                if (entry.basename !== `${names[i]}.json` || payload.entries[0].comment !== names[i]) throw new Error('WBO ZIP round-trip mismatch');
+            }
+            const bytes = new Uint8Array(await output.blob.arrayBuffer());
+            let raw=''; for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+            const zipped = btoa(raw), fileName = output.blob.name || output.filename;
+            const kind = output.sinkKind;
+            // Exercise explicit discard before handoff, not a leaked file.
+            await output.volumes[0].release();
+            return {kind, count:directory.totalEntries, fileName, zipped};
+        },preferOPFS);
+        assert.equal(result.kind, preferOPFS?'opfs-worker':'blob');
+        assert.equal(result.count,4467); assert.equal(result.fileName,'worldbooks.zip');
+        const bytes = Buffer.from(result.zipped,'base64'), eocd=bytes.length-22;
+        assert.equal(bytes.readUInt32LE(eocd),0x06054b50); assert.equal(bytes.readUInt16LE(eocd+10),4467);
+        let offset=bytes.readUInt32LE(eocd+16);
+        for(let i=0;i<4467;i++) {
+            assert.equal(bytes.readUInt32LE(offset),0x02014b50);
+            const method=bytes.readUInt16LE(offset+10), crc=bytes.readUInt32LE(offset+16), size=bytes.readUInt32LE(offset+20), rawSize=bytes.readUInt32LE(offset+24);
+            const nameLen=bytes.readUInt16LE(offset+28), extra=bytes.readUInt16LE(offset+30), comment=bytes.readUInt16LE(offset+32), local=bytes.readUInt32LE(offset+42);
+            assert.equal(bytes.toString('utf8',offset+46,offset+46+nameLen),`Real-${i}-书.json`);
+            assert.equal(bytes.readUInt32LE(local),0x04034b50);
+            const start=local+30+bytes.readUInt16LE(local+26)+bytes.readUInt16LE(local+28);
+            const compressed=bytes.subarray(start,start+size), raw=method===8?inflateRawSync(compressed):compressed;
+            assert.equal(raw.length,rawSize); assert.equal(independentCrc(raw),crc);
+            assert.equal(JSON.parse(raw.toString('utf8')).entries[0].comment,`Real-${i}-书`);
+            offset+=46+nameLen+extra+comment;
+        }
+        assert.equal(offset,eocd);
+        console.log(`PASS: ${result.kind}, 4467 distinct entries CRC/name/payload verified by WBO reader and Node zlib`);
+    }
+    const lease = await page.evaluate(async () => {
+        const {createAdaptiveZipSink, cleanupExpiredExportSessions}=await import('/src/zip-stream-sink.js');
+        const root=await (await navigator.storage.getDirectory()).getDirectoryHandle('wbo-export-tmp',{create:true});
+        const sink=await createAdaptiveZipSink({filename:'worldbooks.zip'});
+        await sink.write(new Uint8Array([1,2,3]));
+        const result=await sink.finish(); result.markHandedOff();
+        await cleanupExpiredExportSessions(root,{now:Date.now()+8*24*60*60*1000});
+        const whileActive=(await result.blob.arrayBuffer()).byteLength;
+        await result.release();
+        let retained=0; for await(const [,dir] of root.entries()) {try {await dir.getFileHandle('retained'); retained++;}catch{}}
+        await cleanupExpiredExportSessions(root,{now:Date.now()+8*24*60*60*1000});
+        let after=0; for await (const [,dir] of root.entries()) {try{await dir.getFileHandle('retained');after++;}catch{}}
+        return {whileActive,retained,after,fileName:result.blob.name};
+    });
+    assert.deepEqual(lease,{whileActive:3,retained:1,after:0,fileName:'worldbooks.zip'});
+    console.log('PASS: real OPFS lock protects active session and handed-off file survives release until lease cleanup');
+    const writeFailure = await page.evaluate(async () => {
+        const {exportWorldbooksSequentially}=await import('/src/batch-worldbook-io.js');
+        const {createAdaptiveZipSink}=await import('/src/zip-stream-sink.js');
+        const NativeWorker=window.Worker;
+        let writes=0, reads=0, creations=0;
+        try {
+            window.Worker=class extends NativeWorker {
+                postMessage(data, transfer) {
+                    if(data.action==='write' && ++writes===3) throw new DOMException('injected mid-write quota failure','QuotaExceededError');
+                    return super.postMessage(data,transfer);
+                }
+            };
+            const r=await exportWorldbooksSequentially(['A','B','C'],{lowMemory:true,allowExceedLimit:true,yieldBetween:false,
+                createSink: opts=>{creations++;return createAdaptiveZipSink(opts);},
+                loadWorldbook:async n=>{reads++;return {entries:{0:{content:n}}};}});
+            const root=await (await navigator.storage.getDirectory()).getDirectoryHandle('wbo-export-tmp',{create:true});
+            let residual=0;for await(const _ of root.entries())residual++;
+            return {creations,reads,writes,incomplete:r.incomplete,blob:!!r.blob,missing:r.missingCount,error:r.error,residual};
+        } finally {window.Worker=NativeWorker;}
+    });
+    assert.deepEqual({...writeFailure,error:undefined},{creations:1,reads:2,writes:3,incomplete:true,blob:false,missing:3,error:undefined,residual:0});
+    assert.match(writeFailure.error,/mid-write quota failure/);
+    console.log('PASS: real worker mid-write error atomically aborts with no partial ZIP or fallback');
+    const tier2 = await page.evaluate(async () => {
+        const {createAdaptiveZipSink,createZip32Writer}=await import('/src/zip-stream-sink.js');
+        const {readZipDirectory,readZipEntryBytes}=await import('/src/zip-reader.js');
+        const {crc32}=await import('/src/batch-worldbook-io.js');
+        const sink=await createAdaptiveZipSink({preferWorker:false});
+        const writer=createZip32Writer(sink);const data=new TextEncoder().encode('{"entries":{}}');
+        await writer.append({filename:'tier2.json',data,crc:crc32(data)});const result=await writer.finish();
+        const dir=await readZipDirectory(result.blob);const text=new TextDecoder().decode(await readZipEntryBytes(result.blob,dir.entries[0]));
+        await result.release();return {kind:result.kind,text};
+    });
+    assert.deepEqual(tier2,{kind:'opfs-writable',text:'{"entries":{}}'});
+    console.log('PASS: main-thread OPFS createWritable preflight/finish/real extraction');
 } finally { await browser?.close(); await new Promise(r=>server.close(r)); }

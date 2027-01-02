@@ -57,33 +57,31 @@ for (const n of [16, 30, 80, 4467]) {
     });
 }
 
-test('single ZIP has a recommendation and a non-bypassable count ceiling before the first read', async () => {
+test('single ZIP keeps recommendations but explicit opt-in supports 4467 books', async () => {
     assert.equal((await exportWorldbooksSequentially(names(30), fixture)).exported.length, 30);
     assert.equal((await exportWorldbooksSequentially(names(80), fixture)).limitCode, 'fileCount');
     assert.equal((await exportWorldbooksSequentially(names(80), { ...fixture, allowExceedLimit: true })).exported.length, 80);
     let reads = 0;
+    const deniedByDefault = await exportWorldbooksSequentially(names(4467), { ...fixture, loadWorldbook() { reads++; } });
+    assert.equal(reads, 0); assert.equal(deniedByDefault.limitCode, 'hardCount');
     const result = await exportWorldbooksSequentially(names(4467), {
-        ...fixture, allowExceedLimit: true, loadWorldbook() { reads++; },
+        ...fixture, allowExceedLimit: true, loadWorldbook(name) { reads++; return book(name); },
     });
-    assert.equal(reads, 0);
-    assert.equal(result.limitCode, 'hardCount');
-    assert.equal(result.blob, null);
-    assert.equal(await chooseOversizeExport(async () => 'single', '128 本', () => false, result.limitCode), null);
+    assert.equal(reads, 4467); assert.equal(result.exported.length, 4467); assert.equal(result.volumes.length, 1);
+    assert.equal(await chooseOversizeExport(async () => 'single', '128 本', () => false, 'hardCount'), 'single');
 });
 
-test('three compressible UTF-8 bodies exceed single ZIP hard budget and split by actual raw bytes', async () => {
+test('three compressible UTF-8 bodies stream into one ZIP when confirmed, safe modes split by raw bytes', async () => {
     const payload = book('界'.repeat(2 * MB));
     const bytes = Buffer.byteLength(serializeWorldbookJson(payload));
     const reads = [];
     const options = { ...fixture, compress: true, loadWorldbook: async name => { reads.push(name); return payload; } };
     const result = await exportWorldbooksSequentially(names(3), { ...options, allowExceedLimit: true });
-    assert.equal(result.limitCode, 'hardBytes');
-    assert.equal(result.blob, null);
-    assert.deepEqual(result.volumes, []);
+    assert.equal(result.exported.length, 3);
+    assert.equal(result.volumes.length, 1); assert.ok(result.rawBytes > limits.hardBytes);
     assert.equal(await chooseOversizeExport(async opts => {
-        assert.equal(opts.singleText, null);
-        return true;
-    }, '16 MB', () => false, result.limitCode), 'safe');
+        assert.equal(opts.singleText, '仍要单包导出'); return true;
+    }, '16 MB', () => false, 'hardBytes'), 'safe');
     for (const mode of ['safe', 'volume']) {
         reads.length = 0;
         const session = createWorldbookExportSession(names(3), { ...options, mode });
@@ -106,12 +104,12 @@ test('ZIP headers count at the hard byte boundary and no opt-in bypasses a singl
     const payload = book('a'.repeat(limits.maxFileBytes - overhead));
     const smaller = extra => book('a'.repeat(limits.maxFileBytes - overhead - headerBytes + extra));
     const run = extra => exportWorldbooksSequentially(names(2), {
-        ...fixture, allowExceedLimit: true, loadWorldbook: name => name === 'B0' ? payload : smaller(extra),
+        ...fixture, compact: false, allowExceedLimit: true, loadWorldbook: name => name === 'B0' ? payload : smaller(extra),
     });
     assert.equal((await run(0)).blob.size, limits.hardBytes);
-    const rejected = await run(1);
-    assert.equal(rejected.limitCode, 'hardBytes');
-    assert.equal(rejected.blob, null);
+    const larger = await run(1);
+    assert.equal(larger.blob.size, limits.hardBytes + 1);
+    assert.equal(larger.volumes.length, 1);
     const loadWorldbook = name => name === 'B1' ? book('a'.repeat(limits.maxFileBytes)) : book(name);
     const single = await exportWorldbooksSequentially(['B1'], { ...fixture, loadWorldbook, allowExceedLimit: true });
     assert.equal(single.blob, null);
