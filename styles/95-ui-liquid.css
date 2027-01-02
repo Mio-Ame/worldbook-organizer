@@ -828,7 +828,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 :is(.wbo-modal, .wbo-theme-scope).wbo-ui-liquid :is(
     button.wbo-btn, button.wbo-mode-chip, button.wbo-palette-chip, button.wbo-tab,
     button.wbo-pill, button.wbo-pill-expand-btn, button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
-    button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chip-btn,
+    button.wbo-mgr-tools-menu-trigger, button.wbo-stitch-chip-btn, .wbo-dedup-skip-chip,
     button.wbo-stitch-seg-btn, button.wbo-stitch-status-pill,
     button.wbo-stitch-switch, button.wbo-stitch-chrome-btn,
     button.wbo-stitch-toolbox-btn,
@@ -848,7 +848,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     button.wbo-pill:not(.is-active):not(.is-emphasis),
     button.wbo-pill-expand-btn,
     button.wbo-tool-btn:where([data-wbo-surface="mgr-tool-btn"]),
-    button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger),
+    button.wbo-stitch-chip-btn:not(.is-active):not(.is-primary):not(.is-danger), .wbo-dedup-skip-chip,
     button.wbo-diffview-back-btn,
     button.wbo-tok-pill:not(.is-active),
     .wbo-char-mode-pill
@@ -1907,3 +1907,5 @@ body.no-blur .wbo-submodal-overlay > .wbo-modal.wbo-ui-liquid {
         animation-duration: 0.01ms;
     }
 }
+
+.wbo-modal.wbo-ui-liquid .wbo-page-size-select { width: auto; min-width: 0; max-width: 96px; flex: 0 0 auto; }

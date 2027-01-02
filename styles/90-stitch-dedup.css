@@ -553,8 +553,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: var(--wbo-h-md, 30px) !important;
-    min-height: var(--wbo-h-md, 30px) !important;
+    height: var(--wbo-stitch-chip-height, var(--wbo-h-md, 30px)) !important;
+    min-height: var(--wbo-stitch-chip-height, var(--wbo-h-md, 30px)) !important;
     padding: 0 10px !important;
     margin: 0 !important;
     border-radius: 6px !important;
@@ -1076,10 +1076,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     position: relative !important;
     display: inline-grid !important;
     place-items: center !important;
-    width: 16px !important;
-    height: 16px !important;
-    min-width: 16px !important;
-    min-height: 16px !important;
+    width: var(--wbo-stitch-check-size, 16px) !important;
+    height: var(--wbo-stitch-check-size, 16px) !important;
+    min-width: var(--wbo-stitch-check-size, 16px) !important;
+    min-height: var(--wbo-stitch-check-size, 16px) !important;
     margin: 0 !important;
     padding: 0 !important;
     border-radius: 4px !important;
@@ -6503,4 +6503,18 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-fs-modal [data-wbo-editor-footer] [data-editor-save] {
     margin-inline-start: auto;
+}
+
+.wbo-dedup-action-row {
+    --wbo-stitch-chip-height: var(--wbo-h-sm, 30px);
+    --wbo-stitch-check-size: 14px;
+    --wbo-r-control: 999px;
+}
+.wbo-dedup-skip-chip {
+    height: var(--wbo-h-sm, 30px);
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 1px solid var(--wbo-st-border);
+    border-radius: 999px;
+    background: var(--wbo-st-card-on);
 }

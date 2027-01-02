@@ -12,7 +12,8 @@ test('D2.1: all remaining business <select> controls carry wbo-select and liquid
     assert.doesNotMatch(batchIo, /<select class="wbo-input wbo-batch-export-select"/);
 
     const pagHtml = renderPaginationCapsuleHtml({ page: 1, totalPages: 3, pageSize: 25, totalItems: 60 });
-    assert.match(pagHtml, /<select class="wbo-select wbo-page-size-select" data-wbo-page-size/);
+    assert.match(pagHtml, /<select class="wbo-page-size-select" data-wbo-page-size/);
+    assert.doesNotMatch(pagHtml, /class="wbo-select /);
 
     const splitJs = read('src/stitch-fullscreen-split.js');
     assert.match(splitJs, /wbo-select wbo-split-peer-select/);

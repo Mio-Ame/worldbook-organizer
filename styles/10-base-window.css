@@ -2190,10 +2190,10 @@
     position: relative !important;
     display: inline-block !important;
     vertical-align: middle !important;
-    width: 17px !important;
-    height: 17px !important;
-    min-width: 17px !important;
-    min-height: 17px !important;
+    width: var(--wbo-stitch-check-size, 17px) !important;
+    height: var(--wbo-stitch-check-size, 17px) !important;
+    min-width: var(--wbo-stitch-check-size, 17px) !important;
+    min-height: var(--wbo-stitch-check-size, 17px) !important;
     max-width: 17px !important;
     max-height: 17px !important;
     margin: 0 !important;
@@ -4702,7 +4702,7 @@ body.no-blur :is(
 .wbo-pagination-wrap {
     display: flex;
     justify-content: center;
-    padding: 8px 0 4px;
+    padding: 2px 0;
     background: transparent;
     pointer-events: none;
 }
@@ -4711,8 +4711,11 @@ body.no-blur :is(
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
+    flex-wrap: nowrap;
+    gap: 4px;
+    max-width: calc(100% - 16px);
+    box-sizing: border-box;
+    padding: 1px 4px;
     border-radius: var(--wbo-radius-pill, 999px);
     background: var(--wbo-surface);
     border: 1px solid var(--wbo-border-strong);
@@ -4726,20 +4729,37 @@ body.no-blur :is(
     background: transparent;
     color: var(--wbo-fg);
     cursor: pointer;
-    min-width: 26px;
-    min-height: 26px;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    flex: 0 0 auto;
+    padding: 0;
     border-radius: var(--wbo-radius-pill, 999px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
 }
 
+.wbo-page-indicator {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.wbo-pagination-capsule [hidden] { display: none; }
+
 .wbo-page-size-select {
+    width: auto;
+    min-width: 0;
+    max-width: 96px;
+    flex: 0 0 auto;
+    height: 36px;
     border: 1px solid var(--wbo-border);
     border-radius: var(--wbo-radius-sm, 6px);
     background: transparent;
     color: var(--wbo-fg);
-    font-size: var(--wbo-fs-xs, 11.5px);
+    font-size: 12px;
     padding: 2px 4px;
 }
 
