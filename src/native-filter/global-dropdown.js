@@ -63,6 +63,7 @@ import {
     matchesGlobalDropdownGroup,
     mountedGlobalsForRender,
     renderSelect2OptionResult,
+    syncSelect2DropdownRowTitle,
     nextDropdownHostSeq,
     nextGlobalSelectInstanceId,
     setActiveGlobalPillId,
@@ -214,6 +215,8 @@ export function hydrateGlobalRow(row, globals) {
     if (name && _latestClassification.byName.has(name)) {
         row.innerHTML = renderSelect2OptionResult({ id: name, text: name }, { showGroupPill: showGroupPill(name, globals?.has(name)) }, {});
     }
+    const realName = row.querySelector('.wbo-s2-item')?.dataset.wboWorld;
+    if (realName) syncSelect2DropdownRowTitle(row, _latestClassification?.byName.get(realName));
 }
 
 function sameGlobalRows(prev, rows, list) {
@@ -537,7 +540,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         return indexDrilldownGroups(options, groupSections, _latestClassification.byName, { mounted });
     };
     const drilldown = drilldownMode ? createSelect2Drilldown({
-        scope: 'global', list: resultsList, index: buildIndex(),
+        scope: 'global', owner: 'global:' + (globalSel.id || 'primary') + ':' + (getCurrentCharacterAvatar() || ''), rememberScroll: () => _latestSettings?.rememberDropdownScroll !== false, list: resultsList, index: buildIndex(),
         query() {
             cancelHydration();
             resetGlobalOptionTemplateQuota();
@@ -910,9 +913,12 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         syncResultsSeq += 1;
         cancelHydration();
         const searching = isGlobalSearching();
+        resultsList.dataset.wboViewKind = searching ? 'search' : drilldown || _activeGlobalPillId !== SPECIAL_GROUPS.ALL ? 'single' : 'all';
+        resultsList.dataset.wboViewKey = _activeGlobalPillId;
         if (drilldown) {
             const view = drilldown.sync(searching);
             if (view) {
+                resultsList.dataset.wboViewKey = view.groupId || 'directory';
                 const rows = readRows();
                 const names = readMountedNames();
                 const index = indexGlobalRows(rows, names, rowWorldName, searching);

@@ -1,3 +1,4 @@
+import { bindPopoverPressToggle } from './panel-window.js';
 import { bindForegroundResume } from './native-filter/bar-mount.js';
 import { renderManagerBookShell, renderManagerGroupShell, syncManagerLayoutMode } from './panel-manager-flat-shell.js';
 import { getManagerRenderRevision, getManagerSelectionRevision } from './core/runtime-handles.js';
@@ -722,6 +723,7 @@ export function createManagerList(panel, {
                 close();
             }
         };
+        const disposePressToggle = bindPopoverPressToggle(toggle, () => !flyout.hidden, close);
         toggle.addEventListener('click', onToggle);
         modal.addEventListener('pointerdown', onPointerDown);
         modal.addEventListener('keydown', onKeyDown);
@@ -738,6 +740,7 @@ export function createManagerList(panel, {
             foreground.dispose();
             refresh();
             lifecycleObserver?.disconnect();
+            disposePressToggle();
             toggle.removeEventListener('click', onToggle);
             modal.removeEventListener('pointerdown', onPointerDown);
             modal.removeEventListener('keydown', onKeyDown);

@@ -76,7 +76,8 @@ try {
             await time('pill', () => pill(ids.CHARACTER));
             await frame();
             await frame();
-            const rows = [...list.querySelectorAll('li.select2-results__option')];
+            const visibleRows = () => [...list.querySelectorAll('li.select2-results__option')].filter(row => row.getClientRects().length > 0);
+            const rows = visibleRows();
             if (rows.length !== tier[2]) throw Error('incomplete character pill ' + rows.length);
             const index = Math.floor(rows.length / 2);
             const target = rows[index];
@@ -101,7 +102,7 @@ try {
                 const initial = queries;
                 mutations.length = 0;
                 await time(action, () => toggle(selected));
-                const current = list.querySelectorAll('li.select2-results__option');
+                const current = visibleRows();
                 if (originalGroup !== ids.CHARACTER || target.dataset.wboFoldRowGroup !== originalGroup
                     || current[index] !== target || current[index + 1] !== neighbor) throw Error(action + ' moved rows');
                 if (option.selected !== selected || target.getAttribute('aria-selected') !== String(selected)) {
@@ -151,7 +152,7 @@ try {
                 await search('');
                 if (findRow(name)?.dataset.wboFoldRowGroup !== ids.CHARACTER) throw Error('search clear moved book');
                 pill(ids.PINNED);
-                if (findRow(name)) throw Error('new mount leaked into another pill');
+                if (findRow(name)?.getClientRects().length) throw Error('new mount leaked into another pill');
                 pill(ids.ALL);
                 state.cleanupOpenGlobalDropdown(select);
                 paint();

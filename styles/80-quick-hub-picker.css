@@ -15,37 +15,32 @@
 }
 
 /* 3-in-1 Quick Hub Popover (`全局组合 | 排除分组` + pinned footer) */
-/* WHY: Host paper/glass themes often leave --SmartThemeBlurTintColor transparent; paint the
-   sampled host shell color + texture directly on the Quick Hub with an opaque fallback. */
-.wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-light {
-    --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4)));
-    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #1f2329)));
-    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
-    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 7%, transparent);
-    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #faf8f4))) !important;
-    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
-    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
-    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
-    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
-    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
-    border-color: color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
-    color: var(--wbo-fg) !important;
+/* Sampled host shell texture with an opaque fallback. */
+.wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-light{
+--wbo-bg:var(--wbo-dropdown-shell-opaque-base,var(--wbo-dropdown-shell-base,var(--wbo-dropdown-base,#faf8f4)));
+--wbo-fg:var(--wbo-dropdown-shell-ink,var(--wbo-dropdown-ink,var(--SmartThemeBodyColor,#1f2329)));
+--wbo-surface:color-mix(in srgb,var(--wbo-fg) 5%,transparent);
+--wbo-bg-elevated:color-mix(in srgb,var(--wbo-fg) 7%,transparent);
 }
 
 .wbo-qhub-popover[data-wbo-palette="host"].wbo-theme-dark,
-.wbo-qhub-popover[data-wbo-palette="host"] {
-    --wbo-bg: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26)));
-    --wbo-fg: var(--wbo-dropdown-shell-ink, var(--wbo-dropdown-ink, var(--SmartThemeBodyColor, #e2e8f0)));
-    --wbo-surface: color-mix(in srgb, var(--wbo-fg) 6%, transparent);
-    --wbo-bg-elevated: color-mix(in srgb, var(--wbo-fg) 9%, transparent);
-    background-color: var(--wbo-dropdown-shell-opaque-base, var(--wbo-dropdown-shell-base, var(--wbo-dropdown-base, #1c1f26))) !important;
-    background-image: var(--wbo-dropdown-shell-image, var(--wbo-dropdown-image, none)) !important;
-    background-size: var(--wbo-dropdown-shell-image-size, var(--wbo-dropdown-image-size, auto)) !important;
-    background-repeat: var(--wbo-dropdown-shell-image-repeat, var(--wbo-dropdown-image-repeat, repeat)) !important;
-    background-position: var(--wbo-dropdown-shell-image-position, var(--wbo-dropdown-image-position, 0 0)) !important;
-    background-attachment: var(--wbo-dropdown-shell-image-attachment, var(--wbo-dropdown-image-attachment, scroll)) !important;
-    border-color: color-mix(in srgb, var(--wbo-fg) 22%, transparent) !important;
-    color: var(--wbo-fg) !important;
+.wbo-qhub-popover[data-wbo-palette="host"]{
+--wbo-bg:var(--wbo-dropdown-shell-opaque-base,var(--wbo-dropdown-shell-base,var(--wbo-dropdown-base,#1c1f26)));
+--wbo-fg:var(--wbo-dropdown-shell-ink,var(--wbo-dropdown-ink,var(--SmartThemeBodyColor,#e2e8f0)));
+--wbo-surface:color-mix(in srgb,var(--wbo-fg) 6%,transparent);
+--wbo-bg-elevated:color-mix(in srgb,var(--wbo-fg) 9%,transparent);
+}
+
+.wbo-qhub-popover[data-wbo-palette="host"]:is(.wbo-theme-light,.wbo-theme-dark),
+.wbo-qhub-popover[data-wbo-palette="host"]{
+background-color:var(--wbo-bg)!important;
+background-image:var(--wbo-dropdown-shell-image,var(--wbo-dropdown-image,none))!important;
+background-size:var(--wbo-dropdown-shell-image-size,var(--wbo-dropdown-image-size,auto))!important;
+background-repeat:var(--wbo-dropdown-shell-image-repeat,var(--wbo-dropdown-image-repeat,repeat))!important;
+background-position:var(--wbo-dropdown-shell-image-position,var(--wbo-dropdown-image-position,0 0))!important;
+background-attachment:var(--wbo-dropdown-shell-image-attachment,var(--wbo-dropdown-image-attachment,scroll))!important;
+border-color:color-mix(in srgb,var(--wbo-fg) 22%,transparent)!important;
+color:var(--wbo-fg)!important;
 }
 
 .wbo-qhub-popover[data-wbo-palette="host"] :is(.wbo-qe-head, .wbo-qhub-body, .wbo-qe-foot) {
@@ -304,7 +299,6 @@
     color: var(--wbo-fg-muted);
 }
 
-
 .wbo-exclude-block {
     display: flex;
     flex-direction: column;
@@ -323,8 +317,6 @@
     font-weight: 600;
     color: var(--wbo-fg);
 }
-
-
 
 .wbo-qhub-combo-row {
     display: flex;
@@ -475,10 +467,6 @@
 .wbo-mgr-combo-bar[hidden] {
     display: none !important;
 }
-
-
-
-
 
 .wbo-tag.is-on-tag {
     background: var(--wbo-accent-soft) !important;
@@ -763,53 +751,50 @@
 
 /* Ordinary mobile editor only; global and character-binding renderers keep their own rows. */
 .wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row {
-    box-sizing: border-box;
-    height: 36px !important;
-    min-height: 36px !important;
-    max-height: none !important;
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row{
+box-sizing:border-box;
+height:36px!important;
+min-height:36px!important;
+max-height:none!important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-text,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-text {
-    display: flex !important;
-    flex-direction: row !important;
-    align-items: baseline;
-    gap: 8px !important;
+:is(.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list,.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list) .wbo-mp-character-row .wbo-mp-row-text{
+display:flex!important;
+flex-direction:row!important;
+align-items:baseline;
+gap:8px!important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-title,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-title {
-    display: block !important;
-    flex: 0 0 auto;
-    font-size: 13px !important;
-    font-weight: 600 !important;
-    line-height: 16px !important;
-    white-space: nowrap !important;
-    overflow: visible !important;
+:is(.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list,.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list) .wbo-mp-character-row .wbo-mp-row-title{
+display:block!important;
+flex:0 0 auto;
+font-size:13px!important;
+font-weight:600!important;
+line-height:16px!important;
+white-space:nowrap!important;
+overflow:visible!important;
 }
-.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list .wbo-mp-character-row .wbo-mp-row-sub,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list .wbo-mp-character-row .wbo-mp-row-sub {
-    display: block !important;
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 11px !important;
-    color: inherit !important;
-    opacity: 0.65 !important;
-    line-height: 16px !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: clip !important;
-    margin: 0 !important;
+:is(.wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list,.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list) .wbo-mp-character-row .wbo-mp-row-sub{
+display:block!important;
+flex:1 1 auto;
+min-width:0;
+font-size:11px!important;
+color:inherit!important;
+opacity:0.65!important;
+line-height:16px!important;
+white-space:nowrap!important;
+overflow:hidden!important;
+text-overflow:clip!important;
+margin:0!important;
 }
 .wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row {
-    height: 52px !important;
-    min-height: 52px !important;
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row{
+height:52px!important;
+min-height:52px!important;
 }
 .wbo-mp-popover[data-wbo-editor-picker] #wbo-mp-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text,
-.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text {
-    flex-direction: column !important;
-    align-items: stretch;
-    gap: 0 !important;
+.wbo-mp-popover:not([data-wbo-binding-instance]) #wbo-pop-list[data-wbo-character-layout="double"] .wbo-mp-character-row .wbo-mp-row-text{
+flex-direction:column!important;
+align-items:stretch;
+gap:0!important;
 }
 
 .wbo-mp-popover[data-wbo-editor-picker] .wbo-pill {
@@ -942,22 +927,19 @@
 
 .select2-dropdown .wbo-s2-badge,
 .wbo-mp-popover .wbo-s2-badge {
-    padding-left: 3px !important;
-    padding-right: 3px !important;
+    padding-left: 5px !important;
+    padding-right: 5px !important;
 }
 
 .select2-dropdown .wbo-origin-badge,
-.select2-dropdown .wbo-s2-badge.is-origin,
-.select2-dropdown .wbo-s2-badge.is-search-origin,
-.select2-dropdown .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match),
+.select2-dropdown .wbo-s2-badge:is(.is-origin,.is-search-origin),
+.select2-dropdown .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match):not(.is-current-char),
 .wbo-mp-popover .wbo-origin-badge,
-.wbo-mp-popover .wbo-s2-badge.is-origin,
-.wbo-mp-popover .wbo-s2-badge.is-search-origin,
-.wbo-mp-popover .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match),
+.wbo-mp-popover .wbo-s2-badge:is(.is-origin,.is-search-origin),
+.wbo-mp-popover .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match):not(.is-current-char),
 .wbo-s2-right .wbo-origin-badge,
-.wbo-s2-right .wbo-s2-badge.is-origin,
-.wbo-s2-right .wbo-s2-badge.is-search-origin,
-.wbo-s2-right .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match) {
+.wbo-s2-right .wbo-s2-badge:is(.is-origin,.is-search-origin),
+.wbo-s2-right .wbo-s2-badge:not(.is-editing):not(.is-global):not(.is-search-match):not(.is-current-char) {
     background: color-mix(in srgb, currentColor 7%, transparent);
     border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
     padding-left: 5px !important;
@@ -965,11 +947,9 @@
 }
 
 /* R20 Wave B1-D (WB-01.4): Quick hub picker dropdown mode guard */
-[data-wbo-dropdown-mode="external"] .wbo-mp-popover .wbo-dd-dir-list,
-[data-wbo-dropdown-mode="pills"] .wbo-mp-popover .wbo-dd-dir-list {
+:is([data-wbo-dropdown-mode="external"],[data-wbo-dropdown-mode="pills"]) .wbo-mp-popover .wbo-dd-dir-list {
     display: none !important;
 }
-
 
 /* R21-4: Equal-width footer pair for duplicate card cleanup modal */
 .wbo-modal.wbo-card-cleanup .wbo-modal-footer.wbo-card-cleanup-footer {
@@ -992,4 +972,45 @@
     width: 100%;
     min-width: 0;
     justify-content: center;
+}
+
+/* R24: scroll tags, not the selection. */
+:root[data-wbo-native-enhance="1"] #world_info + .select2-container .select2-selection--multiple .select2-selection__rendered {
+position: static;
+max-height: 90px;
+overflow-y: auto;
+overflow-x: hidden;
+-webkit-overflow-scrolling: touch;
+}
+:root[data-wbo-native-enhance="1"] #WorldInfo .wbo-ext-group-trigger.is-capsule {
+height: 26px !important;
+min-height: 26px !important;
+min-width: 26px !important;
+width: auto !important;
+padding: 0 6px !important;
+flex: 0 1 auto !important;
+border-radius: 999px;
+border: 1px solid color-mix(in srgb,currentColor 18%,transparent);
+background: color-mix(in srgb,currentColor 6%,transparent);
+gap: 4px;
+max-width: 150px;
+}
+.wbo-ext-group-trigger.is-capsule :is(.wbo-ext-group-text,.wbo-ext-group-chev) {
+display: inline-block;
+min-width: 0;
+overflow: hidden;
+text-overflow: ellipsis;
+}
+.wbo-ext-recent {
+display:flex;gap:4px;overflow-x:auto;
+}
+.wbo-ext-recent .wbo-ext-group-opt {
+flex:0 0 auto;min-width:0;width:auto;
+}
+:is(.wbo-mp-popover,.select2-dropdown,.wbo-foreign-actions) .wbo-s2-badge:is(.is-editing,.is-current-char,.is-global,.is-search-match) {
+font-weight:600;opacity:1;flex-shrink:0;
+}
+.wbo-s2-badge.is-current-char {
+color:var(--wbo-accent,currentColor);
+background:var(--wbo-accent-soft,transparent);
 }

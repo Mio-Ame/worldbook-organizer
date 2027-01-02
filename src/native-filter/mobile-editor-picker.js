@@ -79,6 +79,7 @@ import {
     toggleWorldPinFromNative,
     updateDropdownInstance,
 } from './runtime-state.js';
+import { dropdownTitleMeta } from './runtime-state.js';
 import {
     applyPickerListCap,
     installListScrollAffordance,
@@ -448,7 +449,9 @@ export function openMobileEditorPickerSheet() {
     }
     const shouldRememberScroll = () => _latestSettings?.rememberDropdownScroll !== false;
     function saveViewScrollNow() {
-        if (!shouldRememberScroll() || !listEl || searchQuery.trim() || pendingScroll) return;
+        if (!shouldRememberScroll() || !listEl || pendingScroll) return;
+        if (drilldownMode) { drilldown?.save(); return; }
+        if (searchQuery.trim()) return;
         const key = viewScrollKey();
         _dropdownMemory.scrollTopByGroup[key] = listEl.scrollTop;
         if (!drilldownMode) rememberDeepRow(selectEl, listEl, key);
@@ -741,13 +744,9 @@ export function openMobileEditorPickerSheet() {
     let editingForList = '';
     const renderMpRowHtml = (b, { inlineSub = false, inGlobalSection = false } = {}) => {
         const optVal = optValueByRealName.get(b.realName) || '';
-        // 标题兜底（用户 2026-11-30）：分类没给出"角色名"时（无主/卡内书/别名缺失），
-        // 用 owner 的角色名 + 小字原名，避免整行只剩世界书文件名。
-        const rowMeta = _latestClassification?.byName?.get(b.realName);
-        const ownerName = String(rowMeta?.charOwners?.[0]?.charName || rowMeta?.charOwners?.[0]?.name || '').trim();
-        const baseTitle = String(b.primaryTitle || b.realName);
-        const rowTitle = baseTitle === b.realName && ownerName ? ownerName : baseTitle;
-        const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
+        const meta = _latestClassification?.byName?.get(b.realName) || b;
+        const { primaryTitle: rowTitle, subtitle: rowSub } = dropdownTitleMeta(meta);
+        const ownerName = Boolean(meta.isCharBound || meta.isInCharGroup);
         const isCurrent = b.realName === editingForList;
         const isPinned = Boolean(b.isPinned);
         // Same priority as capTextBadges, without creating and removing overflow badges.
@@ -851,7 +850,7 @@ export function openMobileEditorPickerSheet() {
         ].filter(sec => sec.books.length).map(sec => ({ ...sec, count: sec.books.length }));
     };
     const drilldown = drilldownMode ? createPickerDrilldown({
-        scope: 'editor', list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(),
+        scope: 'editor', owner: 'editor:' + (getCurrentCharacterAvatar() || ''), rememberScroll: shouldRememberScroll, list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(),
         render: () => renderList({ restore: false }),
         clearSearch() {
             searchBinding?.reset();
@@ -895,7 +894,8 @@ export function openMobileEditorPickerSheet() {
         const startRows = initial => createPickerRows(listEl, initial, (list, added) => {
             syncMobileEditorCharacterRows(list, added);
             if (pendingScroll) restoreViewScroll();
-        }, () => { restoreViewScroll(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize, priority: pendingScroll?.priority });
+            drilldown?.progress();
+        }, () => { restoreViewScroll(); drilldown?.progress(); updateLocalLimitStats(); syncCharacterFitPause(); }, { batchSize: pickerBatchSize, priority: pendingScroll?.priority });
         listEl.dataset.wboActivePill = String(activePillId || '');
         const q = searchQuery.trim().toLowerCase();
         const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
@@ -1311,7 +1311,8 @@ export function openMobileEditorPickerSheet() {
                 }
                 case 'single': {
                     // 单组视图：保持现有行为（原地展开 + 顶部保护，§28/§29）。
-                    listEl.scrollTop = prevTop;
+                    if (externalGroupMode) scrollContentToItem(listEl, target, { align: 'start' });
+                    else listEl.scrollTop = prevTop;
                     keepLeadingBareSectionVisible(listEl);
                     break;
                 }

@@ -40,9 +40,11 @@ test('diagnostic report is short, name-free and parseable in dev mode', async t 
     await withHost(VIEWPORTS.desktop, seed({ charBookTitleMode: 'char_with_sub' }), async cdp => {
         await cdp.evalFn(() => jQuery('#world_editor_select').select2('open'));
         await waitForCondition(cdp, () => Boolean(document.querySelector('.select2-dropdown .wbo-s2-title')), 12000);
-        const result = await cdp.evalFn(name => {
-            const short = window.wboBuildDiagnostic('short');
-            const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
+        const result = await cdp.evalFn(async name => {
+            const proxy = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+            const report = await proxy.prepareDiagnosticReport();
+            const short = report.buildDiagnosticReport('short');
+            const dev = JSON.parse(report.buildDiagnosticReport('dev'));
             return {
                 lines: short.split('\n').length,
                 hasHeader: short.includes('世界书分组 WBO v'),

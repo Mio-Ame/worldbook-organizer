@@ -61,6 +61,7 @@ import {
     updateDropdownInstance,
 } from './runtime-state.js';
 import { applyDesktopResultsFit } from './picker-height.js';
+import { dropdownTitleMeta, syncSelect2DropdownRowTitle } from './runtime-state.js';
 import {
     cancelScheduledOpenSnapshot,
     collectRowGeometry,
@@ -471,7 +472,7 @@ export function enhanceOpenEditorDropdown() {
         _latestClassification.byName, { leading: context.names, mounted: context.globals,
             globalsId: EDITOR_GLOBALS_GROUP_ID, globalsLabel: GLOBALS_LABEL, globalsMin: 3 });
     const drilldown = drilldownMode ? createSelect2Drilldown({
-        scope: 'editor', list: resultsList, index: buildIndex(),
+        scope: 'editor', owner: 'editor:' + (getCurrentCharacterAvatar() || ''), rememberScroll: () => _latestSettings?.rememberDropdownScroll !== false, list: resultsList, index: buildIndex(),
         query() {
             inst.trigger('query', { term: searchBinding?.value ?? searchInput?.value ?? '' });
         },
@@ -707,34 +708,6 @@ export function enhanceOpenEditorDropdown() {
      * shallow characters). Built once per dropdown opening.
      * @type {Map<string, string> | null}
      */
-    let charNameByBook = null;
-    const getCharNameByBook = () => {
-        if (charNameByBook) return charNameByBook;
-        charNameByBook = new Map();
-        const characters = Array.isArray(getHostContext?.()?.characters) ? getHostContext().characters : [];
-        for (const ch of characters) {
-            const name = String(ch?.name || ch?.data?.name || '').trim();
-            const world = typeof ch?.data?.extensions?.world === 'string' ? ch.data.extensions.world.trim() : '';
-            if (world && name) charNameByBook.set(world, name);
-        }
-        for (const entry of (getCharLoreEntries?.() || [])) {
-            const key = String(entry?.name || '').trim();
-            if (!key) continue;
-            const stem = key.replace(/\.[a-z0-9]+$/i, '');
-            const owner = characters.find((ch) => {
-                const avatar = String(ch?.avatar || '');
-                const name = String(ch?.name || '').trim();
-                return avatar === key || name === key || name === stem || avatar.replace(/\.[a-z0-9]+$/i, '') === stem;
-            });
-            const charName = String(owner?.name || stem).trim();
-            for (const book of (entry?.extraBooks || [])) {
-                const clean = String(book || '').trim();
-                if (clean && charName && !charNameByBook.has(clean)) charNameByBook.set(clean, charName);
-            }
-        }
-        return charNameByBook;
-    };
-
     /**
      * Select2 only asks `templateResult` once per row, so a row rendered before the character
      * bindings were classified (or before the title mode changed) keeps the raw file name.
@@ -745,25 +718,8 @@ export function enhanceOpenEditorDropdown() {
             if (!(row instanceof HTMLElement)) return;
             const meta = _latestClassification?.byName?.get(getDropdownOptionWorldName(row));
             if (!meta) return;
-            // A character-group book must never fall back to its file name.
-            const mode = _latestSettings?.charBookTitleMode;
-            let wantedTitle = meta.primaryTitle;
-            let wantedSubtitle = meta.subtitle;
-            if (wantedTitle === meta.realName && mode !== 'original' && meta.groupId === SPECIAL_GROUPS.CHARACTER) {
-                let ownerName = getCharNameByBook().get(meta.realName);
-                if (!ownerName) {
-                    // Forced into 角色世界书 (`include_in_char`) or a shallow card whose binding
-                    // is not cached: fall back to the character the chat is running as.
-                    const ctx = getHostContext?.();
-                    const avatar = getCurrentCharacterAvatar?.();
-                    const current = (ctx?.characters || []).find((ch) => String(ch?.avatar || '') === avatar);
-                    ownerName = String(current?.name || ctx?.name2 || '').trim();
-                }
-                if (ownerName) {
-                    wantedTitle = ownerName;
-                    if (mode === 'char_with_sub') wantedSubtitle = meta.realName;
-                }
-            }
+            const { primaryTitle: wantedTitle, subtitle: wantedSubtitle } = dropdownTitleMeta(meta);
+            row.querySelector('.wbo-s2-item')?.classList.toggle('wbo-s2-char-row', Boolean(wantedSubtitle));
             const titleEl = row.querySelector('.wbo-s2-title');
             if (titleEl instanceof HTMLElement && wantedTitle && titleEl.textContent !== wantedTitle) {
                 titleEl.textContent = wantedTitle;
@@ -864,6 +820,7 @@ export function enhanceOpenEditorDropdown() {
             item.append(main, right);
             row._wboWorldName = meta.realName;
             row.appendChild(item);
+            syncSelect2DropdownRowTitle(row, meta);
         });
     };
 
@@ -946,6 +903,8 @@ export function enhanceOpenEditorDropdown() {
             for (const row of realRows) {
                 row.classList.toggle('wbo-dd-pin-hidden', Boolean(view.names && !view.names.has(row._wboWorldName)));
             }
+            resultsList.dataset.wboViewKind = isSearching() ? 'search' : 'single';
+            resultsList.dataset.wboViewKey = view.groupId || 'directory';
             const visible = decorateVisible(realRows, view.synthetic);
             applyDesktopResultsFit(resultsList, null, null, drilldown.results(visible, isSearching()));
             _openDropdownResultsObserver?.takeRecords();
@@ -953,6 +912,8 @@ export function enhanceOpenEditorDropdown() {
         }
         layoutEditorGlobalBlock(pinnedNames);
         const searching = isSearching();
+        resultsList.dataset.wboViewKind = searching ? 'search' : activePillGroupId === SPECIAL_GROUPS.ALL ? 'all' : 'single';
+        resultsList.dataset.wboViewKey = activePillGroupId;
         leading = externalGroupMode && !searching && editorLeading(selectEl, editingWorldForRender(),
             _latestClassification.byName, activePillGroupId, editorGlobalNameSet, _latestSettings, getCurrentCharacterAvatar());
         const isPinFilter = !searching && activePillGroupId === SPECIAL_GROUPS.PINNED;

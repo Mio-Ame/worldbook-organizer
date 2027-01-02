@@ -152,7 +152,7 @@ function ensurePopoverGlobalListeners() {
         if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
     };
     _popoverKeyHandler = (e) => {
-        if (e.key !== 'Escape' || _openPopovers.size === 0) return;
+        if (e.key !== 'Escape' || e.isComposing || _openPopovers.size === 0) return;
         dismissAllPopovers();
     };
     document.addEventListener('pointerdown', _popoverOutsideHandler, true);
@@ -202,16 +202,56 @@ function dismissAllPopovers(exceptId = '') {
  */
 function registerOpenPopover(entry) {
     if (!entry || typeof entry.close !== 'function') return () => {};
-    dismissAllPopovers(entry.id);
-    for (const prev of [..._openPopovers]) {
-        if (prev.id === entry.id) _openPopovers.delete(prev);
-    }
+    if (_openPopovers.has(entry)) return () => {};
+    dismissAllPopovers();
     _openPopovers.add(entry);
     ensurePopoverGlobalListeners();
     return () => {
         _openPopovers.delete(entry);
         if (_openPopovers.size === 0) unbindPopoverGlobalListeners();
     };
+}
+
+// Close on the second physical press, before a host can remount the trigger.
+// Consume only that press's trailing click; keyboard and new pointer gestures
+// must still activate normally.
+export function bindPopoverPressToggle(trigger, isOpen, close, { captureRoot = trigger } = {}) {
+    let releasePress = () => {};
+    const doc = trigger.ownerDocument || globalThis.document;
+    const down = event => {
+        if (captureRoot !== trigger && !trigger.contains(event.target)) return;
+        if (event.isPrimary === false || event.button !== 0 || !isOpen()) return;
+        releasePress();
+        // Capture the trailing click even if host reconciliation replaces the trigger
+        // between pointerdown and click. A new pointer or key releases this gesture.
+        let timer;
+        const reset = () => {
+            clearTimeout(timer);
+            doc?.removeEventListener('click', click, true);
+            doc?.removeEventListener('pointerdown', next, true);
+            doc?.removeEventListener('pointercancel', reset, true);
+            doc?.removeEventListener('keydown', reset, true);
+            releasePress = () => {};
+        };
+        const next = nextEvent => { if (nextEvent !== event) reset(); };
+        const click = clickEvent => {
+            reset();
+            if (clickEvent.detail === 0 && !clickEvent.pointerType && !clickEvent.sourceCapabilities?.firesTouchEvents) return;
+            clickEvent.preventDefault();
+            clickEvent.stopImmediatePropagation();
+        };
+        doc?.addEventListener('click', click, true);
+        doc?.addEventListener('pointerdown', next, true);
+        doc?.addEventListener('pointercancel', reset, true);
+        doc?.addEventListener('keydown', reset, true);
+        timer = setTimeout(reset, 350);
+        releasePress = reset;
+        close();
+    };
+    captureRoot.addEventListener('pointerdown', down, true);
+    // A close-triggered disposal deliberately retains only the one-shot gesture
+    // guard until its trailing click, next gesture, or 350 ms safety timeout.
+    return () => captureRoot.removeEventListener('pointerdown', down, true);
 }
 
 /** Tall touch screens in portrait (e.g. iPad) get taller window caps; phones and desktops keep theirs. */

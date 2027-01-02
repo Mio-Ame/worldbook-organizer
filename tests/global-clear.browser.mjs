@@ -238,7 +238,8 @@ test('R16 G22: only a stable closed primary can recover a missed mouse sequence'
     try {
         const cases = await page.evaluate(async () => {
             const { _diag } = await import('/src/native-filter/runtime-state.js');
-            window.__WBO_DIAG_CAPTURE__ = true;
+            const { setDiagnosticCaptureEnabled } = await import('/src/core/diag-proxy.js');
+            await setDiagnosticCaptureEnabled(true);
             const results = {};
             const wait = () => new Promise(done => setTimeout(done, 112));
             for (const kind of ['lost','native','drag','cancel','scroll','rebuild','changed','clone','open']) {

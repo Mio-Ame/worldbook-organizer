@@ -474,7 +474,56 @@ export function createDrilldownCleanup() {
     };
 }
 
-export function createSelect2Drilldown({ scope, list, index, query, clearSearch, cancelRows, clearRows, refresh }) {
+// Session-only, bounded across picker instances. The owner and view key are separate
+// from the host's durable directory choice; query text never reaches settings.
+const viewScrollPositions = new Map();
+export function createViewScrollMemory(owner, enabled = () => true) {
+    let epoch = 0;
+    let frame = 0;
+    let pending = null;
+    const keyFor = key => JSON.stringify([owner, String(key || '').slice(0, 256)]);
+    function cancel() {
+        epoch++;
+        if (frame) globalThis.cancelAnimationFrame?.(frame);
+        frame = 0;
+        pending = null;
+    }
+    function save(host, key) {
+        if (!enabled() || !host?.isConnected || !host.clientHeight) return;
+        const id = keyFor(key);
+        if (pending?.host === host && pending.key === key && host.scrollTop === pending.last && pending.top > pending.last) return;
+        viewScrollPositions.delete(id);
+        viewScrollPositions.set(id, Math.max(0, host.scrollTop || 0));
+        while (viewScrollPositions.size > 120) viewScrollPositions.delete(viewScrollPositions.keys().next().value);
+    }
+    function progress() {
+        if (!pending || frame) return;
+        const task = pending;
+        const generation = epoch;
+        const later = () => {
+            frame = 0;
+            if (generation !== epoch || pending !== task || !task.current() || !task.host.isConnected) return;
+            if (!task.host.clientHeight) return;
+            if (task.host.scrollTop !== task.last) { pending = null; return; }
+            task.host.scrollTop = Math.min(task.top, Math.max(0, task.host.scrollHeight - task.host.clientHeight));
+            task.last = task.host.scrollTop;
+            if (task.last >= task.top) pending = null;
+        };
+        if (typeof globalThis.requestAnimationFrame !== 'function') { later(); return; }
+        frame = requestAnimationFrame(() => {
+            if (generation === epoch) frame = requestAnimationFrame(later);
+        });
+    }
+    function restore(host, key, current = () => true) {
+        cancel();
+        if (!host) return;
+        pending = { host, key, current, top: enabled() ? (viewScrollPositions.get(keyFor(key)) || 0) : 0, last: host.scrollTop };
+        progress();
+    }
+    return { save, restore, progress, cancel };
+}
+
+export function createSelect2Drilldown({ scope, owner = scope, rememberScroll, list, index, query, clearSearch, cancelRows, clearRows, refresh }) {
     const host = list.parentElement;
     const cleanup = createDrilldownCleanup();
     const controller = createDrilldownController({ scope, groups: index.groups });
@@ -484,12 +533,35 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
     host.insertBefore(dir, list);
     let lastCount = null;
     let empty = null;
+    const memory = createViewScrollMemory('select2:' + owner, rememberScroll);
+    let previousView = null;
+    // Select2 can scroll either the directory itself or its outer results box.
+    const directoryScrollHost = () => dir.scrollHeight > dir.clientHeight + 1 ? dir
+        : host.scrollHeight > host.clientHeight + 1 ? host : dir;
+    const scrollKey = (state, searching) => JSON.stringify([state.view, state.groupId, searching ? host.closest?.('.select2-dropdown')?.querySelector?.('.select2-search__field')?.value || '' : '', state.searchAll]);
+    function remember() {
+        if (previousView) memory.save(previousView.host, previousView.key);
+        memory.cancel();
+    }
+    function updateScroll(searching) {
+        const state = controller.getState();
+        const target = !searching && state.view === 'directory' ? directoryScrollHost() : list;
+        const key = scrollKey(state, searching);
+        if (previousView?.key === key) return;
+        previousView = { host: target, key };
+        memory.restore(target, key, () => previousView?.key === key);
+    }
     const draw = () => renderDrilldownDirectory(index.groups, { container: dir, onSelectGroup(id) {
+        remember();
         cleanup.cancel();
         controller.enterGroup(id);
         query();
         refresh();
     } });
+    const onScroll = () => { if (previousView) memory.save(previousView.host, previousView.key); };
+    list.addEventListener?.('scroll', onScroll, { passive: true });
+    dir.addEventListener?.('scroll', onScroll, { passive: true });
+    host.addEventListener?.('scroll', onScroll, { passive: true });
     draw();
     function directory() {
         cancelRows();
@@ -498,11 +570,13 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
         applyDrilldownHostClasses(host, 'directory');
         bar.hidden = true;
         if (list.firstChild) cleanup.defer(clearRows);
+        updateScroll(false);
     }
     function sync(searching) {
         cleanup.cancel();
         if (!searching) controller.resetSearchScope();
         const state = controller.getState();
+        if (previousView && previousView.key !== scrollKey(state, searching)) remember();
         if (!searching && state.view === 'directory') {
             directory();
             return null;
@@ -513,16 +587,19 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
         if (group) renderDrilldownBackbar({
             bar, title: group.name, count: searching ? lastCount : group.count, showSearchAll: searching, searchAllActive: state.searchAll,
             onBack() {
+                remember();
                 clearSearch();
                 controller.backToDirectory();
                 directory();
             },
             onSearchAll() {
+                remember();
                 controller.setSearchAll(true);
                 query();
                 refresh();
             },
         });
+        updateScroll(searching);
         return {
             groupId: state.groupId,
             names: state.searchAll ? null : index.buckets.get(state.groupId),
@@ -579,6 +656,10 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
             return false;
         },
         dispose() {
+            remember();
+            list.removeEventListener?.('scroll', onScroll);
+            dir.removeEventListener?.('scroll', onScroll);
+            host.removeEventListener?.('scroll', onScroll);
             cleanup.cancel();
             empty?.remove();
             bar.remove();
@@ -589,7 +670,7 @@ export function createSelect2Drilldown({ scope, list, index, query, clearSearch,
 }
 
 // Keep context and directory as siblings of a disposable group body in the same scroll host.
-export function createPickerDrilldown({ scope, list, host, bar, groups, render, cancel, clearSearch, cap }) {
+export function createPickerDrilldown({ scope, owner = scope, rememberScroll, list, host, bar, groups, render, cancel, clearSearch, cap }) {
     const ctrl = createDrilldownController({ scope, groups });
     const cleanup = createDrilldownCleanup();
     const dir = document.createElement('div');
@@ -600,8 +681,12 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
     const context = document.createElement('div');
     context.className = 'wbo-dd-context-section';
     list.append(context, directorySection, body);
+    const memory = createViewScrollMemory('picker:' + owner, rememberScroll);
+    let previousKey = '';
+    const remember = () => { if (previousKey) memory.save(list, previousKey); memory.cancel(); };
     const draw = next => {
         renderDrilldownDirectory(next, { container: dir, onSelectGroup(id) {
+            remember();
             ctrl.enterGroup(id);
             render();
         } });
@@ -620,6 +705,7 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
         if (body.firstElementChild) cleanup.defer(clearHiddenBody);
     }
     function back() {
+        remember();
         cancel();
         clearSearch();
         ctrl.backToDirectory();
@@ -628,11 +714,11 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
         bar.hidden = body.hidden = true;
         directorySection.hidden = false;
         context.hidden = !context.childElementCount;
-        list.scrollTop = 0;
         render();
     }
     return {
-        cancel: cleanup.cancel,
+        cancel() { remember(); cleanup.cancel(); },
+        save: () => { if (previousKey) memory.save(list, previousKey); }, progress: memory.progress,
         update(next) { draw(next); },
         show(next, query, booksFor, renderLeadingSections, renderBooks, mount) {
             cleanup.cancel();
@@ -640,6 +726,10 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
             const state = ctrl.syncGroups(next);
             const id = state.searchAll ? null : state.groupId;
             const directory = !query && !id;
+            const key = JSON.stringify([state.view, state.groupId, query, state.searchAll]);
+            const changed = previousKey !== key;
+            if (changed && previousKey) remember();
+            previousKey = key;
             draw(next);
             applyDrilldownHostClasses(host, state.view, Boolean(query));
             if (!query) context.innerHTML = renderLeadingSections(id);
@@ -656,7 +746,7 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
                 if (state.groupId) renderDrilldownBackbar({
                     bar, title: ctrl.getGroup().name, count: books.length,
                     showSearchAll: Boolean(query), searchAllActive: state.searchAll,
-                    onBack: back, onSearchAll() { ctrl.setSearchAll(true); render(); },
+                    onBack: back, onSearchAll() { remember(); ctrl.setSearchAll(true); render(); },
                 });
                 if (books.length) body.innerHTML = renderBooks(books, id);
                 else {
@@ -669,6 +759,7 @@ export function createPickerDrilldown({ scope, list, host, bar, groups, render, 
             }
             mount();
             cap({ isolated: !directory, search: Boolean(query) });
+            if (changed) memory.restore(list, key, () => previousKey === key);
         },
     };
 }

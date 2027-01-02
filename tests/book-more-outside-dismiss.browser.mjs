@@ -331,16 +331,12 @@ test('desktop: the row menu supplies the global action when CSS hides the inline
 test('configured global shortcut remains a visible and usable row button on a phone', async () => {
     const { server, cdp } = await boot('desktop');
     const shortcut = row + ' [data-book-shortcut="toggle-global"]';
-    const setting = '[data-setting-select="managerBookShortcut"]';
+    const setting = '[data-book-row-pin="toggle-global"]';
     try {
         await cdp.pressKey('Escape');
         await cdp.clickSelector('.wbo-manager-modal [data-action="open-settings-modal"]');
         await cdp.clickSelector('[data-settings-tab="organize"]');
-        await cdp.evalFn((selector) => {
-            const select = document.querySelector(selector);
-            select.value = 'toggle-global';
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }, setting);
+        if (await cdp.evalFn(selector => document.querySelector(selector)?.getAttribute('aria-pressed') !== 'true', setting)) await cdp.clickSelector(setting);
         await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await cdp.setViewport(VIEWPORTS.mobile);
         const rowState = () => cdp.evalFn(({ shortcut, row }) => {
@@ -656,17 +652,13 @@ test('Android-sized viewport: More stays anchored with a shortened viewport and 
 
 test('global row shortcut saves and uses a text button on phones and desktops', async () => {
     const { server, cdp, baseUrl } = await boot({ ...VIEWPORTS.mobile, width: 360, height: 477, deviceScaleFactor: 3 }, { openMenu: false });
-    const select = '[data-setting-select="managerBookShortcut"]';
+    const select = '[data-book-row-pin="toggle-global"]';
     const globalShortcut = row + ' [data-book-shortcut="toggle-global"]';
     const globalMenu = '.wbo-book-more-popover [data-more-act="toggle-global"]';
     try {
         await cdp.clickSelector('.wbo-manager-modal [data-action="open-settings-modal"]');
         await cdp.clickSelector('[data-settings-tab="organize"]');
-        await cdp.evalFn((selector) => {
-            const control = document.querySelector(selector);
-            control.value = 'toggle-global';
-            control.dispatchEvent(new Event('change', { bubbles: true }));
-        }, select);
+        if (await cdp.evalFn(selector => document.querySelector(selector)?.getAttribute('aria-pressed') !== 'true', select)) await cdp.clickSelector(select);
         await cdp.clickSelector('#wbo-submodal-overlay .wbo-modal-close');
         await waitForCondition(cdp, () => Boolean(document.querySelector('.wbo-book-shortcut[data-book-shortcut="toggle-global"]')));
         const label = () => cdp.evalFn((selector) => {

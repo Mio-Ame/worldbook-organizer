@@ -41,6 +41,8 @@ import {
     toggleWorldPinFromNative,
     updateDropdownInstance,
 } from './runtime-state.js';
+import { dropdownTitleMeta } from './runtime-state.js';
+import { createViewScrollMemory } from './drilldown-controller.js';
 import { _dropdownMemory } from './fold-state.js';
 import { applyPickerListCap, installListScrollAffordance, noteDropdownLimitStats } from './picker-height.js';
 import { bindControlTaps, createListScrollGuard, createPillRenderer, groupedPickerTargets } from './picker-controls.js';
@@ -74,6 +76,8 @@ import {
  * }} [opts]
  */
 export const groupedSelectControls = new WeakMap();
+const groupedScrollOwners = new WeakMap();
+let nextGroupedScrollOwner = 0;
 
 export function closeGroupedSelectControl(selectEl) {
     return groupedSelectControls.get(selectEl)?.closePopover() ?? false;
@@ -310,6 +314,8 @@ export function attachGroupedSelectControl(
         };
         filterSelectable();
         const drilldownScope = role === 'global' ? 'global' : 'popup';
+        if (!selectEl.id && !groupedScrollOwners.has(selectEl)) groupedScrollOwners.set(selectEl, ++nextGroupedScrollOwner);
+        const scrollOwner = JSON.stringify([drilldownScope, selectEl.id || groupedScrollOwners.get(selectEl), currentAvatar || '', role]);
 
         // CRITICAL: mount inside `<dialog>` when inside SillyTavern's native Popup so we stay in top-layer!
         // Also mount inside our own floating/sub-modal overlay: a body-mounted popover sits at z-index 10020,
@@ -709,11 +715,9 @@ export function attachGroupedSelectControl(
 
         const renderPopRowHtml = (b, selectedSet, { inlineSubtitle = false } = {}) => {
             const isSel = selectedSet.has(b.value);
-            const meta = _latestClassification?.byName?.get(b.realName);
-            const owner = String(meta?.charOwners?.[0]?.charName || meta?.charOwners?.[0]?.name || '').trim();
-            const baseTitle = String(b.primaryTitle || b.realName);
-            const rowTitle = baseTitle === b.realName && owner ? owner : baseTitle;
-            const rowSub = b.subtitle || (rowTitle !== b.realName ? b.realName : '');
+            const meta = _latestClassification?.byName?.get(b.realName) || b;
+            const { primaryTitle: rowTitle, subtitle: rowSub } = dropdownTitleMeta(meta);
+            const owner = Boolean(meta.isCharBound || meta.isInCharGroup);
             const isPinned = Boolean(_latestClassification?.byName?.get(b.realName)?.isPinned ?? b.isPinned);
     const pinHtml = `<button type="button" class="wbo-mp-pin-btn${isPinned ? ' is-pinned' : ''}" data-pop-pin="${escHtml(b.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
             const origin = b.__origin ? `<span class="wbo-s2-badge is-search-origin"><span class="wbo-badge-text">${escHtml(b.__origin)}</span></span>` : '';
@@ -770,7 +774,7 @@ export function attachGroupedSelectControl(
             ].filter(sec => sec.books.length).map(sec => ({ ...sec, count: sec.books.length }));
         };
         const drilldown = drilldownMode ? createPickerDrilldown({
-            scope: drilldownScope, list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(getSelectedValSet()),
+            scope: drilldownScope, owner: scrollOwner, rememberScroll: () => _latestSettings?.rememberDropdownScroll !== false, list: listEl, host: popover, bar: ddBackbarEl, groups: drillGroups(getSelectedValSet()),
             render: () => renderList(),
             clearSearch() {
                 searchBinding?.reset();
@@ -783,18 +787,33 @@ export function attachGroupedSelectControl(
             },
         }) : null;
 
-        overlay._wboDisposeDrilldown = () => drilldown?.cancel();
+        const pillMemory = createViewScrollMemory('grouped:' + scrollOwner, () => _latestSettings?.rememberDropdownScroll !== false);
+        let lastPillView = '';
+        overlay._wboDisposeDrilldown = () => {
+            drilldown?.cancel();
+            if (!drilldown && lastPillView) pillMemory.save(listEl, lastPillView);
+            pillMemory.cancel();
+        };
         const renderList = (onComplete) => {
+            const view = JSON.stringify([activePillId, searchQuery.trim()]);
+            if (!drilldown && view !== lastPillView) {
+                if (lastPillView) pillMemory.save(listEl, lastPillView);
+                lastPillView = view;
+                // The actual DOM is rendered synchronously below; restoration runs after paint.
+                queueMicrotask(() => { if (openOverlay === overlay && lastPillView === view) pillMemory.restore(listEl, view, () => openOverlay === overlay && lastPillView === view); });
+            }
             if (!listEl || openOverlay !== overlay) return;
             characterFits?.cancel();
             rowQueue?.cancel();
             const finishRows = () => {
                 syncCharacterFitPause();
+                drilldown?.progress();
+                if (!drilldown) pillMemory.progress();
                 const done = onComplete;
                 onComplete = null;
                 done?.();
             };
-            rowQueue = createPickerRows(listEl, 24, (_target, added) => syncPopCharacterRows(added), finishRows, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
+            rowQueue = createPickerRows(listEl, 24, (_target, added) => { syncPopCharacterRows(added); drilldown?.progress(); if (!drilldown) pillMemory.progress(); }, finishRows, { batchSize: isNativeMobileSelectMode() ? 20 : 24 });
             const selectedSet = getSelectedValSet();
             if (clearBtn instanceof HTMLElement) clearBtn.hidden = selectedSet.size === 0;
             const q = searchQuery.trim().toLowerCase();
@@ -964,7 +983,6 @@ export function attachGroupedSelectControl(
                 restoreGlobalPillBarNextFrame(keepPillLeft);
             }
             renderList();
-            if (listEl) listEl.scrollTop = 0;
         };
 
         const togglePopSection = (toggleBtn) => {

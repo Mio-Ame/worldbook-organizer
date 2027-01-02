@@ -353,6 +353,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
         const firstRow = resultsList.querySelector('li.select2-results__option:not(.select2-results__option--group):not(.select2-results__option--message)');
         const firstHead = resultsList.querySelector('li.select2-results__group');
         let rowH = Math.max(28, Math.round((firstRow || firstHead)?.getBoundingClientRect().height || 33));
+        if (resultsList._wboRowHSeq !== resultsList._wboHostSeq) { delete resultsList._wboRowHCache; resultsList._wboRowHSeq = resultsList._wboHostSeq; }
         if (Number(resultsList._wboRowHCache) > 0) rowH = Number(resultsList._wboRowHCache);
         else resultsList._wboRowHCache = rowH;
         const capGroups = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
@@ -423,7 +424,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
         // WHY: drilldown groups have no active pill. Do not force a short group to the full N-row height.
         const isDrilldownGroup = Boolean(resultsList.closest('.is-drilldown-group') || dropdown?.classList.contains('is-drilldown-group'));
         const isIsolatedHead = Boolean(resultsList.querySelector('.wbo-dd-group-head.is-isolated'));
-        const viewKind = searching ? 'search' : (activePillId !== SPECIAL_GROUPS.ALL || isDrilldownGroup || isIsolatedHead ? 'single' : 'all');
+        const viewKind = resultsList.dataset.wboViewKind || (searching ? 'search' : (activePillId !== SPECIAL_GROUPS.ALL || isDrilldownGroup || isIsolatedHead ? 'single' : 'all'));
         // W1/W7：可视空间在本次打开时量一次（dropdown 顶边 → 视口底），点击路径一律复用。
         const openSeq = Number(resultsList._wboHostSeq) || 0;
         if (Number(resultsList._wboHostSpaceSeq) !== openSeq) {
@@ -446,7 +447,9 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
         const clickFit = heightAction === 'collapse' || heightAction === 'expand';
         const previousPx = resultsList._wboDesktopFit?.px;
         const target = decided.px + extra;
-        const preserveCeiling = clickFit && (viewKind === 'all' || heightAction === 'collapse');
+        const viewKey = resultsList.dataset.wboViewKey || activePillId;
+        const preserveCeiling = clickFit && heightAction === 'collapse' && resultsList._wboDesktopFit?.view === viewKind
+            && resultsList._wboDesktopFit?.viewKey === viewKey && resultsList._wboDesktopFit?.openSeq === openSeq;
         const px = preserveCeiling && previousPx > 0 ? Math.min(previousPx, target) : target;
         const mode = decided.mode;
         const minPx = decided.minPx + extra;
@@ -523,7 +526,7 @@ function applyDesktopResultsFit(resultsList, onVisibleUnits, changedRow = null, 
                     : null,
             };
         }
-        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, N: capGroups, view: viewKind,
+        resultsList._wboDesktopFit = { contentH, rowH, px, mode, capPx, capGroups, N: capGroups, view: viewKind, viewKey, openSeq,
             minPx, pxFloorApplied, rowHeights: unitHeights.slice(0, Math.max(1, capGroups)).map((h) => Math.round(h)),
             rowSum: decided.rowSum, maxPx: decided.maxPx + extra, grewOnClick: viewKind === 'all' && clickFit && px > previousPx + 2,
             listH: actualH, containerH: hostSpaceH, pxEffective: actualH,

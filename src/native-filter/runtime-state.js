@@ -579,6 +579,43 @@ function syncEnhancedPinButton(button, pinned) {
     else button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg>`;
 }
 
+export function dropdownTitleMeta(meta, settings = _latestSettings) {
+    const realName = String(meta?.realName || '');
+    let primaryTitle = String(meta?.primaryTitle || realName);
+    const alias = Boolean(meta?.alias);
+    const bound = Boolean(meta?.isCharBound || meta?.isInCharGroup);
+    const mode = alias ? (settings?.aliasTitleMode || 'alias_with_sub')
+        : bound ? (settings?.charBookTitleMode || 'char_with_sub') : 'unbound';
+    // Shallow cards may be explicitly included in character books before their
+    // binding index is hydrated. Resolve only that exceptional case from live
+    // host data; ordinary/unbound books must never inherit the current persona.
+    if (!alias && bound && mode !== 'original' && primaryTitle === realName && meta?.isInCharGroup) {
+        primaryTitle = liveCharNameForBook(realName) || currentChatCharName() || realName;
+    }
+    const title = mode === 'original' ? realName : primaryTitle;
+    const subtitle = mode === 'alias_only' || mode === 'char_only' || mode === 'original' || (mode === 'unbound' && primaryTitle === realName)
+        ? '' : String(meta?.subtitle || (mode === 'char_with_sub' && title !== realName ? realName : ''));
+    return { primaryTitle: title, subtitle: subtitle === title ? '' : subtitle, mode, realName };
+}
+
+export function syncSelect2DropdownRowTitle(row, meta) {
+    const item = row?.querySelector('.wbo-s2-item');
+    const main = item?.querySelector('.wbo-s2-main');
+    const title = main?.querySelector('.wbo-s2-title');
+    if (!item || !main || !title || !meta) return;
+    const { primaryTitle, subtitle, realName } = dropdownTitleMeta(meta);
+    if (title.textContent !== primaryTitle) title.textContent = primaryTitle;
+    item.classList.toggle('wbo-s2-char-row', Boolean(subtitle));
+    const existing = main.querySelector('.wbo-s2-sub');
+    if (!subtitle) { existing?.remove(); return; }
+    const sub = existing || document.createElement('span');
+    if (sub.className !== 'wbo-s2-sub') sub.className = 'wbo-s2-sub';
+    if (sub.textContent !== subtitle) sub.textContent = subtitle;
+    if (sub.dataset.wboBookLabel !== subtitle) sub.dataset.wboBookLabel = subtitle;
+    if (sub.title !== realName) sub.title = realName;
+    if (!existing) main.append(sub);
+}
+
 function syncEnhancedWorldOptionTitle(row, meta) {
     if (!meta) return;
     if (!meta.isCharBound && !meta.isInCharGroup && meta.primaryTitle === meta.realName) {
@@ -589,19 +626,7 @@ function syncEnhancedWorldOptionTitle(row, meta) {
         return;
     }
     row.dataset.wboEnhancedWorld = meta.realName;
-    // A character-group book must never fall back to its file name, even when the map lacks an
-    // owner (include_in_char, shallow cards). Same fallback as the ordinary dropdown.
-    let displayTitle = meta.primaryTitle || meta.realName;
-    let displaySubtitle = meta.subtitle;
-    const titleMode = _latestSettings?.charBookTitleMode;
-    if (displayTitle === meta.realName && titleMode !== 'original'
-        && (meta.groupId === SPECIAL_GROUPS.CHARACTER || meta.isCharBound)) {
-        const ownerName = liveCharNameForBook(meta.realName) || currentChatCharName();
-        if (ownerName) {
-            displayTitle = ownerName;
-            if (titleMode === 'char_with_sub') displaySubtitle = meta.realName;
-        }
-    }
+    const { primaryTitle: displayTitle, subtitle: displaySubtitle } = dropdownTitleMeta(meta);
     let label = row.querySelector(':scope > .wbo-gr-world-title');
     if (!label) {
         // Keep the original text nodes in the DOM (just visually hidden): the host script may
@@ -1064,6 +1089,7 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const $ = globalThis.jQuery;
     if (!$) return state.text;
 
+    const { primaryTitle, subtitle } = dropdownTitleMeta(meta);
     const hasCustomGroups = (_latestClassification?.customGroups?.length || 0) > 0;
     // Mirror rows never carry the 当前编辑 badge, even if Select2 re-renders them.
     const isMirrorRow = Boolean(state.element?.closest?.('li.wbo-dd-global-mirror'));
@@ -1078,16 +1104,16 @@ function renderSelect2OptionResult(state, { showGroupPill, showEditingBadge = fa
     const groupBadge = showGroupPill && (hasCustomGroups || meta.isInCharGroup)
         ? `<span class="wbo-s2-badge${meta.isInCharGroup ? ' is-char' : ''}" title="${escHtml(bookGroupLabel(meta))}">${escHtml(bookGroupLabel(meta))}</span>`
         : '';
-        const subHtml = meta.subtitle
-        ? `<span class="wbo-s2-sub" data-wbo-book-label="${escHtml(meta.subtitle)}" title="${escHtml(meta.realName)}">${escHtml(meta.subtitle)}</span>`
+        const subHtml = subtitle
+        ? `<span class="wbo-s2-sub" data-wbo-book-label="${escHtml(subtitle)}" title="${escHtml(meta.realName)}">${escHtml(subtitle)}</span>`
         : '';
     const isPinned = Boolean(meta.isPinned);
         const pinBtnHtml = `<button type="button" class="wbo-s2-pin-btn${isPinned ? ' is-pinned' : ''}" data-pin-world="${escHtml(meta.realName)}" title="${isPinned ? '取消收藏' : '收藏世界书'}" aria-pressed="${isPinned ? 'true' : 'false'}"><svg width="14" height="14" viewBox="0 0 24 24" fill="${isPinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></button>`;
 
     const html = `
-        <span class="wbo-s2-item${meta.isInCharGroup ? ' wbo-s2-char-row' : ''}" data-wbo-world="${escHtml(meta.realName)}" title="${escHtml(meta.realName)}">
+        <span class="wbo-s2-item${subtitle ? ' wbo-s2-char-row' : ''}" data-wbo-world="${escHtml(meta.realName)}" title="${escHtml(meta.realName)}">
             <span class="wbo-s2-main">
-                <span class="wbo-s2-title">${escHtml(meta.primaryTitle)}</span>
+                <span class="wbo-s2-title">${escHtml(primaryTitle)}</span>
                 ${subHtml}
             </span>
             <span class="wbo-s2-right">
@@ -1686,10 +1712,66 @@ const _containerObserverMap = new WeakMap();
 
 const _activeEnhancedObservers = new Set();
 
-function setLatestSettings(value) { _latestSettings = value; }
+function setLatestSettings(value) {
+    _latestSettings = value;
+    // Keep the raw classification untouched for the main panel. Only the rare
+    // manually included/shallow character records need live-title projection.
+    // This also makes debug reports and desktop extras consume the same metadata.
+    const cls = _latestClassification;
+    if (!value || !cls?.characterBooks?.length || value.charBookTitleMode === 'original') return;
+    const replacements = new Map();
+    for (const meta of cls.characterBooks) {
+        if (meta.alias || meta.primaryTitle !== meta.realName || !meta.isInCharGroup) continue;
+        const title = dropdownTitleMeta(meta, value);
+        if (title.primaryTitle === meta.primaryTitle && title.subtitle === meta.subtitle) continue;
+        replacements.set(meta.realName, { ...meta, primaryTitle: title.primaryTitle, subtitle: title.subtitle });
+    }
+    if (!replacements.size) return;
+    const replace = book => replacements.get(book.realName) || book;
+    const byName = new Map(cls.byName);
+    for (const [name, meta] of replacements) byName.set(name, meta);
+    _latestClassification = {
+        ...cls, byName,
+        characterBooks: cls.characterBooks.map(replace),
+        pinnedBooks: cls.pinnedBooks?.map(replace) || [],
+        customGroups: cls.customGroups,
+        orderedSections: cls.orderedSections?.map(sec => sec.id === SPECIAL_GROUPS.CHARACTER
+            ? { ...sec, books: sec.books.map(replace) } : sec) || [],
+    };
+}
 function setLatestClassification(value) { _latestClassification = value; }
 function setEditingWorldValue(value) { _currentlyEditingWorld = value; }
-function setObserversActive(value) { _observersActive = value; }
+// Route keyboard clear through the existing single-pass native clear click
+// handler. Select2 4.0.x otherwise emits one change per selected chip.
+function onGlobalKeyboardClear(event) {
+    if (!_observersActive || event.isComposing || event.repeat || event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const selection = target.closest('#WIMultiSelector .select2-selection--multiple');
+    if (!selection) return;
+    const clear = selection.querySelector('.select2-selection__clear');
+    if (!clear) return;
+    const sel = getGlobalSelectEls().find(el => globalThis.jQuery?.(el).data('select2')?.$selection?.[0] === selection);
+    const inst = sel && globalThis.jQuery(sel).data('select2');
+    if (!inst || sel.disabled || inst.isOpen?.() || !selection.getClientRects().length) return;
+    const onClear = clear.contains(target);
+    const onSearch = target.matches('input,textarea,[contenteditable="true"]');
+    // Backspace in the inline search retains Select2's single-chip deletion.
+    const activate = onClear && ['Enter', ' ', 'Delete', 'Backspace'].includes(event.key)
+        || event.key === 'Delete' && (!onSearch || !target.value)
+        || event.key === 'Backspace' && !onSearch;
+    if (!activate) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    clear.click();
+}
+function setObserversActive(value) {
+    if (_observersActive === value) return;
+    _observersActive = value;
+    if (typeof document === 'undefined') return;
+    if (value) document.addEventListener?.('keydown', onGlobalKeyboardClear, true);
+    else document.removeEventListener?.('keydown', onGlobalKeyboardClear, true);
+}
 function setEnhancedSearchKeyboardIntent(value) { _enhancedSearchKeyboardIntent = value; }
 function setEditorSelectObserver(value) { _editorSelectObserver = value; }
 function setSharedPopoverOpening(value) { sharedPopoverOpening = value; }

@@ -84,6 +84,7 @@ import {
     toggleWorldPinFromNative,
     unbindDrawerSafeBubbleGuard,
 } from './runtime-state.js';
+import { dropdownTitleMeta } from './runtime-state.js';
 import {
     clearEnhancedPresetGroups,
     createDropdownFilterBar,
@@ -345,7 +346,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
     const titleSig = `${_latestSettings.charBookTitleMode}|${_latestSettings.aliasTitleMode}|${realOptionNodes
         .map((optEl) => {
             const meta = _latestClassification.byName.get(getOptionText(optEl));
-            return meta ? `${meta.primaryTitle}:${meta.subtitle}` : '';
+            const title = meta && dropdownTitleMeta(meta);
+            return title ? `${title.primaryTitle}:${title.subtitle}` : '';
         })
         .join(',')}`;
     const editorGlobalSig = JSON.stringify([...getActiveGlobalWorldSet()].sort());
@@ -1548,8 +1550,8 @@ export function enhanceCustomDropdownPopover(containerEl) {
                     '<button type="button" class="wbo-esp-row' + (on ? ' is-on' : '') + '" data-wbo-esp="' + escHtml(meta.realName) + '">',
                     '    <span class="wbo-esp-main">',
                     isGlobalPopover ? '        <span class="wbo-esp-check" aria-hidden="true">' + (on ? '✓' : '') + '</span>' : '',
-                    '        <span class="wbo-esp-title">' + escHtml(meta.primaryTitle || meta.realName) + '</span>',
-                    (meta.subtitle ? '        <span class="wbo-esp-sub">' + escHtml(meta.subtitle) + '</span>' : ''),
+                    '        <span class="wbo-esp-title">' + escHtml(dropdownTitleMeta(meta).primaryTitle) + '</span>',
+                    (dropdownTitleMeta(meta).subtitle ? '        <span class="wbo-esp-sub">' + escHtml(dropdownTitleMeta(meta).subtitle) + '</span>' : ''),
                     '    </span>',
                     '    <span class="wbo-esp-origin">' + escHtml(bookGroupLabel(meta)) + '</span>',
                     '</button>',

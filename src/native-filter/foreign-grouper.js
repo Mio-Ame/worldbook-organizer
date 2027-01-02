@@ -168,6 +168,8 @@ function cleanupForeignOffscreen(state, { restoreIfConnected = true } = {}) {
     if (!list) return;
     const offState = _foreignOffscreenStates.get(list);
     if (!offState) return;
+    if (offState.viewKey) offState.viewMemory?.save(list, offState.viewKey);
+    offState.viewMemory?.cancel();
     cancelForeignDrilldownChunkMount(offState);
     offState.events.abort();
     delete list._wboDesktopFit;
@@ -266,6 +268,7 @@ function mountForeignDrilldownRowsChunked(state, offState, items, { pinnedSet, s
                 frag.appendChild(item.row);
             }
             list.appendChild(frag);
+            offState.viewMemory?.progress();
             state.observer?.takeRecords?.();
         } finally {
             offState.mutatingOffscreen = false;
@@ -350,6 +353,8 @@ function buildForeignDrilldownGroups(offState, sections) {
     return out;
 }
 
+import { createViewScrollMemory } from './drilldown-controller.js';
+
 function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }) {
     const list = state.list;
     const { mountedSet } = offState;
@@ -359,6 +364,13 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     if (!searching) offState.drilldownCtrl.resetSearchScope();
     const dirGroups = buildForeignDrilldownGroups(offState, sections);
     const ddState = offState.drilldownCtrl.syncGroups(dirGroups);
+    const memory = offState.viewMemory ??= createViewScrollMemory('foreign:' + (state.root.id || 'global') + ':' + (getCurrentCharacterAvatar() || ''), () => _latestSettings?.rememberDropdownScroll !== false);
+    const viewKey = JSON.stringify([ddState.view, ddState.groupId, query, ddState.searchAll]);
+    const viewChanged = viewKey !== offState.viewKey;
+    if (viewChanged && offState.viewKey) memory.save(list, offState.viewKey);
+    if (viewChanged) memory.cancel();
+    offState.viewKey = viewKey;
+    const restoreView = () => { if (viewChanged) memory.restore(list, viewKey, () => offState.viewKey === viewKey && state.list === list); };
     // Never mount .wbo-foreign-bar-slot in drilldown mode (Rule 6)
     cancelForeignDrilldownChunkMount(offState);
     if (!offState.dirEl) {
@@ -400,7 +412,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
         const gen = offState.mountGen;
         offState.mountRaf = requestAnimationFrame(() => {
             offState.mountRaf = 0;
-            if (gen === offState.mountGen && list.isConnected) fitForeignList(state, 'open');
+            if (gen === offState.mountGen && list.isConnected) { fitForeignList(state, 'open'); restoreView(); }
         });
         // Rule 6: skip scrollOcclusion in L1 directory
         return { matched: offState.allRows.length, heads: 0, bars: 0, pills: 0 };
@@ -471,6 +483,7 @@ function renderForeignDrilldown(state, offState, { sections, search, pinnedSet }
     state.units = matchedItems.map((it) => it.row);
     state.visibleRows = state.units;
     fitForeignList(state, searching ? 'search' : 'pill');
+    restoreView();
     state.scrollOcclusion?.refresh(state.visibleRows, { ordered: true });
     return { matched: matchedItems.length, heads: 0, bars: 0, pills: 0 };
 }
@@ -1044,7 +1057,7 @@ function fitForeignList(state, action) {
     const contentH = heights.reduce((sum, height) => sum + height, 0);
     const rowH = Math.max(18, Math.round(heights[0] || 32));
     const isDrilldownGroup = root.classList.contains('is-drilldown-group') || list.classList.contains('is-drilldown-group');
-    const view = isDrilldownGroup ? 'single'
+    const view = String(state.searchBinding?.value || '').trim() ? 'search' : isDrilldownGroup ? 'single'
         : list.classList.contains('is-drilldown-dir') || state.active === ALL_PILL ? 'all' : 'single';
     const height = computeDropdownHeight({
         view,
@@ -1062,8 +1075,10 @@ function fitForeignList(state, action) {
     // H2: only the full "all" view must show N rows; short groups/search fit their content.
     if (!collapsed && view === 'all' && minTotal <= viewportSpace) target = Math.min(Math.max(target, minTotal), height.maxPx + extra);
     if (bar) syncForeignHeadTop(state);
-    const preserveCeiling = view === 'all' && (isFold || action === 'sync');
+    const fitKey = JSON.stringify([view, state.active, _foreignOffscreenStates.get(list)?.viewKey || '']);
+    const preserveCeiling = action === 'collapse' && state.fitKey === fitKey;
     if (preserveCeiling && state.px) target = Math.min(state.px, target);
+    state.fitKey = fitKey;
     const before = state.px;
     if (target !== before || !list.style.getPropertyValue('--wbo-foreign-list-height')) {
         list.style.setProperty('--wbo-foreign-list-height', target + 'px');

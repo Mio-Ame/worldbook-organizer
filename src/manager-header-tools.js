@@ -1,3 +1,4 @@
+import { bindPopoverPressToggle } from './panel-window.js';
 import { createOutsideClickGuard } from './interaction-primitives.js';
 /** Settings and placement for the manager's persistent header tools. */
 
@@ -217,11 +218,13 @@ export function bindManagerHeaderMenu(modal) {
     };
     const onMenuClick = () => queueMicrotask(close);
     menu.addEventListener('click', onMenuClick);
+    const disposePressToggle = bindPopoverPressToggle(trigger, () => !menu.hidden, close);
     const controller = {
         toggle: open,
         close,
         dispose() {
             close();
+            disposePressToggle();
             menu.removeEventListener('click', onMenuClick);
             if (modal._wboManagerHeaderMenuController === controller) delete modal._wboManagerHeaderMenuController;
         },

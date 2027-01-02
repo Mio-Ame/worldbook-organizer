@@ -211,6 +211,9 @@ export function openAnchoredPopover(options) {
 
     const close = (restoreFocus = false) => {
         if (closed) return;
+        // All closure paths publish the same event exactly once. A listener may
+        // itself tear down the backdrop, so retain the idempotent fallback.
+        backdrop.dispatchEvent(new Event('wbo:popover-close'));
         teardown();
         if (restoreFocus && anchor.isConnected && isDesktopAutoFocusAllowed()) {
             anchor.focus?.({ preventScroll: true });
@@ -222,7 +225,7 @@ export function openAnchoredPopover(options) {
             teardown();
             return;
         }
-        if (ev.key === 'Escape') {
+        if (ev.key === 'Escape' && !ev.isComposing) {
             ev.stopPropagation();
             close(true);
         }
@@ -244,7 +247,7 @@ export function openAnchoredPopover(options) {
         if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 10) return;
         const restoreFocus = !shouldPreserveOutsideFocus(ev.target);
         globalThis.setTimeout(() => {
-            if (backdrop.isConnected) close(restoreFocus);
+            if (!closed && backdrop.isConnected) close(restoreFocus);
         }, 0);
     };
 
@@ -516,7 +519,7 @@ export function mountAnchoredPortal(options) {
             close();
             return;
         }
-        if (ev.key === 'Escape') {
+        if (ev.key === 'Escape' && !ev.isComposing) {
             ev.stopPropagation();
             triggerDismiss();
         }

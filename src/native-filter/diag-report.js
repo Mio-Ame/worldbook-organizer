@@ -1,3 +1,4 @@
+import { dropdownTitleMeta } from './runtime-state.js';
 import { measureRowGeometry, collectRowGeometry, desktopGeometrySafe } from './dropdown-bar.js';
 export { measureRowGeometry, collectRowGeometry, desktopGeometrySafe };
 /**
@@ -132,8 +133,9 @@ export function buildDiagnosticReport(mode = 'env') {
         if (meta?.groupId !== SPECIAL_GROUPS.CHARACTER) continue;
         charBooks += 1;
         if ((meta.charOwners || []).length === 0) charWithoutOwner += 1;
-        if (meta.primaryTitle === meta.realName) charTitleIsFileName += 1;
-        if (meta.subtitle) charWithSubtitle += 1;
+        const title = dropdownTitleMeta(meta, settings);
+        if (title.primaryTitle === meta.realName) charTitleIsFileName += 1;
+        if (title.subtitle) charWithSubtitle += 1;
     }
     const counts = {
         books: cls?.byName?.size || 0,

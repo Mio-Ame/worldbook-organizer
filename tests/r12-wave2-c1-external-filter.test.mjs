@@ -197,10 +197,11 @@ test('C1 zero intrusion in inline mode & clean hot-switch external -> inline wit
         // Open external global popover and pick grp_3; verify independent memory & D1 compact icon button contract
         const globalTrigger = dom.doc.getElementById('wbo-ext-global-group-trigger');
         const editorTrigger = dom.doc.getElementById('wbo-ext-editor-group-trigger');
-        assert.equal(globalTrigger.classList.contains('menu_button'), true, 'global trigger carries host menu_button class');
-        assert.equal(globalTrigger.classList.contains('menu_button_icon'), true, 'global trigger carries host menu_button_icon class');
-        assert.equal(editorTrigger.classList.contains('menu_button'), true, 'editor trigger carries host menu_button class');
-        assert.equal(editorTrigger.classList.contains('wbo-native-toolbar-btn'), true, 'editor trigger carries shared wbo-native-toolbar-btn class');
+        assert.equal(globalTrigger.classList.contains('menu_button'), false, 'R24 global trigger does not inherit the host square menu class');
+        assert.equal(globalTrigger.classList.contains('menu_button_icon'), false, 'R24 global trigger is a capsule');
+        assert.equal(editorTrigger.classList.contains('menu_button'), false, 'R24 editor trigger does not inherit the host square menu class');
+        assert.ok(editorTrigger.classList.contains('is-capsule'));
+        assert.equal(editorTrigger.dataset.wboExtPlacement, 'editor');
         assert.ok(globalTrigger.querySelector('svg.wbo-ext-group-icon'), 'global trigger renders inline SVG icon');
         assert.equal(globalTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from global trigger');
         assert.equal(editorTrigger.querySelector('.wbo-ext-group-dot'), null, 'corner dot is removed from editor trigger');
@@ -494,7 +495,7 @@ test('R14 D1 visual contract: no corner dot, top-aligned fallback, editor width 
     assert.match(css, /\.wbo-ext-group-opt\.is-active\s*\{[^}]*border-color:\s*color-mix\(/, 'R16 D-1: active option uses soft 1px subtle border alongside 3px left bar');
 });
 
-test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section title, split quick actions, shared tokens, and mobile 16px search', async () => {
+test('R24 shared-layer contract: native button editor trigger, mini-switch, section title, split quick actions, shared tokens, and mobile 16px search', async () => {
     const { readFileSync } = await import('node:fs');
     const dom = installMockNativeFilterDom({ innerWidth: 440, innerHeight: 860 });
     const nf = await import('../src/native-filter.js');
@@ -515,15 +516,15 @@ test('R15 D1 shared-layer contract: div editor trigger, mini-switch, section tit
 
         const trig = dom.doc.getElementById('wbo-ext-editor-group-trigger');
         assert.ok(trig, 'editor external trigger is mounted');
-        assert.equal(trig.tagName, 'DIV', 'editor external trigger uses <div role="button"> aligned with .menu_button');
-        assert.equal(trig.getAttribute('role'), 'button');
-        assert.equal(trig.tabIndex, 0);
-        assert.ok(trig.classList.contains('wbo-native-toolbar-btn'), 'editor trigger shares .wbo-native-toolbar-btn');
-        assert.ok(trig.classList.contains('menu_button'));
+        assert.equal(trig.tagName, 'BUTTON', 'R24 editor external trigger is a native button');
+        assert.equal(trig.type, 'button');
+        assert.ok(trig.classList.contains('is-capsule'));
+        assert.ok(!trig.classList.contains('menu_button'));
+        assert.equal(trig.dataset.wboExtPlacement, 'editor');
 
-        // Keyboard Enter opens popover
-        const enterEv = Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' });
-        trig.dispatchEvent(enterEv);
+        // Native button activation: this mock DOM does not synthesize click for Enter.
+        // The browser regression exercises the actual keyboard gesture.
+        trig.click();
         const pop = dom.doc.querySelector('.wbo-ext-group-popover');
         assert.ok(pop, 'Enter key opens external popover');
         assert.ok(pop.querySelector('.wbo-ext-group-section-title')?.textContent === '自定义分组', 'custom groups section title renders');
