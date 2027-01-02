@@ -240,8 +240,8 @@
     touch-action: none;
 }
 
-/* WHY: Keep the footer reservation when pinned footers apply their mobile padding. */
-.wbo-touch-window:has(> .wbo-resize-se) .wbo-modal-footer {
+/* Only resized touch windows need a footer reservation for the corner handle. */
+.wbo-touch-window.is-resized .wbo-modal-footer {
     padding-inline-end: 52px !important;
 }
 
@@ -553,13 +553,29 @@
     transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
+.wbo-group-color-picker.is-modal .wbo-group-color-custom-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+}
+
+.wbo-group-color-picker.is-inline .wbo-group-color-custom-btn {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
+    padding: 2px;
+}
+
 .wbo-group-color-custom-btn:hover {
     transform: scale(1.06);
 }
 
 .wbo-group-color-custom-btn.is-selected {
     border-color: var(--wbo-accent);
-    box-shadow: 0 0 0 2px var(--wbo-accent-soft);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-fg) 46%, transparent);
 }
 
 .wbo-group-color-custom-btn:focus-within {

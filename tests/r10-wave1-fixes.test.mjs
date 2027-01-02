@@ -764,8 +764,9 @@ test('Task 5 (#8): liquid custom/host orbs are equal-size circles and R17 D-4 ex
     assert.match(settingsJs, /wbo-liquid-orb-host-icon/);
     assert.doesNotMatch(settingsJs, /wbo-liquid-orb-custom-label/);
     assert.match(settingsJs, /data-liquid-custom-swatch/);
-    assert.match(settingsJs, /data-liquid-custom-bar/);
-    assert.match(baseCss, /\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*width:\s*36px;[^}]*border-radius:\s*50%\s*!important;/s);
+    assert.doesNotMatch(settingsJs, /data-liquid-custom-bar|data-liquid-custom-preset|data-liquid-custom-hex/);
+    assert.match(settingsJs, /<label[^>]*data-liquid-palette="custom"[\s\S]*?<input type="color"[^>]*data-liquid-custom-color/);
+    assert.match(baseCss, /\.wbo-liquid-orb-btn\s*\{[^}]*width:\s*36px;[^}]*border-radius:\s*50%\s*!important;/s);
     assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\.is-active/);
     assert.deepEqual(
         LIQUID_PALETTES.map((p) => p.id),

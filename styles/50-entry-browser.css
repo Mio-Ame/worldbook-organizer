@@ -1285,8 +1285,13 @@
 }
 
 .wbo-mode-chip {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: center;
     height: 24px !important;
-    padding: 0 10px !important;
+    padding: 0 var(--wbo-mode-chip-inline-pad, 10px) !important;
     margin: 0 !important;
     border-radius: 5px !important;
     border: 1px solid transparent !important;
@@ -1299,6 +1304,9 @@
     transition: background-color 0.12s ease, color 0.12s ease;
 }
 
+[data-setting-seg="dropdownGroupFilterMode"] > .wbo-mode-chip {
+    --wbo-mode-chip-inline-pad: 3px;
+}
 .wbo-mode-chip:hover {
     color: var(--wbo-fg) !important;
 }

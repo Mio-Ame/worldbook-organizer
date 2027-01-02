@@ -16,6 +16,7 @@ const COMBINED_CSS = [
     readCss('styles/20-manager-lists.css'),
     readCss('styles/40-organize-ai.css'),
     readCss('styles/60-responsive-media.css'),
+    readCss('styles/70-accordion-editor.css'),
     readCss('styles/95-ui-liquid.css'),
 ].join('\n');
 
@@ -46,7 +47,7 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #1e22
                   <button type="button" class="wbo-book-main"><span class="wbo-book-title">世界书条目测试名称_${idx}_较长标题用于校验窄屏不溢出</span></button>
                   <div class="wbo-book-actions"><button type="button" class="wbo-global-pill">全局</button><button type="button" class="wbo-icon-btn">⋯</button></div>
                 </div>
-                ${idx === 0 ? `<div class="wbo-book-preview" id="preview-0"><div class="wbo-preview-head"><span>共 3 条目</span></div><div class="wbo-acc-item">条目正文预览内容不会产生嵌套双边框与横向滚动</div></div>` : ''}
+                ${idx === 0 ? `<div class="wbo-book-preview" id="preview-0"><div class="wbo-preview-head"><span>共 3 条目</span></div><div class="wbo-acc-list"><div class="wbo-acc-item is-expanded"><div class="wbo-acc-row">条目正文预览内容不会产生嵌套双边框与横向滚动</div></div><div class="wbo-acc-item"><div class="wbo-acc-row">第二条</div></div></div></div>` : ''}
               </div>
             `).join('')}
           </div>
@@ -131,6 +132,12 @@ test('R22-36 dual-shell Chromium: flat & classic render cleanly across desktop/n
                 previewMarginLeft: parseFloat(pStyle.marginLeft),
                 previewMarginRight: parseFloat(pStyle.marginRight),
                 previewBorderRightWidth: parseFloat(pStyle.borderRightWidth),
+                previewBorderLeftWidth: parseFloat(pStyle.borderLeftWidth),
+                previewBoxShadow: pStyle.boxShadow,
+                entryBorder: getComputedStyle(preview.querySelector('.wbo-acc-item')).borderLeftWidth,
+                entryShadow: getComputedStyle(preview.querySelector('.wbo-acc-item')).boxShadow,
+                entryRadius: getComputedStyle(preview.querySelector('.wbo-acc-item')).borderTopLeftRadius,
+
                 listOverflowX: list.scrollWidth - list.clientWidth,
                 docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             };
@@ -148,6 +155,11 @@ test('R22-36 dual-shell Chromium: flat & classic render cleanly across desktop/n
         assert.equal(flatMetrics.previewMarginLeft, 0, `${scenario.label}: flat .wbo-book-preview must override legacy left margin`);
         assert.equal(flatMetrics.previewMarginRight, 0, `${scenario.label}: flat .wbo-book-preview must override legacy right margin`);
         assert.equal(flatMetrics.previewBorderRightWidth, 0, `${scenario.label}: flat .wbo-book-preview must have no right box border`);
+        assert.equal(flatMetrics.previewBorderLeftWidth, 2, `${scenario.label}: left hierarchy guide`);
+        assert.equal(flatMetrics.previewBoxShadow, 'none');
+        assert.equal(flatMetrics.entryBorder, '0px');
+        assert.equal(flatMetrics.entryShadow, 'none');
+        assert.equal(flatMetrics.entryRadius, '0px');
         assert.ok(flatMetrics.listOverflowX <= 1, `${scenario.label}: list must not overflow horizontally (got ${flatMetrics.listOverflowX})`);
         assert.ok(flatMetrics.docOverflowX <= 1, `${scenario.label}: viewport must not overflow horizontally (got ${flatMetrics.docOverflowX})`);
 

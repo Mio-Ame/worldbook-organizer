@@ -267,7 +267,7 @@
         max-width: 100%;
         box-sizing: border-box;
     }
-    .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview {
+    .wbo-modal.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview {
         margin: 0 0 4px 0;
         padding: 6px 6px 8px 8px;
         max-width: 100%;

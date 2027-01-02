@@ -1055,104 +1055,26 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     box-shadow: inset 0 1px 0 var(--wbo-liquid-rim-top),
         0 0 0 2px color-mix(in srgb, var(--wbo-liquid-accent) 12%, transparent) !important;
 }
+/* Custom colour inputs are labels, not generic themed buttons. Keep the selected ring. */
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb {
-    background: transparent !important;
-    border: 2px solid transparent !important;
-    box-shadow: none !important;
+    background: transparent;
     color: var(--wbo-fg);
 }
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb:hover {
-    background: transparent !important;
-}
 .wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-orb-btn.is-custom-orb.is-active {
-    background: transparent !important;
     border-color: var(--wbo-liquid-accent);
-    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--wbo-liquid-accent) 24%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-fg) 46%, transparent);
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn {
-    background: transparent !important;
-    border: 2px solid transparent !important;
-    box-shadow: none !important;
-    color: var(--wbo-fg) !important;
-}
-.wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn:hover {
-    background: transparent !important;
+    background: transparent;
+    color: var(--wbo-fg);
 }
 .wbo-modal.wbo-ui-liquid .wbo-group-color-custom-btn.is-selected {
-    background: transparent !important;
     border-color: var(--wbo-liquid-accent);
-    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--wbo-liquid-accent) 24%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-fg) 46%, transparent);
 }
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-custom-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 8px;
-    padding: 9px 2px 2px;
-    border-radius: 0;
-    background: transparent;
-    border: none;
-    border-top: 1px solid var(--wbo-liquid-hairline);
-    box-shadow: none;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-custom-bar[hidden] {
-    display: none !important;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-picker-wrap {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    flex: 0 0 28px;
-    border-radius: 50%;
-    overflow: hidden;
-    border: 1.5px solid var(--wbo-liquid-btn-border);
-    box-shadow: var(--wbo-liquid-btn-shadow);
-    cursor: pointer;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-picker {
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    margin: -6px;
-    border: none;
-    background: transparent;
-    cursor: pointer;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-hex {
-    width: 82px;
-    min-width: 74px;
-    height: 28px;
-    padding: 0 8px;
-    font-size: 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    text-transform: lowercase;
-    flex: 0 0 auto;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dots {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-inline-start: auto;
-    flex-wrap: wrap;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dot {
-    width: 18px;
-    height: 18px;
-    min-width: 18px;
-    min-height: 18px;
-    padding: 0;
-    margin: 0;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.7);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
-    cursor: pointer;
-    transition: transform 0.12s ease, box-shadow 0.12s ease;
-}
-.wbo-settings-font-surface.wbo-ui-liquid .wbo-liquid-color-dot.is-active {
-    transform: scale(1.14);
-    box-shadow: 0 0 0 1.5px var(--wbo-liquid-accent), 0 1px 3px rgba(15, 23, 42, 0.18);
+.wbo-modal.wbo-ui-liquid .wbo-material-badge {
+    color: var(--wbo-liquid-accent-ink);
+    background: color-mix(in srgb, var(--wbo-liquid-accent) 14%, var(--wbo-liquid-sticky-base));
 }
 .wbo-modal.wbo-ui-liquid .wbo-tool-switch > .wbo-switch-track,
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal).wbo-ui-liquid input[type="checkbox"].wbo-switch-input:not([hidden]) {
@@ -1443,10 +1365,11 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
 }
 /* R23-43: Liquid flat browsing mode removes nested preview fill & card borders/shadows on .wbo-acc-item */
 .wbo-modal.wbo-ui-liquid[data-wbo-layout-mode="flat"] .wbo-book-preview {
-    padding: 6px 4px 8px !important;
+    padding: 6px 4px 8px 10px !important;
     background: transparent !important;
     border: none !important;
     border-top: 1px solid var(--wbo-liquid-hairline) !important;
+    border-inline-start: 2px solid color-mix(in srgb, var(--wbo-liquid-accent) 38%, var(--wbo-liquid-hairline)) !important;
     border-radius: 0 !important;
     box-shadow: none !important;
 }
@@ -1469,6 +1392,10 @@ body.no-blur .wbo-modal.wbo-settings-font-surface.wbo-ui-liquid #wbo-settings-ta
     border-top: 1px solid color-mix(in srgb, var(--wbo-liquid-accent) 30%, var(--wbo-liquid-hairline)) !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+}
+.wbo-modal.wbo-ui-liquid[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-item.is-expanded > .wbo-acc-row {
+    background: transparent;
+    border-bottom: 0;
 }
 .wbo-modal.wbo-ui-liquid .wbo-book-preview .wbo-acc-list {
     background: transparent !important;

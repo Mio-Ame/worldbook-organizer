@@ -1340,13 +1340,39 @@ details[open] > summary .wbo-details-chev {
     border-radius: 0;
 }
 
-.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview {
+.wbo-modal.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview {
     margin: 0 0 4px 0;
     padding: 8px 8px 10px 10px;
     background: transparent;
     border-top: 1px solid var(--wbo-border);
-    border-left: 2px solid var(--wbo-accent-soft, var(--wbo-border-strong));
+    border-inline-start: 2px solid color-mix(in srgb, var(--wbo-accent) 38%, var(--wbo-border));
     border-right: none;
     border-bottom: none;
     border-radius: 0;
+}
+
+
+/* Flat shells use the book row as the parent and a light divider for each child entry. */
+.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-list {
+    gap: 0;
+}
+.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-item {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--wbo-border);
+    border-radius: 0;
+    box-shadow: none;
+}
+.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-item:first-child {
+    border-top: 0;
+}
+.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-item.is-expanded {
+    background: color-mix(in srgb, var(--wbo-accent) 5%, transparent);
+    border-color: var(--wbo-border);
+    box-shadow: none;
+}
+
+.wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-item.is-expanded > .wbo-acc-row {
+    background: transparent;
+    border-bottom: 0;
 }

@@ -48,9 +48,11 @@ test('D2.3: charter P0/P1/P2 non-sticky cleanups applied without touching 4 opaq
     // P0: :where() de-escalated global label reset excludes the 5 affected controls and clears box-shadow
     assert.match(baseCss, /:where\(\.wbo-modal label\)\s*\{[^}]*box-shadow:\s*none;/s);
 
-    // P1: single carrying layer for custom orb, custom bar, material card, batch export option/subcard
-    assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*box-shadow:\s*none\s*!important;/s);
-    assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-custom-bar\s*\{[^}]*background:\s*transparent;[^}]*border-top:\s*1px solid var\(--wbo-liquid-hairline\);/s);
+    // P1: R23 merges the custom bar into one native color orb without suppressing the selected ring.
+    assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*background:\s*transparent;/s);
+    assert.doesNotMatch(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\s*\{[^}]*(?:box-shadow|border):[^}]*!important;/s);
+    assert.match(liquidCss, /\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-liquid-orb-btn\.is-custom-orb\.is-active\s*\{[^}]*border-color:[^;]+;[^}]*box-shadow:\s*0 0 0 2px/);
+    assert.doesNotMatch(liquidCss, /\.wbo-liquid-custom-bar|\.wbo-liquid-color-hex|\.wbo-liquid-color-dot/);
     assert.match(liquidCss, /\.wbo-modal\.wbo-settings-font-surface\.wbo-ui-liquid\s+\.wbo-material-card\s*\{[^}]*box-shadow:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-batch-export-option\s*\{[^}]*box-shadow:\s*none\s*!important;/s);
     assert.match(liquidCss, /\.wbo-modal\.wbo-ui-liquid\s+\.wbo-batch-export-subcard\s*\{[^}]*box-shadow:\s*none\s*!important;/s);

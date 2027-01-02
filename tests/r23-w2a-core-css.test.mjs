@@ -63,27 +63,31 @@ function measureCss(rel) {
  * Baseline: origin/dev @ 1624d5d0d893d561a3650e4a0a42d3aed7a62dfd (LF normalized).
  * Note: R23-22 adds 3 !important (filter: none !important on .wbo-switch-input base/:checked/:disabled),
  * paid entirely from the dedup budget (-216 net across the 6 sheets).
+ * R23 W3b-1 approved byte-only deltas vs W2a-D caps: 10 +238, 20 +335,
+ * 40 +940, 50 +254 (native color orb/badge, resized footer, flat entry guide,
+ * short segment labels). Preserve all selector/important/has caps and the net
+ * reduction vs the W2a-D input baseline. Future changes must remain <= these caps.
  */
 const W2A_D_METRICS = [
     {
         file: 'styles/10-base-window.css',
         before: { bytes: 221239, selectors: 1493, important: 1294, hasRaw: 3, hasStripped: 2 },
-        afterMax: { bytes: 215611, selectors: 1456, important: 1211, hasRaw: 3, hasStripped: 2 },
+        afterMax: { bytes: 215849, selectors: 1456, important: 1211, hasRaw: 3, hasStripped: 2 },
     },
     {
         file: 'styles/20-manager-lists.css',
         before: { bytes: 77577, selectors: 504, important: 298, hasRaw: 4, hasStripped: 4 },
-        afterMax: { bytes: 76895, selectors: 495, important: 272, hasRaw: 4, hasStripped: 4 },
+        afterMax: { bytes: 77230, selectors: 495, important: 272, hasRaw: 4, hasStripped: 4 },
     },
     {
         file: 'styles/40-organize-ai.css',
         before: { bytes: 30688, selectors: 208, important: 226, hasRaw: 0, hasStripped: 0 },
-        afterMax: { bytes: 30490, selectors: 208, important: 208, hasRaw: 0, hasStripped: 0 },
+        afterMax: { bytes: 31430, selectors: 208, important: 208, hasRaw: 0, hasStripped: 0 },
     },
     {
         file: 'styles/50-entry-browser.css',
         before: { bytes: 59974, selectors: 393, important: 389, hasRaw: 5, hasStripped: 5 },
-        afterMax: { bytes: 59413, selectors: 391, important: 343, hasRaw: 5, hasStripped: 5 },
+        afterMax: { bytes: 59667, selectors: 391, important: 343, hasRaw: 5, hasStripped: 5 },
     },
     {
         file: 'styles/70-accordion-editor.css',
@@ -123,7 +127,7 @@ test('R23 W2a-D: 6 first-frame stylesheets satisfy quantified bytes/selectors/!i
     }
 
     assert.equal(beforeBytes, 451763);
-    assert.ok(afterBytes <= 443266 && afterBytes < beforeBytes, `Expected 6-sheet bytes <= 443266, got ${afterBytes}`);
+    assert.ok(afterBytes <= 445033 && afterBytes < beforeBytes, `Expected 6-sheet bytes <= 445033, got ${afterBytes}`);
     assert.equal(beforeSel, 3041);
     assert.ok(afterSel <= 2976 && afterSel < beforeSel, `Expected 6-sheet selectors <= 2976, got ${afterSel}`);
     assert.equal(beforeImp, 2654);

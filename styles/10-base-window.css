@@ -2076,13 +2076,18 @@
     outline-offset: 2px;
 }
 
+/* Default fill is deliberately low-specificity so compact field variants can size themselves. */
+:where(.wbo-input, .wbo-select, .wbo-textarea, .wbo-search-input) {
+    width: 100%;
+    max-width: 100%;
+}
+
 /* Defensive neutral form controls insulated from aggressive ST themes */
 .wbo-input,
 .wbo-select,
 .wbo-textarea,
 .wbo-search-input {
     box-sizing: border-box;
-    width: 100% !important;
     min-height: 30px !important;
     margin: 0 !important;
     padding: 5px 9px !important;
@@ -4894,10 +4899,27 @@ body.no-blur :is(
 }
 
 .wbo-material-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
     font-size: 13px;
     font-weight: 600;
     line-height: 1.25;
     color: var(--wbo-fg);
+}
+
+.wbo-material-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: var(--wbo-fg);
+    background: color-mix(in srgb, var(--wbo-accent) 15%, var(--wbo-surface));
+    white-space: nowrap;
 }
 
 .wbo-material-sub {
@@ -4945,10 +4967,11 @@ body.no-blur :is(
     min-height: 36px;
     padding: 3px;
     border-radius: 50% !important;
-    border: 2px solid transparent !important;
+    border: 2px solid transparent;
     background: transparent !important;
-    box-shadow: none !important;
+    box-shadow: none;
     cursor: pointer;
+    box-sizing: border-box;
     transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -4958,15 +4981,6 @@ body.no-blur :is(
 
 .wbo-liquid-orb-btn.is-custom-orb {
     order: 99;
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
-    padding: 3px;
-    border-radius: 50% !important;
-    border: 2px solid transparent !important;
-    background: transparent !important;
-    box-shadow: none !important;
     color: var(--wbo-fg);
 }
 
@@ -4976,7 +4990,11 @@ body.no-blur :is(
 
 .wbo-liquid-orb-btn.is-active {
     border-color: var(--wbo-accent) !important;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-accent) 22%, transparent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--wbo-fg) 46%, transparent) !important;
+}
+.wbo-liquid-orb-btn.is-custom-orb:focus-within {
+    outline: 2px solid var(--wbo-fg);
+    outline-offset: 2px;
 }
 
 .wbo-liquid-orb-swatch {
@@ -4991,11 +5009,6 @@ body.no-blur :is(
 }
 
 .wbo-liquid-orb-btn.is-custom-orb .wbo-liquid-orb-swatch {
-    width: 100%;
-    height: 100%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     background: conic-gradient(from 0deg, #ff6b6b, #f7b731, #26de81, #45aaf2, #a55eea, #fd79a8, #ff6b6b);
 }
 
@@ -5004,14 +5017,6 @@ body.no-blur :is(
     color: #ffffff;
     filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.48));
     flex-shrink: 0;
-}
-
-.wbo-liquid-orb-custom-label {
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1;
-    white-space: nowrap;
-    color: inherit;
 }
 
 /* Fine-tuning sliders & reset button */
@@ -6306,6 +6311,8 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     line-height: 1.2;
     cursor: pointer;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     box-sizing: border-box;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
