@@ -61,13 +61,14 @@ export function renderEntryPreviewCardHtml({
         <div class="wbo-epc-head">
             <span class="wbo-epc-title">${escapeHtml(title)}</span>
             ${badgeHtml}
-            <button type="button" class="wbo-link-btn wbo-epc-toggle" data-epc-toggle="${safeId}" aria-expanded="false">${escapeHtml(expandLabel)}</button>
+            <button type="button" class="wbo-stitch-chip-btn wbo-epc-toggle" data-epc-toggle="${safeId}" aria-expanded="false" title="${escapeHtml(expandLabel)}" aria-label="${escapeHtml(expandLabel)}">⌄</button>
         </div>
         ${subtitle ? `<div class="wbo-epc-subtitle">${escapeHtml(subtitle)}</div>` : ''}
         ${bounded ? `<div class="wbo-epc-summary">${escapeHtml(bounded)}</div>` : ''}
         <div class="wbo-epc-body-wrap" data-epc-body="${safeId}" hidden>
             <div class="wbo-epc-status" data-epc-status hidden></div>
             <pre class="wbo-epc-text" data-epc-text hidden></pre>
+            <button type="button" class="wbo-btn wbo-btn-sm wbo-epc-fullscreen" data-epc-fullscreen="${safeId}">全屏阅读</button>
         </div>
         ${actionsHtml}
     </article>`;
@@ -100,7 +101,9 @@ export function createEntryPreviewController({
         const toggleBtn = card.querySelector('[data-epc-toggle]');
         if (toggleBtn) {
             toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            toggleBtn.textContent = expanded ? collapseLabel : expandLabel;
+            toggleBtn.textContent = expanded ? '⌃' : '⌄';
+            toggleBtn.setAttribute('aria-label', expanded ? collapseLabel : expandLabel);
+            toggleBtn.setAttribute('title', expanded ? collapseLabel : expandLabel);
         }
         const bodyWrap = card.querySelector('[data-epc-body]');
         if (bodyWrap) bodyWrap.hidden = !expanded;
@@ -206,6 +209,18 @@ export function createEntryPreviewController({
             else void expand(recordId);
             return;
         }
+        const fullBtn = target?.closest?.('[data-epc-fullscreen]');
+        if (fullBtn) {
+            const recordId = fullBtn.getAttribute('data-epc-fullscreen') ?? '';
+            void (async () => {
+                const loaded = await loadForRecord(recordId);
+                if (!loaded.ok || disposed || !fullBtn.isConnected) return;
+                const { openFullscreenTextEditor } = await import('./fullscreen-text-editor.js');
+                if (disposed || !fullBtn.isConnected) return;
+                openFullscreenTextEditor({ title: '全文阅读', value: loaded.text, readOnly: true });
+            })().catch(() => {});
+            return;
+        }
         const actionBtn = target?.closest?.('[data-epc-action]');
         if (actionBtn && typeof onAction === 'function') {
             const actionId = actionBtn.getAttribute('data-epc-action') ?? '';
@@ -228,8 +243,13 @@ export function createEntryPreviewController({
         loadForRecord,
         getCachedText: (recordId) => cache.get(recordId),
         resetCache: (recordId) => {
-            if (recordId === undefined) cache.clear();
-            else cache.delete(recordId);
+            if (recordId === undefined) {
+                for (const ctrl of inFlight.values()) ctrl.abort();
+                inFlight.clear(); cache.clear();
+            } else {
+                inFlight.get(recordId)?.abort();
+                inFlight.delete(recordId); cache.delete(recordId);
+            }
         },
         dispose() {
             if (disposed) return;

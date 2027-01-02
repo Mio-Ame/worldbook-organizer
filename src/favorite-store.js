@@ -27,6 +27,7 @@ import {
     stripInlineFavoriteContent,
     verifyFavoriteStoreReadback,
 } from './core/entry-favorites.js';
+import { isDedicatedDatabaseWorldbookPayload, classifyDatabaseEntry } from './database-entry-detect.js';
 import { createNewRawWorldEntry, exportConfigData, importConfigData, parseImportConfigPayload } from './core/entries.js';
 
 let _loaded = false;
@@ -360,49 +361,191 @@ export async function listFavoriteLibraryEntries({ settings, force = false, sign
     return { ok: true, groups: [...groups.values()], items };
 }
 
-export async function writeFavoriteEntriesToWorldbook({ entries, targetWorldbook } = {}) {
-    const name = String(targetWorldbook ?? '').trim();
-    const failed = error => ({ ok: false, addedCount: 0, targetWorldbook: name, error });
-    if (!name || isInternalPluginWorldbook(name)) return failed('请选择普通目标世界书');
-    if (!Array.isArray(entries) || !entries.length) return failed('请先选择收藏条目');
+// Canonical JSON preserves full host revision (including unknown metadata) without
+// relying on timestamps or object key insertion order. A conservative undo never
+// touches a book that changed after this exact append.
+function canonicalFavoriteRevision(value, preserveOrder = false) {
+    if (Array.isArray(value)) return '[' + value.map(item => canonicalFavoriteRevision(item)).join(',') + ']';
+    if (value && typeof value === 'object') return '{' + (preserveOrder ? Object.keys(value) : Object.keys(value).sort())
+        .filter(key => value[key] !== undefined)
+        .map(key => JSON.stringify(key) + ':' + canonicalFavoriteRevision(value[key], key === 'entries')).join(',') + '}';
+    return JSON.stringify(value);
+}
+
+const normalizeDuplicateText = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/gu, ' ');
+const favoriteTitleKey = entry => normalizeDuplicateText(entry?.comment ?? entry?.title).toLowerCase();
+const favoriteBodyKey = entry => normalizeDuplicateText(entry?.content);
+const issuedFavoriteUndos = new WeakSet();
+
+function bodySimilaritySample(text) {
+    // Bounded character shingles: enough to identify near-duplicate prose, not
+    // a reason to automatically discard anything. Always compare the full body
+    // for exact duplicates and preserve user choice for approximate matches.
+    if (text.length < 24) return null;
+    const sample = text.length > 2048 ? text.slice(0, 1024) + text.slice(-1024) : text;
+    const shingles = new Set();
+    for (let i = 0; i + 3 <= sample.length; i++) shingles.add(sample.slice(i, i + 3));
+    return { length: text.length, shingles };
+}
+function highlySimilarBody(a, b) {
+    if (!a || !b || Math.min(a.length,b.length) / Math.max(a.length,b.length) < 0.85) return false;
+    let common = 0;
+    for (const piece of a.shingles) if (b.shingles.has(piece)) common++;
+    return 2 * common / (a.shingles.size + b.shingles.size) >= 0.9;
+}
+
+function favoriteWriteError(name, error, extra = {}) {
+    return { ok: false, addedCount: 0, targetWorldbook: name, error, ...extra };
+}
+
+async function readFavoriteTarget(name, signal) {
+    if (!name || isInternalPluginWorldbook(name)) throw new Error('请选择普通目标世界书');
+    const book = await fetchWorldInfoUncached(name, { bypassInFlight: true, strict: true, signal });
+    if (!book?.entries || typeof book.entries !== 'object') throw new Error('无法读取目标世界书');
+    if (!book.name && !Object.keys(book.entries).length) {
+        const names = await fetchWorldbookDirectoryNames();
+        if (!names?.includes(name)) throw new Error('目标世界书不存在或无法核实');
+    }
+    if (isDedicatedDatabaseWorldbookPayload(book)) throw new Error('数据库专用世界书为只读目标');
+    return book;
+}
+
+function analyzeFavoriteAppend(book, fields) {
+    const titles = new Set(), bodies = new Set();
+    const targetBodies = [];
+    for (const entry of Object.values(book.entries)) {
+        if (!entry || typeof entry !== 'object') continue;
+        titles.add(favoriteTitleKey(entry));
+        const body = favoriteBodyKey(entry);
+        if (body) { bodies.add(String(entry.content ?? '')); targetBodies.push({ title: entry.comment || entry.title, body }); }
+    }
+    const newFields = [];
+    const duplicates = [], sameNames = [], similarNames = [];
+    for (const field of fields) {
+        const title = favoriteTitleKey(field), body = favoriteBodyKey(field);
+        if (body && bodies.has(String(field.content ?? ''))) {
+            duplicates.push(field.comment);
+            continue;
+        }
+        // Empty content must not match every unrelated empty entry.
+        if (titles.has(title)) sameNames.push(field.comment);
+        else {
+            const sample = bodySimilaritySample(body);
+            const near = body && targetBodies.find(existing => existing.body === body || (sample &&
+                Math.min(body.length, existing.body.length) / Math.max(body.length, existing.body.length) >= 0.85
+                && highlySimilarBody(sample, bodySimilaritySample(existing.body))));
+            if (near) similarNames.push(String(near.title || field.comment));
+        }
+        newFields.push(field);
+        titles.add(title);
+        if (body) { bodies.add(String(field.content ?? '')); targetBodies.push({ title: field.comment, body }); }
+    }
+    return { newFields, duplicates, sameNames, similarNames };
+}
+
+function favoriteFieldsForWrite(entries) {
+    if (!Array.isArray(entries) || !entries.length) throw new Error('请先选择收藏条目');
     const fields = entries.map(favoriteEntryFields);
-    if (fields.some(item => !item)) return failed('条目缺少正文，已取消写入');
-    return withWorldbookWriteLock(name, async () => {
-        const book = await fetchWorldInfoUncached(name, { bypassInFlight: true });
-        if (!book?.entries || typeof book.entries !== 'object') return failed('无法读取目标世界书');
-        if (!book.name && !Object.keys(book.entries).length) {
-            // A missing book can also yield HTTP 200 with an empty entries object.
-            const names = await fetchWorldbookDirectoryNames();
-            if (!names?.includes(name)) return failed('目标世界书不存在或无法核实');
-        }
-        // Reserve object keys as well as embedded UIDs, including books imported with mismatched IDs.
-        const used = new Set();
-        let displayIndex = -1;
-        for (const [key, entry] of Object.entries(book.entries)) {
-            used.add(Number(key));
-            used.add(Number(entry?.uid));
-            const index = Number(entry?.displayIndex);
-            if (Number.isFinite(index)) displayIndex = Math.max(displayIndex, index);
-        }
-        let uid = 0;
-        for (const patch of fields) {
-            while (used.has(uid)) ++uid;
-            const entry = createNewRawWorldEntry({}, patch);
-            entry.uid = uid++;
-            entry.displayIndex = ++displayIndex;
-            if (Array.isArray(book.entries)) book.entries.push(entry);
-            else book.entries[entry.uid] = entry;
-        }
-        const result = await writeWorldInfoDirect(name, book);
-        if (!result.ok) return failed(result.error);
-        // A committed append must not be reported as retryable if an optional host listener fails.
-        try {
-            await syncWorldInfoCacheIfPresent(name, book);
-            const ctx = getHostContext();
-            const event = (ctx?.eventTypes || ctx?.event_types)?.WORLDINFO_UPDATED;
-            if (event) await ctx.eventSource?.emit?.(event, name, book);
-        } catch { /* best effort */ }
-        emitBridgeEvent('wbo:entries-updated', { worldName: name });
-        return { ok: true, addedCount: fields.length, targetWorldbook: name };
-    });
+    if (fields.some(item => !item)) throw new Error('条目缺失正文，已取消写入');
+    if (fields.some(classifyDatabaseEntry)) throw new Error('数据库只读条目不能写入');
+    return fields;
+}
+
+// Preview is itself serialized, and the write independently re-reads and
+// rechecks the exact revision under the same lock. No all-library scan.
+export async function prepareFavoriteEntriesWrite({ entries, targetWorldbook, signal } = {}) {
+    const name = String(targetWorldbook ?? '').trim();
+    try {
+        const fields = favoriteFieldsForWrite(entries);
+        return await withWorldbookWriteLock(name, async () => {
+            const book = await readFavoriteTarget(name, signal);
+            if (signal?.aborted) throw new Error('已取消');
+            const plan = analyzeFavoriteAppend(book, fields);
+            return { ok: true, targetWorldbook: name, revision: canonicalFavoriteRevision(book),
+                fieldsRevision: canonicalFavoriteRevision(fields), addedCount: plan.newFields.length,
+                duplicates: plan.duplicates, sameNames: plan.sameNames, similarNames: plan.similarNames };
+        });
+    } catch (err) { return favoriteWriteError(name, String(err?.message || err)); }
+}
+
+async function notifyFavoriteTarget(name, book) {
+    try {
+        await syncWorldInfoCacheIfPresent(name, book);
+        const ctx = getHostContext();
+        const event = (ctx?.eventTypes || ctx?.event_types)?.WORLDINFO_UPDATED;
+        if (event) await ctx.eventSource?.emit?.(event, name, book);
+    } catch { /* committed write, optional host listener */ }
+    emitBridgeEvent('wbo:entries-updated', { worldName: name });
+}
+
+export async function writeFavoriteEntriesToWorldbook({ entries, targetWorldbook, prepared, allowSameName = false, signal } = {}) {
+    const name = String(targetWorldbook ?? '').trim();
+    const failed = (error, extra) => favoriteWriteError(name, error, extra);
+    try {
+        const fields = favoriteFieldsForWrite(entries);
+        // Programmatic callers without a preview still perform a two-read
+        // optimistic revision check; name conflicts require explicit opt-in.
+        const snapshot = prepared || await prepareFavoriteEntriesWrite({ entries, targetWorldbook: name, signal });
+        if (!snapshot?.ok || snapshot.targetWorldbook !== name
+            || snapshot.fieldsRevision !== canonicalFavoriteRevision(fields)) return failed(snapshot?.error || '收藏或目标已变化，请重新确认');
+        return await withWorldbookWriteLock(name, async () => {
+            const book = await readFavoriteTarget(name, signal);
+            if (signal?.aborted) return failed('已取消');
+            if (canonicalFavoriteRevision(book) !== snapshot.revision) return failed('目标世界书已变化，请重新确认', { stale: true });
+            const plan = analyzeFavoriteAppend(book, fields);
+            if ((plan.sameNames.length || plan.similarNames.length) && !allowSameName) return failed('存在同名或高度相似条目，请确认保留副本', { sameNames: plan.sameNames, similarNames: plan.similarNames });
+            if (!plan.newFields.length) return { ok: true, addedCount: 0, skippedCount: plan.duplicates.length, targetWorldbook: name };
+            const used = new Set();
+            let displayIndex = -1;
+            for (const [key, entry] of Object.entries(book.entries)) {
+                used.add(Number(key)); used.add(Number(entry?.uid));
+                const index = Number(entry?.displayIndex);
+                if (Number.isFinite(index)) displayIndex = Math.max(displayIndex, index);
+            }
+            let uid = 0;
+            const inserted = [];
+            for (const patch of plan.newFields) {
+                while (used.has(uid)) ++uid;
+                const entry = createNewRawWorldEntry({}, patch);
+                entry.uid = uid++;
+                entry.displayIndex = ++displayIndex;
+                const key = Array.isArray(book.entries) ? String(book.entries.length) : String(entry.uid);
+                if (Array.isArray(book.entries)) book.entries.push(entry);
+                else book.entries[key] = entry;
+                inserted.push(Object.freeze({ key, uid: entry.uid, signature: canonicalFavoriteRevision(entry) }));
+            }
+            const revision = canonicalFavoriteRevision(book);
+            const result = await writeWorldInfoDirect(name, book);
+            if (!result.ok) return failed(result.error);
+            const undo = Object.freeze({ name, revision, inserted: Object.freeze(inserted) });
+            issuedFavoriteUndos.add(undo);
+            await notifyFavoriteTarget(name, book);
+            return { ok: true, addedCount: inserted.length, skippedCount: plan.duplicates.length, targetWorldbook: name, undo };
+        });
+    } catch (err) { return failed(String(err?.message || err)); }
+}
+
+export async function undoFavoriteEntriesWrite(undo) {
+    const name = undo?.name;
+    const failed = error => ({ ok: false, removedCount: 0, error });
+    if (!undo || !issuedFavoriteUndos.has(undo)) return failed('撤销记录已失效');
+    try {
+        return await withWorldbookWriteLock(name, async () => {
+            if (!issuedFavoriteUndos.has(undo)) return failed('撤销记录已失效');
+            const book = await readFavoriteTarget(name);
+            if (canonicalFavoriteRevision(book) !== undo.revision) return failed('目标书已变化，为保护新编辑内容，撤销已取消');
+            for (const item of undo.inserted) {
+                const entry = book.entries[item.key];
+                if (!entry || entry.uid !== item.uid || canonicalFavoriteRevision(entry) !== item.signature) return failed('条目已变化，撤销已取消');
+            }
+            if (Array.isArray(book.entries)) {
+                for (const item of [...undo.inserted].reverse()) book.entries.splice(Number(item.key), 1);
+            } else for (const item of undo.inserted) delete book.entries[item.key];
+            const result = await writeWorldInfoDirect(name, book);
+            if (!result.ok) return failed(result.error);
+            issuedFavoriteUndos.delete(undo);
+            await notifyFavoriteTarget(name, book);
+            return { ok: true, removedCount: undo.inserted.length };
+        });
+    } catch (err) { return failed(String(err?.message || err)); }
 }

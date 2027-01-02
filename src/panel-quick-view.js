@@ -1,3 +1,4 @@
+import { createPagedList } from './chunked-dom-sync.js';
 import { openAnchoredPopover } from './anchored-popover.js';
 /** Global worldbook combinations and host shortcuts. */
 
@@ -689,7 +690,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
                         <div class="wbo-cmb-toolbar-actions">
                             <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-seed-active-btn" title="勾选当前已开启的全局书">加入已开全局</button>
                             <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-toggle-visible-btn">全选当前可见</button>
-                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-clear-pick-btn">清空勾选</button>
+                            <button type="button" class="wbo-btn wbo-gp-quick-btn" id="wbo-cmb-clear-pick-btn">取消选中</button>
                         </div>
                     </div>
                     <div class="wbo-cmb-pick-feedback" id="wbo-cmb-pick-feedback" role="status" hidden></div>
@@ -748,6 +749,7 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
     const pickedSet = new Set();
     let activeEditPill = '__nonchar__';
     const pickCheckboxDomSync = createChunkedDomSync({ batchSize: 90 });
+    const comboPager = createPagedList();
     const comboPickRenderer = createChunkedListRenderer({ firstBatch: 40, batchSize: 60 });
     let checkboxDomDirty = false;
     let editSections = [];
@@ -988,7 +990,9 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
         checkboxDomDirty = false;
         comboPickRenderer.reset();
 
-        const sectionsHtml = matchedSections.map(({ sec, books }) => {
+        const pageSections = comboPager.sections('combo-pick', matchedSections, section => section.books,
+            ({ sec }) => foldable && Boolean(settings.comboGroupCollapsed?.[sec.id]), JSON.stringify([activeEditPill, q]));
+        const sectionsHtml = pageSections.map(({ section: { sec }, items: books }) => {
             const folded = foldable && Boolean(settings.comboGroupCollapsed?.[sec.id]);
             const rowsHtml = folded ? '' : comboPickRenderer.chunkHtml(books, (b) => renderComboPickRowHtml(b, sec));
             return `
@@ -1002,15 +1006,17 @@ function openGlobalCombosModal({ editPresetId = null, initialMode = null, seedCu
             `;
         }).join('');
 
-        pickListEl.innerHTML = `${sectionsHtml}<div class="wbo-empty-hint" id="wbo-cmb-pick-empty"${matchedBooks.length > 0 ? ' hidden' : ''}>无匹配世界书</div>`;
-        if (preserveScroll) pickListEl.scrollTop = savedTop;
+        pickListEl.innerHTML = `${sectionsHtml}${comboPager.render("combo-pick")}<div class="wbo-empty-hint" id="wbo-cmb-pick-empty"${matchedBooks.length > 0 ? ' hidden' : ''}>无匹配世界书</div>`;
+        pickListEl.scrollTop = preserveScroll ? savedTop : 0;
         syncToggleVisibleBtn();
         comboPickRenderer.mount(pickListEl, {
             isActive: () => modal.isConnected && !(stepEdit instanceof HTMLElement && stepEdit.hidden),
         });
     };
 
+    comboPager.bind(pickListEl, () => applyEditFilters());
     const openEditView = ({ preset = null, seedActive = false } = {}) => {
+        comboPager.reset();
         cancelPickCheckboxSync();
         ({ settings, classification } = _callbacks.getState());
         currentEditId = preset?.id || null;

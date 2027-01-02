@@ -43,7 +43,10 @@ test('R44: standard dedup header, equal tabs, compact controls, centered intro a
                 widths: tabs.map(t => t.width), tops: tabs.map(t => t.top),
                 tabsFill: r(root.querySelector('.wbo-dedup-seg')).width - (tabs[2].right - tabs[0].left),
                 gap: r(root.querySelector('.wbo-dedup-threshold-pills')).left - r(root.querySelector('.wbo-dedup-threshold-label')).right,
-                overflow: Math.max(root.scrollWidth - root.clientWidth, body.scrollWidth - body.clientWidth),
+                overflow: Math.max(root.querySelector('.wbo-dedup-root').scrollWidth - root.querySelector('.wbo-dedup-root').clientWidth, body.scrollWidth - body.clientWidth),
+                shellOverflow: root.scrollWidth - root.clientWidth,
+                shellEdges: [...root.querySelectorAll('[data-resize-dir]')].map(el=>({dir:el.dataset.resizeDir,left:r(el).left,right:r(el).right})),
+                rootBounds: { left:r(root).left,right:r(root).right },
                 center: (r(intro).top + r(intro).bottom - r(body).top - r(body).bottom) / 2,
                 introHeight: r(intro).height, bodyHeight: body.clientHeight,
             };
@@ -56,6 +59,10 @@ test('R44: standard dedup header, equal tabs, compact controls, centered intro a
         assert.ok(Math.max(...layout.tops) - Math.min(...layout.tops) <= 1);
         assert.ok(layout.tabsFill <= 12, JSON.stringify(layout));
         assert.ok(layout.gap >= 0 && layout.gap <= 8, JSON.stringify(layout)); assert.ok(layout.overflow <= 1, JSON.stringify(layout));
+        // Resize hit edges intentionally extend 1px beyond the modal border;
+        // assert that only their measured extension accounts for shell overflow.
+        const resizeOverflow = Math.max(0, ...layout.shellEdges.map(edge => edge.right-layout.rootBounds.right));
+        assert.ok(layout.shellOverflow <= Math.max(1, Math.ceil(resizeOverflow)+1), JSON.stringify(layout));
         if (layout.bodyHeight >= layout.introHeight) assert.ok(Math.abs(layout.center) <= 1, JSON.stringify(layout));
         else assert.equal(await cdp.evalFn(() => {
             const body = document.querySelector('.wbo-dedup-body'); body.scrollTop = body.scrollHeight;

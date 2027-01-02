@@ -1,3 +1,4 @@
+import { createPagedList } from './chunked-dom-sync.js';
 /** Local and AI-assisted worldbook organization. */
 
 import { groupLabel } from './worldbook-labels.js';
@@ -111,6 +112,8 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
     let aiBookPickerMounted = false;
     let aiBookPickerDirtyOnResume = false;
     const aiBookDomSync = createChunkedDomSync({ batchSize: 90 });
+    const aiBookPager = createPagedList();
+    const previewPager = createPagedList();
     const aiBookListRenderer = createChunkedListRenderer({ firstBatch: 40, batchSize: 60 });
     const previewProposalDomSync = createChunkedDomSync({ batchSize: 90 });
     const previewListRenderer = createChunkedListRenderer({ firstBatch: 32, batchSize: 48 });
@@ -214,7 +217,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                         <span class="wbo-ai-quick-picks">
                             <button type="button" class="wbo-link-btn" id="wbo-local-cats-default">默认</button>
                             <button type="button" class="wbo-link-btn" id="wbo-local-cats-all">全选</button>
-                            <button type="button" class="wbo-link-btn" id="wbo-local-cats-none">清空</button>
+                            <button type="button" class="wbo-link-btn" id="wbo-local-cats-none">取消选中</button>
                         </span>
                     </div>
                     <div class="wbo-local-cats" id="wbo-local-cats">${localCatChipsHtml}</div>
@@ -1186,18 +1189,20 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         }
         if (activeSection instanceof HTMLElement) {
             activeSection.innerHTML = aiBookListRenderer.chunkHtml(
-                matched,
+                aiBookPager.slice("organize-pick", matched, JSON.stringify([activeBookTab, group, q])),
                 (b) => renderBookPickRow(b, selectedAiBooks, isSensTab),
-            );
+            ) + aiBookPager.render("organize-pick");
             activeSection.hidden = matched.length === 0;
         }
         const empty = modal.querySelector('#wbo-ai-pick-empty');
         if (empty instanceof HTMLElement) empty.hidden = matched.length > 0;
         if (preserveScroll) list.scrollTop = savedTop;
+        else list.scrollTop = 0;
         aiBookListRenderer.mount(list, {
             isActive: () => modal.isConnected && !(stepSelect instanceof HTMLElement && stepSelect.hidden),
         });
     };
+    aiBookPager.bind(modal.querySelector('#wbo-ai-book-list'), () => applyAiFilter());
     bookGroupTabs?.addEventListener('click', (ev) => {
         const pill = ev.target instanceof Element ? ev.target.closest('[data-ai-group-tab]') : null;
         if (!pill) return;
@@ -1973,14 +1978,16 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         const prevScroll = previewList.scrollTop;
         previewProposalDomSync.cancel();
         previewListRenderer.reset();
-        previewList.innerHTML = sectionsToRender.map((gname) => {
+        const pageSections = previewPager.sections('organize-preview', sectionsToRender,
+            gname => grouped.get(gname) || [], () => false, activePreviewGroupFilter);
+        previewList.innerHTML = pageSections.map(({ section: gname, items: pageEntries }) => {
             const entries = grouped.get(gname) || [];
             const selInGroup = entries.filter((e) => e.item.selected).length;
             const allSel = entries.length > 0 && selInGroup === entries.length;
             const groupOptsHtml = allGroupChoices
                 .map((gc) => `<option value="${esc(gc)}"${gc === gname ? ' selected' : ''}>${esc(gc)}</option>`)
                 .join('') + '<option value="__new__">+ 新建分组...</option>';
-            const rowsHtml = previewListRenderer.chunkHtml(entries, ({ item, idx }) => {
+            const rowsHtml = previewListRenderer.chunkHtml(pageEntries, ({ item, idx }) => {
                 const renamed = Boolean(item.alias && item.alias !== item.realName);
                 const titleHtml = renamed
                     ? `<span class="wbo-prop-name-new">${esc(item.alias)}</span><span class="wbo-prop-name-old" title="${esc(item.realName)}">${esc(item.realName)}</span>`
@@ -2045,7 +2052,7 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
                     <div class="wbo-preview-group-body">${rowsHtml}</div>
                 </div>
             `;
-        }).join('');
+        }).join('') + previewPager.render('organize-preview');
 
         previewList.querySelectorAll('.wbo-preview-group-check').forEach((cb) => {
             if (!(cb instanceof HTMLInputElement)) return;
@@ -2063,8 +2070,10 @@ function openAiOrganizeModal({ initialTab = null } = {}) {
         });
     };
 
+    previewPager.bind(previewList, () => { previewList.scrollTop = 0; renderPreviewContent(); });
     const showPreview = (proposals, ignoredCount, { fromLocal = false } = {}) => {
         previewFromLocal = Boolean(fromLocal);
+        previewPager.reset();
         currentProposals = proposals.map((p) => ({
             ...p,
             selected: true,

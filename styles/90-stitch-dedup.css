@@ -4542,22 +4542,8 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 }
 
 .wbo-dedup-book-badges > span.wbo-stitch-badge:not(.is-keep) {
-    border: 1px solid transparent;
+    border: 1px solid var(--wbo-liquid-hairline,var(--wbo-st-border));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ==========================================================================
    Mobile / iOS Touch Responsive Layout (440x860 etc.)
@@ -6408,22 +6394,6 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     margin-inline: 0;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @media (min-width: 768px) {
     .wbo-stitch-inline-textarea,
     .wbo-stitch-inline-preview,
@@ -6476,7 +6446,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: flex;
     flex-direction: column;
     gap: 0;
-    max-height: min(44vh, 360px);
+    flex:auto;min-height:0;
     overflow-y: auto;
     border: 1px solid var(--wbo-border);
     border-radius: 10px;

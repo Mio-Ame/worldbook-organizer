@@ -27,6 +27,8 @@ import {
 import {
     listFavoriteLibraryEntries,
     writeFavoriteEntriesToWorldbook,
+    prepareFavoriteEntriesWrite,
+    undoFavoriteEntriesWrite,
     clearFavoriteStoreMemoryCache,
     ensureFavoriteStoreLoadedAndMigrated,
     exportConfigDataWithFavorites,
@@ -621,26 +623,31 @@ test('a same-size corrupted readback never deletes the legacy book', async t => 
     assert.equal(host.fetches.some(f => f.path.endsWith('/delete')), false);
 });
 
-test('library append serializes batches, reserves keys and UIDs, and retains existing metadata', async t => {
-    const target = { entries: { 0: { uid: 2, content: '原文', displayIndex: 9 } }, custom: { untouched: 1 } };
+test('library append serializes batches, ignores same-body duplicates and reserves keys and UIDs', async t => {
+    const target = { entries: { 0: { uid: 2, content: '原书', displayIndex: 9 } }, custom: { untouched: 1 } };
     const host = createMockWorldStoreHost({ target, [FAVORITE_ENTRIES_STORE_WORLD_NAME]: legacyStore });
     t.after(host.restore);
-    const settings = librarySettings();
-    const { items } = await listFavoriteLibraryEntries({ settings, force: true });
-    const append = entries => writeFavoriteEntriesToWorldbook({ entries, targetWorldbook: 'target' });
-    const results = await Promise.all([append([...items, ...items]), append(items)]);
-    assert.deepEqual(results.map(r => r.addedCount), [2, 1]);
+    const { items } = await listFavoriteLibraryEntries({ settings: librarySettings(), force: true });
+    const prepared = await prepareFavoriteEntriesWrite({ entries: [...items, ...items], targetWorldbook: 'target' });
+    assert.equal(prepared.addedCount, 1);
+    assert.equal(prepared.duplicates.length, 1);
+    const append = () => writeFavoriteEntriesToWorldbook({ entries: [...items, ...items], targetWorldbook: 'target', prepared });
+    const results = await Promise.all([append(), append()]);
+    assert.deepEqual(results.map(r => r.addedCount), [1, 0]);
+    assert.equal(results[1].stale, true);
     const { entries, custom } = host.worlds.target;
     assert.deepEqual(custom, target.custom);
     assert.deepEqual(entries[0], target.entries[0]);
-    assert.deepEqual(Object.keys(entries), ['0', '1', '3', '4']);
-    assert.equal(entries[4].displayIndex, 12);
+    assert.deepEqual(Object.keys(entries), ['0', '1']);
+    assert.equal(entries[1].displayIndex, 10);
     assert.equal(entries[1].content, legacyStore.entries[7].content);
-    assert.deepEqual(entries[1].key, ['词']);
-    assert.deepEqual(entries[1].keysecondary, ['次']);
+    assert.deepEqual(entries[1].key, items[0].rawEntry.key);
+    assert.deepEqual(entries[1].keysecondary, items[0].rawEntry.keysecondary);
     assert.equal(entries[1].disable, false);
-    assert.equal(entries[1].comment, '材料');
-    assert.equal(host.fetches.filter(f => f.path.endsWith('/edit')).length, 2);
+    assert.equal(entries[1].comment, items[0].title);
+    assert.equal(host.fetches.filter(f => f.path.endsWith('/edit')).length, 1);
+    assert.equal((await undoFavoriteEntriesWrite(results[0].undo)).removedCount, 1);
+    assert.deepEqual(host.worlds.target, target);
 });
 
 test('aborted, missing, malformed and internal targets fail without edits', async t => {

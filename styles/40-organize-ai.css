@@ -180,12 +180,6 @@ details[open] > summary .wbo-details-chev {
 
 /* Aligned 2-line cards for Scan Coverage report */
 
-
-
-
-
-
-
 .wbo-cov-missing {
     font-size: 12px;
     color: var(--wbo-fg-muted);
@@ -270,10 +264,10 @@ details[open] > summary .wbo-details-chev {
     color: var(--wbo-fg-muted);
 }
 
-/* Block layout prevents flex-shrink crushing entries into thin slits! */
+/* Keep preview entries block-laid out. */
 .wbo-preview-list {
     display: block;
-    max-height: 260px;
+    flex:auto;min-height:0;max-height:65dvh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-x: none;
@@ -335,7 +329,6 @@ details[open] > summary .wbo-details-chev {
     max-width: 48%;
     justify-content: flex-end;
 }
-
 
 /* Batch toolbar, segmented AI cards & tabs, inline clue controls, danger & refusal boxes */
 .wbo-batch-bar {
@@ -711,7 +704,7 @@ details[open] > summary .wbo-details-chev {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 300px;
+    flex:auto;min-height:0;max-height:65dvh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-x: none;
@@ -883,7 +876,6 @@ details[open] > summary .wbo-details-chev {
     font-size: 12px !important;
 }
 
-
 .wbo-apply-progress-box {
     display: flex;
     flex-direction: column;
@@ -1036,8 +1028,6 @@ details[open] > summary .wbo-details-chev {
     background: var(--wbo-border) !important;
 }
 
-
-
 .wbo-sens-banner {
     display: flex;
     flex-wrap: wrap;
@@ -1074,7 +1064,6 @@ details[open] > summary .wbo-details-chev {
     flex: 1 1 200px;
     min-width: 0;
 }
-
 
 .wbo-cov-overview {
     font-size: 12px;
@@ -1280,7 +1269,6 @@ details[open] > summary .wbo-details-chev {
     padding: 8px 11px;
 }
 
-
 .wbo-ai-book-filter {
     height: 28px !important;
     min-height: 28px !important;
@@ -1350,7 +1338,6 @@ details[open] > summary .wbo-details-chev {
     border-bottom: none;
     border-radius: 0;
 }
-
 
 /* Flat shells use the book row as the parent and a light divider for each child entry. */
 .wbo-manager-modal[data-wbo-layout-mode="flat"] .wbo-book-preview .wbo-acc-list {

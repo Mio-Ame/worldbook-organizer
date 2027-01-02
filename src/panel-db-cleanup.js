@@ -1,3 +1,4 @@
+import { createPagedList } from './chunked-dom-sync.js';
 /**
  * Lazily loaded maintenance dialog for database residue cleanup.
  * This module is imported only after the user clicks the maintenance button in
@@ -555,17 +556,15 @@ export function renderCleanupPreviewItemsHtml(bookName, entries, { offset = 0, l
     })}</li>`).join('');
 }
 
-function renderCleanupBookHtml(book) {
+function renderCleanupBookHtml(book, { checked = true, importedChecked = false, entryPager = null } = {}) {
     const def = Array.isArray(book.defaultEntries) ? book.defaultEntries : [];
     const imported = Array.isArray(book.importedEntries) ? book.importedEntries : [];
     const meta = Array.isArray(book.metaEntries) ? book.metaEntries : [];
     const preview = (kind, entries) => {
-        const shown = Math.min(entries.length, DB_CLEANUP_PREVIEW_PAGE_SIZE);
-        const remaining = entries.length - shown;
-        const moreHtml = remaining > 0
-            ? `<div class="wbo-epc-more-wrap"><button type="button" class="wbo-btn wbo-btn-sm wbo-db-cleanup-more" data-db-cleanup-more data-db-book="${esc(book.name)}" data-db-kind="${kind}" data-db-offset="${shown}">加载更多（还有 ${remaining} 条）</button></div>`
-            : '';
-        return `<ul class="wbo-db-cleanup-preview" data-db-preview-list="${kind}">${renderCleanupPreviewItemsHtml(book.name, entries, { offset: 0, limit: DB_CLEANUP_PREVIEW_PAGE_SIZE })}</ul>${moreHtml}`;
+        const key = 'db-entries:' + JSON.stringify([book.name, kind]);
+        const pageEntries = entryPager ? entryPager.slice(key, entries) : entries.slice(0, DB_CLEANUP_PREVIEW_PAGE_SIZE);
+        return `<ul class="wbo-db-cleanup-preview" data-db-preview-list="${kind}">${renderCleanupPreviewItemsHtml(book.name, pageEntries, { limit: pageEntries.length })}</ul><div data-db-cleanup-more>${entryPager?.render(key) || ''}</div>`;
+
     };
     const badges = [
         def.length ? `<span class="wbo-db-badge is-clean" data-db-cleanup-default-count="${def.length}">待删 ${def.length} 条</span>` : '',
@@ -579,14 +578,14 @@ function renderCleanupBookHtml(book) {
     return `<section class="wbo-card wbo-db-cleanup-book" data-db-cleanup-book="${esc(book.name)}">
         <div class="wbo-db-book-head">
             <label class="wbo-check-line wbo-db-book-title">
-                <input type="checkbox" data-db-cleanup-book-check="${esc(book.name)}" checked>
+                <input type="checkbox" data-db-cleanup-book-check="${esc(book.name)}"${checked ? ' checked' : ''}>
                 <strong>${esc(book.name)}</strong>
             </label>
             <div class="wbo-db-badges">${badges}</div>
         </div>
         ${def.length ? details('default', `查看待清理的 ${def.length} 条`, def) : ''}
         ${imported.length ? `<label class="wbo-check-line wbo-db-subcheck">
-                <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}">
+                <input type="checkbox" data-db-cleanup-imported-check="${esc(book.name)}"${importedChecked ? ' checked' : ''}>
                 <span>连同外部导入资料一起清理（${imported.length} 条）</span>
             </label>${details('imported', `查看外部导入的 ${imported.length} 条`, imported)}` : ''}
     </section>`;
@@ -600,6 +599,10 @@ export async function openDatabaseCleanupModal(options = {}) {
     let applyController = null;
     let previewCtrl = null;
     let results = [];
+    const bookPager = createPagedList({ pageSize: 10 });
+    const entryPager = createPagedList();
+    const checkedBooks = new Set(), checkedImported = new Set();
+
     const runtimeApiPresent = Boolean(globalThis.AutoCardUpdaterAPI || globalThis.window?.AutoCardUpdaterAPI);
     const runtimeHintHtml = runtimeApiPresent
         ? `<div class="wbo-db-runtime-hint" data-db-cleanup-runtime-hint role="note">${esc(RUNTIME_HINT)}</div>`
@@ -644,19 +647,35 @@ export async function openDatabaseCleanupModal(options = {}) {
     const saveCopyBtn = modal.querySelector('[data-db-cleanup-save-copy]');
     const applyBtn = modal.querySelector('[data-db-cleanup-apply]');
 
-    const collectSelections = () => results.map((book) => {
-        const card = [...(resultsEl?.querySelectorAll('[data-db-cleanup-book]') || [])]
-            .find((node) => node.getAttribute('data-db-cleanup-book') === book.name);
-        const bookChecked = Boolean(card?.querySelector('[data-db-cleanup-book-check]')?.checked);
-        const importedChecked = Boolean(card?.querySelector('[data-db-cleanup-imported-check]')?.checked);
-        return {
-            name: book.name,
-            selected: bookChecked,
-            cleanupDefault: bookChecked && book.defaultEntries.length > 0,
-            cleanupImported: bookChecked && importedChecked && book.importedEntries.length > 0,
-            stripAgentMeta: bookChecked && Boolean(stripMetaInput?.checked) && book.metaEntries.length > 0,
-        };
-    });
+    const syncMountedSelections = () => {
+        for (const box of resultsEl?.querySelectorAll('[data-db-cleanup-book-check]') || []) {
+            const name = box.getAttribute('data-db-cleanup-book-check');
+            box.checked ? checkedBooks.add(name) : checkedBooks.delete(name);
+        }
+        for (const box of resultsEl?.querySelectorAll('[data-db-cleanup-imported-check]') || []) {
+            const name = box.getAttribute('data-db-cleanup-imported-check');
+            box.checked ? checkedImported.add(name) : checkedImported.delete(name);
+        }
+    };
+    const collectSelections = () => {
+        syncMountedSelections();
+        return results.map(book => {
+            const bookChecked = checkedBooks.has(book.name);
+            return {
+                name: book.name, selected: bookChecked,
+                cleanupDefault: bookChecked && book.defaultEntries.length > 0,
+                cleanupImported: bookChecked && checkedImported.has(book.name) && book.importedEntries.length > 0,
+                stripAgentMeta: bookChecked && Boolean(stripMetaInput?.checked) && book.metaEntries.length > 0,
+            };
+        });
+    };
+    const renderResults = () => {
+        if (!resultsEl) return;
+        previewCtrl?.resetCache();
+        resultsEl.innerHTML = results.length ? bookPager.slice('db-books', results).map(book =>
+            renderCleanupBookHtml(book, { checked: checkedBooks.has(book.name), importedChecked: checkedImported.has(book.name), entryPager })
+        ).join('') + bookPager.render('db-books') : '<div class="wbo-db-empty" data-db-cleanup-empty>未发现数据库清理条目。</div>';
+    };
     const hasEffectiveSelection = () => collectSelections().some((item) => item.cleanupDefault || item.cleanupImported || item.stripAgentMeta);
     const hasCheckedBook = () => collectSelections().some((item) => item.selected);
     const syncActionState = () => {
@@ -672,6 +691,7 @@ export async function openDatabaseCleanupModal(options = {}) {
         if (closed || busy) return;
         busy = true;
         results = [];
+        checkedBooks.clear(); checkedImported.clear(); bookPager.reset(); entryPager.reset();
         previewCtrl?.resetCache();
         scanController?.abort();
         scanController = new AbortController();
@@ -690,9 +710,8 @@ export async function openDatabaseCleanupModal(options = {}) {
             });
             if (closed) return;
             results = scan.results;
-            if (resultsEl) resultsEl.innerHTML = scan.results.length > 0
-                ? results.map(renderCleanupBookHtml).join('')
-                : '<div class="wbo-db-empty" data-db-cleanup-empty>未发现数据库残留条目。</div>';
+            for (const book of results) checkedBooks.add(book.name);
+            renderResults();
             if (progressEl) {
                 progressEl.textContent = scan.cancelled
                     ? '已停止扫描，保留已扫结果。'
@@ -776,6 +795,7 @@ export async function openDatabaseCleanupModal(options = {}) {
             if (actionId !== 'copy' || closed) return;
             const loaded = await loadText();
             if (closed || loaded.aborted) return;
+            if (!loaded.ok) { showToast('error', loaded.error || '读取正文失败'); return; }
             if (await copyTextToClipboard(loaded.text)) {
                 showToast('success', '已复制条目正文');
                 return;
@@ -784,35 +804,27 @@ export async function openDatabaseCleanupModal(options = {}) {
         },
     });
 
-    resultsEl?.addEventListener('click', (ev) => {
-        const moreBtn = ev.target?.closest?.('[data-db-cleanup-more]');
-        if (!moreBtn) return;
-        const bookName = moreBtn.getAttribute('data-db-book') || '';
-        const kind = moreBtn.getAttribute('data-db-kind') || 'default';
-        const offset = Number.parseInt(moreBtn.getAttribute('data-db-offset') || '0', 10) || 0;
-        const book = results.find((item) => item.name === bookName);
-        if (!book) return;
+    bookPager.bind(resultsEl, () => {
+        syncMountedSelections();
+        renderResults();
+        if (resultsEl) resultsEl.scrollTop = 0;
+        syncActionState();
+    });
+    entryPager.bind(resultsEl, key => {
+        const [bookName, kind] = JSON.parse(key.slice('db-entries:'.length));
+        const book = results.find(item => item.name === bookName);
+        const card = [...resultsEl.querySelectorAll('[data-db-cleanup-book]')].find(el => el.getAttribute('data-db-cleanup-book') === bookName);
+        const details = card?.querySelector(`[data-db-preview="${kind}"]`);
+        if (!book || !details) return;
         const entries = kind === 'imported' ? book.importedEntries : book.defaultEntries;
-        if (!Array.isArray(entries) || offset >= entries.length) {
-            moreBtn.closest('.wbo-epc-more-wrap')?.remove();
-            return;
+        const pageEntries = entryPager.slice(key, entries);
+        const list = details.querySelector('[data-db-preview-list]');
+        for (const card of list?.querySelectorAll('[data-epc-card]') || []) {
+            previewCtrl?.resetCache(card.getAttribute('data-epc-card'));
         }
-        const detailsEl = moreBtn.closest('[data-db-preview]');
-        const listEl = detailsEl?.querySelector(`[data-db-preview-list="${kind}"]`);
-        if (listEl) {
-            listEl.insertAdjacentHTML('beforeend', renderCleanupPreviewItemsHtml(bookName, entries, {
-                offset,
-                limit: DB_CLEANUP_PREVIEW_PAGE_SIZE,
-            }));
-        }
-        const nextOffset = offset + DB_CLEANUP_PREVIEW_PAGE_SIZE;
-        const remaining = entries.length - nextOffset;
-        if (remaining > 0) {
-            moreBtn.setAttribute('data-db-offset', String(nextOffset));
-            moreBtn.textContent = `加载更多（还有 ${remaining} 条）`;
-        } else {
-            moreBtn.closest('.wbo-epc-more-wrap')?.remove();
-        }
+        if (list) { list.innerHTML = renderCleanupPreviewItemsHtml(bookName, pageEntries, { limit: pageEntries.length }); list.scrollTop = 0; }
+        const controls = details.querySelector('[data-db-cleanup-more]');
+        if (controls) controls.innerHTML = entryPager.render(key);
     });
 
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
@@ -832,6 +844,9 @@ export async function openDatabaseGroupingModal() {
     let busy = false;
     let scanController = null;
     let results = [];
+    const groupingPager = createPagedList();
+    const groupSelection = new Set();
+
     let skippedPrimary = [];
     let skippedAssigned = [];
     const snapshot = _callbacks?.getState?.() || {};
@@ -866,23 +881,30 @@ export async function openDatabaseGroupingModal() {
     const rescanBtn = modal.querySelector('[data-db-group-rescan]');
     const applyBtn = modal.querySelector('[data-db-group-apply]');
 
+    const syncGroupSelection = () => {
+        for (const box of resultsEl?.querySelectorAll('[data-db-group-book-check]') || []) {
+            const name = box.getAttribute('data-db-group-book-check');
+            box.checked ? groupSelection.add(name) : groupSelection.delete(name);
+        }
+    };
     const renderCandidates = () => {
         if (!resultsEl) return;
         resultsEl.innerHTML = results.length > 0
-            ? results.map((candidate) => `<section class="wbo-card wbo-db-grouping-book" data-db-group-book="${esc(candidate.name)}">
+            ? groupingPager.slice("db-grouping", results).map((candidate) => `<section class="wbo-card wbo-db-grouping-book" data-db-group-book="${esc(candidate.name)}">
                 <div class="wbo-db-book-head">
                     <label class="wbo-check-line wbo-db-book-title">
-                        <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}" checked>
+                        <input type="checkbox" data-db-group-book-check="${esc(candidate.name)}"${groupSelection.has(candidate.name) ? ' checked' : ''}>
                         <strong>${esc(candidate.name)}</strong>
                     </label>
                     <div class="wbo-db-badges"><span class="wbo-db-badge is-clean">数据库专用</span></div>
                 </div>
                 ${candidate.isCharBound ? '<div class="wbo-db-note">角色附加世界书：归入后将保持在「数据库」分组，不会被自动移回角色分组。</div>' : ''}
-            </section>`).join('')
+            </section>`).join('') + groupingPager.render('db-grouping')
             : '<div class="wbo-db-empty" data-db-group-empty>未发现可归类的数据库专用世界书。</div>';
     };
     const syncActionState = () => {
-        const selected = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])].some((box) => box.checked);
+        syncGroupSelection();
+        const selected = groupSelection.size > 0;
         if (applyBtn) applyBtn.disabled = closed || busy || !selected;
         if (rescanBtn) {
             rescanBtn.textContent = scanController ? '停止扫描' : '重新扫描';
@@ -893,6 +915,7 @@ export async function openDatabaseGroupingModal() {
         if (closed || busy) return;
         busy = true;
         results = [];
+        groupSelection.clear(); groupingPager.reset();
         skippedPrimary = [];
         skippedAssigned = [];
         scanController?.abort();
@@ -917,6 +940,7 @@ export async function openDatabaseGroupingModal() {
             results = scan.candidates;
             skippedPrimary = scan.skippedPrimary;
             skippedAssigned = scan.skippedAssigned;
+            for (const candidate of results) groupSelection.add(candidate.name);
             renderCandidates();
             if (progressEl) {
                 progressEl.textContent = scan.cancelled
@@ -939,8 +963,8 @@ export async function openDatabaseGroupingModal() {
     };
     const runApply = async () => {
         if (closed || busy) return;
-        const selectedNames = [...(resultsEl?.querySelectorAll('[data-db-group-book-check]') || [])]
-            .filter((box) => box.checked).map((box) => box.getAttribute('data-db-group-book-check')).filter(Boolean);
+        syncGroupSelection();
+        const selectedNames = [...groupSelection];
         if (selectedNames.length === 0) {
             showToast('warning', '请先勾选要归类的世界书');
             return;
@@ -964,7 +988,9 @@ export async function openDatabaseGroupingModal() {
             if (typeof _callbacks?.onMutation === 'function') await _callbacks.onMutation({ save: true });
             else saveSettings();
             if (closed) return;
-            results = results.filter((candidate) => !assignment.assigned.includes(candidate.name));
+            const assigned = new Set(assignment.assigned);
+            results = results.filter(candidate => !assigned.has(candidate.name));
+            for (const name of assigned) groupSelection.delete(name);
             renderCandidates();
             if (resultEl) resultEl.textContent = `已将 ${assignment.assigned.length} 本世界书归入「数据库」分组：${assignment.assigned.join('、')}`;
             showToast('success', `已将 ${assignment.assigned.length} 本世界书归入「数据库」分组`);
@@ -976,6 +1002,7 @@ export async function openDatabaseGroupingModal() {
         }
     };
 
+    groupingPager.bind(resultsEl, () => { syncGroupSelection(); renderCandidates(); syncActionState(); });
     modal.addEventListener('change', () => { if (!closed) syncActionState(); });
     rescanBtn?.addEventListener('click', () => {
         if (!scanController) return void runScan();

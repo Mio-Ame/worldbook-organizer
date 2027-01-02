@@ -1,3 +1,4 @@
+import { createPagedList } from './chunked-dom-sync.js';
 /**
  * Lazy-loaded AI Stitch Assistant & Local Variable/Syntax Audit modal (`src/panel-stitch-ai.js`).
  * Reuses Organize AI API settings (`apiProvider` / `apiChannels` / host API) + Copy/Paste JSON fallback.
@@ -870,6 +871,7 @@ export function openStitchAiModal({
         `;
     };
 
+    const stitchAiPager = createPagedList();
     const renderPickInnerHtml = (profile) => {
         const model = getGroupedPickModel(profile);
         const emptyText = profile.flavor === 'opt' ? '当前目标暂无可优化的条目' : '该来源栏暂无可选条目';
@@ -880,13 +882,16 @@ export function openStitchAiModal({
             if (model.filtered.length === 0) {
                 return '<div class="wbo-stai-empty-note">未找到匹配的条目</div>';
             }
-            return model.filtered.map((e) => renderPickRowHtml(e, profile)).join('');
+            return stitchAiPager.slice('stai-' + profile.flavor, model.filtered, JSON.stringify([profile.key, model.q]))
+                .map(e => renderPickRowHtml(e, profile)).join('') + stitchAiPager.render('stai-' + profile.flavor);
         }
         if (model.visibleSections.length === 0) {
             return '<div class="wbo-stai-empty-note">未找到匹配的条目或分组</div>';
         }
         const collapsedSet = getPickCollapseSet(profile, model.sections);
-        return model.visibleSections.map((sec) => {
+        return stitchAiPager.sections('stai-' + profile.flavor, model.visibleSections, sec => sec.visibleEntries,
+            sec => !model.q && collapsedSet.has(sec.id), JSON.stringify([profile.key, model.q]))
+            .map(({ section: sec, items: pageEntries }) => {
             const isCollapsed = !model.q && collapsedSet.has(sec.id);
             const checkedCount = sec.visibleEntries.filter((e) => profile.set.has(String(e.uid))).length;
             const allChecked = sec.visibleEntries.length > 0 && checkedCount === sec.visibleEntries.length;
@@ -901,10 +906,10 @@ export function openStitchAiModal({
                         </button>
                         <button type="button" class="wbo-stitch-chip-btn wbo-stai-cand-gselect" ${profile.attr.select}="${esc(sec.id)}">${allChecked ? '取消此组' : '全选此组'}</button>
                     </div>
-                    ${isCollapsed ? '' : `<div class="wbo-stai-cand-grows">${sec.visibleEntries.map((e) => renderPickRowHtml(e, profile)).join('')}</div>`}
+                    ${isCollapsed ? '' : `<div class="wbo-stai-cand-grows">${pageEntries.map((e) => renderPickRowHtml(e, profile)).join('')}</div>`}
                 </div>
             `;
-        }).join('');
+        }).join('') + stitchAiPager.render('stai-' + profile.flavor);
     };
 
     const renderNoteCardHtml = ({ title, examples = [], placeholder }) => `
@@ -942,7 +947,7 @@ export function openStitchAiModal({
                     <span class="wbo-stai-card-title">选择来源条目</span>
                     <div class="wbo-stai-card-actions">
                         <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-only>全选仅本侧</button>
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-clear>清空 (${state.selectedCandidateUids.size})</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-cand-clear>取消选中 (${state.selectedCandidateUids.size})</button>
                     </div>
                 </div>
                 <div class="wbo-stai-side-grid">
@@ -968,7 +973,7 @@ export function openStitchAiModal({
                 <div class="wbo-stai-card-head">
                     <span class="wbo-stai-card-title">选择要优化的现有条目</span>
                     <div class="wbo-stai-card-actions">
-                        <button type="button" class="wbo-stitch-chip-btn" data-stai-opt-clear>清空 (${profile.set.size})</button>
+                        <button type="button" class="wbo-stitch-chip-btn" data-stai-opt-clear>取消选中 (${profile.set.size})</button>
                     </div>
                 </div>
 <input type="search" class="wbo-input wbo-stitch-filter-input wbo-stai-input wbo-stai-cand-search" data-stai-opt-search value="${esc(state.optSearch)}" placeholder="按标题或分组名筛选现有条目..." spellcheck="false" autocomplete="off">
@@ -1389,8 +1394,15 @@ export function openStitchAiModal({
         listEl.scrollTop = prevScroll;
         bindPickEvents(listEl, flavor);
         const clearBtn = root.querySelector(`[${profile.clear}]`);
-        if (clearBtn) clearBtn.textContent = `清空 (${profile.set.size})`;
+        if (clearBtn) clearBtn.textContent = `取消选中 (${profile.set.size})`;
     };
+
+    stitchAiPager.bind(root, key => {
+        const flavor = key === 'stai-opt' ? 'opt' : 'cand';
+        const list = root.querySelector(`[${getPickProfile(flavor).list}]`);
+        if (list) list.scrollTop = 0;
+        refreshPickInPlace(flavor);
+    });
 
     const bindPickEvents = (listEl, flavor) => {
         if (!listEl) return;
@@ -1401,11 +1413,12 @@ export function openStitchAiModal({
                 if (cb.checked) profile.set.add(uid);
                 else profile.set.delete(uid);
                 const clearBtn = root.querySelector(`[${profile.clear}]`);
-                if (clearBtn) clearBtn.textContent = `清空 (${profile.set.size})`;
+                if (clearBtn) clearBtn.textContent = `取消选中 (${profile.set.size})`;
                 const grpEl = cb.closest(`[${profile.attr.group}]`);
                 if (grpEl) {
-                    const boxes = [...grpEl.querySelectorAll(`[${profile.attr.check}]`)];
-                    const checkedCount = boxes.filter((b) => b.checked).length;
+                    const section = getGroupedPickModel(profile).visibleSections.find(sec => sec.id === grpEl.getAttribute(profile.attr.group));
+                    const boxes = section?.visibleEntries || [];
+                    const checkedCount = boxes.filter(entry => profile.set.has(String(entry.uid))).length;
                     const metaEl = grpEl.querySelector(`[${profile.attr.meta}]`);
                     const selBtn = grpEl.querySelector(`[${profile.attr.select}]`);
                     if (metaEl) metaEl.textContent = `${checkedCount}/${boxes.length}`;

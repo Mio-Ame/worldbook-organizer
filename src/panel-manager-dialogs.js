@@ -1,3 +1,4 @@
+import { createPagedList } from './chunked-dom-sync.js';
 /** Group management, batch operations and book metadata dialogs. */
 import { bookGroupLabel } from './worldbook-labels.js';
 import { syncChevronIcon } from './group-chevron-icon.js';
@@ -1367,6 +1368,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
 
         const pickedSet = new Set(currentMemberSet);
         const pickerDomSync = createChunkedDomSync({ batchSize: 90 });
+        const groupPickPager = createPagedList();
         const groupPickRenderer = createChunkedListRenderer({ firstBatch: 40, batchSize: 60 });
         let pickerDomDirty = false;
         let pickFilterTimer = null;
@@ -1531,34 +1533,47 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
             pickerDomDirty = false;
             groupPickRenderer.reset();
 
+            const buckets = [
+                { kind: 'current', books: matchedCurrent },
+                { kind: 'ungrouped', books: matchedUngrouped },
+                ...(matchedOtherCount ? (showOtherBody
+                    ? matchedOtherGroups.map(og => ({ kind: 'other', ...og }))
+                    : [{ kind: 'other-folded', books: [] }]) : []),
+            ].filter(b => b.books.length || b.kind === 'other-folded');
+            const pageSections = groupPickPager.sections('group-pick', buckets, b => b.books,
+                b => b.kind === 'other-folded' || (b.kind === 'other' && !groupId && collapsedSubGroups.has(b.id)),
+                JSON.stringify([activeGpPill, q]));
+            const pageCurrent = pageSections.find(b => b.section.kind === 'current')?.items || [];
+            const pageUngrouped = pageSections.find(b => b.section.kind === 'ungrouped')?.items || [];
+            const pageOther = pageSections.filter(b => b.section.kind.startsWith('other'));
             const parts = [];
-            if (matchedCurrent.length > 0) {
+            if (pageCurrent.length > 0) {
                 parts.push(`
                     <div class="wbo-gp-sec" data-gp-sec="current">
                         <div class="wbo-gp-sec-head">
                             <span>本组内世界书 <small>(${currentMembers.length})</small></span>
                         </div>
                         <div class="wbo-gp-sec-body">
-                            ${groupPickRenderer.chunkHtml(matchedCurrent, (b) => renderPickRow(b, 'current'))}
+                            ${groupPickRenderer.chunkHtml(pageCurrent, (b) => renderPickRow(b, 'current'))}
                         </div>
                     </div>
                 `);
             }
-            if (matchedUngrouped.length > 0) {
+            if (pageUngrouped.length > 0) {
                 parts.push(`
                     <div class="wbo-gp-sec" data-gp-sec="ungrouped">
                         <div class="wbo-gp-sec-head">
                             <span>未分组 <small>(${ungroupedBooks.length})</small></span>
                         </div>
                         <div class="wbo-gp-sec-body">
-                            ${groupPickRenderer.chunkHtml(matchedUngrouped, (b) => renderPickRow(b, 'ungrouped'))}
+                            ${groupPickRenderer.chunkHtml(pageUngrouped, (b) => renderPickRow(b, 'ungrouped'))}
                         </div>
                     </div>
                 `);
             }
-            if (matchedOtherCount > 0) {
+            if (pageOther.length > 0) {
                 const otherBodyHtml = showOtherBody
-                    ? matchedOtherGroups.map((og) => {
+                    ? pageOther.map(({ section: og, items: pageBooks }) => {
                         const subCollapsed = !groupId && collapsedSubGroups.has(og.id);
                         return `
                             <div class="wbo-gp-sub" data-gp-sub="${esc(og.id)}">
@@ -1569,7 +1584,7 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                                     <span class="wbo-tag">${og.books.length}</span>
                                 </button>
                                 <div class="wbo-gp-sub-body"${subCollapsed ? ' hidden' : ''}>
-                                    ${subCollapsed ? '' : groupPickRenderer.chunkHtml(og.books, (b) => renderPickRow(b, 'other'))}
+                                    ${subCollapsed ? '' : groupPickRenderer.chunkHtml(pageBooks, (b) => renderPickRow(b, 'other'))}
                                 </div>
                             </div>
                         `;
@@ -1588,12 +1603,13 @@ export function createManagerDialogs(panel, { _batchSelected, closeFloatingGroup
                 `);
             }
             parts.push(`<div class="wbo-empty-hint" id="wbo-gp-empty"${totalVisibleRows > 0 ? ' hidden' : ''}>当前筛选下无匹配世界书</div>`);
-            pickListEl.innerHTML = parts.join('');
-            if (preserveScroll) pickListEl.scrollTop = savedTop;
+            pickListEl.innerHTML = parts.join('') + groupPickPager.render('group-pick');
+            pickListEl.scrollTop = preserveScroll ? savedTop : 0;
             syncQuickUngroupedLabel();
             groupPickRenderer.mount(pickListEl, { isActive: () => modal.isConnected });
         };
 
+        groupPickPager.bind(pickListEl, () => applyPickerFilters());
         pillsWrap?.addEventListener('click', (ev) => {
             const btn = ev.target instanceof Element ? ev.target.closest('[data-gp-pill]') : null;
             if (!btn) return;

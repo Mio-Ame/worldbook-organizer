@@ -1,7 +1,9 @@
 import {
     listFavoriteLibraryEntries,
     syncFavoriteStoreWithSettings,
+    prepareFavoriteEntriesWrite,
     writeFavoriteEntriesToWorldbook,
+    undoFavoriteEntriesWrite,
 } from './favorite-store.js';
 import {
     isInternalPluginWorldbook,
@@ -9,7 +11,8 @@ import {
     removeFavoriteEntryById,
 } from './core/entry-favorites.js';
 import { copyTextToClipboard, getWorldNames, saveSettings, showToast } from './host.js';
-import { _callbacks, closeSubModal, createSubModal, esc } from './panel-window.js';
+import { _callbacks, closeSubModal, createSubModal, esc, openConfirmDialog, showUndoBanner } from './panel-window.js';
+import { createPagedList } from './chunked-dom-sync.js';
 import { wboIcon } from './icons.js';
 import { loadWorkbenchStyles } from './workbench-styles.js';
 import {
@@ -27,6 +30,8 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
     const abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
     let previewCtrl = null;
     let searchTimer = 0;
+    let detachTargetPicker = null;
+    const pager = createPagedList({ pageSize: 25 });
 
     const worldOptions = getWorldNames()
         .filter((name) => name && !isInternalPluginWorldbook(name));
@@ -39,7 +44,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
             </div>
             <div class="wbo-fav-lib-target-bar">
                 <label class="wbo-fav-lib-target-label">
-                    <span>写入目标书</span>
+                    <span class="wbo-tag">目标书</span>
                     <select class="wbo-select" data-fav-lib-target-book aria-label="选择写入目标世界书">
                         <option value="">请选择目标世界书…</option>
                         ${worldOptions.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}
@@ -62,6 +67,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
                 clearTimeout(searchTimer);
                 searchTimer = 0;
             }
+            detachTargetPicker?.();
             previewCtrl?.dispose();
             abortCtrl?.abort();
         },
@@ -73,13 +79,51 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
     const groupsEl = modal.querySelector('[data-fav-lib-groups]');
     const listEl = modal.querySelector('[data-fav-lib-list]');
     const openStitchBtn = modal.querySelector('[data-fav-lib-open-stitch]');
+    // Reuse the same search/group picker as the stitch worldbook selector;
+    // ordinary native selection remains usable when enhancement is unavailable.
+    const installNativeTargetSearch = () => {
+        if (!overlay.isConnected || !targetBookSelect || targetBookSelect.dataset.wboGroupedControl === '1') return;
+        const input = document.createElement('input');
+        input.type = 'search'; input.className = 'wbo-input'; input.placeholder = '搜索目标书或分组';
+        input.setAttribute('aria-label', input.placeholder);
+        targetBookSelect.parentElement.parentElement.after(input);
+        const classification = _callbacks?.getState?.()?.classification;
+        const rebuildNativeOptions = () => {
+            const q = input.value.trim().toLowerCase(), selected = targetBookSelect.value;
+            const groups = new Map();
+            for (const name of worldOptions) {
+                const meta = classification?.byName?.get(name);
+                const label = meta?.groupName || '未分组';
+                if (name !== selected && ![name, label, meta?.primaryTitle].join(' ').toLowerCase().includes(q)) continue;
+                if (!groups.has(label)) groups.set(label, []);
+                groups.get(label).push(name);
+            }
+            const fragment = document.createDocumentFragment();
+            fragment.append(new Option('选择目标世界书', ''));
+            for (const [label, names] of groups) {
+                const group = document.createElement('optgroup'); group.label = label;
+                for (const name of names) group.append(new Option(name, name));
+                fragment.append(group);
+            }
+            targetBookSelect.replaceChildren(fragment);
+            targetBookSelect.value = selected;
+        };
+        input.addEventListener('input', rebuildNativeOptions);
+        rebuildNativeOptions();
+    };
+    void import('./native-filter/grouped-select-control.js').then(({ attachGroupedSelectControl, detachGroupedSelectControl }) => {
+        if (!overlay.isConnected || !targetBookSelect) return;
+        attachGroupedSelectControl(targetBookSelect, { placeholder: '选择目标世界书', collapseCharByDefault: false });
+        detachTargetPicker = () => detachGroupedSelectControl(targetBookSelect);
+        installNativeTargetSearch();
+    }).catch(installNativeTargetSearch);
 
     let allItems = [];
     let allGroups = [];
     let itemsById = new Map();
     let activeGroupId = '__all__';
     let query = '';
-    let visibleLimit = FAVORITE_LIBRARY_PAGE_SIZE;
+    let writeBusy = false;
     let isComposing = false;
     let busy = false;
 
@@ -139,17 +183,15 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
     };
 
     const renderList = () => {
+        previewCtrl?.resetCache();
         const visible = getVisibleItems();
         if (!visible.length) {
             listEl.innerHTML = `<p class="wbo-empty-state">${allItems.length ? '当前筛选条件下没有匹配的收藏条目。' : '还没有收藏条目，可在条目列表点击星标收藏。'}</p>`;
             return;
         }
-        const slice = visible.slice(0, visibleLimit);
-        const remaining = visible.length - slice.length;
-        const moreBtn = remaining > 0
-            ? `<div class="wbo-epc-more-wrap"><button type="button" class="wbo-btn wbo-btn-sm" data-fav-lib-load-more>加载更多（还有 ${remaining} 条）</button></div>`
-            : '';
-        listEl.innerHTML = slice.map(renderItemCardHtml).join('') + moreBtn;
+        const slice = pager.slice('favorite-library', visible, JSON.stringify([activeGroupId, query]));
+        listEl.innerHTML = slice.map(renderItemCardHtml).join('') + pager.render('favorite-library');
+
     };
 
     previewCtrl = createEntryPreviewController({
@@ -166,6 +208,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
             if (actionId === 'copy') {
                 const loaded = await loadText(abortCtrl?.signal);
                 if (!overlay.isConnected || loaded.aborted) return;
+                if (!loaded.ok) { showToast('error', loaded.error || '读取正文失败'); return; }
                 const ok = await copyTextToClipboard(loaded.text);
                 showToast(ok ? 'success' : 'warning', ok ? '已复制收藏条目正文' : '复制失败，请展开后手动复制');
                 return;
@@ -178,19 +221,37 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
                     targetBookSelect?.focus?.();
                     return;
                 }
+                if (writeBusy) return;
+                writeBusy = true;
                 if (button) button.disabled = true;
+                const entries = [item.rawEntry || item];
                 try {
-                    const res = await writeFavoriteEntriesToWorldbook({
-                        entries: [item.rawEntry || item],
-                        targetWorldbook,
-                    });
+                    const prepared = await prepareFavoriteEntriesWrite({ entries, targetWorldbook, signal: abortCtrl?.signal });
                     if (!overlay.isConnected) return;
-                    if (res?.ok) {
-                        showToast('success', `已将「${item.title || '收藏条目'}」写入「${targetWorldbook}」`);
-                    } else {
-                        showToast('error', res?.error || '写入目标世界书失败');
+                    if (!prepared.ok) { showToast('error', prepared.error); return; }
+                    if (!prepared.addedCount) { showToast('info', '目标书已有相同正文，本次没有写入'); return; }
+                    const message = '目标世界书：' + targetWorldbook + '。新增 ' + prepared.addedCount + ' 条。'
+                        + (prepared.sameNames.length ? '存在同名条目：' + prepared.sameNames.join('、') + '，仅新增副本，不覆盖原条目。' : '不覆盖原条目。')
+                        + (prepared.similarNames.length ? '疑似高度相似：' + prepared.similarNames.join('、') + '，保留副本。' : '')
+                        + (prepared.duplicates.length ? '跳过重复正文 ' + prepared.duplicates.length + ' 条。' : '');
+                    const confirmed = await openConfirmDialog({ title: '确认写入收藏条目', message, confirmText: '确认新增', dismissValue: false });
+                    if (!confirmed || !overlay.isConnected) return;
+                    if (targetBookSelect.value !== targetWorldbook || itemsById.get(recordId) !== item) {
+                        showToast('warning', '目标或收藏已变化，请重新确认'); return;
+                    }
+                    const res = await writeFavoriteEntriesToWorldbook({ entries, targetWorldbook, prepared,
+                        allowSameName: true, signal: abortCtrl?.signal });
+                    if (res?.ok && res.addedCount > 0) {
+                        showUndoBanner({ message: '已向《' + targetWorldbook + '》新增 ' + res.addedCount + ' 条',
+                            onUndo: async () => {
+                                const undone = await undoFavoriteEntriesWrite(res.undo);
+                                showToast(undone.ok ? 'success' : 'warning', undone.ok ? '已撤销 ' + undone.removedCount + ' 条' : undone.error);
+                            } });
+                    } else if (overlay.isConnected) {
+                        showToast(res?.ok ? 'info' : 'error', res?.ok ? '没有新增条目' : res?.error || '写入目标世界书失败');
                     }
                 } finally {
+                    writeBusy = false;
                     if (overlay.isConnected && button) button.disabled = false;
                 }
                 return;
@@ -243,7 +304,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
                 itemsById = new Map(allItems.map((it) => [it.id, it]));
             }
             previewCtrl.resetCache();
-            visibleLimit = FAVORITE_LIBRARY_PAGE_SIZE;
+            pager.reset('favorite-library');
             renderGroups();
             renderList();
         } catch (err) {
@@ -257,7 +318,7 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
 
     const applySearch = () => {
         query = searchInput.value || '';
-        visibleLimit = FAVORITE_LIBRARY_PAGE_SIZE;
+        pager.reset('favorite-library');
         renderList();
     };
 
@@ -294,17 +355,12 @@ export async function openFavoriteLibraryModal({ stack = true } = {}) {
         const btn = ev.target.closest('[data-fav-lib-group]');
         if (!btn) return;
         activeGroupId = btn.getAttribute('data-fav-lib-group') ?? '__all__';
-        visibleLimit = FAVORITE_LIBRARY_PAGE_SIZE;
+        pager.reset('favorite-library');
         renderGroups();
         renderList();
     });
 
-    listEl.addEventListener('click', (ev) => {
-        const moreBtn = ev.target.closest('[data-fav-lib-load-more]');
-        if (!moreBtn) return;
-        visibleLimit += FAVORITE_LIBRARY_PAGE_SIZE;
-        renderList();
-    });
+    pager.bind(listEl, () => { renderList(); listEl.scrollTop = 0; });
 
     listEl.addEventListener('change', (ev) => {
         const sel = ev.target;

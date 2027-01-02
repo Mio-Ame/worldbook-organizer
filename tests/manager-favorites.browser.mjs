@@ -33,6 +33,7 @@ async function withPanel(viewport, run, pinnedBooks = ['收藏测试书甲']) {
         characters: [], selected_world_info: [],
         worldbooks: { '收藏测试书甲': { entries: {} }, '收藏测试书乙': { entries: {} } },
         pluginSettings: {
+            managerLayoutMode: 'classic', managerLayoutModeOrigin: 'explicit',
             autoScanNewCharacters: false, showCharBooks: true, hideCharBooksByDefault: false, activeFilterGroupId: '__default__',
             globalHiddenGroupIds: [], editorHiddenGroupIds: [],
             groupPanelExpanded: true, pinnedBooks, pinnedGroupCollapsed: false,
@@ -69,7 +70,7 @@ for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 
             await page.waitForFunction(() => document.querySelector('.wbo-star-btn[aria-pressed="true"]'));
             assert.equal(await page.locator(star).getAttribute('title'), '取消收藏');
             assert.match(await page.locator(favoritePill).innerText(), /★ 已收藏/);
-            await page.locator('#toast-container .toast').filter({ hasText: '已收藏「收藏测试书甲」' }).waitFor();
+            assert.equal(await page.locator(star).getAttribute('aria-pressed'), 'true');
 
             // Reload also checks initial templates rather than only the in-place update path.
             await favoriteSaved;
@@ -84,9 +85,13 @@ for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 
             await page.locator('#wbo-mgr-groups-list .wbo-empty-hint').filter({ hasText: '已收藏中无匹配世界书' }).waitFor();
             await page.locator('#wbo-mgr-search-input').fill('');
             await page.locator(star).waitFor();
+            const unfavoriteSaved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
+                && Array.isArray(response.request().postDataJSON()?.extension_settings?.worldbook_organizer?.pinnedBooks)
+                && !response.request().postDataJSON().extension_settings.worldbook_organizer.pinnedBooks.includes('收藏测试书甲'));
             await activate(star);
             assert.equal(await page.locator(star).getAttribute('title'), '收藏此世界书');
-            await page.locator('#toast-container .toast').filter({ hasText: '已取消收藏' }).waitFor();
+            assert.equal(await page.locator(star).getAttribute('aria-pressed'), 'false');
+            await unfavoriteSaved;
             await page.locator('#wbo-mgr-search-input').fill('收藏测试书');
             await page.locator('#wbo-mgr-groups-list .wbo-empty-hint').filter({ hasText: '已收藏中无匹配世界书' }).waitFor();
             await page.locator('#wbo-mgr-search-input').fill('');
@@ -110,32 +115,33 @@ for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 
         });
     });
 
-    test(`${viewport.width}: selected favorites have the same collapse arrow and preserve collapse through switching, reload and search`, async () => {
+    // R18W2 M-18 explicitly requires single-group favorites always expanded;
+    // preserve the overview's saved folded state and search behavior instead.
+    test(`${viewport.width}: selected favorites force open without losing the overview fold preference`, async () => {
         await withPanel(viewport, async (page, activate) => {
-            await activate(favoritePill);
             const toggle = `${section} button[data-action="toggle-group-collapse"]`;
-            assert.equal(await page.locator(toggle).count(), 1, 'selected favorites must not turn the header into a static colored dot');
-            assert.equal(await page.locator(`${toggle} .wbo-chevron.fa-chevron-down`).count(), 1);
+            const foldedSaved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
+                && response.request().postDataJSON()?.extension_settings?.worldbook_organizer?.pinnedGroupCollapsed === true);
             await activate(toggle);
             assert.equal(await page.locator(toggle).getAttribute('aria-expanded'), 'false');
-            assert.equal(await page.locator(`${toggle} .wbo-chevron.fa-chevron-right`).count(), 1);
-            assert.equal(await page.locator(`${section} .wbo-group-body`).count(), 0);
             await page.waitForFunction(() => SillyTavern.getContext().extensionSettings.worldbook_organizer.pinnedGroupCollapsed === true);
+            await activate(favoritePill);
+            assert.equal(await page.locator(toggle).count(), 0, 'M-18: selected favorites has no collapse toggle');
+            assert.equal(await page.locator(`${section} .wbo-book-item`).count(), 1);
+            assert.equal(await page.locator(`${section} .wbo-group-drag-handle, ${section} [data-action^="move-section-"]`).count(), 0);
             await activate(defaultPill);
             assert.equal(await page.locator(toggle).getAttribute('aria-expanded'), 'false');
-            await activate(favoritePill);
-            assert.equal(await page.locator(toggle).getAttribute('aria-expanded'), 'false');
+            await foldedSaved;
             await page.reload();
             await openPanel(page);
+            if (await page.locator(defaultPill).getAttribute('aria-pressed') !== 'true') await activate(defaultPill);
             assert.equal(await page.locator(toggle).getAttribute('aria-expanded'), 'false');
-
             await page.locator('#wbo-mgr-search-input').fill('收藏测试书甲');
             await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-expanded') === 'true', toggle);
-            assert.equal(await page.locator(`${section} .wbo-book-item`).count(), 1, 'search temporarily reveals matching favorites');
+            assert.equal(await page.locator(`${section} .wbo-book-item`).count(), 1);
             await page.locator('#wbo-mgr-search-input').fill('');
             await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-expanded') === 'false', toggle);
-            assert.equal(await page.locator(`${section} .wbo-group-body`).count(), 0, 'clearing search restores the saved collapse');
-            assert.equal(await page.locator(`${section} .wbo-group-drag-handle, ${section} [data-action^="move-section-"]`).count(), 0);
+            assert.equal(await page.locator(`${section} .wbo-group-body`).count(), 0);
             await activate(toggle);
             assert.equal(await page.locator(`${section} .wbo-book-item`).count(), 1);
         });

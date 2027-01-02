@@ -297,13 +297,16 @@
     border-radius: 10px;
     padding: 8px 10px;
     background: var(--wbo-st-card-on);
-    box-shadow: var(--wbo-st-shadow);
+    --wbo-liquid-card-shadow: none;
+    box-shadow: none;
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
 
-.wbo-dedup-card-head {
+.wbo-modal.wbo-dedup-modal .wbo-dedup-card .wbo-dedup-card-head {
+    background: transparent;
+    box-shadow: none;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
@@ -341,7 +344,7 @@
 
 .wbo-dedup-card-title.is-variant {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
@@ -471,62 +474,42 @@
     white-space: pre;
 }
 
-/* Reserve the same footer slot when nothing is selected; hidden controls stay
-   inaccessible and the scroll surface never shrinks on the first check. */
+/* Selection actions are mounted only when there is a selection. */
 .wbo-dedup-footer-slot {
-    --wbo-dedup-footer-size: 58px;
-    flex: 0 0 var(--wbo-dedup-footer-size);
-    min-height: var(--wbo-dedup-footer-size);
+    flex: 0 0 auto;
+    min-width: 0;
 }
-.wbo-dedup-footer-slot[hidden] {
+.wbo-dedup-footer-slot[hidden],
+.wbo-dedup-footer[hidden],
+.wbo-dedup-risk-warn[hidden] {
     display: none;
 }
 .wbo-dedup-footer {
-    box-sizing: border-box;
-    block-size: var(--wbo-dedup-footer-size);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--wbo-st-danger);
-    background: var(--wbo-st-card-on);
-    font-size: 12.5px;
-    flex: 0 0 auto;
-}
-
-.wbo-dedup-footer[hidden] {
-    display: none !important;
-}
-.wbo-dedup-selection-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px 0;
     min-width: 0;
-    display: grid;
-    grid-template-rows: repeat(2, 1.25em);
-    line-height: 1.25;
+    border-radius: 10px;
+    font-size: 12.5px;
 }
 .wbo-dedup-risk-warn {
     color: var(--wbo-st-danger);
-    font-weight: 700;
+    font-weight: 600;
+    line-height: 1.25;
 }
 .wbo-dedup-footer-actions {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 8px;
 }
-@media (max-width: 520px) {
-    .wbo-dedup-footer-slot {
-        --wbo-dedup-footer-size: 86px;
-    }
-    .wbo-dedup-footer {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 2.5em auto;
-        gap: 4px;
-    }
-    .wbo-dedup-footer-actions > button {
-        flex: 1 1 0;
-    }
+.wbo-dedup-footer-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
 }
+.wbo-dedup-root > [data-wbo-page-scope] { flex: 0 0 auto; }
+.wbo-dedup-book-list > [data-wbo-page-scope] { padding-block-start: 3px; }
 
 .wbo-dedup-delete-plan {
     display: grid;

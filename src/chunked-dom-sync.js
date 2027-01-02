@@ -1,3 +1,5 @@
+import { renderPaginationCapsuleHtml } from './interaction-primitives.js';
+
 /**
  * Keep large checkbox lists responsive by updating the current viewport first
  * and then yielding between bounded batches of off-screen elements.
@@ -229,4 +231,80 @@ export function createChunkedListRenderer({
             return pending.length > 0;
         },
     };
+}
+
+/** Bounded, ordinary pagination. Models/selection remain owned by callers.
+ * A single shared budget spans expanded sections; a folded heading costs one
+ * slot so thousands of collapsed groups cannot mount thousands of nodes.
+ */
+export function createPagedList({ pageSize = 25 } = {}) {
+    const pages = new Map();
+    const sizes = [5, 10, 15, 25, 50];
+    const initialSize = sizes.includes(pageSize) ? pageSize : 25;
+    function range(key, count, signature = '') {
+        let view = pages.get(key);
+        if (!view) {
+            view = { page: 1, size: initialSize, signature, total: 0, totalPages: 1 };
+            pages.set(key, view);
+        }
+        if (view.signature !== signature) { view.signature = signature; view.page = 1; }
+        view.total = count;
+        view.totalPages = Math.max(1, Math.ceil(count / view.size));
+        view.page = Math.max(1, Math.min(view.page, view.totalPages));
+        return { start: (view.page - 1) * view.size, end: view.page * view.size };
+    }
+    function slice(key, items, signature = '') {
+        const { start, end } = range(key, items.length, signature);
+        return items.slice(start, end);
+    }
+    function sections(key, sections, getItems, isFolded = () => false, signature = '') {
+        const units = sections.map(section => {
+            const items = getItems(section);
+            const folded = isFolded(section);
+            return { section, items, folded, count: folded ? 1 : Math.max(1, items.length) };
+        });
+        const { start, end } = range(key, units.reduce((n, unit) => n + unit.count, 0), signature);
+        let offset = 0;
+        const visible = [];
+        for (const unit of units) {
+            const localStart = Math.max(0, start - offset);
+            const localEnd = Math.min(unit.count, end - offset);
+            if (localEnd > localStart) visible.push({ section: unit.section, items: unit.folded ? [] : unit.items.slice(localStart, localEnd) });
+            offset += unit.count;
+            if (offset >= end) break;
+        }
+        return visible;
+    }
+    function render(key) {
+        const view = pages.get(key);
+        if (!view || (view.total <= initialSize && view.total <= view.size && view.size === initialSize)) return '';
+        // Keep the page-size choice even when the chosen size fits one page.
+        const safeKey = String(key).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `<div data-wbo-page-scope="${safeKey}">${renderPaginationCapsuleHtml({
+            page: view.page, totalPages: view.totalPages, pageSize: view.size, totalItems: view.total,
+        })}</div>`;
+    }
+    function handle(event, onChange) {
+        const control = event.target?.closest?.('[data-wbo-page-prev], [data-wbo-page-next], [data-wbo-page-size]');
+        const key = control?.closest?.('[data-wbo-page-scope]')?.getAttribute('data-wbo-page-scope');
+        const view = pages.get(key);
+        if (!control || !view || control.disabled) return false;
+        if (event.type === 'change' && control.hasAttribute('data-wbo-page-size')) {
+            const size = Number(control.value);
+            if (!sizes.includes(size) || size === view.size) return false;
+            view.size = size; view.page = 1;
+        } else if (event.type === 'click' && control.hasAttribute('data-wbo-page-prev')) view.page = Math.max(1, view.page - 1);
+        else if (event.type === 'click' && control.hasAttribute('data-wbo-page-next')) view.page = Math.min(view.totalPages, view.page + 1);
+        else return false;
+        event.preventDefault?.();
+        onChange(key);
+        return true;
+    }
+    function bind(root, onChange) {
+        const listener = event => handle(event, onChange);
+        root?.addEventListener('click', listener);
+        root?.addEventListener('change', listener);
+        return () => { root?.removeEventListener('click', listener); root?.removeEventListener('change', listener); };
+    }
+    return { slice, sections, render, bind, handle, reset(key) { if (key === undefined) pages.clear(); else pages.delete(key); } };
 }

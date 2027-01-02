@@ -1,6 +1,5 @@
 
 
-
 /* 次级说明文字：与选项标题拉开层级（12px / 1.5 / 次级灰） */
 .wbo-subtle-tip {
     font-size: 12px;
@@ -214,9 +213,6 @@
     white-space: nowrap;
 }
 
-
-
-
 .wbo-cov-list {
     margin: 0;
     padding-left: 18px;
@@ -367,20 +363,19 @@
 
 .wbo-ai-book-list,
 .wbo-ai-preview-list {
-    max-height: 210px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-x: none;
-    border: 1px solid var(--wbo-border);
-    border-radius: 6px;
-    padding: 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  flex:auto;min-height:0;max-height:65dvh;
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior-x:none;
+  border:1px solid var(--wbo-border);
+  border-radius:6px;
+  padding:4px;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
 }
 
 .wbo-ai-preview-list {
-    max-height: 300px;
     gap: 8px;
     padding: 6px;
 }
@@ -936,12 +931,12 @@
     background: var(--wbo-bg);
 }
 
-/* Multi-step Undo History modal */
+/* Undo history */
 .wbo-undo-history-list {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-height: 300px;
+    flex:auto;min-height:0;max-height:65dvh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-x: none;
@@ -1152,10 +1147,6 @@
     padding: 0 !important;
 }
 
-
-
-
-
 .wbo-redo-toggle {
     flex-shrink: 0;
     display: inline-flex !important;
@@ -1187,7 +1178,6 @@
     font-weight: 600 !important;
 }
 
-
 .wbo-prop-field {
     display: flex;
     align-items: center;
@@ -1216,7 +1206,6 @@
     min-height: 28px !important;
     font-size: 12.5px !important;
 }
-
 
 .wbo-redo-paste-box {
     display: flex;
@@ -1356,7 +1345,6 @@
     justify-content: center;
 }
 
-
 .wbo-setting-subhead {
     min-width: 0 !important;
     font-size: 12px;
@@ -1402,7 +1390,6 @@
     color: var(--wbo-accent) !important;
     background: var(--wbo-accent-soft) !important;
 }
-
 
 .wbo-exclude-block {
     display: flex;
@@ -1716,7 +1703,6 @@
     word-break: break-word;
 }
 
-
 .wbo-es-entries {
     display: flex;
     flex-direction: column;
@@ -1885,8 +1871,6 @@
     gap: 8px;
 }
 
-
-
 .wbo-eb-row {
     display: flex;
     align-items: center;
@@ -1907,7 +1891,6 @@
 .wbo-eb-row.is-disabled {
     opacity: 0.62;
 }
-
 
 .wbo-eb-dot {
     width: 8px;
@@ -1975,7 +1958,6 @@
     min-width: 0 !important;
 }
 
-
 .wbo-ee-row-2col {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2012,8 +1994,6 @@
     gap: 10px;
     height: 30px;
 }
-
-
 
 .wbo-ee-textarea {
     flex: 1 1 auto;
@@ -2114,9 +2094,6 @@
     display: flex;
     flex-direction: column;
 }
-
-
-
 
 .wbo-cov-subject-badge {
     display: inline-flex;
@@ -2258,7 +2235,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    max-height: 260px;
+    flex:auto;min-height:0;max-height:65dvh;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-x: none;

@@ -16,7 +16,7 @@ import {
     esc,
 } from './panel-window.js';
 import { createChunkedDomSync } from './chunked-dom-sync.js';
-import { createChunkedListRenderer } from './chunked-dom-sync.js';
+import { createChunkedListRenderer, createPagedList } from './chunked-dom-sync.js';
 import { syncSegmentedTracks } from './interaction-primitives.js';
 import { renderDedupIntro, renderDedupToolbar } from './dedup-layout.js';
 import { sortPairsForCompare } from './stitch-entry-differences.js';
@@ -336,6 +336,8 @@ export function openWorldbookDedupModal({
     document.addEventListener('visibilitychange', onDedupVisibilityChange);
 
     const dedupCheckDomSync = createChunkedDomSync({ batchSize: 90 });
+    const dedupPager = createPagedList({ pageSize: 10 });
+    const dedupRowPager = createPagedList({ pageSize: 50 });
     let onSelectionChange = null;
     const cleanupModalState = () => {
         dedupCheckDomSync.cancel();
@@ -393,6 +395,8 @@ export function openWorldbookDedupModal({
     modal.querySelector('.wbo-modal-close')?.setAttribute('data-dedup-close', '');
 
     const root = modal.querySelector('[data-dedup-root]');
+    dedupPager.bind(root, () => render());
+    dedupRowPager.bind(root, () => render({ preserveScroll: true }));
     root.addEventListener('change', (event) => onSelectionChange?.(event));
 
     const getScanTargetNames = (skipBoundBooks, names = allWorldNames(), metaMap = null) => {
@@ -606,6 +610,7 @@ async function openPairCompareDiff(bookA, bookB) {
         }
 
         dedupSessionCache = null;
+        dedupPager.reset(); dedupRowPager.reset();
         state.reusedSession = false;
 
         // WHY: abort the in-flight response as well as preventing the next book from loading.
@@ -1421,6 +1426,10 @@ async function openPairCompareDiff(bookA, bookB) {
         return maxSimilarity < 85;
     }
 
+    function pageDedupRows(key, books, renderRow) {
+        return dedupRowPager.slice(key, books).map(renderRow).join('') + dedupRowPager.render(key);
+    }
+
     function renderActiveCategoryBody() {
         const res = state.result;
         const dedupGroups = getCurrentDedupGroups();
@@ -1446,7 +1455,7 @@ async function openPairCompareDiff(bookA, bookB) {
                     <button type="button" class="wbo-stitch-chip-btn${allSuggestedSelected ? ' is-active' : ''}" data-dedup-auto-select aria-pressed="${allSuggestedSelected ? 'true' : 'false'}">${allSuggestedSelected ? '取消全选' : '勾选建议删除项'}</button>
                 </div>
                 <div class="wbo-dedup-cards">
-                    ${res.exactGroups.map((g) => {
+                    ${dedupPager.slice('dedup-exact', res.exactGroups).map((g) => {
                         const keep = chooseRecommendedKeepBook(g.books, state.metaMap);
                         const groupBooks = keep ? [keep, ...g.books.filter((n) => n !== keep)] : [...g.books];
                         return `
@@ -1459,7 +1468,7 @@ async function openPairCompareDiff(bookA, bookB) {
                                     </div>
                                 </div>
                                 <div class="wbo-dedup-book-list">
-                                    ${g.books.map((name) => renderBookRowItemHtml(name, name === keep)).join('')}
+                                    ${pageDedupRows('exact-rows:' + (g.bookHash || JSON.stringify(g.books)), g.books, name => renderBookRowItemHtml(name, name === keep))}
                                 </div>
                             </div>
                         `;
@@ -1474,7 +1483,7 @@ async function openPairCompareDiff(bookA, bookB) {
             }
             return `
                 <div class="wbo-dedup-cards">
-                    ${res.similarPairs.map((p) => {
+                    ${dedupPager.slice('dedup-similar', res.similarPairs, String(state.threshold)).map((p) => {
                         const { books, relationLabel } = presentSimilarPair(p);
                         const sharedEntries = p.matchedEntryCount ?? p.sharedCount;
                         return `
@@ -1503,7 +1512,7 @@ async function openPairCompareDiff(bookA, bookB) {
         }
         return `
             <div class="wbo-dedup-cards">
-                ${res.nameVariantGroups.map((g) => {
+                ${dedupPager.slice('dedup-variant', res.nameVariantGroups).map((g) => {
                     const names = g.books.map((b) => b.worldName);
     const keep = chooseRecommendedKeepBook(names, state.metaMap, { preferLatest: true });
                     const groupBooks = keep ? [keep, ...names.filter((n) => n !== keep)] : [...names];
@@ -1518,7 +1527,7 @@ async function openPairCompareDiff(bookA, bookB) {
                                 </div>
                             </div>
                             <div class="wbo-dedup-book-list">
-                                ${g.books.map((b) => {
+                                ${pageDedupRows('variant-rows:' + g.baseName, g.books, (b) => {
                                     const isKeep = b.worldName === keep;
                                     const similarity = isKeep ? null : getVariantPairSimilarity(g, keep, b.worldName);
                     const similarityText = formatVariantSimilarityText(keepLabel, similarity);
@@ -1531,7 +1540,7 @@ async function openPairCompareDiff(bookA, bookB) {
                                         importDate,
                                         keepLabel,
                                     });
-                                }).join('')}
+                                })}
                             </div>
                         </div>
                     `;
@@ -1602,12 +1611,13 @@ async function openPairCompareDiff(bookA, bookB) {
                 </div>
             ` : ''}
             <div class="wbo-dedup-body${!res && !state.scanning ? ' is-unscanned' : ''}">${renderActiveCategoryBody()}</div>
-            <div class="wbo-dedup-footer-slot"${!res ? ' hidden' : ''}>
+            ${res && (state.activeCategory === 'exact' ? res.exactGroups.length : state.activeCategory === 'similar' ? res.similarPairs.length : res.nameVariantGroups.length) ? dedupPager.render('dedup-' + state.activeCategory) : ''}
+            <div class="wbo-dedup-footer-slot"${!res || selectedArr.length === 0 ? ' hidden' : ''}>
             <div class="wbo-dedup-footer"${selectedArr.length === 0 ? ' hidden' : ''} aria-hidden="${selectedArr.length === 0}">
-                <span class="wbo-dedup-selection-summary"><span>已选 <strong data-dedup-selected-count>${selectedArr.length}</strong> 本</span><span class="wbo-dedup-risk-warn" data-dedup-risk-count>${riskyCount > 0 ? `含 ${riskyCount} 本已全局 / 已绑角色书` : ''}</span></span>
+                <span class="wbo-dedup-risk-warn" data-dedup-risk-count${riskyCount ? '' : ' hidden'}>${riskyCount > 0 ? `含 ${riskyCount} 本已全局 / 已绑角色书` : ''}</span>
                 <div class="wbo-dedup-footer-actions">
-                    <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del${selectedArr.length ? '' : ' disabled'}>清空</button>
-                    <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del${selectedArr.length ? '' : ' disabled'}>删除选中 (${selectedArr.length})</button>
+                    <button type="button" class="wbo-stitch-chip-btn" data-dedup-clear-del${selectedArr.length ? '' : ' disabled'}>取消选中</button>
+                    <button type="button" class="wbo-stitch-chip-btn is-danger" data-dedup-exec-del${selectedArr.length ? '' : ' disabled'}>删除选中 (<strong data-dedup-selected-count>${selectedArr.length}</strong>)</button>
                 </div>
             </div>
             </div>
@@ -1739,13 +1749,14 @@ async function openPairCompareDiff(bookA, bookB) {
             if (footer) {
                 const selectedCount = state.selectedDelete.size;
                 footer.hidden = selectedCount === 0;
+                const slot = footer.closest('.wbo-dedup-footer-slot');
+                if (slot) slot.hidden = selectedCount === 0;
                 footer.setAttribute('aria-hidden', String(selectedCount === 0));
                 if (count) count.textContent = String(selectedCount);
-                if (risk) risk.textContent = selection.riskyCount > 0 ? `含 ${selection.riskyCount} 本已全局 / 已绑角色书` : '';
+                if (risk) { risk.hidden = selection.riskyCount === 0; risk.textContent = selection.riskyCount > 0 ? `含 ${selection.riskyCount} 本已全局 / 已绑角色书` : ''; }
                 if (clearBtn) clearBtn.disabled = selectedCount === 0;
                 if (delBtn) {
                     delBtn.disabled = selectedCount === 0;
-                    delBtn.textContent = `删除选中 (${selectedCount})`;
                 }
             }
         };
