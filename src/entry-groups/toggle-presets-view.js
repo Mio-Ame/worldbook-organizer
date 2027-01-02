@@ -5,10 +5,18 @@ export function renderTogglePresetResult(result, { undoHtml, expanded = false, f
     const enabled = result.changes.filter((change) => !change.disabled);
     const disabled = result.changes.filter((change) => change.disabled);
     const shown = filter === 'disabled' ? disabled : enabled;
-    return `<section class="weg-preset-card weg-preset-result" id="weg-preset-result" aria-label="本次切换结果">
-        <div class="weg-preset-result-head"><strong>${result.undone ? '已撤回切换' : `已切换「${esc(result.name)}」`}</strong>${undoHtml || ''}</div>
-        <p class="weg-preset-counts" role="status">${result.changes.length ? `开启 ${enabled.length} 条 · 关闭 ${disabled.length} 条` : '条目开关没有变化'}</p>
-        ${result.changes.length ? `<details${expanded ? ' open' : ''}><summary>查看变动 <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
+    const notes = [];
+    if (result.filteredOutCount > 0) notes.push(`已跳过 ${result.filteredOutCount} 条数据库只读条目`);
+    if (result.missingCount > 0) notes.push(`已忽略 ${result.missingCount} 条不存在的旧 UID`);
+    if (result.error) notes.push(result.error);
+    const headTitle = result.error
+        ? `未切换「${esc(result.name)}」`
+        : result.undone ? '已撤回切换' : `已切换「${esc(result.name)}」`;
+    return `<section class="weg-preset-card weg-preset-result${result.error ? ' is-rejected' : ''}" id="weg-preset-result" aria-label="本次切换结果">
+        <div class="weg-preset-result-head"><strong>${headTitle}</strong>${undoHtml || ''}</div>
+        <p class="weg-preset-counts" role="status">${result.error ? esc(result.error) : (result.changes.length ? `开启 ${enabled.length} 条 · 关闭 ${disabled.length} 条` : '条目开关没有变化')}</p>
+        ${!result.error && notes.length ? `<p class="weg-preset-note">${esc(notes.join(' · '))}</p>` : ''}
+        ${!result.error && result.changes.length ? `<details${expanded ? ' open' : ''}><summary>查看变动 <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
             <div class="weg-preset-diff-tabs" aria-label="变动类型">
                 <button type="button" class="weg-filter-pill${filter === 'enabled' ? ' is-active' : ''}" data-weg-change-filter="enabled" aria-pressed="${filter === 'enabled'}">开启 ${enabled.length} 条</button>
                 <button type="button" class="weg-filter-pill${filter === 'disabled' ? ' is-active' : ''}" data-weg-change-filter="disabled" aria-pressed="${filter === 'disabled'}">关闭 ${disabled.length} 条</button>
@@ -19,19 +27,63 @@ export function renderTogglePresetResult(result, { undoHtml, expanded = false, f
     </section>`;
 }
 
-export function renderTogglePresetsPage({ presets, greetings, chatHint, profile, chatAvailable, busy, ready, nameDraft, editingId, resultHtml, undoHtml, backup }) {
+export function renderTogglePresetsPage({
+    presets,
+    presetPreviews = null,
+    greetings,
+    chatHint,
+    profile,
+    chatAvailable,
+    busy,
+    ready,
+    nameDraft,
+    modeDraft = 'full',
+    partialEntries = [],
+    partialSelectedUids = null,
+    editingId,
+    resultHtml,
+    undoHtml,
+    backup,
+}) {
+    const isPartialDraft = !editingId && modeDraft === 'partial';
+    const selectedSet = partialSelectedUids instanceof Set ? partialSelectedUids : null;
+    const partialPickerHtml = isPartialDraft ? `<div class="weg-preset-partial-picker" aria-label="选择局部方案包含的条目">
+        <div class="weg-preset-partial-hint">勾选要纳入方案的条目（未勾选的条目切换时保持原状）：</div>
+        <div class="weg-preset-partial-list">${partialEntries.map((entry) => {
+            const checked = selectedSet ? selectedSet.has(entry.uid) : !entry.disabled;
+            return `<label class="weg-preset-partial-item"><input type="checkbox" data-weg-partial-uid="${esc(entry.uid)}"${checked ? ' checked' : ''}${busy ? ' disabled' : ''}><span>${esc(entry.label)}</span></label>`;
+        }).join('') || '<span class="weg-preset-empty">当前没有可选条目</span>'}</div>
+    </div>` : '';
+
     return `${resultHtml || ''}
         <section class="weg-preset-card" aria-label="我的方案">
             <div class="weg-preset-result-head"><h3>我的方案</h3>${!resultHtml ? undoHtml : ''}</div>
-            <p>保存当前条目开关方案，用于这本世界书。</p>
+            <p>保存当前条目开关方案，用于这本世界书；未记录条目切换时保持原状。</p>
             <div class="weg-preset-actions">
                 <input type="text" class="weg-input" id="weg-preset-name" aria-label="方案名称" placeholder="方案名称" maxlength="80" spellcheck="false" autocomplete="off" value="${esc(nameDraft)}" ${busy ? 'disabled' : ''}>
                 <button type="button" class="weg-btn weg-btn-primary" data-weg-preset-action="save-new" ${!ready || busy ? 'disabled' : ''}>${editingId ? '保存名称' : '保存当前方案'}</button>
                 ${editingId ? '<button type="button" class="weg-btn weg-btn-subtle" data-weg-preset-action="cancel-rename">取消</button>' : ''}
             </div>
+            ${!editingId ? `<div class="weg-preset-mode-bar" role="group" aria-label="保存范围">
+                <button type="button" class="weg-filter-pill${modeDraft !== 'partial' ? ' is-active' : ''}" data-weg-preset-action="set-mode" data-preset-mode="full" aria-pressed="${modeDraft !== 'partial'}" ${busy ? 'disabled' : ''}>全书</button>
+                <button type="button" class="weg-filter-pill${modeDraft === 'partial' ? ' is-active' : ''}" data-weg-preset-action="set-mode" data-preset-mode="partial" aria-pressed="${modeDraft === 'partial'}" ${busy ? 'disabled' : ''}>局部条目</button>
+            </div>` : ''}
+            ${partialPickerHtml}
             <div class="weg-preset-list">${presets.map((preset) => {
                 const states = Object.values(preset.states);
-                return `<div class="weg-preset-row"><div class="weg-preset-row-name"><strong>${esc(preset.name)}</strong><span>开启 ${states.filter((disabled) => !disabled).length} 条 · 关闭 ${states.filter(Boolean).length} 条</span></div>
+                const modeLabel = preset.mode === 'partial' ? '局部' : '全书';
+                const preview = presetPreviews?.get?.(preset.id) || null;
+                let diffMeta = '';
+                if (preview) {
+                    if (!preview.ok) {
+                        diffMeta = ` · <span class="weg-preset-diff-warn" data-weg-preset-diff="mismatch" title="${esc(preview.error)}">UID 不匹配</span>`;
+                    } else if (preview.diffCount > 0) {
+                        diffMeta = ` · <span class="weg-preset-diff-meta" data-weg-preset-diff="${preview.diffCount}">将变动 ${preview.diffCount} 条</span>`;
+                    } else {
+                        diffMeta = ' · <span class="weg-preset-diff-meta" data-weg-preset-diff="0">无变动</span>';
+                    }
+                }
+                return `<div class="weg-preset-row" data-preset-mode="${esc(preset.mode === 'partial' ? 'partial' : 'full')}"><div class="weg-preset-row-name"><div class="weg-preset-row-title"><strong>${esc(preset.name)}</strong><span class="weg-preset-mode-tag${preset.mode === 'partial' ? ' is-partial' : ''}">${modeLabel}</span></div><span>开启 ${states.filter((disabled) => !disabled).length} 条 · 关闭 ${states.filter(Boolean).length} 条${diffMeta}</span></div>
                     <button type="button" class="weg-btn weg-btn-subtle" data-weg-preset-action="apply" data-preset-id="${esc(preset.id)}" ${!ready || busy ? 'disabled' : ''}>切换</button>
                     <button type="button" class="weg-more-btn" data-weg-preset-action="menu" data-preset-id="${esc(preset.id)}" aria-label="${esc(preset.name)}的操作" aria-expanded="false" ${busy ? 'disabled' : ''}><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button></div>`;
             }).join('') || '<p class="weg-preset-empty">尚未保存方案</p>'}</div>

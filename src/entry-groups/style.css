@@ -409,8 +409,20 @@
 .weg-preset-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--weg-border); }
 .weg-preset-list { margin-top: 12px; }
 .weg-preset-row-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.weg-preset-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .weg-preset-row-name strong { overflow-wrap: anywhere; font-weight: 600; }
 .weg-preset-row-name span { color: var(--weg-fg-muted); font-size: 12px; }
+.weg-preset-mode-tag { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; font-size: 11px; line-height: 1.3; border: 1px solid var(--weg-border); background: color-mix(in srgb, var(--weg-fg) 6%, transparent); color: var(--weg-fg-muted); white-space: nowrap; flex-shrink: 0; }
+.weg-preset-mode-tag.is-partial { border-color: color-mix(in srgb, var(--weg-accent) 40%, var(--weg-border)); color: var(--weg-accent); background: color-mix(in srgb, var(--weg-accent) 10%, transparent); }
+.weg-preset-mode-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.weg-preset-partial-picker { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--weg-border); border-radius: 8px; background: color-mix(in srgb, var(--weg-bg-elevated) 72%, var(--weg-surface)); }
+.weg-preset-partial-hint { font-size: 11.5px; color: var(--weg-fg-muted); margin-bottom: 6px; }
+.weg-preset-partial-list { display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+.weg-preset-partial-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--weg-fg); min-width: 0; cursor: pointer; }
+.weg-preset-partial-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.weg-preset-diff-warn { color: var(--weg-danger, var(--wbo-danger, currentColor)); font-weight: 600; }
+.weg-preset-note { font-size: 11.5px; color: var(--weg-fg-muted); margin: 4px 0 6px; }
+.weg-preset-result.is-rejected { border-color: color-mix(in srgb, var(--weg-danger, var(--wbo-danger, currentColor)) 48%, var(--weg-border)); }
 .weg-preset-diff-tabs { display: flex; gap: 6px; margin: 10px 0 6px; }
 .weg-preset-change-list { margin: 0; padding: 0; list-style: none; }
 .weg-preset-change-list li { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--weg-border); }

@@ -43,7 +43,14 @@ import {
     showToast,
 } from './host.js';
 import { restoreVersionedListRecord } from '../host.js';
-import { captureTogglePreset, computeTogglePresetPlan, upsertTogglePreset } from './toggle-presets.js';
+import {
+    buildFilteredTogglePresetPlan,
+    captureTogglePreset,
+    computeToggleBookRevision,
+    createSingletonPresetUndoStore,
+    TOGGLE_PRESET_MODES,
+    upsertTogglePreset,
+} from './toggle-presets.js';
 import { renderTogglePresetResult, renderTogglePresetsPage } from './toggle-presets-view.js';
 import { getDatabaseRuntimeApi, peekDatabaseAutoGroupModule, setDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingEnabled, isDatabaseAutoGroupingBookPreferenceEnabled } from './database-auto-group-settings.js';
@@ -105,6 +112,7 @@ export function createEntryView(panel, {
     mountAccordionForm = null,
 }) {
     const foldQueue = createModalFoldQueue({ batchSize: 48 });
+    const presetUndoStore = createSingletonPresetUndoStore();
     let databaseDisplay = { total: 0, shown: 0 };
     const { read: getBookConfigMutable, enqueue: deferFoldSave } = createDeferredGroupFoldStore({
         readSettings: getSettings, readConfig: readBookConfigMutable, writeConfig: rememberCollapse,
@@ -505,6 +513,14 @@ export function createEntryView(panel, {
         if (!presets) measureGroupNavigation();
     }
 
+    function makePresetDatabaseFilter(worldName, config) {
+        if (!isDatabaseAutoGroupingEnabled(getSettings(), worldName, config)) return null;
+        return (plan, summaries) => {
+            const module = peekDatabaseAutoGroupModule();
+            return module?.filterDatabaseTogglePlan(plan, summaries, config.assignments, { enabled: true }) || new Map();
+        };
+    }
+
     function renderSaveBindingBar(saveBarEl) {
         if (!(saveBarEl instanceof HTMLElement)) return;
         const nameDraft = saveBarEl.querySelector('#weg-preset-name')?.value || '';
@@ -513,15 +529,52 @@ export function createEntryView(panel, {
         const chatAvailable = Boolean(saveCtx && saveCtx.primaryWorldName === panel.currentBook);
         const chatHint = !saveCtx ? '进入角色聊天后可保存聊天快照。'
             : !chatAvailable ? '选择当前聊天的主世界书后可保存聊天快照。' : '';
+        const settings = getSettings();
+        const bookConfig = normalizeBookConfig(settings.books?.[panel.currentBook]);
+        const ready = Boolean(panel.currentBook && panel.loadedSummaries.length && !panel.loadError);
+        const currentRevision = ready ? computeToggleBookRevision(panel.loadedSummaries) : '';
+        const singletonCheck = ready
+            ? presetUndoStore.canUndo({ target: panel.currentBook, revision: currentRevision })
+            : { ok: false };
         const action = _undoStacks.get(panel.currentBook)?.at(-1);
-        const undoHtml = getUndoCount(panel.currentBook) ? `<button type="button" class="weg-btn weg-btn-subtle weg-preset-undo" data-weg-preset-action="undo" ${panel.writingToggle ? 'disabled' : ''}>${UNDO_SVG}<span>${action?.presetSwitch ? '撤回切换' : '撤回上一步'}</span></button>` : '';
+        const canShowFallbackUndo = !singletonCheck.ok && Boolean(action && !action.presetSwitch && getUndoCount(panel.currentBook));
+        const undoHtml = singletonCheck.ok
+            ? `<button type="button" class="weg-btn weg-btn-subtle weg-preset-undo" data-weg-preset-action="undo" ${panel.writingToggle ? 'disabled' : ''}>${UNDO_SVG}<span>撤回切换</span></button>`
+            : (canShowFallbackUndo
+                ? `<button type="button" class="weg-btn weg-btn-subtle weg-preset-undo" data-weg-preset-action="undo" ${panel.writingToggle ? 'disabled' : ''}>${UNDO_SVG}<span>撤回上一步</span></button>`
+                : '');
+        const filterPlan = ready ? makePresetDatabaseFilter(panel.currentBook, bookConfig) : null;
+        const presetPreviews = new Map();
+        if (ready) {
+            for (const item of bookConfig.togglePresets) {
+                presetPreviews.set(item.id, buildFilteredTogglePresetPlan(panel.loadedSummaries, item, { filterPlan }));
+            }
+        }
+        const modeDraft = panel.presetModeDraft === TOGGLE_PRESET_MODES.PARTIAL
+            ? TOGGLE_PRESET_MODES.PARTIAL
+            : TOGGLE_PRESET_MODES.FULL;
+        const actionable = ready ? getDatabaseActionableSummaries(panel.loadedSummaries, bookConfig, panel.currentBook) : [];
+        const partialEntries = modeDraft === TOGGLE_PRESET_MODES.PARTIAL
+            ? actionable.map((entry) => ({
+                uid: entry.uid,
+                disabled: Boolean(entry.disabled),
+                label: entryDisplayLabel(entry),
+            }))
+            : [];
+        const partialSelectedUids = _selectedUids.size > 0 ? new Set(_selectedUids) : null;
         saveBarEl.innerHTML = renderTogglePresetsPage({
-            presets: normalizeBookConfig(getSettings().books?.[panel.currentBook]).togglePresets,
+            presets: bookConfig.togglePresets,
+            presetPreviews,
             greetings: panel.greetingIndex?.presetGreetings || [], chatHint, profile, chatAvailable,
             busy: panel.writingToggle || panel.loadingBook,
-            ready: Boolean(panel.currentBook && panel.loadedSummaries.length && !panel.loadError),
-            nameDraft, editingId: panel.editingPresetId, undoHtml,
-            backup: normalizeBookConfig(getSettings().books?.[panel.currentBook]).toggleBackup,
+            ready,
+            nameDraft,
+            modeDraft,
+            partialEntries,
+            partialSelectedUids,
+            editingId: panel.editingPresetId,
+            undoHtml,
+            backup: bookConfig.toggleBackup,
             resultHtml: renderTogglePresetResult(panel.presetResult, { undoHtml, expanded, filter: panel.presetChangeFilter, limit: panel.presetChangeLimit }),
         });
     }
@@ -529,15 +582,33 @@ export function createEntryView(panel, {
     function rememberPresetSwitch(worldName, result, name, extra = {}) {
         ensureOperationBackup(worldName, result);
         if (result.changedCount > 0 || result.savedToChat) {
+            const reversePlan = new Map(result.appliedChanges.map(({ uid, disabled }) => [uid, !disabled]));
+            if (result.changedCount > 0) {
+                presetUndoStore.set({
+                    target: worldName,
+                    revision: computeToggleBookRevision(result.summaries),
+                    presetId: extra.presetId || '',
+                    presetName: name,
+                    reversePlan,
+                });
+            }
             pushUndoAction(worldName, {
-                togglePlan: new Map(result.appliedChanges.map(({ uid, disabled }) => [uid, !disabled])),
+                togglePlan: reversePlan,
                 presetSwitch: true, label: '撤回切换', ...extra,
             });
         }
         if (panel.currentBook === worldName && panel.isOpen) {
             const byUid = new Map(result.summaries.map((entry) => [entry.uid, entry]));
-            panel.presetResult = { name, changes: result.appliedChanges.map(({ uid, disabled }) => ({ uid, disabled,
-                title: byUid.get(uid)?.rawComment || byUid.get(uid)?.keys?.[0] || `条目 #${uid}` })) };
+            panel.presetResult = {
+                name,
+                filteredOutCount: Number(extra.filteredOutCount || 0),
+                missingCount: Number(extra.missingCount || 0),
+                changes: result.appliedChanges.map(({ uid, disabled }) => ({
+                    uid,
+                    disabled,
+                    title: byUid.get(uid)?.rawComment || byUid.get(uid)?.keys?.[0] || `条目 #${uid}`,
+                })),
+            };
             panel.presetChangeFilter = result.appliedChanges.some(({ disabled }) => !disabled) ? 'enabled' : 'disabled';
             panel.presetChangeLimit = 60;
             const page = document.getElementById('weg-save-bar');
@@ -545,6 +616,72 @@ export function createEntryView(panel, {
         }
         adoptGroupToggleSummaries(worldName, result.summaries);
         syncAllNativeEntryPoints();
+    }
+
+    async function undoSingletonPresetSwitch(worldName) {
+        const snapshot = presetUndoStore.get();
+        if (!snapshot) return false;
+        if (snapshot.target !== worldName) {
+            showToast('warning', '只能撤回原世界书的最近一次方案切换');
+            return true;
+        }
+        const callbacks = panel.callbacks;
+        let rejectionReason = '';
+        try {
+            setGroupToggleBusy(true);
+            const result = await applyWorldbookTogglePlan(worldName, (summaries) => {
+                if (panel.callbacks !== callbacks) return new Map();
+                const liveRevision = computeToggleBookRevision(summaries);
+                const check = presetUndoStore.canUndo({ target: worldName, revision: liveRevision });
+                if (!check.ok) {
+                    rejectionReason = check.reason;
+                    return new Map();
+                }
+                const config = normalizeBookConfig(getSettings().books?.[worldName]);
+                const filterPlan = makePresetDatabaseFilter(worldName, config);
+                return filterPlan ? filterPlan(check.record.reversePlan, summaries) : check.record.reversePlan;
+            }, { preserveNativePosition: true });
+            if (panel.callbacks !== callbacks) return true;
+            if (rejectionReason) {
+                presetUndoStore.clear(worldName);
+                renderSaveBindingBar(document.getElementById('weg-save-bar'));
+                showToast('warning', '世界书条目状态已变化，已取消旧切换撤回');
+                return true;
+            }
+            if (!result.ok) {
+                showToast('error', result.error || '撤回切换失败');
+                return true;
+            }
+            presetUndoStore.clear();
+            const stack = _undoStacks.get(worldName);
+            if (Array.isArray(stack)) {
+                for (let i = stack.length - 1; i >= 0; i -= 1) {
+                    if (stack[i]?.presetSwitch) { stack.splice(i, 1); break; }
+                }
+            }
+            if (panel.currentBook === worldName && panel.isOpen) {
+                const byUid = new Map(result.summaries.map((entry) => [entry.uid, entry]));
+                panel.presetResult = {
+                    name: snapshot.presetName,
+                    undone: true,
+                    changes: result.appliedChanges.map(({ uid, disabled }) => ({
+                        uid,
+                        disabled,
+                        title: byUid.get(uid)?.rawComment || byUid.get(uid)?.keys?.[0] || `条目 #${uid}`,
+                    })),
+                };
+                panel.presetChangeFilter = result.appliedChanges.some(({ disabled }) => !disabled) ? 'enabled' : 'disabled';
+                panel.presetChangeLimit = 60;
+            }
+            adoptGroupToggleSummaries(worldName, result.summaries);
+            syncAllNativeEntryPoints();
+            return true;
+        } catch (error) {
+            showToast('error', `撤回切换失败：${error?.message || ''}`);
+            return true;
+        } finally {
+            if (panel.callbacks === callbacks) setGroupToggleBusy(false, worldName);
+        }
     }
 
     function ensureOperationBackup(worldName, result) {
@@ -588,7 +725,17 @@ export function createEntryView(panel, {
         const preset = config.togglePresets.find((item) => item.id === button.dataset.presetId);
         const input = document.getElementById('weg-preset-name');
         const refresh = () => renderSaveBindingBar(document.getElementById('weg-save-bar'));
-        if (action === 'undo') return undoWorldbookGroupChange(worldName);
+        if (action === 'undo') {
+            if (presetUndoStore.get()?.target === worldName) return undoSingletonPresetSwitch(worldName);
+            return undoWorldbookGroupChange(worldName);
+        }
+        if (action === 'set-mode') {
+            panel.presetModeDraft = button.dataset.presetMode === TOGGLE_PRESET_MODES.PARTIAL
+                ? TOGGLE_PRESET_MODES.PARTIAL
+                : TOGGLE_PRESET_MODES.FULL;
+            refresh();
+            return;
+        }
         if (action === 'more-changes') { panel.presetChangeLimit += 60; refresh(); return; }
         if (action === 'cancel-rename') { panel.editingPresetId = ''; if (input) input.value = ''; refresh(); return; }
         if (action === 'save-new') {
@@ -596,11 +743,29 @@ export function createEntryView(panel, {
             if (!name) { showToast('warning', '请填写方案名称'); return; }
             if (!panel.editingPresetId && config.togglePresets.length >= 50) { showToast('warning', '本书最多保存 50 套方案，请先删除不需要的方案'); return; }
             const existing = config.togglePresets.find((item) => item.id === panel.editingPresetId);
-            const saved = existing ? { ...existing, name }
-                : captureTogglePreset(createGroupId('preset'), name, getDatabaseActionableSummaries(panel.loadedSummaries, config, worldName));
+            let saved = null;
+            if (existing) {
+                saved = { ...existing, name };
+            } else {
+                const actionable = getDatabaseActionableSummaries(panel.loadedSummaries, config, worldName);
+                const mode = panel.presetModeDraft === TOGGLE_PRESET_MODES.PARTIAL
+                    ? TOGGLE_PRESET_MODES.PARTIAL
+                    : TOGGLE_PRESET_MODES.FULL;
+                let includeUids = null;
+                if (mode === TOGGLE_PRESET_MODES.PARTIAL) {
+                    const saveBarEl = document.getElementById('weg-save-bar');
+                    const checked = [...(saveBarEl?.querySelectorAll('[data-weg-partial-uid]:checked') || [])]
+                        .map((el) => el.getAttribute('data-weg-partial-uid'))
+                        .filter(Boolean);
+                    if (!checked.length) { showToast('warning', '请至少勾选 1 个条目'); return; }
+                    includeUids = checked;
+                }
+                saved = captureTogglePreset(createGroupId('preset'), name, actionable, { mode, includeUids });
+            }
             config.togglePresets = upsertTogglePreset(config.togglePresets, saved);
             persistBookConfig(settings, worldName, config);
             panel.editingPresetId = '';
+            panel.presetModeDraft = TOGGLE_PRESET_MODES.FULL;
             if (input) input.value = '';
             refresh();
             showToast('success', '已保存方案');
@@ -608,7 +773,7 @@ export function createEntryView(panel, {
         }
         if (action === 'restore-backup') {
             if (!config.toggleBackup) return;
-            return applyUserTogglePreset(worldName, { id: 'backup', name: '操作前备份', states: config.toggleBackup.states });
+            return applyUserTogglePreset(worldName, { id: 'backup', name: '操作前备份', mode: TOGGLE_PRESET_MODES.FULL, states: config.toggleBackup.states });
         }
         if (action === 'replace-backup') {
             const before = config.toggleBackup ? JSON.parse(JSON.stringify(config.toggleBackup)) : null;
@@ -633,8 +798,12 @@ export function createEntryView(panel, {
                     if (panel.currentBook !== worldName) return;
                     const liveSettings = getSettings();
                     const current = normalizeBookConfig(liveSettings.books?.[worldName]);
-                    const next = captureTogglePreset(preset.id, preset.name,
-                        getDatabaseActionableSummaries(panel.loadedSummaries, current, worldName));
+                    const actionable = getDatabaseActionableSummaries(panel.loadedSummaries, current, worldName);
+                    const isPartial = preset.mode === TOGGLE_PRESET_MODES.PARTIAL;
+                    const next = captureTogglePreset(preset.id, preset.name, actionable, {
+                        mode: isPartial ? TOGGLE_PRESET_MODES.PARTIAL : TOGGLE_PRESET_MODES.FULL,
+                        includeUids: isPartial ? Object.keys(preset.states || {}) : null,
+                    });
                     const record = presetVersionRecord(current, preset, next);
                     if (!record) { showToast('warning', '方案已变化，请重新选择'); return; }
                     if (JSON.stringify(record.before) === JSON.stringify(record.after)) return;
@@ -678,19 +847,32 @@ export function createEntryView(panel, {
 
     async function applyUserTogglePreset(worldName, preset) {
         const callbacks = panel.callbacks;
+        let evaluation = null;
         try {
             setGroupToggleBusy(true);
             const result = await applyWorldbookTogglePlan(worldName, (summaries) => {
                 if (panel.callbacks !== callbacks) return new Map();
                 const config = normalizeBookConfig(getSettings().books?.[worldName]);
-                const plan = computeTogglePresetPlan(summaries, preset);
-                const module = peekDatabaseAutoGroupModule();
-                if (!isDatabaseAutoGroupingEnabled(getSettings(), worldName, config)) return plan;
-                return module?.filterDatabaseTogglePlan(plan, summaries, config.assignments, { enabled: true }) || new Map();
+                const filterPlan = makePresetDatabaseFilter(worldName, config);
+                evaluation = buildFilteredTogglePresetPlan(summaries, preset, { filterPlan });
+                return evaluation.ok ? evaluation.plan : new Map();
             }, { preserveNativePosition: true });
             if (panel.callbacks !== callbacks) return;
+            if (evaluation && !evaluation.ok) {
+                if (panel.currentBook === worldName && panel.isOpen) {
+                    panel.presetResult = { name: preset.name, error: evaluation.error, changes: [] };
+                    renderSaveBindingBar(document.getElementById('weg-save-bar'));
+                }
+                showToast('warning', evaluation.error || '条目 UID 不匹配，已拒绝写入');
+                return;
+            }
             if (!result.ok) { showToast('error', result.error || '切换失败'); return; }
-            rememberPresetSwitch(worldName, result, preset.name);
+            rememberPresetSwitch(worldName, result, preset.name, {
+                presetId: preset.id,
+                mode: preset.mode,
+                filteredOutCount: evaluation?.filteredOutCount || 0,
+                missingCount: evaluation?.missingUids?.length || 0,
+            });
         } catch (error) { showToast('error', `切换失败：${error?.message || ''}`); }
         finally { if (panel.callbacks === callbacks) setGroupToggleBusy(false, worldName); }
     }

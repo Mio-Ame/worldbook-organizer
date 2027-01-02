@@ -8,7 +8,7 @@ import {
 } from '../src/entry-groups/toggle-presets.js';
 
 const entry = (uid, disabled = false, extra = {}) => ({ uid, disabled, ...extra });
-const preset = (id = 'a', name = '用户方案', states = {}) => ({ id, name, states });
+const preset = (id = 'a', name = '用户方案', states = {}, extra = {}) => ({ id, name, mode: 'full', states, ...extra });
 
 test('normalization rejects invalid containers and invalid preset metadata', () => {
     for (const raw of [undefined, null, false, 0, '', {}, '[]']) {
@@ -20,12 +20,12 @@ test('normalization rejects invalid containers and invalid preset metadata', () 
     ]), []);
 });
 
-test('normalization trims metadata, strips extras and retains only boolean states', () => {
+test('normalization trims metadata, strips extras, upgrades legacy mode to full, and retains only boolean states', () => {
     const raw = [{ id: ' a ', name: ' 夜间 ', content: '不应保存', greetingIndex: 1,
         states: { 0: false, 1: true, 2: 'false', 3: 0, 4: null, 5: {}, 6: undefined, '': true, ' 7 ': false } }];
     assert.deepEqual(normalizeTogglePresets(raw), [preset('a', '夜间', { 0: false, 1: true, 7: false })]);
     for (const states of [null, [], true, 'true', 1]) {
-        assert.deepEqual(normalizeTogglePresets([preset('a', '空方案', states)]), [preset('a', '空方案')]);
+        assert.deepEqual(normalizeTogglePresets([{ id: 'a', name: '空方案', states }]), [preset('a', '空方案')]);
     }
 });
 
@@ -61,7 +61,7 @@ test('capture stores summary UIDs and disabled flags without reading body or aut
     for (const row of rows) Object.defineProperty(row, 'content', { get() { throw new Error('must not read body'); } });
     const result = captureTogglePreset(' a ', ' 日间 ', rows);
     assert.deepEqual(result, preset('a', '日间', { 0: false, 1: true }));
-    assert.deepEqual(Object.keys(result), ['id', 'name', 'states']);
+    assert.deepEqual(Object.keys(result), ['id', 'name', 'mode', 'states']);
 });
 
 test('capture ignores invalid summaries and uses the first valid occurrence of a UID', () => {
@@ -94,12 +94,15 @@ test('planning excludes banners, inherited states, unsafe UIDs and non-boolean s
     assert.deepEqual([...computeTogglePresetPlan(rows, preset('a', '方案', states))], [['0', false], ['toString', false]]);
 });
 
-test('planning handles empty, invalid and repeated summaries without coercing current states', () => {
+test('planning handles empty, invalid and duplicate summaries safely without coercing current states', () => {
     for (const saved of [undefined, null, {}, preset('a', '方案', [])]) {
         assert.deepEqual([...computeTogglePresetPlan([entry('0', true)], saved)], []);
     }
     assert.deepEqual([...computeTogglePresetPlan(null, preset())], []);
+    // R24-24: duplicate target UIDs for recorded preset UID reject write cleanly
     assert.deepEqual([...computeTogglePresetPlan([null, {}, entry('0', 'true'), entry('1', true), entry(1, false)],
+        preset('a', '方案', { 0: false, 1: false }))], []);
+    assert.deepEqual([...computeTogglePresetPlan([null, {}, entry('0', 'true'), entry('1', true)],
         preset('a', '方案', { 0: false, 1: false }))], [['1', false]]);
 });
 
