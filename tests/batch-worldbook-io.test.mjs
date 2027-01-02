@@ -14,6 +14,7 @@ import {
     exportBatchWorldbooks,
     exportWorldbooksSequentially,
     getBatchIoLimits,
+    getBatchExportLimits,
     importWorldbooksSequentially,
     inspectBatchImportSources,
     openBatchWorldbookImportDialog,
@@ -428,7 +429,9 @@ test('export treats an unavailable directory as unavailable and rejects an empty
     assert.match(emptyTauriResponse.failed[0].error, /有效的 entries/);
 });
 
-test('low-memory ZIP cap limits buffer amplification and page lifecycle revokes download URLs', async (t) => {
+test('low-memory import and export budgets stay separate and page lifecycle revokes download URLs', async (t) => {
+    assert.equal(getBatchExportLimits(true).maxFiles, 30);
+    assert.notEqual(getBatchExportLimits(true).maxZipBytes, getBatchIoLimits(true).maxZipBytes);
     assert.equal(getBatchIoLimits(true).maxZipBytes, 6 * 1024 * 1024);
     assert.ok(getBatchIoLimits(true).maxZipBytes < getBatchIoLimits(false).maxZipBytes);
 
@@ -1100,6 +1103,9 @@ test('openBatchWorldbookImportDialog auto-selects manifest restore option when Z
         });
         const zipWithManifest = new File([exportedWithManifest.blob], 'with-groups.zip', { type: 'application/zip' });
         const dlg1 = await openBatchWorldbookImportDialog([zipWithManifest], { lowMemory: false });
+        const rename = dlg1.modal.querySelector('[data-batch-import-policy] option[value="rename"]');
+        assert.equal(rename.textContent, '自动编号重命名');
+        assert.equal(rename.hasAttribute('selected'), true);
         const select1 = dlg1.modal.querySelector('[data-batch-import-group]');
         assert.equal(select1.value, BATCH_IMPORT_RESTORE_GROUP_ID);
         assert.match(select1.textContent || '', /按压缩包原分组还原/);

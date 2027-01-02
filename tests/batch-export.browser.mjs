@@ -108,5 +108,83 @@ try {
         await page.locator('.wbo-batch-io-modal .wbo-modal-close').click();
         assert.equal(await page.locator('.wbo-batch-io-modal').count(),0);
         console.log(`PASS: ${width}px; 215 books in 8 user-started batches; no prefetch; URL release before next read; copy/share failure and layout`);
+        if (lowMemory) {
+            const openSingle = async n => {
+                await page.evaluate(async count => {
+                    const io = await import('/src/batch-worldbook-io.js');
+                    window.exportDialog = await io.exportBatchWorldbooks(
+                        Array.from({length:count}, (_, i) => 'Book' + i), { lowMemory:true });
+                }, n);
+                await page.locator('[data-export-mode="single"]').check();
+            };
+            const start = page.locator('[data-batch-export-start]');
+            const close = page.locator('.wbo-batch-io-modal .wbo-modal-close');
+            const prompt = page.locator('.wbo-confirm-modal');
+            const ready = () => page.waitForFunction(() => !document.querySelector('.wbo-batch-io-modal .wbo-modal-close').disabled);
+            const reads = () => page.evaluate(() => exportAudit.reads);
+            const before = await reads();
+            await openSingle(80);
+            for (const dismiss of ['Escape', 'close', 'backdrop']) {
+                await start.click();
+                await prompt.waitFor();
+                assert.equal(await prompt.count(), 1);
+                assert.match(await prompt.textContent(), /分批导出（推荐）.*单包导出/s);
+                assert.equal(await prompt.locator('[data-export-single].wbo-btn-primary').count(), 0);
+                if (dismiss === 'Escape') await page.keyboard.press('Escape');
+                if (dismiss === 'close') await prompt.locator('.wbo-modal-close').click();
+                if (dismiss === 'backdrop') await page.locator('.wbo-prompt-overlay').click({position:{x:2,y:2}});
+                await ready();
+                assert.equal(await reads(), before);
+                assert.ok(await page.locator('[data-batch-export-config]').isVisible());
+            }
+            await start.click();
+            await prompt.locator('[data-export-single]').click();
+            await ready();
+            assert.equal(await reads(), before + 80);
+            assert.equal(await page.locator('[data-save-volume]').count(), 1);
+            assert.match(await page.locator('[data-batch-export-progress]').textContent(), /已导出 79 本.*失败 1 本/);
+            await close.click();
+
+            await openSingle(215);
+            await start.click();
+            await prompt.waitFor();
+            assert.match(await prompt.textContent(), /无法生成单包/);
+            assert.equal(await prompt.locator('[data-export-single]').count(), 0);
+            await prompt.locator('[data-wbo-confirm-cancel]').click();
+            await ready();
+            assert.equal(await reads(), before + 80);
+            await start.click();
+            await prompt.locator('[data-wbo-confirm-ok]').click();
+            await ready();
+            assert.equal(await reads(), before + 110);
+            assert.match(await start.textContent(), /第 2 \/ 8 批/);
+            await close.click();
+
+            await openSingle(80);
+            await start.click();
+            await prompt.locator('[data-wbo-confirm-ok]').click();
+            await ready();
+            assert.equal(await reads(), before + 140);
+            assert.match(await start.textContent(), /第 2 \/ 3 批/);
+            await page.evaluate(() => {
+                const original = window.fetch;
+                window.fetch = (url, options) => {
+                    if (!String(url).includes('/api/worldinfo/get')) return original(url, options);
+                    window.fetch = original;
+                    window.interrupted = options.signal;
+                    return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+                };
+            });
+            await start.click();
+            await page.waitForFunction(() => Boolean(window.interrupted));
+            await page.locator('[data-export-cancel]').click();
+            await ready();
+            assert.equal(await page.evaluate(() => window.interrupted.aborted), true);
+            assert.match(await page.locator('[data-export-save-status]').textContent(), /已取消.*30 本/);
+            assert.equal(await page.locator('[data-save-volume]').count(), 0);
+            assert.equal(await reads(), before + 140);
+            await close.click();
+            console.log('PASS: one choice; ESC/close/backdrop/cancel zero reads; 80 single or first 30 of 80; 215 hard refusal; mid-read abort');
+        }
     }
 } finally { await browser?.close(); await new Promise(r=>server.close(r)); }

@@ -33,6 +33,24 @@ function readStoredZipNames(bytes) {
     return names;
 }
 
+test('both import profiles keep their exact count, per-file, aggregate and ZIP constants', () => {
+    const MB = 1024 ** 2;
+    for (const [mobile, maxFiles, per, total, zip] of [[true, 16, 8, 24, 6], [false, 50, 32, 128, 160]]) {
+        const limits = io.getBatchIoLimits(mobile);
+        assert.deepEqual(limits, { maxFiles, maxFileBytes: per * MB, maxTotalBytes: total * MB, maxZipBytes: zip * MB });
+        const check = sizes => io.validateBatchImportFiles(sizes.map((size, i) => file(i + '.json', '', size)), limits);
+        const exact = Array(total / per).fill(per * MB);
+        const result = check([...exact, 1]);
+        assert.equal(result.totalBytes, total * MB);
+        assert.ok(result.items.slice(0, -1).every(item => item.status === 'ready'));
+        assert.equal(result.items.at(-1).limitCode, 'totalBytes');
+        assert.equal(check([per * MB + 1]).items[0].limitCode, 'fileBytes');
+        const count = check(Array(maxFiles + 1).fill(1));
+        assert.equal(count.items[maxFiles - 1].status, 'ready');
+        assert.equal(count.items[maxFiles].limitCode, 'fileCount');
+    }
+});
+
 test('batch import accepts exact per-file and aggregate byte limits, and preflight-skips the next byte', async () => {
     let reads = 0;
     let writes = 0;

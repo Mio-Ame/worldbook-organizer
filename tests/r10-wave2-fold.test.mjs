@@ -9,18 +9,29 @@ import { openConfirmDialog, bindPanelCallbacks, closeSubModal } from '../src/pan
 import { openManagerModal, closeManagerModal } from '../src/panel-manager.js';
 import { createManagerRowQueue } from '../src/manager-row-queue.js';
 
-test('oversize ZIP needs two explicit decisions, cancellation permits a fresh retry', async () => {
-    for (const [answers, expected] of [[[true], 'volume'], [[false, true], 'single'],
-        [[false, false], null], [['dismiss'], null], [[false, 'dismiss'], null], [[undefined], null]]) {
-        const result = await chooseOversizeExport(async options => {
-            assert.equal(options.dismissValue, 'dismiss');
-            return answers.shift();
-        }, '1 MB', () => false);
-        assert.equal(result, expected);
-        assert.equal(answers.length, 0);
+test('one informed export choice, dismissal and fresh retry never imply single ZIP', async () => {
+    for (const code of ['fileCount', 'zipBytes', 'hardCount', 'hardBytes']) {
+        const hard = code.startsWith('hard');
+        for (const [answer, expected] of [[true, 'safe'], ['single', hard ? null : 'single'],
+            [false, null], ['dismiss', null], ['cancel', null], [undefined, null]]) {
+            let calls = 0;
+            const result = await chooseOversizeExport(async options => {
+                calls++;
+                assert.equal(options.dismissValue, 'dismiss');
+                assert.equal(options.cancelText, '取消');
+                assert.match(options.confirmText, /分批导出.*推荐/);
+                assert.equal(options.singleText, hard ? null : '单包导出');
+                assert.match(options.message, hard ? /无法生成单包/ : /闪退/);
+                return answer;
+            }, '1 MB', () => false, code);
+            assert.equal(result, expected);
+            assert.equal(calls, 1);
+        }
     }
-    assert.equal(await chooseOversizeExport(async () => true, '1 MB', () => true), null);
-    assert.equal(await chooseOversizeExport(async () => true, '1 MB', () => false), 'volume');
+    let closed = false;
+    assert.equal(await chooseOversizeExport(async () => { closed = true; return 'single'; }, '1 MB', () => closed), null);
+    assert.equal(await chooseOversizeExport(assert.fail, '1 MB', () => true), null);
+    assert.equal(await chooseOversizeExport(async () => true, '1 MB', () => false), 'safe');
 });
 
 test('ESC, backdrop, modal disposal and dialog creation failure preserve dismissal sentinel', async t => {
@@ -86,18 +97,39 @@ test('exportBatchWorldbooks oversize flow aborts cleanly on dismiss/parent-close
     assert.equal(dlg1.modal.querySelector('[data-batch-export-volumes]').hidden, true);
 
     const retriedSplit = await dlg1.runNext();
-    assert.ok(retriedSplit && retriedSplit.volumes.length >= 2, 'retry runs batch 1 cleanly and splits into volumes');
+    assert.equal(retriedSplit.volumes.length, 1, 'only the first batch may be retained');
+    assert.equal(retriedSplit.exported.length, 1);
+    assert.match(dlg1.modal.querySelector('[data-batch-export-start]').textContent, /下一批/);
+    const second = await dlg1.runNext();
+    assert.equal(second.exported[0].filename, 'BigB.json');
+    assert.equal(retriedSplit.volumes.length, 0);
+    assert.deepEqual(answers, []);
     closeSubModal({ overlay: dlg1.overlay, force: true });
 
-    const singleAnswers = [false, true];
-    const dlg2 = await exportBatchWorldbooks(names, {
+    const singleAnswers = ['single'];
+    const dlg2 = await exportBatchWorldbooks(names.slice(0, 2), {
         lowMemory: true,
         confirmDialog: async () => singleAnswers.shift(),
     });
     selectSingleMode(dlg2.modal);
     const explicitSingle = await dlg2.runNext();
-    assert.ok(explicitSingle && explicitSingle.volumes.length === 1, 'explicit two-step confirmation exports single oversize ZIP');
+    assert.ok(explicitSingle && explicitSingle.volumes.length === 1, 'explicit single choice within the hard ceiling');
+    assert.equal(explicitSingle.exported.length, 2);
+    assert.deepEqual(singleAnswers, []);
     closeSubModal({ overlay: dlg2.overlay, force: true });
+
+    let prompts = 0;
+    const fallback = await exportBatchWorldbooks(names, {
+        lowMemory: true,
+        confirmDialog: async () => { prompts++; return 'single'; },
+    });
+    selectSingleMode(fallback.modal);
+    const bounded = await fallback.runNext();
+    assert.equal(prompts, 1, 'new byte evidence never triggers a second prompt');
+    assert.equal(bounded.exported.length, 1);
+    assert.match(fallback.modal.querySelector('[data-export-save-status]').textContent, /超过安全上限.*分批/);
+    assert.match(fallback.modal.querySelector('[data-batch-export-start]').textContent, /下一批/);
+    closeSubModal({ overlay: fallback.overlay, force: true });
 
     let dlg3Ref = null;
     dlg3Ref = await exportBatchWorldbooks(names, {
