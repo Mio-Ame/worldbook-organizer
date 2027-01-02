@@ -2,7 +2,7 @@
 import { getPanelTheme, isDesktopAutoFocusAllowed, openConfirmDialog } from '../panel-window.js';
 import { syncSegmentedTracks } from '../interaction-primitives.js';
 import { LIQUID_PALETTES } from '../liquid-palettes.js';
-import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty, normalizeBookConfig } from './core.js';
+import { SPECIAL_GROUP_UNGROUPED, isBookConfigEmpty, normalizeBookConfig, resolveNativeGroupVisualConfig } from './core.js';
 import { getNativeGroupingPreferences, getSettings, showToast } from './host.js';
 import { getDatabaseRuntimeApi, mergeDatabaseAutoGroupingUndoConfig, readDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
 import { isDatabaseAutoGroupingBookPreferenceEnabled, isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
@@ -61,6 +61,9 @@ export function createSettingsView(panel, {
         const modeSel = host.querySelector('#weg-set-colormode');
         const nativeBtnSwitch = host.querySelector('#weg-set-native-btn');
         const nativeThemeSwitch = host.querySelector('#weg-set-native-theme');
+        const nativeShellInput = host.querySelector('#weg-set-native-shell');
+        const nativeShapeInput = host.querySelector('#weg-set-native-shape');
+        const nativeHostSkinSwitch = host.querySelector('#weg-set-native-host-skin');
         const databaseAutoGlobalSwitch = host.querySelector('#weg-set-database-auto-global');
         const closeLocateSwitch = host.querySelector('#weg-set-close-locate');
         const clearBookBtn = host.querySelector('#weg-set-clear-book');
@@ -135,6 +138,33 @@ export function createSettingsView(panel, {
             renderBodyAndFooterOnly();
         });
         bindSwitch(nativeThemeSwitch, 'followNativeTheme');
+        host.querySelectorAll('[data-weg-native-shell-opt]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const next = btn.getAttribute('data-weg-native-shell-opt') === 'classic' ? 'classic' : 'new';
+                if (nativeShellInput instanceof HTMLInputElement) nativeShellInput.value = next;
+                settings.visualShell = next;
+                notifySettingsChanged();
+                renderSubmodalHost();
+                renderBodyAndFooterOnly();
+            });
+        });
+        host.querySelectorAll('[data-weg-native-shape-opt]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const next = btn.getAttribute('data-weg-native-shape-opt') === 'square' ? 'square' : 'round';
+                if (nativeShapeInput instanceof HTMLInputElement) nativeShapeInput.value = next;
+                settings.shape = next;
+                notifySettingsChanged();
+                renderSubmodalHost();
+                renderBodyAndFooterOnly();
+            });
+        });
+        nativeHostSkinSwitch?.addEventListener('click', () => {
+            if (settings.visualShell === 'classic') return;
+            settings.hostHeaderSkin = settings.hostHeaderSkin !== true;
+            notifySettingsChanged();
+            renderSubmodalHost();
+            renderBodyAndFooterOnly();
+        });
         bindSwitch(closeLocateSwitch, 'closeOnLocate');
 
         clearBookBtn?.addEventListener('click', () => {
@@ -293,12 +323,47 @@ export function createSettingsView(panel, {
                     <div class="weg-setting-row">
                         <div class="weg-setting-text">
                             <div class="weg-setting-name" id="weg-native-theme-label">原生分组跟随酒馆主题</div>
-                            <div class="weg-setting-desc">关闭后跟随本面板配色。</div>
+                            <div class="weg-setting-desc">仅控制色调与明暗；关闭后跟随本面板配色。</div>
                         </div>
                         <button type="button" class="weg-switch${settings.followNativeTheme ? ' is-on' : ''}" id="weg-set-native-theme" role="switch" aria-labelledby="weg-native-theme-label" aria-checked="${settings.followNativeTheme}">
                             <span class="weg-switch-thumb"></span>
                         </button>
                     </div>
+                    ${(() => {
+                        const navVisual = resolveNativeGroupVisualConfig(settings);
+                        const isClassicShell = navVisual.visualShell === 'classic';
+                        return `<div class="weg-setting-row weg-setting-stack">
+                        <div class="weg-setting-text">
+                            <div class="weg-setting-name" id="weg-native-shell-label">原生分组栏样式</div>
+                            <div class="weg-setting-desc">经典原样回退旧版分组条外观，保留折叠、拖拽与只读守卫。</div>
+                        </div>
+                        <input type="hidden" id="weg-set-native-shell" value="${esc(navVisual.visualShell)}">
+                        <div class="wbo-mode-chips wbo-seg-track weg-appearance-seg" role="radiogroup" aria-labelledby="weg-native-shell-label">
+                            <button type="button" class="wbo-mode-chip${!isClassicShell ? ' is-active' : ''}" data-weg-native-shell-opt="new" role="radio" aria-checked="${!isClassicShell ? 'true' : 'false'}">新版样式</button>
+                            <button type="button" class="wbo-mode-chip${isClassicShell ? ' is-active' : ''}" data-weg-native-shell-opt="classic" role="radio" aria-checked="${isClassicShell ? 'true' : 'false'}">经典原样</button>
+                        </div>
+                    </div>
+                    <div class="weg-setting-row weg-setting-stack" data-weg-native-new-only${isClassicShell ? ' hidden' : ''}>
+                        <div class="weg-setting-text">
+                            <div class="weg-setting-name" id="weg-native-shape-label">分组栏形态</div>
+                            <div class="weg-setting-desc">仅在新版样式下生效。</div>
+                        </div>
+                        <input type="hidden" id="weg-set-native-shape" value="${esc(navVisual.shape)}">
+                        <div class="wbo-mode-chips wbo-seg-track weg-appearance-seg" role="radiogroup" aria-labelledby="weg-native-shape-label">
+                            <button type="button" class="wbo-mode-chip${navVisual.shape === 'round' ? ' is-active' : ''}" data-weg-native-shape-opt="round" role="radio" aria-checked="${navVisual.shape === 'round' ? 'true' : 'false'}">圆角胶囊</button>
+                            <button type="button" class="wbo-mode-chip${navVisual.shape === 'square' ? ' is-active' : ''}" data-weg-native-shape-opt="square" role="radio" aria-checked="${navVisual.shape === 'square' ? 'true' : 'false'}">方角卡片</button>
+                        </div>
+                    </div>
+                    <div class="weg-setting-row" data-weg-native-new-only${isClassicShell ? ' hidden' : ''}>
+                        <div class="weg-setting-text">
+                            <div class="weg-setting-name" id="weg-native-host-skin-label">复制宿主标题光学配色</div>
+                            <div class="weg-setting-desc">仅读取宿主标题栏的背景、边框与文字色，不挂载宿主交互类。</div>
+                        </div>
+                        <button type="button" class="weg-switch${navVisual.hostHeaderSkin ? ' is-on' : ''}" id="weg-set-native-host-skin" role="switch" aria-labelledby="weg-native-host-skin-label" aria-checked="${navVisual.hostHeaderSkin}"${isClassicShell ? ' disabled' : ''}>
+                            <span class="weg-switch-thumb"></span>
+                        </button>
+                    </div>`;
+                    })()}
 
                     <div class="weg-setting-row">
                         <div class="weg-setting-text">

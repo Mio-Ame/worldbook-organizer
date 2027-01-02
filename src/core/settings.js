@@ -248,6 +248,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     showNativeExcludeBtn: true,
     showNativeEntrySearchBtn: true,
     showNativeTokenBtn: true,
+    showEntryGroupsInMainPanel: true,
     quickHubLastTab: 'presets',       // 'presets' | 'exclude'
     settingsLastTab: 'appearance',    // 'appearance' | 'worldbook' | 'organize' | 'imports' | 'advanced'
     globalHiddenGroupIds: [SPECIAL_GROUPS.CHARACTER],
@@ -541,6 +542,7 @@ export function normalizeSettings(raw) {
     merged.showNativeExcludeBtn = merged.showNativeExcludeBtn !== false;
     merged.showNativeEntrySearchBtn = merged.showNativeEntrySearchBtn !== false;
     merged.showNativeTokenBtn = merged.showNativeTokenBtn !== false;
+    merged.showEntryGroupsInMainPanel = merged.showEntryGroupsInMainPanel !== false;
     merged.showForeignComboShortcut = merged.showForeignComboShortcut !== false;
     merged.nativeDropdownEnhanceEnabled = merged.nativeDropdownEnhanceEnabled !== false;
     merged.autoCollapseLargeGroups = merged.autoCollapseLargeGroups !== false;

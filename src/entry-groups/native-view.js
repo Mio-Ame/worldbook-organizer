@@ -1,4 +1,4 @@
-import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED, reorderNativeDisplayGroupOrder } from './core.js';
+import { GROUP_MODES, SPECIAL_GROUP_UNGROUPED, reorderNativeDisplayGroupOrder, resolveNativeGroupVisualConfig } from './core.js';
 import {
     detectHostColorScheme, getCachedWorldInfoEntrySummaries, getCurrentEditorWorldName, getNativeGroupingState,
     locateEntryInNativeEditor, showToast,
@@ -985,19 +985,129 @@ function scheduleNativeThemeSync() {
     syncNativeEntryGroupsTheme();
 }
 
+function parseRgbColor(raw) {
+    const m = String(raw ?? '').trim().match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+    if (!m) return null;
+    const r = Math.max(0, Math.min(255, Math.round(Number(m[1]))));
+    const g = Math.max(0, Math.min(255, Math.round(Number(m[2]))));
+    const b = Math.max(0, Math.min(255, Math.round(Number(m[3]))));
+    const a = m[4] === undefined ? 1 : Math.max(0, Math.min(1, Number(m[4])));
+    return [r, g, b, a];
+}
+
+function compositeOverRgb(fg, bg) {
+    const a = fg[3];
+    return [
+        Math.round(fg[0] * a + bg[0] * (1 - a)),
+        Math.round(fg[1] * a + bg[1] * (1 - a)),
+        Math.round(fg[2] * a + bg[2] * (1 - a)),
+    ];
+}
+
+const HOST_OPTICAL_PROPS = [
+    '--weg-host-head-bg',
+    '--weg-host-head-border',
+    '--weg-host-head-color',
+    '--weg-native-sticky-bg',
+    '--weg-native-sticky-opaque-bg',
+];
+
+/**
+ * Sample bounded optical color values (background, border, text) from a live host drawer header
+ * without ever attaching `.inline-drawer-header` or any host interactive class to WBO nodes (R24-5/32).
+ * Always composites translucent backgrounds over an opaque backing for 100% opaque sticky headers.
+ */
+export function sampleHostHeaderOpticalVars(list, mode = 'dark') {
+    const fallbackBacking = mode === 'light' ? [246, 247, 251] : [31, 35, 43];
+    if (!list || typeof globalThis.getComputedStyle !== 'function') {
+        const opaque = `rgb(${fallbackBacking[0]}, ${fallbackBacking[1]}, ${fallbackBacking[2]})`;
+        return { bg: '', border: '', color: '', stickyOpaque: opaque };
+    }
+    const probe = list.querySelector?.('.world_entry .inline-drawer-header')
+        || globalThis.document?.querySelector?.('#WorldInfo .inline-drawer-header')
+        || globalThis.document?.getElementById?.('WorldInfo')
+        || list;
+    let backing = fallbackBacking;
+    for (const hostEl of [globalThis.document?.getElementById?.('WorldInfo'), globalThis.document?.body]) {
+        if (!hostEl) continue;
+        try {
+            const parsed = parseRgbColor(globalThis.getComputedStyle(hostEl)?.backgroundColor);
+            if (parsed && parsed[3] > 0.05) {
+                backing = parsed[3] >= 0.99 ? parsed.slice(0, 3) : compositeOverRgb(parsed, fallbackBacking);
+                break;
+            }
+        } catch { /* ignore */ }
+    }
+    try {
+        const cs = globalThis.getComputedStyle(probe);
+        const bgRgba = parseRgbColor(cs?.backgroundColor);
+        const borderRgba = parseRgbColor(cs?.borderTopColor || cs?.borderColor);
+        const colorRgba = parseRgbColor(cs?.color);
+        const bg = bgRgba && bgRgba[3] > 0.01 ? cs.backgroundColor.trim() : '';
+        const border = borderRgba && borderRgba[3] > 0.01 ? (cs.borderTopColor || cs.borderColor).trim() : '';
+        const color = colorRgba && colorRgba[3] > 0.05 ? cs.color.trim() : '';
+        const opaqueRgb = bgRgba && bgRgba[3] > 0.01
+            ? (bgRgba[3] >= 0.99 ? bgRgba.slice(0, 3) : compositeOverRgb(bgRgba, backing))
+            : backing;
+        return {
+            bg,
+            border,
+            color,
+            stickyOpaque: `rgb(${opaqueRgb[0]}, ${opaqueRgb[1]}, ${opaqueRgb[2]})`,
+        };
+    } catch {
+        const opaque = `rgb(${fallbackBacking[0]}, ${fallbackBacking[1]}, ${fallbackBacking[2]})`;
+        return { bg: '', border: '', color: '', stickyOpaque: opaque };
+    }
+}
+
+function clearHostOpticalVars(list) {
+    if (!list?.style) return;
+    for (const prop of HOST_OPTICAL_PROPS) {
+        list.style.removeProperty(prop);
+    }
+}
+
 export function syncNativeEntryGroupsTheme(settings = null, { updateLayout = true } = {}) {
     if (!decoratedList || !nativeActions) return;
     const themeSettings = settings || getNativeGroupingState(visibleBook).themeSettings;
-    const { palette, mode } = themeSettings?.followNativeTheme === false
+    const { visualShell, shape, hostHeaderSkin, followNativeTheme } = resolveNativeGroupVisualConfig(themeSettings);
+    const { palette, mode } = followNativeTheme === false
         ? nativeActions.getTheme(themeSettings)
         : { palette: 'host', mode: detectHostColorScheme() };
-    const isLiquid = themeSettings?.uiStyle === 'liquid'
-        || Boolean(document?.documentElement?.classList?.contains?.('weg-ui-liquid'));
+    const isClassicShell = visualShell === 'classic';
+    const isLiquid = !isClassicShell && (
+        themeSettings?.uiStyle === 'liquid'
+        || Boolean(document?.documentElement?.classList?.contains?.('weg-ui-liquid'))
+    );
     decoratedList.classList.toggle('weg-native-themed', true);
     decoratedList.classList.toggle('weg-theme-light', mode === 'light');
     decoratedList.classList.toggle('weg-theme-dark', mode !== 'light');
     decoratedList.classList.toggle('weg-ui-liquid', isLiquid);
     setAttributeIfChanged(decoratedList, 'data-weg-palette', palette);
+    setAttributeIfChanged(decoratedList, 'data-weg-native-shell', visualShell);
+    if (isClassicShell) {
+        decoratedList.removeAttribute('data-weg-native-shape');
+        decoratedList.removeAttribute('data-weg-native-host-skin');
+        clearHostOpticalVars(decoratedList);
+    } else {
+        setAttributeIfChanged(decoratedList, 'data-weg-native-shape', shape);
+        if (hostHeaderSkin) {
+            const sampled = sampleHostHeaderOpticalVars(decoratedList, mode);
+            setAttributeIfChanged(decoratedList, 'data-weg-native-host-skin', 'on');
+            if (sampled.bg) decoratedList.style.setProperty('--weg-host-head-bg', sampled.bg);
+            else decoratedList.style.removeProperty('--weg-host-head-bg');
+            if (sampled.border) decoratedList.style.setProperty('--weg-host-head-border', sampled.border);
+            else decoratedList.style.removeProperty('--weg-host-head-border');
+            if (sampled.color) decoratedList.style.setProperty('--weg-host-head-color', sampled.color);
+            else decoratedList.style.removeProperty('--weg-host-head-color');
+            decoratedList.style.setProperty('--weg-native-sticky-bg', sampled.stickyOpaque);
+            decoratedList.style.setProperty('--weg-native-sticky-opaque-bg', sampled.stickyOpaque);
+        } else {
+            decoratedList.removeAttribute('data-weg-native-host-skin');
+            clearHostOpticalVars(decoratedList);
+        }
+    }
     if (updateLayout) updateNativeLayout();
 }
 
@@ -1339,6 +1449,10 @@ function clearNativeGroupRows() {
     }
     decoratedList.classList.remove('weg-native-themed', 'weg-theme-light', 'weg-theme-dark', 'weg-ui-liquid');
     decoratedList.removeAttribute('data-weg-palette');
+    decoratedList.removeAttribute('data-weg-native-shell');
+    decoratedList.removeAttribute('data-weg-native-shape');
+    decoratedList.removeAttribute('data-weg-native-host-skin');
+    clearHostOpticalVars(decoratedList);
     for (const type of protectedEvents) decoratedList.removeEventListener(type, protectNativeEntry, true);
     decoratedList.removeEventListener('click', handleNativeEntryToggle);
     decoratedList.removeEventListener('pointerdown', startGroupDrag, true);
@@ -1352,7 +1466,7 @@ function clearNativeGroupRows() {
     clearDropIndicator();
     document.removeEventListener('scroll', handleNativeScroll, true);
     window.removeEventListener('resize', scheduleStickyUpdate);
-    if (stickyFrame) cancelAnimationFrame(stickyFrame);
+    if (stickyFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(stickyFrame);
     stickyFrame = 0;
     stickyBar?.remove();
     stickyBar = null;

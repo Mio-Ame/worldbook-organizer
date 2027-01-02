@@ -24,6 +24,24 @@ export const GROUP_MODES = Object.freeze({
 const VALID_PALETTES = Object.freeze(['paper', 'ink', 'warm', 'sakura', 'host']);
 const VALID_COLOR_MODES = Object.freeze(['auto', 'light', 'dark']);
 export const VALID_EDITOR_HEIGHTS = Object.freeze(['S', 'M', 'L']);
+export const VALID_NATIVE_VISUAL_SHELLS = Object.freeze(['new', 'classic']);
+export const VALID_NATIVE_GROUP_SHAPES = Object.freeze(['round', 'square']);
+
+/**
+ * Resolve the three orthogonal visual axes for native WorldInfo group bars (R24-5 & R24-32):
+ * - followNativeTheme: tone/light-dark only
+ * - visualShell: 'new' | 'classic' (classic has highest priority with zero new visual overrides)
+ * - shape: 'round' | 'square' (only effective when visualShell === 'new')
+ * - hostHeaderSkin: boolean (missing legacy defaults to false; only effective when visualShell === 'new')
+ */
+export function resolveNativeGroupVisualConfig(settings) {
+    const src = settings && typeof settings === 'object' ? settings : {};
+    const visualShell = VALID_NATIVE_VISUAL_SHELLS.includes(src.visualShell) ? src.visualShell : 'new';
+    const shape = VALID_NATIVE_GROUP_SHAPES.includes(src.shape) ? src.shape : 'round';
+    const hostHeaderSkin = src.hostHeaderSkin === true;
+    const followNativeTheme = src.followNativeTheme !== false;
+    return { visualShell, shape, hostHeaderSkin, followNativeTheme };
+}
 
 export const WORLD_INFO_POSITION = Object.freeze({
     BEFORE: 0,
@@ -304,6 +322,9 @@ export function normalizeSettings(raw) {
         followMainPalette: typeof src.followMainPalette === 'boolean' ? src.followMainPalette : palette === 'paper',
         followMainColorMode: typeof src.followMainColorMode === 'boolean' ? src.followMainColorMode : colorMode === 'auto',
         followNativeTheme: src.followNativeTheme !== false,
+        visualShell: VALID_NATIVE_VISUAL_SHELLS.includes(src.visualShell) ? src.visualShell : 'new',
+        shape: VALID_NATIVE_GROUP_SHAPES.includes(src.shape) ? src.shape : 'round',
+        hostHeaderSkin: src.hostHeaderSkin === true,
         enableNativeGrouping: src.enableNativeGrouping !== false,
         nativeGroupingActive: src.nativeGroupingActive === true,
         databaseAutoGroupingEnabled: typeof src.databaseAutoGroupingEnabled === 'boolean'

@@ -576,11 +576,28 @@
 #world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid .weg-native-sticky-group {
     opacity: 1;
     border-radius: 999px;
-    background-color: var(--wbo-liquid-sticky-base, #20242e);
+    background-color: var(--weg-native-sticky-opaque-bg, var(--wbo-liquid-sticky-base, #20242e));
 }
 
 #world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid.weg-theme-light .weg-native-sticky-group {
-    background-color: var(--wbo-liquid-sticky-base, #f5f7fb);
+    background-color: var(--weg-native-sticky-opaque-bg, var(--wbo-liquid-sticky-base, #f5f7fb));
+}
+
+/* R24-5 & R24-32: Respect square shape and hostHeaderSkin optical vars under Liquid Glass */
+#world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid[data-weg-native-shape="square"] .weg-native-group-heading,
+#world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid[data-weg-native-shape="square"] .weg-native-sticky-group {
+    border-radius: 8px;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid[data-weg-native-host-skin="on"] .weg-native-group-heading {
+    background-color: var(--weg-host-head-bg, transparent);
+    border-color: var(--weg-host-head-border, var(--wbo-liquid-card-border, rgba(255, 255, 255, 0.18)));
+    color: var(--weg-host-head-color, inherit);
+}
+
+#world_popup_entries_list.weg-native-sorted-groups.weg-ui-liquid[data-weg-native-host-skin="on"] .weg-native-sticky-group {
+    border-color: var(--weg-host-head-border, var(--wbo-liquid-card-border, rgba(255, 255, 255, 0.18)));
+    color: var(--weg-host-head-color, inherit);
 }
 
 @media (max-width: 768px) {

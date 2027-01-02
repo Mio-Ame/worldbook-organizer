@@ -298,6 +298,7 @@ function syncSettingControlsInPlace(container, settings) {
         if (!key) return;
         if (key === 'entryGroupsEnabled') el.checked = isEntryGroupingEnabled(settings);
         else if (key === 'nativeDropdownEnhanceEnabled') el.checked = settings.nativeDropdownEnhanceEnabled !== false;
+        else if (key === 'showEntryGroupsInMainPanel') el.checked = settings.showEntryGroupsInMainPanel !== false;
         else el.checked = Boolean(settings[key]);
     });
     container.querySelectorAll('[data-setting-seg]').forEach((group) => {
@@ -338,6 +339,8 @@ function syncSettingControlsInPlace(container, settings) {
             document.documentElement.dataset.wboPillShape = nextPillShape;
         }
     }
+    const mainPanelEntryOption = container.querySelector('[data-entry-main-panel-option]');
+    if (mainPanelEntryOption) mainPanelEntryOption.hidden = !isEntryGroupingEnabled(settings);
     const nativeOptions = container.querySelector('[data-entry-native-options]');
     if (nativeOptions) nativeOptions.hidden = !isEntryGroupingEnabled(settings) || !canConfigureNativeGrouping();
     const nativeButton = container.querySelector('input[data-entry-native-button]');
@@ -429,6 +432,15 @@ function bindSettingControlListeners(container) {
             }
             if (key === 'mainPanelGlass') {
                 syncAllOpenModalsTheme();
+                await _callbacks.onMutation({ save: true, uiOnly: true });
+                return;
+            }
+            if (key === 'showEntryGroupsInMainPanel') {
+                if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+                    window.dispatchEvent(new CustomEvent('wbo:main-panel-groups-setting-changed', {
+                        detail: { showEntryGroupsInMainPanel: settings.showEntryGroupsInMainPanel !== false },
+                    }));
+                }
                 await _callbacks.onMutation({ save: true, uiOnly: true });
                 return;
             }
@@ -699,7 +711,7 @@ function openSettingsModal() {
 
     const initialMainPanelFont = ['follow', 'system', 'sans', 'serif'].includes(settings.mainPanelFont)
         ? settings.mainPanelFont
-        : 'follow';
+        : 'system';
     const fontButtonsHtml = [
         { id: 'follow', label: '跟随' },
         { id: 'system', label: '系统' },
@@ -990,6 +1002,10 @@ function openSettingsModal() {
                         <strong>启用条目分组</strong>
                     </label>
                     <div class="wbo-subtle-tip">关闭后隐藏所有入口，保留分组记录。</div>
+                    <label class="wbo-check-line wbo-switch-line" data-entry-main-panel-option hidden>
+                        <input type="checkbox" class="wbo-switch-input" data-setting="showEntryGroupsInMainPanel">
+                        <span>在主面板展示条目分组标题栏</span>
+                    </label>
                     <div data-entry-native-options hidden>
                         <label class="wbo-check-line wbo-switch-line">
                             <input type="checkbox" class="wbo-switch-input" data-entry-native-button>

@@ -82,6 +82,7 @@ let _onWboRenamed = null;
 let _onWboDeleted = null;
 let _onWboEntriesUpdated = null;
 let _onWegOpenPanel = null;
+let _onMainPanelGroupsSettingChanged = null;
 
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
@@ -419,6 +420,13 @@ export async function startEntryGrouping(styleVersion, { onRevealNativeEditor } 
             window.addEventListener('weg:open-panel', _onWegOpenPanel);
         }
 
+        if (!_onMainPanelGroupsSettingChanged) {
+            _onMainPanelGroupsSettingChanged = () => {
+                for (const update of previewUpdates.values()) update();
+            };
+            window.addEventListener('wbo:main-panel-groups-setting-changed', _onMainPanelGroupsSettingChanged);
+        }
+
         if (!_onWboEntriesUpdated) {
             _onWboEntriesUpdated = (ev) => {
                 const worldName = String(ev?.detail?.worldName ?? '').trim();
@@ -569,6 +577,10 @@ export function stopEntryGrouping() {
             window.removeEventListener('weg:open-panel', _onWegOpenPanel);
             _onWegOpenPanel = null;
         }
+        if (_onMainPanelGroupsSettingChanged) {
+            window.removeEventListener('wbo:main-panel-groups-setting-changed', _onMainPanelGroupsSettingChanged);
+            _onMainPanelGroupsSettingChanged = null;
+        }
     }
 
     const ctx = getHostContext();
@@ -652,16 +664,29 @@ export function bindPreviewGroups(host, book) {
             if (!visible.has(key)) visible.set(key, []);
             visible.get(key).push(row);
         }
-        const grouped = config?.groups?.some(group => visible.has(group.id));
+        const showInMainPanel = getHostContext()?.extensionSettings?.worldbook_organizer?.showEntryGroupsInMainPanel !== false;
         const searching = Boolean(search?.value.trim());
+        const grouped = showInMainPanel && !searching && Boolean(config?.groups?.some(group => visible.has(group.id)));
         const used = new Set();
+        if (!grouped) {
+            for (const row of rows) {
+                row.style.removeProperty('order');
+                row.style.removeProperty('display');
+            }
+            for (const [id, head] of headers) {
+                head.remove();
+                headers.delete(id);
+            }
+            observer.observe(list, { childList: true, attributes: true, attributeFilter: ['hidden'], subtree: true });
+            return;
+        }
         let order = 0;
         for (const [id, group] of [...groups, [null, { name: '未分组' }]]) {
             const members = visible.get(id);
             if (!members) continue;
             const count = members.reduce((n, row) => n + Number(!row.hidden), 0);
-            const collapsed = grouped && (searching ? searchFolds.has(id) : folded.get(id) ?? Boolean(group.collapsed));
-            if (grouped && count) {
+            const collapsed = folded.get(id) ?? Boolean(group.collapsed);
+            if (count) {
                 used.add(id);
                 let head = headers.get(id);
                 if (!head) {
@@ -671,8 +696,7 @@ export function bindPreviewGroups(host, book) {
                     head.dataset.wegPreviewGroup = id ?? '__ungrouped__';
                     head.addEventListener('click', () => {
                         const close = head.getAttribute('aria-expanded') === 'true';
-                        if (search?.value.trim()) close ? searchFolds.add(id) : searchFolds.delete(id);
-                        else folded.set(id, close);
+                        folded.set(id, close);
                         sync();
                     });
                     list.append(head);
@@ -687,7 +711,7 @@ export function bindPreviewGroups(host, book) {
                 }
             }
             for (const row of members) {
-                row.style.order = grouped ? String(order) : '';
+                row.style.order = String(order);
                 row.style.display = collapsed ? 'none' : '';
             }
             order++;
@@ -758,6 +782,8 @@ export function bindPreviewGroups(host, book) {
             if (database && !waiting) { applyMarkers(rows); sync(); }
         } else void refresh(true);
     }
+    const onSearchInput = () => sync();
+    search?.addEventListener?.('input', onSearchInput);
     for (const type of events) host.addEventListener(type, guard, true);
     previewUpdates.set(book, update);
     void refresh();
@@ -767,6 +793,7 @@ export function bindPreviewGroups(host, book) {
             disposed = true;
             ++generation;
             observer.disconnect();
+            search?.removeEventListener?.('input', onSearchInput);
             if (previewUpdates.get(book) === update) previewUpdates.delete(book);
             for (const type of events) host.removeEventListener(type, guard, true);
             for (const head of headers.values()) head.remove();

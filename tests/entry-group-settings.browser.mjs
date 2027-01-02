@@ -15,7 +15,7 @@ const { resetAndBoot, waitForCondition } = await load('assert-helpers.mjs');
 
 const expectedSections = [
     { title: '外观', ids: ['weg-set-palette', 'weg-set-colormode'] },
-    { title: '原生编辑器', ids: ['weg-set-native-btn', 'weg-set-native-theme', 'weg-set-close-locate'] },
+    { title: '原生编辑器', ids: ['weg-set-native-btn', 'weg-set-native-theme', 'weg-set-native-host-skin', 'weg-set-close-locate'] },
     { title: '聊天联动', ids: ['weg-set-auto-chat-switch', 'weg-set-scene-auto'] },
     { title: '重置与清理', ids: ['weg-set-clear-book', 'weg-dissolve-all-books'] },
 ];
@@ -80,7 +80,7 @@ for (const device of ['desktop', 'mobile']) {
             assert.equal(before.nativeLabel, '使用条目分组');
             assert.deepEqual(before.values, {
                 'weg-set-palette': 'warm', 'weg-set-colormode': 'light',
-                'weg-set-native-btn': 'false', 'weg-set-native-theme': 'true', 'weg-set-close-locate': 'false',
+                'weg-set-native-btn': 'false', 'weg-set-native-theme': 'true', 'weg-set-native-host-skin': 'false', 'weg-set-close-locate': 'false',
                 'weg-set-auto-chat-switch': 'true', 'weg-set-scene-auto': 'false',
                 'weg-set-clear-book': 'false', 'weg-dissolve-all-books': 'false',
             });

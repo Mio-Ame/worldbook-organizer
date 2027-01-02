@@ -1085,6 +1085,32 @@
     border-radius: 999px;
 }
 
+/* R24-5 & R24-32: Three-axis native group bar shell/shape/hostHeaderSkin */
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="classic"] .weg-native-group-heading,
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="classic"] .weg-native-sticky-group {
+    border-radius: 8px;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="classic"] .weg-native-group-heading {
+    box-shadow: none;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="new"][data-weg-native-shape="square"] .weg-native-group-heading,
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="new"][data-weg-native-shape="square"] .weg-native-sticky-group {
+    border-radius: 8px;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="new"][data-weg-native-host-skin="on"] .weg-native-group-heading {
+    background-color: var(--weg-host-head-bg, transparent);
+    border-color: var(--weg-host-head-border, color-mix(in srgb, currentColor 14%, transparent));
+    color: var(--weg-host-head-color, inherit);
+}
+
+#world_popup_entries_list.weg-native-sorted-groups[data-weg-native-shell="new"][data-weg-native-host-skin="on"] .weg-native-sticky-group {
+    border-color: var(--weg-host-head-border, color-mix(in srgb, currentColor 14%, transparent));
+    color: var(--weg-host-head-color, inherit);
+}
+
 #world_popup_entries_list.weg-native-sorted-groups :is(
     .weg-native-group-heading, .weg-native-sticky-group, .weg-native-group-disclosure,
     .weg-native-group-drag, .weg-native-db-readonly-badge
