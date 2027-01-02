@@ -39,15 +39,32 @@ export function syncIconClass(node, classes) {
     // Host converters copy the original classes onto their <svg> (plus their own); skipping already
     // correct glyphs keeps frequent syncs (pill rails, stars) from rebuilding the icon every time.
     if (node.classList && classes.split(/\s+/).every((name) => node.classList.contains(name))) return;
-    const icon = node.ownerDocument.createElement('i');
+    const doc = node.ownerDocument || globalThis.document;
+    if (!doc) return;
+    const icon = doc.createElement('i');
     icon.className = classes;
     icon.setAttribute('aria-hidden', 'true');
     node.replaceWith(icon);
 }
 
-/** Flip a chevron node to `direction`, surviving host Font Awesome -> SVG conversion. */
+/** Flip a chevron node (or button containing one) to `direction`, surviving host Font Awesome -> SVG conversion. */
 export function syncChevronIcon(node, direction, className = 'wbo-chevron') {
     if (!node) return;
     const dir = CHEVRON_DIRECTIONS.has(direction) ? direction : 'down';
-    syncIconClass(node, `fa-solid fa-chevron-${dir}${className ? ` ${className}` : ''}`);
+    const classes = `fa-solid fa-chevron-${dir}${className ? ` ${className}` : ''}`;
+    if (node.tagName === 'BUTTON') {
+        const inner = node.querySelector('i, svg');
+        if (inner) {
+            syncIconClass(inner, classes);
+            return;
+        }
+        const doc = node.ownerDocument || globalThis.document;
+        if (!doc) return;
+        const icon = doc.createElement('i');
+        icon.className = classes;
+        icon.setAttribute('aria-hidden', 'true');
+        node.prepend(icon);
+        return;
+    }
+    syncIconClass(node, classes);
 }

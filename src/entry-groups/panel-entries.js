@@ -5,7 +5,7 @@ import { wboIcon } from '../icons.js';
 /** Entry list, navigation, toggle presets and inline editors. */
 import { isDesktopAutoFocusAllowed, showUndoBanner, UNDO_SVG } from '../panel-window.js';
 const REDO_SVG = '<svg class="wbo-undo-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>';
-import { syncGroupChevronIcon } from '../group-chevron-icon.js';
+import { syncChevronIcon, syncGroupChevronIcon } from '../group-chevron-icon.js';
 import { createChunkedDomSync } from '../chunked-dom-sync.js';
 import { createModalFoldQueue, createDeferredGroupFoldStore, createListAnchor, createEntryGroupFoldRenderer } from '../worldbook-picker-list.js';
 import { scrollContentToItem } from '../content-scroll.js';
@@ -151,7 +151,7 @@ export function createEntryView(panel, {
         button.setAttribute('aria-expanded', String(expanded));
         button.setAttribute('aria-label', expanded ? '收起分组导航' : '展开所有分组');
         button.title = expanded ? '收起分组导航' : '展开所有分组';
-        syncGroupChevronIcon(button, expanded);
+        syncChevronIcon(button, expanded ? 'up' : 'down', '');
     }
     function renderGroupNavigation(sections) {
         panel.navigationSections = sections;
@@ -1308,10 +1308,34 @@ export function createEntryView(panel, {
         }
     }
 
+    function formatAdvancedSummaryMeta(data) {
+        if (!data) return '';
+        const modeMap = {
+            [ENTRY_ACTIVATION_MODES.CONSTANT]: '常驻',
+            [ENTRY_ACTIVATION_MODES.SELECTIVE]: '关键词',
+            [ENTRY_ACTIVATION_MODES.VECTORIZED]: '向量',
+        };
+        const posMap = {
+            [WORLD_INFO_POSITION.BEFORE]: '角色定义前',
+            [WORLD_INFO_POSITION.AFTER]: '角色定义后',
+            [WORLD_INFO_POSITION.AN_TOP]: '作者注释前',
+            [WORLD_INFO_POSITION.AN_BOTTOM]: '作者注释后',
+            [WORLD_INFO_POSITION.AT_DEPTH]: `@D${data.depth ?? 4}`,
+            [WORLD_INFO_POSITION.EM_TOP]: '示范对话前',
+            [WORLD_INFO_POSITION.EM_BOTTOM]: '示范对话后',
+            [WORLD_INFO_POSITION.OUTLET]: '输出槽',
+        };
+        const modeText = modeMap[data.mode] || '关键词';
+        const posText = posMap[data.position] || '角色定义前';
+        const orderVal = Number.isFinite(Number(data.order)) ? `#${Math.round(Number(data.order))}` : '';
+        return [modeText, posText, orderVal].filter(Boolean).join(' · ');
+    }
+
     function updateAccordionPanelChrome(panelEl, state) {
         if (!(panelEl instanceof HTMLElement) || !state) return;
 
         const statusEl = panelEl.querySelector('[data-weg-acc-field="status"]');
+        const advMetaEl = panelEl.querySelector('[data-weg-acc-field="advanced-meta"]');
         const saveBtn = panelEl.querySelector('[data-weg-acc-action="save"]');
         const collapseBtn = panelEl.querySelector('[data-weg-acc-action="collapse"]');
         const locateBtn = panelEl.querySelector('[data-weg-acc-action="locate"]');
@@ -1320,6 +1344,10 @@ export function createEntryView(panel, {
         const reloadLatestBtn = panelEl.querySelector('[data-weg-acc-action="reload-latest"]');
         const undoBtn = panelEl.querySelector('[data-weg-acc-action="undo"]');
         const redoBtn = panelEl.querySelector('[data-weg-acc-action="redo"]');
+
+        if (advMetaEl instanceof HTMLElement) {
+            advMetaEl.textContent = formatAdvancedSummaryMeta(state.draft || state.initialSnapshot);
+        }
 
         if (undoBtn instanceof HTMLButtonElement) {
             undoBtn.disabled = !state.history?.canUndo?.() || Boolean(state.saving);
@@ -1340,9 +1368,9 @@ export function createEntryView(panel, {
             }
         }
 
+        let statusText = '';
         if (statusEl instanceof HTMLElement) {
             statusEl.classList.toggle('is-dirty', Boolean(state.dirty || state.externalDeleted));
-            let statusText = '';
             if (state.saving) {
                 statusText = '正在保存…';
             } else if (state.error) {
@@ -1366,6 +1394,7 @@ export function createEntryView(panel, {
         }
         if (actionsEl instanceof HTMLElement) {
             actionsEl.classList.toggle('is-dirty', Boolean(state.dirty || isSaving));
+            actionsEl.hidden = !(Boolean(statusText) || Boolean(state.dirty || isSaving));
         }
         if (collapseBtn instanceof HTMLButtonElement) collapseBtn.disabled = isSaving;
         if (locateBtn instanceof HTMLButtonElement) locateBtn.disabled = isSaving || Boolean(state.loading) || isExtDeleted;
@@ -1470,7 +1499,11 @@ export function createEntryView(panel, {
             </div>
 
             <details class="weg-acc-advanced" ${state.advancedOpen ? 'open' : ''}>
-                <summary>触发与插入设置</summary>
+                <summary class="weg-acc-advanced-summary">
+                    <span class="weg-acc-advanced-title">触发与插入设置</span>
+                    <span class="weg-acc-advanced-meta" data-weg-acc-field="advanced-meta">${esc(formatAdvancedSummaryMeta(entry))}</span>
+                    <i class="fa-solid fa-chevron-down weg-details-chev" aria-hidden="true"></i>
+                </summary>
                 <div class="weg-acc-advanced-fields">
             <div class="weg-acc-meta-grid${isAtDepth ? '' : ' is-no-depth'}">
                 <div class="weg-acc-field weg-acc-mode-field">
@@ -1537,6 +1570,7 @@ export function createEntryView(panel, {
                         <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="copy-content" data-weg-copy-content title="复制完整条目正文">${wboIcon('copy', 12)}<span>复制正文</span></button>
                         <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="toggle-find" aria-pressed="false" title="在正文中查找关键词">${wboIcon('search', 12)}<span>查找</span></button>
                         <button type="button" class="weg-editor-tool-btn${isMono ? ' is-active' : ''}" data-weg-acc-action="toggle-monospace" aria-pressed="${isMono}" title="切换等宽代码字体 / 常规字体">${wboIcon('code', 12)}<span>等宽</span></button>
+                        <button type="button" class="weg-editor-tool-btn" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">${wboIcon('external-link', 12)} 原生定位</button>
                         <div class="weg-size-seg" role="group" aria-label="编辑框高度">
                             ${Object.entries({ S: '紧凑高度', M: '标准高度', L: '加高视图' }).map(([size, title]) =>
                                 `<button type="button" class="weg-size-seg-btn${heightSize === size ? ' is-active' : ''}" data-weg-acc-height="${size}" aria-pressed="${heightSize === size}" title="${title}">${size}</button>`).join('')}
@@ -1567,10 +1601,9 @@ export function createEntryView(panel, {
                 ></textarea>
             </div>
 
-            <div class="weg-acc-actions">
-                <span class="weg-acc-status" data-weg-acc-field="status"></span>
+            <div class="weg-acc-actions" hidden>
+                <span class="weg-acc-status" data-weg-acc-field="status" hidden></span>
                 <div class="weg-acc-action-btns">
-                    <button type="button" class="weg-btn weg-btn-subtle" data-weg-acc-action="locate" title="在酒馆原生编辑器中定位此条目">${wboIcon('external-link', 12)} 原生定位</button>
                     <button type="button" class="weg-btn weg-btn-primary" data-weg-acc-action="save" hidden>保存</button>
                 </div>
             </div>

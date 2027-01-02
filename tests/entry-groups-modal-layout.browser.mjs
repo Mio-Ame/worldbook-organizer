@@ -289,12 +289,22 @@ test('entry grouping modal keeps header controls reachable and sticky groups ful
 
             await cdp.clickSelector('[data-weg-entry-row="0"]');
             await waitForCondition(cdp, () => Boolean(document.querySelector('[data-weg-acc-field="comment"]')));
+            const inlineUi = await cdp.evalFn(() => ({
+                advChev: Boolean(document.querySelector('.weg-acc-advanced > summary > .weg-details-chev')),
+                locateInTools: Boolean(document.querySelector('.weg-acc-editor-tools [data-weg-acc-action="locate"].weg-editor-tool-btn')),
+                actionsHiddenClean: Boolean(document.querySelector('.weg-acc-actions')?.hidden),
+                redoTransform: getComputedStyle(document.querySelector('[data-weg-acc-action="redo"] .wbo-undo-svg')).transform,
+            }));
+            assert.deepEqual(inlineUi, { advChev: true, locateInTools: true, actionsHiddenClean: true, redoTransform: 'none' },
+                `${viewport.name}: R23-38/39 inline editor toolbar, card chevron & clean hidden actions bar`);
             await cdp.evalFn(() => {
                 const input = document.querySelector('[data-weg-acc-field="comment"]');
                 input.value = `${input.value} · 草稿保护回归`;
                 input.dispatchEvent(new Event('input', { bubbles: true }));
             });
             await waitForCondition(cdp, () => document.querySelector('[data-weg-acc-field="status"].is-dirty'));
+            assert.equal(await cdp.evalFn(() => document.querySelector('.weg-acc-actions')?.hidden), false,
+                `${viewport.name}: R23-39 dirty inline draft reveals .weg-acc-actions`);
             await cdp.clickSelector('#weg-btn-close', { scroll: false });
             assert.equal(await cdp.evalFn(() => Boolean(document.querySelector('#weg-discard-stay-btn'))), true,
                 `${viewport.name}: close with an inline draft must request a decision`);

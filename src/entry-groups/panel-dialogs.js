@@ -972,7 +972,7 @@ export function createPanelDialogs(panel, {
             const proposalCount = bulk ? [...bulk.plans.values()].reduce((count, items) => count + items.length, 0) : proposals.length;
             const resultsHeader = scanReady ? `<section class="weg-detect-results">
             <p role="status" class="weg-detect-status">已处理 ${bulk.done} / ${bulk.total} 本 · 有分组建议 ${bulk.plans.size} 本（${proposalCount} 组） · 已读取但无建议 ${readCount - bulk.plans.size} 本 · ${bulk.failed.length} 本读取失败</p>
-            ${bulk.failed.length ? `<details class="weg-detect-status"><summary>查看读取失败的世界书</summary><ul>${bulk.failed.map((name) => `<li>${esc(name)}</li>`).join('')}</ul></details>` : ''}
+            ${bulk.failed.length ? `<details class="weg-detect-status"><summary class="weg-details-summary"><span>查看读取失败的世界书</span><i class="fa-solid fa-chevron-down weg-details-chev" aria-hidden="true"></i></summary><ul>${bulk.failed.map((name) => `<li>${esc(name)}</li>`).join('')}</ul></details>` : ''}
             ${bulk.plans.size ? `<label class="weg-detect-book-result">
                 <span>查看哪本书的分组建议${bulk.plans.size > 1 ? `（共 ${bulk.plans.size} 本，点击切换）` : ''}</span>
                 <select id="weg-detect-preview-book" class="weg-select">${[...bulk.plans].map(([world, items]) =>
@@ -991,7 +991,7 @@ export function createPanelDialogs(panel, {
                     <button type="button" class="weg-icon-btn" data-weg-sub-close="1" aria-label="返回"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="weg-submodal-body">
-                    ${scanReady ? '<details class="weg-detect-options"><summary>调整扫描设置</summary>' : ''}
+                    ${scanReady ? '<details class="weg-detect-options"><summary class="weg-details-summary"><span>调整扫描设置</span><i class="fa-solid fa-chevron-down weg-details-chev" aria-hidden="true"></i></summary>' : ''}
                     <div class="weg-detect-controls">
                         <div class="weg-detect-strategy-field">
                             <div class="weg-detect-strategy-caption"><label for="weg-detect-strategy">识别方案</label><span aria-hidden="true">·</span><small id="weg-detect-strategy-hint">点击切换</small></div>
