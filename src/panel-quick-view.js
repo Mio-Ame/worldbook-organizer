@@ -500,8 +500,9 @@ function ensureHeaderBar(position = 'topbar') {
         btn.tabIndex = 0;
         btn.setAttribute('role', 'button');
         btn.title = '角色书已隐藏，点击显示（右键或长按可自定义排除分组）';
-        bindCharacterShortcut(btn, false);
     }
+    // The host can clone/rebuild the toolbar, preserving the id but not listeners.
+    bindCharacterShortcut(btn, false);
 
     const inTopbar = targetHost.classList?.contains('wbo-topbar-char-slot');
     btn.dataset.wboCharSlot = inTopbar ? 'topbar' : 'editor';

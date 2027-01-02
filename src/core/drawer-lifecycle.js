@@ -37,7 +37,12 @@ function createHub(doc) {
     const start = () => {
         const MO = doc.defaultView?.MutationObserver ?? globalThis.MutationObserver;
         if (typeof MO === 'function') {
-            nodeObserver = new MO(schedule);
+            nodeObserver = new MO(() => {
+                // Close owned overlays before the next paint. Reactivation and
+                // structural replacement still use the coalesced frame refresh.
+                if (active && !isActive(drawer)) notify(false);
+                schedule();
+            });
             // Observe only direct child lists along the drawer's ancestor path.
             const bindTree = () => {
                 treeObserver.disconnect();

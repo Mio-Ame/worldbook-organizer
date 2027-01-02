@@ -42,7 +42,10 @@ test('drawer lifecycle shares observations, recovers replacement and last unsubs
     const b=onWorldInfoDrawerActiveChange(v=>second.push(v),doc);
     assert.equal(all.length,2);
     assert.deepEqual(first,[true]); assert.deepEqual(second,[true]);
-    d.closed=true; all[0].cb([]); flush();
+    d.closed=true; all[0].cb([]);
+    assert.deepEqual(first,[true,false],'close is notified before the next frame');
+    assert.deepEqual(second,first);
+    flush();
     assert.deepEqual(first,[true,false]);
     d.closed=false; all[0].cb([]); flush();
     const previous=d; previous.isConnected=false; d=create(false);

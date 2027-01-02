@@ -158,6 +158,7 @@ for (const business of [false, true]) for (const capture of [false, true]) {
         }), [0, 0, 0, false]);
         if (!capture) {
             await page.locator('#wbo-manager-overlay [data-action="open-settings-modal"]').click();
+            await page.locator('[data-settings-tab="advanced"]').click();
             await page.locator('#wbo-modal-diag-btn').click();
             const download = page.locator('[data-diag="dev"]');
             await download.waitFor();
@@ -181,10 +182,14 @@ test('W1-C stalled import never blocks host actions, guard disposal or drag and 
         await route.fallback();
     });
     await page.evaluate(() => {
+        const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+        settings.diagnosticMode = true;
         window.first = proxy.setDiagnosticCaptureEnabled(true);
         window.focusSamples = {};
         proxy.schedulePickerOpenFocus('stale', new AbortController().signal, focusSamples, () => true);
+        settings.diagnosticMode = false;
         proxy.setDiagnosticCaptureEnabled(false);
+        settings.diagnosticMode = true;
         window.second = proxy.setDiagnosticCaptureEnabled(true);
     });
     try {
@@ -222,8 +227,11 @@ test('W1-C stalled import never blocks host actions, guard disposal or drag and 
         const picker = new AbortController();
         proxy.schedulePickerOpenFocus('old', picker.signal, focusSamples, () => true);
         const armed = resources.timers.size;
+        const settings = SillyTavern.getContext().extensionSettings.worldbook_organizer;
+        settings.diagnosticMode = false;
         proxy.setDiagnosticCaptureEnabled(false);
         const cancelled = resources.timers.size;
+        settings.diagnosticMode = true;
         await proxy.setDiagnosticCaptureEnabled(true);
         proxy.schedulePickerOpenFocus('fresh', picker.signal, focusSamples, () => true);
         return [armed, cancelled, !!WorldInfo._wboDrawerWatcher];

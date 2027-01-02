@@ -102,11 +102,13 @@ test('C1 browser E2E: 20/200/4466 benchmarks, zero <option> trimming, cross-grou
                 await frame();
                 const ms = +(performance.now() - t0).toFixed(2);
                 const dd = document.querySelector('.select2-dropdown');
-                const rows = dd ? dd.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)').length : -1;
+                const resultRows = [...(dd?.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)') || [])];
+                const rows = dd ? resultRows.length : -1;
+                const visibleRows = resultRows.filter(row => row.getClientRects().length > 0).length;
                 const bars = dd ? dd.querySelectorAll('.wbo-dd-filter-bar').length : -1;
                 $(editorSel).select2('close');
                 await frame();
-                return { ms, rows, bars };
+                return { ms, rows, visibleRows, bars };
             };
 
             const inlineGlobal = await measureGlobalOpen();
@@ -153,7 +155,9 @@ test('C1 browser E2E: 20/200/4466 benchmarks, zero <option> trimming, cross-grou
         const expectedRows = Object.values(assignments).filter(gid => gid === 'grp_2').length;
         assert.equal(metrics.extGlobal.rows, expectedRows);
         assert.equal(metrics.extEditor.rows, expectedRows + 1);
-        assert.equal(metrics.inlineSingleEditor.rows, metrics.extEditor.rows);
+        // Inline retains the all-library DOM for cross-group query; its active
+        // pill must nevertheless expose exactly the requested group's books.
+        assert.equal(metrics.inlineSingleEditor.visibleRows, metrics.extEditor.visibleRows, JSON.stringify(metrics));
         assert.equal(metrics.globalOptionCount, count, `tier ${count}: zero <option> trimming on #world_info`);
         assert.equal(metrics.editorOptionCount, count + 1, `tier ${count}: zero <option> trimming on #world_editor_select`);
         assert.equal(metrics.extGlobal.bars, 0, 'external mode mounts 0 .wbo-global-dd-bar inside Select2');
@@ -260,16 +264,37 @@ test('C1 browser E2E: 20/200/4466 benchmarks, zero <option> trimming, cross-grou
         $(globalSel).select2('close');
         await frame();
 
-        // Desktop editor cross-group search while externalEditorGroupId === 'grp_2'
-        $(editorSel).select2('open');
+        // Desktop editor cross-group search while externalEditorGroupId === 'grp_2'.
+        // The retained lightweight host fixture predates Select2's trigger(query)
+        // API; forward it to the fixture's original renderer when absent.
+        const editorInstance = $(editorSel).data('select2');
+        const needsQueryAdapter = typeof editorInstance.trigger !== 'function';
+        const nativeAdd = EventTarget.prototype.addEventListener;
+        let mockSearchListener;
+        if (needsQueryAdapter) EventTarget.prototype.addEventListener = function(type, fn, opts) {
+            if (type === 'input' && this.matches?.('.select2-search__field') && !(opts === true || opts?.capture) && !mockSearchListener) mockSearchListener = fn;
+            return nativeAdd.call(this, type, fn, opts);
+        };
+        try { $(editorSel).select2('open'); }
+        finally { EventTarget.prototype.addEventListener = nativeAdd; }
         await frame();
         dd = document.querySelector('.select2-dropdown');
         const edField = dd.querySelector('.select2-search__field');
+        if (needsQueryAdapter) {
+            if (!mockSearchListener) throw new Error('Mock Select2 query renderer not found');
+            editorInstance.trigger = (type, params) => {
+                if (type !== 'query') return;
+                edField.value = params.term;
+                mockSearchListener.call(edField, new Event('input'));
+            };
+        }
         edField.value = grp7Book.slice(-4);
         edField.dispatchEvent(new Event('input', { bubbles: true }));
-        await frame();
+        // R21 IME commits settled text after the shared 80ms debounce.
+        for (let i = 0; i < 60 && ![...dd.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)')].some(li => li.dataset.s2Text === grp7Book); i++) await frame();
         const searchHitEditor = [...dd.querySelectorAll('li.select2-results__option:not(.select2-results__option--group)')]
             .some((li) => li.dataset.s2Text === grp7Book);
+        if (needsQueryAdapter) delete editorInstance.trigger;
         $(editorSel).select2('close');
         await frame();
 
@@ -383,8 +408,8 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
             wiClientW: wi.clientWidth,
             globalAriaHaspopup: gTrig.getAttribute('aria-haspopup'),
             editorAriaHaspopup: eTrig.getAttribute('aria-haspopup'),
-            hasHostClasses: gTrig.classList.contains('menu_button') && gTrig.classList.contains('menu_button_icon')
-                && eTrig.matches('div.menu_button.wbo-native-toolbar-btn[role="button"][tabindex="0"]'),
+            capsuleControls: gTrig.matches('button.is-capsule') && eTrig.matches('button.is-capsule[data-wbo-ext-placement="editor"]')
+                && !eTrig.classList.contains('menu_button'),
             nativeSize: (() => {
                 const peer = document.getElementById('world_import_button');
                 const size = peer.getBoundingClientRect();
@@ -411,17 +436,16 @@ test('C1 mobile 360px narrow viewport layout & 4,466-book mobile picker external
     assert.ok(mobileRes.wiScrollW <= mobileRes.wiClientW + 1, `360px #WorldInfo zero overflow (${mobileRes.wiScrollW}/${mobileRes.wiClientW})`);
     assert.equal(mobileRes.globalAriaHaspopup, 'dialog');
     assert.equal(mobileRes.editorAriaHaspopup, 'dialog');
-    assert.equal(mobileRes.hasHostClasses, true, 'global icon and editor native toolbar use their respective host classes');
+    assert.equal(mobileRes.capsuleControls, true, 'R24-28: independent native-semantic capsule buttons');
     assert.equal(mobileRes.hasSvgIcon, true, 'external triggers render adaptive filled/outline inline SVG icon');
     assert.equal(mobileRes.hasCornerDot, false, 'external triggers render zero corner dots');
     assert.equal(mobileRes.hasLegacyLabel, false, 'external triggers no longer render legacy .wbo-ext-group-label');
     assert.equal(mobileRes.editorFiltered, true, 'editor trigger marks .is-filtered for non-all group');
     assert.match(mobileRes.editorAriaLabel, /测试长名分组_2_后缀/, 'editor aria-label keeps full active group name');
-    // WHY: D1 takes its box from the host toolbar, whose native height can be below 36px.
-    assert.ok(mobileRes.nativeSize.radiusMatches);
-    for (const dim of ['width', 'height']) {
-        assert.ok(mobileRes.nativeSize[dim] > 0 && Math.abs(mobileRes.eRect[dim] - mobileRes.nativeSize[dim]) <= 2);
-    }
+    // R24-28 deliberately replaces the host-square control with a capsule.
+    assert.equal(Math.round(mobileRes.eRect.height), 26);
+    assert.ok(mobileRes.eRect.width >= 26 && mobileRes.eRect.width <= 96);
+    assert.ok(mobileRes.mRect.width >= 115, JSON.stringify(mobileRes));
     assert.ok(Math.abs(mobileRes.eRect.top - mobileRes.mRect.top) <= 6, 'external trigger and mobile editor trigger stay on the same single line');
     assert.ok(mobileRes.mRect.right <= mobileRes.eRect.left + 1.5, 'external trigger does not overlap mobile editor trigger');
     assert.ok(mobileRes.eRect.right <= mobileRes.wiRight + 1, 'editor trigger stays unclipped inside 360px drawer');
@@ -542,7 +566,8 @@ test('R14 title placement, clone and fallback lifecycle, editor adjacency and me
                 title: g.parentNode === title && !multi.classList.contains('wbo-has-ext-group')
                     && !global.classList.contains('wbo-ext-paired-select'),
                 clone: !!clone.querySelector('.wbo-ext-group-trigger:not([id])') && document.querySelectorAll('#wbo-ext-global-group-trigger').length === 1,
-                adjacent: ed.nextElementSibling === mobile && e.nextElementSibling === q('#world_import_button') && !original.isConnected,
+                adjacent: ed.nextElementSibling === mobile && e.parentElement === q('#world_import_button').parentElement
+                    && e.nextElementSibling === q('#world_import_button') && original.isConnected,
                 overflow: Math.max(row.scrollWidth - row.clientWidth, multi.scrollWidth - multi.clientWidth,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth),
                 line: Math.abs(rect(e).top - rect(mobile).top), gap: rect(e).left - rect(mobile).right };
@@ -558,7 +583,7 @@ test('R14 title placement, clone and fallback lifecycle, editor adjacency and me
             imp.remove();
             await sync('external');
             geometry.fallback = q('#wbo-ext-global-group-trigger').nextElementSibling === global
-                && ed.nextElementSibling === mobile && e.isConnected && !q('#wbo-hdr-show-char');
+                && ed.nextElementSibling === mobile && e.isConnected && !!q('#wbo-hdr-show-char');
             row.insertBefore(imp, next);
             clone.remove();
             geometry.clean = [];
@@ -574,8 +599,8 @@ test('R14 title placement, clone and fallback lifecycle, editor adjacency and me
         assert.equal(result.width, width);
         assert.deepEqual(result.selected, [0, 1, 6, 0]);
         assert.ok(result.title && result.clone && result.adjacent && result.label && result.fallback);
-        assert.ok(result.newWidth >= result.oldWidth - 1 && result.oldWidth > 0 && result.line <= 6 && result.gap >= -1,
-            `viewport ${width}: newWidth (${result.newWidth}) must not shrink below oldWidth (${result.oldWidth})`);
+        assert.ok(result.newWidth >= Math.min(120, result.inlineWidth) && result.line <= 6 && result.gap >= -1,
+            `viewport ${width}: editor remains readable (${result.newWidth}px) alongside independent capsule and character control: ${JSON.stringify(result)}`);
         assert.ok(result.overflow <= 1 && result.drift.every(d => Math.abs(d) < 1));
         assert.deepEqual(result.clean, [true, true, true]);
     }
@@ -606,13 +631,16 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
         const global = () => q('#wbo-ext-global-group-trigger');
         const menu = () => q('.wbo-ext-group-popover');
         const quick = () => q('#wbo-quick-exclude-backdrop');
-        const press = type => editor().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', button: 0 }));
+        const charButton = () => q('#wbo-hdr-show-char');
+        const press = type => (charButton() || editor()).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', button: 0 }));
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        const context = () => editor().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        const context = () => (charButton() || editor()).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
         const result = {};
         context();
+        for (let i = 0; i < 100 && !quick(); i++) await wait(20);
         result.context = !!quick() && !menu();
+        if (!quick()) throw new Error('Standalone character shortcut failed to open lazy quick hub');
         quick().click();
         await wait(80);
         for (const event of ['pointerup', 'pointercancel', 'scroll']) {
@@ -627,7 +655,7 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
         const long = quick();
         press('pointerup');
         context();
-        editor().click();
+        charButton().click();
         result.long = !!long && quick() === long && !menu();
         quick().click();
         await wait(80);
@@ -644,6 +672,7 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
         visualViewport.dispatchEvent(new Event('resize'));
         result.composing = search.isConnected && document.activeElement === search && !!q('[data-wbo-ext-gid="grp_1"]');
         search.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        for (let i = 0; i < 60 && q('[data-wbo-ext-gid="grp_1"]'); i++) await wait(20);
         result.filtered = document.activeElement === search && !q('[data-wbo-ext-gid="grp_1"]') && !!q('[data-wbo-ext-gid="grp_2"]');
         escape();
         const all = () => Number(q('[data-wbo-ext-gid="__all__"] .wbo-ext-group-opt-count').textContent);
@@ -684,15 +713,20 @@ test('R14 gestures, IME search, scoped character preview and drawer replacement'
         settings.editorHiddenGroupsFollowGlobal = false;
         sync();
         result.snapshot = settings.editorHiddenGroupIds.slice();
-        const old = editor();
+        const old = editor(), oldChar = charButton();
         press('pointerdown');
         const row = old.parentElement;
         const rebuilt = row.cloneNode(true);
         rebuilt.querySelector('.wbo-ext-group-trigger').remove();
         row.replaceWith(rebuilt);
+        // R24 separates the character shortcut from the editor capsule;
+        // exercise replacement of both owners, including a cloned id.
+        if (oldChar.isConnected) oldChar.replaceWith(oldChar.cloneNode(true));
         sync();
         await wait(460);
-        result.rebuilt = !quick() && !old.isConnected && editor() !== old && editor().nextElementSibling === q('#world_import_button');
+        result.rebuilt = !quick() && !old.isConnected && !oldChar.isConnected && editor() !== old
+            && editor().nextElementSibling === q('#world_import_button');
+        settings.nativeCharTogglePosition = 'hidden';
         settings.showNativeCharToggleBtn = false;
         sync();
         context();
@@ -788,8 +822,8 @@ test('R15 D1 browser verification: split quick actions, native toolbar alignment
             };
         }, width);
         assert.equal(res.isSplit, true);
-        assert.equal(res.edTag, 'DIV');
-        assert.ok(res.edHeightDiff <= 2, `viewport ${width}: editor trigger height aligned with native button`);
+        assert.equal(res.edTag, 'BUTTON');
+        assert.equal(Math.round(await cdp.evalFn(() => document.querySelector('#wbo-ext-editor-group-trigger').getBoundingClientRect().height)), 26, `viewport ${width}: editor capsule height`);
         assert.ok(res.hasSectionTitle && res.hasCharSwitch && !res.hasAmbiguousShow);
         assert.equal(res.beforeChecked, 'true');
         assert.equal(res.afterChecked, 'false');

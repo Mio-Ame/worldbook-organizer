@@ -212,8 +212,13 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
         };
     });
     assert.equal(secondaryStyle.native.every(button => button.marked), true);
-    assert.equal(secondaryStyle.native.every(button => button.background === secondaryStyle.photo.background
-        && button.border === secondaryStyle.photo.border && button.color === secondaryStyle.photo.color), true, JSON.stringify(secondaryStyle));
+    // R17 host material contract: preserve host-owned colors, including the
+    // fixture's deliberately red native file action; new controls use menu_button.
+    assert.deepEqual(secondaryStyle.native.map(({ background, border, color }) => ({ background, border, color })),
+        await cdp.evalFn(() => window.nativeColorsBefore));
+    for (const field of ['background', 'border', 'color']) {
+        assert.equal(secondaryStyle.photo[field], secondaryStyle.native[0][field], JSON.stringify(secondaryStyle));
+    }
     assert.equal(secondaryStyle.photo.matchesNativeHeight, true);
     assert.ok(Math.max(...secondaryStyle.native.map(button => button.height))
         - Math.min(...secondaryStyle.native.map(button => button.height)) <= 1, JSON.stringify(secondaryStyle));
@@ -221,7 +226,7 @@ test('mobile and desktop character replacement keeps native actions, PNG photos 
     assert.equal(secondaryStyle.main.heightMatchesNative, true);
     assert.equal(secondaryStyle.main.fontMatchesNative, true);
     assert.equal(secondaryStyle.main.radiusMatchesNative, true);
-    assert.equal(secondaryStyle.main.background.replace(/\s/g, ''), secondaryStyle.main.themeAccent.replace(/\s/g, ''));
+    assert.equal(secondaryStyle.main.background, secondaryStyle.native[0].background);
     assert.equal(secondaryStyle.main.distinct, true);
     await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true });
     const photoTouch = await cdp.evalFn(() => {
@@ -1045,7 +1050,7 @@ test('desktop replace comparison resizes accurately without drift and fixes sett
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const after = modal.getBoundingClientRect();
             edge.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x0 + dx, clientY: y0 + dy, bubbles: true, cancelable: true }));
-            return { before, after, resized: modal.classList.contains('is-resized') };
+            return { before, after, resized: modal.hasAttribute('data-wbo-desktop-window') && modal.classList.contains('is-positioned') && Boolean(modal.style.getPropertyValue('--wbo-desktop-width')) };
         };
         const west = await dispatchDrag('w', 90, 0);
         const east = await dispatchDrag('e', -60, 0);

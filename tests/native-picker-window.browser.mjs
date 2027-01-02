@@ -2600,7 +2600,10 @@ test('group visibility popover closes on outside press and on a second eye tap',
         const eye = '#wbo-mgr-groups-list .wbo-group[data-group-id="g-a"] [data-action="open-group-visibility"]';
         await cdp.clickSelector(eye);
         await waitForCondition(cdp, () => Boolean(document.getElementById('wbo-vis-popover-backdrop')));
-        await cdp.evalFn(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+        await cdp.evalFn(() => {
+            // Outside *tap*, not the start of a scroll gesture.
+            for (const type of ['pointerdown', 'pointerup']) document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0 }));
+        });
         await waitForCondition(cdp, () => !document.getElementById('wbo-vis-popover-backdrop'));
         assert.equal(await cdp.evalFn(() => Boolean(document.getElementById('wbo-vis-popover-backdrop'))), false);
         await cdp.clickSelector(eye);
@@ -4855,11 +4858,15 @@ test('268: rebuilt foreign rows fold through capture and keep a scrollable toolb
 
 test('260: primary global folds a replaced heading and keeps measured results after close', async (t) => {
     await withHost(VIEWPORTS.desktop, async (cdp) => {
+        assert.equal(await cdp.evalFn(async () => {
+            const { setDiagnosticCaptureEnabled } = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+            return await setDiagnosticCaptureEnabled(true);
+        }), true);
         await cdp.evalFn(() => jQuery('#world_info').select2('open'));
         await waitForCondition(cdp, () => document.querySelector('.wbo-global-dd-bar'));
         await cdp.evalFn(() => document.querySelector('.wbo-global-dd-bar [data-wbo-pill="__all__"]').click());
         await waitForCondition(cdp, () => document.querySelector('li.wbo-global-group-head[data-wbo-dd-group="g-b"]'));
-        const folded = await cdp.evalFn(() => {
+        const folded = await cdp.evalFn(async () => {
             const head = document.querySelector('li.wbo-global-group-head[data-wbo-dd-group="g-b"]');
             const replacement = document.createElement('li');
             replacement.className = 'select2-results__group';
@@ -4867,6 +4874,7 @@ test('260: primary global folds a replaced heading and keeps measured results af
             replacement.append(head.dataset.wboGroupLabel);
             head.replaceWith(replacement);
             replacement.click();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const row = [...document.querySelectorAll('li.select2-results__option')].find((el) => el.querySelector('[data-pin-world="普通测试书"]'));
             const dev = JSON.parse(window.wboBuildDiagnostic('dev'));
             return { hidden: row.getClientRects().length, key: dev.foldKeys.dropdownCollapsed['g-b'], instance: dev.dropdownInstances?.primaryGlobal };
@@ -4877,8 +4885,9 @@ test('260: primary global folds a replaced heading and keeps measured results af
         assert.equal(folded.instance.fold.misses, 0);
         assert.ok(folded.instance.foldResult.rowsTotal > 0);
         assert.equal(folded.instance.foldResult.rowsHidden, folded.instance.foldResult.rowsTotal);
-        const reopened = await cdp.evalFn(() => {
+        const reopened = await cdp.evalFn(async () => {
             document.querySelector('li.wbo-global-group-head[data-wbo-dd-group="g-b"]').click();
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             jQuery('#world_info').select2('close');
             return JSON.parse(window.wboBuildDiagnostic('dev')).dropdownInstances.primaryGlobal;
         });

@@ -38,6 +38,23 @@ test('desktop editor keeps search explicit and sticky headings above books', { t
         const editor = jQuery('#world_editor_select');
         const selection = editor.data('select2').$container[0].querySelector('.select2-selection');
         selection.tabIndex = 0;
+        // Bridge only the retained mock's missing Select2 query API. The real
+        // renderer/matcher and WBO's debounced handler are still exercised.
+        const instance = editor.data('select2');
+        if (typeof instance.trigger !== 'function') {
+            const nativeAdd = EventTarget.prototype.addEventListener;
+            let renderer;
+            EventTarget.prototype.addEventListener = function(type, fn, opts) {
+                if (type === 'input' && this.matches?.('.select2-search__field') && !(opts === true || opts?.capture) && !renderer) renderer = fn;
+                return nativeAdd.call(this, type, fn, opts);
+            };
+            editor.on('select2:open.fixtureQuery', () => {
+                EventTarget.prototype.addEventListener = nativeAdd;
+                if (!renderer) throw new Error('Mock Select2 query renderer not found');
+                const field = instance.$dropdown[0].querySelector('.select2-search__field');
+                instance.trigger = (type, params) => { if (type === 'query') { field.value = params.term; renderer.call(field, new Event('input')); } };
+            });
+        }
         editor.on('select2:open.fixture', () => {
             const popup = editor.data('select2').$dropdown[0];
             popup.querySelector('.select2-results__options').id = 'select2-world_editor_select-results';
@@ -86,17 +103,29 @@ test('desktop editor keeps search explicit and sticky headings above books', { t
         const group = document.querySelector('#select2-world_editor_select-results li[data-wbo-dd-group="sticky"]');
         const head = group.querySelector('.wbo-dd-group-head');
         const list = document.getElementById('select2-world_editor_select-results');
-        list.scrollTop = head.offsetTop + 120;
+        const scrollHost = [list, ...(() => { const parents = []; for (let el = list.parentElement; el && el.closest('.select2-dropdown'); el = el.parentElement) parents.push(el); return parents; })()]
+            .find(el => el.scrollHeight > el.clientHeight + 10 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+        if (!scrollHost) throw new Error('Sticky fixture has no scrolling results host');
+        // Constrain this specific fixture to a genuinely scrollable viewport
+        // so the original header can pass completely above the list edge.
+        scrollHost.style.setProperty('max-height', '190px', 'important');
+        const before = head.getBoundingClientRect().top;
+        const scrollBox = scrollHost.getBoundingClientRect();
+        scrollHost.scrollTop += Math.max(120, before - scrollBox.top + 100);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const box = head.getBoundingClientRect();
-        const x = Math.trunc(box.left + box.width / 2);
-        const y = Math.trunc(box.top + box.height / 2);
-        return { x, y, overlap: [...group.querySelectorAll('li')].some(row => {
-            const rect = row.getBoundingClientRect();
-            return rect.top < y && rect.bottom > y;
-        }), hit: document.elementFromPoint(x, y)?.closest('.wbo-dd-group-head') === head, paint: getComputedStyle(head).backgroundColor };
+        if (scrollHost.scrollTop <= 0) throw new Error('Sticky fixture did not scroll: ' + before);
+        // The current design intentionally docks the sticky heading outside the
+        // scrolling list. No book can bleed through the heading in WKWebView.
+        const slot = list.parentElement.querySelector('.wbo-ext-sticky-slot:not([hidden])');
+        const sticky = slot?.querySelector('.wbo-ext-sticky-head[data-wbo-dd-group="sticky"]');
+        if (!sticky) throw new Error('Docked header missing: ' + JSON.stringify({ scrollTop: scrollHost.scrollTop, headTop: head.getBoundingClientRect().top, slot: slot?.outerHTML.slice(0, 400) }));
+        const box = sticky.getBoundingClientRect(), listBox = list.getBoundingClientRect();
+        const x = Math.trunc(box.left + box.width / 2), y = Math.trunc(box.top + box.height / 2);
+        return { x, y, separate: !list.contains(sticky) && box.bottom <= listBox.top + 1,
+            hit: document.elementFromPoint(x, y)?.closest('.wbo-ext-sticky-head') === sticky,
+            paint: getComputedStyle(head).backgroundColor, scrollTop: scrollHost.scrollTop };
     });
-    assert.equal(point.overlap, true, JSON.stringify(point));
+    assert.equal(point.separate, true, JSON.stringify(point));
     assert.equal(point.hit, true, JSON.stringify(point));
     assert.match(point.paint, /^rgb\(/);
     await cdp.clickPoint(point.x, point.y);
@@ -119,7 +148,10 @@ test('desktop editor keeps search explicit and sticky headings above books', { t
     await cdp.clickSelector('[data-wbo-instance-role="editor"] .select2-search__field');
     assert.equal(await cdp.evalFn(() => document.activeElement.matches('.select2-search__field')), true);
     await cdp.send('Input.insertText', { text: '探针书03' });
-    await waitForCondition(cdp, () => !!document.querySelector('#select2-world_editor_select-results [data-wbo-world="探针书03"]'));
+    await waitForCondition(cdp, () => {
+        const list = document.querySelector('#select2-world_editor_select-results');
+        return !!list?.querySelector('[data-wbo-world="探针书03"]') && !list.querySelector('[data-wbo-editor-divider]');
+    });
     assert.equal(await cdp.evalFn(() => document.querySelectorAll('#select2-world_editor_select-results [data-wbo-editor-divider]').length), 0);
     await cdp.clickSelector('#select2-world_editor_select-results [data-wbo-world="探针书03"]');
     await waitForCondition(cdp, () => !document.querySelector('[data-wbo-instance-role="editor"] .select2-search__field'));

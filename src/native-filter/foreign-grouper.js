@@ -1159,6 +1159,7 @@ function applyForeignVisibility(state, action, foldedGid = '') {
     state.visibleRows = [];
     const visibleIds = new Set(blocks.map((block) => block.id));
     const deferredHydrate = [];
+    const expandedHydrate = [];
     let syncHydrated = 0;
     let orderIdx = 1;
     for (const block of model.blocks) {
@@ -1182,7 +1183,9 @@ function applyForeignVisibility(state, action, foldedGid = '') {
             if (!hidden) {
                 row.style.setProperty('--wbo-foreign-order', String(orderIdx++));
                 if (!row.querySelector('[data-wbo-foreign-actions]')) {
-                    if (syncHydrated < FOREIGN_SYNC_HYDRATE_LIMIT) {
+                    if (action === 'expand' && block.id === foldedGid) {
+                        expandedHydrate.push({ row, showPill });
+                    } else if (syncHydrated < FOREIGN_SYNC_HYDRATE_LIMIT) {
                         ensureForeignActions(row, state.names.get(row), showPill, state.pinned);
                         syncHydrated += 1;
                     } else {
@@ -1195,21 +1198,24 @@ function applyForeignVisibility(state, action, foldedGid = '') {
     }
     for (const row of state.hiddenRows) row.classList.add(FOREIGN_HIDDEN_CLASS, HIDDEN_CLASS);
     state.observer.takeRecords();
-    if (deferredHydrate.length > 0) {
+    // Newly expanded rows get controls before other groups' backlog; keep
+    // each frame bounded and avoid spreading a large library as arguments.
+    const pendingHydrate = expandedHydrate.length ? expandedHydrate.concat(deferredHydrate) : deferredHydrate;
+    if (pendingHydrate.length > 0) {
         let cursor = 0;
         const pump = () => {
             state.actionHydrateRaf = 0;
             if (hydrateGen !== state.actionHydrateGen || !state.list?.isConnected) return;
-            const end = Math.min(deferredHydrate.length, cursor + FOREIGN_SYNC_HYDRATE_LIMIT);
+            const end = Math.min(pendingHydrate.length, cursor + FOREIGN_SYNC_HYDRATE_LIMIT);
             for (; cursor < end; cursor += 1) {
-                const item = deferredHydrate[cursor];
+                const item = pendingHydrate[cursor];
                 if (!item.row.isConnected || item.row.classList.contains(FOREIGN_HIDDEN_CLASS)) continue;
                 if (!item.row.querySelector('[data-wbo-foreign-actions]')) {
                     ensureForeignActions(item.row, state.names.get(item.row), item.showPill, state.pinned);
                 }
             }
             state.observer.takeRecords();
-            if (cursor < deferredHydrate.length) {
+            if (cursor < pendingHydrate.length) {
                 state.actionHydrateRaf = typeof requestAnimationFrame === 'function'
                     ? requestAnimationFrame(pump)
                     : setTimeout(pump, 0);

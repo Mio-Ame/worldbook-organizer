@@ -34,6 +34,8 @@ test('R17 vendor numeric options, bounded layout, deferred pins and capture dele
     const {cdp,names} = await boot(t,4000);
     const stats = await cdp.evalFn(async books => {
         const { refreshForeignGrouping } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/foreign-grouper.js');
+        const { setDiagnosticCaptureEnabled } = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+        await setDiagnosticCaptureEnabled(true);
         const root = document.createElement('div');
         root.className = 'probe-wi-global-selector-dropdown';
         const list = document.createElement('div');
@@ -70,8 +72,11 @@ test('R17 vendor numeric options, bounded layout, deferred pins and capture dele
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         Element.prototype.closest = closest;
         const scrolled = list.scrollTop;
-        list.querySelector('[data-wbo-dd-group="folded"]').click();
+        const head = list.querySelector('[data-wbo-dd-group="folded"]');
+        if (head.getAttribute('aria-expanded') !== 'true') head.click();
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         const button = rows[1].querySelector('.wbo-s2-pin-btn');
+        if (!button) throw new Error('Pin not hydrated: ' + JSON.stringify({ head: head.outerHTML.slice(0, 400), row: rows[1].outerHTML.slice(0, 400) }));
         for (const type of ['pointerdown','pointerup','keydown','click']) {
             rows[1].addEventListener(type, () => hits++);
             button.dispatchEvent(type === 'keydown' ? new KeyboardEvent(type,{key:'Enter',bubbles:true})
@@ -98,6 +103,7 @@ test('R17 external editor takeover cancels only editor debounce, including a sim
     const {cdp} = await boot(t,12);
     const result = await cdp.evalFn(async () => {
         const api = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter.js');
+        const { isCurrentSelect2Patch } = await import('/scripts/extensions/third-party/worldbook-organizer/src/native-filter/runtime-state.js');
         const editor = document.getElementById('world_editor_select');
         const global = document.getElementById('world_info');
         let calls = 0;
@@ -114,7 +120,7 @@ test('R17 external editor takeover cancels only editor debounce, including a sim
             delete editor.dataset.wboS2Ready;
             api.syncEditorBeforeOpen();
             jQuery(editor).select2('open');
-            ready.push(editor.dataset.wboS2Ready);
+            ready.push(isCurrentSelect2Patch(jQuery(editor)) && !editor.contains(group));
             jQuery(editor).select2('close');
             await wait(230);
             ready.push(calls);
@@ -123,7 +129,7 @@ test('R17 external editor takeover cancels only editor debounce, including a sim
         return ready;
     });
     t.diagnostic(JSON.stringify(result));
-    assert.deepEqual(result,['1',0,'1',0,'1',1]);
+    assert.deepEqual(result,[true,0,true,0,true,1]);
 });
 
 for (const mobile of [false,true]) test('R17 global status follows the 2/3/2 grouping boundary, mobile=' + mobile, async t => {

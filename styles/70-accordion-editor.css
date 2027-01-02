@@ -1148,10 +1148,7 @@
         width: 100% !important;
         min-width: 0 !important;
     }
-    .wbo-modal-footer.wbo-footer-pair > .wbo-btn {
-        width: 100% !important;
-        min-width: 0 !important;
-    }
+    .wbo-modal-footer.wbo-footer-pair:not(.wbo-replace-comparison *)>.wbo-btn{width:100%!important;min-width:0!important}
     .wbo-setting-inline-row > .wbo-select,
     .wbo-setting-inline-row > .wbo-btn {
         width: 100% !important;

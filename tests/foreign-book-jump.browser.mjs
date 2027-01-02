@@ -123,6 +123,8 @@ test('third-party current book picker groups exact option values and keeps a sin
     await cdp.evalFn(async () => {
         const { openSettingsModal } = await import('/scripts/extensions/third-party/worldbook-organizer/src/panel-settings.js');
         openSettingsModal();
+        document.querySelector('[data-settings-tab="advanced"]').click();
+        document.querySelector('[data-settings-section="third-party-compatibility"]').open = true;
         document.querySelector('[data-setting="showForeignComboShortcut"]').click();
     });
     await waitForCondition(cdp, async () => {
@@ -152,6 +154,10 @@ test('third-party current book picker groups exact option values and keeps a sin
             && document.querySelectorAll('[data-wbo-foreign-combo]').length === 1;
     });
 
+    assert.equal(await cdp.evalFn(async () => {
+        const { setDiagnosticCaptureEnabled } = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+        return await setDiagnosticCaptureEnabled(true);
+    }), true);
     const trigger = '#book-fixture .wbo-popup-select-trigger';
     const picker = '#book-fixture .wbo-mp-popover';
     await waitForCondition(cdp, () => !!document.querySelector('#book-fixture .wbo-popup-select-trigger'));
