@@ -26,7 +26,7 @@ export function renderDedupToolbar(state, thresholds) {
                             </div>
                         </div>
                         <div class="wbo-dedup-action-row">
-                            <label class="wbo-stitch-check-label">
+                            <label class="wbo-stitch-check-label wbo-dedup-skip-chip" style="height:var(--wbo-h-sm,26px);padding:0 8px;border:1px solid var(--wbo-st-border);border-radius:999px;background:var(--wbo-st-card-on);box-sizing:border-box">
                                 <input type="checkbox" class="wbo-stitch-checkbox" data-dedup-skip-bound ${state.skipBoundBooks ? 'checked' : ''} ${state.scanning ? 'disabled' : ''}>
                                 <span>跳过已绑</span>
                             </label>

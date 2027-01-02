@@ -3,7 +3,7 @@
    Neutral cool-gray 3-layer daylight hierarchy with dark-theme & host-theme compatibility.
    WKWebView safe: no glass blur, no content-visibility auto, no legacy touch momentum flag. */
 
-/* Workbench windows (stitch / diff): spacious desktop canvas, near-full mobile */
+/* Workbench windows */
 .wbo-modal.wbo-stitch-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window], .is-resized),
 .wbo-modal.wbo-diffview-modal:not(.wbo-dedup-modal, [data-wbo-desktop-window], .is-resized) {
     width: min(1040px, 92vw) !important;
@@ -1098,7 +1098,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     border-color: var(--wbo-st-active) !important;
 }
 
-/* Keep unchecked checkboxes naturally transparent with zero host glow. */
+/* Unchecked checkbox */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):not(:checked),
@@ -1109,7 +1109,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     -webkit-filter: none !important;
 }
 
-/* Checked = soft graphite fill + centered rounded SVG checkmark */
+/* Checked checkbox */
 .wbo-modal .wbo-dedup-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
 .wbo-modal .wbo-stitch-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
 .wbo-modal .wbo-diffview-root input[type="checkbox"].wbo-stitch-checkbox:not(.wbo-switch-input):not([hidden]):checked,
@@ -1176,7 +1176,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     display: none;
 }
 
-/* Independent rounded pane card with light header + crisp 1px horizontal divider */
+/* Pane card */
 .wbo-stitch-pane {
     display: flex;
     flex-direction: column;
@@ -1770,17 +1770,15 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 /* 只看已开: independent boolean toggle, pushed to the right of the exclusive filter group */
 .wbo-stitch-status-pill.is-only-enabled {
     margin-left: auto !important;
-    padding: 0 5px !important;
-    border-color: transparent !important;
-    background: transparent !important;
-    box-shadow: none !important;
+    padding: 0 8px !important;
+    border-color: var(--wbo-st-border) !important;
+    border-radius: 999px !important;
+    background: var(--wbo-st-card-on) !important;
     color: var(--wbo-fg-muted) !important;
     gap: 4px !important;
 }
 
-.wbo-stitch-status-pill.is-only-enabled:hover {
-    background: var(--wbo-st-seg-track) !important;
-}
+
 
 .wbo-stitch-only-box {
     display: inline-flex;
@@ -1796,15 +1794,10 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     box-sizing: border-box;
 }
 
-.wbo-stitch-only-box svg {
-    display: block;
-    width: 10px;
-    height: 10px;
-}
-
 .wbo-stitch-status-pill.is-only-enabled.is-active {
     color: var(--wbo-fg) !important;
-    font-weight: 500 !important;
+    background: var(--wbo-st-seg-track) !important;
+    border-color: var(--wbo-st-pill-active-border) !important;
 }
 
 .wbo-stitch-status-pill.is-only-enabled.is-active .wbo-stitch-only-box {
@@ -2333,7 +2326,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
 
 .wbo-stitch-entry-row.is-on .wbo-stitch-entry-name {
     color: var(--wbo-fg);
-    font-weight: 600;
+    font-weight: 400;
 }
 
 .wbo-stitch-entry-row.is-off {
@@ -4045,7 +4038,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     flex: 1 1 auto;
 }
 
-/* Mobile-only splitter between the two stacked compare cards */
+/* Mobile splitter */
 .wbo-diffview-mobile-divider {
     display: none;
 }
@@ -4683,6 +4676,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
         flex: 0 0 auto;
     }
 
+    :is(.wbo-stitch-mobile-divider,.wbo-diffview-mobile-divider)::after {content:"";position:absolute;inset:-12px 0;z-index:2}
     .wbo-stitch-mobile-divider::before {
         content: "";
         position: absolute;
@@ -4860,6 +4854,7 @@ body.wbo-stitch-dragging-lock .wbo-stitch-list {
     }
 
     .wbo-diffview-mobile-divider {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: center;

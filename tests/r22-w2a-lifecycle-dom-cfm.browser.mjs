@@ -165,7 +165,15 @@ test('4667 books: small fold first row, large groups mutually exclusive, minimiz
         toggle('a').click();await frame();toggle('b').click();await frame();
         const exclusive=group('a').classList.contains('is-collapsed')&&!body('a')&&settings.groups.find(g=>g.id==='a').collapsed&&!!body('b');
         const initialPreviewSlots=body('b').querySelectorAll('.wbo-book-preview').length;
-        const deleteButtons=body('b').querySelectorAll('[data-action="delete-single-book"]').length;
+        let deleteButtons=body('b').querySelectorAll('[data-action="delete-single-book"]').length;
+        // R24 routes the destructive action through the row's More menu. Verify
+        // that the actual menu still exposes delete instead of demanding a resident icon.
+        if(!deleteButtons){
+            const more=body('b').querySelector('[data-action="book-more-menu"]');
+            more?.click();await frame();
+            deleteButtons=document.querySelectorAll('.wbo-book-more-popover [data-more-act="delete-single-book"]').length;
+            more?.click();await frame();
+        }
         const inactiveShortcuts=body('b').querySelectorAll('[data-book-shortcut="entry-groups"]').length;
         manager.minimizeManagerModal();
         const minimized=!body('b')&&!group('b').classList.contains('is-collapsed')&&!settings.groups.find(g=>g.id==='b').collapsed;

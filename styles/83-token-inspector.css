@@ -724,9 +724,8 @@
 
 .wbo-tok-entry-preview {
     margin: 6px 0 2px 18px;
-    border: 1px solid var(--wbo-border);
-    border-radius: var(--wbo-radius-sm);
-    background: color-mix(in srgb, var(--wbo-bg) 55%, var(--wbo-surface));
+    border-left: 2px solid var(--wbo-border);
+    background: color-mix(in srgb, var(--wbo-fg) 3%, transparent);
     overflow: hidden;
     min-width: 0;
 }
@@ -845,6 +844,7 @@
     flex: 1 1 auto;
     min-width: 0;
     font-size: 12.5px;
+    font-weight: 400;
     color: var(--wbo-fg);
     overflow: hidden;
     text-overflow: ellipsis;

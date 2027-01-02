@@ -15,6 +15,7 @@ import {
     removeDeletedWorldsFromSettings,
 } from './core.js';
 import {
+    applyWorldbookTogglePlan,
     captureExternalWorldbookSwitchForActiveChat,
     clearRuntimeBookSnapshots,
     ensureWorldInfoModule,
@@ -84,6 +85,8 @@ let _onWboEntriesUpdated = null;
 let _onWegOpenPanel = null;
 let _onMainPanelGroupsSettingChanged = null;
 
+import { showUndoToast } from '../interaction-primitives.js';
+import { showToast } from '../host.js';
 import { isDatabaseAutoGroupingEnabled } from './database-auto-group-settings.js';
 import { loadDatabaseAutoGroupModule } from './database-auto-group-runtime.js';
 export { readDatabaseAutoGroupingDiagnostic } from './database-auto-group-runtime.js';
@@ -612,8 +615,11 @@ export function bindPreviewGroups(host, book) {
     const list = host.querySelector('.wbo-acc-list');
     if (!list) return;
     const search = host.querySelector('.wbo-acc-search');
+    const sort = host.querySelector('[data-acc-sort]');
+    let disabledByUid = new Map(), busy = false;
+    const switches = new WeakMap(), folds = new WeakMap();
     const headers = new Map(), folded = new Map(), originals = new WeakMap();
-    const searchFolds = new Set();
+
     let generation = 0, disposed = false, waiting = false, module, config, database, markers;
     const observer = new MutationObserver(records => {
         if (records.some(record => record.target === list || record.target.parentElement === list)) sync();
@@ -644,6 +650,72 @@ export function bindPreviewGroups(host, book) {
         row.setAttribute('aria-readonly', 'true');
         row.replaceChildren(read);
     }
+    function writableMembers(rows, state, id) {
+        const cfg = state.config;
+        if (!cfg?.groups?.some(group => group.id === id)) return [];
+        const dbEnabled = isDatabaseAutoGroupingEnabled(state.themeSettings, book, cfg);
+        if (dbEnabled && !module) return [];
+        return rows.filter(row => cfg.assignments?.[row.uid] === id
+            && !(dbEnabled && module.isReadOnlyDatabaseEntry(row, cfg.assignments)));
+    }
+    const rowIdentity = row => {
+        // No full content copy retained by the five-second undo callback.
+        let hash = 2166136261;
+        const value = row.searchText || '';
+        for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+        return JSON.stringify([row.uid, row.rawComment, row.title, row.keys, row.order, row.displayIndex, value.length, hash]);
+    };
+    const canGroup = () => !disposed && !waiting && (sort?.value || 'custom') === 'custom'
+        && !search?.value.trim() && getHostContext()?.extensionSettings?.worldbook_organizer?.showEntryGroupsInMainPanel !== false;
+    // Use the same shared write lock as the native group toggle. Read membership and
+    // disabled status only after that lock's uncached book read, not from the DOM.
+    async function toggleGroup(event, id, control, head) {
+        if (!event.isTrusted || busy || !canGroup() || headers.get(id) !== head
+            || switches.get(head) !== control || !control.isConnected) return;
+        busy = true;
+        sync();
+        let before = new Map();
+        try {
+            const result = await applyWorldbookTogglePlan(book, rows => {
+                if (!canGroup() || headers.get(id) !== head) return new Map();
+                const members = writableMembers(rows, getNativeGroupingState(book), id);
+                if (!members.length) return new Map();
+                const disable = members.every(row => !row.disabled);
+                before = new Map(members.filter(row => Boolean(row.disabled) !== disable)
+                    .map(row => [row.uid, Boolean(row.disabled)]));
+                return new Map([...before.keys()].map(uid => [uid, disable]));
+            }, { preserveNativePosition: true });
+            if (!result.ok) { showToast('error', result.error); return; }
+            disabledByUid = new Map(result.summaries.map(row => [row.uid, Boolean(row.disabled)]));
+            if (!result.changedCount) return;
+            const applied = new Map(result.appliedChanges.map(row => [row.uid, Boolean(row.disabled)]));
+            const restore = new Map([...applied].map(([uid]) => [uid, before.get(uid)]));
+            const identities = new Map(result.summaries.filter(row => applied.has(row.uid)).map(row => [row.uid, rowIdentity(row)]));
+            showUndoToast({ message: '已切换 ' + applied.size + ' 条', onUndo: async () => {
+                if (disposed || !host.isConnected) { showToast('warning', '原世界书已关闭，未撤销'); return; }
+                let valid = false;
+                const undone = await applyWorldbookTogglePlan(book, rows => {
+                    const fresh = new Map(writableMembers(rows, getNativeGroupingState(book), id)
+                        .map(row => [row.uid, row]));
+                    valid = [...applied].every(([uid, disabled]) => fresh.has(uid)
+                        && Boolean(fresh.get(uid).disabled) === disabled && rowIdentity(fresh.get(uid)) === identities.get(uid));
+                    return valid ? restore : new Map();
+                }, { preserveNativePosition: true });
+                if (!undone.ok || !valid || undone.changedCount !== restore.size) {
+                    showToast('warning', undone.error || '条目状态已改变，未撤销');
+                    return;
+                }
+                disabledByUid = new Map(undone.summaries.map(row => [row.uid, Boolean(row.disabled)]));
+                sync();
+                showToast('success', '已撤销 ' + undone.changedCount + ' 条');
+            } });
+        } catch (error) {
+            showToast('error', error?.message || '切换分组失败');
+        } finally {
+            busy = false;
+            sync();
+        }
+    }
     function sync() {
         if (disposed || waiting) return;
         observer.disconnect();
@@ -666,7 +738,8 @@ export function bindPreviewGroups(host, book) {
         }
         const showInMainPanel = getHostContext()?.extensionSettings?.worldbook_organizer?.showEntryGroupsInMainPanel !== false;
         const searching = Boolean(search?.value.trim());
-        const grouped = showInMainPanel && !searching && Boolean(config?.groups?.some(group => visible.has(group.id)));
+        const grouped = showInMainPanel && !searching && (sort?.value || 'custom') === 'custom'
+            && [...groups.keys()].some(id => visible.has(id));
         const used = new Set();
         if (!grouped) {
             for (const row of rows) {
@@ -690,24 +763,53 @@ export function bindPreviewGroups(host, book) {
                 used.add(id);
                 let head = headers.get(id);
                 if (!head) {
-                    head = document.createElement('button');
-                    head.type = 'button';
-                    head.className = 'wbo-btn wbo-acc-row';
-                    head.dataset.wegPreviewGroup = id ?? '__ungrouped__';
-                    head.addEventListener('click', () => {
-                        const close = head.getAttribute('aria-expanded') === 'true';
-                        folded.set(id, close);
+                    head = document.createElement('div');
+                    head.className = 'wbo-acc-row weg-preview-group-row';
+                    head.style.background = 'var(--wbo-bg-elevated)';
+                    head.style.borderBottom = '1px solid var(--wbo-border)';
+                    const fold = document.createElement('button');
+                    fold.type = 'button';
+                    fold.className = 'wbo-btn wbo-acc-row-main';
+                    fold.dataset.wegPreviewGroup = id ?? '__ungrouped__';
+                    fold.addEventListener('click', () => {
+                        folded.set(id, fold.getAttribute('aria-expanded') === 'true');
                         sync();
                     });
+                    head.append(fold);
+                    folds.set(head, fold);
+                    if (config?.groups?.some(item => item.id === id) && !String(id).startsWith('db:')) {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'wbo-btn wbo-acc-group-switch';
+                        button.style.flex = 'none';
+                        button.style.minWidth = '44px';
+                        button.style.fontVariantNumeric = 'tabular-nums';
+                        button.dataset.wegPreviewToggle = id;
+                        button.setAttribute('role', 'switch');
+                        button.addEventListener('click', event => void toggleGroup(event, id, button, head));
+                        switches.set(head, button);
+                        head.append(button);
+                    }
                     list.append(head);
                     headers.set(id, head);
                 }
                 head.style.order = String(order++);
+                const fold = folds.get(head);
                 const label = group.name + ' (' + count + ')';
-                if (head.textContent !== label || head.getAttribute('aria-expanded') !== String(!collapsed)) {
-                    head.setAttribute('aria-expanded', String(!collapsed));
-                    head.innerHTML = '<i aria-hidden="true" class="fa-solid fa-chevron-' + (collapsed ? 'right' : 'down') + '"></i>';
-                    head.append(document.createTextNode(label));
+                if (fold.textContent !== label || fold.getAttribute('aria-expanded') !== String(!collapsed)) {
+                    fold.setAttribute('aria-expanded', String(!collapsed));
+                    fold.innerHTML = '<i aria-hidden="true" class="fa-solid fa-chevron-' + (collapsed ? 'right' : 'down') + '"></i>';
+                    fold.append(document.createTextNode(label));
+                }
+                const control = switches.get(head);
+                if (control) {
+                    const ids = [...disabledByUid.keys()].filter(uid => config?.assignments?.[uid] === id && !database?.has(uid));
+                    const enabled = ids.filter(uid => !disabledByUid.get(uid)).length;
+                    control.textContent = enabled + '/' + ids.length;
+                    control.setAttribute('aria-checked', String(ids.length > 0 && enabled === ids.length));
+                    control.classList.toggle('is-active', ids.length > 0 && enabled === ids.length);
+                    control.setAttribute('aria-label', group.name + '：切换分组条目开关');
+                    control.disabled = busy || !ids.length;
                 }
             }
             for (const row of members) {
@@ -737,7 +839,8 @@ export function bindPreviewGroups(host, book) {
     }
     const events = ['click', 'change', 'pointerdown', 'dragstart'];
     function applyMarkers(rows) {
-        markers = rows.map(({ uid, rawComment, title }) => ({ uid, rawComment, title }));
+        markers = rows.map(({ uid, rawComment, title, disabled }) => ({ uid, rawComment, title, disabled }));
+        disabledByUid = new Map(rows.map(row => [row.uid, Boolean(row.disabled)]));
         const next = new Map();
         const view = module.deriveDatabaseSections(markers, config?.assignments);
         for (const section of view.sections) for (const entry of section.entries) {
@@ -753,6 +856,12 @@ export function bindPreviewGroups(host, book) {
         if (!enabled) {
             database = null;
             if (!reuse) markers = null;
+            if (state.disabledByUid) disabledByUid = new Map(state.disabledByUid);
+            else if (config?.groups?.length && !reuse) {
+                const result = await loadWorldbookSummariesUncached(book);
+                if (disposed || ticket !== generation) return;
+                if (result.ok) disabledByUid = new Map(result.summaries.map(row => [row.uid, Boolean(row.disabled)]));
+            }
         } else if (reuse && markers) {
             // WHY: preference changes must not cause another read alongside the group modal.
             applyMarkers(markers);
@@ -779,10 +888,21 @@ export function bindPreviewGroups(host, book) {
     }
     function update(rows) {
         if (rows) {
-            if (database && !waiting) { applyMarkers(rows); sync(); }
+            if (!waiting) {
+                disabledByUid = new Map(rows.map(row => [String(row.uid), Boolean(row.disabled)]));
+                if (database) applyMarkers(rows);
+                sync();
+            }
         } else void refresh(true);
     }
     const onSearchInput = () => sync();
+    const onPreviewState = event => {
+        if (event.target !== host || event.detail?.worldName !== book || !Array.isArray(event.detail?.items)) return;
+        disabledByUid = new Map(event.detail.items.map(row => [String(row.uid), Boolean(row.disable)]));
+        sync();
+    };
+    host.addEventListener('wbo:preview-entry-state', onPreviewState);
+    sort?.addEventListener('change', onSearchInput);
     search?.addEventListener?.('input', onSearchInput);
     for (const type of events) host.addEventListener(type, guard, true);
     previewUpdates.set(book, update);
@@ -794,6 +914,8 @@ export function bindPreviewGroups(host, book) {
             ++generation;
             observer.disconnect();
             search?.removeEventListener?.('input', onSearchInput);
+            sort?.removeEventListener('change', onSearchInput);
+            host.removeEventListener('wbo:preview-entry-state', onPreviewState);
             if (previewUpdates.get(book) === update) previewUpdates.delete(book);
             for (const type of events) host.removeEventListener(type, guard, true);
             for (const head of headers.values()) head.remove();

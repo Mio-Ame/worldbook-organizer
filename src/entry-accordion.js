@@ -215,6 +215,7 @@ export function mountEntryAccordion(
         summaryEl.textContent = total === 0
             ? '暂无条目内容'
             : `共 ${total} 条（启用 ${enabledCount} 条）`;
+        hostEl.dispatchEvent(new CustomEvent('wbo:preview-entry-state', { detail: { worldName: cleanWorld, items: listState.items } }));
     };
 
     const patchRowHeaderDom = (itemEl, item) => {
