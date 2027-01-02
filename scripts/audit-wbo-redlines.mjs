@@ -4,7 +4,7 @@
  * Verifies liquid-glass @supports isolation, verified sticky-header opacity,
  * overflow:hidden prohibition on group cards, absence of cold-blue row colors,
  * untouched read-only files against the git base ref (fail-closed), plus ratchet & static guards:
- * - non-protected CSS `!important` count ratchet (<= 5279)
+ * - non-protected CSS `!important` count ratchet (<= 5063)
  * - non-protected CSS `:has(` dual-count ratchet (raw <= 31 / stripped <= 29; protected CSS excluded)
  * - no switch outer-glow box-shadow & no deprecated `--weg-liq-*` mirror tokens
  * - light-mode inset pure-white highlight alpha <= 0.55
@@ -68,7 +68,7 @@ export const IOS_NO_CONTENT_VISIBILITY_AUTO_FILES = Object.freeze([
 ]);
 
 // Ratchet baselines for non-protected CSS (strictly non-increasing)
-export const MAX_NON_PROTECTED_IMPORTANT = 5279;
+export const MAX_NON_PROTECTED_IMPORTANT = 5063;
 export const MAX_NON_PROTECTED_HAS_RAW = 31;
 export const MAX_NON_PROTECTED_HAS_STRIPPED = 29;
 export const MAX_LIGHT_INSET_WHITE_ALPHA = 0.55;

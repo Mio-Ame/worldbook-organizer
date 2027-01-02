@@ -171,13 +171,16 @@ test('R23 W1-D: dead rules pruned, duplicate blocks consolidated, read-only comp
         assert.equal((css81.match(singleRootSel) || []).length, 1, `expected single consolidated root rule for ${singleRootSel}`);
     }
 
-    // Redline audit & ratchet invariants
+    // Redline audit & monotonic ratchet invariants (W1-D lowered ceiling to 5279; subsequent waves may only tighten further)
     const audit = auditWboRedlines({ rootDir: ROOT, baseRef: 'HEAD' });
     assert.equal(audit.ok, true, `redline audit failed: ${audit.errors.join('; ')}`);
     assert.equal(audit.cssParenViolationCount, 0);
-    assert.equal(MAX_NON_PROTECTED_IMPORTANT, 5279, 'W1-D ratchet must be locked to measured N1=5279');
+    assert.ok(
+        Number.isInteger(MAX_NON_PROTECTED_IMPORTANT) && MAX_NON_PROTECTED_IMPORTANT > 0 && MAX_NON_PROTECTED_IMPORTANT <= 5279,
+        `Expected monotonic W1-D ratchet <= 5279, got ${MAX_NON_PROTECTED_IMPORTANT}`,
+    );
     assert.ok(audit.nonProtectedImportantCount < 5505, `Expected !important < 5505, got ${audit.nonProtectedImportantCount}`);
-    assert.equal(audit.nonProtectedImportantCount, MAX_NON_PROTECTED_IMPORTANT);
+    assert.ok(audit.nonProtectedImportantCount <= MAX_NON_PROTECTED_IMPORTANT);
     assert.ok(audit.nonProtectedHasRawCount <= MAX_NON_PROTECTED_HAS_RAW);
     assert.ok(audit.nonProtectedHasStrippedCount <= MAX_NON_PROTECTED_HAS_STRIPPED);
 });

@@ -784,7 +784,7 @@
 
 /* WHY: the input lives inside the flex search shell now; only the adjacent button owns the row height. */
 .wbo-manager-modal .wbo-mgr-search-row > .wbo-search-opts-btn {
-    box-sizing: border-box !important;
+    box-sizing: border-box;
     height: var(--wbo-h-md, 30px) !important;
     min-height: var(--wbo-h-md, 30px) !important;
     max-height: var(--wbo-h-md, 30px) !important;
@@ -891,7 +891,7 @@
         width: 26px !important;
         min-width: 26px !important;
         padding: 0 !important;
-        gap: 0 !important;
+        gap: 0;
     }
     .wbo-wi-quick-actions.is-split > .wbo-wi-quick-btn > span {
         display: none !important;
@@ -910,9 +910,9 @@
 
 .wbo-wi-quick-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 4px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     height: 26px !important;
     min-height: 26px !important;
     padding: 0 8px !important;
@@ -920,9 +920,9 @@
     width: auto !important;
     font-size: 12px !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
-    flex-shrink: 0 !important;
-    box-sizing: border-box !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+    box-sizing: border-box;
 }
 
 .wbo-wi-quick-btn > i {
@@ -971,9 +971,9 @@
 
 .wbo-qe-foot-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 5px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     width: 100% !important;
     height: 34px !important;
     min-height: 34px !important;
@@ -1078,11 +1078,11 @@
     width: var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
     min-width: var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
     max-width: var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
-    flex: 0 0 var(--wbo-char-btn-w, calc(1.25em + 10px)) !important;
+    flex: 0 0 var(--wbo-char-btn-w, calc(1.25em + 10px));
     padding-left: 0 !important;
     padding-right: 0 !important;
-    box-sizing: border-box !important;
-    justify-content: center !important;
+    box-sizing: border-box;
+    justify-content: center;
     color: inherit;
     -webkit-text-fill-color: currentColor;
     transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
@@ -1118,20 +1118,20 @@
 }
 
 .wbo-mobile-editor-trigger {
-    flex: 1 1 0 !important;
+    flex: 1 1 0;
     min-width: 0 !important;
     height: var(--wbo-char-btn-h, 34px) !important;
     min-height: var(--wbo-char-btn-h, 34px) !important;
     max-height: var(--wbo-char-btn-h, 34px) !important;
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
+    align-items: center;
+    justify-content: space-between;
     gap: 4px !important;
     text-align: left !important;
-    cursor: pointer !important;
+    cursor: pointer;
     overflow: hidden !important;
     margin: 0 !important;
-    box-sizing: border-box !important;
+    box-sizing: border-box;
 }
 
 .wbo-middle-name {
@@ -1308,7 +1308,7 @@
 }
 
 .wbo-mp-search-wrap {
-    flex: 1 1 auto !important;
+    flex: 1 1 auto;
     max-width: none !important;
     min-width: 0 !important;
 }
@@ -1318,7 +1318,7 @@
 }
 
 .wbo-mp-row.is-multi-row {
-    cursor: default !important;
+    cursor: default;
 }
 
 .wbo-mp-row.is-multi-row:active {
@@ -1337,9 +1337,9 @@
 .wbo-mp-toggle-pill {
     flex-shrink: 0;
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 4px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     height: 24px !important;
     min-width: 54px !important;
     padding: 0 9px !important;
@@ -1351,7 +1351,7 @@
     font-size: 11.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
@@ -1450,8 +1450,8 @@
     top: 0;
     z-index: 3;
     display: flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     width: 100% !important;
     padding: 7px 10px !important;
     margin: 0 !important;
@@ -1461,12 +1461,12 @@
     font-size: 12px !important;
     font-weight: 600 !important;
     text-align: left !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: inset 0 -1px 0 var(--wbo-border) !important;
 }
 
 .wbo-mp-sec-head.is-static {
-    cursor: default !important;
+    cursor: default;
 }
 
 /* 「已收藏」全部已在全局块里时，用一行小字说明差集；折叠/展开都可见（v2.35.233）。 */
@@ -1503,9 +1503,9 @@
 
 .wbo-mp-row {
     display: flex !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 8px !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     width: 100% !important;
     height: 36px !important;
     min-height: 36px !important;
@@ -1616,8 +1616,8 @@
 
 .wbo-mp-row-main {
     display: flex !important;
-    align-items: center !important;
-    flex: 1 1 auto !important;
+    align-items: center;
+    flex: 1 1 auto;
     min-width: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
@@ -1625,7 +1625,7 @@
     background: transparent !important;
     color: inherit !important;
     text-align: left !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 .wbo-mp-row-main::before {
@@ -1648,8 +1648,8 @@
 
 .wbo-mp-pin-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     width: 20px !important;
     height: 20px !important;
     min-width: 20px !important;
@@ -1661,7 +1661,7 @@
     color: var(--wbo-fg-muted) !important;
     font-size: 14px !important;
     line-height: 1 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -1796,12 +1796,11 @@
 /* Unified controls: exact uniform height, radius, border, and 14px icons across all toolbars & modals */
 .wbo-tool-btn,
 .wbo-tool-switch,
-.wbo-tool-select,
 .wbo-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 6px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     height: var(--wbo-h-md, 30px) !important;
     min-height: var(--wbo-h-md, 30px) !important;
     max-height: var(--wbo-h-md, 30px) !important;
@@ -1816,14 +1815,14 @@
     font-size: 12.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
-    word-break: keep-all !important;
+    white-space: nowrap;
+    word-break: keep-all;
     writing-mode: horizontal-tb !important;
     cursor: pointer;
     user-select: none;
     box-shadow: none !important;
     outline: none;
-    box-sizing: border-box !important;
+    box-sizing: border-box;
     transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
@@ -1877,9 +1876,9 @@
 /* 公共紧凑圆形纯图标操作按钮（删除 / 复制 / 全屏等行内同排图标操作统一使用） */
 .wbo-compact-icon-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    flex: 0 0 auto !important;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
     width: 26px !important;
     height: 26px !important;
     min-width: 26px !important;
@@ -2008,39 +2007,9 @@
     display: none;
 }
 
-.wbo-tool-switch {
-    position: relative;
-}
-
-.wbo-tool-switch > input,
-.wbo-modal .wbo-tool-switch > input[type="checkbox"] {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
-    opacity: 0 !important;
-    width: 1px !important;
-    height: 1px !important;
-    min-width: 0 !important;
-    min-height: 0 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: none !important;
-    outline: none !important;
-    box-shadow: none !important;
-    background: transparent !important;
-    pointer-events: none !important;
-    -webkit-appearance: none !important;
-    appearance: none !important;
-}
-
-.wbo-tool-switch > input::before,
-.wbo-tool-switch > input::after {
-    display: none !important;
-    content: none !important;
-}
-
 /* Unified switch: 28×16, no outer frame, soft graphite when on */
 .wbo-tool-switch {
+    position: relative;
     border: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
@@ -2112,7 +2081,7 @@
 .wbo-select,
 .wbo-textarea,
 .wbo-search-input {
-    box-sizing: border-box !important;
+    box-sizing: border-box;
     width: 100% !important;
     min-height: 30px !important;
     margin: 0 !important;
@@ -2189,13 +2158,14 @@
     color: var(--wbo-st-fg, var(--wbo-fg));
 }
 
+/* 滚动链隔离：插件内滚动到边界后不要把滚动传给宿主页面（iOS 上会整页漂移） */
 .wbo-modal-body,
 .wbo-stitch-list,
-.wbo-diffview-scroll,
 .wbo-diffview-textarea,
 .wbo-mp-list,
 .wbo-stitch-inline-textarea,
-.wbo-fse-textarea {
+.wbo-fse-textarea,
+.wbo-groups-list {
     overscroll-behavior: contain;
 }
 
@@ -2321,7 +2291,9 @@
    (higher specificity than generic .wbo-modal input[type="checkbox"]:not(...) above so switches like
    .wbo-acc-status-switch and .wbo-tok-switch never leave a phantom 17px+gap blank box in front of the track). */
 .wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):not([hidden]),
-.wbo-modal label.wbo-tool-switch > input[type="checkbox"]:not([hidden]) {
+.wbo-modal label.wbo-tool-switch > input[type="checkbox"]:not([hidden]),
+.wbo-tool-switch > input,
+.wbo-modal .wbo-tool-switch > input[type="checkbox"] {
     position: absolute !important;
     left: 0 !important;
     top: 0 !important;
@@ -2341,6 +2313,8 @@
     appearance: none !important;
 }
 
+.wbo-tool-switch > input::before,
+.wbo-tool-switch > input::after,
 .wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::before,
 .wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable)::after,
 .wbo-modal .wbo-tool-switch > input[type="checkbox"]:not(.wbo-show-char-checkbox):not(.wbo-acc-toggle-enable):checked::after,
@@ -2449,17 +2423,6 @@
     transform: translate(-50%, -50%) scale(1) !important;
 }
 
-/* 滚动链隔离：插件内滚动到边界后不要把滚动传给宿主页面（iOS 上会整页漂移） */
-.wbo-modal-body,
-.wbo-stitch-list,
-.wbo-diffview-scroll,
-.wbo-diffview-textarea,
-.wbo-stitch-inline-textarea,
-.wbo-mp-list,
-.wbo-groups-list {
-    overscroll-behavior: contain;
-}
-
 /* Modals (desktop + mobile + TauriTavern safe-area — transparent backdrop so host page never dims!) */
 .wbo-modal-overlay {
     position: fixed;
@@ -2514,32 +2477,6 @@ dialog.wbo-submodal-host {
         -webkit-backdrop-filter: none !important;
     }
 }
-
-.wbo-top-layer-toast {
-    position: fixed;
-    z-index: var(--wbo-z-top-toast, 2147483000);
-    inset-block-start: max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)));
-    inset-inline: 12px;
-    width: fit-content;
-    max-width: min(560px, calc(100% - 24px));
-    margin-inline: auto;
-    padding: 9px 13px;
-    border: 1px solid var(--wbo-border-strong);
-    border-inline-start: 3px solid var(--wbo-info);
-    border-radius: 8px;
-    background: var(--wbo-bg-elevated);
-    color: var(--wbo-fg);
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
-    font-size: 12.5px;
-    line-height: 1.45;
-    pointer-events: none;
-    overflow-wrap: anywhere;
-}
-
-.wbo-top-layer-toast.is-success { border-inline-start-color: var(--wbo-success); }
-.wbo-top-layer-toast.is-info { border-inline-start-color: var(--wbo-info); }
-.wbo-top-layer-toast.is-warning { border-inline-start-color: var(--wbo-warning); }
-.wbo-top-layer-toast.is-error { border-inline-start-color: var(--wbo-danger); }
 
 .wbo-prompt-modal {
     width: min(420px, 100%);
@@ -2707,16 +2644,16 @@ dialog .wbo-modal.wbo-prompt-modal .wbo-modal-body {
 
 .wbo-modal-body.wbo-pinned-body > .wbo-modal-footer.wbo-pinned-footer,
 .wbo-modal-body.wbo-pinned-body > .wbo-pinned-footer {
-    flex: 0 0 auto !important;
+    flex: 0 0 auto;
     margin-top: auto !important;
 }
 
 .wbo-modal.is-auto-height > .wbo-pinned-body {
-    flex: 1 1 auto !important;
+    flex: 1 1 auto;
     min-height: 0 !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
-    overscroll-behavior-x: none !important;
+    overscroll-behavior-x: none;
 }
 
 .wbo-modal.wbo-manager-modal {
@@ -2906,7 +2843,7 @@ body.no-blur :is(
     user-select: none;
     -webkit-touch-callout: none;
 }
-:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea, [contenteditable="true"], .wbo-es-entry-body, .wbo-stitch-inline-preview, .wbo-diffview-content) {
+:is(.wbo-modal, .wbo-theme-scope, .wbo-stitch-portal-popover) :is(input, textarea, [contenteditable="true"], .wbo-es-entry-body, .wbo-stitch-inline-preview) {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;
@@ -2957,8 +2894,8 @@ body.no-blur :is(
 }
 
 .wbo-switch-line {
-    justify-content: space-between !important;
-    gap: 12px !important;
+    justify-content: space-between;
+    gap: 12px;
     padding: 3px 0 !important;
 }
 
@@ -2991,6 +2928,8 @@ body.no-blur :is(
     border-radius: var(--wbo-radius-pill, 999px) !important;
     border: 1px solid color-mix(in srgb, var(--wbo-border-strong, currentColor) 65%, transparent) !important;
     background: var(--wbo-sw-track-off, #686e78) !important;
+    filter: none !important;
+    -webkit-filter: none;
     box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.14) !important;
     cursor: pointer !important;
     vertical-align: middle !important;
@@ -3021,6 +2960,8 @@ body.no-blur :is(
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden]):checked {
     background: var(--wbo-sw-track-on, #2f7d6e) !important;
     border-color: var(--wbo-sw-track-on, #2f7d6e) !important;
+    filter: none !important;
+    -webkit-filter: none;
 }
 
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:not([hidden]):checked::after {
@@ -3032,6 +2973,8 @@ body.no-blur :is(
 :is(.wbo-modal, .wbo-theme-scope, .weg-modal) input[type="checkbox"].wbo-switch-input:disabled {
     opacity: 0.48 !important;
     cursor: not-allowed !important;
+    filter: none !important;
+    -webkit-filter: none;
 }
 
 .wbo-inline-icon-ref {
@@ -3195,7 +3138,6 @@ body.no-blur :is(
 }
 
 .wbo-modal-header .wbo-modal-close,
-.wbo-modal-header .wbo-modal-minimize-btn,
 .wbo-modal-header .wbo-modal-settings-btn,
 .wbo-modal-header .wbo-modal-fullscreen-btn,
 .wbo-modal-header .wbo-mgr-floating-tools-btn {
@@ -3211,14 +3153,13 @@ body.no-blur :is(
     font-size: 12.5px !important;
     box-shadow: none !important;
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     padding: 0 !important;
     transition: background-color 0.16s ease, color 0.16s ease;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-close,
-.wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-minimize-btn,
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-settings-btn,
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-modal-fullscreen-btn,
 .wbo-modal.wbo-theme-dark .wbo-modal-header .wbo-mgr-floating-tools-btn,
@@ -3229,11 +3170,11 @@ body.no-blur :is(
     color: var(--wbo-fg, #E5E7EB) !important;
 }
 
-.wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
+.wbo-modal-header :is(.wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--wbo-fg) 8%, transparent) !important;
 }
 
-.wbo-modal.wbo-theme-dark .wbo-modal-header :is(.wbo-modal-minimize-btn, .wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
+.wbo-modal.wbo-theme-dark .wbo-modal-header :is(.wbo-modal-settings-btn, .wbo-modal-fullscreen-btn, .wbo-mgr-floating-tools-btn):is(:hover, :active, :focus-visible, .is-open, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--wbo-fg, #E5E7EB) 11%, transparent) !important;
 }
 
@@ -3396,27 +3337,11 @@ body.no-blur :is(
 }
 .wbo-mp-list.is-scrolling { scrollbar-width: thin; }
 
-/* 顶部固定块（当前角色 / 已全局）：书名与副标题一律单行省略。
-   用户 2026-11-30 反馈：书名过长会换行，把整块撑高，进而把下拉框高度也顶上去。 */
+/* 顶部固定块（当前角色 / 已全局）：书名与副标题一律单行省略，覆盖 .wbo-mp-row-title 的 word-break: break-word。 */
 .wbo-mp-bare-sec .wbo-mp-row-title,
 .wbo-mp-bare-sec .wbo-mp-row-sub,
 .wbo-mp-bare-sec .wbo-mp-row {
     min-width: 0;
-}
-.wbo-mp-bare-sec .wbo-mp-row-title,
-.wbo-mp-bare-sec .wbo-mp-row-sub {
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    display: block !important;
-    max-width: 100%;
-}
-
-/* 顶部固定块（当前角色 / 已全局）必须等高：书名/副标题强制单行省略，
-   覆盖 .wbo-mp-row-title 上的 word-break: break-word（用户 2026-11-30：长书名换行导致两块高度不一致）。 */
-.wbo-mp-bare-sec .wbo-mp-row-text {
-    overflow: hidden !important;
-    min-width: 0 !important;
 }
 .wbo-mp-bare-sec .wbo-mp-row-title,
 .wbo-mp-bare-sec .wbo-mp-row-sub {
@@ -3448,6 +3373,7 @@ body.no-blur :is(
 }
 .wbo-mp-bare-sec .wbo-mp-row-text {
     display: block !important;
+    min-width: 0 !important;
     white-space: nowrap !important;
     overflow: hidden !important;
 }
@@ -3459,11 +3385,7 @@ body.no-blur :is(
     text-overflow: ellipsis;
 }
 
-/* 搜索框收紧（用户 2026-11-30：搜索框高度几乎等于分组栏两倍，太占地方）。
-   目标：整行 ≈ 34-38px，与分组栏（约 32px）相当；字号 13 → 12。 */
-.wbo-mp-top {
-    padding: 5px 8px 4px !important;
-}
+/* 搜索框收紧（用户 2026-11-30）：字号 13 → 12，整行高度与分组栏相当。 */
 .wbo-search-input,
 .wbo-mp-popover .wbo-search-input {
     padding: 3px 8px !important;
@@ -3498,7 +3420,6 @@ body.no-blur :is(
     align-items: center !important;
     justify-content: flex-start !important;
     text-align: left !important;
-    text-overflow: ellipsis !important;
     height: var(--wbo-inline-chip-h, 20px) !important;
     min-height: var(--wbo-inline-chip-h) !important;
     max-height: var(--wbo-inline-chip-h) !important;
@@ -3591,13 +3512,6 @@ body.no-blur :is(
 }
 
 /* WHY: the clear button stays absolutely placed; the magnifier is a normal flex sibling now. */
-.wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear {
-    position: absolute !important;
-    inset-block: 0 !important;
-    margin-block: auto !important;
-    transform: none !important;
-}
-
 .wbo-mp-top .wbo-picker-search > i {
     position: static !important;
     margin-inline: 0 !important;
@@ -3617,6 +3531,10 @@ body.no-blur :is(
 }
 
 .wbo-mp-top .wbo-picker-search > .wbo-mp-search-clear {
+    position: absolute !important;
+    inset-block: 0 !important;
+    margin-block: auto !important;
+    transform: none !important;
     right: 6px;
     display: grid;
     place-items: center;
@@ -3701,23 +3619,8 @@ body.no-blur :is(
     border-bottom-color: var(--wbo-mp-divider-color) !important;
 }
 
-/* ===== 2026-11-30 最终兜底：列表高度由 CSS 硬约束，任何视图都不会无限变高 ===== */
-#wbo-mp-list,
-#wbo-pop-list,
-.wbo-mp-list {
-    max-height: min(58vh, 480px) !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    overscroll-behavior: contain !important;
-    overscroll-behavior-x: none !important;
-}
-
-/* 内联副标题（当前角色块）：**优先保证角色名完整**，放不下时截断后面的小字原名。
-   之前两者都可收缩，长书名把三个字的角色名压成了「孙…」（用户 2026-11-30）。 */
+/* ===== 列表高度硬约束：JS 通过 --wbo-mp-list-max / --wbo-mp-list-min 收窄，CSS 保留 58vh / 480px 硬上限 ===== */
 /* 244 F5: no .wbo-mp-row-text.is-inline-sub box-model override. */
-
-/* 列表高度：JS 通过 --wbo-mp-list-max / --wbo-mp-list-min 收窄，
-   CSS 仍保留硬上限 58vh / 480px —— 任何视图都不可能无限变高。 */
 #wbo-mp-list,
 #wbo-pop-list,
 .wbo-mp-list {
@@ -4230,30 +4133,6 @@ body.no-blur :is(
     background: color-mix(in srgb, var(--wbo-fg) 5%, transparent);
 }
 
-.wbo-db-preview-title {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--wbo-fg);
-}
-
-.wbo-db-preview-tag {
-    flex: 0 0 auto;
-    max-width: 45%;
-    padding: 1px 6px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border: 1px solid color-mix(in srgb, var(--wbo-border) 78%, transparent);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--wbo-accent) 8%, transparent);
-    color: var(--wbo-fg-muted);
-    font-size: 10.5px;
-    line-height: 1.45;
-}
-
 .wbo-db-empty {
     margin: 0;
     padding: 12px;
@@ -4420,13 +4299,6 @@ body.no-blur :is(
 }
 
 /* === Batch 2 Charter Alignment: Fullscreen Text Editor, Compact Toolbox Discoverability, Touch Targets & Canonical iOS 16px === */
-.wbo-modal-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .wbo-acc-expand-btn,
 .weg-acc-expand-btn {
     padding: 0 7px !important;
@@ -5271,17 +5143,6 @@ body.no-blur :is(
     opacity: 0.55;
 }
 
-.wbo-ios-blur-optin-row {
-    margin-top: 2px;
-}
-
-.wbo-ios-blur-warn {
-    color: var(--wbo-fg-muted);
-    font-size: 11.5px;
-    line-height: 1.45;
-    margin-top: -4px;
-}
-
 /* Common-layer flex overflow protection for compact count/status badges and similar list rows */
 .wbo-modal .wbo-tag {
     flex-shrink: 0;
@@ -5943,15 +5804,13 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
 }
 .wbo-ext-group-opt:focus-visible {
     background: var(--wbo-ctl-hover-bg) !important;
+    outline: 1px solid currentColor;
+    outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
     .wbo-ext-group-opt:hover {
         background: var(--wbo-ctl-hover-bg) !important;
     }
-}
-.wbo-ext-group-opt:focus-visible {
-    outline: 1px solid currentColor;
-    outline-offset: -2px;
 }
 
 .wbo-ext-group-opt.is-active {
@@ -6032,6 +5891,7 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     z-index: 1;
     flex: 0 0 auto;
     display: flex !important;
+    flex-wrap: wrap;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 6px !important;
@@ -6068,7 +5928,6 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     margin: 0 !important;
     box-sizing: border-box !important;
 }
-.wbo-ext-group-footer { flex-wrap: wrap; }
 .wbo-ext-feedback { flex-basis: 100%; color: var(--wbo-ext-ink); }
 @media (pointer: coarse) {
     .wbo-modal.wbo-ext-group-popover button.wbo-ext-footer-btn { min-height: 36px !important; }
@@ -6396,30 +6255,6 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     justify-content: center;
 }
 
-.wbo-rescue-apply-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    min-height: 24px;
-    padding: 2px 9px;
-    border-radius: 999px;
-    border: 1px solid var(--wbo-border-strong);
-    background: var(--wbo-surface);
-    color: var(--wbo-fg);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.2;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.wbo-rescue-apply-btn.is-applied {
-    border-color: color-mix(in srgb, var(--wbo-accent, currentColor) 52%, var(--wbo-border));
-    background: color-mix(in srgb, var(--wbo-accent, currentColor) 18%, var(--wbo-surface));
-    color: var(--wbo-fg);
-}
-
 .wbo-rescue-switch-head {
     cursor: pointer;
 }
@@ -6482,14 +6317,6 @@ body.no-blur .wbo-modal.wbo-ext-group-popover[data-wbo-palette="host"] {
     color: var(--wbo-fg);
     font-weight: 600;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.wbo-rescue-rec-tag {
-    display: inline-block;
-    margin-left: 2px;
-    font-size: 10px;
-    font-weight: 600;
-    opacity: 0.78;
 }
 
 .wbo-more-action-list {

@@ -75,8 +75,8 @@
 /* Clickable jump chips inside Scan coverage report */
 .wbo-jump-link {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 3px !important;
+    align-items: center;
+    gap: 3px;
     padding: 1px 7px !important;
     margin: 1px 2px !important;
     border-radius: 5px !important;
@@ -86,8 +86,8 @@
     font-size: 12px !important;
     font-weight: 500 !important;
     line-height: 1.4 !important;
-    cursor: pointer !important;
-    text-decoration: none !important;
+    cursor: pointer;
+    text-decoration: none;
     box-shadow: none !important;
     transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
@@ -134,8 +134,8 @@
 
 .wbo-radio-opt {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     font-size: 12.5px !important;
     line-height: 1.4 !important;
     cursor: pointer;
@@ -333,9 +333,9 @@
 
 .wbo-link-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 4px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     height: 24px !important;
     min-height: 24px !important;
     padding: 0 9px !important;
@@ -344,13 +344,13 @@
     border: 1px solid var(--wbo-border) !important;
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg) !important;
-    text-decoration: none !important;
+    text-decoration: none;
     opacity: 0.92;
-    cursor: pointer !important;
+    cursor: pointer;
     font-size: 11.5px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
+    white-space: nowrap;
     box-shadow: none !important;
     transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
 }
@@ -388,8 +388,8 @@
 .wbo-ai-pick-row {
     flex: 0 0 auto;
     display: flex !important;
-    align-items: center !important;
-    gap: 8px !important;
+    align-items: center;
+    gap: 8px;
     padding: 5px 6px !important;
     border-radius: 5px !important;
     background: transparent !important;
@@ -423,8 +423,8 @@
 
 .wbo-check-line {
     display: flex !important;
-    align-items: center !important;
-    gap: 8px !important;
+    align-items: center;
+    gap: 8px;
     font-size: 12.5px !important;
     line-height: 1.4 !important;
     margin: 2px 0 !important;
@@ -561,8 +561,8 @@
 
 .wbo-cov-mini-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     width: 22px !important;
     height: 22px !important;
     padding: 0 !important;
@@ -572,7 +572,7 @@
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg-muted) !important;
     font-size: 11px !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -596,7 +596,7 @@
 
 .wbo-cov-action-pill {
     display: inline-flex !important;
-    align-items: center !important;
+    align-items: center;
     height: 22px !important;
     padding: 0 8px !important;
     margin: 0 !important;
@@ -606,8 +606,8 @@
     color: var(--wbo-fg) !important;
     font-size: 11px !important;
     font-weight: 500 !important;
-    cursor: pointer !important;
-    white-space: nowrap !important;
+    cursor: pointer;
+    white-space: nowrap;
     box-shadow: none !important;
 }
 
@@ -1146,7 +1146,7 @@
 
 .wbo-ai-prop-check {
     display: inline-flex !important;
-    align-items: center !important;
+    align-items: center;
     align-self: flex-start;
     margin: 4px 0 0 0 !important;
     padding: 0 !important;
@@ -1159,8 +1159,8 @@
 .wbo-redo-toggle {
     flex-shrink: 0;
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
+    align-items: center;
+    gap: 4px;
     height: 22px !important;
     padding: 0 8px !important;
     margin: 0 !important;
@@ -1170,7 +1170,7 @@
     color: var(--wbo-fg-muted) !important;
     font-size: 11px !important;
     font-weight: 500 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
     transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
 }
@@ -1238,8 +1238,8 @@
 
 .wbo-palette-chip {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     height: 30px !important;
     padding: 0 10px !important;
     margin: 0 !important;
@@ -1249,7 +1249,7 @@
     color: var(--wbo-fg) !important;
     font-size: 12px !important;
     font-weight: 500 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
     transition: border-color 0.14s ease, background-color 0.14s ease;
 }
@@ -1294,7 +1294,7 @@
     color: var(--wbo-fg-muted) !important;
     font-size: 12px !important;
     font-weight: 500 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
     transition: background-color 0.12s ease, color 0.12s ease;
 }
@@ -1361,8 +1361,8 @@
 
 .wbo-char-mode-pill {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
+    align-items: center;
+    gap: 4px;
     height: 22px !important;
     padding: 0 8px !important;
     margin: 0 !important;
@@ -1373,8 +1373,8 @@
     font-size: 11px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
-    cursor: pointer !important;
+    white-space: nowrap;
+    cursor: pointer;
     box-shadow: none !important;
     transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
 }
@@ -1435,8 +1435,8 @@
 /* Group header visibility eye pill & compact 2-checkbox popover */
 .wbo-group-vis-pill {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 4px !important;
+    align-items: center;
+    gap: 4px;
     height: 22px !important;
     padding: 0 7px !important;
     margin: 0 !important;
@@ -1447,9 +1447,9 @@
     font-size: 11px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
-    white-space: nowrap !important;
+    white-space: nowrap;
 }
 
 .wbo-group-vis-pill:hover {
@@ -1476,7 +1476,7 @@
     min-height: 0 !important;
     max-height: calc(100dvh - 24px) !important;
     padding: 10px 12px !important;
-    gap: 6px !important;
+    gap: 6px;
     border-radius: 10px !important;
     border: 1px solid var(--wbo-border-strong) !important;
     box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24), 0 2px 6px rgba(15, 23, 42, 0.12) !important;
@@ -1514,7 +1514,7 @@
 }
 
 .wbo-es-input-wrap {
-    flex: 1 1 auto !important;
+    flex: 1 1 auto;
     max-width: none !important;
     min-width: 0 !important;
     height: 34px !important;
@@ -1575,7 +1575,7 @@
     color: var(--wbo-fg) !important;
     font-size: 12px !important;
     line-height: 1 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -1588,7 +1588,7 @@
     color: var(--wbo-fg-muted) !important;
     font-size: 13px !important;
     line-height: 1 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -1852,15 +1852,12 @@
 
 .wbo-star-btn.is-pinned {
     opacity: 1;
+    color: var(--wbo-warning) !important;
 }
 @media (hover: hover) and (pointer: fine) {
     .wbo-book-row:hover .wbo-star-btn {
         opacity: 1;
     }
-}
-
-.wbo-star-btn.is-pinned {
-    color: var(--wbo-warning) !important;
 }
 
 .wbo-modal.wbo-theme-dark .wbo-star-btn.is-pinned {
@@ -2203,7 +2200,7 @@
     max-width: calc(100vw - 32px) !important;
     min-width: 0 !important;
     max-height: min(86svh, calc(100vh - 32px)) !important;
-    box-sizing: border-box !important;
+    box-sizing: border-box;
     overflow-x: hidden !important;
 }
 
@@ -2311,9 +2308,9 @@
     max-height: none !important;
     padding: 8px 12px !important;
     line-height: 1.4 !important;
-    white-space: normal !important;
-    word-break: break-word !important;
-    overflow-wrap: anywhere !important;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
     text-align: center !important;
 }
 
@@ -2501,7 +2498,6 @@
     margin-top: -2px;
 }
 
-.wbo-import-disable-link,
 .wbo-import-disable-btn {
     border: 0 !important;
     background: transparent !important;

@@ -158,8 +158,8 @@
 .wbo-gp-sec-toggle,
 .wbo-gp-sub-toggle {
     display: flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     width: 100% !important;
     padding: 6px 8px !important;
     margin: 0 !important;
@@ -170,7 +170,7 @@
     font-size: 12px !important;
     font-weight: 600 !important;
     text-align: left !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -376,9 +376,9 @@
 
 .wbo-acc-toolbar-actions > button {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 5px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     /* WHY: Preserve the shared touch height of New Entry and Entry Groups. */
     height: 34px !important;
     min-height: 34px !important;
@@ -388,8 +388,8 @@
     line-height: 1 !important;
     font-size: 12px !important;
     font-weight: 500 !important;
-    box-sizing: border-box !important;
-    white-space: nowrap !important;
+    box-sizing: border-box;
+    white-space: nowrap;
 }
 
 .wbo-btn.wbo-acc-group-btn {
@@ -441,9 +441,9 @@
 
 .wbo-acc-row-main {
     display: flex !important;
-    align-items: center !important;
-    gap: 8px !important;
-    flex: 1 1 auto !important;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
     min-width: 0 !important;
     padding: 2px 0 !important;
     margin: 0 !important;
@@ -451,7 +451,7 @@
     background: transparent !important;
     color: var(--wbo-fg) !important;
     text-align: left !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
 }
 
@@ -494,8 +494,7 @@
     gap: 6px;
 }
 
-.wbo-acc-editor-toolbar,
-.wbo-acc-content-tools {
+.wbo-acc-editor-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -531,12 +530,11 @@
     max-height: 24px !important;
     padding: 0 !important;
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
 }
 
-.wbo-acc-toolbar-right,
-.wbo-acc-content-btns {
+.wbo-acc-toolbar-right {
     display: flex;
     flex: 1 1 auto;
     width: 100%;
@@ -556,8 +554,7 @@
     }
 }
 
-.wbo-acc-mini-btn,
-.wbo-acc-tool-btn {
+.wbo-acc-mini-btn {
     height: 24px !important;
     min-height: 24px !important;
     max-height: 24px !important;
@@ -565,8 +562,7 @@
     font-size: 11.5px !important;
 }
 
-.wbo-acc-mini-btn.is-active,
-.wbo-acc-tool-btn.is-active {
+.wbo-acc-mini-btn.is-active {
     background: var(--wbo-accent-soft) !important;
     border-color: var(--wbo-accent) !important;
     color: var(--wbo-accent) !important;
@@ -698,7 +694,7 @@
     color: transparent !important;
     -webkit-text-fill-color: transparent !important;
     text-shadow: none !important;
-    pointer-events: none !important;
+    pointer-events: none;
 }
 
 .wbo-acc-ta-backdrop[hidden] {
@@ -935,7 +931,7 @@
         width: 100% !important;
         min-width: 0 !important;
         padding: 0 5px !important;
-        gap: 4px !important;
+        gap: 4px;
     }
     .wbo-mgr-groupbar,
     .wbo-mgr-listbar {
@@ -974,15 +970,10 @@
     .wbo-acc-editor-slot {
         padding: 8px;
     }
-    .wbo-acc-editor-toolbar,
-    .wbo-acc-content-tools {
+    .wbo-acc-editor-toolbar {
         flex-direction: column;
         align-items: stretch;
         gap: 6px;
-    }
-    .wbo-acc-toolbar-left {
-        width: 100%;
-        justify-content: flex-start;
     }
     .wbo-acc-toolbar-right {
         width: 100%;
@@ -1042,12 +1033,7 @@
         min-width: 0 !important;
         padding-inline: 10px !important;
     }
-    .wbo-acc-toolbar-right,
-    .wbo-acc-content-btns {
-        gap: 4px;
-    }
-    .wbo-acc-mini-btn,
-    .wbo-acc-tool-btn {
+    .wbo-acc-mini-btn {
         min-width: 0 !important;
         padding: 0 6px !important;
     }
@@ -1062,8 +1048,7 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .wbo-scope-grid,
-    .wbo-diff-grid,
-    .wbo-prop-grid {
+    .wbo-diff-grid {
         grid-template-columns: 1fr;
     }
     .wbo-cov-table-head {
@@ -1173,8 +1158,6 @@
         min-width: 0 !important;
         flex: 1 1 100%;
     }
-    .wbo-acc-editor-grid,
-    .wbo-acc-editor-grid-3,
     .wbo-ee-row-2col {
         grid-template-columns: 1fr;
     }
@@ -1190,7 +1173,7 @@
     .wbo-mgr-header-tools > .wbo-tool-btn,
     .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         padding: 0 6px !important;
-        gap: 4px !important;
+        gap: 4px;
         font-size: 12px !important;
     }
     .wbo-mgr-subbar {
@@ -1240,7 +1223,7 @@
     .wbo-mgr-header-tools > .wbo-tool-btn,
     .wbo-mgr-tools-menu-wrap > .wbo-tool-btn {
         padding: 0 3px !important;
-        gap: 3px !important;
+        gap: 3px;
         font-size: 11px !important;
         min-width: 0 !important;
         overflow: hidden !important;
@@ -1264,8 +1247,8 @@
 }
 .wbo-stitch-star-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     width: 20px !important;
     height: 20px !important;
     min-width: 20px !important;
@@ -1358,9 +1341,9 @@
 
 .wbo-acc-status-switch {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: flex-start !important;
-    gap: 6px !important;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
     flex: 0 0 auto;
     cursor: pointer;
     margin: 0 !important;
@@ -1393,13 +1376,13 @@
 
 .wbo-acc-mode-btn {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     min-width: 0 !important;
     width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-    gap: 5px !important;
+    gap: 5px;
     height: 26px !important;
     min-height: 26px !important;
     margin: 0 !important;
@@ -1412,8 +1395,8 @@
     font-size: 12px !important;
     font-weight: 500 !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
-    cursor: pointer !important;
+    white-space: nowrap;
+    cursor: pointer;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 

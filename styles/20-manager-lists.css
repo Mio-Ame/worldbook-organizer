@@ -109,7 +109,7 @@
 }
 
 .wbo-mgr-header-tools[data-has-hidden="1"] {
-    gap: 5px !important;
+    gap: 5px;
 }
 
 .wbo-mgr-header-tools[data-has-hidden="1"] > .wbo-tool-btn[hidden] {
@@ -156,7 +156,7 @@
 }
 
 .wbo-mgr-tools-menu-items > .wbo-tool-btn {
-    justify-content: flex-start !important;
+    justify-content: flex-start;
     width: 100% !important;
     min-width: 0 !important;
     padding-inline: 10px !important;
@@ -363,8 +363,8 @@
     bottom: max(16px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
     z-index: var(--wbo-z-menu, 10100);
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 8px !important;
+    align-items: center;
+    gap: 8px;
     height: 36px !important;
     padding: 0 14px !important;
     border-radius: 999px !important;
@@ -374,8 +374,8 @@
     font-size: 13px !important;
     font-weight: 600 !important;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25) !important;
-    cursor: pointer !important;
-    pointer-events: auto !important;
+    cursor: pointer;
+    pointer-events: auto;
     max-width: calc(100vw - 28px);
     white-space: nowrap;
 }
@@ -412,7 +412,7 @@
 
 .wbo-mgr-group-actions > .wbo-tool-btn {
     padding-inline: 7px !important;
-    gap: 4px !important;
+    gap: 4px;
 }
 
 .wbo-mgr-listbar {
@@ -719,10 +719,10 @@
 }
 
 .wbo-modal-body.wbo-pinned-body {
-    flex: 1 1 0% !important;
+    flex: 1 1 0%;
     min-height: 0 !important;
     padding: 0 !important;
-    gap: 0 !important;
+    gap: 0;
     overflow: hidden !important;
     overflow-y: hidden !important;
     display: flex !important;
@@ -1109,7 +1109,7 @@
 }
 
 .wbo-modal-footer.wbo-pinned-footer {
-    flex: 0 0 auto !important;
+    flex: 0 0 auto;
     margin: auto 0 0 !important;
     padding: 10px 16px 12px !important;
     border-top: 1px solid var(--wbo-border) !important;
@@ -1194,6 +1194,7 @@
 }
 
 .wbo-pills-rail {
+    position: relative;
     display: flex;
     align-items: flex-start;
     gap: 6px;
@@ -1246,8 +1247,8 @@
 .wbo-pill-expand-btn {
     flex: 0 0 auto;
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    align-items: center;
+    justify-content: center;
     width: 28px !important;
     height: 28px !important;
     min-width: 28px !important;
@@ -1258,7 +1259,7 @@
     background: var(--wbo-surface) !important;
     color: var(--wbo-fg-muted) !important;
     font-size: 11px !important;
-    cursor: pointer !important;
+    cursor: pointer;
     box-shadow: none !important;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
@@ -1272,8 +1273,8 @@
 .wbo-pill {
     flex: 0 0 auto;
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 5px !important;
+    align-items: center;
+    gap: 5px;
     height: 28px !important;
     padding: 0 10px !important;
     margin: 0 !important;
@@ -1284,7 +1285,7 @@
     cursor: pointer;
     font-size: 12px !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
+    white-space: nowrap;
     box-shadow: none !important;
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
@@ -1381,7 +1382,7 @@
 .wbo-search-wrap > .wbo-search-input {
     flex: 1 1 0%;
     min-width: 0;
-    box-sizing: border-box !important;
+    box-sizing: border-box;
     margin: 0 !important;
     height: 100% !important;
     min-height: 0 !important;
@@ -1553,8 +1554,8 @@
 
 .wbo-group-toggle {
     display: inline-flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     flex: 1;
     min-width: 0;
     background: transparent !important;
@@ -1694,8 +1695,8 @@
     min-width: 0;
     overflow: hidden;
     display: flex !important;
-    align-items: center !important;
-    gap: 6px !important;
+    align-items: center;
+    gap: 6px;
     background: transparent !important;
     border: none !important;
     color: var(--wbo-fg) !important;
@@ -1788,9 +1789,6 @@
    收起：flex 行，按钮 order:2（视觉仍在右侧）
    展开：rail 变 block + 按钮绝对定位在右上角；pills 里的 .wbo-pills-gutter float:right 占 34px，
          **只影响第一行**，后续行用满整行宽度。全部是静态 CSS，runtime 不搬 DOM。 */
-.wbo-pills-rail {
-    position: relative;
-}
 .wbo-pills-rail .wbo-pill-expand-btn {
     order: 2;
 }
@@ -1958,6 +1956,9 @@
     height: 6px;
     border-radius: 3px;
     background: var(--wbo-group-accent, var(--wbo-accent));
+    background-image: radial-gradient(circle at 3px 50%, var(--wbo-group-accent, var(--wbo-accent)) 0 3px, transparent 3.5px);
+    background-size: 12px 6px;
+    background-repeat: no-repeat;
     box-shadow: 0 0 10px 1px color-mix(in srgb, var(--wbo-group-accent, var(--wbo-accent)) 70%, transparent);
     pointer-events: none;
     z-index: 7;
@@ -1975,18 +1976,6 @@
     bottom: -3px;
 }
 
-/* 线的左端加一个小圆点，方向更明确 */
-.wbo-group.wbo-drop-before::before,
-.wbo-book-item.wbo-drop-before::before,
-.wbo-acc-item.wbo-drop-before::before,
-.wbo-group.wbo-drop-after::after,
-.wbo-book-item.wbo-drop-after::after,
-.wbo-acc-item.wbo-drop-after::after {
-    background-image: radial-gradient(circle at 3px 50%, var(--wbo-group-accent, var(--wbo-accent)) 0 3px, transparent 3.5px);
-    background-size: 12px 6px;
-    background-repeat: no-repeat;
-}
-
 /* ===== 展开按钮不再"透底"（v2.35.225） =====
    只改按钮自身的不透明度与层级，**不动**胶囊的换行与内部滚动 ——
    上一版把 float/absolute 全收口，导致胶囊挤成竖排、也无法下滚，已回退。 */
@@ -1994,7 +1983,6 @@
     background: var(--wbo-surface, #1b1d22) !important;
     opacity: 1 !important;
     z-index: 4 !important;
-    box-shadow: none !important;
 }
 .wbo-pills-rail.is-expanded .wbo-pill-expand-btn {
     background: var(--wbo-surface, #1b1d22) !important;
@@ -2020,6 +2008,7 @@
 }
 
 .wbo-batch-io-modal .wbo-modal-body {
+    flex: 0 1 auto;
     min-width: 0;
     max-height: min(68vh, 560px);
     overflow-x: hidden;
@@ -2492,10 +2481,6 @@
     max-height: min(78dvh, 580px) !important;
 }
 
-.wbo-batch-io-modal .wbo-modal-body {
-    flex: 0 1 auto !important;
-}
-
 .wbo-batch-io-config > .wbo-modal-footer,
 .wbo-batch-io-export > .wbo-modal-footer {
     margin: 4px 0 0;
@@ -2553,6 +2538,7 @@
 }
 
 .wbo-batch-io-volume-btn {
+    flex-shrink: 0;
     padding: 4px 10px !important;
     min-height: 28px !important;
     font-size: 12px !important;
@@ -2579,10 +2565,6 @@
 .wbo-batch-io-volume-sub {
     font-size: 11.5px;
     color: var(--wbo-fg-muted);
-}
-
-.wbo-batch-io-volume-btn {
-    flex-shrink: 0;
 }
 
 .wbo-batch-io-volume-btn.is-done,
@@ -2791,8 +2773,8 @@
 
 .wbo-del-group-books-opt {
     display: flex !important;
-    align-items: flex-start !important;
-    gap: 8px !important;
+    align-items: flex-start;
+    gap: 8px;
     margin: 10px 0 4px !important;
     padding: 10px 12px !important;
     border-radius: 10px !important;
@@ -2801,7 +2783,7 @@
     color: var(--wbo-fg) !important;
     font-size: 12.5px !important;
     line-height: 1.45 !important;
-    cursor: pointer !important;
+    cursor: pointer;
     transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
