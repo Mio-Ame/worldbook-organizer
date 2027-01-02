@@ -100,7 +100,6 @@
         display: none;
     }
     .wbo-modal-header .wbo-modal-close,
-    .wbo-modal-header .wbo-modal-minimize-btn,
     .wbo-modal-header .wbo-modal-settings-btn,
     .wbo-modal-header .wbo-modal-fullscreen-btn,
     .wbo-modal-header .wbo-mgr-floating-tools-btn {
@@ -108,13 +107,12 @@
         min-width: 30px !important;
         height: 30px !important;
         min-height: 30px !important;
-        flex: 0 0 30px !important;
+        flex: 0 0 30px;
         aspect-ratio: 1 / 1;
         font-size: 14px !important;
     }
     @media (pointer: coarse) {
         .wbo-modal-header .wbo-modal-close,
-        .wbo-modal-header .wbo-modal-minimize-btn,
         .wbo-modal-header .wbo-modal-settings-btn,
         .wbo-modal-header .wbo-modal-fullscreen-btn,
         .wbo-modal-header .wbo-mgr-floating-tools-btn {
@@ -122,7 +120,7 @@
             min-width: 36px !important;
             height: 36px !important;
             min-height: 36px !important;
-            flex: 0 0 36px !important;
+            flex: 0 0 36px;
         }
     }
     .wbo-preset-group {
@@ -150,7 +148,7 @@
         min-height: 30px !important;
         max-height: 30px !important;
         padding: 0 5px !important;
-        gap: 4px !important;
+        gap: 4px;
         font-size: 12px !important;
     }
     .wbo-mgr-subbar {
@@ -283,18 +281,15 @@
     .wbo-acc-editor-slot {
         padding: 8px;
     }
-    .wbo-acc-editor-toolbar,
-    .wbo-acc-content-tools {
+    .wbo-acc-editor-toolbar {
         flex-direction: column;
         align-items: stretch;
         gap: 6px;
     }
-    .wbo-acc-toolbar-right,
-    .wbo-acc-content-btns {
+    .wbo-acc-toolbar-right {
         gap: 4px;
     }
-    .wbo-acc-mini-btn,
-    .wbo-acc-tool-btn {
+    .wbo-acc-mini-btn {
         min-width: 0 !important;
         padding: 0 6px !important;
     }
@@ -308,9 +303,6 @@
     .wbo-book-actions .wbo-icon-btn {
         width: 28px !important;
         height: 28px !important;
-    }
-    .wbo-prop-grid {
-        grid-template-columns: 1fr;
     }
     .wbo-cov-table-head {
         display: none;
@@ -362,18 +354,6 @@
         max-height: 28px !important;
         padding: 0 10px !important;
         font-size: 12px !important;
-    }
-    .wbo-ai-footer-left > .wbo-api-inline-info {
-        margin-left: auto;
-        min-width: 0;
-        justify-content: flex-end;
-        flex-wrap: nowrap;
-    }
-    .wbo-ai-footer-left > .wbo-api-inline-info > b {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 128px;
     }
     .wbo-ai-footer-right {
         display: flex;
@@ -449,7 +429,7 @@
         flex: 1 1 0;
         min-width: 0 !important;
         width: 100% !important;
-        white-space: nowrap !important;
+        white-space: nowrap;
     }
     .wbo-modal-overlay.wbo-prompt-overlay {
         align-items: center;
@@ -458,8 +438,8 @@
     }
 
     .wbo-modal-overlay:has(> :is(.wbo-modal.is-auto-height, .wbo-modal.wbo-batch-io-modal, .wbo-modal.wbo-stitch-rename-modal, .wbo-modal.wbo-stitch-api-cfg-modal)) {
-        align-items: center !important;
-        justify-content: center !important;
+        align-items: center;
+        justify-content: center;
         padding:
             max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)))
             max(12px, var(--tt-inset-right, env(safe-area-inset-right, 0px)))
@@ -669,6 +649,15 @@
 .wbo-preset-group-hidden { display: none !important; }
 
 /* R21-2: Dropdown pill shape linkage via root data-wbo-pill-shape (no edits to protected 30/31 CSS) */
+/* R23-3: Prevent touch/long-press text selection on main-panel & stitch group headers only (never entry bodies/inputs). */
+.wbo-group-header,
+.wbo-stitch-group-head-bar,
+.wbo-stitch-group-head {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
 :root {
     --wbo-dd-pill-radius: 6px;
 }
@@ -934,15 +923,15 @@
         top: var(--wbo-prompt-viewport-top, 0px) !important;
         bottom: auto !important;
         display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
+        align-items: center;
+        justify-content: center;
         padding:
             max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)))
             max(12px, var(--tt-inset-right, env(safe-area-inset-right, 0px)))
             max(12px, var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)))
             max(12px, var(--tt-inset-left, env(safe-area-inset-left, 0px))) !important;
         margin: 0 !important;
-        box-sizing: border-box !important;
+        box-sizing: border-box;
     }
 
     /* WHY: kept as its own rule — an engine without :has() then drops only this one instead of the
@@ -1008,8 +997,8 @@
     }
 
     .wbo-modal-overlay:has(> :is(.wbo-modal.is-auto-height, .wbo-modal.wbo-batch-io-modal, .wbo-modal.wbo-stitch-rename-modal, .wbo-modal.wbo-stitch-api-cfg-modal)) {
-        align-items: center !important;
-        justify-content: center !important;
+        align-items: center;
+        justify-content: center;
         padding:
             max(12px, var(--tt-inset-top, env(safe-area-inset-top, 0px)))
             max(12px, var(--tt-inset-right, env(safe-area-inset-right, 0px)))
@@ -1020,7 +1009,7 @@
     .wbo-modal.is-auto-height:not(.wbo-es-window),
     .wbo-modal.wbo-batch-io-modal {
         margin: auto !important;
-        align-self: center !important;
+        align-self: center;
         border-radius: 16px !important;
     }
 
