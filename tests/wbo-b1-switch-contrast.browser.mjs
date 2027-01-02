@@ -130,8 +130,50 @@ try {
     await new Promise((r) => setTimeout(r, 120));
 
     const results = await cdp.evalJs(`(() => {
+        function parseOklch(str) {
+            const m = str.match(/oklch\\(\\s*([\\d.eE+-]+%?|none)\\s+([\\d.eE+-]+%?|none)\\s+([\\d.eE+-]+(?:deg|rad|grad|turn)?|none)(?:\\s*\\/\\s*([\\d.eE+-]+%?|none))?\\s*\\)/i);
+            if (!m) return null;
+            const parseUnit = (raw, pctScale) => {
+                if (!raw || raw.toLowerCase() === 'none') return 0;
+                return raw.endsWith('%') ? (Number(raw.slice(0, -1)) / 100) * pctScale : Number(raw);
+            };
+            const parseHueRad = (raw) => {
+                if (!raw || raw.toLowerCase() === 'none') return 0;
+                const low = raw.toLowerCase();
+                if (low.endsWith('rad')) return Number(low.slice(0, -3));
+                if (low.endsWith('grad')) return Number(low.slice(0, -4)) * (Math.PI / 200);
+                if (low.endsWith('turn')) return Number(low.slice(0, -4)) * (Math.PI * 2);
+                const deg = low.endsWith('deg') ? Number(low.slice(0, -3)) : Number(low);
+                return (deg * Math.PI) / 180;
+            };
+            const L = parseUnit(m[1], 1);
+            const C = parseUnit(m[2], 0.4);
+            const hRad = parseHueRad(m[3]);
+            const alpha = m[4] === undefined ? 1 : parseUnit(m[4], 1);
+            const a = C * Math.cos(hRad);
+            const b = C * Math.sin(hRad);
+            const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+            const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+            const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+            const l = l_ * l_ * l_;
+            const mv = m_ * m_ * m_;
+            const s = s_ * s_ * s_;
+            const toSrgb255 = (lin) => {
+                const c = Math.max(0, Math.min(1, lin));
+                const gamma = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+                return Math.max(0, Math.min(255, Math.round(gamma * 255 * 1000) / 1000));
+            };
+            const rLin = +4.0767416621 * l - 3.3077115913 * mv + 0.2309699292 * s;
+            const gLin = -1.2684380046 * l + 2.6097574011 * mv - 0.3413193965 * s;
+            const bLin = -0.0041960863 * l - 0.7034186147 * mv + 1.7076147010 * s;
+            return [toSrgb255(rLin), toSrgb255(gLin), toSrgb255(bLin), Math.max(0, Math.min(1, alpha))];
+        }
         function parseRgba(str) {
             if (!str || str === 'transparent') return [0, 0, 0, 0];
+            if (/^oklch\\(/i.test(str.trim())) {
+                const oklch = parseOklch(str);
+                if (oklch) return oklch;
+            }
             const srgb = str.match(/color\\(srgb\\s+([\\d.eE+-]+)\\s+([\\d.eE+-]+)\\s+([\\d.eE+-]+)(?:\\s*\\/\\s*([\\d.eE+-]+))?\\s*\\)/i);
             if (srgb) {
                 return [
@@ -320,34 +362,50 @@ try {
         for (const h of bareHosts) {
             const hostWrap = document.createElement('div');
             hostWrap.setAttribute('style', \`background:\${h.bg};color:\${h.fg};--SmartThemeQuoteColor:\${h.quote};\`);
-            hostWrap.innerHTML = \`
-                <div id="weg-native-entry-controls">
-                    <button id="weg-native-group-enabled" aria-checked="false" class="ng-off"><span class="weg-native-entry-track"><span></span></span></button>
-                    <button id="weg-native-group-enabled" aria-checked="true" class="ng-on"><span class="weg-native-entry-track"><span></span></span></button>
-                </div>
-                <button class="weg-native-entry-switch ne-off" aria-checked="false"><span class="weg-native-entry-track"><span></span></span></button>
-                <button class="weg-native-entry-switch ne-on" aria-checked="true"><span class="weg-native-entry-track"><span></span></span></button>
-            \`;
             stage.appendChild(hostWrap);
             const pBg = parseRgba(getComputedStyle(hostWrap).backgroundColor);
-            for (const sel of ['.ng-off', '.ng-on', '.ne-off', '.ne-on']) {
-                const track = hostWrap.querySelector(sel + ' .weg-native-entry-track');
+            const probeDefs = [
+                {
+                    label: '.ng-off',
+                    html: '<div id="weg-native-entry-controls"><button type="button" id="weg-native-group-manager" class="menu_button weg-native-entry-manager"><span class="weg-native-entry-label">管理分组</span></button><button type="button" id="weg-native-group-enabled" class="menu_button weg-native-entry-switch" role="switch" aria-checked="false"><span class="weg-native-visibility-label">分组</span><span class="weg-native-entry-track" aria-hidden="true"><span></span></span></button></div>',
+                    selector: '#weg-native-group-enabled',
+                },
+                {
+                    label: '.ng-on',
+                    html: '<div id="weg-native-entry-controls"><button type="button" id="weg-native-group-manager" class="menu_button weg-native-entry-manager"><span class="weg-native-entry-label">管理分组</span></button><button type="button" id="weg-native-group-enabled" class="menu_button weg-native-entry-switch" role="switch" aria-checked="true"><span class="weg-native-visibility-label">分组</span><span class="weg-native-entry-track" aria-hidden="true"><span></span></span></button></div>',
+                    selector: '#weg-native-group-enabled',
+                },
+                {
+                    label: '.ne-off',
+                    html: '<button type="button" class="weg-native-entry-switch ne-off" role="switch" aria-checked="false"><span class="weg-native-entry-track"><span></span></span></button>',
+                    selector: '.ne-off',
+                },
+                {
+                    label: '.ne-on',
+                    html: '<button type="button" class="weg-native-entry-switch ne-on" role="switch" aria-checked="true"><span class="weg-native-entry-track"><span></span></span></button>',
+                    selector: '.ne-on',
+                },
+            ];
+            for (const probe of probeDefs) {
+                hostWrap.innerHTML = probe.html;
+                const track = hostWrap.querySelector(probe.selector + ' .weg-native-entry-track');
                 const thumb = track.querySelector('span');
                 const rawBg = parseRgba(getComputedStyle(track).backgroundColor);
                 if (!rawBg || rawBg[3] === 0) {
-                    report.failures.push(h.name + ':' + sel + ' track background is transparent!');
+                    report.failures.push(h.name + ':' + probe.label + ' track background is transparent!');
                     continue;
                 }
                 const compTrack = composite(rawBg, pBg);
                 const thumbRgba = parseRgba(getComputedStyle(thumb).backgroundColor);
                 const cr = contrast(thumbRgba, compTrack);
                 if (thumbRgba[0] !== 255 || thumbRgba[1] !== 255 || thumbRgba[2] !== 255) {
-                    report.failures.push(h.name + ':' + sel + ' non-white thumb=' + JSON.stringify(thumbRgba));
+                    report.failures.push(h.name + ':' + probe.label + ' non-white thumb=' + JSON.stringify(thumbRgba));
                 }
                 if (cr < 3.0) {
-                    report.failures.push(h.name + ':' + sel + ' cr=' + cr.toFixed(2));
+                    report.failures.push(h.name + ':' + probe.label + ' cr=' + cr.toFixed(2));
                 }
             }
+            hostWrap.remove();
         }
 
         // 3. Unthemed legacy popover (.wbo-qhub-popover.is-exclusion-view without .wbo-theme-light/.wbo-theme-dark)

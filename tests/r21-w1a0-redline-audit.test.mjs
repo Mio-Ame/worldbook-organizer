@@ -73,16 +73,37 @@ function makeMinimalValidRepo({
     return dir;
 }
 
-test('W1a-0: repository baseline passes upgraded redline audit with tightened ceilings', () => {
-    assert.equal(MAX_NON_PROTECTED_IMPORTANT, 5505);
-    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 31);
-    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 29);
+// Fixed historical ratchet starting ceilings (ratchet is strictly non-increasing: <= historical baseline)
+const HISTORICAL_CEILING_IMPORTANT = 5505;
+const HISTORICAL_CEILING_HAS_RAW = 31;
+const HISTORICAL_CEILING_HAS_STRIPPED = 29;
+
+test('W1a-0: repository baseline passes upgraded redline audit with monotonic non-increasing ratchet ceilings', () => {
+    assert.ok(
+        Number.isInteger(MAX_NON_PROTECTED_IMPORTANT)
+        && MAX_NON_PROTECTED_IMPORTANT > 0
+        && MAX_NON_PROTECTED_IMPORTANT <= HISTORICAL_CEILING_IMPORTANT,
+        `MAX_NON_PROTECTED_IMPORTANT (${MAX_NON_PROTECTED_IMPORTANT}) must be <= ${HISTORICAL_CEILING_IMPORTANT}`,
+    );
+    assert.ok(
+        Number.isInteger(MAX_NON_PROTECTED_HAS_RAW)
+        && MAX_NON_PROTECTED_HAS_RAW >= 0
+        && MAX_NON_PROTECTED_HAS_RAW <= HISTORICAL_CEILING_HAS_RAW,
+        `MAX_NON_PROTECTED_HAS_RAW (${MAX_NON_PROTECTED_HAS_RAW}) must be <= ${HISTORICAL_CEILING_HAS_RAW}`,
+    );
+    assert.ok(
+        Number.isInteger(MAX_NON_PROTECTED_HAS_STRIPPED)
+        && MAX_NON_PROTECTED_HAS_STRIPPED >= 0
+        && MAX_NON_PROTECTED_HAS_STRIPPED <= HISTORICAL_CEILING_HAS_STRIPPED,
+        `MAX_NON_PROTECTED_HAS_STRIPPED (${MAX_NON_PROTECTED_HAS_STRIPPED}) must be <= ${HISTORICAL_CEILING_HAS_STRIPPED}`,
+    );
+    assert.ok(MAX_NON_PROTECTED_HAS_STRIPPED <= MAX_NON_PROTECTED_HAS_RAW);
 
     const res = auditWboRedlines({ rootDir: REPO_ROOT, baseRef: 'HEAD' });
     assert.equal(res.ok, true, `Expected PASS, got errors:\n${res.errors.join('\n')}`);
-    assert.ok(res.nonProtectedImportantCount <= 5505);
-    assert.ok(res.nonProtectedHasRawCount <= 31);
-    assert.ok(res.nonProtectedHasStrippedCount <= 29);
+    assert.ok(res.nonProtectedImportantCount <= MAX_NON_PROTECTED_IMPORTANT);
+    assert.ok(res.nonProtectedHasRawCount <= MAX_NON_PROTECTED_HAS_RAW);
+    assert.ok(res.nonProtectedHasStrippedCount <= MAX_NON_PROTECTED_HAS_STRIPPED);
     assert.ok(res.protectedHasRawCount >= 1, 'protected CSS :has( count should be tracked separately');
     assert.ok(res.checks.includes('has-dual-count-ratchet'));
 });
@@ -155,56 +176,91 @@ test('W1a-0: baseRef missing, unresolvable, or non-git directory fails closed', 
     assert.match(cliBad.stderr, /readonly-base-unresolvable/);
 });
 
-test('W1a-0: !important ratchet blocks >5505 in non-protected CSS while excluding protected CSS', (t) => {
-    const overLimitCss = Array.from({ length: 5506 }, (_, i) => `.x${i}{color:red!important;}`).join('\n');
+test('W1a-0: !important ratchet passes at N and blocks N+1 in non-protected CSS while excluding protected CSS', (t) => {
+    const dirBase = makeMinimalValidRepo();
+    t.after(() => fs.rmSync(dirBase, { recursive: true, force: true }));
+    const baseImp = auditWboRedlines({ rootDir: dirBase, baseRef: 'HEAD' }).nonProtectedImportantCount;
+
+    // Exact ceiling N -> must PASS
+    const atLimitCount = Math.max(0, MAX_NON_PROTECTED_IMPORTANT - baseImp);
+    const atLimitCss = Array.from({ length: atLimitCount }, (_, i) => `.ok${i}{color:red!important;}`).join('\n');
+    const dirAtLimit = makeMinimalValidRepo({ extraCss: atLimitCss });
+    t.after(() => fs.rmSync(dirAtLimit, { recursive: true, force: true }));
+    const resAtLimit = auditWboRedlines({ rootDir: dirAtLimit, baseRef: 'HEAD' });
+    assert.equal(resAtLimit.nonProtectedImportantCount, MAX_NON_PROTECTED_IMPORTANT);
+    assert.equal(resAtLimit.ok, true, `Exact ceiling N=${MAX_NON_PROTECTED_IMPORTANT} must PASS:\n${resAtLimit.errors.join('\n')}`);
+
+    // Ceiling + 1 (N+1) -> must FAIL
+    const overLimitCss = Array.from({ length: atLimitCount + 1 }, (_, i) => `.x${i}{color:red!important;}`).join('\n');
     const dirOver = makeMinimalValidRepo({ extraCss: overLimitCss });
     t.after(() => fs.rmSync(dirOver, { recursive: true, force: true }));
     const resOver = auditWboRedlines({ rootDir: dirOver, baseRef: 'HEAD' });
+    assert.equal(resOver.nonProtectedImportantCount, MAX_NON_PROTECTED_IMPORTANT + 1);
     assert.equal(resOver.ok, false);
-    assert.ok(resOver.errors.some((e) => e.includes('[important-ratchet]') && e.includes('5505')));
+    assert.ok(resOver.errors.some((e) => e.includes('[important-ratchet]') && e.includes(String(MAX_NON_PROTECTED_IMPORTANT))));
 
     // Protected CSS !important does not count toward non-protected budget
-    const protManyImp = Array.from({ length: 6000 }, (_, i) => `.p${i}{color:red!important;}`).join('\n');
+    const protManyImp = Array.from({ length: HISTORICAL_CEILING_IMPORTANT + 500 }, (_, i) => `.p${i}{color:red!important;}`).join('\n');
     const dirProt = makeMinimalValidRepo({ protectedCss30: protManyImp });
     t.after(() => fs.rmSync(dirProt, { recursive: true, force: true }));
     const resProt = auditWboRedlines({ rootDir: dirProt, baseRef: 'HEAD' });
     assert.equal(resProt.ok, true, `Protected CSS !important should be excluded:\n${resProt.errors.join('\n')}`);
 });
 
-test('W1a-0: :has( dual-count ratchet enforces raw <= 31 and stripped <= 29 while excluding protected CSS', (t) => {
+test('W1a-0: :has( dual-count ratchet passes at N and blocks N+1 for raw/stripped while excluding protected CSS', (t) => {
     assert.deepEqual(
         countCssHasOccurrences('/* .a:has(.b) */ .c:has(.d) { color: red; }'),
         { raw: 2, stripped: 1 },
     );
 
-    // 32 commented :has( -> raw=32 (>31), stripped=0 (<=29) -> must fail raw gate
-    const rawOnlyOver = Array.from({ length: 32 }, (_, i) => `/* .c${i}:has(.x) */`).join('\n');
+    // Raw exact ceiling N -> must PASS
+    const rawAtLimit = Array.from({ length: MAX_NON_PROTECTED_HAS_RAW }, (_, i) => `/* .cok${i}:has(.x) */`).join('\n');
+    const dirRawOk = makeMinimalValidRepo({ extraCss: rawAtLimit });
+    t.after(() => fs.rmSync(dirRawOk, { recursive: true, force: true }));
+    const resRawOk = auditWboRedlines({ rootDir: dirRawOk, baseRef: 'HEAD' });
+    assert.equal(resRawOk.nonProtectedHasRawCount, MAX_NON_PROTECTED_HAS_RAW);
+    assert.equal(resRawOk.ok, true, `Raw exact ceiling N=${MAX_NON_PROTECTED_HAS_RAW} must PASS:\n${resRawOk.errors.join('\n')}`);
+
+    // Raw ceiling + 1 (N+1) -> must fail raw gate only
+    const rawOnlyOver = Array.from({ length: MAX_NON_PROTECTED_HAS_RAW + 1 }, (_, i) => `/* .c${i}:has(.x) */`).join('\n');
     const dirRaw = makeMinimalValidRepo({ extraCss: rawOnlyOver });
     t.after(() => fs.rmSync(dirRaw, { recursive: true, force: true }));
     const resRaw = auditWboRedlines({ rootDir: dirRaw, baseRef: 'HEAD' });
+    assert.equal(resRaw.nonProtectedHasRawCount, MAX_NON_PROTECTED_HAS_RAW + 1);
     assert.equal(resRaw.ok, false);
     assert.ok(resRaw.errors.some((e) => e.includes('[has-ratchet-raw]')));
     assert.ok(!resRaw.errors.some((e) => e.includes('[has-ratchet-stripped]')));
 
-    // 30 active :has( -> raw=30 (<=31), stripped=30 (>29) -> must fail stripped gate
-    const strippedOver = Array.from({ length: 30 }, (_, i) => `.a${i}:has(.b) { display: block; }`).join('\n');
+    // Stripped exact ceiling N -> must PASS
+    const strippedAtLimit = Array.from({ length: MAX_NON_PROTECTED_HAS_STRIPPED }, (_, i) => `.ok${i}:has(.b) { display: block; }`).join('\n');
+    const dirStrippedOk = makeMinimalValidRepo({ extraCss: strippedAtLimit });
+    t.after(() => fs.rmSync(dirStrippedOk, { recursive: true, force: true }));
+    const resStrippedOk = auditWboRedlines({ rootDir: dirStrippedOk, baseRef: 'HEAD' });
+    assert.equal(resStrippedOk.nonProtectedHasStrippedCount, MAX_NON_PROTECTED_HAS_STRIPPED);
+    assert.equal(resStrippedOk.ok, true, `Stripped exact ceiling N=${MAX_NON_PROTECTED_HAS_STRIPPED} must PASS:\n${resStrippedOk.errors.join('\n')}`);
+
+    // Stripped ceiling + 1 (N+1) -> must fail stripped gate
+    const strippedOver = Array.from({ length: MAX_NON_PROTECTED_HAS_STRIPPED + 1 }, (_, i) => `.a${i}:has(.b) { display: block; }`).join('\n');
     const dirStripped = makeMinimalValidRepo({ extraCss: strippedOver });
     t.after(() => fs.rmSync(dirStripped, { recursive: true, force: true }));
     const resStripped = auditWboRedlines({ rootDir: dirStripped, baseRef: 'HEAD' });
+    assert.equal(resStripped.nonProtectedHasStrippedCount, MAX_NON_PROTECTED_HAS_STRIPPED + 1);
     assert.equal(resStripped.ok, false);
-    assert.ok(!resStripped.errors.some((e) => e.includes('[has-ratchet-raw]')));
     assert.ok(resStripped.errors.some((e) => e.includes('[has-ratchet-stripped]')));
+    if (MAX_NON_PROTECTED_HAS_STRIPPED + 1 <= MAX_NON_PROTECTED_HAS_RAW) {
+        assert.ok(!resStripped.errors.some((e) => e.includes('[has-ratchet-raw]')));
+    }
 
     // Protected CSS :has( is excluded from non-protected budget
-    const protManyHas = Array.from({ length: 50 }, (_, i) => `.p${i}:has(.x) { display: block; }`).join('\n');
+    const protManyHas = Array.from({ length: HISTORICAL_CEILING_HAS_RAW + 20 }, (_, i) => `.p${i}:has(.x) { display: block; }`).join('\n');
     const dirProt = makeMinimalValidRepo({ protectedCss30: protManyHas });
     t.after(() => fs.rmSync(dirProt, { recursive: true, force: true }));
     const resProt = auditWboRedlines({ rootDir: dirProt, baseRef: 'HEAD' });
     assert.equal(resProt.ok, true, `Protected CSS :has( should be excluded:\n${resProt.errors.join('\n')}`);
     assert.equal(resProt.nonProtectedHasRawCount, 0);
     assert.equal(resProt.nonProtectedHasStrippedCount, 0);
-    assert.equal(resProt.protectedHasRawCount, 50);
-    assert.equal(resProt.protectedHasStrippedCount, 50);
+    assert.equal(resProt.protectedHasRawCount, HISTORICAL_CEILING_HAS_RAW + 20);
+    assert.equal(resProt.protectedHasStrippedCount, HISTORICAL_CEILING_HAS_RAW + 20);
 });
 
 test('W1a-0: verified liquid sticky headers explicitly list all 4 selectors and validate opacity', () => {

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -142,12 +144,94 @@ test('R21-24: all 6 .wbo-tool-switch consumers & CSS share unified accessible tr
     assert.match(respCss, /\.wbo-tool-switch\s*\{[^}]*min-height:\s*32px/);
 });
 
-test('W3b-D ratchet tightened to raw<=31 / stripped<=29 and redline audit passes', () => {
-    assert.equal(MAX_NON_PROTECTED_HAS_RAW, 31);
-    assert.equal(MAX_NON_PROTECTED_HAS_STRIPPED, 29);
-    assert.equal(MAX_NON_PROTECTED_IMPORTANT, 5505);
+const HISTORICAL_CEILING_IMPORTANT = 5505;
+const HISTORICAL_CEILING_HAS_RAW = 31;
+const HISTORICAL_CEILING_HAS_STRIPPED = 29;
+
+function makeRatchetProbeRepo(extraCss = '') {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wbo-w3b-ratchet-'));
+    fs.mkdirSync(path.join(dir, 'styles'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'docs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'manifest.json'), '{"name":"wbo"}\n');
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"wbo"}\n');
+    fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# AGENTS\n');
+    fs.writeFileSync(path.join(dir, 'docs/用户需求-冻结-v1.md'), '# Frozen\n');
+    fs.writeFileSync(path.join(dir, 'styles/30-dropdown-select2.css'), '/* protected */\n');
+    fs.writeFileSync(path.join(dir, 'styles/31-editor-dropdown.css'), '/* protected */\n');
+    fs.writeFileSync(path.join(dir, 'styles/95-ui-liquid.css'), `
+:root { --wbo-liquid-sticky-base: #262626; }
+.wbo-modal.wbo-ui-liquid :is(.wbo-group-header, .wbo-stitch-group-head-bar, .wbo-es-book-head) {
+    --wbo-liquid-sticky-wash: color-mix(in srgb, var(--wbo-liquid-accent) 10%, var(--wbo-liquid-sticky-base));
+    background: linear-gradient(var(--wbo-liquid-sticky-wash), var(--wbo-liquid-sticky-wash)) var(--wbo-liquid-neutral) !important;
+}
+@supports (-webkit-touch-callout: none) {
+    .wbo-modal.wbo-ui-liquid { backdrop-filter: none !important; }
+}
+`);
+    fs.writeFileSync(path.join(dir, 'styles/96-entry-groups-liquid.css'), `
+.weg-modal.weg-ui-liquid .weg-group-header {
+    --wbo-liquid-sticky-wash: color-mix(in srgb, var(--wbo-liquid-accent) 10%, var(--wbo-liquid-sticky-base));
+    background: linear-gradient(var(--wbo-liquid-sticky-wash), var(--wbo-liquid-sticky-wash)) var(--wbo-liquid-neutral) !important;
+}
+@supports (-webkit-touch-callout: none) {
+    .weg-modal.weg-ui-liquid { backdrop-filter: none !important; }
+}
+`);
+    if (extraCss) fs.writeFileSync(path.join(dir, 'styles/10-probe.css'), extraCss);
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
+    execFileSync('git', ['config', 'user.name', 'WBO Test'], { cwd: dir });
+    execFileSync('git', ['add', '.'], { cwd: dir });
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: dir });
+    return dir;
+}
+
+test('W3b-D ratchet stays monotonically non-increasing from 5505/31/29 and enforces N / N+1 boundary', (t) => {
+    assert.ok(Number.isInteger(MAX_NON_PROTECTED_IMPORTANT) && MAX_NON_PROTECTED_IMPORTANT > 0 && MAX_NON_PROTECTED_IMPORTANT <= HISTORICAL_CEILING_IMPORTANT);
+    assert.ok(Number.isInteger(MAX_NON_PROTECTED_HAS_RAW) && MAX_NON_PROTECTED_HAS_RAW >= 0 && MAX_NON_PROTECTED_HAS_RAW <= HISTORICAL_CEILING_HAS_RAW);
+    assert.ok(Number.isInteger(MAX_NON_PROTECTED_HAS_STRIPPED) && MAX_NON_PROTECTED_HAS_STRIPPED >= 0 && MAX_NON_PROTECTED_HAS_STRIPPED <= HISTORICAL_CEILING_HAS_STRIPPED);
+    assert.ok(MAX_NON_PROTECTED_HAS_STRIPPED <= MAX_NON_PROTECTED_HAS_RAW);
+
     const res = auditWboRedlines({ rootDir: REPO_ROOT, baseRef: 'ccad5a3' });
     assert.deepEqual(res.errors, []);
-    assert.ok(res.nonProtectedHasRawCount <= 31);
-    assert.ok(res.nonProtectedHasStrippedCount <= 29);
+    assert.ok(res.nonProtectedImportantCount <= MAX_NON_PROTECTED_IMPORTANT);
+    assert.ok(res.nonProtectedHasRawCount <= MAX_NON_PROTECTED_HAS_RAW);
+    assert.ok(res.nonProtectedHasStrippedCount <= MAX_NON_PROTECTED_HAS_STRIPPED);
+
+    const dirBase = makeRatchetProbeRepo();
+    t.after(() => fs.rmSync(dirBase, { recursive: true, force: true }));
+    const baseImp = auditWboRedlines({ rootDir: dirBase, baseRef: 'HEAD' }).nonProtectedImportantCount;
+
+    const impAtN = Array.from({ length: Math.max(0, MAX_NON_PROTECTED_IMPORTANT - baseImp) }, (_, i) => `.i${i}{color:red!important;}`).join('\n');
+    const dirImpOk = makeRatchetProbeRepo(impAtN);
+    t.after(() => fs.rmSync(dirImpOk, { recursive: true, force: true }));
+    assert.equal(auditWboRedlines({ rootDir: dirImpOk, baseRef: 'HEAD' }).ok, true);
+
+    const dirImpFail = makeRatchetProbeRepo(`${impAtN}\n.iOver{color:red!important;}`);
+    t.after(() => fs.rmSync(dirImpFail, { recursive: true, force: true }));
+    const impFail = auditWboRedlines({ rootDir: dirImpFail, baseRef: 'HEAD' });
+    assert.equal(impFail.ok, false);
+    assert.ok(impFail.errors.some((e) => e.includes('[important-ratchet]')));
+
+    const rawAtN = Array.from({ length: MAX_NON_PROTECTED_HAS_RAW }, (_, i) => `/* .r${i}:has(.x) */`).join('\n');
+    const dirRawOk = makeRatchetProbeRepo(rawAtN);
+    t.after(() => fs.rmSync(dirRawOk, { recursive: true, force: true }));
+    assert.equal(auditWboRedlines({ rootDir: dirRawOk, baseRef: 'HEAD' }).ok, true);
+
+    const dirRawFail = makeRatchetProbeRepo(`${rawAtN}\n/* .rOver:has(.x) */`);
+    t.after(() => fs.rmSync(dirRawFail, { recursive: true, force: true }));
+    const rawFail = auditWboRedlines({ rootDir: dirRawFail, baseRef: 'HEAD' });
+    assert.equal(rawFail.ok, false);
+    assert.ok(rawFail.errors.some((e) => e.includes('[has-ratchet-raw]')));
+
+    const strippedAtN = Array.from({ length: MAX_NON_PROTECTED_HAS_STRIPPED }, (_, i) => `.s${i}:has(.x){display:block;}`).join('\n');
+    const dirStrippedOk = makeRatchetProbeRepo(strippedAtN);
+    t.after(() => fs.rmSync(dirStrippedOk, { recursive: true, force: true }));
+    assert.equal(auditWboRedlines({ rootDir: dirStrippedOk, baseRef: 'HEAD' }).ok, true);
+
+    const dirStrippedFail = makeRatchetProbeRepo(`${strippedAtN}\n.sOver:has(.x){display:block;}`);
+    t.after(() => fs.rmSync(dirStrippedFail, { recursive: true, force: true }));
+    const strippedFail = auditWboRedlines({ rootDir: dirStrippedFail, baseRef: 'HEAD' });
+    assert.equal(strippedFail.ok, false);
+    assert.ok(strippedFail.errors.some((e) => e.includes('[has-ratchet-stripped]')));
 });
