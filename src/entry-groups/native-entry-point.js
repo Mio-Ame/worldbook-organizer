@@ -1,4 +1,5 @@
 import { getCurrentEditorWorldName, getNativeGroupingPreferences } from './host.js';
+import { clearFramelessNativeButton, syncFramelessNativeButtons } from '../native-filter/bar-mount.js';
 
 const CONTROLS_ID = 'weg-native-entry-controls';
 let currentActions = null;
@@ -203,6 +204,8 @@ export function syncNativeEntryPoint(actions) {
     }
     setSearchControlsHost(pagination?.parentElement || null);
     setPaginationControlsHost(pagination || null);
+    const selectRef = size || document.getElementById('world_info_sort_order') || document.getElementById('world_editor_select');
+    syncFramelessNativeButtons(controls.querySelectorAll(':scope > .menu_button'), selectRef);
 }
 
 export function removeNativeEntryPoint() {
@@ -212,5 +215,7 @@ export function removeNativeEntryPoint() {
     setSearchControlsHost(null);
     setPaginationControlsHost(null);
     setPageHeight(null);
-    document.getElementById(CONTROLS_ID)?.remove();
+    const controls = document.getElementById(CONTROLS_ID);
+    controls?.querySelectorAll(':scope > .menu_button').forEach((btn) => clearFramelessNativeButton(btn));
+    controls?.remove();
 }

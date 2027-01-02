@@ -49,6 +49,7 @@ import { charaFileName } from './core/settings.js';
 import { isLowMemMobile } from './core/env.js';
 import {
     buildPreviewBreakdown,
+    buildTokenContextKey,
     collectMountedWorldbooks,
     countActivePresetTokens,
     countCharacterAndPersonaTokens,
@@ -389,12 +390,14 @@ export function openTokenInspectorModal(opts = {}) {
     const sortLabelEl = modal.querySelector('[data-tok-sort-label]');
     const searchInput = modal.querySelector('[data-tok-search]');
 
-    const isAlive = (seq, signal) => (
-        !disposed
-        && seq === state.loadSeq
-        && !signal?.aborted
-        && modal.isConnected
-    );
+    const isAlive = (seq, signal, expectedContextKey = '') => {
+        if (disposed || seq !== state.loadSeq || signal?.aborted || !modal.isConnected) return false;
+        if (expectedContextKey) {
+            const liveContextKey = buildTokenContextKey(getHostContext(), getPowerUserSettings());
+            if (liveContextKey !== expectedContextKey) return false;
+        }
+        return true;
+    };
 
     const setProgress = (visible, ratio = 0, text = '') => {
         if (!(progressEl instanceof HTMLElement)) return;
@@ -770,6 +773,12 @@ export function openTokenInspectorModal(opts = {}) {
         } else if (book.wasCharExtra) {
             badges.push('<span class="wbo-tok-badge is-off">已解绑</span>');
         }
+        if (book.isPersona) {
+            badges.push('<span class="wbo-tok-badge is-persona">人设</span>');
+        }
+        if (book.isChat) {
+            badges.push('<span class="wbo-tok-badge is-chat">当前聊天</span>');
+        }
         if (state.mode === 'last-hit') {
             badges.push('<span class="wbo-tok-badge is-hit">命中</span>');
         }
@@ -787,7 +796,7 @@ export function openTokenInspectorModal(opts = {}) {
         const pending = state.pendingKeys.has(`book:${book.name}`);
         if (book.isGlobal) {
             const globalTitle = book.globalActive
-                ? ((book.isCharPrimary || book.isCharExtra) ? '取消全局激活（不影响角色绑定）' : '取消全局激活')
+                ? ((book.isCharPrimary || book.isCharExtra || book.isPersona || book.isChat) ? '取消全局激活（不影响其他来源绑定）' : '取消全局激活')
                 : '重新设为全局激活';
             return `
                 <label class="wbo-tool-switch wbo-tok-switch" title="${globalTitle}">
@@ -1115,10 +1124,14 @@ export function openTokenInspectorModal(opts = {}) {
         }
 
         const ctx = getHostContext();
+        const powerUserSettings = getPowerUserSettings();
+        const chatMetadata = ctx?.chatMetadata || ctx?.chat_metadata || null;
+        const userAvatar = String(ctx?.userAvatar ?? '');
+        const startContextKey = buildTokenContextKey(ctx, powerUserSettings);
         let counter = resolveTokenCounter(ctx);
         if (counter.mode === 'estimate') {
             const tokMod = await ensureTokenizersModule();
-            if (!isAlive(seq, signal)) return;
+            if (!isAlive(seq, signal, startContextKey)) return;
             counter = resolveTokenCounter(ctx, { tokenizersModule: tokMod });
         }
         state.tokenizerMode = counter.mode;
@@ -1149,6 +1162,9 @@ export function openTokenInspectorModal(opts = {}) {
             cachedCharBindings: settings.cachedCharBindings || {},
             bindingMap,
             worldNamesSet: worldNames.length > 0 ? new Set(worldNames) : null,
+            powerUserSettings,
+            userAvatar,
+            chatMetadata,
         });
 
         let targets = [];
@@ -1160,7 +1176,7 @@ export function openTokenInspectorModal(opts = {}) {
         if (state.mode === 'last-hit') {
             if (hasPendingLastTurnSnapshots()) {
                 await materializePendingLastTurnSnapshots({ ctx });
-                if (!isAlive(seq, signal)) return;
+                if (!isAlive(seq, signal, startContextKey)) return;
                 state.promptSnapshot = getLastPromptBreakdownSnapshot();
                 state.replySnapshot = getLastReplyTokenSnapshot();
             }
@@ -1210,6 +1226,8 @@ export function openTokenInspectorModal(opts = {}) {
                         isGlobal: false,
                         isCharPrimary: false,
                         isCharExtra: false,
+                        isPersona: false,
+                        isChat: false,
                         charName: '',
                         charAvatar: '',
                         globalActive: false,
@@ -1221,8 +1239,6 @@ export function openTokenInspectorModal(opts = {}) {
             targets = mountedTargets;
             const histRes = estimateChatHistoryTokens(ctx?.chat);
             const presetData = readActivePresetFromHost(ctx);
-            const powerUserSettings = getPowerUserSettings();
-            const userAvatar = String(ctx?.userAvatar ?? '');
             state.previewContext = {
                 ...state.previewContext,
                 history: histRes.tokens,
@@ -1234,7 +1250,7 @@ export function openTokenInspectorModal(opts = {}) {
                     signal,
                     batchSize,
                 });
-                if (presetRes.aborted || !isAlive(seq, signal)) return;
+                if (presetRes.aborted || !isAlive(seq, signal, startContextKey)) return;
                 if (presetRes.fallbackReason === 'call-failed') {
                     state.tokenizerFallbackReason = 'call-failed';
                     state.isEstimated = true;
@@ -1248,7 +1264,7 @@ export function openTokenInspectorModal(opts = {}) {
                     counter,
                     signal,
                 });
-                if (charRes.aborted || !isAlive(seq, signal)) return;
+                if (charRes.aborted || !isAlive(seq, signal, startContextKey)) return;
                 if (charRes.fallbackReason === 'call-failed') {
                     state.tokenizerFallbackReason = 'call-failed';
                     state.isEstimated = true;
@@ -1269,7 +1285,7 @@ export function openTokenInspectorModal(opts = {}) {
 
         if (targets.length === 0) {
             if (previewContextPromise) await previewContextPromise;
-            if (!isAlive(seq, signal)) return;
+            if (!isAlive(seq, signal, startContextKey)) return;
             state.loading = false;
             activeAbort = null;
             state.books = [];
@@ -1285,14 +1301,14 @@ export function openTokenInspectorModal(opts = {}) {
 
         const loadedBooks = [];
         for (let i = 0; i < targets.length; i += 1) {
-            if (!isAlive(seq, signal)) return;
+            if (!isAlive(seq, signal, startContextKey)) return;
             const meta = targets[i];
             if (!silent) {
                 setProgress(true, (i / targets.length) * 100, `正在统计 ${i + 1}/${targets.length}：${meta.name}`);
             }
 
             let payload = await fetchWorldInfoUncached(meta.name, { signal, bypassInFlight: true });
-            if (!isAlive(seq, signal)) return;
+            if (!isAlive(seq, signal, startContextKey)) return;
 
             const displayTitle = clsByName?.get(meta.name)?.primaryTitle || meta.name;
             if (!payload || typeof payload !== 'object') {
@@ -1322,7 +1338,7 @@ export function openTokenInspectorModal(opts = {}) {
                 batchSize,
             });
             rawEntries = null; // Drop entry content array immediately for GC.
-            if (counted.aborted || !isAlive(seq, signal)) return;
+            if (counted.aborted || !isAlive(seq, signal, startContextKey)) return;
 
             if (counted.isEstimated) state.isEstimated = true;
             if (counted.fallbackReason === 'call-failed') {
@@ -1350,7 +1366,7 @@ export function openTokenInspectorModal(opts = {}) {
         }
 
         if (previewContextPromise) await previewContextPromise;
-        if (!isAlive(seq, signal)) return;
+        if (!isAlive(seq, signal, startContextKey)) return;
         const nextBookNames = new Set(loadedBooks.map((b) => b.name));
         for (const openName of [...state.expandedBooks]) {
             if (!nextBookNames.has(openName)) state.expandedBooks.delete(openName);
@@ -1421,7 +1437,7 @@ export function openTokenInspectorModal(opts = {}) {
             return;
         }
         book.globalActive = Boolean(checked);
-        book.mountedActive = book.globalActive || book.isCharPrimary || book.isCharExtra;
+        book.mountedActive = book.globalActive || book.isCharPrimary || book.isCharExtra || book.isPersona || book.isChat;
         syncEmbeddedPanelIndicators();
         saveModeCache(state.mode);
         invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
@@ -1522,7 +1538,7 @@ export function openTokenInspectorModal(opts = {}) {
             if (!disposed && modal.isConnected) {
                 book.isCharExtra = false;
                 book.wasCharExtra = true;
-                book.mountedActive = book.globalActive || book.isCharPrimary;
+                book.mountedActive = book.globalActive || book.isCharPrimary || book.isPersona || book.isChat;
                 saveModeCache(state.mode);
                 invalidateModeCache(state.mode === 'preview' ? 'last-hit' : 'preview');
                 renderSummary();
@@ -1786,8 +1802,16 @@ export function openTokenInspectorModal(opts = {}) {
             }
         });
         subscribe(et.CHAT_CHANGED, () => {
+            abortInFlight();
+            state.loadSeq += 1;
             invalidateModeCache('all');
             scheduleAutoRefresh('chat', 180);
+        });
+        subscribe(et.GROUP_UPDATED, () => {
+            invalidateModeCache('preview');
+            if (state.mode === 'preview') {
+                scheduleAutoRefresh('chat', 200);
+            }
         });
         subscribe(et.CHARACTER_EDITED, () => {
             if (Date.now() < suppressSelfWorldInfoUntil) return;

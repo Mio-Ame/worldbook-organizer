@@ -83,6 +83,15 @@
     outline-offset: 2px;
 }
 
+#WorldInfo #weg-native-entry-controls > .menu_button[data-wbo-frameless-align="1"] {
+    border: var(--wbo-frameless-border);
+    border-radius: var(--wbo-frameless-radius, var(--weg-native-btn-radius, 6px));
+}
+
+#WorldInfo #weg-native-entry-controls > .menu_button[data-wbo-frameless-bg="1"] {
+    background-color: var(--wbo-frameless-bg);
+}
+
 #weg-native-entry-controls > #weg-native-group-manager,
 #weg-native-entry-controls > #weg-native-group-enabled {
     display: inline-flex;

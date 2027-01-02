@@ -31,7 +31,7 @@ import {
 import { closeAllOpenWorldDropdowns } from './native-filter/runtime-state.js';
 import { setGlobalWorldsBatch } from './core/native-host-actions.js';
 import { bindManagerComboStrip, openTokenInspectorModal, loadOptionalStyles } from './core/runtime-handles.js';
-import { ensureDropdownSurface } from './native-filter/bar-mount.js';
+import { ensureDropdownSurface, syncFramelessNativeButtons, clearFramelessNativeButton } from './native-filter/bar-mount.js';
 import { openEntrySearchModal } from './panel-search-view.js';
 import { wboIcon } from './icons.js';
 import {
@@ -59,6 +59,104 @@ let _lastGlobalSwitchUndo = null;
 
 /** @type {MutationObserver | null} */
 let _charBtnWidthObserver = null;
+
+const MAX_QUICKHUB_SCROLL_ENTRIES = 24;
+
+export function buildQuickHubScrollKey({ anchorId = '', tab = 'presets', splitMode = false, pane = 'body' } = {}) {
+    const cleanAnchor = String(anchorId ?? '').trim() || 'default';
+    const cleanTab = tab === 'exclude' ? 'exclude' : 'presets';
+    const cleanPane = String(pane ?? 'body').trim() || 'body';
+    return `qhub:${splitMode ? 'split' : 'merged'}:${cleanAnchor}:${cleanTab}:${cleanPane}`;
+}
+
+export function createQuickHubScrollMemory({ maxEntries = MAX_QUICKHUB_SCROLL_ENTRIES } = {}) {
+    const limit = Math.max(1, Number(maxEntries) || MAX_QUICKHUB_SCROLL_ENTRIES);
+    /** @type {Map<string, number>} */
+    const store = new Map();
+    return {
+        get size() { return store.size; },
+        save(key, scrollTop) {
+            const k = String(key ?? '').trim();
+            const n = Number(scrollTop);
+            if (!k || !Number.isFinite(n)) return;
+            const value = Math.max(0, Math.round(n));
+            if (store.has(k)) store.delete(k);
+            store.set(k, value);
+            while (store.size > limit) {
+                const oldest = store.keys().next().value;
+                if (oldest === undefined) break;
+                store.delete(oldest);
+            }
+        },
+        read(key) {
+            const k = String(key ?? '').trim();
+            if (!k || !store.has(k)) return 0;
+            const value = store.get(k);
+            store.delete(k);
+            store.set(k, value);
+            return value;
+        },
+        keys() { return [...store.keys()]; },
+        clear() { store.clear(); },
+    };
+}
+
+export function scheduleVisibleScrollRestore(
+    el,
+    targetTop,
+    {
+        getEpoch = () => 0,
+        isVisible = () => Boolean(el?.isConnected && !el.hidden),
+        onApplied = null,
+        raf = globalThis.requestAnimationFrame?.bind(globalThis) || ((fn) => setTimeout(fn, 0)),
+        cancelRaf = globalThis.cancelAnimationFrame?.bind(globalThis) || clearTimeout,
+    } = {},
+) {
+    if (!el) return () => {};
+    const desired = Math.max(0, Math.round(Number(targetTop) || 0));
+    const startEpoch = getEpoch();
+    let frame1 = null;
+    let frame2 = null;
+    let cancelled = false;
+    const cancel = () => {
+        cancelled = true;
+        if (frame1 !== null) { cancelRaf(frame1); frame1 = null; }
+        if (frame2 !== null) { cancelRaf(frame2); frame2 = null; }
+    };
+    const alive = () => !cancelled && getEpoch() === startEpoch && Boolean(el.isConnected) && Boolean(isVisible());
+    frame1 = raf(() => {
+        frame1 = null;
+        if (!alive()) return;
+        frame2 = raf(() => {
+            frame2 = null;
+            if (!alive()) return;
+            const maxScroll = Math.max(0, (Number(el.scrollHeight) || 0) - (Number(el.clientHeight) || 0));
+            const applied = maxScroll > 0 ? Math.min(desired, maxScroll) : desired;
+            el.scrollTop = applied;
+            onApplied?.(applied);
+        });
+    });
+    return cancel;
+}
+
+const _quickHubScrollMemory = createQuickHubScrollMemory();
+
+function resolveWorldInfoFramelessSelectRef() {
+    return document.getElementById('world_editor_select')
+        || document.getElementById('world_info_sort_order')
+        || document.getElementById('world_info')
+        || null;
+}
+
+function syncQuickActionsFrameless(box) {
+    if (!(box instanceof HTMLElement)) return;
+    const btns = box.querySelectorAll('.wbo-wi-quick-btn');
+    syncFramelessNativeButtons(btns, resolveWorldInfoFramelessSelectRef());
+}
+
+function isEditorPinnedExternalTrigger(trigger) {
+    return trigger instanceof HTMLElement && trigger.getAttribute('data-wbo-ext-placement') === 'editor';
+}
 
 /**
  * Mount minimal theme-native controls right above `#world_editor_select` inside `#world_popup`
@@ -196,6 +294,7 @@ function ensureWorldInfoQuickActions(wanted = ['merged']) {
     bind('wbo-wi-entry-search-btn', () => { openEntrySearchModal(''); });
     bind('wbo-wi-token-btn', () => { openTokenInspectorModal(); });
 
+    syncQuickActionsFrameless(box);
     return box;
 }
 
@@ -279,9 +378,20 @@ function syncTopbarCharSlotVisibility(slot = null) {
 }
 
 function yieldCharacterButton(trigger) {
+    const state = _callbacks?.getState?.();
+    const settings = state?.settings;
+    // W3-C/D contract: respect editor-pinned external trigger placement and keep the
+    // original character-book button position managed independently.
+    if (isEditorPinnedExternalTrigger(trigger)) {
+        if (settings && state?.classification) {
+            syncNativeCharToggleButton(settings, state.classification);
+        } else {
+            syncTopbarCharSlotVisibility();
+        }
+        return;
+    }
     document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
     disconnectNativeCharBtnWidthObserver();
-    const settings = _callbacks?.getState()?.settings;
     const pos = getCharTogglePosition(settings);
     let inTopbar = false;
     let slot = null;
@@ -290,7 +400,17 @@ function yieldCharacterButton(trigger) {
         if (slot && trigger.parentElement !== slot) slot.appendChild(trigger);
         inTopbar = Boolean(slot && trigger.parentElement === slot);
     }
-    if (trigger instanceof HTMLElement && !inTopbar) scheduleNativeCharBtnWidthSync(trigger);
+    if (trigger instanceof HTMLElement) {
+        trigger.dataset.wboCharSlot = inTopbar ? 'topbar' : 'editor';
+        trigger.classList.toggle('wbo-char-pos-topbar', inTopbar);
+        trigger.classList.toggle('wbo-char-pos-editor', !inTopbar);
+        if (inTopbar) {
+            trigger.style.removeProperty('--wbo-char-btn-w');
+            delete trigger.dataset.wboWidthSynced;
+        } else {
+            scheduleNativeCharBtnWidthSync(trigger);
+        }
+    }
     if (pos !== 'hidden') bindCharacterShortcut(trigger, true);
     else clearCharacterShortcut();
     if (slot) {
@@ -383,6 +503,14 @@ function ensureHeaderBar(position = 'topbar') {
     }
 
     const inTopbar = targetHost.classList?.contains('wbo-topbar-char-slot');
+    btn.dataset.wboCharSlot = inTopbar ? 'topbar' : 'editor';
+    btn.classList.toggle('wbo-char-pos-topbar', Boolean(inTopbar));
+    btn.classList.toggle('wbo-char-pos-editor', !inTopbar);
+    if (inTopbar) {
+        disconnectNativeCharBtnWidthObserver();
+        btn.style.removeProperty('--wbo-char-btn-w');
+        delete btn.dataset.wboWidthSynced;
+    }
     if (btn.parentElement !== targetHost) {
         if (insertBeforeNode && insertBeforeNode.parentElement === targetHost) {
             targetHost.insertBefore(btn, insertBeforeNode);
@@ -393,6 +521,7 @@ function ensureHeaderBar(position = 'topbar') {
     } else if (!inTopbar && btn.dataset.wboWidthSynced !== '1') {
         syncNativeCharBtnWidth(btn);
     }
+    syncFramelessNativeButtons([btn], resolveWorldInfoFramelessSelectRef());
     syncTopbarCharSlotVisibility();
     return btn;
 }
@@ -430,47 +559,14 @@ export function toggleCharacterBooks(onPaint) {
     });
 }
 
-/**
- * Sync ONLY the native `#WorldInfo` header shortcut buttons & char-toggle icon
- * without touching or re-rendering the Group Manager modal.
- */
-function syncNativeQuickActionsUi() {
-    if (!_callbacks) return;
-    const { settings, classification } = _callbacks.getState();
-
-    // 魔法棒菜单（进设置/管理面板的唯一常驻入口）与顶部快捷区、角色书按钮是**三件独立的事**：
-    // 关掉后两者不能把入口一起带走。
-    ensureWandMenuEntry();
-
-    // Sync native WorldInfo title-bar shortcut buttons (`快捷`四合一 or `组合` / `排除` / `搜条目`分开显示)
-    const mode = settings.nativeQuickActionsMode || 'split';
-    const showMerged = mode === 'merged';
-    const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
-    const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
-    const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
-    const showToken = mode === 'split' && settings.showNativeTokenBtn !== false;
-    const wanted = [];
-    if (showMerged) wanted.push('merged');
-    if (showCombo) wanted.push('combo');
-    if (showExclude) wanted.push('exclude');
-    if (showEntrySearch) wanted.push('entry');
-    if (showToken) wanted.push('token');
-    if (wanted.length === 0) {
-        // 全关 = 拆掉容器（含它撑开的面板），不留 hidden 空壳。
-        removeNativeQuickActionsBox();
-    } else {
-        ensureWorldInfoQuickActions(wanted);
-        syncNativeQuickComboTitles();
-    }
-
-    // WHY: Hand off only after a connected external trigger has taken the original slot.
-    const external = document.getElementById('wbo-ext-editor-group-trigger');
-    if (external?.isConnected) return yieldCharacterButton(external);
+function syncNativeCharToggleButton(settings, classification) {
     const charPos = getCharTogglePosition(settings);
     if (charPos === 'hidden') {
         clearCharacterShortcut();
         // 同上：关掉就拆节点，不靠 hidden。
-        document.getElementById(CHAR_TOGGLE_BTN_ID)?.remove();
+        const existing = document.getElementById(CHAR_TOGGLE_BTN_ID);
+        if (existing) clearFramelessNativeButton(existing);
+        existing?.remove();
         _charBtnWidthObserver?.disconnect?.();
         _charBtnWidthObserver = null;
         syncTopbarCharSlotVisibility();
@@ -501,6 +597,49 @@ function syncNativeQuickActionsUi() {
                 : `已隐藏角色书（${classification.charCount} 本），点击显示`;
         }
     }
+}
+
+/**
+ * Sync ONLY the native `#WorldInfo` header shortcut buttons & char-toggle icon
+ * without touching or re-rendering the Group Manager modal.
+ */
+function syncNativeQuickActionsUi() {
+    if (!_callbacks) return;
+    const { settings, classification } = _callbacks.getState();
+
+    // 魔法棒菜单（进设置/管理面板的唯一常驻入口）与顶部快捷区、角色书按钮是**三件独立的事**：
+    // 关掉后两者不能把入口一起带走。
+    ensureWandMenuEntry();
+
+    // Sync native WorldInfo title-bar shortcut buttons (`快捷`四合一 or `组合` / `排除` / `搜条目`分开显示)
+    const mode = settings.nativeQuickActionsMode || 'split';
+    const showMerged = mode === 'merged';
+    const showCombo = mode === 'split' && settings.showNativeComboBtn !== false;
+    const showExclude = mode === 'split' && settings.showNativeExcludeBtn !== false;
+    const showEntrySearch = mode === 'split' && settings.showNativeEntrySearchBtn !== false;
+    const showToken = mode === 'split' && settings.showNativeTokenBtn !== false;
+    const wanted = [];
+    if (showMerged) wanted.push('merged');
+    if (showCombo) wanted.push('combo');
+    if (showExclude) wanted.push('exclude');
+    if (showEntrySearch) wanted.push('entry');
+    if (showToken) wanted.push('token');
+    if (wanted.length === 0) {
+        // 全关 = 拆掉容器（含它撑开的面板），不留 hidden 空壳。
+        removeNativeQuickActionsBox();
+    } else {
+        const quickBox = ensureWorldInfoQuickActions(wanted);
+        if (quickBox) syncQuickActionsFrameless(quickBox);
+        syncNativeQuickComboTitles();
+    }
+
+    // WHY: Hand off only for legacy triggers without editor-pinned placement.
+    const external = document.getElementById('wbo-ext-editor-group-trigger');
+    if (external?.isConnected) {
+        yieldCharacterButton(external);
+        if (!isEditorPinnedExternalTrigger(external)) return;
+    }
+    syncNativeCharToggleButton(settings, classification);
 }
 
 function syncNativeQuickComboTitles() {
@@ -1604,6 +1743,84 @@ async function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
         qhubListEl.scrollTop = savedScrollTop;
     };
 
+    const qhubBodyScrollEl = pop.querySelector('.wbo-qhub-body');
+    const qhubAnchorId = anchorEl?.id || '';
+    let qhubScrollEpoch = 0;
+    let qhubRestoringScroll = false;
+    let cancelPendingScrollRestores = () => {};
+    const qhubKeyFor = (tab, pane) => buildQuickHubScrollKey({
+        anchorId: qhubAnchorId,
+        tab,
+        splitMode: isSplitMode,
+        pane,
+    });
+    const saveCurrentQuickHubScroll = (tab = activeHubTab) => {
+        if (qhubBodyScrollEl instanceof HTMLElement) {
+            _quickHubScrollMemory.save(qhubKeyFor(tab, 'body'), qhubBodyScrollEl.scrollTop);
+        }
+        if (tab === 'presets' && qhubListEl instanceof HTMLElement) {
+            _quickHubScrollMemory.save(qhubKeyFor('presets', 'list'), qhubListEl.scrollTop);
+        }
+    };
+    const restoreQuickHubScrollForTab = (tab = activeHubTab) => {
+        cancelPendingScrollRestores();
+        qhubScrollEpoch += 1;
+        const cancelers = [];
+        const paneEl = pop.querySelector(`[data-qhub-pane="${tab}"]`);
+        const paneVisible = () => Boolean(pop.isConnected && paneEl instanceof HTMLElement && !paneEl.hidden);
+        if (qhubBodyScrollEl instanceof HTMLElement) {
+            const savedBodyTop = _quickHubScrollMemory.read(qhubKeyFor(tab, 'body'));
+            cancelers.push(scheduleVisibleScrollRestore(qhubBodyScrollEl, savedBodyTop, {
+                getEpoch: () => qhubScrollEpoch,
+                isVisible: paneVisible,
+                onApplied: () => {
+                    qhubRestoringScroll = true;
+                    queueMicrotask(() => { qhubRestoringScroll = false; });
+                },
+            }));
+        }
+        if (tab === 'presets' && qhubListEl instanceof HTMLElement) {
+            const savedListTop = _quickHubScrollMemory.read(qhubKeyFor('presets', 'list'));
+            cancelers.push(scheduleVisibleScrollRestore(qhubListEl, savedListTop, {
+                getEpoch: () => qhubScrollEpoch,
+                isVisible: paneVisible,
+                onApplied: () => {
+                    qhubRestoringScroll = true;
+                    queueMicrotask(() => { qhubRestoringScroll = false; });
+                },
+            }));
+        }
+        cancelPendingScrollRestores = () => {
+            for (const fn of cancelers) fn();
+            cancelers.length = 0;
+        };
+    };
+    const onBodyScroll = () => {
+        if (qhubRestoringScroll || !pop.isConnected) return;
+        qhubScrollEpoch += 1;
+        cancelPendingScrollRestores();
+        if (qhubBodyScrollEl instanceof HTMLElement) {
+            _quickHubScrollMemory.save(qhubKeyFor(activeHubTab, 'body'), qhubBodyScrollEl.scrollTop);
+        }
+    };
+    const onListScroll = () => {
+        if (qhubRestoringScroll || !pop.isConnected || activeHubTab !== 'presets') return;
+        qhubScrollEpoch += 1;
+        cancelPendingScrollRestores();
+        if (qhubListEl instanceof HTMLElement) {
+            _quickHubScrollMemory.save(qhubKeyFor('presets', 'list'), qhubListEl.scrollTop);
+        }
+    };
+    qhubBodyScrollEl?.addEventListener('scroll', onBodyScroll, { passive: true });
+    qhubListEl?.addEventListener('scroll', onListScroll, { passive: true });
+    backdrop.addEventListener('wbo:popover-close', () => {
+        saveCurrentQuickHubScroll(activeHubTab);
+        qhubScrollEpoch += 1;
+        cancelPendingScrollRestores();
+        qhubBodyScrollEl?.removeEventListener('scroll', onBodyScroll);
+        qhubListEl?.removeEventListener('scroll', onListScroll);
+    }, { once: true });
+
     const excludeMount = pop.querySelector('.wbo-qe-editor-mount');
     if (excludeMount) {
         mountQuickExcludeEditor(excludeMount, {
@@ -1614,10 +1831,13 @@ async function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
     }
 
     renderQhubCombos();
+    restoreQuickHubScrollForTab(activeHubTab);
 
     pop.querySelectorAll('[data-qhub-tab]').forEach((tabBtn) => {
         tabBtn.addEventListener('click', () => {
             const nextTab = tabBtn.getAttribute('data-qhub-tab') === 'exclude' ? 'exclude' : 'presets';
+            if (nextTab === activeHubTab) return;
+            saveCurrentQuickHubScroll(activeHubTab);
             activeHubTab = nextTab;
             pop.classList.toggle('is-exclusion-view', nextTab === 'exclude');
             if (!forceTab && _callbacks) {
@@ -1633,8 +1853,7 @@ async function openQuickHubPopover(anchorEl, { forceTab = null } = {}) {
                     pane.hidden = pane.getAttribute('data-qhub-pane') !== nextTab;
                 }
             });
-            const bodyEl = pop.querySelector('.wbo-qhub-body');
-            if (bodyEl) bodyEl.scrollTop = 0;
+            restoreQuickHubScrollForTab(nextTab);
         });
     });
 
@@ -1875,8 +2094,10 @@ export {
     executeGlobalBooksSwitch,
     openGlobalCombosModal,
     openGroupVisibilityPopover,
+    openQuickHubPopover,
     syncManagerComboStripUi,
     syncNativeQuickActionsUi,
     syncNativeQuickComboTitles,
     takeGlobalSwitchUndo,
+    yieldCharacterButton,
 };

@@ -2071,3 +2071,124 @@ export function dropdownGeometryAnchors(dropdown, trigger, icon = null) {
         replaceRow: document.querySelector('[class$="-wi-search-replace-panel"], [class*="-wi-search-replace-panel "]'),
     };
 }
+
+function hasVisibleShadow(shadowValue) {
+    const raw = String(shadowValue || '').trim();
+    if (!raw || raw === 'none') return false;
+    const colorMatches = raw.match(/(?:rgba?|color)\([^)]+\)|#[0-9a-f]{3,8}\b/gi);
+    if (!colorMatches || colorMatches.length === 0) return true;
+    return colorMatches.some((token) => colorChannels(token)[3] > 0.04);
+}
+
+function readVisibleSideBorder(style, side) {
+    if (!style) return null;
+    const width = parseFloat(style[`border${side}Width`] || '0');
+    const borderStyle = String(style[`border${side}Style`] || '').trim().toLowerCase();
+    const color = String(style[`border${side}Color`] || '').trim();
+    if (!Number.isFinite(width) || width < 0.5) return null;
+    if (!borderStyle || borderStyle === 'none' || borderStyle === 'hidden') return null;
+    if (colorChannels(color)[3] <= 0.04) return null;
+    return { width, style: borderStyle, color };
+}
+
+/**
+ * Pure evaluator for R24-16 frameless `.menu_button` host themes.
+ * Framed buttons (visible host border, outline, or box-shadow) return `{ frameless: false }`
+ * for strictly zero intrusion. Frameless buttons sample the paired `<select>` border/radius
+ * (and background only when the button itself is transparent).
+ *
+ * @param {CSSStyleDeclaration | Record<string, string> | null} buttonStyle
+ * @param {CSSStyleDeclaration | Record<string, string> | null} selectStyle
+ */
+export function evaluateFramelessMenuButton(buttonStyle, selectStyle) {
+    if (!buttonStyle || !selectStyle) return { frameless: false };
+    const sides = ['Top', 'Right', 'Bottom', 'Left'];
+    const buttonHasBorder = sides.some((side) => Boolean(readVisibleSideBorder(buttonStyle, side)));
+    const outlineWidth = parseFloat(buttonStyle.outlineWidth || '0');
+    const outlineStyle = String(buttonStyle.outlineStyle || '').trim().toLowerCase();
+    const buttonHasOutline = Number.isFinite(outlineWidth) && outlineWidth >= 0.5
+        && outlineStyle && outlineStyle !== 'none'
+        && colorChannels(String(buttonStyle.outlineColor || ''))[3] > 0.04;
+    if (buttonHasBorder || buttonHasOutline || hasVisibleShadow(buttonStyle.boxShadow)) {
+        return { frameless: false };
+    }
+
+    const selectBorder = readVisibleSideBorder(selectStyle, 'Top')
+        || readVisibleSideBorder(selectStyle, 'Bottom')
+        || readVisibleSideBorder(selectStyle, 'Left')
+        || readVisibleSideBorder(selectStyle, 'Right');
+    if (!selectBorder) return { frameless: false };
+
+    const clampedWidth = Math.max(1, Math.min(2, Math.round(selectBorder.width * 2) / 2));
+    const border = `${clampedWidth}px ${selectBorder.style} ${selectBorder.color}`;
+    const rawRadius = String(selectStyle.borderTopLeftRadius || selectStyle.borderRadius || '').trim();
+    const borderRadius = rawRadius && parseFloat(rawRadius) > 0 ? rawRadius : '';
+    const btnBgAlpha = colorChannels(String(buttonStyle.backgroundColor || ''))[3];
+    const selBg = String(selectStyle.backgroundColor || '').trim();
+    const selBgAlpha = colorChannels(selBg)[3];
+    const backgroundColor = btnBgAlpha <= 0.02 && selBgAlpha > 0.02 ? selBg : '';
+
+    return {
+        frameless: true,
+        border,
+        borderWidth: `${clampedWidth}px`,
+        borderStyle: selectBorder.style,
+        borderColor: selectBorder.color,
+        borderRadius,
+        backgroundColor,
+    };
+}
+
+export function clearFramelessNativeButton(btn) {
+    if (!(btn instanceof HTMLElement)) return;
+    if (btn.hasAttribute('data-wbo-frameless-align')) btn.removeAttribute('data-wbo-frameless-align');
+    if (btn.hasAttribute('data-wbo-frameless-bg')) btn.removeAttribute('data-wbo-frameless-bg');
+    btn.style.removeProperty('--wbo-frameless-border');
+    btn.style.removeProperty('--wbo-frameless-radius');
+    btn.style.removeProperty('--wbo-frameless-bg');
+}
+
+/**
+ * Auto-align frameless host `.menu_button` controls to a same-row `<select>`'s border material.
+ * Framed themes (e.g. default / bordered themes) are left completely untouched.
+ *
+ * @param {Iterable<HTMLElement | null | undefined>} buttons
+ * @param {HTMLElement | null | undefined} selectRef
+ * @returns {boolean}
+ */
+export function syncFramelessNativeButtons(buttons, selectRef) {
+    const list = Array.from(buttons || []).filter((el) => el instanceof HTMLElement && el.isConnected);
+    if (!list.length) return false;
+    if (!(selectRef instanceof HTMLElement) || !selectRef.isConnected || typeof globalThis.getComputedStyle !== 'function') {
+        for (const btn of list) clearFramelessNativeButton(btn);
+        return false;
+    }
+    const selectStyle = globalThis.getComputedStyle(selectRef);
+    let anyAligned = false;
+    for (const btn of list) {
+        const hadAlign = btn.hasAttribute('data-wbo-frameless-align');
+        const hadBg = btn.hasAttribute('data-wbo-frameless-bg');
+        if (hadAlign) btn.removeAttribute('data-wbo-frameless-align');
+        if (hadBg) btn.removeAttribute('data-wbo-frameless-bg');
+        const buttonStyle = globalThis.getComputedStyle(btn);
+        const result = evaluateFramelessMenuButton(buttonStyle, selectStyle);
+        if (!result.frameless) {
+            btn.style.removeProperty('--wbo-frameless-border');
+            btn.style.removeProperty('--wbo-frameless-radius');
+            btn.style.removeProperty('--wbo-frameless-bg');
+            continue;
+        }
+        anyAligned = true;
+        btn.setAttribute('data-wbo-frameless-align', '1');
+        btn.style.setProperty('--wbo-frameless-border', result.border);
+        if (result.borderRadius) btn.style.setProperty('--wbo-frameless-radius', result.borderRadius);
+        else btn.style.removeProperty('--wbo-frameless-radius');
+        if (result.backgroundColor) {
+            btn.setAttribute('data-wbo-frameless-bg', '1');
+            btn.style.setProperty('--wbo-frameless-bg', result.backgroundColor);
+        } else {
+            btn.style.removeProperty('--wbo-frameless-bg');
+        }
+    }
+    return anyAligned;
+}

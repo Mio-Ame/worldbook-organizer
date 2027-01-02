@@ -13,6 +13,7 @@ import { matchesSearchTerms } from './search-match.js';
 import { charaFileName } from './settings.js';
 import { parseOptionalFiniteNumber } from './entries.js';
 import { isInternalPluginWorldbook } from './entry-favorites.js';
+import { resolveActivePersonaWorldbook, resolveCurrentChatWorldbook } from './bindings.js';
 
 export const MAX_ACTIVATED_SNAPSHOT_ITEMS = 2000;
 export const TOKENIZER_CONSECUTIVE_FAILURE_THRESHOLD = 3;
@@ -895,13 +896,37 @@ export async function countEntriesTokensBatched(rawEntries, {
 }
 
 /**
- * Collect all worldbooks currently mounted for the active context:
- * active global books + current chat character(s) primary bindings + extra bindings.
- * Keeps `isGlobal`, `isCharPrimary`, and `isCharExtra` as three strictly independent flags
- * so books that are both global and bound to the current character retain every badge.
+ * Build a deterministic context fingerprint for the active chat/group/character/persona/chat-world
+ * so in-flight async token counting results can be discarded immediately if context switches.
  *
- * @param {{ globalBooks?: Iterable<string>, currentCharacter?: any, currentCharacters?: Array<any>, charLore?: Array<any>, cachedCharBindings?: Record<string, any>, bindingMap?: Map<string, Array<{ avatar: string, charName?: string, source: string, orphan?: boolean }>> | null, worldNamesSet?: Set<string> | null }} [opts]
- * @returns {Array<{ name: string, isGlobal: boolean, isCharPrimary: boolean, isCharExtra: boolean, charName: string, charAvatar: string, globalActive: boolean, mountedActive: boolean, originalIndex: number }>}
+ * @param {any} ctx
+ * @param {Record<string, any> | null} [powerUserSettings=null]
+ * @returns {string}
+ */
+export function buildTokenContextKey(ctx = null, powerUserSettings = null) {
+    const groupId = String(ctx?.groupId ?? '').trim();
+    const chatId = String(ctx?.chatId ?? ctx?.chat_id ?? '').trim();
+    const charId = ctx?.characterId === undefined || ctx?.characterId === null ? '' : String(ctx.characterId).trim();
+    const charAvatar = !groupId && charId !== ''
+        ? String(ctx?.characters?.[Number(charId)]?.avatar ?? '').trim()
+        : '';
+    const chatMeta = ctx?.chatMetadata || ctx?.chat_metadata || null;
+    const userAvatar = String(chatMeta?.persona || ctx?.userAvatar || '').trim();
+    const personaWorld = resolveActivePersonaWorldbook({ powerUserSettings, userAvatar, chatMetadata: chatMeta });
+    const chatWorld = resolveCurrentChatWorldbook({ chatMetadata: chatMeta });
+    return JSON.stringify([groupId, chatId, charId, charAvatar, userAvatar, personaWorld, chatWorld]);
+}
+
+/**
+ * Collect all worldbooks currently mounted for the active context:
+ * active global books + current chat character(s) primary/extra bindings
+ * + active User Persona binding + active Chat binding.
+ * Keeps `isGlobal`, `isCharPrimary`, `isCharExtra`, `isPersona`, and `isChat`
+ * as five strictly independent flags while deduplicating by worldbook name.
+ * Never merges non-current personas from `persona_descriptions` in group chats.
+ *
+ * @param {{ globalBooks?: Iterable<string>, currentCharacter?: any, currentCharacters?: Array<any>, charLore?: Array<any>, cachedCharBindings?: Record<string, any>, bindingMap?: Map<string, Array<{ avatar: string, charName?: string, source: string, orphan?: boolean }>> | null, worldNamesSet?: Set<string> | null, personaWorld?: string, chatWorld?: string, powerUserSettings?: Record<string, any> | null, userAvatar?: string, chatMetadata?: Record<string, any> | null }} [opts]
+ * @returns {Array<{ name: string, isGlobal: boolean, isCharPrimary: boolean, isCharExtra: boolean, isPersona: boolean, isChat: boolean, charName: string, charAvatar: string, globalActive: boolean, mountedActive: boolean, originalIndex: number }>}
  */
 export function collectMountedWorldbooks({
     globalBooks = [],
@@ -911,6 +936,11 @@ export function collectMountedWorldbooks({
     cachedCharBindings = {},
     bindingMap = null,
     worldNamesSet = null,
+    personaWorld = '',
+    chatWorld = '',
+    powerUserSettings = null,
+    userAvatar = '',
+    chatMetadata = null,
 } = {}) {
     const hasFilterSet = worldNamesSet instanceof Set && worldNamesSet.size > 0;
     const worldNameByLower = new Map();
@@ -949,6 +979,8 @@ export function collectMountedWorldbooks({
                 isGlobal: false,
                 isCharPrimary: false,
                 isCharExtra: false,
+                isPersona: false,
+                isChat: false,
                 charName: '',
                 charAvatar: '',
                 globalActive: false,
@@ -1054,6 +1086,20 @@ export function collectMountedWorldbooks({
                 if (!rec.charAvatar) rec.charAvatar = matched.avatar;
             }
         }
+    }
+
+    const resolvedPersonaWorld = String(personaWorld || '').trim()
+        || resolveActivePersonaWorldbook({ powerUserSettings, userAvatar, chatMetadata });
+    if (resolvedPersonaWorld) {
+        const rec = ensureRecord(resolvedPersonaWorld);
+        if (rec) rec.isPersona = true;
+    }
+
+    const resolvedChatWorld = String(chatWorld || '').trim()
+        || resolveCurrentChatWorldbook({ chatMetadata });
+    if (resolvedChatWorld) {
+        const rec = ensureRecord(resolvedChatWorld);
+        if (rec) rec.isChat = true;
     }
 
     return [...byName.values()];

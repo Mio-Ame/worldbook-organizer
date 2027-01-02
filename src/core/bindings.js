@@ -7,6 +7,7 @@
 
 import { charaFileName, compareZhCn } from './primitives.js';
 import { resolveUniqueWorldbookName } from './worldbook-name.js';
+import { isInternalPluginWorldbook } from './entry-favorites.js';
 
 export function createGroupId(existingGroups = []) {
     const taken = new Set(existingGroups.map((g) => g.id));
@@ -861,6 +862,51 @@ export function summarizePersonaWorldBindings({
         totalBoundCount: personaBindings.length,
         anomalyCount: missingPersonaBindings.length + personaCharCrossBindings.length,
     };
+}
+
+/**
+ * Resolve ONLY the currently active User Persona worldbook binding.
+ * Never scans or merges non-current entries in `persona_descriptions`
+ * (critical for group-chat isolation).
+ *
+ * @param {{ powerUserSettings?: Record<string, any> | null, userAvatar?: string, chatMetadata?: Record<string, any> | null }} [opts]
+ * @returns {string}
+ */
+export function resolveActivePersonaWorldbook({
+    powerUserSettings = null,
+    userAvatar = '',
+    chatMetadata = null,
+} = {}) {
+    if (!powerUserSettings || typeof powerUserSettings !== 'object') return '';
+    const activePersonaKey = String(chatMetadata?.persona || userAvatar || '').trim();
+    const descs = powerUserSettings.persona_descriptions;
+    if (activePersonaKey && descs && typeof descs === 'object' && Object.prototype.hasOwnProperty.call(descs, activePersonaKey)) {
+        const desc = descs[activePersonaKey];
+        if (desc && typeof desc === 'object') {
+            const direct = typeof desc.lorebook === 'string' ? desc.lorebook.trim() : '';
+            if (direct && !isInternalPluginWorldbook(direct)) return direct;
+            if (Object.prototype.hasOwnProperty.call(desc, 'lorebook')) return '';
+        }
+    }
+    const activeLorebook = typeof powerUserSettings.persona_description_lorebook === 'string'
+        ? powerUserSettings.persona_description_lorebook.trim()
+        : '';
+    return activeLorebook && !isInternalPluginWorldbook(activeLorebook) ? activeLorebook : '';
+}
+
+/**
+ * Resolve the currently active Chat worldbook binding (`chatMetadata.world_info`).
+ *
+ * @param {{ chatMetadata?: Record<string, any> | null, ctx?: Record<string, any> | null }} [opts]
+ * @returns {string}
+ */
+export function resolveCurrentChatWorldbook({
+    chatMetadata = null,
+    ctx = null,
+} = {}) {
+    const meta = chatMetadata || ctx?.chatMetadata || ctx?.chat_metadata || null;
+    const raw = typeof meta?.world_info === 'string' ? meta.world_info.trim() : '';
+    return raw && !isInternalPluginWorldbook(raw) ? raw : '';
 }
 
 /**

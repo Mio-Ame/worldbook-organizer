@@ -655,7 +655,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
     .wbo-replace-reading-pane,
     .wbo-stitch-pane, .wbo-stitch-inline-panel,
     .wbo-stitch-proj-item, .wbo-stitch-proj-save-card, .wbo-stitch-compat-item,
-    .wbo-diffview-col, .wbo-acc-item
+    .wbo-diffview-col, .wbo-acc-item, .wbo-epc-card:not(.wbo-fav-lib-item)
 ) {
     background: var(--wbo-liquid-card-bg) !important;
     border-color: var(--wbo-liquid-card-border) !important;
@@ -664,7 +664,7 @@ body.no-blur .wbo-modal.wbo-ui-liquid :is(
 }
 .wbo-modal.wbo-ui-liquid :is(
     .wbo-stitch-proj-section-head,
-    .wbo-diffview-col-head, .wbo-dedup-card-head,
+    .wbo-diffview-col-head,
     .wbo-tok-book-head,
     .wbo-replace-detail-head, .wbo-replace-setting-collapse-bar
 ) {
