@@ -286,24 +286,26 @@ test('R22-11 B-group: silent peer switch & verified-write showUndoBanner in stit
     const stitchJs = readRepoFile('src/panel-stitch.js');
     assert.match(stitchJs, /import\s*\{[^}]*showUndoBanner[^}]*\}\s*from\s*'\.\/panel-window\.js'/);
 
-    const delStart = stitchJs.indexOf('async function handleDeleteEntries(');
-    assert.notEqual(delStart, -1);
-    const delBlock = stitchJs.slice(delStart, delStart + 6500);
-    assert.equal(delBlock.includes('openConfirmDialog'), false, 'handleDeleteEntries should not show pre-confirm modal');
-    assert.match(delBlock, /showUndoBanner\(/);
-    assert.match(delBlock, /actualDeleted/);
-
-    const dissolveStart = stitchJs.indexOf('async function handleDissolvePresetGroup(');
-    assert.notEqual(dissolveStart, -1);
-    const dissolveBlock = stitchJs.slice(dissolveStart, dissolveStart + 1200);
-    assert.equal(dissolveBlock.includes('openConfirmDialog'), false, 'handleDissolvePresetGroup should not show pre-confirm modal');
-    assert.match(dissolveBlock, /if\s*\(!res\.ok\)/);
-    assert.match(dissolveBlock, /showUndoBanner\(/);
-
-    const delGroupStart = stitchJs.indexOf('async function handleDeletePresetGroupWithEntries(');
-    assert.notEqual(delGroupStart, -1);
-    const delGroupBlock = stitchJs.slice(delGroupStart, delGroupStart + 1400);
-    assert.equal(delGroupBlock.includes('openConfirmDialog'), false, 'handleDeletePresetGroupWithEntries should not show pre-confirm modal');
-    assert.match(delGroupBlock, /if\s*\(!res\.ok\)/);
-    assert.match(delGroupBlock, /showUndoBanner\(/);
+    const body = (name, end) => {
+        const start = stitchJs.indexOf('function ' + name + '(');
+        const stop = stitchJs.indexOf(end, start);
+        assert.ok(start >= 0 && stop > start, name);
+        return stitchJs.slice(start, stop);
+    };
+    for (const [name, end] of [
+        ['handleDeleteEntries', 'let _favJumpSeq'],
+        ['handleDissolvePresetGroup', 'function handleDeletePresetGroupWithEntries('],
+        ['handleDeletePresetGroupWithEntries', 'function openRenameTargetDialog('],
+    ]) {
+        const block = body(name, end);
+        assert.doesNotMatch(block, /openConfirmDialog/);
+        assert.match(block, /await applyTargetDraftMutation\([\s\S]+?if \(!res\.ok\) \{[^}]*return;[\s\S]+?showDraftUndo\(side, res,/);
+        if (name === 'handleDeleteEntries') {
+            assert.match(block, /if \(removedItems\.length > 0\)[\s\S]+?showFavoriteUndo\(side, settings, removedItems,/);
+            assert.match(block, /actualDeleted = Number\(res\.deletedCount\);\s*if \(actualDeleted > 0\) \{\s*showDraftUndo/);
+        }
+    }
+    assert.match(body('showDraftUndo', 'function performUndo('), /showStitchUndo\(side, message, \(\) => performUndo\(side, action\)/);
+    assert.match(body('showFavoriteUndo', 'function handleToggleEntryStar('), /showStitchUndo\(/);
+    assert.match(body('showStitchUndo', 'function showFavoriteUndo('), /showUndoBanner\(/);
 });

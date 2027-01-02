@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
+const { chromium } = await import(process.env.WBO_PLAYWRIGHT || 'playwright-core');
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH || '/usr/bin/chromium';
@@ -200,4 +200,36 @@ test('R22-36 dual-shell Chromium: flat & classic render cleanly across desktop/n
     }
 
     console.log('PASS r22-w2b-flat-shell.browser.mjs (6 desktop/narrow x light/dark/liquid dual-shell scenarios)');
+
+    // Exercise the real appearance controls, including a click without a layout change.
+    for (const raw of [{}, { version: 2, managerLayoutMode: 'flat' }]) {
+        const page = await browser.newPage();
+        await page.route('**/*', async route => {
+            const url = new URL(route.request().url());
+            if (url.hostname !== 'fixture.local') return route.abort();
+            if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' });
+            if (!/^\/src\/[\w./-]+\.js$/.test(url.pathname)) return route.abort();
+            return route.fulfill({ path: path.join(ROOT, url.pathname), contentType: 'text/javascript' });
+        });
+        await page.goto('http://fixture.local/');
+        await page.evaluate(async data => {
+            const { normalizeSettings, classifyWorldbooks } = await import('/src/core.js');
+            const { bindPanelCallbacks } = await import('/src/panel-window.js');
+            const { openSettingsModal } = await import('/src/panel-settings.js');
+            const settings = normalizeSettings(data);
+            const classification = classifyWorldbooks({ settings, bindingMap: new Map(), worldNames: [] });
+            window.writes = [];
+            bindPanelCallbacks({ getState: () => ({ settings, classification }), onMutation: async detail => {
+                if (detail.save) writes.push([settings.managerLayoutMode, settings.managerLayoutModeOrigin]);
+            } });
+            openSettingsModal();
+        }, raw);
+        const mode = raw.managerLayoutMode || 'classic';
+        const active = page.locator('[data-setting-seg="managerLayoutMode"] [aria-pressed="true"]');
+        assert.equal(await active.getAttribute('data-setting-seg-val'), mode);
+        await active.click();
+        await active.click();
+        assert.deepEqual(await page.evaluate(() => writes), [[mode, 'explicit']]);
+        await page.close();
+    }
 });

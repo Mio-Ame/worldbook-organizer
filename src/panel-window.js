@@ -3048,7 +3048,7 @@ function dismissUndoBanner(targetBanner = null, replacing = false) {
  * Show the single global floating undo banner with a one-click undo action (R21-31/36).
  * @param {{ message: string, undoLabel?: string, durationMs?: number, onUndo?: () => (void|Promise<void>) }} opts
  */
-function showUndoBanner({ message, undoLabel = '撤销', durationMs = 6000, onUndo = null } = {}) {
+function showUndoBanner({ message, undoLabel = '撤销', durationMs = 5000, onUndo = null } = {}) {
     if (typeof document === 'undefined' || !message) return null;
     dismissUndoBanner(null, true);
     const banner = document.createElement('div');

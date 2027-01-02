@@ -145,3 +145,17 @@ test('real host extra binding preserves order, rejects stale versions and keeps 
     assert.equal(result.saves,2);
     assert.deepEqual(errors,[]);
 });
+
+test('default undo expires after five seconds and replacement owns its full interval', async t => {
+    const { page, errors } = await fixture(t);
+    await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+    await page.evaluate(() => panel.showUndoBanner({ message: 'first' }));
+    await page.clock.runFor(3000);
+    await page.evaluate(() => panel.showUndoBanner({ message: 'second' }));
+    await page.clock.runFor(4999);
+    assert.deepEqual(await page.locator('.wbo-undo-banner-msg').allTextContents(), ['second']);
+    await page.clock.runFor(1);
+    assert.equal(await page.locator('.wbo-undo-banner').count(), 0);
+    assert.deepEqual(errors, []);
+});

@@ -472,11 +472,12 @@ function bindSettingControlListeners(container) {
                 const val = btn.getAttribute('data-setting-seg-val') ?? '';
                 const { settings } = _callbacks.getState();
                 if (key === 'managerLayoutMode') {
+                    const layoutChanged = settings.managerLayoutMode !== val;
                     const changed = setManagerLayoutMode(settings, val);
                     const managerModal = typeof document !== 'undefined'
                         ? document.querySelector('.wbo-manager-modal')
                         : null;
-                    if (managerModal) {
+                    if (managerModal && layoutChanged) {
                         syncManagerLayoutMode(managerModal, settings);
                     }
                     group.querySelectorAll('button[data-setting-seg-val]').forEach((item) => {
@@ -779,7 +780,7 @@ function openSettingsModal() {
                     <div class="wbo-setting-stack-row">
                         <span class="wbo-setting-subhead">主面板布局</span>
                         <div class="wbo-mode-group wbo-seg-track wbo-seg-full" role="group" aria-label="主面板布局" data-setting-seg="managerLayoutMode">
-                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="flat" aria-pressed="false" title="去多层嵌套单列透明流，保留分组吸顶与预览能力">扁平浏览（默认）</button>
+                            <button type="button" class="wbo-mode-chip" data-setting-seg-val="flat" aria-pressed="false" title="去多层嵌套单列透明流，保留分组吸顶与预览能力">扁平浏览</button>
                             <button type="button" class="wbo-mode-chip" data-setting-seg-val="classic" aria-pressed="false" title="保留经典分组卡片嵌套样式">经典嵌套</button>
                         </div>
                     </div>

@@ -10,7 +10,8 @@ import * as manager from '../src/panel-manager.js';
 
 const stage = { version: 1, managerLayoutMode: 'classic' };
 const release = { version: 2, managerLayoutMode: 'flat' };
-const layout = raw => ({ version: raw.version, managerLayoutMode: raw.managerLayoutMode, managerLayoutModePendingDefault: raw.managerLayoutModePendingDefault });
+const layout = ({ version, managerLayoutMode, managerLayoutModePendingDefault, managerLayoutModeOrigin }) =>
+    ({ version, managerLayoutMode, managerLayoutModePendingDefault, managerLayoutModeOrigin });
 
 test('R22-36 staged v1/classic fallback is distinct from user-chosen classic; release migrates once', () => {
     const legacy = Object.freeze({ version: 1, uiStyle: 'liquid' });
@@ -37,10 +38,9 @@ test('R22-36 staged v1/classic fallback is distinct from user-chosen classic; re
 });
 
 test('normalizer uses a single release gate, preserves other settings and accepts both enum values', () => {
-    const expected = release;
-    assert.equal(DEFAULT_SETTINGS.version, 2, 'W2b-D promoted release gate to v2');
-    assert.equal(DEFAULT_SETTINGS.managerLayoutMode, 'flat', 'W2b-D default managerLayoutMode is flat');
-    assert.equal(DEFAULT_SETTINGS.managerLayoutModePendingDefault, false, 'W2b-D promoted default clears pending flag');
+    const expected = DEFAULT_SETTINGS;
+    assert.deepEqual(layout(expected), { version: 3, managerLayoutMode: 'classic',
+        managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'default' });
     const raw = { version: 1, groups: [{ id: 'group', name: 'Fixture', collapsed: true }], assignments: { Fixture: 'group' }, uiStyle: 'classic', mainPanelGlass: true };
     const cfg = normalizeSettings(raw);
     assert.deepEqual(layout(cfg), migrateManagerLayout(raw, expected));
@@ -55,6 +55,35 @@ test('normalizer uses a single release gate, preserves other settings and accept
     }
     assert.equal(resolveManagerLayoutMode({ managerLayoutMode: 'invalid' }), expected.managerLayoutMode);
 });
+
+test('v3 defaults only missing, invalid and staged v1 layouts, preserving ambiguous v2 choices', () => {
+    for (const raw of [null, {}, { version: 2 }, { version: 3, managerLayoutMode: 'bad', managerLayoutModeOrigin: 'explicit' },
+        migrateManagerLayout({}, stage)]) {
+        assert.deepEqual(layout(normalizeSettings(raw)), layout(DEFAULT_SETTINGS));
+    }
+    for (const mode of ['flat', 'classic']) {
+        for (const raw of [
+            { version: 1, managerLayoutMode: mode },
+            { version: 2, managerLayoutMode: mode, managerLayoutModePendingDefault: true },
+            { version: 2, managerLayoutMode: mode, managerLayoutModeOrigin: 'default' },
+            { version: 3, managerLayoutMode: mode },
+            { version: 3, managerLayoutMode: mode, managerLayoutModeOrigin: 'invalid' },
+        ]) {
+            const cfg = normalizeSettings(Object.freeze(raw));
+            assert.deepEqual(layout(cfg), { version: 3, managerLayoutMode: mode,
+                managerLayoutModePendingDefault: false, managerLayoutModeOrigin: 'preserved' });
+            assert.deepEqual(layout(normalizeSettings(normalizeSettings(cfg))), layout(cfg));
+            assert.equal(setManagerLayoutMode(cfg, mode), true);
+            assert.equal(cfg.managerLayoutModeOrigin, 'explicit');
+            assert.equal(setManagerLayoutMode(cfg, mode), false);
+            assert.deepEqual(layout(normalizeSettings(JSON.parse(JSON.stringify(cfg)))), layout(cfg));
+        }
+    }
+    const legacyFlat = migrateManagerLayout(migrateManagerLayout({}, stage), release);
+    assert.equal(normalizeSettings(legacyFlat).managerLayoutMode, 'flat');
+    assert.equal(normalizeSettings({ version: 4, managerLayoutMode: 'flat' }).version, 4);
+});
+
 
 test('live shell change uses shared anchor and does no geometry work on unchanged mode', () => {
     const modal = { dataset: { wboLayoutMode: 'classic' } };
@@ -272,7 +301,8 @@ test('W2b-D panel-settings segmented control wires setManagerLayoutMode + syncMa
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../src/panel-settings.js', import.meta.url), 'utf8');
     assert.match(src, /data-setting-seg="managerLayoutMode"/);
-    assert.match(src, /data-setting-seg-val="flat"[^>]*>扁平浏览（默认）/);
+    assert.match(src, /data-setting-seg-val="flat"[^>]*>扁平浏览<\/button>/);
+    assert.doesNotMatch(src, /(?:扁平浏览|经典嵌套)（默认）/);
     assert.match(src, /data-setting-seg-val="classic"[^>]*>经典嵌套/);
     assert.match(src, /setManagerLayoutMode\(settings,\s*val\)/);
     assert.match(src, /syncManagerLayoutMode\(managerModal,\s*settings\)/);

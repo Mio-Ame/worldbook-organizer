@@ -50,6 +50,7 @@ import {
     createEmptyWorldbookDirect,
     extractWorldbookEntriesForStitchFromPayload,
     fetchWorldInfoUncached,
+    getHostContext,
     getSettings,
     getWorldNames,
     realRenameWorldbook,
@@ -97,6 +98,7 @@ import {
     trimStitchUndoStack,
 } from './stitch-draft.js';
 import {
+    MODULE_NAME,
     compareZhCn,
     deepClone,
 } from './core.js';
@@ -105,6 +107,7 @@ import {
     FAVORITE_GROUP_UNGROUPED,
     addFavoriteEntryGroup,
     alignWorldbookEntriesForStitch,
+    buildFavoriteEntryOriginKey,
     buildGroupedSectionsForEntries,
     buildStitchSearchSnippet,
     deleteFavoriteEntryGroup,
@@ -308,7 +311,6 @@ export function openWorldbookStitchModal({
         pendingFocusLeftUid: String(focusEntryUid ?? '').trim(),
         pendingCompareDirect: Boolean(openCompareDirect),
         awaitingRightPickForCompare: Boolean(autoPickRightForCompare),
-        favUndo: null,   // { id, record, index, message, timer } | null
         presetPickerSide: null, // 'left' | 'right' | null
         presetPickerQuery: '',
         createMenuSide: null, // 'left' | 'right' | null
@@ -330,6 +332,9 @@ export function openWorldbookStitchModal({
     let disposed = false;
     let activeDragAbort = null;
     const paneLoads = { left: 0, right: 0 };
+    const draftRevisions = new WeakMap();
+    const undoActions = new WeakMap();
+    let lastBannerId = 0;
     const paneRead = { left: null, right: null };
     const windowReads = new AbortController();
     const paneContent = { left: new Map(), right: new Map() };
@@ -565,8 +570,6 @@ export function openWorldbookStitchModal({
     cancelDeferredSyntaxScan();
         paneSelectionSync.left.cancel();
         paneSelectionSync.right.cancel();
-        if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
-        state.favUndo = null;
         disposeStitchFoldTrace?.();
         disposeStitchFoldTrace = null;
         stripResizeObserver?.disconnect();
@@ -957,6 +960,7 @@ export function openWorldbookStitchModal({
             }
             rec.pendingWbGroupAssigns = (rec.pendingWbGroupAssigns || []).filter((item) => !pending.includes(item));
         }
+        draftRevisions.delete(rec);
         rec.basePayload = payload;
         rec.dirty = rec.draftPayload !== payload || rec.pendingWbGroupAssigns?.length > 0;
         // WHY: An undo snapshot taken before this save cannot restore the saved baseline.
@@ -1833,18 +1837,6 @@ function scheduleDeferredSyntaxScan() {
         window.dispatchEvent(new Event('wbo:favorites-changed'));
     }
 
-/** Bottom-floating 4s undo bar for one-tap un-favorite. */
-function refreshFavUndoToastDom() {
-    root.querySelectorAll('.wbo-stitch-fav-undo').forEach((el) => el.remove());
-    if (!state.favUndo) return;
-    const tmp = document.createElement('div');
-    tmp.innerHTML = renderFavUndoToastHtml();
-    const toast = tmp.firstElementChild;
-    if (!toast) return;
-    root.appendChild(toast);
-    toast.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
-}
-
 function closeFavPickerDom() {
     state.favPicker = null;
     unregisterFavPopover();
@@ -1876,39 +1868,57 @@ function closeFavPickerDom() {
         bindFavPickerEvents(picker);
     }
 
-function showFavUndoToast(message, record, index) {
-        if (state.favUndo?.timer) clearTimeout(state.favUndo.timer);
-    const timer = setTimeout(() => {
-        if (!state.favUndo) return;
-        state.favUndo = null;
-        refreshFavUndoToastDom();
-        }, 4000);
-        timer?.unref?.();
-    state.favUndo = { record, index, message, timer };
-    refreshFavUndoToastDom();
+    function showStitchUndo(side, message, restore) {
+        if (disposed) return;
+        const undoId = ++lastBannerId;
+        const load = paneLoads[side];
+        const kind = state[side + 'Kind'];
+        const target = state[side + 'Target'];
+        const targetKey = sideUndoTargetKey(side);
+        // A clean draft may have been released while the other pane loaded. Bind its visible projection then.
+        const owner = () => session.drafts.get(targetKey) ?? state[side + 'RawEntries'];
+        const afterRevision = targetKey && (draftRevisions.get(owner()) || Symbol());
+        if (targetKey) draftRevisions.set(owner(), afterRevision);
+        showUndoBanner({
+            message, undoLabel: '撤回', durationMs: 5000,
+            onUndo: () => {
+                if (disposed || !modal.isConnected || state.stitchBusy || undoId !== lastBannerId
+                    || load !== paneLoads[side] || kind !== state[side + 'Kind'] || target !== state[side + 'Target']) return;
+                if (targetKey && (draftRevisions.get(owner()) !== afterRevision
+                    || ['left', 'right'].some(s => sideUndoTargetKey(s) === targetKey && hasUnsavedDrafts(s)))) return;
+                return restore();
+            },
+        });
     }
 
-    function handleUndoUnfavorite() {
-        const pending = state.favUndo;
-        if (!pending) return;
-        if (pending.timer) clearTimeout(pending.timer);
-        const settings = getSettings();
-        if (!Array.isArray(settings.favoriteEntries)) settings.favoriteEntries = [];
-        const record = pending.record;
-        if (record && record.id && !settings.favoriteEntries.some((f) => f.id === record.id)) {
-            const at = Math.max(0, Math.min(Number(pending.index) || 0, settings.favoriteEntries.length));
-            settings.favoriteEntries.splice(at, 0, record);
+    function showFavoriteUndo(side, settings, removed, message) {
+        const origin = f => buildFavoriteEntryOriginKey(f.sourceKind, f.sourceName, f.sourceUid);
+        const fromLibrary = state[side + 'Kind'] === 'favorites';
+        const sourceUid = removed[0].record.sourceUid;
+        showStitchUndo(side, message, () => {
+            if (getHostContext()?.extensionSettings?.[MODULE_NAME] !== settings) return;
+            if (!fromLibrary && !state[side + 'RawEntries'].some(entry => String(entry.uid) === sourceUid)) return;
+            const entries = settings.favoriteEntries;
+            if (!Array.isArray(entries)) return;
+            const ids = new Set(entries.map(f => f.id));
+            const origins = new Set(entries.map(origin));
+            let restored = 0;
+            // WHY: A re-star can have a fresh ID. Restore only still-missing entries in reverse removal order.
+            for (const { record, index } of [...removed].reverse()) {
+                if (!record.id || ids.has(record.id) || (record.sourceName && record.sourceUid && origins.has(origin(record)))) continue;
+                entries.splice(Math.max(0, Math.min(index, entries.length)), 0, record);
+                ids.add(record.id);
+                origins.add(origin(record));
+                restored++;
+            }
+            if (!restored) return showToast('info', '已恢复 0 条收藏，条目已存在');
             saveSettings();
             window.dispatchEvent(new Event('wbo:favorites-changed'));
-            void syncFavoriteStoreWithSettings(settings).then((syncRes) => {
-                if (!syncRes.ok) {
-                    showToast('warning', syncRes.error || '恢复收藏正文写入失败，已保留原内容');
-                }
+            void syncFavoriteStoreWithSettings(settings).then(result => {
+                if (!result.ok) showToast('warning', result.error || '恢复收藏正文写入失败，已保留原内容');
             });
-        }
-    state.favUndo = null;
-    refreshFavUndoToastDom();
-    showToast('success', '已恢复收藏');
+            showToast('success', `已恢复 ${restored} 条收藏`);
+        });
     }
 
     function handleToggleEntryStar(side, uid, starBtn) {
@@ -1924,19 +1934,8 @@ function showFavUndoToast(message, record, index) {
             ? { top: anchorRect.top, bottom: anchorRect.bottom, right: anchorRect.right, left: anchorRect.left }
             : null;
 
-        // 收藏库内：★ 直接移出收藏库（一步），底部给出 4 秒「撤销」
         if (kind === 'favorites') {
-            const idx = Array.isArray(settings.favoriteEntries)
-                ? settings.favoriteEntries.findIndex((f) => f.id === uid)
-                : -1;
-            const prevRec = idx >= 0 ? settings.favoriteEntries[idx] : null;
-            const removedBody = prevRec ? resolveFavoriteBody(prevRec, getFavoriteBodyLookup()) : String(entry.content ?? '');
-            const res = removeFavoriteEntryById(settings, uid);
-            if (!res.ok) return;
-            saveSettings();
-            window.dispatchEvent(new Event('wbo:favorites-changed'));
-            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
-            showFavUndoToast(`已移出收藏库「${entry.title || '(无标题)'}」`, { ...res.removed, content: removedBody }, idx);
+            void handleDeleteEntries(side, [uid]);
             return;
         }
 
@@ -1985,8 +1984,8 @@ function showFavUndoToast(message, record, index) {
         } else if (res.removed) {
             if (state.favPicker && state.favPicker.favId === res.removed.id) state.favPicker = null;
             const idx = prevIdx >= 0 ? prevIdx : (Array.isArray(settings.favoriteEntries) ? settings.favoriteEntries.length : 0);
-            showFavUndoToast(`已取消收藏「${entry.title || '(无标题)'}」`, { ...res.removed, content: prevFavBody }, idx);
-            // showFavUndoToast already renders; still refresh favorites pane below
+            showFavoriteUndo(side, settings, [{ record: { ...res.removed, content: prevFavBody }, index: idx }],
+                `已取消收藏「${entry.title || '(无标题)'}」`);
         }
 
     if (state.favPicker) mountFavPickerLocal();
@@ -2284,7 +2283,7 @@ function showFavUndoToast(message, record, index) {
         }
         rec.dirty = true;
         const key = stitchDraftKey(kind, targetName);
-        const cancelled = pushUndoRecord({
+        const record = {
             targetKey: key,
             targetKind: kind,
             targetName,
@@ -2297,7 +2296,11 @@ function showFavUndoToast(message, record, index) {
             prevDirty,
             prevPendingAssigns,
             timestamp: Date.now(),
-        });
+        };
+        const cancelled = pushUndoRecord(record);
+        const afterRevision = Symbol();
+        draftRevisions.set(rec, afterRevision);
+        if (!toggleKey) undoActions.set(res, { targetKey: key, record, afterRevision });
         if (cancelled) {
             rec.draftPayload = cancelled.prevPayload;
             rec.dirty = cancelled.prevDirty;
@@ -3914,11 +3917,23 @@ function showFavUndoToast(message, record, index) {
         });
     }
 
-    async function performUndo(side = 'left') {
+    function showDraftUndo(side, result, message) {
+        const action = undoActions.get(result);
+        if (!action || action.targetKey !== sideUndoTargetKey(side)) return;
+        showStitchUndo(side, message, () => performUndo(side, action));
+    }
+
+    async function performUndo(side = 'left', action = null) {
         if (state.stitchBusy) return;
         const records = sideUndoRecords(side);
         if (records.length === 0) return;
         const record = records[records.length - 1];
+        // WHY: A banner owns exactly one mutation. Toolbar undo still follows the current pane's history.
+        if (action) {
+            const { targetKey, afterRevision } = action;
+            if (record !== action.record || record.targetKey !== targetKey
+                || draftRevisions.get(session.drafts.get(targetKey)) !== afterRevision) return;
+        }
         const stackIndex = session.undoStack.indexOf(record);
         await runBusy(async () => {
             const targetKey = record.targetKey || stitchDraftKey(record.targetKind, record.targetName || record.targetWorldName || '');
@@ -3929,6 +3944,7 @@ function showFavUndoToast(message, record, index) {
                 return;
             }
             if (stackIndex >= 0) session.undoStack.splice(stackIndex, 1);
+            draftRevisions.delete(rec);
             rec.draftPayload = record.prevPayload;
             rec.dirty = Boolean(record.prevDirty);
             rec.pendingWbGroupAssigns = record.prevPendingAssigns || [];
@@ -3975,37 +3991,10 @@ function showFavUndoToast(message, record, index) {
                     sel.delete(id);
                     exp.delete(id);
                 }
-                if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-                if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-                recomputeAlignment();
-                if (removedItems.length === 1) {
-                    const only = removedItems[0];
-                    showFavUndoToast(`已移出收藏库「${only.record.title || '(无标题)'}」`, only.record, only.index);
-                } else {
-                    render({ preserveScroll: true });
-                    showUndoBanner({
-                        message: `已从收藏库移出 ${removedItems.length} 条`,
-                        undoLabel: '撤回',
-                        onUndo: () => {
-                            const curSettings = getSettings();
-                            if (!Array.isArray(curSettings.favoriteEntries)) curSettings.favoriteEntries = [];
-                            for (const item of [...removedItems].reverse()) {
-                                if (item.record?.id && !curSettings.favoriteEntries.some((f) => f.id === item.record.id)) {
-                                    const at = Math.max(0, Math.min(Number(item.index) || 0, curSettings.favoriteEntries.length));
-                                    curSettings.favoriteEntries.splice(at, 0, item.record);
-                                }
-                            }
-                            saveSettings();
-                            window.dispatchEvent(new Event('wbo:favorites-changed'));
-                            void syncFavoriteStoreWithSettings(curSettings);
-                            if (state.leftKind === 'favorites') syncFavoritesPaneData('left');
-                            if (state.rightKind === 'favorites') syncFavoritesPaneData('right');
-                            recomputeAlignment();
-                            render({ preserveScroll: true });
-                            showToast('success', `已恢复 ${removedItems.length} 条收藏`);
-                        },
-                    });
-                }
+                updatePaneSelectionSlot(side);
+                showFavoriteUndo(side, settings, removedItems, removedItems.length === 1
+                    ? `已移出收藏库「${removedItems[0].record.title || '(无标题)'}」`
+                    : `已从收藏库移出 ${removedItems.length} 条`);
             }
             return;
         }
@@ -4033,13 +4022,9 @@ function showFavUndoToast(message, record, index) {
             }
             renderAfterTargetMutation(kind, targetName);
             restoreScrollPositions(scrollSaved);
-            const actualDeleted = Number(res.deletedCount ?? cleanUids.length);
+            const actualDeleted = Number(res.deletedCount);
             if (actualDeleted > 0) {
-                showUndoBanner({
-                    message: actualDeleted > 1 ? `已删除 ${actualDeleted} 条条目` : `已删除「${deletedTitle}」`,
-                    undoLabel: '撤回',
-                    onUndo: () => performUndo(side),
-                });
+                showDraftUndo(side, res, actualDeleted > 1 ? `已删除 ${actualDeleted} 条条目` : `已删除「${deletedTitle}」`);
             }
         });
     }
@@ -4437,11 +4422,7 @@ function showFavUndoToast(message, record, index) {
             state.presetGroupMenu = null;
             renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
-            showUndoBanner({
-                message: `已解散分组「${group?.name || ''}」（条目已原地保留）`,
-                undoLabel: '撤回',
-                onUndo: () => performUndo(side),
-            });
+            showDraftUndo(side, res, `已解散分组「${group?.name || ''}」（条目已原地保留）`);
         });
     }
 
@@ -4465,11 +4446,7 @@ function showFavUndoToast(message, record, index) {
             state.presetGroupMenu = null;
             renderAfterTargetMutation('preset', presetName);
             restoreScrollPositions(scrollSaved);
-            showUndoBanner({
-                message: `已删除分组「${group?.name || ''}」及 ${confirmedIds.length} 条条目`,
-                undoLabel: '撤回',
-                onUndo: () => performUndo(side),
-            });
+            showDraftUndo(side, res, `已删除分组「${group?.name || ''}」及 ${confirmedIds.length} 条条目`);
         });
     }
 
@@ -5938,7 +5915,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                             <div class="wbo-stitch-entry-bottom">
                                 <div class="wbo-stitch-entry-meta-left">${favGroupTagHtml}${sourceTagHtml}</div>
                                 <div class="wbo-stitch-entry-controls">
-                                    <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（4 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
+                                    <button type="button" class="wbo-stitch-star-btn is-starred" data-entry-star="${esc(side)}" data-uid="${esc(entry.uid)}" aria-pressed="true" title="移出收藏库（5 秒内可撤销）">${wboIcon('star', 14, { filled: true })}</button>
                                     ${statusPillHtml}
                                 </div>
                             </div>
@@ -6387,16 +6364,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         `;
     }
 
-    function renderFavUndoToastHtml() {
-        if (!state.favUndo) return '';
-        return `
-            <div class="wbo-stitch-fav-undo" role="status" aria-live="polite">
-                <span class="wbo-stitch-fav-undo-text">${esc(state.favUndo.message || '已移出收藏库')}</span>
-                <button type="button" class="wbo-stitch-fav-undo-btn" data-fav-undo>撤销</button>
-            </div>
-        `;
-    }
-
     function updatePaneSelectionSlot(side) {
         const slot = root.querySelector(`[data-pane-sel-slot="${side}"]`);
         if (slot) {
@@ -6679,6 +6646,7 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
             } else {
                 next[field] = fieldEl.value;
             }
+            draftRevisions.delete(session.drafts.get(stitchDraftKey(kind, targetName)) ?? state[side + 'RawEntries']);
             state.draftEdits.set(dKey, next);
             syncInlineSaveBtn(panel, true);
         };
@@ -7726,15 +7694,9 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
         });
         pickerEl.querySelector('[data-fav-picker-remove]')?.addEventListener('click', () => {
             if (!state.favPicker) return;
-            const settings = getSettings();
-            const res = removeFavoriteEntryById(settings, state.favPicker.favId);
-            if (!res.ok) {
-                showToast('error', res.error || '移出收藏库失败');
-                return;
-            }
-            saveSettings();
-            window.dispatchEvent(new Event('wbo:favorites-changed'));
-            void syncFavoriteStoreWithSettings(settings, { persistIndexOnSuccess: false });
+            const { side, favId } = state.favPicker;
+            if (!state.favPicker.removable || state[side + 'Kind'] !== 'favorites') return;
+            void handleDeleteEntries(side, [favId]);
             closeFavPickerDom();
         });
         pickerEl.querySelectorAll('[data-fav-picker-group]').forEach((btn) => {
@@ -7927,8 +7889,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 handleCreateTarget(btn.getAttribute('data-new-target'));
             });
         });
-
-        root.querySelector('[data-fav-undo]')?.addEventListener('click', handleUndoUnfavorite);
 
         // Favorite instant group picker popover
         bindFavPickerEvents(root.querySelector('[data-stitch-fav-picker]'));
@@ -9365,7 +9325,6 @@ async function handleCopyGroupToOtherPaneImpl(side, groupId) {
                 </div>
                 ${renderPaneHtml('right', worldList)}
             </div>
-            ${renderFavUndoToastHtml()}
         `;
         const nextForm = previousForm && root.querySelector('[data-create-entry-form=' + formSide + ']');
         if (nextForm) restoreNewEntryFields(nextForm, readNewEntryFields(previousForm));

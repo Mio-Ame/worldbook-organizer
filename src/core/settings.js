@@ -163,8 +163,7 @@ export const DROPDOWN_GROUP_FILTER_MODE_LABELS = Object.freeze({
     native: '原生下拉（不注入分组）',
 });
 
-// W2b-D: promote this single release gate to 2 only after both shells pass Chromium.
-const MANAGER_LAYOUT_RELEASE_VERSION = 2;
+const MANAGER_LAYOUT_RELEASE_VERSION = 3;
 
 export const DEFAULT_SETTINGS = Object.freeze({
     version: MANAGER_LAYOUT_RELEASE_VERSION,
@@ -186,8 +185,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     themeMode: 'auto',                  // 'auto' | 'light' | 'dark'
     mainPanelFont: 'system',            // 'follow' | 'system' | 'sans' | 'serif'
     mainPanelGlass: false,
-    managerLayoutMode: MANAGER_LAYOUT_RELEASE_VERSION >= 2 ? 'flat' : 'classic',
-    managerLayoutModePendingDefault: MANAGER_LAYOUT_RELEASE_VERSION < 2,
+    managerLayoutMode: 'classic',
+    managerLayoutModeOrigin: 'default',
+    managerLayoutModePendingDefault: false,
     managerBookShortcut: '',
     managerBookShortcuts: [],
     hiddenBookMoreActions: [],
@@ -338,11 +338,12 @@ function sanitizePlainDict(raw) {
     return out;
 }
 
-/** Settings UI must use this for either selection, including selecting classic
- * while the staged default already displays classic. No implicit persistence. */
+/** A first click on the displayed fallback is also a choice. */
 export function setManagerLayoutMode(settings, mode) {
     if (mode !== 'flat' && mode !== 'classic') return false;
-    const changed = settings.managerLayoutMode !== mode || settings.managerLayoutModePendingDefault === true;
+    const changed = settings.managerLayoutMode !== mode || settings.managerLayoutModeOrigin !== 'explicit'
+        || settings.managerLayoutModePendingDefault === true;
+    settings.managerLayoutModeOrigin = 'explicit';
     settings.managerLayoutMode = mode;
     settings.managerLayoutModePendingDefault = false;
     return changed;
