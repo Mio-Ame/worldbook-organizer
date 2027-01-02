@@ -186,7 +186,7 @@
     box-sizing: border-box;
 }
 .wbo-split-editor .wbo-split-head > .wbo-btn {
-    flex: none !important;
+    flex: none;
     height: 32px;
     min-height: 32px;
     padding: 0 10px;

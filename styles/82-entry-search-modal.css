@@ -187,9 +187,9 @@
 }
 .wbo-modal .wbo-es-icon-act,
 .wbo-es-overlay .wbo-es-icon-act {
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 26px !important;
     height: 26px !important;
     min-width: 26px !important;
@@ -201,11 +201,11 @@
     background: transparent !important;
     color: color-mix(in srgb, var(--wbo-fg-muted) 88%, var(--wbo-fg)) !important;
     box-shadow: none !important;
-    text-decoration: none !important;
-    opacity: 1 !important;
-    flex: 0 0 auto !important;
-    cursor: pointer !important;
-    transition: background-color 0.12s ease, color 0.12s ease !important;
+    text-decoration: none;
+    opacity: 1;
+    flex: 0 0 auto;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
 }
 .wbo-modal .wbo-es-entry-actions .wbo-es-icon-act,
 .wbo-es-overlay .wbo-es-entry-actions .wbo-es-icon-act,
@@ -247,7 +247,7 @@
     white-space: nowrap !important;
     text-decoration: none !important;
     box-shadow: 0 1px 1px color-mix(in srgb, var(--wbo-fg) 5%, transparent) !important;
-    opacity: 1 !important;
+    opacity: 1;
 }
 .wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book]:hover,
 .wbo-es-overlay .wbo-es-book-actions .wbo-link-btn[data-es-char-book]:focus-visible {

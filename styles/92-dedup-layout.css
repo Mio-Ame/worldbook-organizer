@@ -102,7 +102,7 @@
     max-width: 480px;
     box-sizing: border-box;
     margin: auto;
-    padding: 14px 16px !important;
+    padding: 14px 16px;
     color: var(--wbo-fg-muted);
     font-size: 12.5px;
 }
@@ -149,8 +149,7 @@
     max-width: 100%;
 }
 
-.wbo-dedup-threshold-pills > button,
-.wbo-dedup-threshold-pills > .wbo-dedup-threshold-pill {
+.wbo-dedup-threshold-pills > button {
     flex: 1 1 0%;
     min-width: 0;
     height: 26px;
@@ -167,9 +166,7 @@
 }
 
 .wbo-dedup-threshold-pills > button.is-active,
-.wbo-dedup-threshold-pills > button[aria-pressed="true"],
-.wbo-dedup-threshold-pills > .wbo-dedup-threshold-pill.is-active,
-.wbo-dedup-threshold-pills > .wbo-dedup-threshold-pill[aria-pressed="true"] {
+.wbo-dedup-threshold-pills > button[aria-pressed="true"] {
     background: #ffffff;
     color: #1c1e22;
     border-color: color-mix(in srgb, #1c1e22 14%, transparent);

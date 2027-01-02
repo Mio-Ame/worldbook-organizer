@@ -46,8 +46,8 @@
 .wbo-stai-cfg-modal-foot {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
-    padding-top: 2px;
     border-top: 1px solid var(--wbo-st-border);
     padding-top: 10px;
 }
@@ -231,7 +231,6 @@
 .wbo-stai-cfg-form .wbo-stai-select {
     flex: 0 0 auto;
     width: 100%;
-    height: 32px !important;
 }
 
 .wbo-stai-cfg-form {
@@ -403,18 +402,6 @@
         flex-wrap: wrap;
         gap: 6px;
         padding: 9px 10px calc(9px + var(--tt-inset-bottom, env(safe-area-inset-bottom, 0px)));
-    }
-
-    .wbo-stai-footer-sec,
-    .wbo-stai-footer-pri {
-        height: 34px !important;
-        min-height: 34px !important;
-        white-space: nowrap !important;
-    }
-
-    .wbo-stai-footer-sec {
-        padding: 0 9px !important;
-        font-size: 12px !important;
     }
 }
 
@@ -786,30 +773,30 @@
 
 .wbo-stai-footer-sec {
     flex: 0 0 auto;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    box-sizing: border-box !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     height: 34px !important;
     min-height: 34px !important;
     padding: 0 12px !important;
     font-size: 12.5px !important;
     line-height: 1 !important;
-    white-space: nowrap !important;
+    white-space: nowrap;
 }
 
 .wbo-stai-footer-pri {
     flex: 1 1 auto;
     min-width: 0;
-    display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    box-sizing: border-box !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     height: 34px !important;
     min-height: 34px !important;
     padding: 0 14px !important;
     font-size: 12.5px !important;
-    white-space: nowrap !important;
+    white-space: nowrap;
     line-height: 1 !important;
     font-weight: 600 !important;
 }
@@ -945,10 +932,6 @@
     min-height: 32px !important;
     padding: 0 10px !important;
     font-size: 12px !important;
-}
-
-.wbo-stai-cfg-modal-foot {
-    justify-content: flex-end;
 }
 
 .wbo-stai-cfg-foot-note {
