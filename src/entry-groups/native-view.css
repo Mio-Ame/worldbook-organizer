@@ -430,7 +430,6 @@
     margin: 0;
     border: 0;
     background: transparent;
-    color: inherit;
     font-size: 14px;
     border-radius: 5px;
     cursor: grab;
@@ -569,9 +568,6 @@
 .weg-native-group-disclosure {
     border: 0;
     background: transparent;
-}
-
-.weg-native-group-disclosure {
     gap: 10px;
     flex: 1 1 auto;
     min-inline-size: 0;
@@ -1078,8 +1074,15 @@
 #world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading,
 #world_popup_entries_list.weg-native-sorted-groups .weg-native-sticky-group {
     border-radius: 999px;
+}
+
+#world_popup_entries_list.weg-native-sorted-groups :is(
+    .weg-native-group-heading, .weg-native-sticky-group, .weg-native-group-disclosure,
+    .weg-native-group-drag, .weg-native-db-readonly-badge
+) {
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
 }
 
 #world_popup_entries_list.weg-native-sorted-groups .weg-native-group-heading {

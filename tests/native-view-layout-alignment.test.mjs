@@ -126,3 +126,16 @@ test('native header and group bars defer surface to host theme while sticky grou
     assert.doesNotMatch(css.replace(/@keyframes weg-locate-pulse\s*\{[^]*?\n\}/, '').replace(/--weg-native-sw-on:[^;]*;/, ''), /--SmartThemeBodyColor|--SmartThemeQuoteColor|--SmartThemeBlurTintColor/);
     assert.match(css, /backdrop-filter:\s*none !important;/);
 });
+
+test('R23-2: DB and ordinary modal cards retain visible overflow; both group heads keep sticky geometry', () => {
+    const css = readFileSync(new URL('../src/entry-groups/style.css', import.meta.url), 'utf8');
+    const card = css.match(/\.weg-db-derived-card,\s*\.weg-group-card\s*\{([^}]*)\}/)?.[1] || '';
+    assert.match(card, /overflow:\s*visible;/);
+    assert.doesNotMatch(card, /overflow(?:-[xy])?:\s*hidden/);
+    const heads = css.match(/\.weg-db-derived-header,\s*\.weg-group-header\s*\{([^}]*)\}/)?.[1] || '';
+    assert.match(heads, /position:\s*sticky;/);
+    assert.match(heads, /opacity:\s*1;/);
+    assert.match(heads, /--weg-bg-elevated-base/);
+    assert.match(css, /\.weg-db-derived-header\s*\{[^}]*z-index:\s*4;/);
+    assert.match(css, /\.weg-group-header\s*\{[^}]*z-index:\s*var\(--wbo-z-sticky, 10\);/);
+});

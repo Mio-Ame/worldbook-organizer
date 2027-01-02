@@ -93,3 +93,12 @@ test('native grouping switch keeps readable closed and open states without theme
         assert.doesNotMatch(source, /--SmartThemeBodyColor|--SmartThemeQuoteColor/);
     }
 });
+
+test('R23-3: native group heading and only its named controls suppress selection and callout', () => {
+    const selector = /#world_popup_entries_list\.weg-native-sorted-groups :is\(\s*\.weg-native-group-heading, \.weg-native-sticky-group, \.weg-native-group-disclosure,\s*\.weg-native-group-drag, \.weg-native-db-readonly-badge\s*\)\s*\{([^}]*)\}/;
+    const body = nativeViewCss.match(selector)?.[1] || '';
+    for (const prop of ['user-select', '-webkit-user-select', '-webkit-touch-callout']) {
+        assert.ok(body.includes(prop + ': none;'), prop);
+    }
+    assert.doesNotMatch(body, /touch-action\s*:/);
+});
