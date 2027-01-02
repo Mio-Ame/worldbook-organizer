@@ -181,14 +181,17 @@ export function __resetCrumbsForTest() {
  * 导出时就能对上号，不需要用户复述过程。
  */
 
-const STATS = {
-    /** @type {null | { queryLen: number, scanned: number, total: number, hitBooks: number, hits: number, capped: boolean, pages: number }} */
-    search: null,
-    /** @type {null | { owners: number, chats: number, snippets: number, opened: boolean, failed: boolean }} */
-    chat: null,
-    /** @type {Array<{ cls: string, w: number, h: number, x: number, y: number }>} */
-    modals: [],
-};
+let stats;
+function diagnosticStats() {
+    return stats ??= {
+        /** @type {null | { queryLen: number, scanned: number, total: number, hitBooks: number, hits: number, capped: boolean, pages: number }} */
+        search: null,
+        /** @type {null | { owners: number, chats: number, snippets: number, opened: boolean, failed: boolean }} */
+        chat: null,
+        /** @type {Array<{ cls: string, w: number, h: number, x: number, y: number }>} */
+        modals: [],
+    };
+}
 
 /**
  * @param {'search'|'chat'|'modals'} key
@@ -196,15 +199,17 @@ const STATS = {
  */
 export function noteDiagStat(key, value) {
     try {
+        if (!isDiagnosticCaptureEnabled()) return;
+        const STATS = diagnosticStats();
         if (!(key in STATS)) return;
         STATS[key] = value;
     } catch { /* ignore */ }
 }
 
-/** @returns {typeof STATS} */
+/** @returns {ReturnType<typeof diagnosticStats>} */
 export function readDiagStats() {
     try {
-        return STATS;
+        return diagnosticStats();
     } catch {
         return { search: null, chat: null, modals: [] };
     }
@@ -230,7 +235,7 @@ export function noteModalGeometry(root = globalThis.document) {
                     y: Math.round(rect.top),
                 };
             });
-        STATS.modals = list;
+        diagnosticStats().modals = list;
         return list;
     } catch {
         return [];
@@ -241,17 +246,17 @@ export function noteModalGeometry(root = globalThis.document) {
  * 启动耗时打点（纯数字，毫秒）。
  * 用途：真机上量"静态 import 图 + 样式表"到底花了多少 —— 桌面浏览器看不出来，手机 WebView 才显形。
  */
-const MARKS = {};
+let marksByName;
 
 export function noteStartupMark(name) {
     try {
         const now = globalThis.performance?.now?.();
-        if (typeof now === 'number') MARKS[String(name)] = Math.round(now);
+        if (isDiagnosticCaptureEnabled() && typeof now === 'number') (marksByName ??= {})[String(name)] = Math.round(now);
     } catch { /* ignore */ }
 }
 
 export function readStartupMarks() {
-    const marks = { ...MARKS };
+    const marks = { ...marksByName };
     const boot = marks.boot ?? null;
     const ready = marks.ready ?? null;
     let styleSheets = -1;
@@ -286,59 +291,170 @@ export function readStorageFootprint() {
     }
 }
 
-// Trace capture is independent of ordinary host functionality. No listener is
-// installed on a manager merely because it opened while diagnostics are off.
+// Each capture owns one signal. Imports may finish after OFF or even a new ON.
+// WHY: Checking only the current boolean would revive listeners from an old session.
 let explicitCapture = false;
-let traceApi = null;
-let tracePromise = null;
-const traceSurfaces = new Set();
+let snapshotCapture = false;
+let epoch = 0;
+let session = null;
+let refreshNative = null;
+let reportApi = null;
+let reportPromise = null;
+const noop = () => {};
+
 export function isDiagnosticCaptureEnabled() {
-    return explicitCapture || globalThis.__WBO_DIAG_CAPTURE__ === true;
+    return explicitCapture || snapshotCapture || globalThis.__WBO_DIAG_CAPTURE__ === true;
 }
-function ensureTraceApi() {
-    if (!isDiagnosticCaptureEnabled()) return Promise.resolve(null);
-    if (traceApi) return Promise.resolve(traceApi);
-    tracePromise ??= import('../diag-trace.js').then(api => {
-        traceApi = api;
-        api.registerDiagTraceEnabledHook(isDiagnosticCaptureEnabled);
+
+// The settings menu consumes strings synchronously. An explicit menu open or
+// console request may load the report without starting background capture.
+export function prepareDiagnosticReport() {
+    reportPromise ??= import('../native-filter/diag-report.js').then(api => {
+        reportApi = api;
         return api;
-    }).catch(() => { tracePromise = null; return null; });
-    return tracePromise;
+    }).catch(() => { reportPromise = null; return null; });
+    return reportPromise;
 }
-function attachTraceSurface(entry) {
-    if (!isDiagnosticCaptureEnabled() || entry.dispose || entry.pending) return;
-    entry.pending = true;
-    void ensureTraceApi().then(api => {
-        entry.pending = false;
-        if (!api || !traceSurfaces.has(entry) || !isDiagnosticCaptureEnabled() || entry.options.signal?.aborted) return;
-        entry.dispose = api.attachFoldGestureTrace(entry.container, entry.options);
+// Existing menu actions read a synchronous string, including with native pickers off.
+export function prepareDiagnosticMenu(menu) {
+    if (reportApi) {
+        window.wboBuildDiagnostic ??= reportApi.buildDiagnosticReport;
+        return;
+    }
+    const buttons = menu.querySelectorAll('[data-diag]:enabled');
+    for (const button of buttons) button.disabled = true;
+    void prepareDiagnosticReport().then(api => {
+        if (!menu.isConnected) return;
+        if (api) window.wboBuildDiagnostic ??= api.buildDiagnosticReport;
+        for (const button of buttons) button.disabled = false;
     });
+}
+
+export function getDiagnosticReport() {
+    if (!reportApi) void prepareDiagnosticReport();
+    return reportApi;
+}
+export function bindNativeDiagnosticRefresh(refresh) {
+    refreshNative = refresh;
+    refresh?.(session?.api?.native);
+}
+
+function syncCapture() {
+    if (!isDiagnosticCaptureEnabled()) {
+        if (!session) return;
+        const old = session;
+        session = null;
+        ++epoch;
+        stats = marksByName = null;
+        old.controller.abort();
+        refreshNative?.(null);
+        old.api?.trace.clearDiagTraces();
+        old.api?.drag.clearPanelDragDiagnostics();
+        old.api?.native.clearNativeDiagnostics();
+        return;
+    }
+    if (session) return session.ready;
+    const generation = ++epoch;
+    const current = { controller: new AbortController(), api: null, ready: null };
+    session = current;
+    current.ready = Promise.all([
+        import('../diag-trace.js'), import('./panel-drag-diagnostics.js'),
+        import('../native-filter/diagnostics.js'), import('../native-filter/picker-focus-diagnostics.js'),
+        prepareDiagnosticReport(),
+    ]).then(([trace, drag, native, focus, report]) => {
+        if (generation !== epoch || !isDiagnosticCaptureEnabled()) return false;
+        current.api = { trace, drag, native, focus };
+        refreshNative?.(native);
+        return Boolean(report);
+    }).catch(() => {
+        if (generation === epoch) {
+            current.controller.abort();
+            session = null;
+            refreshNative?.(null);
+        }
+        return false;
+    });
+    return current.ready;
 }
 export function setDiagnosticCaptureEnabled(value) {
     explicitCapture = Boolean(value);
-    if (isDiagnosticCaptureEnabled()) {
-        for (const entry of traceSurfaces) attachTraceSurface(entry);
-    } else {
-        for (const entry of traceSurfaces) { entry.dispose?.(); entry.dispose = null; }
-        traceApi?.clearDiagTraces();
-    }
+    return syncCapture();
 }
-export function attachFoldGestureTrace(container, options = {}) {
-    if (!container || options.signal?.aborted) return () => {};
-    const entry = { container, options, dispose: null, pending: false };
-    traceSurfaces.add(entry);
+export function setDiagnosticSnapshotEnabled(value) {
+    snapshotCapture = Boolean(value);
+    return syncCapture();
+}
+export function diagnosticSignal() {
+    if (!isDiagnosticCaptureEnabled()) return null;
+    if (!session) syncCapture();
+    return session?.controller.signal;
+}
+function activeApi() {
+    return diagnosticSignal() ? session.api : null;
+}
+export function clearDiagTraces() {
+    session?.api?.trace.clearDiagTraces();
+}
+export function attachFoldGestureTrace(container, options) {
+    const signal = diagnosticSignal();
+    if (!signal || !container || options?.signal?.aborted) return noop;
+    let dispose;
+    let closed = false;
     const cleanup = () => {
-        traceSurfaces.delete(entry);
-        entry.dispose?.();
-        entry.dispose = null;
-        options.signal?.removeEventListener('abort', cleanup);
+        closed = true;
+        dispose?.();
+        signal.removeEventListener('abort', cleanup);
+        options?.signal?.removeEventListener('abort', cleanup);
     };
-    options.signal?.addEventListener('abort', cleanup, { once: true });
-    attachTraceSurface(entry);
+    options?.signal?.addEventListener('abort', cleanup, { once: true });
+    signal.addEventListener('abort', cleanup, { once: true });
+    const attach = () => {
+        if (!closed && !signal.aborted) dispose = activeApi()?.trace.attachFoldGestureTrace(container, options);
+    };
+    if (session.api) attach();
+    else void session.ready.then(attach);
     return cleanup;
 }
-export function recordFoldTraceBranch(...args) {
-    if (isDiagnosticCaptureEnabled()) traceApi?.recordFoldTraceBranch(...args);
+export function recordFoldTraceBranch(panel, details) {
+    activeApi()?.trace.recordFoldTraceBranch(panel, details);
+}
+export function beginPanelDragDiagnostic(modal) {
+    return activeApi()?.drag.beginPanelDragDiagnostic(modal, session.controller.signal);
+}
+export function attachEditorTrace(resultsList, selectEl, $) {
+    return activeApi()?.native.attachEditorTrace(resultsList, selectEl, $, session.controller.signal);
+}
+export function beginPickerGesture(entry, action) {
+    return activeApi()?.native.beginPickerGesture(entry, action);
+}
+export function pushDiagTrace(label) {
+    activeApi()?.native.pushDiagTrace(label);
+}
+export function pushDiagAction(label) {
+    activeApi()?.native.pushDiagAction(label);
+}
+export function snapshotNativeEntryState(stage) {
+    activeApi()?.native.snapshotNativeEntryState(stage);
+}
+export function snapshotDiagStage(stage, host, reason) {
+    activeApi()?.native.snapshotDiagStage(stage, host, reason);
+}
+export function recordStickyProbe(scope, list) {
+    activeApi()?.native.recordStickyProbe(scope, list);
+}
+export function trackDiagEnvironment(enhancedActive) {
+    activeApi()?.native.trackDiagEnvironment({ enhancedActive });
+}
+export function schedulePickerOpenFocus(source, pickerSignal, diagnostics, isMobile) {
+    const signal = diagnosticSignal();
+    if (!signal || pickerSignal?.aborted) return;
+    const generation = epoch;
+    const schedule = () => {
+        if (generation !== epoch || pickerSignal?.aborted) return;
+        activeApi()?.focus.schedulePickerOpenFocus(source, { signal, pickerSignal, diagnostics, isMobile });
+    };
+    if (session.api) schedule();
+    else void session.ready.then(schedule);
 }
 export function recordDiagnosticCrumb(message) {
     if (isDiagnosticCaptureEnabled() || isCrumbsPersistenceEnabled()) pushCrumb(message);

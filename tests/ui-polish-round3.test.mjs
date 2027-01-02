@@ -14,6 +14,8 @@ test('Round 3 #1: in-panel grouped-select pickers use zero-mutation option scan,
     assert.ok(!rs.includes('opt.dataset.wboRealName = realName'), 'must not mutate 4000+ option DOM attributes on every dropdown open');
     const gsc = read('src/native-filter/grouped-select-control.js');
     assert.ok(gsc.includes('if (!entryDiagnosticRole || !isDiagnosticSnapshotEnabled()) return;'), 'entry picker diagnostics must be gated behind snapshot flag');
+    assert.match(gsc, /import .*liveDialogSelectFor.*from '.\/live-select-runtime.js'/);
+    assert.match(gsc, /if \(isDiagnosticSnapshotEnabled\(\)\) _diag.lastPickerWrite/);
     assert.ok(gsc.includes('createPickerRows(listEl, 24,'), 'initial row budget matches mobile-editor-picker (24)');
 });
 

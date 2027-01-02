@@ -1,3 +1,4 @@
+import { diagnosticSignal, isDiagnosticCaptureEnabled as isDiagnosticSnapshotEnabled, setDiagnosticSnapshotEnabled } from '../core/diag-proxy.js';
 /** Dropdown toolbars, labels, geometry and visual snapshots. */
 import { bindExpandButton } from './expand-button.js';
 import { railBounds } from './global-rail-fit.js';
@@ -461,17 +462,6 @@ function createPillsSyncState() {
     };
 }
 
-function isDiagnosticSnapshotEnabled() {
-    return Boolean(
-        _diag.snapshotCaptureEnabled === true
-        || _latestSettings?.diagnosticMode === true
-        || globalThis.__WBO_DIAG_CAPTURE__ === true,
-    );
-}
-
-function setDiagnosticSnapshotEnabled(enabled) {
-    _diag.snapshotCaptureEnabled = Boolean(enabled);
-}
 
 function recordDropdownToolbarFrame(bar, phase) {
     if (!isDiagnosticSnapshotEnabled() || !bar?.isConnected) return;
@@ -726,7 +716,7 @@ function storeDropdownBarCheck(dropdownEl, check, instance) {
     dropdownEl.dataset.wboBarAttachOk = check.barAttachOk ? '1' : '0';
     dropdownEl.dataset.wboBarAttachReverted = String(check.barAttachReverted || 0);
     dropdownEl.dataset.wboBarHostGeometry = JSON.stringify(check.hostGeometry || null);
-    if (instance) updateDropdownInstance(instance, {
+    if (instance && isDiagnosticSnapshotEnabled()) updateDropdownInstance(instance, {
         barAttachOk: Boolean(check.barAttachOk),
         barAttachReverted: check.barAttachReverted || 0,
         hostGeometry: check.hostGeometry || null,
@@ -865,6 +855,8 @@ function cancelScheduledOpenSnapshot(bar) {
     if (bar._wboSnapshotIdleId && typeof globalThis.cancelIdleCallback === 'function') {
         try { globalThis.cancelIdleCallback(bar._wboSnapshotIdleId); } catch { /* ignore */ }
     }
+    bar._wboSnapshotRelease?.();
+    bar._wboSnapshotRelease = null;
     bar._wboSnapshotIdleId = null;
     if (bar._wboSnapshotTimer) {
         clearTimeout(bar._wboSnapshotTimer);
@@ -932,10 +924,17 @@ function scheduleOpenSnapshot(role, { root, bar, list, selectEl = null, entry = 
     if (!isDiagnosticSnapshotEnabled()) return;
     if (!role || !(bar instanceof HTMLElement) || !(root instanceof HTMLElement) || !(list instanceof HTMLElement)) return;
     if (bar._wboSnapshotPending) return;
+    const signal = diagnosticSignal();
+    const cancel = () => cancelScheduledOpenSnapshot(bar);
+    signal.addEventListener('abort', cancel, { once: true });
+    bar._wboSnapshotRelease = () => signal.removeEventListener('abort', cancel);
     bar._wboSnapshotPending = true;
     const elapsed = Date.now() - (bar._wboLastSnapshotAt || 0);
     const waitMs = Math.max(0, OPEN_SNAPSHOT_THROTTLE_MS - elapsed);
     const run = () => {
+        if (signal.aborted) return;
+        bar._wboSnapshotRelease?.();
+        bar._wboSnapshotRelease = null;
         bar._wboSnapshotPending = false;
         bar._wboSnapshotIdleId = null;
         bar._wboSnapshotTimer = null;
@@ -943,6 +942,7 @@ function scheduleOpenSnapshot(role, { root, bar, list, selectEl = null, entry = 
         captureOpenVisualSnapshot(role, { root, bar, list, selectEl, entry });
     };
     const queueIdle = () => {
+        if (signal.aborted) return;
         bar._wboSnapshotTimer = null;
         if (typeof globalThis.requestIdleCallback === 'function') {
             bar._wboSnapshotIdleId = globalThis.requestIdleCallback(run, { timeout: 500 });
@@ -1015,7 +1015,9 @@ function captureMobilePickerSnapshot({ popover, pillsEl, listEl, searchInput, ac
     } catch { return null; }
 }
 
-function recordDropdownSnapshot(selectEl, phase, { rebuilt = false } = {}) {
+function recordDropdownSnapshot(selectEl, phase, options) {
+    if (!isDiagnosticSnapshotEnabled()) return null;
+    const rebuilt = options?.rebuilt ?? false;
     if (!selectEl || typeof document === 'undefined') return null;
     try {
         const rawDropdownEl = globalThis.jQuery?.(selectEl)?.data('select2')?.$dropdown?.[0];

@@ -19,9 +19,8 @@ import {
     getCurrentCharacterAvatar,
     getPowerUserSettings,
 } from '../host.js';
-import { recordDiagnosticCrumb as pushCrumb } from '../core/diag-proxy.js';
 import { enforceSelect2GroupOrder } from './dropdown-order.js';
-import { pushDiagTrace, recordStickyProbe } from './diagnostics.js';
+import { diagnosticSignal, pushDiagTrace, recordDiagnosticCrumb as pushCrumb, recordStickyProbe } from '../core/diag-proxy.js';
 import { installGlobalScrollOcclusion } from './scroll-occlusion.js';
 import { viewportBatch } from './hydration-viewport.js';
 import { bindControlTaps, pillRestoreTask } from './picker-controls.js';
@@ -335,13 +334,13 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     }
     const scrollOcclusion = installGlobalScrollOcclusion(resultsList, {
         externalStickySlot: true,
-        onUpdate: (titleOcclusion) => updateDropdownInstance(instance, { titleOcclusion }),
+        onUpdate: (titleOcclusion) => isDiagnosticSnapshotEnabled() && updateDropdownInstance(instance, { titleOcclusion }),
     });
     const surfaceContext = globalSel.closest?.('.drawer-content, #WorldInfo, .drawer, dialog, [role="dialog"]')
         || document.getElementById('WorldInfo');
-    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, (sample) => {
+    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         syncWorldbookPickerFont(dropdownEl, globalSel);
-        if (sample?.cacheHit && !isDiagnosticSnapshotEnabled()) return;
+        if (!isDiagnosticSnapshotEnabled()) return;
         updateDropdownInstance(instance, { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, { fontSource: globalSel, reference: getOutsideDropdownPalette() === 'host'
         ? () => createHostWorldbookSurfaceReference(surfaceContext, { excludeRoot: dropdownEl, targetKind: 'select2' })
@@ -423,7 +422,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         const missing = mountSnapshot.filter((option) => option.isConnected && !option.selected);
         if (!missing.length) return 0;
         for (const option of missing) option.selected = true;
-        pushDiagTrace(`global-mount:restored=${missing.length}`);
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`global-mount:restored=${missing.length}`);
         try { $(globalSel).trigger('change'); } catch { /* ignore */ }
         return missing.length;
     };
@@ -1063,7 +1062,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         // and an empty probe is how four previous R-01 reports proved nothing.
         const typography = syncDropdownTypography(resultsList,
             resultsList.querySelector('.wbo-global-group-head') || (!groupHeading.hidden ? groupHeading : null), dropdownEl);
-        if (typography) updateDropdownInstance(instance, { typography });
+        if (typography && isDiagnosticSnapshotEnabled()) updateDropdownInstance(instance, { typography });
         // WHY: folded lists have no hydration order to resolve. Only read back reordered, visible rows.
         visualRows = rows.length > GLOBAL_SYNC_DECOR_LIMIT && rows.some(row => !isRowHiddenForLazyDecor(row))
             ? readRows().filter(row => !isRowHiddenForLazyDecor(row))
@@ -1100,6 +1099,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
     let foldDiagnosticFrame = null;
     const pendingVisible = new Set();
     const scheduleFoldDiagnostics = ({ gid, fold, collapsedNow, refreshFit = false }) => {
+        const signal = diagnosticSignal();
         const run = () => {
             foldDiagnosticFrame = null;
             if (!dropdownEl.isConnected) return;
@@ -1108,7 +1108,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
                 pendingVisible.clear();
                 applyDesktopResultsFit(resultsList, units => scrollOcclusion.refresh(units, { defer: true }), null, visible);
             }
-            if (!isDiagnosticSnapshotEnabled()) return;
+            if (!signal || signal.aborted || !fold) return;
             const newHead = dropdownEl.querySelector(`.wbo-dd-group-head[data-wbo-dd-group="${CSS.escape(gid)}"]:not([hidden])`);
             const diagRows = [...resultsList.querySelectorAll(`[data-wbo-fold-row-group="${CSS.escape(gid)}"]`)];
             const { rowsFullyVisible, ...visibility } = measureFoldRows(resultsList, diagRows);
@@ -1130,9 +1130,9 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         }
     };
     const unbindFold = captureSelect2Fold(dropdownEl, foldGroups, ({ head, gid, level }) => {
-        const fold = { hits: 0, misses: 0, ..._diag.dropdownInstances?.[instance]?.fold, lastLevel: level, lastGid: gid };
+        const fold = isDiagnosticSnapshotEnabled() ? { hits: 0, misses: 0, ..._diag.dropdownInstances?.[instance]?.fold, lastLevel: level, lastGid: gid } : null;
         if (!gid) {
-            updateDropdownInstance(instance, { fold: { ...fold, misses: fold.misses + 1 } });
+            if (fold) updateDropdownInstance(instance, { fold: { ...fold, misses: fold.misses + 1 } });
             return;
         }
         if (level === 3 && !head.matches('.wbo-dd-group-head')) head.classList.add('wbo-fold-shadowed');
@@ -1188,7 +1188,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         syncResults({ fold: true });
         delete resultsList.dataset.wboHeightAction;
         if (!collapsedNow) dropdownEl._wboRecheckUncheckedControls?.();
-        scheduleFoldDiagnostics({ gid, fold, collapsedNow });
+        if (fold) scheduleFoldDiagnostics({ gid, fold, collapsedNow });
     }, isGlobalSearching);
 
     const refreshResults = () => {
@@ -1402,7 +1402,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
         if (currentBar && currentBar.parentElement?.closest('.select2-dropdown') === dropdownEl) return;
         structureRebuilt = true;
         renderBar();
-        recordDropdownSnapshot(globalSel, 'open', { rebuilt: true });
+        if (isDiagnosticSnapshotEnabled()) recordDropdownSnapshot(globalSel, 'open', { rebuilt: true });
     };
     if (checkStructure) observer.observe(dropdownEl, { childList: true, subtree: true });
 
@@ -1442,7 +1442,7 @@ export function enhanceOpenGlobalDropdown(globalSel = getPrimaryGlobalSelectEl()
             drawerKeptOpen = true;
             wiDrawer.classList.add('openDrawer');
             wiDrawer.classList.remove('closedDrawer');
-            pushDiagTrace(`drawer:kept-open@${stage}`);
+            if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`drawer:kept-open@${stage}`);
         };
         drawerRestoreTimers.push(
             setTimeout(() => restoreIfClosed('30'), 30),

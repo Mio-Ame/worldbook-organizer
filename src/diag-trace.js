@@ -1,3 +1,4 @@
+import { isDiagnosticCaptureEnabled as isDiagTraceEnabled } from './core/diag-proxy.js';
 /**
  * Lightweight, strictly anonymous runtime diagnostics for R11 Wave 1:
  *  - 2a: In-plugin fold/expand gesture & state-chain trace (manager / entry-groups / stitch)
@@ -12,7 +13,7 @@
 const MAX_FOLD_TRACES = 24;
 const MAX_SWITCH_TRACES = 24;
 
-let _enabledPredicate = null;
+export { isDiagTraceEnabled };
 let _foldSeq = 0;
 let _switchSeq = 0;
 const _foldTraces = [];
@@ -51,18 +52,6 @@ function scheduleRaf(fn) {
         return id;
     }
     return scheduleTimer(fn, 16);
-}
-
-export function registerDiagTraceEnabledHook(predicate) {
-    _enabledPredicate = typeof predicate === 'function' ? predicate : null;
-}
-
-export function isDiagTraceEnabled() {
-    try {
-        if (globalThis.__WBO_DIAG_CAPTURE__ === true) return true;
-        if (_enabledPredicate && _enabledPredicate()) return true;
-    } catch { /* ignore */ }
-    return false;
 }
 
 function pushBounded(list, item, cap) {

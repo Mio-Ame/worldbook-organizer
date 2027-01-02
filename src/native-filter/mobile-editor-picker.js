@@ -1,7 +1,7 @@
 import { bindPickerImeSearch } from '../search-input-helper.js';
 import { priorityRow, rememberDeepRow } from './picker-priority.js';
 import { editorLeading } from './editor-leading.js';
-import { beginPickerGesture } from './diagnostics.js';
+import { beginPickerGesture } from '../core/diag-proxy.js';
 /**
  * Mobile ordinary editor worldbook picker sheet (two-stage chunked row rendering,
  * pill bar horizontal scroll memory, fold persistence, and R16 height cap).
@@ -406,7 +406,7 @@ export function openMobileEditorPickerSheet() {
     positionPopover();
     panelGeometryLocked = true;
     // 诊断：手机端"一点开就进入搜索"到底是谁把焦点拿走了（只记录标签/长度，不记内容）。
-    if (isDiagnosticSnapshotEnabled()) notePickerOpenFocus('mobile-picker-open');
+    if (isDiagnosticSnapshotEnabled()) notePickerOpenFocus('mobile-picker-open', hostDialogLifecycle.signal);
     try { releaseGlobalSearchFocusOnce(hostDialogLifecycle.signal); } catch { /* ignore */ }
     // 手机端点开就弹输入法：原生 select2 的搜索框会被 ST 自己聚焦；这里主动让位。
     try {
@@ -472,7 +472,7 @@ export function openMobileEditorPickerSheet() {
         listEl.scrollTop = applied;
         listEl._wboSyncStickyHeadOcclusionNow?.();
         scroll.record(listEl, before);
-        _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: target > max };
+        if (isDiagnosticSnapshotEnabled()) _diag.scrollMemory = { key, saved, applied: listEl.scrollTop, clamped: target > max };
         if (!row || !priority.gaps) pendingScroll = null;
     }
 
@@ -635,7 +635,7 @@ export function openMobileEditorPickerSheet() {
         }
         if (fittedEpoch !== listEl._wboTypographyEpoch) refitTypography();
         popover._wboRefreshToolbarSurface?.();
-        updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
+        if (isDiagnosticSnapshotEnabled()) updateDropdownInstance('editor', { background: readDropdownBackground(popover, listEl, getPowerUserSettings()?.theme),
             material: popover._wboDropdownMaterialReference || null });
     }, { inkContrastFloor: 4.5, fontSource: selectEl, deferInitialRefresh: true,
         reference: getOutsideDropdownPalette() === 'host' ? () => createHostWorldbookSurfaceReference(null, { targetKind: 'mobile-popover' }) : null });
@@ -1072,7 +1072,7 @@ export function openMobileEditorPickerSheet() {
         // 「全部」视图：前 N 组分展开条目，其余只留一行分组栏（零条目 DOM），靠滚动继续往下看。
         const expandLimit = allGroupsExpandLimit(_latestSettings, { mobile: isNativeMobileSelectMode(), tablet: isTabletViewport() });
         let sectionIndex = 0;
-        const mpLimitStats = { sections: 0, expanded: 0, collapsed: 0 };
+        const mpLimitStats = isDiagnosticSnapshotEnabled() ? { sections: 0, expanded: 0, collapsed: 0 } : null;
         const preparedSections = [];
         for (const sec of sections) {
             if (isIsolated && sec.id !== activePillId) continue;
@@ -1088,10 +1088,9 @@ export function openMobileEditorPickerSheet() {
             const collapsed = !q && (memorizedFold === undefined
                 ? (!isIsolated && beyondLimit)
                 : memorizedFold);
-            mpLimitStats.sections += 1;
-            if (collapsed) mpLimitStats.collapsed += 1;
-            else {
-                mpLimitStats.expanded += 1;
+            if (mpLimitStats) {
+                mpLimitStats.sections += 1;
+                mpLimitStats[collapsed ? 'collapsed' : 'expanded'] += 1;
             }
             sectionBooks.set(sec.id, books);
             preparedSections.push({ sec, books, collapsed });
@@ -1122,7 +1121,7 @@ export function openMobileEditorPickerSheet() {
         // 用户 2026-11-30：选了 3 组就该"只看得到约 3 组"，其余靠滚。
         // 折叠组只有一行（约 40-56px），8 行照样塞满一屏，所以这里按"分组数"直接限高。
         capList({ isolated: isIsolated });
-        noteDropdownLimitStats({
+        if (mpLimitStats) noteDropdownLimitStats({
             raw: _latestSettings?.allGroupsExpandLimit,
             mobile: isNativeMobileSelectMode(),
             resolved: expandLimit,
@@ -1228,7 +1227,7 @@ export function openMobileEditorPickerSheet() {
         else if (action === 'val') selectBook(button, record);
         else if (action === 'toggle') toggleSection(button);
         else if (action === 'pill') switchPill(button);
-    }, hostDialogLifecycle.signal, { dragged, restore: scroll, trace: action => beginPickerGesture('mobile', action) });
+    }, hostDialogLifecycle.signal, { dragged, restore: scroll });
 
     function switchPill(btn) {
         saveViewScrollNow();
@@ -1466,9 +1465,9 @@ export function openMobileEditorPickerSheet() {
                     if (Math.abs(after - before) > 1) {
                         if (inlineTop) popover.style.top = inlineTop;
                         else popover.style.top = `${before}px`;
-                        _diag.searchFocusTop = { before, after, restored: true };
+                        if (isDiagnosticSnapshotEnabled()) _diag.searchFocusTop = { before, after, restored: true };
                     } else {
-                        _diag.searchFocusTop = { before, after, restored: false };
+                        if (isDiagnosticSnapshotEnabled()) _diag.searchFocusTop = { before, after, restored: false };
                     }
                 } catch { /* ignore */ }
             });

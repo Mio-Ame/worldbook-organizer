@@ -65,3 +65,19 @@ test('missing lifecycle or removed document never starts a mobile environment pr
     assert.equal(f.timers.size, 0);
     assert.deepEqual(f.diagnostics, {});
 });
+
+test('closing just the picker cancels its probe even while capture remains enabled', () => {
+    const f = fixture();
+    const picker = new AbortController();
+    schedulePickerOpenFocus('closed', {
+        signal: f.controller.signal, pickerSignal: picker.signal, diagnostics: f.diagnostics, isMobile: () => assert.fail(),
+    }, f.runtime);
+    const [late] = f.timers.values();
+    picker.abort();
+    assert.equal(f.timers.size, 0);
+    late();
+    assert.deepEqual(f.diagnostics, {});
+    f.note('new');
+    f.flush();
+    assert.equal(f.diagnostics.pickerOpenFocus.source, 'new');
+});

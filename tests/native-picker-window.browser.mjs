@@ -1733,6 +1733,10 @@ for (const viewport of [VIEWPORTS.desktop, VIEWPORTS.mobile]) {
 test('mobile: detailed diagnostics keep before, during and after samples of a panel drag', async () => {
     await withHost(VIEWPORTS.mobile, async (cdp) => {
         await assertServedManagerSources(cdp, ['src/panel-window.js', 'src/core/panel-drag-diagnostics.js', 'src/native-filter/diag-report.js']);
+        assert.equal(await cdp.evalFn(async () => {
+            const proxy = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+            return proxy.setDiagnosticCaptureEnabled(true);
+        }), true);
         await openManager(cdp);
         await waitForCondition(cdp, () => document.querySelector('.wbo-manager-modal .wbo-modal-title')?.getBoundingClientRect().height > 0);
         const point = await cdp.evalFn(() => {
@@ -1790,6 +1794,10 @@ test('mobile: the manager backdrop leaves host pixels visible throughout a drag'
         })).commonPixels[0]?.rgb;
         const hostPixel = await sample();
         assert.ok(hostPixel);
+        assert.equal(await cdp.evalFn(async () => {
+            const proxy = await import('/scripts/extensions/third-party/worldbook-organizer/src/core/diag-proxy.js');
+            return proxy.setDiagnosticCaptureEnabled(true);
+        }), true);
         await openManager(cdp);
         await waitForCondition(cdp, () => document.querySelector('.wbo-manager-modal .wbo-modal-title')?.getBoundingClientRect().height > 0);
         const { x, y } = await cdp.evalFn(() => {

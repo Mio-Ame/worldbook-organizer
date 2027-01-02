@@ -11,7 +11,7 @@ import { applyAmbientLiquidVars, clearAmbientLiquidVars, computeAdaptiveLiquidIn
 import { bindSegmentedTracks, registerChronoToastHandler, registerUndoBannerHandler, setUndoBannerActive, showChronoToast } from './interaction-primitives.js';
 import { isLowMemMobile, isPhoneLike } from './core/env.js';
 import { recoverWindowOnReopen, syncWindowFullscreenIcon } from './window-controls-state.js';
-import { beginPanelDragDiagnostic } from './core/panel-drag-diagnostics.js';
+import { beginPanelDragDiagnostic, prepareDiagnosticMenu } from './core/diag-proxy.js';
 import { colorChannels, composite, ensureDropdownSurface, luminance } from './native-filter/bar-mount.js';
 import { createDesktopMaximizeController } from './desktop-maximize.js';
 import { defaultDesktopBox, fitDesktopBox, readDesktopBox, saveDesktopBox } from './desktop-window.js';
@@ -626,6 +626,7 @@ function syncOpenPanelUiStyle() {
 
 function applyThemeClass(el) {
     if (!el) return;
+    if (el.id === 'wbo-diag-menu') prepareDiagnosticMenu(el);
     if (el.matches(PANEL_UI_STYLE_ROOTS)) {
         el.classList.toggle('wbo-ui-liquid', _callbacks?.getState?.()?.settings?.uiStyle === 'liquid');
     }

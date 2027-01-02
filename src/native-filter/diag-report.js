@@ -6,6 +6,7 @@ export { measureRowGeometry, collectRowGeometry, desktopGeometrySafe };
  *
  * Extracted from src/native-filter.js with behavior preserved.
  */
+export { buildConsistencyAudit } from './diagnostics.js';
 import { SPECIAL_GROUPS, allGroupsExpandLimit } from '../core.js';
 import { getActiveGlobalWorldSet, getPowerUserSettings, isTauriTavern } from '../host.js';
 import { isPhoneLike } from '../core/env.js';

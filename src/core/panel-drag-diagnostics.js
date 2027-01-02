@@ -17,11 +17,14 @@ function describeSurface(element) {
     };
 }
 
-export function beginPanelDragDiagnostic(modal) {
+export function clearPanelDragDiagnostics() { recentDrags.length = 0; }
+
+export function beginPanelDragDiagnostic(modal, signal) {
+    if (!signal || signal.aborted) return;
     const started = performance.now();
     const trace = {};
     const record = (phase) => {
-        if (trace[phase]) return;
+        if (signal.aborted || trace[phase]) return;
         const doc = modal.ownerDocument;
         const { x, y, width, height } = modal.getBoundingClientRect();
         const viewport = globalThis.visualViewport;

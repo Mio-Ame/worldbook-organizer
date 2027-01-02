@@ -1,6 +1,5 @@
 import { bindDebouncedImeSearch } from '../search-input-helper.js';
 import { mountEditorLeading, editorLeading, orderDesktopLeading, markDesktopEditing } from './editor-leading.js';
-import { beginPickerGesture } from './diagnostics.js';
 /**
  * Desktop ordinary Select2 editor worldbook dropdown enhancer
  * (group pill bar, fold controls, scroll anchor restoration, and surface sync).
@@ -19,7 +18,7 @@ import {
     getPowerUserSettings,
     saveSettings,
 } from '../host.js';
-import { pushDiagAction, pushDiagTrace } from './diagnostics.js';
+import { attachEditorTrace, diagnosticSignal, pushDiagAction, pushDiagTrace } from '../core/diag-proxy.js';
 import {
     ensureDropdownSurface,
     readDropdownBackground,
@@ -312,9 +311,9 @@ export function enhanceOpenEditorDropdown() {
         && !ownEditorShell.hasBackdrop && !ownEditorShell.hasImage
         && ((!ownEditorShell.opaque && hasHostGlassBackdrop(surfaceContext))
             || (ownEditorShell.isDarkFallback && isLightFrostedHostContext(surfaceContext)));
-    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, (sample) => {
+    const releaseSurface = ensureDropdownSurface(dropdownEl, resultsList, () => {
         syncWorldbookPickerFont(dropdownEl, selectEl);
-        if (sample?.cacheHit && !isDiagnosticSnapshotEnabled()) return;
+        if (!isDiagnosticSnapshotEnabled()) return;
         updateDropdownInstance('editor', { background: readDropdownBackground(dropdownEl, resultsList, getPowerUserSettings()?.theme) });
     }, {
         fontSource: selectEl,
@@ -327,12 +326,12 @@ export function enhanceOpenEditorDropdown() {
         titleSelector: '.select2-results__group.wbo-dd-group-head, .wbo-global-group-heading',
         rowSelector: 'li.select2-results__option:not(.select2-results__option--group, .select2-results__message)',
         externalStickySlot: true,
-        onUpdate: (titleOcclusion) => updateDropdownInstance('editor', { titleOcclusion }),
+        onUpdate: (titleOcclusion) => isDiagnosticSnapshotEnabled() && updateDropdownInstance('editor', { titleOcclusion }),
     });
     resultsList._wboHostSeq = nextDropdownHostSeq();
     resultsList._wboOpenPxHistory = [];
     resultsList._wboRowHCache = 0;
-    _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: 0, rowsVisible: 0, blankRows: 0, listH: 0, scrollH: 0, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
+    if (isDiagnosticSnapshotEnabled()) _diag.dropdownLimit = _diag.dropdownLimit || { mobile: false, raw: _latestSettings?.allGroupsExpandLimit ?? '(默认)', resolved: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), N: allGroupsExpandLimit(_latestSettings, { mobile: false, tablet: false }), sections: 0, expanded: 0, collapsed: 0, target: 0, actual: 0, rowsVisible: 0, blankRows: 0, listH: 0, scrollH: 0, cap: _diag.dropdownLimitCap || { mobile: false, px: 0, pxEffective: 0, rowsVisible: 0, blankRows: 0 }, heightTrail: Array.isArray(_diag.heightTrail) ? _diag.heightTrail.slice(-6) : [], at: Date.now() };
 
     const getDropdownOptionWorldName = (li) => {
         if (li._wboWorldName) return li._wboWorldName;
@@ -442,7 +441,7 @@ export function enhanceOpenEditorDropdown() {
     if (activePillGroupId !== SPECIAL_GROUPS.ALL) {
         setDropdownGroupCollapsed(activePillGroupId, false, { isolated: true });
     }
-    _diag.editorPill = {
+    if (isDiagnosticSnapshotEnabled()) _diag.editorPill = {
         saved: savedPill || SPECIAL_GROUPS.ALL,
         fromSettings,
         chosen: activePillGroupId,
@@ -840,7 +839,7 @@ export function enhanceOpenEditorDropdown() {
             if (row.querySelector('.wbo-s2-item')) return;
             const meta = _latestClassification?.byName?.get(row._wboWorldName || resolveRowWorldName(row));
             if (!meta) return;
-            _diag.foreignRowsUpgraded += 1;
+            if (isDiagnosticSnapshotEnabled()) _diag.foreignRowsUpgraded += 1;
             row.textContent = '';
             const item = document.createElement('span');
             item.className = 'wbo-s2-item';
@@ -919,7 +918,7 @@ export function enhanceOpenEditorDropdown() {
     };
 
     const decorateGroupItems = () => {
-        _diag.decorateRuns += 1;
+        if (isDiagnosticSnapshotEnabled()) _diag.decorateRuns += 1;
         const view = drilldown?.sync(isSearching());
         if (drilldown && !view) return;
         const pinnedNames = readEditorPins();
@@ -1102,32 +1101,7 @@ export function enhanceOpenEditorDropdown() {
         delete resultsList.dataset.wboHeightAction;
     }, isSearching, { protectRelease: true });
 
-    let desktopTrace;
-    const tracePress = e => {
-        desktopTrace = beginPickerGesture('desktop', 'select2');
-        if (desktopTrace) Object.assign(desktopTrace, { x: e.clientX, y: e.clientY,
-            top: resultsList.scrollTop, left: resultsList.scrollLeft });
-    };
-    const traceRelease = e => {
-        const r = desktopTrace;
-        if (!r) return;
-        const hit = document.elementFromPoint?.(e.clientX, e.clientY);
-        Object.assign(r, { up: hit?.closest?.('.select2-results__option') ? 'option' : 'outside',
-            dx: e.clientX - r.x, dy: e.clientY - r.y, top: resultsList.scrollTop - r.top, left: resultsList.scrollLeft - r.left });
-        delete r.x;
-        delete r.y;
-    };
-    const traceChange = event => {
-        if (!desktopTrace) return;
-        desktopTrace.path = event.originalEvent ? 'native' : 'jquery';
-        desktopTrace.connected = selectEl.isConnected;
-        desktopTrace.changes++;
-    };
-    if (isDiagnosticSnapshotEnabled()) {
-        resultsList.addEventListener('pointerdown', tracePress, true);
-        resultsList.addEventListener('pointerup', traceRelease, true);
-        $(selectEl).on?.('change.wboPickerTrace', traceChange);
-    }
+    const releaseTrace = attachEditorTrace(resultsList, selectEl, $);
 
     // Mirrored rows in the globals block select the real option.
     const onMirrorMouseDown = (ev) => {
@@ -1198,8 +1172,8 @@ export function enhanceOpenEditorDropdown() {
             }
             return;
         }
-        _diag.searchLayoutRuns += 1;
-        pushDiagTrace(`editor-search:rows=${rows.length},pill=${activePillGroupId},mirror=${resultsList.querySelectorAll('li.wbo-dd-global-mirror').length}`);
+        if (isDiagnosticSnapshotEnabled()) _diag.searchLayoutRuns += 1;
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`editor-search:rows=${rows.length},pill=${activePillGroupId},mirror=${resultsList.querySelectorAll('li.wbo-dd-global-mirror').length}`);
         if (rows.length === 0) return;
         const sig = `${activePillGroupId}|${rows.length}|${rows.map(getDropdownOptionWorldName).join('|')}`;
         const alreadyShown = Boolean(
@@ -1272,7 +1246,7 @@ export function enhanceOpenEditorDropdown() {
                 scrollWrap.prepend(pinPill);
             }
             const label = '已收藏';
-            pinPill?.setAttribute('data-wbo-diagnostic-count', String(cnt));
+            if (isDiagnosticSnapshotEnabled()) pinPill?.setAttribute('data-wbo-diagnostic-count', String(cnt));
             if (pinPill && pinPill.textContent !== label) pinPill.textContent = label;
         } else if (pinPill) {
             pinPill.remove();
@@ -1295,7 +1269,7 @@ export function enhanceOpenEditorDropdown() {
             empty: Boolean(head?.parentElement.querySelector('.wbo-dd-empty') || resultsList.querySelector('[data-wbo-editor-pin-empty]')),
         };
     };
-    let pinFlow;
+    let pinFlow, pinSignal;
     if (!externalGroupMode && !drilldownMode && (groups.length >= 2 || initialPinnedCount > 0 || activePillGroupId === SPECIAL_GROUPS.PINNED)) {
         const pillDescriptors = [
             ...(initialPinnedCount > 0 || activePillGroupId === SPECIAL_GROUPS.PINNED
@@ -1361,7 +1335,7 @@ export function enhanceOpenEditorDropdown() {
                 return;
             }
             const returning = previousView !== SPECIAL_GROUPS.ALL && activePillGroupId === SPECIAL_GROUPS.ALL
-                && pinFlow?.sourceView === hashDiagLabel(previousView) && !pinFlow.afterReturn;
+                && pinSignal && !pinSignal.aborted && pinFlow?.sourceView === hashDiagLabel(previousView) && !pinFlow.afterReturn;
             if (returning) pinFlow.beforeReturn = readPinCounts();
             decorateGroupItems();
             if (returning) {
@@ -1389,10 +1363,13 @@ export function enhanceOpenEditorDropdown() {
         const top = scrollHost.scrollTop;
         decorateGroupItems();
         scrollHost.scrollTop = top;
+        if (!pinSignal || pinSignal.aborted) return;
         pinFlow.afterPin = readPinCounts();
         updateDropdownInstance('editor', { pinFlow: { ...pinFlow } });
     }, (worldName) => {
         cancelRestore();
+        pinSignal = diagnosticSignal();
+        if (!pinSignal) return;
         pinFlow = { instance: ensureDropdownInstanceId(dropdownEl), sourceView: hashDiagLabel(activePillGroupId),
             book: hashDiagLabel(worldName), beforePin: readPinCounts() };
     });
@@ -1543,9 +1520,7 @@ export function enhanceOpenEditorDropdown() {
     }
 
     const cleanup = () => {
-        resultsList.removeEventListener('pointerdown', tracePress, true);
-        resultsList.removeEventListener('pointerup', traceRelease, true);
-        $(selectEl).off?.('change.wboPickerTrace', traceChange);
+        releaseTrace?.();
         delete dropdownEl._wboRefreshSurface;
         scrollOcclusion.dispose();
         releaseSurface();

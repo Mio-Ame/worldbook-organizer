@@ -16,10 +16,6 @@ import {
     showToast,
 } from '../src/host.js';
 import { migratePrimaryWorldbookBindings } from '../src/host-worldbook-rename.js';
-import {
-    detectDiagnosticEnv,
-    sanitizeDiagText,
-} from '../src/native-filter/diagnostics.js';
 
 test('importConfigData allowlist blocks private/dangerous keys while keeping portable keys', () => {
     const base = normalizeSettings({
@@ -92,7 +88,8 @@ test('worldbook naming enforces case-insensitive uniqueness and rejects traversa
     assert.equal(validateWorldbookFileName('trailingdot.').ok, false);
 });
 
-test('diagnostics sanitizeDiagText scrubs URLs/paths and detectDiagnosticEnv hashes theme', (t) => {
+test('diagnostics sanitizeDiagText scrubs URLs/paths and detectDiagnosticEnv hashes theme', async (t) => {
+    const { sanitizeDiagText, detectDiagnosticEnv } = await import('../src/native-filter/diagnostics.js');
     const scrubbed = sanitizeDiagText('Failed loading https://user:pass@secret.example/x.json at C:\\Users\\Alice\\Desktop\\card.json and /Users/alice/test.js');
     assert.doesNotMatch(scrubbed, /secret\.example/);
     assert.doesNotMatch(scrubbed, /Alice|alice/);

@@ -6,7 +6,7 @@
  * only. The hub re-imports whatever it still calls, so import sites outside did not change.
  */
 
-import { pushDiagTrace } from './diagnostics.js';
+import { isDiagnosticCaptureEnabled, pushDiagTrace } from '../core/diag-proxy.js';
 import { ACTIVE_GLOBAL_SECTION_ID, _currentlyEditingWorld, _latestClassification } from './runtime-state.js';
 import { EDITOR_GLOBALS_GROUP_ID } from './fold-state.js';
 import { SPECIAL_GROUPS, orderSectionsForExternalDropdown } from '../core.js';
@@ -42,7 +42,7 @@ export function repairNativeRowActionAttrs(scope = null) {
                 }
             }
         }
-        if (repaired > 0) pushDiagTrace(`native-entry:row-attrs-repaired=${repaired}`);
+        if (repaired > 0 && isDiagnosticCaptureEnabled()) pushDiagTrace(`native-entry:row-attrs-repaired=${repaired}`);
         return repaired;
     } catch { return 0; }
 }
@@ -137,7 +137,7 @@ export function enforceSelect2GroupOrder(list) {
                 cursor = el;
             }
         }
-        pushDiagTrace(`enh-order:enforced=${sorted.map((item) => idOf(item.el) || '?').join('>')}`);
+        if (isDiagnosticCaptureEnabled()) pushDiagTrace(`enh-order:enforced=${sorted.map((item) => idOf(item.el) || '?').join('>')}`);
         return true;
     } catch { return false; }
 }
@@ -163,7 +163,7 @@ export function enforceShellGroupOrder(optionsHost) {
         if (sorted.every((item, index) => item.index === index)) return false;
         const marker = sections[0];
         for (const item of sorted) optionsHost.insertBefore(item.el, marker);
-        pushDiagTrace(`enh-order:shell=${sorted.map((item) => item.el.getAttribute('data-wbo-dd-group') || '?').join('>')}`);
+        if (isDiagnosticCaptureEnabled()) pushDiagTrace(`enh-order:shell=${sorted.map((item) => item.el.getAttribute('data-wbo-dd-group') || '?').join('>')}`);
         return true;
     } catch { return false; }
 }

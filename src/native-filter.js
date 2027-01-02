@@ -30,7 +30,11 @@ import { groupLabel } from './worldbook-labels.js';
 import { isInternalWboPicker } from './panel-window.js';
 import { isNativeDropdownEnhanceEnabled, findNativeWorldOption, notifyNativeWorldChange, bindNativeHostEnhancement } from './core/native-host-actions.js';
 import { createGlobalClearGesture } from './native-filter/global-clear-gesture.js';
-import { clearDiagTraces } from './diag-trace.js';
+import {
+    beginPickerGesture, bindNativeDiagnosticRefresh, clearDiagTraces, diagnosticSignal,
+    getDiagnosticReport, pushDiagTrace, schedulePickerOpenFocus,
+    setDiagnosticCaptureEnabled, snapshotNativeEntryState, trackDiagEnvironment,
+} from './core/diag-proxy.js';
 import {
     _latestSettings,
     _latestClassification,
@@ -155,33 +159,7 @@ import {
     getPowerUserSettings,
     isTauriTavern,
 } from './host.js';
-import {
-    beginPickerGesture,
-    trackDiagEnvironment,
-    pushDiagTrace,
-    buildConsistencyAudit,
-    installDrawerWatcher,
-    installErrorCapture,
-    pushDiagUi,
-    noteNativeGestureDown,
-    noteRenderTakeoverSample,
-    isOwnUiElement,
-    nativeActionLike,
-    resolveNativeActionTarget,
-    dialogOf,
-    noteNativeDialogFollowUp,
-    _gestureActive,
-    noteUnresolvedRowClick,
-    diagRowCount,
-    rowRefOf,
-    rowSetFingerprint,
-    snapshotNativeEntryState,
-    gestureSummary,
-    describeOpenDialog,
-    sanitizeDiagText,
-    disposeDrawerWatcher,
-    disposeGestureTailRecorders,
-} from './native-filter/diagnostics.js';
+import { isOwnUiElement, nativeActionLike, resolveNativeActionTarget } from './native-filter/live-select-runtime.js';
 import {
     hasPaintedDropdownBox, clearMirroredAppearance,
     mirrorNativeSelectAppearance,
@@ -235,7 +213,6 @@ import {
 } from './native-filter/fold-state.js';
 import { disposePhoneLike } from './core/env.js';
 import { clearPickerGhostClickGuards } from './native-filter/picker-controls.js';
-import { schedulePickerOpenFocus } from './native-filter/picker-focus-diagnostics.js';
 import { hasPendingEditorSelection, openMobileEditorPickerSheet } from './native-filter/mobile-editor-picker.js';
 import {
     syncForeignBookJump,
@@ -282,7 +259,6 @@ import {
 } from './native-filter/dropdown-bar.js';
 import { installReplaceCharacterComparison } from './panel-character-replace.js';
 import { installDesktopEditorOpenFocus } from './native-filter/desktop-editor-focus.js';
-import { buildDiagnosticReport } from './native-filter/diag-report.js';
 import { clearEditorMaterialCaches, enhanceOpenEditorDropdown, cleanupOpenEditorDropdown } from './native-filter/editor-dropdown.js';
 import { fastEmptySelection } from './native-filter/global-empty-selection.js';
 import { enhanceOpenGlobalDropdown, globalOptionTemplate, globalSelect2Matcher, resetGlobalOptionTemplateQuota } from './native-filter/global-dropdown.js';
@@ -465,16 +441,16 @@ const ENHANCED_GLOBAL_DISPLAY = '#WIMultiSelector .gr-select2-display[data-gr-se
 export function isEnhancedScriptActive() {
     const mode = _latestSettings?.enhancedScriptMode || 'auto';
     if (mode === 'on') {
-        trackDiagEnvironment({ enhancedActive: true });
+        trackDiagEnvironment(true);
         return true;
     }
     if (mode === 'off') {
-        trackDiagEnvironment({ enhancedActive: false });
+        trackDiagEnvironment(false);
         return false;
     }
     const signals = detectEnhancedScriptSignals();
     const active = Boolean(signals.scriptTree || signals.styleMarker || signals.runtimeDom);
-    trackDiagEnvironment({ enhancedActive: active });
+    trackDiagEnvironment(active);
     return active;
 }
 
@@ -832,7 +808,7 @@ function restoreAllDetachedOptions() {
         resetGlobalSelectSignatures();
         _lastEditorSignature = null;
         // Diagnostics only: lets a report prove that hidden options were put back *inside* a click.
-        _diag.restoreRuns += 1;
+        if (isDiagnosticSnapshotEnabled()) _diag.restoreRuns += 1;
     }
     return restored;
 }
@@ -1945,14 +1921,8 @@ function releaseSearchFocusOnOpen() {
     pushDiagTrace('open:release-search-focus');
 }
 
-function notePickerOpenFocus(source) {
-    try {
-        schedulePickerOpenFocus(source, {
-            signal: _lifecycle?.signal,
-            diagnostics: _diag,
-            isMobile: isNativeMobileSelectMode,
-        });
-    } catch { /* ignore */ }
+function notePickerOpenFocus(source, pickerSignal) {
+    schedulePickerOpenFocus(source, pickerSignal, _diag, isNativeMobileSelectMode);
 }
 
 function clearMobileEditorAnchorRow() {
@@ -2229,7 +2199,7 @@ export function setNativeFilterContext(classification, settings, { enabled = isN
     setLatestClassification(classification);
     setLatestSettings(settings);
     nativeEnhancementAllowed = enabled;
-    refreshNativeDiagnosticListeners?.();
+    if (settings?.diagnosticMode !== undefined) setDiagnosticCaptureEnabled(settings.diagnosticMode === true);
 }
 
 function nativeEnhancementEnabled(settings = _latestSettings) {
@@ -2239,7 +2209,7 @@ function nativeEnhancementEnabled(settings = _latestSettings) {
 export function applyAllNativeWorldFilters(classification, settings, { force = false, deferGlobal = false, skipSelectionSync = false, editorScan, deferClosedEditor = false } = {}) {
     setLatestClassification(classification);
     setLatestSettings(settings);
-    refreshNativeDiagnosticListeners?.();
+    if (settings?.diagnosticMode !== undefined) setDiagnosticCaptureEnabled(settings.diagnosticMode === true);
     if (!nativeEnhancementEnabled(settings)) return;
     document.documentElement?.setAttribute('data-wbo-native-enhance', '1');
     syncForeignBookJump(_lifecycle?.signal, settings);
@@ -2816,7 +2786,6 @@ let _editorSelect2OpenHandler = null;
 let _editorSelect2CloseHandler = null;
 
 /** R11: snapshot the still-visible dropdown before Select2 hides it. */
-let _editorSelect2ClosingHandler = null;
 
 /** @type {((ev: Event) => void) | null} */
 let _docDrawerGuardMouseDown = null;
@@ -2847,7 +2816,7 @@ function rememberDropdownPill(role, gid) {
     } else {
         _dropdownMemory.activePillGroupId = gid;
     }
-    pushDiagTrace(`enh-pill:remember=${gid},role=${role}`);
+    if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-pill:remember=${gid},role=${role}`);
 }
 
 /**
@@ -2887,7 +2856,7 @@ function syncEditorBeforeOpen(scan = {}) {
  * @type {AbortController | null}
  */
 let _lifecycle = null;
-let refreshNativeDiagnosticListeners = null;
+let nativeDiagnostics = null;
 let diagnosticLifecycle = null;
 
 // Third-party enhanced dropdown popover adapter extracted to ./native-filter/enhanced-popover.js
@@ -2961,7 +2930,7 @@ function buildConsistencyAuditSnapshot() {
         _editorSelectObserver,
         _openDropdownResultsObserver,
     ].filter(Boolean).length;
-    const result = buildConsistencyAudit({
+    const result = getDiagnosticReport()?.buildConsistencyAudit({
         settings: _latestSettings,
         classification: _latestClassification,
         activeGlobals: getActiveGlobalWorldSet(),
@@ -2977,7 +2946,7 @@ function buildConsistencyAuditSnapshot() {
             .map((el) => el.dataset.wboGlobalInstance).filter(Boolean)).size,
     });
     // D0: the audit report carries the same per-dropdown structure the console probe returns.
-    result.dropdowns = auditOpenDropdowns();
+    if (result) result.dropdowns = auditOpenDropdowns();
     return result;
 }
 
@@ -3002,8 +2971,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
     // through the settings panel (both never emit a book, character or group name).
     if (typeof globalThis.window !== 'undefined') {
         globalThis.window.wboBuildDiagnostic = (mode = 'env') => {
+            const report = getDiagnosticReport();
+            if (!report) return '';
             if (mode === 'dev') collectForeignDiagnostics();
-            return buildDiagnosticReport(mode);
+            return report.buildDiagnosticReport(mode);
         };
     // W5-③：真机复验「无保存键即折叠」的一键入口。
     globalThis.window.wboResetFoldMemory = () => resetFoldMemory();
@@ -3014,14 +2985,11 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         // Sanitized UI log: enough to replay a broken interaction, no names.
         const logDown = (event) => {
             if (isDiagnosticSnapshotEnabled()) {
-                refreshNativeDiagnosticListeners?.();
-                pushDiagUi('down', event.target instanceof Element ? event.target : null);
-                // Arm the pointer sequence of this gesture. The tail listeners (pointerup / click) are
-                // created here — on the first real press inside a worldbook area — and never at boot.
-                noteNativeGestureDown(event);
-                // 顺手记一份渲染接管样本：报告常常是在下拉关掉之后才生成的。
-                noteRenderTakeoverSample();
-            } else if (diagnosticLifecycle) refreshNativeDiagnosticListeners?.();
+                diagnosticSignal();
+                nativeDiagnostics?.pushDiagUi('down', event.target instanceof Element ? event.target : null);
+                nativeDiagnostics?.noteNativeGestureDown(event);
+                nativeDiagnostics?.noteRenderTakeoverSample();
+            }
             // Some host selectors open and replace their pressed node before a click can occur.
             if (event.button === 0 && event.isPrimary !== false) {
                 noteForeignBookJumpPress(event.target);
@@ -3030,8 +2998,10 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             scheduleForeignGrouping('press');
         };
         const logKey = (event) => {
-            const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
-            if (diagnosticLifecycle) pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
+            if (nativeDiagnostics) {
+                const navigation = ['Tab', 'Enter', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete'];
+                nativeDiagnostics.pushDiagUi(`key:${navigation.includes(event.key) ? event.key : 'text'}`, event.target instanceof Element ? event.target : null);
+            }
             if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
                 if (foreignWorldFilterTarget(event.target)) closeAllOpenWorldDropdowns();
                 else if (event.target?.closest?.('.wbo-ext-group-trigger')) closeForeignWorldFilterPanel();
@@ -3059,7 +3029,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         { // startNativeObservers aborts the previous lifecycle before binding.
             const restoreForNative = (stage) => {
                 try {
-                    if (restoreAllDetachedOptions()) pushDiagTrace('native-entry:options-restored@' + stage);
+                    if (restoreAllDetachedOptions() && isDiagnosticSnapshotEnabled()) pushDiagTrace('native-entry:options-restored@' + stage);
                 } catch { /* never block the native UI */ }
             };
             // Native entry actions (复制 / 移动 / 删除) build their target list from the <select>s.
@@ -3082,8 +3052,8 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 // The native actions finish inside a host `dialog.popup` (target-book picker / delete
                 // confirm). That click is outside the entry area, so it gets its own follow-up window
                 // instead of being dropped — otherwise "确定之后到底删没删" stays unanswerable.
-                const dialog = dialogOf(target);
-                if (dialog && diagnosticLifecycle) noteNativeDialogFollowUp(dialog, target);
+                const dialog = nativeDiagnostics?.dialogOf(target);
+                if (dialog) nativeDiagnostics.noteNativeDialogFollowUp(dialog, target, diagnosticLifecycle.signal);
                 // Never assume where the entry rows live: ST versions differ (drawer `#WorldInfo`,
                 // list `#world_popup_entries_list`, editor `#world_popup`). Cover all of them.
                 const host = target?.closest(NATIVE_WB_AREA_SELECTOR);
@@ -3093,7 +3063,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                 if (target.closest('.wbo-btn, [data-wbo-ui], [data-wbo-popover-role], .gr-container-enhanced, .wbo-s2-item, #wbo-mobile-picker-overlay')) return;
                 // The gesture that produced this click stays referenced: its down/up/click flags are
                 // what separates "never dispatched" from "dispatched and dropped".
-                const gesture = _gestureActive;
+                const gesture = nativeDiagnostics?._gestureActive;
                 const button = resolveNativeActionTarget(target);
                 const label = (button?.textContent || button?.getAttribute?.('title') || '').trim().slice(0, 16);
                 const cls = String(button?.getAttribute?.('class') ?? button?.className ?? '').slice(0, 32);
@@ -3103,13 +3073,14 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     || /(copy|move|transfer|duplicate|trash|delete)/i.test(cls)
                     || /复制|转移|删除|移动/.test(`${label} ${button?.getAttribute?.('title') || ''}`);
                 if (!looksLikeEntryAction) {
-                    if (diagnosticLifecycle) noteUnresolvedRowClick(target, gesture);
+                    nativeDiagnostics?.noteUnresolvedRowClick(target, gesture);
                     return;
                 }
                 // Our capture listener runs BEFORE the host's handler: make sure the row still tells
                 // the host which entry and which book it belongs to (stale attributes = silent bail).
                 const attrsRepaired = repairNativeRowActionAttrs();
-                if (!diagnosticLifecycle) return;
+                if (!nativeDiagnostics) return;
+                const { diagRowCount, rowRefOf, rowSetFingerprint, gestureSummary, describeOpenDialog } = nativeDiagnostics;
                 const diagSignal = diagnosticLifecycle.signal;
                 pushDiagTrace(`native-entry:click,cls=${cls},label=${label},host=${host.id || String(host.className || '').slice(0, 16)}`
                     + (attrsRepaired > 0 ? `,attrs=${attrsRepaired}` : ''));
@@ -3261,7 +3232,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     listObserver?.disconnect();
                 };
                 const settleTimer = setTimeout(() => {
-                    signal.removeEventListener('abort', cancelProbe);
+                    diagSignal.removeEventListener('abort', cancelProbe);
                     if (typeof document === 'undefined') return;
                     try {
                         const entry = _diag.nativeActions[_diag.nativeActions.length - 1];
@@ -3349,7 +3320,6 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             /** @type {MutationObserver | null} */
             let listObserver = null;
             const ensureListObserver = () => {
-                refreshNativeDiagnosticListeners?.();
                 if (!diagnosticLifecycle || listObserver) return;
                 const list = document.getElementById('world_popup_entries_list');
                 if (!list) return;
@@ -3366,67 +3336,21 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             }, { once: true });
         }
         document.addEventListener('keydown', logKey, { capture: true, signal });
-        refreshNativeDiagnosticListeners = () => {
-            const enabled = isDiagnosticSnapshotEnabled();
-            if (!enabled) {
-                if (diagnosticLifecycle) {
-                    diagnosticLifecycle.abort();
-                    diagnosticLifecycle = null;
-                    disposeDrawerWatcher();
-                    disposeGestureTailRecorders();
-                    clearDiagTraces();
-                    for (const key of ['ui', 'errors', 'nativeActions', 'nativeGestures', 'nativeUnresolved', 'nativeSnapshots', 'pickerGestures', 'trace', 'highlights']) {
-                        if (Array.isArray(_diag[key])) _diag[key].length = 0;
-                    }
-                }
-                return;
-            }
-            if (diagnosticLifecycle || signal.aborted) return;
+        bindNativeDiagnosticRefresh(api => {
+            diagnosticLifecycle?.abort();
+            diagnosticLifecycle = null;
+            nativeDiagnostics = null;
+            if (!api || signal.aborted) return;
             diagnosticLifecycle = new AbortController();
-            const diagnosticSignal = diagnosticLifecycle.signal;
-            installDrawerWatcher();
-            installErrorCapture({ signal: diagnosticSignal });
-            // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
-            // report can only be proven with composition + blur counters.
-            let composing = false;
-            document.addEventListener('compositionstart', (event) => {
-                composing = true;
-                _diag.ime.compositionStart += 1;
-                pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
-            }, { capture: true, signal: diagnosticSignal });
-            document.addEventListener('compositionend', (event) => {
-                composing = false;
-                _diag.ime.compositionEnd += 1;
-                pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
-            }, { capture: true, signal: diagnosticSignal });
-            document.addEventListener('focusin', (event) => {
-                const target = event.target;
-                if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
-                    _diag.ime.focus += 1;
-                }
-            }, { capture: true, signal: diagnosticSignal });
-            document.addEventListener('focusout', (event) => {
-                const target = event.target;
-                if (!(target instanceof Element)) return;
-                if (!target.closest('.gr-search-input, .gr-search-box')) return;
-                _diag.ime.blur += 1;
-                if (composing) _diag.ime.blurDuringComposition += 1;
-                pushDiagUi('search-blur', target);
-            }, { capture: true, signal: diagnosticSignal });
-            globalThis.window.addEventListener?.('error', (event) => {
-                const message = String(event?.message || event?.error?.message || 'error');
-                _diag.errors.push(sanitizeDiagText(message));
-                if (_diag.errors.length > 6) _diag.errors.shift();
-            }, { signal: diagnosticSignal });
-            // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
-            globalThis.window.addEventListener?.('unhandledrejection', (event) => {
-                const reason = event?.reason;
-                const message = String(reason?.message || reason || 'unhandled-rejection');
-                _diag.errors.push('promise: ' + sanitizeDiagText(message));
-                if (_diag.errors.length > 6) _diag.errors.shift();
-            }, { signal: diagnosticSignal });
-        };
-        refreshNativeDiagnosticListeners();
+            nativeDiagnostics = api;
+            api.startNativeDiagnostics(diagnosticLifecycle.signal);
+            const host = globalThis.jQuery?.(window);
+            if (host) {
+                const closing = ev => captureSnapshotForSelect(ev.target);
+                host.on('select2:closing.wboEditorOpen', closing);
+                diagnosticLifecycle.signal.addEventListener('abort', () => host.off('select2:closing.wboEditorOpen', closing), { once: true });
+            }
+        });
         globalThis.window.wboTitleReport = () => {
             const cls = _latestClassification;
             if (!cls) return { error: 'no classification yet' };
@@ -3616,15 +3540,19 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         if (event.pointerType !== 'touch' || !isNativeMobileSelectMode()) return;
         const opener = resolveNativeGlobalOpener(event.target);
         if (!opener) return;
-        const record = { downAt: Date.now(), pointerId: event.pointerId, trigger: 'native-select2',
-            target: event.target.closest('.select2-selection__choice') ? 'selected-label' : 'selection',
-            before: resultSample(opener.select), clickAt: null, reason: 'pressed' };
-        const attempts = _diag.globalOpenAttempts ??= [];
-        attempts.push(record);
-        if (attempts.length > 12) attempts.shift();
+        const diagSignal = diagnosticLifecycle?.signal;
+        let record = null;
+        if (diagSignal) {
+            record = { downAt: Date.now(), pointerId: event.pointerId, trigger: 'native-select2',
+                target: event.target.closest('.select2-selection__choice') ? 'selected-label' : 'selection',
+                before: resultSample(opener.select), clickAt: null, reason: 'pressed' };
+            const attempts = _diag.globalOpenAttempts ??= [];
+            attempts.push(record);
+            if (attempts.length > 12) attempts.shift();
+        }
         nativeGlobalPress = {
-            ...opener,
-            record,
+            ...opener, record, diagSignal,
+            alreadyOpen: record ? record.before.visible : Boolean(visibleGlobalResult(opener.select)),
             id: event.pointerId,
             x: event.clientX,
             y: event.clientY,
@@ -3637,13 +3565,13 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         clearGesture.move(event);
         if (nativeGlobalPress?.id === event.pointerId && Math.hypot(event.clientX - nativeGlobalPress.x, event.clientY - nativeGlobalPress.y) > 8) {
             nativeGlobalPress.moved = true;
-            nativeGlobalPress.record.reason = 'scroll';
+            if (nativeGlobalPress.record) nativeGlobalPress.record.reason = 'scroll';
         }
     };
     const onNativeGlobalCancel = event => {
         clearGesture.cancel(event);
         if (nativeGlobalPress?.id !== event.pointerId) return;
-        nativeGlobalPress.record.reason = 'cancelled';
+        if (nativeGlobalPress.record) nativeGlobalPress.record.reason = 'cancelled';
         clearTimeout(nativeGlobalTapTimer);
         nativeGlobalPress = null;
     };
@@ -3651,7 +3579,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         clearGesture.up(event);
         const press = nativeGlobalPress;
         if (!press || press.id !== event.pointerId) return;
-        press.record.upAt = Date.now();
+        if (press.record) press.record.upAt = Date.now();
         if (press.moved || resolveNativeGlobalOpener(event.target)?.select !== press.select) return;
         // Give the host's real click its full turn. Recovery calls Select2's API; it never dispatches a click.
         nativeGlobalTapTimer = setTimeout(() => {
@@ -3659,34 +3587,47 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
             if (nativeGlobalPress !== press || !press.selection.isConnected
                 || document.getElementById('WorldInfo')?.classList.contains('closedDrawer')) return;
             if (Math.abs((press.selection.scrollTop || 0) - press.scrollTop) > 2) {
-                press.record.reason = 'scroll'; return;
+                if (press.record) press.record.reason = 'scroll';
+                return;
             }
             if ((document.getElementById('world_editor_select')?.value ?? '') !== press.editorValue) {
-                press.record.reason = 'editor-jump'; return;
+                if (press.record) press.record.reason = 'editor-jump';
+                return;
             }
-            if (press.record.before.visible) { press.record.reason = 'already-open'; press.record.after = resultSample(press.select); return; }
-            if (visibleGlobalResult(press.select)) {
-                press.record.reason = 'host-opened'; press.record.after = resultSample(press.select); return;
+            if (press.alreadyOpen || visibleGlobalResult(press.select)) {
+                if (press.record && !press.diagSignal.aborted) {
+                    press.record.reason = press.alreadyOpen ? 'already-open' : 'host-opened';
+                    press.record.after = resultSample(press.select);
+                }
+                return;
             }
             const $select = globalThis.jQuery?.(press.select);
             const inst = $select?.data('select2');
             if (!inst || !hasPaintedDropdownBox(press.selection)) return;
             if (inst.isOpen?.()) $select.select2('close');
             $select.select2('open');
+            if (!press.record || press.diagSignal.aborted) return;
             press.record.reason = press.record.clickAt ? 'click-without-visible-list' : 'tap-without-click';
             press.record.afterApi = resultSample(press.select);
-            nativeGlobalTapTimer = setTimeout(() => {
+            const cancel = () => clearTimeout(timer);
+            const timer = nativeGlobalTapTimer = setTimeout(() => {
+                press.diagSignal.removeEventListener('abort', cancel);
                 nativeGlobalTapTimer = null;
-                if (nativeGlobalPress === press) press.record.after = resultSample(press.select);
+                if (nativeGlobalPress === press && !press.diagSignal.aborted) press.record.after = resultSample(press.select);
             }, 80);
+            press.diagSignal.addEventListener('abort', cancel, { once: true });
             pushDiagTrace('global-recover:' + press.record.reason);
         }, 400);
     };
     const onNativeGlobalClick = event => {
         if (!nativeGlobalPress) return;
         if (resolveNativeGlobalOpener(event.target)?.select !== nativeGlobalPress.select) {
-            clearTimeout(nativeGlobalTapTimer); nativeGlobalPress.record.reason = 'click-elsewhere'; nativeGlobalPress = null; return;
+            clearTimeout(nativeGlobalTapTimer);
+            if (nativeGlobalPress.record) nativeGlobalPress.record.reason = 'click-elsewhere';
+            nativeGlobalPress = null;
+            return;
         }
+        if (!nativeGlobalPress.record) return;
         nativeGlobalPress.record.clickAt = Date.now();
         nativeGlobalPress.record.clickPhase = event.eventPhase;
     };
@@ -3754,7 +3695,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         clearEditorMaterialCaches();
         clearDropdownMaterialCache();
         clearControlFontCache();
-        _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
+        if (isDiagnosticSnapshotEnabled()) _diag.themeFlips.push(`+${Math.round(performance.now() / 1000)}s ${hash}`);
     };
     recordThemeFlip();
     const hasVisibleWboThemeTarget = () => {
@@ -4033,11 +3974,7 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     if (signal.aborted) return;
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenEditorDropdown();
-                    recordDropdownSnapshot(editorSelect, 'open');
-                    if (isDiagnosticSnapshotEnabled()) {
-                        const timer = setTimeout(() => { if (!signal.aborted) captureSnapshotForSelect(editorSelect); }, 120);
-                        signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-                    }
+                    if (nativeDiagnostics) nativeDiagnostics.recordOpen(editorSelect, diagnosticLifecycle.signal, captureSnapshotForSelect);
                 });
             } else if (isGlobalSelectElement(ev?.target)) {
                 const globalSelect = ev.target;
@@ -4062,30 +3999,9 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
                     }
                     flushDeferredThemeSyncIfDirty();
                     enhanceOpenGlobalDropdown(globalSelect);
-                    recordDropdownSnapshot(globalSelect, 'open');
-                    if (isDiagnosticSnapshotEnabled()) {
-                        const timer = setTimeout(() => { if (!signal.aborted) captureSnapshotForSelect(globalSelect); }, 120);
-                        signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-                    }
+                    if (nativeDiagnostics) nativeDiagnostics.recordOpen(globalSelect, diagnosticLifecycle.signal, captureSnapshotForSelect);
                 });
             }
-        };
-        // R11: Select2 hides the dropdown before `select2:close`, so read the last visible
-        // frame here (select2:closing) while the rects are still real.
-        _editorSelect2ClosingHandler = (ev) => {
-            if (!isDiagnosticSnapshotEnabled()) return;
-            const selectEl = ev?.target;
-            if (!selectEl) return;
-            const role = selectEl.id === 'world_editor_select' ? 'editor'
-                : isGlobalSelectElement(selectEl) ? (selectEl === getPrimaryGlobalSelectEl() ? 'primaryGlobal' : 'select2Clone') : null;
-            if (!role) return;
-            try {
-                const inst = globalThis.jQuery?.(selectEl)?.data('select2');
-                const root = resolveDropdownNode(inst?.$dropdown?.[0]);
-                const bar = root?.querySelector('.wbo-dd-filter-bar');
-                const list = root?.querySelector('.select2-results__options');
-                if (root && bar && list) captureOpenVisualSnapshot(role, { root, bar, list, selectEl });
-            } catch { /* diagnostics must never block close */ }
         };
         _editorSelect2CloseHandler = (ev) => {
             if (ev?.target?.id === 'world_editor_select') {
@@ -4101,7 +4017,6 @@ export function startNativeObservers(onUpstreamWorldListChanged) {
         };
         $(window).on('select2:opening.wboEditorOpen', _editorSelect2OpeningHandler);
         $(window).on('select2:open.wboEditorOpen', _editorSelect2OpenHandler);
-        $(window).on('select2:closing.wboEditorOpen', _editorSelect2ClosingHandler);
         $(window).on('select2:close.wboEditorOpen', _editorSelect2CloseHandler);
     }
 
@@ -4408,7 +4323,8 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
     //    放在第一行：后面的清理即使抛错，监听也已经摘掉了。
     try { diagnosticLifecycle?.abort(); } catch { /* ignore */ }
     diagnosticLifecycle = null;
-    refreshNativeDiagnosticListeners = null;
+    nativeDiagnostics = null;
+    bindNativeDiagnosticRefresh(null);
     try { _lifecycle?.abort(); } catch { /* ignore */ }
     _lifecycle = null;
     cancelPendingSurfaceRefresh();
@@ -4416,9 +4332,6 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
         try { dispose(); } catch { /* ignore */ }
     }
     _activeGlobalSyncDisposers.clear();
-    // ② 诊断用的抽屉观察器（`drawer._wboDrawerWatcher`）与手势尾端监听统一摘除。
-    try { disposeDrawerWatcher(); } catch { /* ignore */ }
-    try { disposeGestureTailRecorders(); } catch { /* ignore */ }
     if (typeof document !== 'undefined') {
         document.querySelectorAll(ENHANCED_POPOVER_SELECTORS.containerSelector).forEach((el) => {
             try { el._wboDisposeGlobalSync?.(); } catch { /* ignore */ }
@@ -4555,10 +4468,6 @@ export function stopNativeObservers({ nativeOnly = false } = {}) {
             globalThis.jQuery(window).off('select2:open.wboEditorOpen', _editorSelect2OpenHandler);
             _editorSelect2OpenHandler = null;
         }
-        if (_editorSelect2ClosingHandler) {
-            globalThis.jQuery(window).off('select2:closing.wboEditorOpen', _editorSelect2ClosingHandler);
-            _editorSelect2ClosingHandler = null;
-        }
         if (_editorSelect2CloseHandler) {
             globalThis.jQuery(window).off('select2:close.wboEditorOpen', _editorSelect2CloseHandler);
             _editorSelect2CloseHandler = null;
@@ -4585,8 +4494,11 @@ export function teardownNativeFilters({ nativeOnly = false } = {}) {
     if (!nativeOnly) disposeAllDropdownSurfaces();
     clearDropdownMaterialCache();
     clearControlFontCache();
-    clearEditorMaterialCaches();
-    setDiagnosticSnapshotEnabled(false);
+    if (!nativeOnly) {
+        clearEditorMaterialCaches();
+        setDiagnosticSnapshotEnabled(false);
+        setDiagnosticCaptureEnabled(false);
+    } else clearEditorMaterialCaches();
     document.querySelectorAll('.wbo-inactive-editor-select2, .wbo-editor-select2-backed, .wbo-editor-font-follow, .wbo-ext-editor-display, .wbo-editor-wide-anchor')
         .forEach((element) => element.classList.remove('wbo-inactive-editor-select2', 'wbo-editor-select2-backed', 'wbo-editor-font-follow', 'wbo-ext-editor-display', 'wbo-editor-wide-anchor'));
     document.querySelectorAll('[data-wbo-enhanced-style]').forEach((element) => {
@@ -4633,7 +4545,7 @@ export function teardownNativeFilters({ nativeOnly = false } = {}) {
         document.querySelectorAll('.wbo-charpopup-bar').forEach((el) => el.remove());
         syncMobileEditorTrigger(document.getElementById('world_editor_select'), false);
     } finally {
-        if (_diag.pickerGestures) _diag.pickerGestures = [];
+        if (_diag.pickerGestures) _diag.pickerGestures.length = 0;
         clearDiagTraces();
         if (!nativeOnly) {
             setLatestClassification(null);

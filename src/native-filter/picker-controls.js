@@ -1,4 +1,4 @@
-import { beginPickerGesture } from './diagnostics.js';
+import { beginPickerGesture } from '../core/diag-proxy.js';
 
 export function createPillRenderer(bar, markup) {
     let signature;
@@ -146,10 +146,13 @@ export const groupedPickerTargets = [
 ];
 const controlKey = (button, field) => JSON.stringify([field, button.dataset[field], button.dataset.mpWorld]);
 
+const traceSharedPicker = action => beginPickerGesture('shared', action);
+const traceMobilePicker = action => beginPickerGesture('mobile', action);
+
 // Native clicks and the WKWebView fallback share one action, never a synthetic click.
 export function bindControlTaps(doc, pills, list, activate, signal, {
     targets = editorTargets, key = controlKey, dragged = () => false, scrollBox = pills, restore,
-    trace = (action) => beginPickerGesture(targets === groupedPickerTargets ? 'shared' : 'mobile', action),
+    trace = targets === groupedPickerTargets ? traceSharedPicker : traceMobilePicker,
 } = {}) {
     const control = el => {
         for (const [action, selector, field] of targets) {

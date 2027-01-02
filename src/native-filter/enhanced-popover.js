@@ -21,11 +21,11 @@ import {
 } from '../host.js';
 import { matchesScriptPin, readScriptPinKeys } from '../enhanced-script-pins.js';
 import { enforceShellGroupOrder } from './dropdown-order.js';
+import { installDrawerOpenGuard } from './drawer-open-guard.js';
 import {
-    installDrawerOpenGuard,
     pushDiagTrace,
     snapshotDiagStage,
-} from './diagnostics.js';
+} from '../core/diag-proxy.js';
 import { isDiagnosticSnapshotEnabled } from './dropdown-bar.js';
 import {
     ensureDropdownSurface,
@@ -335,12 +335,12 @@ export function enhanceCustomDropdownPopover(containerEl) {
             || el.classList.contains('is-active') || el.getAttribute('aria-pressed') === 'true' || el.dataset?.pinned === '1');
         const pinned = scriptPinKeys !== null ? matchesScriptPin(scriptPinKeys, identity) : marked;
         if (pinned) scriptPinnedRows.add(row);
-        if (pinned && _diag.pinProbe.length < 6) _diag.pinProbe.push(scriptPinKeys !== null ? 'storage' : 'dom');
+        if (pinned && isDiagnosticSnapshotEnabled() && _diag.pinProbe.length < 6) _diag.pinProbe.push(scriptPinKeys !== null ? 'storage' : 'dom');
     }
     const previousRows = containerEl._wboObservedOptionRows;
     const replacedRows = previousRows ? realOptionNodes.filter((row) => !previousRows.has(row)).length : 0;
     containerEl._wboObservedOptionRows = new WeakSet(realOptionNodes);
-    pushDiagTrace(`enh-pin:rows=${realOptionNodes.length},new=${replacedRows},bare=${scriptPinnedRows.size},store=${scriptPinKeys !== null ? 1 : 0}`);
+    if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-pin:rows=${realOptionNodes.length},new=${replacedRows},bare=${scriptPinnedRows.size},store=${scriptPinKeys !== null ? 1 : 0}`);
     const alreadyHasPins = realOptionNodes.every((optEl) => Boolean(optEl.querySelector('.wbo-gr-pin-btn')));
     const titleSig = `${_latestSettings.charBookTitleMode}|${_latestSettings.aliasTitleMode}|${realOptionNodes
         .map((optEl) => {
@@ -650,7 +650,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
     const rememberPill = (gid) => rememberDropdownPill(isGlobalPopover ? 'global' : 'editor', gid);
     // Do not let the first render overwrite a real user choice with the default.
     if (!hasMemory) rememberPill(activePillGroupId);
-    pushDiagTrace(`enh-pill:open=${activePillGroupId},hasMemory=${hasMemory ? 1 : 0},remembered=${remembered || '-'},role=${isGlobalPopover ? 'global' : 'editor'}`
+    if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-pill:open=${activePillGroupId},hasMemory=${hasMemory ? 1 : 0},remembered=${remembered || '-'},role=${isGlobalPopover ? 'global' : 'editor'}`
         + `,sections=${orderedSections.length},pinned=${initialPopPinned}`);
     // Live sync: toggling a character book (the little person button) changes the global list while
     // this popover is open; without a re-render its 角色书 group stayed stale until reopen.
@@ -850,10 +850,10 @@ export function enhanceCustomDropdownPopover(containerEl) {
         globalsSectionEl.append(headEl, bodyEl);
         // After the 「选择以编辑」 line, above every other section (native keeps that line first).
         optionsHost.insertBefore(globalsSectionEl, topAnchor && topAnchor.parentElement === optionsHost ? topAnchor : optionsHost.firstChild);
-        pushDiagTrace(`enh-globals:block=1,count=${mountedGlobalOptions.length},role=${isGlobalPopover ? 'global' : 'editor'}`
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-globals:block=1,count=${mountedGlobalOptions.length},role=${isGlobalPopover ? 'global' : 'editor'}`
             + `,pinnedMounted=${mountedAndPinned.length}`);
     } else {
-        pushDiagTrace(`enh-globals:block=0,count=${mountedGlobalOptions.length},role=${isGlobalPopover ? 'global' : 'editor'}`);
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-globals:block=0,count=${mountedGlobalOptions.length},role=${isGlobalPopover ? 'global' : 'editor'}`);
     }
     // The block must exist whenever anything is pinned, even if no row is currently rendered (a
     // pinned character book can be filtered out of its group) — otherwise it looks like it vanished.
@@ -949,14 +949,16 @@ export function enhanceCustomDropdownPopover(containerEl) {
             pushDiagTrace('enh-globals:char-book-pinned=0');
         }
         // Order fingerprint: lets a report show what actually leads the list.
-        const orderTokens = [...(optionsHost.children || [])].slice(0, 8).map((node) => {
-            if (node === charRow) return 'charBook';
-            const group = node.getAttribute?.('data-wbo-dd-group');
-            if (group) return group === EDITOR_GLOBALS_GROUP_ID ? 'globals' : group === SPECIAL_GROUPS.PINNED ? 'pinned' : 'group';
-            if (placeholderRows.has(node)) return 'ph';
-            return node.classList?.contains('gr-option') ? 'row' : 'other';
-        });
-        pushDiagTrace('enh-order:' + orderTokens.join('>'));
+        if (isDiagnosticSnapshotEnabled()) {
+            const orderTokens = [...(optionsHost.children || [])].slice(0, 8).map((node) => {
+                if (node === charRow) return 'charBook';
+                const group = node.getAttribute?.('data-wbo-dd-group');
+                if (group) return group === EDITOR_GLOBALS_GROUP_ID ? 'globals' : group === SPECIAL_GROUPS.PINNED ? 'pinned' : 'group';
+                if (placeholderRows.has(node)) return 'ph';
+                return node.classList?.contains('gr-option') ? 'row' : 'other';
+            });
+            pushDiagTrace('enh-order:' + orderTokens.join('>'));
+        }
         // If another book is being edited, bring it into view instead of moving it out of its group.
         const editedRow = editedName && editedName !== charBookName ? rowFor(editedName) : null;
         if (editedRow && editedRow !== charRow) {
@@ -1004,7 +1006,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         }
     };
     placeScriptPins();
-    pushDiagTrace('enh-globals:script-pinned-bare=' + barePinnedOptions.length);
+    if (isDiagnosticSnapshotEnabled()) pushDiagTrace('enh-globals:script-pinned-bare=' + barePinnedOptions.length);
     // One more ordering guarantee: mounted globals always sit above the first normal section.
     enforceShellGroupOrder(optionsHost);
 
@@ -1445,7 +1447,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             panel.classList.remove('is-in-flow');
             const mount = containerEl.closest('#WorldInfo, dialog, .drawer, [role="dialog"]') || document.body;
             mount.appendChild(panel);
-            pushDiagTrace('enh-panel:mount=' + (mount.id || mount.tagName.toLowerCase()));
+            if (isDiagnosticSnapshotEnabled()) pushDiagTrace('enh-panel:mount=' + (mount.id || mount.tagName.toLowerCase()));
         }
         containerEl._wboSearchPanel = panel;
         // Searching hides the host group heads: otherwise they linger over an empty list.
@@ -1557,7 +1559,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         }
         panel.scrollTop = keepScroll;
         positionEnhancedSearchPanel();
-        pushDiagTrace('enh-panel:matches=' + matches.length + ',shown=' + shown.length);
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace('enh-panel:matches=' + matches.length + ',shown=' + shown.length);
         // Geometry/visibility snapshot: catches "rows exist but are 0px / clipped" regressions.
         if (isDiagnosticSnapshotEnabled()) {
             try {
@@ -1580,7 +1582,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
         const tokens = term.toLowerCase().split(/\s+/).filter(Boolean);
         const whitespaceOnly = !term && raw.length > 0;
         // Always record the input state: an accidental space used to be invisible in the report.
-        pushDiagTrace(`enh-search:raw=${raw.length},tokens=${tokens.length},ws=${whitespaceOnly ? 1 : 0}`
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace(`enh-search:raw=${raw.length},tokens=${tokens.length},ws=${whitespaceOnly ? 1 : 0}`
             + `,role=${isGlobalPopover ? 'global' : 'editor'}`);
         if (!searching || tokens.length === 0) {
             // A lone space used to leave a few blank rows (the host filters on its own handler after
@@ -1595,7 +1597,7 @@ export function enhanceCustomDropdownPopover(containerEl) {
             return;
         }
         _lastEnhancedSearchTerm = term;
-        pushDiagTrace('enh-search:searching=1,tokens=' + tokens.length + ',role=' + (isGlobalPopover ? 'global' : 'editor'));
+        if (isDiagnosticSnapshotEnabled()) pushDiagTrace('enh-search:searching=1,tokens=' + tokens.length + ',role=' + (isGlobalPopover ? 'global' : 'editor'));
         renderEnhancedSearchPanel(tokens);
     };
     // Switching a pill while searching must refilter our own list too.

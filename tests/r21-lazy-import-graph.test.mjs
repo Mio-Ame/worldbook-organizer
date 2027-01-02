@@ -110,8 +110,33 @@ test('R22 W1b: cold entry and manager closure exclude unopened binding/draft, im
         // Search-view (W2a owner) still imports the now-thin stats re-export.
         assert.match(read('src/core/diag-stats.js'), /^export .*from '.\/diag-proxy.js';/);
     }
-    // W2a owns the remaining optional consumers; this is NOT a global
-    // diagnostic-zero assertion beyond the W1b entry/manager closure.
     assert.match(read('src/panel-manager-actions.js'), /import\('\.\/panel-binding\.js'\)/);
     assert.match(read('index.js'), /import\('\.\/src\/worldbook-import-protect\.js'\)/);
+});
+
+const heavy = new Set([
+    'src/native-filter/diagnostics.js', 'src/native-filter/picker-focus-diagnostics.js',
+    'src/core/panel-drag-diagnostics.js', 'src/diag-trace.js',
+    'src/native-filter/diag-report.js', 'src/diag-upload.js',
+]);
+test('R23 W1-C every production closure outside lazy diagnostic modules excludes all six', () => {
+    const entries = ['index.js', ...readdirSync(join(root, 'src'), { recursive: true })
+        .filter(name => name.endsWith('.js')).map(name => 'src/' + name.replaceAll('\\', '/'))];
+    const violations = [];
+    const internal = [];
+    // Every static path entering the lazy closure crosses a direct edge. Scan
+    // all roots, including modules that index.js only reaches dynamically.
+    for (const path of entries) {
+        for (const spec of staticImports(read(path))) {
+            if (!spec.startsWith('.')) continue;
+            const dep = relative(root, resolve(root, dirname(path), spec.split(/[?#]/)[0])).replaceAll('\\', '/');
+            if (heavy.has(dep)) (heavy.has(path) ? internal : violations).push(path + ' -> ' + dep);
+        }
+    }
+    assert.deepEqual(violations, []);
+    for (const path of heavy) assert(entries.includes(path), path);
+    assert(internal.includes('src/native-filter/diag-report.js -> src/native-filter/diagnostics.js'));
+    for (const entry of ['index.js', 'src/native-filter.js', 'src/panel-manager.js', 'src/manager-touch-drag.js']) {
+        assert.deepEqual([...graph(entry).keys()].filter(path => heavy.has(path)), [], entry);
+    }
 });

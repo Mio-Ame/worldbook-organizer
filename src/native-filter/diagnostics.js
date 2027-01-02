@@ -1,17 +1,10 @@
-/**
- * diagnostic sampling, gesture recording and the compact/full report builders.
- *
- * Move-only slice of src/native-filter.js (original lines 1538-2965). Not a single body was
- * rewritten: the declarations are byte-identical and the surrounding wiring is import/export
- * only. The hub re-imports whatever it still calls, so import sites outside did not change.
- */
+/** Optional diagnostic sampling. Native host guards live outside this module. */
 
 import {
-    NATIVE_ACTION_HINT,
-    NATIVE_ACTION_TEXT,
     NATIVE_WB_AREA_SELECTOR,
     PLUGIN_VERSION,
     _diag,
+    _dropdownOpenLog,
     _editorDetachedMap,
     _globalDetachedMap,
     _latestClassification,
@@ -29,13 +22,15 @@ import { getHostContext, getPowerUserSettings, isTauriTavern } from '../host.js'
 import { _foreignGroupingStats } from './foreign-grouper.js';
 import { readCrumbs } from '../core/crumbs.js';
 import { getEffectiveHiddenGroupIds } from '../core.js';
-import { readBookSwitchTimings, readFoldGestureTraces, registerDiagTraceEnabledHook } from '../diag-trace.js';
+import { readBookSwitchTimings, readFoldGestureTraces } from '../diag-trace.js';
 
-registerDiagTraceEnabledHook(() => Boolean(_diag.snapshotCaptureEnabled || _latestSettings?.diagnosticMode));
+import { isDiagnosticCaptureEnabled } from '../core/diag-proxy.js';
+import { recordDropdownSnapshot } from './dropdown-bar.js';
+import { isOwnUiElement, nativeActionLike } from './live-select-runtime.js';
 
 let pickerSequence = 0;
 export function beginPickerGesture(entry, action) {
-    if (!(_diag.snapshotCaptureEnabled || _latestSettings?.diagnosticMode || globalThis.__WBO_DIAG_CAPTURE__)) return;
+    if (!isDiagnosticCaptureEnabled()) return;
     const record = { id: ++pickerSequence, entry, action, changes: 0, host: 'unknown', generation: 0, identity: 'pending', path: 'control' };
     const history = _diag.pickerGestures ??= [];
     history.push(record);
@@ -145,26 +140,6 @@ function rectDelta(a, b) {
     } catch { return -1; }
 }
 
-/**
- * Everything the plugin itself renders. An "obstruction" that belongs to this list is *our own*
- * panel, not a host bug — the report must not confuse the two.
- */
-
-const OWN_UI_SELECTOR = '.wbo-modal, .wbo-btn, .wbo-diag-menu, [data-wbo-ui], [data-wbo-popover-role],'
-    + ' .gr-container-enhanced, .wbo-enhanced-search-panel, .wbo-pop-filter-bar, .wbo-mp-backdrop,'
-    + ' .wbo-mp-popover, .wbo-mp-row, .wbo-s2-item, #wbo-mobile-editor-trigger,'
-    + ' .wbo-popup-select-trigger, #wbo-mobile-picker-overlay, .wbo-pin-box';
-
-/**
- * @param {Element | null | undefined} el
- * @returns {boolean}
- */
-
-export function isOwnUiElement(el) {
-    try {
-        return el instanceof Element && Boolean(el.closest?.(OWN_UI_SELECTOR));
-    } catch { return false; }
-}
 
 /**
  * Who receives a pointer at (x, y), and whether that is the button we care about.
@@ -294,22 +269,6 @@ export function dialogOf(el) {
 }
 
 /**
- * The LIVE element for the `<select>` our enhanced control wraps. A host dialog can be re-created
- * while our control still points at the previous element; resolving by id guarantees the change
- * event is dispatched on the element the host actually listens to.
- * @param {HTMLSelectElement | null} selectEl
- * @returns {HTMLSelectElement | null}
- */
-
-export function liveDialogSelectFor(selectEl) {
-    try {
-        if (!(selectEl instanceof HTMLSelectElement) || !selectEl.id) return null;
-        const byId = document.getElementById(selectEl.id);
-        return byId instanceof HTMLSelectElement && byId !== selectEl ? byId : null;
-    } catch { return null; }
-}
-
-/**
  * State of the `<select>`s inside a host dialog at the moment its confirm button is pressed. The
  * move/copy action reads its target book from here, so an empty or out-of-range value explains a
  * silent no-op: the entry lands nowhere. Name-free (hashes only).
@@ -414,47 +373,6 @@ function pointInsideWorldbookArea(x, y) {
     } catch { return false; }
 }
 
-/**
- * Does this element look like one of the native row actions? Text is capped so a whole row can
- * never match through its title/body text.
- * @param {Element | null | undefined} el
- * @returns {boolean}
- */
-
-export function nativeActionLike(el) {
-    if (!(el instanceof Element)) return false;
-    try {
-        const cls = String(el.getAttribute?.('class') ?? el.className ?? '');
-        if (NATIVE_ACTION_HINT.test(cls)) return true;
-        const text = String(el.textContent || '').trim();
-        const label = `${text.length > 24 ? '' : text} ${el.getAttribute?.('title') || ''} ${el.getAttribute?.('aria-label') || ''}`;
-        return label.trim().length > 0 && NATIVE_ACTION_TEXT.test(label);
-    } catch { return false; }
-}
-
-/**
- * Resolve the element that carries the action. SillyTavern builds without a `button`/`[title]`
- * wrapper put the handler on a plain span or svg, so the raw target is checked too — but only
- * inside a `.world_entry` row, which keeps ordinary row clicks out of the instrumentation.
- * @param {Element | null} target
- * @returns {Element | null}
- */
-
-export function resolveNativeActionTarget(target) {
-    if (!(target instanceof Element)) return null;
-    try {
-        const direct = target.closest('button, .menu_button, [data-action], .fa-copy, .world_entry_action, i, [title]');
-        if (direct && nativeActionLike(direct)) return direct;
-        const row = target.closest('.world_entry');
-        if (!row) return direct || null;
-        let node = target;
-        for (let depth = 0; depth < 3 && node instanceof Element && node !== row; depth += 1) {
-            if (nativeActionLike(node)) return node;
-            node = node.parentElement;
-        }
-        return direct || null;
-    } catch { return null; }
-}
 
 /**
  * Computed style of the element and up to `max - 1` ancestors, up to the list. Covers the three
@@ -584,9 +502,7 @@ let _gestureDownEl = null;
 let _gestureDownList = null;
 
 let _gestureTailBound = false;
-/** @type {any} */
-
-let _gestureWatchdog = null;
+const gestureWatchdogs = new Set();
 /** The event objects whose default we still have to read after the host handlers ran. */
 
 let _gestureDownEvent = null;
@@ -696,10 +612,26 @@ function ensureGestureTailRecorders() {
     } catch { /* diagnostics must never block the UI */ }
 }
 
-/**
- * Remove all 6 lazily-registered document gesture-tail listeners on extension disable.
- */
+export function clearNativeDiagnostics() {
+    disposeDrawerWatcher();
+    disposeGestureTailRecorders();
+    _errorLog.length = 0;
+    _diag.pickerOpenFocus = null;
+    _diag.lastPickerWrite = null;
+    for (const name in _diag.ime) _diag.ime[name] = 0;
+    for (const role in _diag.lastOpenSnapshots) delete _diag.lastOpenSnapshots[role];
+    _diag.traceTotal = 0;
+    _dropdownOpenLog.length = 0;
+    for (const key of ['ui', 'errors', 'nativeActions', 'nativeGestures', 'nativeUnresolved', 'nativeSnapshots',
+        'actions', 'stages', 'pickerGestures', 'trace', 'highlights', 'globalOpenAttempts', 'themeFlips', 'pinProbe']) {
+        if (Array.isArray(_diag[key])) _diag[key].length = 0;
+    }
+}
+
 export function disposeGestureTailRecorders() {
+    for (const timer of gestureWatchdogs) clearTimeout(timer);
+    gestureWatchdogs.clear();
+    _gestureActive = _gestureDownEl = _gestureDownList = _gestureDownEvent = _gestureUpEvent = null;
     if (!_gestureTailBound || typeof document === 'undefined') return;
     _gestureTailBound = false;
     try {
@@ -902,12 +834,13 @@ export function noteNativeGestureDown(event) {
         // or a layout shift that made the platform drop it). One timer PER record: a shared timer
         // cleared by the next press would leave fast repeated taps with no verdict at all.
         const watchdog = setTimeout(() => {
+            gestureWatchdogs.delete(watchdog);
             try {
                 if (!record.click) record.miss = record.up ? 'no-click' : 'no-up-no-click';
             } catch { /* ignore */ }
         }, 1200);
         if (typeof watchdog?.unref === 'function') watchdog.unref();
-        _gestureWatchdog = watchdog;
+        gestureWatchdogs.add(watchdog);
         pushDiagTrace(`native-gesture:down,n=${record.n},conn=${record.down.connected ? 1 : 0}`
             + `,hit=${record.down.hit},covers=${record.down.covers ? 1 : 0}`
             + (record.down.covers ? `,beneath=${record.down.beneath}` : '')
@@ -957,7 +890,7 @@ export function noteUnresolvedRowClick(target, gesture) {
  * @param {Element | null} target
  */
 
-export function noteNativeDialogFollowUp(dialogEl, target) {
+export function noteNativeDialogFollowUp(dialogEl, target, signal) {
     try {
         if (!(dialogEl instanceof Element)) return;
         const entries = _diag.nativeActions;
@@ -1004,6 +937,11 @@ export function noteNativeDialogFollowUp(dialogEl, target) {
         const dialogButtons = [...dialogEl.querySelectorAll('button, .menu_button')];
         const pressed = target?.closest?.('button, .menu_button') || target;
         const buttonIndex = dialogButtons.indexOf(pressed);
+        const cancel = () => {
+            clearTimeout(early);
+            clearTimeout(finalTimer);
+            observer?.disconnect();
+        };
         const early = setTimeout(() => {
             try { entry.dialogEarly = sample(); } catch { /* ignore */ }
         }, 600);
@@ -1034,8 +972,10 @@ export function noteNativeDialogFollowUp(dialogEl, target) {
                     + `,tgt=${targetSelect ? `${targetSelect.value || 'EMPTY'}@${targetSelect.index}/${targetSelect.options}` : 'none'}`);
             } catch { /* ignore */ } finally {
                 try { observer?.disconnect(); } catch { /* ignore */ }
+                signal.removeEventListener('abort', cancel);
             }
         }, 1800);
+        signal.addEventListener('abort', cancel, { once: true });
         if (typeof early?.unref === 'function') early.unref();
         if (typeof finalTimer?.unref === 'function') finalTimer.unref();
     } catch { /* diagnostics only */ }
@@ -1095,50 +1035,6 @@ export function disposeDrawerWatcher() {
         try { delete _drawerWatcherTarget._wboDrawerWatcher; } catch { /* ignore */ }
     }
     _drawerWatcherTarget = null;
-}
-
-
-
-/**
- * The host closes an unpinned drawer on any document click, which fires while the opening click
- * of a worldbook dropdown is still settling — the drawer then disappears on the very first click.
- * Re-open it once per opening, but only when the pointer was actually inside the drawer.
- * @returns {{ dispose: () => void }}
- */
-
-export function installDrawerOpenGuard() {
-    const drawer = typeof document === 'undefined' ? null : document.getElementById('WorldInfo');
-    const timers = [];
-    let observer = null;
-    let kept = false;
-    let pointerInside = false;
-    const onPointer = (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        pointerInside = Boolean(target && drawer && drawer.contains(target));
-    };
-    const isClosed = () => Boolean(drawer) && (drawer.classList.contains('closedDrawer')
-        || !drawer.classList.contains('openDrawer'));
-    const restore = (stage) => {
-        if (kept || !drawer || !drawer.isConnected || !isClosed()) return;
-        if (!pointerInside && stage !== 'open') return;
-        kept = true;
-        drawer.classList.add('openDrawer');
-        drawer.classList.remove('closedDrawer');
-        pushDiagTrace(`drawer:kept-open@${stage}`);
-    };
-    if (drawer) {
-        document.addEventListener('pointerdown', onPointer, true);
-        observer = new MutationObserver(() => restore('mutation'));
-        observer.observe(drawer, { attributes: true, attributeFilter: ['class'] });
-        for (const delay of [30, 120, 260]) timers.push(setTimeout(() => restore(String(delay)), delay));
-    }
-    return {
-        dispose: () => {
-            observer?.disconnect();
-            for (const timer of timers.splice(0)) clearTimeout(timer);
-            if (typeof document !== 'undefined') document.removeEventListener('pointerdown', onPointer, true);
-        },
-    };
 }
 
 /**
@@ -2178,4 +2074,95 @@ export function describePickerBoxStats(stat) {
         , `视口 ${stat.vp}`
         , blocks.join(' ')
     ].join(' | ');
+}
+
+export function recordOpen(select, signal, capture) {
+    recordDropdownSnapshot(select, 'open');
+    const cancel = () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+        signal.removeEventListener('abort', cancel);
+        if (!signal.aborted) capture(select);
+    }, 120);
+    signal.addEventListener('abort', cancel, { once: true });
+}
+
+export function startNativeDiagnostics(signal) {
+    signal.addEventListener('abort', clearNativeDiagnostics, { once: true });
+    installDrawerWatcher();
+    installErrorCapture({ signal });
+    // IME / search-box lifecycle: the "typing closes the search box but the keyboard stays"
+    // report can only be proven with composition + blur counters.
+    let composing = false;
+    document.addEventListener('compositionstart', (event) => {
+        composing = true;
+        _diag.ime.compositionStart += 1;
+        pushDiagUi('ime-start', event.target instanceof Element ? event.target : null);
+    }, { capture: true, signal });
+    document.addEventListener('compositionend', (event) => {
+        composing = false;
+        _diag.ime.compositionEnd += 1;
+        pushDiagUi('ime-end', event.target instanceof Element ? event.target : null);
+    }, { capture: true, signal });
+    document.addEventListener('focusin', (event) => {
+        const target = event.target;
+        if (target instanceof Element && target.closest('.gr-search-input, .gr-search-box, .wbo-enhanced-search-panel')) {
+            _diag.ime.focus += 1;
+        }
+    }, { capture: true, signal });
+    document.addEventListener('focusout', (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (!target.closest('.gr-search-input, .gr-search-box')) return;
+        _diag.ime.blur += 1;
+        if (composing) _diag.ime.blurDuringComposition += 1;
+        pushDiagUi('search-blur', target);
+    }, { capture: true, signal });
+    globalThis.window.addEventListener?.('error', (event) => {
+        const message = String(event?.message || event?.error?.message || 'error');
+        _diag.errors.push(sanitizeDiagText(message));
+        if (_diag.errors.length > 6) _diag.errors.shift();
+    }, { signal });
+    // A rejected promise used to be invisible: `errors: []` then wrongly read as "nothing failed".
+    globalThis.window.addEventListener?.('unhandledrejection', (event) => {
+        const reason = event?.reason;
+        const message = String(reason?.message || reason || 'unhandled-rejection');
+        _diag.errors.push('promise: ' + sanitizeDiagText(message));
+        if (_diag.errors.length > 6) _diag.errors.shift();
+    }, { signal });
+}
+
+export function attachEditorTrace(resultsList, selectEl, $, signal) {
+    let desktopTrace;
+    const tracePress = e => {
+        desktopTrace = beginPickerGesture('desktop', 'select2');
+        if (desktopTrace) Object.assign(desktopTrace, { x: e.clientX, y: e.clientY,
+            top: resultsList.scrollTop, left: resultsList.scrollLeft });
+    };
+    const traceRelease = e => {
+        const r = desktopTrace;
+        if (!r) return;
+        const hit = document.elementFromPoint?.(e.clientX, e.clientY);
+        Object.assign(r, { up: hit?.closest?.('.select2-results__option') ? 'option' : 'outside',
+            dx: e.clientX - r.x, dy: e.clientY - r.y, top: resultsList.scrollTop - r.top, left: resultsList.scrollLeft - r.left });
+        delete r.x;
+        delete r.y;
+    };
+    const traceChange = event => {
+        if (!desktopTrace) return;
+        desktopTrace.path = event.originalEvent ? 'native' : 'jquery';
+        desktopTrace.connected = selectEl.isConnected;
+        desktopTrace.changes++;
+    };
+    const dispose = () => {
+        signal.removeEventListener('abort', dispose);
+        desktopTrace = null;
+        resultsList.removeEventListener('pointerdown', tracePress, true);
+        resultsList.removeEventListener('pointerup', traceRelease, true);
+        $(selectEl).off?.('change.wboPickerTrace', traceChange);
+    };
+    signal.addEventListener('abort', dispose, { once: true });
+    resultsList.addEventListener('pointerdown', tracePress, true);
+    resultsList.addEventListener('pointerup', traceRelease, true);
+    $(selectEl).on?.('change.wboPickerTrace', traceChange);
+    return dispose;
 }

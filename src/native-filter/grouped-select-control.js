@@ -18,7 +18,7 @@ import {
 } from './book-jump-priority.js';
 import { applyPanelFontToElement, getPanelTheme, isDesktopAutoFocusAllowed } from '../panel-window.js';
 import { ensureDropdownSurface } from './bar-mount.js';
-import { liveDialogSelectFor } from './diagnostics.js';
+import { liveDialogSelectFor } from './live-select-runtime.js';
 import { matchesPickerSearch, pickerSearchHtml } from './picker-search.js';
 import {
     _diag,
@@ -232,7 +232,7 @@ export function attachGroupedSelectControl(
             overlayToRemove._wboDisposeDrilldown?.();
             try { if (overlayToRemove.isConnected) captureEntryPickerOnClose?.(); } catch { /* diagnostics must not block closing */ }
             captureEntryPickerOnClose = null;
-            if (diagnosticRole) updateDropdownInstance('entryPicker', { currentState: 'closed' });
+            if (diagnosticRole && isDiagnosticSnapshotEnabled()) updateDropdownInstance('entryPicker', { currentState: 'closed' });
             _openCustomPickerClosers.delete(popoverCloserEntry);
             // 关闭时清掉搜索去抖（AGENTS §26）：否则 80ms 后还会对已分离的列表跑一次 renderList。
             clearPendingSearchTimers();
@@ -528,8 +528,8 @@ export function attachGroupedSelectControl(
         const ddBackbarEl = popover.querySelector('#wbo-pop-dd-backbar');
         const listEl = popover.querySelector('#wbo-pop-list');
         if (selectEl === getPrimaryGlobalSelectEl()) listEl.dataset.wboInstanceRole = 'primaryGlobal';
-        const allowedDiagnosticRoles = new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind', 'entry-group']);
-        const entryDiagnosticRole = allowedDiagnosticRoles.has(diagnosticRole) ? diagnosticRole : null;
+        const allowedDiagnosticRoles = isDiagnosticSnapshotEnabled() && new Set(['move-copy-target', 'character-primary', 'character-extra', 'persona-bind', 'chat-bind', 'entry-group']);
+        const entryDiagnosticRole = allowedDiagnosticRoles && allowedDiagnosticRoles.has(diagnosticRole) ? diagnosticRole : null;
         const diagnosticAlpha = (color) => {
             if (!color || color === 'transparent') return 0;
             const rgba = String(color).match(/^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\s*\)$/i);
@@ -537,8 +537,9 @@ export function attachGroupedSelectControl(
         };
         const diagnosticOffset = (value) => Number.isFinite(value)
             ? Math.round(Math.max(-9999, Math.min(9999, value)) * 10) / 10 : null;
-        const recordEntryPickerDiagnostics = ({ root, probe } = {}) => {
+        const recordEntryPickerDiagnostics = (sample) => {
             if (!entryDiagnosticRole || !isDiagnosticSnapshotEnabled()) return;
+            const { root, probe } = sample || {};
             const materialReference = popover._wboDropdownMaterialReference || {};
             const shellStyle = getComputedStyle(root || popover);
             const listStyle = getComputedStyle(listEl);
@@ -1103,7 +1104,7 @@ export function attachGroupedSelectControl(
                 // Diagnostics only: a host dialog reads this value on confirm. If our write did not
                 // stick (value not in the option list) the host aborts silently — record that fact,
                 // together with whether the element we just wrote to is still in the document.
-                _diag.lastPickerWrite = {
+                if (isDiagnosticSnapshotEnabled()) _diag.lastPickerWrite = {
                     at: diagNow(),
                     applied: String((liveSelect || selectEl).value ?? '') === String(val) ? 'ok' : 'mismatch',
                     connected: selectEl.isConnected !== false,

@@ -1,5 +1,5 @@
 /** Scoped touch gestures for the manager's drag handles, plus row-level long-press start. */
-import { pushDiagTrace } from './native-filter/diagnostics.js';
+import { isDiagnosticCaptureEnabled, pushDiagTrace } from './core/diag-proxy.js';
 
 /**
  * 手机端拖动排序的手势层（AGENTS §24 / §27）。
@@ -48,7 +48,7 @@ export function bindManagerTouchDrag(modal, { start, over, drop, cancel }) {
         doc.addEventListener('pointerdown', clear, true);
         timer = setTimeout(clear, 600);
     };
-    const trace = (label) => { try { pushDiagTrace(`drag:${label}`); } catch { /* 诊断不可用时不影响手势 */ } };
+    const trace = (label) => { try { if (isDiagnosticCaptureEnabled()) pushDiagTrace(`drag:${label}`); } catch { /* 诊断不可用时不影响手势 */ } };
     const makeEvent = (target, event) => ({ target, clientX: event.clientX, clientY: event.clientY,
         preventDefault() {}, dataTransfer: null });
     const updateTarget = (event) => {

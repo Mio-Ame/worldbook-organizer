@@ -16,8 +16,9 @@ import {
     readBookSwitchTimings,
     readFoldGestureTraces,
     recordFoldTraceBranch,
-    registerDiagTraceEnabledHook,
 } from '../src/diag-trace.js';
+
+import { setDiagnosticCaptureEnabled } from '../src/core/diag-proxy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -146,7 +147,7 @@ function withFakeEnv(fn) {
     try {
         return fn({ FakeElement, fakeDoc, flushRaf, flushTimers });
     } finally {
-        registerDiagTraceEnabledHook(null);
+        setDiagnosticCaptureEnabled(false);
         clearDiagTraces();
         globalThis.__WBO_DIAG_CAPTURE__ = prevDiagFlag;
         globalThis.Element = prevElement;
@@ -160,7 +161,7 @@ function withFakeEnv(fn) {
 test('diag-trace is disabled by default with zero writes and clears cleanly', () => {
     withFakeEnv(() => {
         globalThis.__WBO_DIAG_CAPTURE__ = false;
-        registerDiagTraceEnabledHook(() => false);
+        setDiagnosticCaptureEnabled(false);
         assert.equal(isDiagTraceEnabled(), false);
 
         recordFoldTraceBranch('manager', { kind: 'group-collapse', branch: 'applied' });
@@ -176,7 +177,7 @@ test('diag-trace is disabled by default with zero writes and clears cleanly', ()
 
 test('fold gesture trace distinguishes missing-click, short-circuit, overwritten-by-rerender, applied, and leaves zero listeners on dispose', () => {
     withFakeEnv(({ FakeElement, fakeDoc, flushRaf, flushTimers }) => {
-        registerDiagTraceEnabledHook(() => true);
+        setDiagnosticCaptureEnabled(true);
         assert.equal(isDiagTraceEnabled(), true);
 
         const container = Object.assign(Object.create(FakeElement.prototype), createMockElement('div'));
@@ -276,7 +277,7 @@ test('fold gesture trace distinguishes missing-click, short-circuit, overwritten
 
 test('book-switch staged timing captures change, mount batches, syncGroupRows, alignment, and 2-frame height deltas anonymously', () => {
     withFakeEnv(({ FakeElement, flushRaf }) => {
-        registerDiagTraceEnabledHook(() => true);
+        setDiagnosticCaptureEnabled(true);
 
         const listEl = Object.assign(Object.create(FakeElement.prototype), createMockElement('div'));
         const headingEl = Object.assign(Object.create(FakeElement.prototype), createMockElement('div'));

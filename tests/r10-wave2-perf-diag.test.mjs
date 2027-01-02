@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { installMockNativeFilterDom, normalizeSettings, classifyWorldbooks } from './core-prelude.mjs';
-import { beginPickerGesture, collectNativeEntryDiagnostics } from '../src/native-filter/diagnostics.js';
+import { beginPickerGesture, setDiagnosticCaptureEnabled } from '../src/core/diag-proxy.js';
 import { bindControlTaps, groupedPickerTargets } from '../src/native-filter/picker-controls.js';
 import {
     _diag,
@@ -19,7 +19,7 @@ import { bindSegmentedTracks, syncSegmentedTracks } from '../src/interaction-pri
 import { bindPanelCallbacks, closeSubModal } from '../src/panel-window.js';
 import { openManagerModal, closeManagerModal } from '../src/panel-manager.js';
 
-test('#5 anonymous picker gesture diagnostics stay off by default, bound to 16 entries, leak zero names, and clear on teardown', t => {
+test('#5 anonymous picker gesture diagnostics stay off by default, bound to 16 entries, leak zero names, and clear on teardown', async t => {
     const dom = installMockNativeFilterDom();
     t.after(() => {
         delete globalThis.__WBO_DIAG_CAPTURE__;
@@ -28,12 +28,13 @@ test('#5 anonymous picker gesture diagnostics stay off by default, bound to 16 e
     });
 
     setLatestSettings(normalizeSettings({ diagnosticMode: false }));
-    _diag.snapshotCaptureEnabled = false;
+    setDiagnosticCaptureEnabled(false);
     delete _diag.pickerGestures;
     assert.equal(beginPickerGesture('mobile', 'val'), undefined, 'disabled diagnostics allocate zero gesture records');
     assert.equal(_diag.pickerGestures, undefined);
 
-    setLatestSettings(normalizeSettings({ diagnosticMode: true }));
+    assert.equal(await setDiagnosticCaptureEnabled(true), true);
+    const { collectNativeEntryDiagnostics } = await import('../src/native-filter/diagnostics.js');
     for (let i = 0; i < 20; i += 1) {
         const rec = beginPickerGesture(i % 2 === 0 ? 'mobile' : 'desktop', 'val');
         assert.ok(rec && rec.host === 'unknown');
